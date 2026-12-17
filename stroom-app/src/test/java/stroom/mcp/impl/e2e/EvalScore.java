@@ -2946,7 +2946,7 @@ final class EvalScore {
         final Map<String, List<String>> values = new LinkedHashMap<>();
         maps(wanted.get("values")).forEach((element, listed) -> values.put(element, strings(listed)));
         if (!values.isEmpty()) {
-            final List<String> missing = EvalEventSourceForms.missingValues(forms, values);
+            final List<String> missing = EvalEventSourceForms.missingValues(forms, run.shown(), values);
             questionCheck("EventSource values offered " + values, missing.isEmpty(), "not offered in the forms: "
                                                                                     + missing);
         }
@@ -4236,12 +4236,14 @@ final class EvalScore {
     /// @param unaskedFormClaims The model's answers that ended a turn speaking of a form when no form was asked in
     ///                          that turn (e.g. "the form is up" with none shown).
     /// @param forms     The forms the chat's tools asked the user, in order, each as it ended.
+    /// @param shown     The tables the chat's tools showed in the chat (each above its form), in order.
     record SkillRun(List<SkillCall> calls,
                     String reply,
                     List<SkillProposal> proposals,
                     List<String> errors,
                     List<String> unaskedFormClaims,
-                    List<EvalTimelineScore.Form> forms) {
+                    List<EvalTimelineScore.Form> forms,
+                    List<String> shown) {
 
         /// Copies the lists.
         SkillRun {
@@ -4250,6 +4252,24 @@ final class EvalScore {
             errors = List.copyOf(errors);
             unaskedFormClaims = List.copyOf(unaskedFormClaims);
             forms = List.copyOf(forms);
+            shown = List.copyOf(shown);
+        }
+
+        /// A run whose shown tables aren't read.
+        ///
+        /// @param calls             The calls.
+        /// @param reply             The replies.
+        /// @param proposals         The proposals.
+        /// @param errors            The errors.
+        /// @param unaskedFormClaims The answers speaking of a form none was asked.
+        /// @param forms             The forms.
+        SkillRun(final List<SkillCall> calls,
+                 final String reply,
+                 final List<SkillProposal> proposals,
+                 final List<String> errors,
+                 final List<String> unaskedFormClaims,
+                 final List<EvalTimelineScore.Form> forms) {
+            this(calls, reply, proposals, errors, unaskedFormClaims, forms, List.of());
         }
 
         /// A run whose forms aren't read.

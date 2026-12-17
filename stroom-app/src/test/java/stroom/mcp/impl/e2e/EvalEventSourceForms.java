@@ -101,13 +101,18 @@ final class EvalEventSourceForms {
     }
 
     /// The values an element's question doesn't offer: each value must be in the label of an option of a question
-    /// asking the element (titled with it, whole or its last part), in some EventSource form, as a word of its own
-    /// (so `Production` isn't found in `PreProduction`).
+    /// asking the element (titled with it, whole or its last part), in some EventSource form, or in a row of a table
+    /// the chat showed naming the element (its first cell, e.g. `| System/Environment | Header 'Environment':
+    /// Production (4 parts), PreProduction (1 part) |`: since 2026-12-17 an option's label names a header's first
+    /// value only, the others shown in the chat above the form), as a word of its own (so `Production` isn't found in
+    /// `PreProduction`).
     ///
     /// @param forms  The chat's forms.
+    /// @param shown  The tables the chat showed.
     /// @param values Each element's values, e.g. `System/Environment` to `[Production, PreProduction]`.
     /// @return Each value missing, with its element; or the element, where no form asked it.
     static List<String> missingValues(final List<EvalTimelineScore.Form> forms,
+                                      final List<String> shown,
                                       final Map<String, List<String>> values) {
         final List<String> out = new ArrayList<>();
         values.forEach((element, wanted) -> {
@@ -123,6 +128,9 @@ final class EvalEventSourceForms {
                 out.add(element + " (no question)");
                 return;
             }
+            shown.forEach(table -> table.lines()
+                    .filter(line -> line.startsWith("| " + element + " |"))
+                    .forEach(labels::add));
             for (final String value : wanted) {
                 final Pattern word = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(value)
                                                      + "(?![\\p{L}\\p{N}])");

@@ -2415,6 +2415,37 @@ class TestEvalScore {
     }
 
     @Test
+    void anEnvironmentValueShownInTheChatsTableAboveTheFormIsOffered() {
+        // Decided by the user 2026-12-17: an option's label names a header's first value only, every value of it
+        // shown in the chat right above the form, in the row of the element it fills.
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("values",
+                Map.of("System/Environment", List.of("Production", "PreProduction")))));
+        final List<EvalTimelineScore.Form> forms = List.of(esForm("EventSource System (1 of 1)", esSchema(
+                question("Environment", List.of("Header 'Environment' (2 values, e.g. Production)",
+                        "Another value"))), "ACCEPTED"));
+        final String table = """
+                What the sample shows of the required EventSource values:
+
+                | Value | In the sample |
+                |---|---|
+                | System/Environment | Header 'Environment': Production (4 parts), PreProduction (1 part) |
+                """;
+        final String otherRow = table.replace("| System/Environment |", "| System/Name |");
+
+        final EvalScore shown = new EvalScore("t");
+        shown.scoreSkill(evalCase, new EvalScore.SkillRun(List.of(), "Done.", List.of(), List.of(), List.of(),
+                forms, List.of(table)));
+        final EvalScore otherElement = new EvalScore("t");
+        otherElement.scoreSkill(evalCase, new EvalScore.SkillRun(List.of(), "Done.", List.of(), List.of(),
+                List.of(), forms, List.of(otherRow)));
+        final EvalScore unshown = scoredForms(evalCase, forms);
+
+        assertThat(shown.passed()).as(shown.summary()).isTrue();
+        assertThat(otherElement.summary()).contains("not offered in the forms: [System/Environment: PreProduction]");
+        assertThat(unshown.summary()).contains("not offered in the forms: [System/Environment: PreProduction]");
+    }
+
+    @Test
     void anEventSourceFormIsToldByItsTitleWhereItsMessageDoesNotRepeatIt() {
         // Decided by the user 2026-12-17 (chat 234): the forms' messages no longer start with their titles, and the
         // titles carry no "n of m"; a chat's form keeps its title in its schema.

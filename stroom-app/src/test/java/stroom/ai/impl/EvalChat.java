@@ -261,6 +261,15 @@ public final class EvalChat {
     }
 
     /// @param messages Some messages.
+    /// @return The tables the chat's tools showed among them (`UserQuestions.show`), in order, each its Markdown.
+    public static List<String> shownTables(final List<AiChatMessage> messages) {
+        return messages.stream()
+                .filter(message -> message.getMessageType() == AiMessageType.SHOWN_TABLE)
+                .map(message -> JsonUtil.readValue(message.getMessage(), ShownTableRecord.class).table())
+                .toList();
+    }
+
+    /// @param messages Some messages.
     /// @return The model's replies among them, in order.
     public static List<String> replies(final List<AiChatMessage> messages) {
         return messages.stream()

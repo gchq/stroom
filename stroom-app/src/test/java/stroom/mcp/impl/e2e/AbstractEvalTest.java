@@ -1276,7 +1276,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             }
         }
         score.scoreSkill(evalCase, new EvalScore.SkillRun(calls, String.join("\n\n", EvalChat.replies(messages)),
-                proposals, EvalChat.errors(messages), unaskedFormClaims(messages), forms));
+                proposals, EvalChat.errors(messages), unaskedFormClaims(messages), forms,
+                EvalChat.shownTables(messages)));
         // A skill's findings file, as the chat's workspace holds it.
         score.scoreFindingsFile(evalCase, calls, path -> chatFile(setup, path));
         // A table call's Markdown table read as a question's is, so its rows are scored as an answer.
