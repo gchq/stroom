@@ -7407,7 +7407,8 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
 * **Returns**: `pipeline`, `records_stepped`, `records_with_errors`, `draft_code_used`, the triage (`verdict`,
   `groups_by_class`, `groups`, each group with up to 20 `records`, keys such as `7:3` or `7:1:3` past the first
   part), `first_record_output` (each default output element's output for the first record, up to 5,000
-  characters), and as they apply `hint`, `stopped_early`, `record` and `next`. `final_events_check` where an XSLT
+  characters; for a source type group's pipeline its own first record, not one passed over, or `none: ...` where every
+  record stepped was passed over, decided by the user 2026-12-17 from chat 238), and as they apply `hint`, `stopped_early`, `record` and `next`. `final_events_check` where an XSLT
   with code set follows the translation (a template's decoration step): the stages judged and how many records lost
   or broke their Events there. For an indexing pipeline with an
   index plan kept with its XSLT: `fields_always_empty`, the planned fields no document written held a value for, as

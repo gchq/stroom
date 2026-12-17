@@ -714,6 +714,25 @@ class TestStepSampleTool {
             // No group mapping kept: counted, the source type not told.
             assertThat(firstMessage(group)).contains(PassedOverRecords.NOT_TOLD + " 2");
         });
+        // No empty Events shown as the first record's output (seen in chat 238): said instead.
+        assertThat(result.get("first_record_output")).isEqualTo("none: every record stepped was passed over, not "
+                                                                + "of the group's source types");
+    }
+
+    @Test
+    void theFirstRecordOutputIsTheGroupsOwnFirstRecordNotOnePassedOver() {
+        // Seen in chat 238: the stream's first record was of a parked source type, so first_record_output showed the
+        // empty Events the group's XSLT writes for it (decided by the user 2026-12-17: the group's own first record).
+        world.keepsAGroupMapping();
+        world.stepper = (stream, at) -> switch ((int) at.getRecordIndex()) {
+            case 0 -> SteppingWorld.passedOver(stream, 0, 0, SteppingWorld.azureRecord("SharePoint"));
+            case 1 -> SteppingWorld.stepFrom(stream, 0, 1, SteppingWorld.azureRecord("ExchangeOnline"), AN_EVENT);
+            default -> null;
+        };
+
+        final Map<String, Object> result = stepSample("{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
+
+        assertThat(result.get("first_record_output")).isEqualTo(Map.of("translationFilter", AN_EVENT));
     }
 
     @Test

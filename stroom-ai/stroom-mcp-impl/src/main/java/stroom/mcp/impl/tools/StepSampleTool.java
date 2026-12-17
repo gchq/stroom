@@ -73,6 +73,9 @@ import java.util.function.BooleanSupplier;
 class StepSampleTool extends AbstractBuiltInTool {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(StepSampleTool.class);
+    // first_record_output where every record stepped was passed over: no empty Events shown as its output.
+    private static final String NONE_OF_THE_GROUPS = "none: every record stepped was passed over, not of the group's "
+                                                     + "source types";
 
     static final String NAME = "step_sample";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
@@ -251,7 +254,8 @@ class StepSampleTool extends AbstractBuiltInTool {
     }
 
     /// The sample stepped: `pipeline`, `records_stepped`, `records_with_errors`, `draft_code_used`, the triage
-    /// (`verdict`, `groups_by_class`, `groups`, each group with its `records`), `first_record_output`, and any `hint`,
+    /// (`verdict`, `groups_by_class`, `groups`, each group with its `records`), `first_record_output` (the first
+    /// record of a group's own source types, not one passed over), and any `hint`,
     /// `stopped_early`, `record` and `next`. A source type group's pipeline's records passed over are no errors:
     /// `records_passed_over`, `passed_over_by_source_type` and `passed_over_note` say them.
     ///
@@ -676,7 +680,8 @@ class StepSampleTool extends AbstractBuiltInTool {
             walked.unknown.add(key);
             walked.unknownOutputs.add(output);
         }
-        if (walked.firstOutput == null) {
+        // The group's own first record: one passed over writes an empty Events (seen in chat 238).
+        if (walked.firstOutput == null && !sifted.passedOver()) {
             walked.firstOutput = new LinkedHashMap<>();
             for (final String element : pipeline.defaultOutputs()) {
                 final String text = SteppingWalks.output(result, element);
@@ -746,7 +751,9 @@ class StepSampleTool extends AbstractBuiltInTool {
         if (!alwaysEmpty.isEmpty()) {
             result.put("fields_always_empty", alwaysEmpty);
         }
-        result.put("first_record_output", walked.firstOutput);
+        result.put("first_record_output", walked.firstOutput == null && walked.passedOver.count() > 0
+                ? NONE_OF_THE_GROUPS
+                : walked.firstOutput);
         if (keys.size() >= cap) {
             // Seen in production: max_records=1000 stepped 500 and said only that the sample had more; the agent
             // called it again the same way, three more minutes for the same 500 records.
