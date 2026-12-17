@@ -35,6 +35,7 @@ Run 2: answered: Searching Production for the last 3 days.
             "type" : "string",
             "title" : "Environment",
             "description" : "Which environment?",
+            "x-stroom-placeholder" : "Your own answer",
             "examples" : [ "Production", "Test" ],
             "default" : "Production",
             "maxLength" : 2000
@@ -43,6 +44,7 @@ Run 2: answered: Searching Production for the last 3 days.
             "type" : "string",
             "title" : "Period",
             "description" : "How far back?",
+            "x-stroom-placeholder" : "Your own answer",
             "examples" : [ "24 hours", "7 days" ],
             "maxLength" : 2000
           }
@@ -70,6 +72,7 @@ Run 2: answered: Searching Production for the last 3 days.
             "type" : "string",
             "title" : "Environment",
             "description" : "Which environment?",
+            "x-stroom-placeholder" : "Your own answer",
             "examples" : [ "Production", "Test" ],
             "default" : "Production",
             "maxLength" : 2000
@@ -78,6 +81,7 @@ Run 2: answered: Searching Production for the last 3 days.
             "type" : "string",
             "title" : "Period",
             "description" : "How far back?",
+            "x-stroom-placeholder" : "Your own answer",
             "examples" : [ "24 hours", "7 days" ],
             "maxLength" : 2000
           }
