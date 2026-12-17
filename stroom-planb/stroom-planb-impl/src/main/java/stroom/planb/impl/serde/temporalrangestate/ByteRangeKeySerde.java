@@ -89,7 +89,8 @@ public class ByteRangeKeySerde implements TemporalRangeKeySerde {
     public <R> R toKeyStart(final long key, final Function<ByteBuffer, R> function) {
         return byteBuffers.use(length, byteBuffer -> {
             writeByte(key, byteBuffer);
-            ByteBufferUtils.padMax(byteBuffer, Byte.BYTES);
+            // Fill the end and time slots with 0xFF so the key sorts after every stored key with this start.
+            ByteBufferUtils.padMax(byteBuffer, Byte.BYTES + timeSerde.getSize());
             byteBuffer.flip();
             return function.apply(byteBuffer);
         });
