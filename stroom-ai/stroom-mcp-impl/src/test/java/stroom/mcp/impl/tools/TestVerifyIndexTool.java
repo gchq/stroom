@@ -224,8 +224,9 @@ class TestVerifyIndexTool {
 
         assertThat(world.asked).singleElement().asString()
                 .startsWith("Change the columns of dashboard 'ACME -VERIFY'")
-                // Every column, one per line, never cut.
-                .contains("- columns (newest first):\n  - @timestamp\n  - user.name\n");
+                // Every column, never cut, on one line separated by commas (decided by the user 2026-12-17).
+                .contains("- columns (newest first): @timestamp, user.name")
+                .doesNotContain("\n  - @timestamp");
         assertThat(world.world.created).isEmpty();
         assertThat(((Map<?, ?>) verified.get("dashboard")).get("uuid")).isEqualTo("dash");
         assertThat(String.valueOf(verified.get("dashboard_name_ignored"))).startsWith("'ACME V1-VERIFY' not used");

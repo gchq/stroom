@@ -1305,9 +1305,11 @@ public class Consent {
         NullSafe.map(details).forEach((key, value) -> {
             inFull.add(value instanceof Listed);
             if (value instanceof final Listed listed) {
-                final String line = "- " + key + ":" + String.join("", listed.stream()
-                        .map(item -> "\n  - " + item)
-                        .toList());
+                final String line = listed.isInline()
+                        ? "- " + key + ": " + String.join(", ", listed)
+                        : "- " + key + ":" + String.join("", listed.stream()
+                                .map(item -> "\n  - " + item)
+                                .toList());
                 lines.add(line);
                 linkedLines.add(line);
                 return;
@@ -2207,19 +2209,36 @@ public class Consent {
     // --------------------------------------------------------------------------------
 
 
-    /// The user declined a form that asked for an answer ([#answer]): a refusal, told apart from a form closed or run
-    /// out unanswered, which isn't one.
-    /// A form detail's values shown in full, one per line, not cut to a line as other details are: for what the
-    /// user must see whole to agree to it (seen in chat 177: a verification dashboard's columns, cut with "…", so
-    /// the user couldn't see what they approved). A list for everything else (digests, JSON), so it is kept as any
-    /// list is.
+    /// A form detail's values shown in full, not cut to a line as other details are: for what the user must see
+    /// whole to agree to it (seen in chat 177: a verification dashboard's columns, cut with "…", so the user couldn't
+    /// see what they approved). Each on a line of its own, or [#inline] on one line separated by commas (short
+    /// values, such as field names). A list for everything else (digests, JSON), so it is kept as any list is.
     public static final class Listed extends AbstractList<String> {
 
         private final List<String> values;
+        private final boolean inline;
 
         /// @param values The values, each shown on a line of its own.
         public Listed(final List<String> values) {
+            this(values, false);
+        }
+
+        private Listed(final List<String> values, final boolean inline) {
             this.values = List.copyOf(NullSafe.list(values));
+            this.inline = inline;
+        }
+
+        /// @param values The values, shown in full on one line, separated by commas: for short values, which one per
+        ///               line would make a long list in the form (seen in chat 232: a verification dashboard's
+        ///               columns; decided by the user 2026-12-17).
+        /// @return Them, listed inline.
+        public static Listed inline(final List<String> values) {
+            return new Listed(values, true);
+        }
+
+        /// @return True where the values are shown on one line, separated by commas.
+        public boolean isInline() {
+            return inline;
         }
 
         @Override
@@ -2233,6 +2252,8 @@ public class Consent {
         }
     }
 
+    /// The user declined a form that asked for an answer ([#answer]): a refusal, told apart from a form closed or run
+    /// out unanswered, which isn't one.
     static final class Declined extends ToolRefusal {
 
         /// @param message What the agent is told.

@@ -1453,9 +1453,9 @@ class IndexChecks {
                                                 final String timeField,
                                                 final String window) {
         final Map<String, Object> design = new LinkedHashMap<>();
-        // Every column, one per line, never cut (seen in chat 177: the list cut with "…", so the user couldn't see
-        // what they approved).
-        design.put("columns (newest first)", new Consent.Listed(fields));
+        // Every column, never cut (seen in chat 177: the list cut with "…", so the user couldn't see what they
+        // approved), on one line separated by commas (decided by the user 2026-12-17).
+        design.put("columns (newest first)", Consent.Listed.inline(fields));
         final List<String> hidden = new ArrayList<>(IDS);
         if (timeField != null && !fields.contains(timeField)) {
             hidden.add(timeField);
