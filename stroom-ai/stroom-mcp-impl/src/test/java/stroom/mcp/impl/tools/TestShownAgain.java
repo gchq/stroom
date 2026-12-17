@@ -109,6 +109,27 @@ class TestShownAgain {
 
     // The rule every table shown before its form keeps: in view up to 90 s after it was shown, and late after.
     @Test
+    void askingGivesTheShortMessageWhereTheDetailIsShownAndTheLongOneElsewhere() {
+        // Decided by the user 2026-12-17: form wording short, supporting detail in the chat before the form.
+        final ToolCall call = new ToolCall("c1", "tool", "{}");
+        final BuildToolCalls.FormUser chatUser = BuildToolCalls.user(Map.of()).showingTables();
+        final ToolCallContext chat = chatUser.chatContext();
+
+        final ShownAgain.Asking shown = ShownAgain.asking(call, chat, null, null, null, "| detail |", 0L, "",
+                "Short?", "Long, with the detail?");
+        assertThat(shown.message()).isEqualTo("Short?");
+        assertThat(shown.showsFirst()).isFalse();
+        assertThat(chatUser.chat()).containsExactly("table: | detail |");
+        // No detail: the long message, nothing shown.
+        assertThat(ShownAgain.asking(call, chat, null, null, null, "", 0L, "", "Short?", "Long?").message())
+                .isEqualTo("Long?");
+        // A client over /mcp with no build to mark it shown in: the long message.
+        final BuildToolCalls.FormUser mcpUser = BuildToolCalls.user(Map.of());
+        assertThat(ShownAgain.asking(call, mcpUser.context(), null, null, null, "| detail |", 0L, "", "Short?",
+                "Long?").message()).isEqualTo("Long?");
+    }
+
+    @Test
     void aTableIsFreshUpTo90SecondsAndLateAfter() {
         assertThat(ShownAgain.fresh(1_000L, 91_000L)).isTrue();
         assertThat(ShownAgain.late(1_000L, 91_000L)).isEmpty();
