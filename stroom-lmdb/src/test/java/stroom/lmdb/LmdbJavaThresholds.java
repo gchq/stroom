@@ -16,10 +16,11 @@
 
 package stroom.lmdb;
 
+import org.assertj.core.api.Assumptions;
+
 import java.lang.reflect.Field;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assumptions.assumeThat;
 
 /// Reads the thresholds lmdbjava is actually using to end ranges by key address.
 ///
@@ -57,7 +58,7 @@ final class LmdbJavaThresholds {
     ///
     /// @param testName The test that needs them, for the messages.
     static void requireRangeTestTask(final String testName) {
-        assumeThat(Boolean.getBoolean(RANGE_TEST_PROPERTY))
+        Assumptions.assumeThat(Boolean.getBoolean(RANGE_TEST_PROPERTY))
                 .as("%s runs in stroom-lmdb's lmdbjavaRangeTest task, with lmdbjava's default "
                     + "thresholds: ./gradlew :stroom-lmdb:lmdbjavaRangeTest", testName)
                 .isTrue();
