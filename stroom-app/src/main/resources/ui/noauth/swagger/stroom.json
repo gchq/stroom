@@ -20215,6 +20215,9 @@
           "indexed" : {
             "type" : "boolean"
           },
+          "manyValues" : {
+            "type" : "boolean"
+          },
           "mappingParameters" : {
             "type" : "object",
             "additionalProperties" : {
@@ -23690,6 +23693,9 @@
           "indexed" : {
             "type" : "boolean"
           },
+          "manyValues" : {
+            "type" : "boolean"
+          },
           "stored" : {
             "type" : "boolean"
           },
@@ -24695,6 +24701,9 @@
             "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED", "DURATION", "DECIMAL", "DAY", "ANY" ]
           },
           "indexed" : {
+            "type" : "boolean"
+          },
+          "manyValues" : {
             "type" : "boolean"
           },
           "stored" : {
@@ -26914,6 +26923,9 @@
           "fldType" : {
             "type" : "string",
             "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED", "DURATION", "DECIMAL", "DAY", "ANY" ]
+          },
+          "manyValues" : {
+            "type" : "boolean"
           },
           "name" : {
             "type" : "string"
@@ -30063,6 +30075,9 @@
             "enum" : [ "ID", "BOOLEAN", "INTEGER", "LONG", "FLOAT", "DOUBLE", "DATE", "TEXT", "KEYWORD", "IPV4_ADDRESS", "DOC_REF", "USER_REF", "DENSE_VECTOR", "NESTED", "DURATION", "DECIMAL", "DAY", "ANY" ]
           },
           "indexed" : {
+            "type" : "boolean"
+          },
+          "manyValues" : {
             "type" : "boolean"
           },
           "multiValued" : {

@@ -18,6 +18,7 @@ package stroom.index.impl;
 
 import stroom.docref.DocRef;
 import stroom.index.shared.AllPartition;
+import stroom.index.shared.IndexFieldImpl;
 import stroom.index.shared.IndexShardKey;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.index.shared.Partition;
@@ -219,9 +220,13 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
     @Override
     protected void processFields(final List<FieldValue> fieldValues) {
         final IndexDocument document = new IndexDocument();
+        final Set<String> repeatedNames = repeatedNames(fieldValues);
         for (final FieldValue fieldValue : fieldValues) {
             final IndexField indexField = fieldValue.field();
-            foundFields.add(indexField);
+            // A field that a document has more than one value of is marked as having many, which is never undone.
+            foundFields.add(repeatedNames.contains(indexField.getFldName()) && !indexField.isManyValues()
+                    ? new IndexFieldImpl.Builder(indexField).manyValues(true).build()
+                    : indexField);
             if (foundFields.size() > 10_000) {
                 flushFields();
             }
@@ -285,6 +290,22 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
                 throw LoggedException.wrap(e);
             }
         }
+    }
+
+    /// Gives the names of the fields that a document has more than one value of.
+    ///
+    /// @param fieldValues The values of the document.
+    /// @return The names.
+    static Set<String> repeatedNames(final List<FieldValue> fieldValues) {
+        final Set<String> seen = new HashSet<>();
+        final Set<String> repeated = new HashSet<>();
+        for (final FieldValue fieldValue : fieldValues) {
+            final String name = fieldValue.field().getFldName();
+            if (!seen.add(name)) {
+                repeated.add(name);
+            }
+        }
+        return repeated;
     }
 
     @PipelineProperty(description = "The index to send records to.", displayPriority = 1)

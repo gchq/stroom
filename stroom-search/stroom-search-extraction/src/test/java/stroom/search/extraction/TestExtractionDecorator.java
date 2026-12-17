@@ -17,8 +17,16 @@
 package stroom.search.extraction;
 
 import stroom.index.shared.IndexConstants;
+import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.datasource.FieldType;
+import stroom.query.common.v2.ExpressionPredicateFactory;
+import stroom.query.common.v2.WhereCheck;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
@@ -82,6 +90,75 @@ class TestExtractionDecorator {
         final Val[] stored = storedOf(row, Map.of(7L, stored(ValLong.create(5))));
 
         assertThat(ExtractionDecorator.withStored(row, stored, CHECKED)[USER]).isEqualTo(ValString.create("bob"));
+    }
+
+    // A row with a list of values of a field that the check reads, as a field that can have many values gives, is
+    // kept if any of them passes, as the index found it, rather than the list being compared whole.
+    @Test
+    void aRowWithAListIsKeptIfAnyOfItsValuesPasses() {
+        final WhereCheck check = check(ExpressionTerm.equals("UserId", "bob"));
+        final Val[] row = row(ValLong.create(7));
+        row[USER] = ValList.ofAny(List.of(ValString.create("alice"), ValString.create("bob")));
+
+        assertThat(ExtractionDecorator.passes(check, row, CHECKED, null, () -> "example")).isTrue();
+
+        row[USER] = ValList.ofAny(List.of(ValString.create("alice"), ValString.create("carol")));
+        assertThat(ExtractionDecorator.passes(check, row, CHECKED, null, () -> "example")).isFalse();
+    }
+
+    // != of a list is true only if no value is the value, as not of a part is for a field with many values.
+    @Test
+    void aRowWithAListFailsNotEqualsIfAnyValueIsTheValue() {
+        final WhereCheck check = check(ExpressionTerm.builder()
+                .field("UserId")
+                .condition(Condition.NOT_EQUALS)
+                .value("bob")
+                .build());
+        final Val[] row = row(ValLong.create(7));
+        row[USER] = ValList.ofAny(List.of(ValString.create("alice"), ValString.create("bob")));
+
+        assertThat(ExtractionDecorator.passes(check, row, CHECKED, null, () -> "example")).isFalse();
+    }
+
+    // A row with no lists is checked as it always was.
+    @Test
+    void aRowWithoutAListIsCheckedAsBefore() {
+        final WhereCheck check = check(ExpressionTerm.equals("UserId", "bob"));
+        final Val[] row = row(ValLong.create(7));
+        row[USER] = ValString.create("bob");
+        row[COUNT] = ValLong.create(1);
+
+        assertThat(ExtractionDecorator.passes(check, row, CHECKED, null, () -> "example")).isTrue();
+    }
+
+    @Test
+    void exampleOfNamesTheRowsStreamAndEvent() {
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.create(IndexConstants.STREAM_ID);
+        fieldIndex.create(IndexConstants.EVENT_ID);
+
+        assertThat(ExtractionDecorator.exampleOf(new Val[]{ValLong.create(3), ValLong.create(9)}, fieldIndex))
+                .isEqualTo("Stream 3, event 9");
+        assertThat(ExtractionDecorator.exampleOf(new Val[]{ValLong.create(3)}, fieldIndex))
+                .isEqualTo("Stream 3, event null");
+        assertThat(ExtractionDecorator.exampleOf(new Val[0], new FieldIndex()))
+                .isEqualTo("Stream null, event null");
+    }
+
+    private static WhereCheck check(final ExpressionTerm term) {
+        return WhereCheck.create(
+                        ExpressionOperator.builder().addTerm(term).build(),
+                        item -> true,
+                        FIELD_INDEX,
+                        field -> "Count".equals(field)
+                                ? FieldType.LONG
+                                : FieldType.TEXT,
+                        DateTimeSettings.builder().build(),
+                        new ExpressionPredicateFactory(),
+                        message -> {
+                            throw new AssertionError(message);
+                        })
+                .orElseThrow();
     }
 
     private static Val[] row(final Val eventId) {

@@ -42,7 +42,8 @@ import java.util.stream.Collectors;
         "queryable",
         "conditionSet",
         "queryOptionSet",
-        "supportsTopValues"
+        "supportsTopValues",
+        "manyValues"
 })
 @JsonInclude(Include.NON_NULL)
 public class QueryField implements Field, HasDisplayValue {
@@ -68,6 +69,9 @@ public class QueryField implements Field, HasDisplayValue {
     private final QueryOptionSet queryOptionSet;
     @JsonProperty
     private final Boolean supportsTopValues;
+    // True if a row can have more than one value of the field, which is then a list.
+    @JsonProperty
+    private final Boolean manyValues;
 
     @JsonCreator
     public QueryField(@Deprecated @JsonProperty("type") final String type,
@@ -78,7 +82,8 @@ public class QueryField implements Field, HasDisplayValue {
                       @JsonProperty("docRefType") final String docRefType,
                       @JsonProperty("queryable") final Boolean queryable,
                       @JsonProperty("queryOptionSet") final QueryOptionSet queryOptionSet,
-                      @JsonProperty("supportsTopValues") final Boolean supportsTopValues) {
+                      @JsonProperty("supportsTopValues") final Boolean supportsTopValues,
+                      @JsonProperty("manyValues") final Boolean manyValues) {
         // Don't use NullSafe as this breaks some tests
         this.fldName = fldName != null
                 ? fldName
@@ -89,6 +94,7 @@ public class QueryField implements Field, HasDisplayValue {
         this.queryable = queryable;
         this.queryOptionSet = queryOptionSet;
         this.supportsTopValues = supportsTopValues;
+        this.manyValues = manyValues;
     }
 
     private FieldType convertLegacyType(final FieldType fieldType, final String type) {
@@ -531,6 +537,20 @@ public class QueryField implements Field, HasDisplayValue {
         return Boolean.TRUE.equals(supportsTopValues);
     }
 
+    /// Gets whether a row can have more than one value of the field.
+    ///
+    /// @return True if it can, or null if not.
+    public Boolean getManyValues() {
+        return manyValues;
+    }
+
+    /// Whether a row can have more than one value of the field, which is then a list.
+    ///
+    /// @return True if it can.
+    public boolean manyValues() {
+        return Boolean.TRUE.equals(manyValues);
+    }
+
     @JsonIgnore
     public boolean isNumeric() {
         return getFldType().isNumeric();
@@ -597,6 +617,7 @@ public class QueryField implements Field, HasDisplayValue {
         private Boolean queryable;
         private QueryOptionSet queryOptionSet;
         private Boolean supportsTopValues;
+        private Boolean manyValues;
 
         private Builder() {
         }
@@ -609,6 +630,7 @@ public class QueryField implements Field, HasDisplayValue {
             this.queryable = queryField.queryable;
             this.queryOptionSet = queryField.queryOptionSet;
             this.supportsTopValues = queryField.supportsTopValues;
+            this.manyValues = queryField.manyValues;
         }
 
         public Builder fldName(final String fldName) {
@@ -650,6 +672,13 @@ public class QueryField implements Field, HasDisplayValue {
             return this;
         }
 
+        /// @param manyValues True if a row can have more than one value of the field, which is then a list.
+        /// @return This builder.
+        public Builder manyValues(final Boolean manyValues) {
+            this.manyValues = manyValues;
+            return this;
+        }
+
         public QueryField build() {
             if (conditionSet == null && fldType != null) {
                 conditionSet = ConditionSet.getDefault(fldType);
@@ -663,7 +692,8 @@ public class QueryField implements Field, HasDisplayValue {
                     docRefType,
                     queryable,
                     queryOptionSet,
-                    supportsTopValues);
+                    supportsTopValues,
+                    manyValues);
         }
     }
 }

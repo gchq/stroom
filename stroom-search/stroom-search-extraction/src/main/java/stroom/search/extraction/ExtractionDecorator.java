@@ -38,8 +38,10 @@ import stroom.query.common.v2.RerankScoringFilterFactory;
 import stroom.query.common.v2.SearchProgressLog;
 import stroom.query.common.v2.SearchProgressLog.SearchPhase;
 import stroom.query.common.v2.WhereCheck;
+import stroom.query.common.v2.WhereCheck.Outcome;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
@@ -60,6 +62,7 @@ import stroom.util.pipeline.scope.PipelineScopeRunnable;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,6 +105,9 @@ public class ExtractionDecorator {
     private final RerankScoringFilterFactory rerankScoringFilterFactory;
 
     private final Map<DocRef, PipelineData> pipelineDataMap = new ConcurrentHashMap<>();
+    // The fields that the search has warned had more than one value where they can't, so that each is warned of
+    // once in the search, rather than once in each stream.
+    private final Set<String> fieldsWarnedOfManyValues = ConcurrentHashMap.newKeySet();
     private final StreamEventMap streamEventMap;
     private final StoredDataQueue storedDataQueue;
     // The fields that Stroom checks for the where, none if it checks nothing.
@@ -233,7 +239,7 @@ public class ExtractionDecorator {
                                 leftOut.add(NOT_CHECKED, missing.name());
                             }
                             scored.accept(values);
-                        } else if (check.test(values)) {
+                        } else if (passes(check, values, checkedFields, leftOut, () -> exampleOf(values, fieldIndex))) {
                             scored.accept(values);
                         }
                     })
@@ -468,7 +474,9 @@ public class ExtractionDecorator {
                             final FieldValueExtractor fieldValueExtractor =
                                     fieldValueExtractorFactory.create(dataSource, receiver.fieldIndex);
                             final StandardFieldListConsumer fieldListConsumer =
-                                    new StandardFieldListConsumer(fieldValueExtractor);
+                                    new StandardFieldListConsumer(fieldValueExtractor,
+                                            errorConsumer,
+                                            fieldsWarnedOfManyValues);
                             fieldListConsumer.setQueryKey(queryKey);
                             fieldListConsumer.setFieldIndex(receiver.fieldIndex);
                             // A field that the pipeline doesn't give has the value the index stored, if it did.
@@ -537,6 +545,58 @@ public class ExtractionDecorator {
                 errorConsumer.add(extractionException);
             }
         }
+    }
+
+    /// Tells whether a row passes the check. A row with a list of values of a field it checks, as a field that can
+    /// have many values gives, passes if any of them does, as the index finds it, and one with too many to try is
+    /// kept and counted.
+    ///
+    /// @param check         The check.
+    /// @param values        The row.
+    /// @param checkedFields The fields that the check reads, with their positions in the row.
+    /// @param leftOut       Where a row kept unchecked is counted, or null for nowhere.
+    /// @param example       Gives the row as an example of one kept unchecked.
+    /// @return True if the row is kept.
+    static boolean passes(final WhereCheck check,
+                          final Val[] values,
+                          final List<CheckedField> checkedFields,
+                          final LeftOut leftOut,
+                          final Supplier<String> example) {
+        boolean lists = false;
+        for (final CheckedField field : checkedFields) {
+            lists |= values[field.pos()] instanceof ValList;
+        }
+        if (!lists) {
+            return check.test(values);
+        }
+        final Map<String, List<Val>> byField = new HashMap<>();
+        for (final CheckedField field : checkedFields) {
+            final Val value = values[field.pos()];
+            byField.put(field.name(), value instanceof final ValList list
+                    ? list.getValues()
+                    : Collections.singletonList(value));
+        }
+        final Outcome outcome = check.testAny(byField::get);
+        if (outcome == Outcome.NOT_CHECKED && leftOut != null) {
+            leftOut.add(WhereCheck.TOO_MANY_VALUES, example.get());
+        }
+        return outcome != Outcome.LEFT_OUT;
+    }
+
+    /// Names a row by its stream and event, as an example of a row kept unchecked.
+    ///
+    /// @param values     The row.
+    /// @param fieldIndex The positions of the row's fields.
+    /// @return The example, with null for an id the row doesn't have.
+    static String exampleOf(final Val[] values, final FieldIndex fieldIndex) {
+        return "Stream " + valueAt(values, fieldIndex.getPos(IndexConstants.STREAM_ID))
+               + ", event " + valueAt(values, fieldIndex.getPos(IndexConstants.EVENT_ID));
+    }
+
+    private static Val valueAt(final Val[] values, final Integer pos) {
+        return pos == null || pos >= values.length
+                ? null
+                : values[pos];
     }
 
     // The values that the index stored for each event, by its id, when Stroom checks a field, or null if it doesn't.

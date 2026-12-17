@@ -1931,6 +1931,33 @@ content can change its meaning, so the branch isn't run against real content unt
      function of the window is refused, as the rows are made before they are put into windows. A streaming rule judges each event
      alone, so one with `expand` is refused, as one with `window` is; scheduled and table builder rules use the
      result stores.
+   - **Decided for 7d**, 2026-12-17: found today, the index keeps the first of a field's stored values, the
+     extraction pipeline the last of a repeated `<data>`, and Elasticsearch joins an array with `, `. A field of
+     the index has a 'Many values' tickbox in its dialog and a column in the list, held in `index_field`, and
+     dynamic indexing ticks it when a document repeats a field, never unticking it. Such a field gives a list,
+     whether its values are stored or come from extraction; any other field with more than one gives its first,
+     and the search warns once that it should be set as having many. Elasticsearch fields have the same setting
+     among their own, and its `object` and `flattened` fields come in as a new JSON field type, which can be
+     selected and picked from but not used in `where`, which says to use `filter`. Built in three commits: 7d-1
+     the setting, the index, extraction and dynamic indexing; 7d-2 Elasticsearch's many values; 7d-3 its JSON.
+   - **How 7d-1 was built**, 2026-12-17: an index field's `manyValues` is held in `index_field.many_values`
+     (`V08_00_00_015`, after master's index migrations) and in its JSON only when true, so exported content is as
+     it was; the query field carries it, and a field with it is compiled as a list. The index reads all of a
+     document's stored values of such a field, in both Lucene versions, and extraction gathers every value of it,
+     whether the field's own definition or the index's says so, which covers dynamic extraction; such a field is
+     a list even of one value, so its type is the same in every row. Any other field gives its first value, from
+     the index or extraction alike, and the search warns once of each. After extraction a row with a list among
+     the fields Stroom checks is checked as the index finds it, true if any value passes, with `!=` true only if
+     none is. Dynamic indexing marks a field it finds repeated in a document, and adding it again unmarked never
+     unmarks it. A rule has no search to warn, so it gives the first value and warns in the server log, once for
+     each rule and field until Stroom restarts, naming the rule; before, a rule read the last value, so its owner may
+     need to set the field as having many (decided 2026-12-17).
+     Review fixes: whether a field gives a list is decided by the query's own field types, from the database within
+     a minute, which its expressions were checked against, and not by the field cache, which can be hours older;
+     the field's own setting decides only where the query has no type for it. Dynamic indexing that finds a new
+     field both once and repeated in one batch inserts it marked. A search warns of a field once in all its
+     streams, not once in each, so the warnings don't use up its count of errors. A row kept unchecked for too
+     many values is counted with its stream and event as the example.
 8. Sorting and grouping by these rules, and then sort tables.
 9. The checker that fixes what is saved, where the fix is certain.
 

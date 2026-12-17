@@ -170,6 +170,7 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
                     .create(searchRequest.getQuery().getDataSource(), fieldIndex);
 
             return Optional.of(new StreamingAnalyticFieldListConsumer(
+                    analytic.ruleIdentity(),
                     searchRequest,
                     fieldIndex,
                     fieldValueExtractor,

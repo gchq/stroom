@@ -114,6 +114,9 @@ public class LuceneSearchProvider implements SearchProvider {
                             .fldType(indexField.getFldType())
                             .conditionSet(ConditionSet.getLucene(indexField.getFldType()))
                             .queryable(indexField.isIndexed())
+                            .manyValues(indexField.isManyValues()
+                                    ? Boolean.TRUE
+                                    : null)
                             .build())
                     .toList();
             return new ResultPage<>(queryFields, resultPage.getPageResponse());

@@ -27,7 +27,8 @@ import java.util.function.Predicate;
 
 public class TableBuilderAnalyticFieldListConsumer extends AbstractAnalyticFieldListConsumer {
 
-    public TableBuilderAnalyticFieldListConsumer(final SearchRequest searchRequest,
+    public TableBuilderAnalyticFieldListConsumer(final String ruleIdentity,
+                                                 final SearchRequest searchRequest,
                                                  final FieldIndex fieldIndex,
                                                  final FieldValueExtractor fieldValueExtractor,
                                                  final ValuesConsumer valuesConsumer,
@@ -35,6 +36,7 @@ public class TableBuilderAnalyticFieldListConsumer extends AbstractAnalyticField
                                                  final Long minEventId,
                                                  final Predicate<Val[]> valFilter) {
         super(
+                ruleIdentity,
                 searchRequest,
                 fieldIndex,
                 fieldValueExtractor,

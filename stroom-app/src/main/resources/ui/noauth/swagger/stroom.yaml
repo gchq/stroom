@@ -14609,6 +14609,8 @@ components:
           - ANY
         indexed:
           type: boolean
+        manyValues:
+          type: boolean
         mappingParameters:
           type: object
           additionalProperties:
@@ -17282,6 +17284,8 @@ components:
           - ANY
         indexed:
           type: boolean
+        manyValues:
+          type: boolean
         stored:
           type: boolean
         termPositions:
@@ -18039,6 +18043,8 @@ components:
           - DAY
           - ANY
         indexed:
+          type: boolean
+        manyValues:
           type: boolean
         stored:
           type: boolean
@@ -19951,6 +19957,8 @@ components:
           - DECIMAL
           - DAY
           - ANY
+        manyValues:
+          type: boolean
         name:
           type: string
         queryOptionSet:
@@ -22318,6 +22326,8 @@ components:
           - DAY
           - ANY
         indexed:
+          type: boolean
+        manyValues:
           type: boolean
         multiValued:
           type: boolean

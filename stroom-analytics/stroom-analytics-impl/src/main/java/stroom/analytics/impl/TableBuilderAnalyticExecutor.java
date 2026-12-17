@@ -572,6 +572,7 @@ public class TableBuilderAnalyticExecutor {
         // We don't filter table analytics as they are already filtered by the LMDB data store.
         final Predicate<Val[]> valFilter = Predicates.alwaysTrue();
         return new TableBuilderAnalyticFieldListConsumer(
+                analytic.ruleIdentity(),
                 searchRequest,
                 fieldIndex,
                 fieldValueExtractor,

@@ -54,6 +54,14 @@ public class FieldValueExtractor {
         return new FieldValue(indexField, val);
     }
 
+    /// Whether the data source says that a field can have many values.
+    ///
+    /// @param pos The position of the field in the field index.
+    /// @return True if it can.
+    public boolean isManyValues(final int pos) {
+        return pos >= 0 && pos < indexFields.length && indexFields[pos] != null && indexFields[pos].isManyValues();
+    }
+
     public List<FieldValue> convert(final List<StringFieldValue> stringValues) {
         final List<FieldValue> fieldValues = new ArrayList<>(indexFields.length);
         for (final StringFieldValue stringFieldValue : stringValues) {

@@ -247,6 +247,24 @@ public final class IndexEditorStories {
                                     .toSpyMatcher()));
                     DocEditors.expectNoProblems(play);
                 })
+                // A field that a document can have more than one value of shows so, and ticking Many
+                // Values on another saves it
+                .story("ManyValuesSaved", context -> render(context, false))
+                .withPlay(play -> {
+                    final Play screen = play.screen();
+                    play.waitFor(() -> play.expect(play.getByText("Many Values")).toBeInTheDocument());
+                    play.click(play.getByText("UserId"));
+                    play.click(play.getByRole("button", "Edit Selected Index Field"));
+                    final Query manyValues = screen.findByRole("checkbox", "Many Values");
+                    play.expect(manyValues).not().toBeChecked();
+                    play.click(manyValues);
+                    play.click(screen.getByRole("button", StroomDom.button("OK")));
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            RequestMatcher.put(UPDATE_FIELD).withJsonBodyContaining(
+                                    "{\"fieldName\": \"UserId\", \"indexField\": {\"manyValues\": true}}")
+                                    .toSpyMatcher()));
+                    DocEditors.expectNoProblems(play);
+                })
                 // The Fields tab (the default) as an editable partner for FieldsReadOnly
                 .story("FieldsEditable", context -> render(context, false, false))
                 .withPlay(play -> {

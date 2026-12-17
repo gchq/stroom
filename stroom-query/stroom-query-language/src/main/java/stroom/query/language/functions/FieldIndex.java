@@ -71,13 +71,16 @@ public class FieldIndex {
         }
     }
 
-    /// Says the types that a data source declares for its fields, as [#setFieldType] does for each.
+    /// Says the types that a data source declares for its fields, as [#setFieldType] does for each. A field that a
+    /// row can have more than one value of is a list.
     ///
     /// @param fields The fields, of which those with names are used.
     public void setFieldTypes(final Collection<QueryField> fields) {
         if (fields != null) {
             for (final QueryField field : fields) {
-                if (field != null) {
+                if (field != null && field.manyValues() && field.getFldName() != null) {
+                    fieldTypes.put(field.getFldName(), Type.LIST);
+                } else if (field != null) {
                     setFieldType(field.getFldName(), field.getFldType());
                 }
             }

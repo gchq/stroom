@@ -30,7 +30,8 @@ public class StreamingAnalyticFieldListConsumer extends AbstractAnalyticFieldLis
 
     private final ProcessLifecycleAware detectionConsumerProxy;
 
-    public StreamingAnalyticFieldListConsumer(final SearchRequest searchRequest,
+    public StreamingAnalyticFieldListConsumer(final String ruleIdentity,
+                                              final SearchRequest searchRequest,
                                               final FieldIndex fieldIndex,
                                               final FieldValueExtractor fieldValueExtractor,
                                               final ValuesConsumer valuesConsumer,
@@ -39,6 +40,7 @@ public class StreamingAnalyticFieldListConsumer extends AbstractAnalyticFieldLis
                                               final DetectionConsumerProxy detectionConsumerProxy,
                                               final Predicate<Val[]> valFilter) {
         super(
+                ruleIdentity,
                 searchRequest,
                 fieldIndex,
                 fieldValueExtractor,
