@@ -152,6 +152,9 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     // draft_translation_mapping, whose wrapper table is shown before its form ([#json]).
     private static final String DRAFT_TRANSLATION_MAPPING = "draft_translation_mapping";
     private static final String SURVEY_FEED = "survey_feed";
+    // The tools whose call shows a table (needs_showing) before the form that follows on the call made again.
+    private static final Set<String> SHOWS_BEFORE_ITS_FORM = Set.of(DRAFT_TRANSLATION_MAPPING, SURVEY_FEED,
+            "build_translation_xslt");
     private static final String UNCONFIRMED = "Not created: the user hasn't confirmed the index plan";
     private static final Pattern NEXT_CALL = Pattern.compile("next (\\{.*\\})\\. Once they accept it");
 
@@ -287,9 +290,10 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         }
         Map<String, Object> answer = client.json(tool, arguments);
         // A table shown first (the wrapper's, decided by the user 2026-12-07; the optional EventSource values',
-        // 2026-12-14; the source type field's, 2026-12-17); its form follows on the call after, made with the same
-        // arguments as an agent following the hint makes it. One table a call at most, each shown once.
-        for (int shown = 0; shown < 2 && (DRAFT_TRANSLATION_MAPPING.equals(tool) || SURVEY_FEED.equals(tool))
+        // 2026-12-14; the source type field's, the long values' and the users' Ids carrying a domain, 2026-12-17); its
+        // form follows on the call after, made with the same arguments as an agent following the hint makes it. One
+        // table a call at most, each shown once.
+        for (int shown = 0; shown < 2 && SHOWS_BEFORE_ITS_FORM.contains(tool)
                             && "needs_showing".equals(answer.get("status")); shown++) {
             tablesShown.add(String.valueOf(answer.get("table")));
             answer = client.json(tool, arguments);

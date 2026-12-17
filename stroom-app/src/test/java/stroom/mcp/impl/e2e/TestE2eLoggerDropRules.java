@@ -260,8 +260,13 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
 
     // What the catalogue says of the proposals, whatever it says.
     private String proposedText(final String build, final List<Long> raw, final List<Map<String, Object>> proposals) {
-        return McpTestClient.text(client.call(CATALOGUE, args("build", build, "stream_ids", raw, "proposals",
-                proposals)));
+        final Map<String, Object> arguments = args("build", build, "stream_ids", raw, "proposals", proposals);
+        final String text = McpTestClient.text(client.call(CATALOGUE, arguments));
+        // The long values' fields shown first (decided by the user 2026-12-17), their short form on the call made
+        // again with the same arguments, as an agent following the hint makes it.
+        return text.startsWith("{\"status\":\"needs_showing\"")
+                ? McpTestClient.text(client.call(CATALOGUE, arguments))
+                : text;
     }
 
     // Every set of the catalogue confirmed in its form until the catch-all is next (its table shown, its form
