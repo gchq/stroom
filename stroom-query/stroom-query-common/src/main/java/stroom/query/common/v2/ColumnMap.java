@@ -32,6 +32,7 @@ public class ColumnMap {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ColumnMap.class);
 
+    private final Map<Column, Column> newColumnToOriginalColumnMap;
     // Create inverse map.
     private final Map<Column, Column> originalColumnToNewColumnMap;
 
@@ -101,6 +102,7 @@ public class ColumnMap {
             }
         }
 
+        this.newColumnToOriginalColumnMap = newColumnToOriginalColumnMap;
         originalColumnToNewColumnMap = newColumnToOriginalColumnMap
                 .entrySet()
                 .stream()
@@ -190,5 +192,13 @@ public class ColumnMap {
 
     public Column getNewColumnFromOriginalColumn(final Column originalColumn) {
         return originalColumnToNewColumnMap.get(originalColumn);
+    }
+
+    /// Gets the stored column that a column asked for is read from.
+    ///
+    /// @param newColumn A column asked for.
+    /// @return The stored column it is read from, or null if it matches none.
+    public Column getOriginalColumnFromNewColumn(final Column newColumn) {
+        return newColumnToOriginalColumnMap.get(newColumn);
     }
 }

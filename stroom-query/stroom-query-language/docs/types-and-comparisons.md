@@ -754,7 +754,8 @@ In results, Plan B values and messages between nodes. Each has a byte for its ty
   UID lookups, the keys of the groups that table builder rules store, and what the hashes of distinct counts are
   made from. New bytes for the same value would give Plan B a second key, split a group in two and count a value
   twice. Decided 2026-11-26.
-- Stored values don't have to sort by their bytes. [Sort tables](#sort-tables) do that.
+- Stored values don't have to sort by their bytes. [Sort tables](#sort-tables) will do that, in an issue of their
+  own; until then a result held in LMDB is sorted in memory.
 - A datetime or duration with a part of a millisecond has a byte before it that is not the number of a type, and is
   compact: a datetime is 39 bits of the seconds since the start of year 1, a bit that says whether there is more, 10
   bits of milliseconds, another such bit, 10 of microseconds, another, and 10 of nanoseconds, filled with zeros to a
@@ -765,6 +766,9 @@ In results, Plan B values and messages between nodes. Each has a byte for its ty
   datetime was measured to save 0% to 7% of a row, which is too little to give up the keys that are stored.
 
 ### Sort tables
+
+Not built with this record: decided 2026-12-17 to be an issue of its own, as it needs testing and profiling. What was
+decided for it is kept here.
 
 The results table holds rows in no order, with values in their stored form. A sort is a table of its own, written
 when the sort is asked for, so the sort can be changed after the results are collected and the results are never
@@ -780,11 +784,21 @@ written again. A page of sorted rows is a range of the sort table.
 - A column's first byte is the place of nulls, and of the type in a column of `any`. The bytes of a descending column
   are inverted.
 - A column's format is applied when the key is made.
-- It is written when the search is complete. Until then rows are sorted in memory, as grouped values change as results
-  arrive.
-- The latest few are kept for a set of results, by a setting, and the one that was used longest ago is dropped. If
-  every column's direction is turned round then the same table is read backwards, unless `nulls first` or `nulls last`
-  is asked for.
+- Each sorted column has a table of its own, keyed by group, then time where rows are keyed by time, then the
+  column, then the row. A sort on several columns reads its first column's table and puts runs of equal values in
+  order by the others in memory.
+- It is written when a request needs it, while results arrive as well as after, and written again at a request if
+  rows have been written since. A read of a time range merges the table's runs for the times in it.
+- A column whose value comes from other rows, as a group's `first()` of its children, is sorted in memory, as
+  are the sorts of a table that asks for annotation fields, whose values are filled in as rows are read and can
+  change at any time.
+- The tables are in an LMDB environment of their own beside the results, as the results' only write transaction is
+  held while results arrive. A fetch makes and reads its tables in one read of the results.
+- A read of a time range with more than 1,000 runs, as an ungrouped analytic table can have, is sorted in memory.
+- A JMH benchmark compares tables with sorting in memory, by time to the first and a later page, time to make a
+  table and heap allocated, for 10k, 100k and 1M rows, grouped and not.
+- The latest few are kept for a set of results, by a setting, and the one that was used longest ago is dropped. A
+  table is never read backwards, as errors are always last and nulls can be put first or last.
 
 
 ## Why
@@ -2021,7 +2035,7 @@ content can change its meaning, so the branch isn't run against real content unt
      first value once, so a later row can't change it. A list in a column of durations that is grouped by is an
      array of each value's group, as it is where it isn't grouped. A value in the tick list of a column of lists is
      styled by the rule that it alone matches, not by one that another value of its list set off.
-8. Sorting and grouping by these rules, and then sort tables.
+8. Sorting and grouping by these rules.
    - **Decided for 8**, 2026-12-17: found today, a sort of text ignores case, numbers sort as doubles, a column with
      no format puts numbers before words, a column of durations sorts as one with no format, nothing has `nulls
      first` or `nulls last`, and a result held in LMDB is sorted by reading every row of a group on each fetch and
@@ -2053,8 +2067,8 @@ content can change its meaning, so the branch isn't run against real content unt
    - **Decided after 8a**, 2026-12-17: `countUnique()`, `countDistinct()` and `dcount()` count numbers that are
      equal as one value, as grouping does, so their hashes of whole doubles, floats, ints and decimals change, and
      a sketch kept from before the upgrade may count such a value twice; this is done with 8b. Join keys follow
-     "Grouping and joining" in a task of their own, 8d, after the sort tables. Each result keeps 4 sort tables by
-     default, a setting of the result store.
+     "Grouping and joining" in a task of their own, 8d, after 8c. Each result keeps 4 sort tables by default, a
+     setting of the result store.
    - **How 8b was built**, 2026-12-17: `Sort` has `caseSensitive` and `nulls` (`FIRST` or `LAST`), both optional
      and left out of JSON when absent, so a sort saved before reads as it did: ignoring case, with nulls first
      ascending and last descending. The sorter puts nulls, missing values and values the format can't read where
@@ -2070,6 +2084,20 @@ content can change its meaning, so the branch isn't run against real content unt
      user's choice); the direction can come after the options, and is refused if given twice; choosing Nulls First
      or Nulls Last where the sort already puts them clears it; `countUnique()` merges a list kept before key forms by
      key forms; and the comparator of values as they are, which nothing used, is gone.
+   - **Decided for 8c**, 2026-12-17: sort tables are an issue of their own, to be tested and profiled, rather than
+     part of this record's work; what was decided for them is in [Sort tables](#sort-tables). 8c is instead a fix
+     found while designing them: a result held in LMDB sorted the rows made for a fetch, reading each sorted column
+     where it was in the results, so a fetch whose columns had been moved sorted by another column.
+   - **How 8c was built**, 2026-12-17: a result held in LMDB puts each row made for a fetch in order by the values
+     of the stored row it was made from, as a result held in memory already did for moved columns, so a sort follows
+     its column wherever the fetch puts it. Review fixes: a stored row keeps each value once worked out, as the sort
+     and the row made for the fetch both read it; and a row made for a fetch matches its columns to the stored ones
+     as a sort does, by an equal column, then the same id and expression, then the same expression, so a copied
+     column shows the values that its sort reads rather than nulls, and a column whose expression has changed shows
+     nulls until the search is run again rather than the stored values of the old expression (the user's choice).
+     Found and left for an issue of its own (the user's choice): a result held in memory keeps, for each group, the
+     sort it was made with and the rows that sort kept, so a sort changed after the search doesn't change the order,
+     and couldn't give the true first rows if it did without keeping every row or searching again.
 9. The checker that fixes what is saved, where the fix is certain.
 
 Left for later, in no stage yet:

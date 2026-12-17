@@ -341,6 +341,99 @@ abstract class AbstractDataStoreTest {
                 .containsExactly("null x1", "2.5 x1", "5 x3", "5 x1", "A x1", "b x1", "ERR: bad x1");
     }
 
+    /// Checks that a sort follows its column when a fetch asks for the columns in another order.
+    void sortedMovedColumnTest() {
+        final Column number = Column.builder()
+                .id("Number")
+                .name("Number")
+                .expression(ParamUtil.create("Number"))
+                .sort(new Sort(0, SortDirection.ASCENDING))
+                .build();
+        final Column text = Column.builder()
+                .id("Text")
+                .name("Text")
+                .expression(ParamUtil.create("Text"))
+                .build();
+        final TableSettings tableSettings = TableSettings.builder()
+                .addColumns(number)
+                .addColumns(text)
+                .build();
+
+        final DataStore dataStore = create(tableSettings);
+        dataStore.accept(Val.of(ValLong.create(2), ValString.create("y")));
+        dataStore.accept(Val.of(ValLong.create(3), ValString.create("x")));
+        dataStore.accept(Val.of(ValLong.create(1), ValString.create("z")));
+        try {
+            dataStore.getCompletionState().signalComplete();
+            dataStore.getCompletionState().awaitCompletion();
+        } catch (final InterruptedException e) {
+            throw new RuntimeException(e.getMessage(), e);
+        }
+
+        // The columns are asked for in another order, still sorted by the number.
+        final TableSettings moved = tableSettings.copy()
+                .columns(List.of(text, number))
+                .build();
+        final ResultRequest tableResultRequest = ResultRequest.builder()
+                .componentId("componentX")
+                .addMappings(moved)
+                .requestedRange(new OffsetRange(0, 50))
+                .build();
+        final TableResult result = (TableResult) new TableResultCreator().create(dataStore, tableResultRequest);
+        assertThat(result.getRows())
+                .extracting(row -> row.getValues().get(1) + " " + row.getValues().get(0))
+                .containsExactly("1 z", "2 y", "3 x");
+    }
+
+    /// Checks that a column asked for with a new id and a stored column's expression shows that column's values, in
+    /// the order its sort reads them.
+    void sortedCopiedColumnTest() {
+        final Column number = Column.builder()
+                .id("Number")
+                .name("Number")
+                .expression(ParamUtil.create("Number"))
+                .sort(new Sort(0, SortDirection.ASCENDING))
+                .build();
+        final Column text = Column.builder()
+                .id("Text")
+                .name("Text")
+                .expression(ParamUtil.create("Text"))
+                .build();
+        final TableSettings tableSettings = TableSettings.builder()
+                .addColumns(number)
+                .addColumns(text)
+                .build();
+
+        final DataStore dataStore = create(tableSettings);
+        dataStore.accept(Val.of(ValLong.create(2), ValString.create("y")));
+        dataStore.accept(Val.of(ValLong.create(3), ValString.create("x")));
+        dataStore.accept(Val.of(ValLong.create(1), ValString.create("z")));
+        try {
+            dataStore.getCompletionState().signalComplete();
+            dataStore.getCompletionState().awaitCompletion();
+        } catch (final InterruptedException e) {
+            throw new RuntimeException(e.getMessage(), e);
+        }
+
+        // A copy of the number column, as a dashboard makes before the search is run again.
+        final Column copy = number.copy()
+                .id("Copy")
+                .name("Copy")
+                .build();
+        final TableSettings copied = tableSettings.copy()
+                .columns(List.of(copy, text))
+                .build();
+        final ResultRequest tableResultRequest = ResultRequest.builder()
+                .componentId("componentX")
+                .addMappings(copied)
+                .requestedRange(new OffsetRange(0, 50))
+                .build();
+        final TableResult result = (TableResult) new TableResultCreator().create(dataStore, tableResultRequest);
+        assertThat(result.getRows())
+                .extracting(row -> row.getValues().get(0) + " " + row.getValues().get(1))
+                .containsExactly("1 z", "2 y", "3 x");
+    }
+
     void countDistinctTest() {
         final TableSettings tableSettings = countDistinctTable();
         final DataStore dataStore = createUnlimitedDataStore(tableSettings);

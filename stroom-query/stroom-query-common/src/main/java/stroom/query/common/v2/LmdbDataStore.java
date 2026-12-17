@@ -1537,9 +1537,11 @@ public class LmdbDataStore implements DataStore {
                                     key,
                                     compiledColumns.getCompiledColumns(),
                                     storedValues);
+                            // A sort reads the stored row, whose columns are where the sort's are, not the
+                            // row made for the fetch, whose columns may have been moved.
                             mapper.create(item).forEach(row -> {
                                 totalRowCount.incrementAndGet();
-                                sortedItems.add(row);
+                                sortedItems.add(new SortedRow(row, item));
                             });
                         });
                     }
@@ -1551,7 +1553,8 @@ public class LmdbDataStore implements DataStore {
 
             // Finally transfer the sorted items to the result.
             long childCount = 0;
-            for (final Item item : sortedItems.getIterable()) {
+            for (final Item sorted : sortedItems.getIterable()) {
+                final Item item = ((SortedRow) sorted).row();
                 if (childCount >= limit) {
                     break;
                 }
@@ -1901,6 +1904,8 @@ public class LmdbDataStore implements DataStore {
         private final Key key;
         private final CompiledColumn[] compiledColumn;
         private final StoredValues storedValues;
+        // Each value as it is first worked out, as a sort and the row made for a fetch may both read it.
+        private Val[] values;
 
         public LmdbItem(final LmdbReadContext readContext,
                         final Key key,
@@ -1919,7 +1924,15 @@ public class LmdbDataStore implements DataStore {
 
         @Override
         public Val getValue(final int index) {
-            return readContext.createValue(key, storedValues, index);
+            if (values == null) {
+                values = new Val[compiledColumn.length];
+            }
+            Val value = values[index];
+            if (value == null) {
+                value = readContext.createValue(key, storedValues, index);
+                values[index] = value;
+            }
+            return value;
         }
 
         @Override
@@ -1983,6 +1996,34 @@ public class LmdbDataStore implements DataStore {
         @Override
         public boolean awaitCompletion(final long timeout, final TimeUnit unit) throws InterruptedException {
             return complete.await(timeout, unit);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A row made for a fetch, put in order by the values of the stored row it was made from.
+    private record SortedRow(Item row, Item source) implements Item {
+
+        @Override
+        public Key getKey() {
+            return row.getKey();
+        }
+
+        @Override
+        public Val getValue(final int index) {
+            return source.getValue(index);
+        }
+
+        @Override
+        public int size() {
+            return source.size();
+        }
+
+        @Override
+        public Val[] toArray() {
+            return source.toArray();
         }
     }
 }
