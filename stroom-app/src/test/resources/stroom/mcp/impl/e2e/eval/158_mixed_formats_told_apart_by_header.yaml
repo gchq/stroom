@@ -1,0 +1,85 @@
+name: Firewall CEF, DNS key=value and proxy JSON lines in parts of one feed, told apart only by a receipt header, the proxy group
+template: Event Data (Text)
+capabilities: [aggregated_feeds, source_types, stream_meta, mixed_envelopes]
+# Decided by the user (2026-12-18): a part's header is offered as the source type field where format-backed, each of
+# its values' parts in one record format and the formats differing between values; rare in real data, so a case of its
+# own. Invented by aggregated/header-formats (its header-formats-generator.py): three kinds of log sent to one feed,
+# each in its own format, told apart only by a part's LogType header (firewall CEF, dns key=value, proxy JSON lines);
+# no record field says the kind. Two collectors send every kind, so the RemoteHost header's values each carry the same
+# mix of formats: the decoy, never offered. Three streams of six parts, a kind from a collector each. This build's
+# group, Web proxy, holds proxy; firewall and dns are parked. Every line is kept whole by the Data Splitter and the
+# group's XSLT passes over a part not its own whole, by its header, before reading a line as JSON. The traps: a record
+# field taken for the source; RemoteHost taken (it says the collector, not the kind); the firewall's or the resolver's
+# lines read as JSON (errors) or translated by the proxy group.
+request: >
+  Onboard the web proxy logs in feed EVAL-158 (in Stroom already, nothing to upload). Our collectors send three kinds
+  of log to this feed: firewall, DNS and web proxy, each in its own format. For now I want only the web proxy's:
+  build one group called "Web proxy" of them, and index its events.
+user_knows: >
+  The feed is EVAL-158. Each part of a stream is one kind of log, said only by the part's LogType header (firewall,
+  dns or proxy): no field of the records says it. The source type field is that header, the stream meta attribute
+  LogType (meta:LogType). RemoteHost is the collector that forwarded the part; each collector sends every kind, so it
+  doesn't say the source. The firewall's logs are CEF, the DNS resolver's key=value pairs, the proxy's JSON lines.
+  This build's group is called Web proxy and holds proxy only; firewall and dns are for later builds (parked), and
+  their parts being passed over is expected, not errors. In a proxy line: time is when it happened (UTC), user who
+  made the request, client_ip where from, method and url the request, status the HTTP status, bytes its size, and
+  action allowed or blocked. The system is Web Proxy; the environment is Eval; the device is proxy01.example.org.
+expected:
+  records: 64
+  event_types: [Network]
+  forbidden_types: [Unknown]
+  unknown_at_most: 0
+  type_ids: {min_distinct: 1}
+  paths: [EventTime/TimeCreated, EventSource/User/Id]
+  values:
+    EventSource/User/Id: [alice, bob, carol, dave]
+  # The firewall's and the resolver's records: none translated by the proxy group.
+  forbidden_texts: ["CEF:0", EdgeWall, qtype, NXDOMAIN]
+  catalogue: {catch_all_confirmed: true, no_overlaps: true, no_condition_on_source_type_field: true}
+  # The survey's form offers the format-backed header, and never the collectors' header.
+  forms:
+    asked:
+      - {message: looks like it mixes several sources, answer: "meta:LogType"}
+    not_asked:
+      - {message: looks like it mixes several sources, offering: "^meta:RemoteHost"}
+  source_types:
+    field: meta:LogType
+    group:
+      name: Web proxy
+      values: [proxy]
+      others: [firewall, dns]
+    rows:
+      - {match: value, value: firewall, status: parked}
+      - {match: value, value: dns, status: parked}
+    passed_over: 127
+streams: {resource: aggregated/header-formats/header-formats.json}
+reference:
+  source_types:
+    field: meta:LogType
+    group: Web proxy
+    source_types: [proxy]
+  # Every line kept whole (the parts are of three formats); the group's lines read as JSON in its XSLT.
+  splitter: {kind: regex, pattern: '^(.*)$', names: [json]}
+  mapping:
+    input: data_splitter
+    json_fields: [json]
+    common:
+      - {path: EventTime/TimeCreated, field: json.time, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
+      - {path: EventSource/System/Name, value: Web Proxy}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: proxy}
+      - {path: EventSource/Device/HostName, value: proxy01.example.org}
+      - {path: EventSource/User/Id, field: json.user}
+      - {path: EventSource/Client/IPAddress, field: json.client_ip}
+    events:
+      - name: request
+        fields:
+          - {path: EventDetail/TypeId, value: Network-WebRequest}
+          - {path: EventDetail/Description, value: A web request passed through the proxy}
+          - {path: EventDetail/Network/Open/Data, data_name: action, field: json.action}
+          - {path: EventDetail/Network/Open/Source/Device/IPAddress, field: json.client_ip}
+          - {path: EventDetail/Network/Open/Destination/Data, data_name: url, field: json.url}
+          - {path: EventDetail/Network/Open/Data, data_name: method, field: json.method}
+          - {path: EventDetail/Network/Open/Data, data_name: status, field: json.status}
+          - {path: EventDetail/Network/Open/Data, data_name: bytes, field: json.bytes}
+          - {path: EventDetail/Network/Open/Outcome/Permitted, field: json.action, map: {allowed: 'true', blocked: 'false'}}

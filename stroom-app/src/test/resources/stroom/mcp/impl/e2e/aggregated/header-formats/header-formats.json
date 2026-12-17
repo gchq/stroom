@@ -1,0 +1,381 @@
+{
+ "streams": [
+  [
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "proxy",
+     "RemoteHost": "collector-02.example.org",
+     "ReceivedTime": "2026-12-18T09:02:52.000Z"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-18T09:00:05Z\", \"user\": \"alice\", \"client_ip\": \"10.20.1.41\", \"method\": \"GET\", \"url\": \"https://mail.example.org/inbox\", \"status\": 200, \"bytes\": 51735, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:00:43Z\", \"user\": \"alice\", \"client_ip\": \"10.20.0.151\", \"method\": \"POST\", \"url\": \"https://mail.example.org/inbox\", \"status\": 200, \"bytes\": 86134, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:00:44Z\", \"user\": \"dave\", \"client_ip\": \"10.20.1.53\", \"method\": \"POST\", \"url\": \"https://mail.example.org/inbox\", \"status\": 200, \"bytes\": 65377, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:01:17Z\", \"user\": \"dave\", \"client_ip\": \"10.20.1.158\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 89707, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:01:30Z\", \"user\": \"alice\", \"client_ip\": \"10.20.0.158\", \"method\": \"POST\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 78661, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:01:53Z\", \"user\": \"dave\", \"client_ip\": \"10.20.2.41\", \"method\": \"GET\", \"url\": \"https://mail.example.org/inbox\", \"status\": 403, \"bytes\": 77749, \"action\": \"blocked\"}",
+     "{\"time\": \"2026-12-18T09:02:33Z\", \"user\": \"bob\", \"client_ip\": \"10.20.1.169\", \"method\": \"GET\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 78287, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:02:39Z\", \"user\": \"carol\", \"client_ip\": \"10.20.1.81\", \"method\": \"POST\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 22846, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:02:43Z\", \"user\": \"carol\", \"client_ip\": \"10.20.1.206\", \"method\": \"GET\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 16088, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:02:47Z\", \"user\": \"alice\", \"client_ip\": \"10.20.1.50\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 403, \"bytes\": 35118, \"action\": \"blocked\"}"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "firewall",
+     "RemoteHost": "collector-02.example.org",
+     "ReceivedTime": "2026-12-18T09:06:08.000Z"
+    },
+    "lines": [
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:03:23 src=10.20.0.54 spt=43210 dst=203.0.113.34 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 09:03:39 src=10.20.3.24 spt=42656 dst=203.0.113.7 dpt=22 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:03:47 src=10.20.3.173 spt=40519 dst=203.0.113.19 dpt=80 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:04:17 src=10.20.2.183 spt=42730 dst=203.0.113.6 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 09:04:21 src=10.20.2.143 spt=44486 dst=203.0.113.42 dpt=22 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 09:04:41 src=10.20.2.2 spt=51528 dst=203.0.113.7 dpt=22 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:04:53 src=10.20.1.21 spt=53234 dst=203.0.113.22 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:05:28 src=10.20.0.101 spt=48783 dst=203.0.113.48 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:06:03 src=10.20.0.200 spt=50361 dst=203.0.113.38 dpt=80 proto=TCP act=allow"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "proxy",
+     "RemoteHost": "collector-01.example.org",
+     "ReceivedTime": "2026-12-18T09:08:25.000Z"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-18T09:06:20Z\", \"user\": \"alice\", \"client_ip\": \"10.20.0.26\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 976, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:06:35Z\", \"user\": \"dave\", \"client_ip\": \"10.20.3.103\", \"method\": \"POST\", \"url\": \"https://mail.example.org/inbox\", \"status\": 200, \"bytes\": 23214, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:06:54Z\", \"user\": \"bob\", \"client_ip\": \"10.20.1.129\", \"method\": \"GET\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 33197, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:06:58Z\", \"user\": \"carol\", \"client_ip\": \"10.20.2.70\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 403, \"bytes\": 1600, \"action\": \"blocked\"}",
+     "{\"time\": \"2026-12-18T09:07:26Z\", \"user\": \"alice\", \"client_ip\": \"10.20.1.101\", \"method\": \"POST\", \"url\": \"https://news.example.com/today\", \"status\": 403, \"bytes\": 88163, \"action\": \"blocked\"}",
+     "{\"time\": \"2026-12-18T09:07:33Z\", \"user\": \"alice\", \"client_ip\": \"10.20.2.31\", \"method\": \"POST\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 12786, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:07:36Z\", \"user\": \"bob\", \"client_ip\": \"10.20.1.100\", \"method\": \"GET\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 10028, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:07:42Z\", \"user\": \"dave\", \"client_ip\": \"10.20.1.151\", \"method\": \"GET\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 54222, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:08:20Z\", \"user\": \"alice\", \"client_ip\": \"10.20.3.36\", \"method\": \"POST\", \"url\": \"https://mail.example.org/inbox\", \"status\": 200, \"bytes\": 65256, \"action\": \"allowed\"}"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "firewall",
+     "RemoteHost": "collector-01.example.org",
+     "ReceivedTime": "2026-12-18T09:11:15.000Z"
+    },
+    "lines": [
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:08:52 src=10.20.2.12 spt=44418 dst=203.0.113.32 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:08:53 src=10.20.0.155 spt=56619 dst=203.0.113.49 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:08:58 src=10.20.2.234 spt=40254 dst=203.0.113.2 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:08:59 src=10.20.0.126 spt=54696 dst=203.0.113.35 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:09:15 src=10.20.3.108 spt=57824 dst=203.0.113.10 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:09:32 src=10.20.3.74 spt=41600 dst=203.0.113.3 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 09:10:07 src=10.20.1.122 spt=55980 dst=203.0.113.29 dpt=22 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:10:11 src=10.20.0.80 spt=51886 dst=203.0.113.31 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:10:34 src=10.20.0.209 spt=44571 dst=203.0.113.34 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:10:44 src=10.20.0.223 spt=48100 dst=203.0.113.7 dpt=80 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 09:11:00 src=10.20.3.118 spt=42473 dst=203.0.113.21 dpt=22 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:11:10 src=10.20.3.181 spt=48381 dst=203.0.113.23 dpt=80 proto=TCP act=allow"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "dns",
+     "RemoteHost": "collector-01.example.org",
+     "ReceivedTime": "2026-12-18T09:16:07.000Z"
+    },
+    "lines": [
+     "ts=2026-12-18T09:11:15Z client=10.20.1.83 query=news.example.com qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:11:21Z client=10.20.0.8 query=news.example.com qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:11:47Z client=10.20.0.31 query=intranet.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:12:17Z client=10.20.2.18 query=mail.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:12:30Z client=10.20.0.107 query=news.example.com qtype=AAAA rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:12:59Z client=10.20.1.242 query=mail.example.org qtype=A rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:13:17Z client=10.20.3.166 query=files.example.net qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:13:55Z client=10.20.1.146 query=mail.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:14:23Z client=10.20.3.206 query=mail.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:14:46Z client=10.20.1.28 query=files.example.net qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:15:26Z client=10.20.0.250 query=mail.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:16:02Z client=10.20.3.41 query=intranet.example.org qtype=AAAA rcode=NOERROR resolver=dns01"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "dns",
+     "RemoteHost": "collector-02.example.org",
+     "ReceivedTime": "2026-12-18T09:19:41.000Z"
+    },
+    "lines": [
+     "ts=2026-12-18T09:16:25Z client=10.20.1.31 query=intranet.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:17:00Z client=10.20.0.14 query=files.example.net qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:17:22Z client=10.20.2.199 query=intranet.example.org qtype=A rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:17:55Z client=10.20.0.194 query=mail.example.org qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:17:59Z client=10.20.2.39 query=mail.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:18:04Z client=10.20.1.139 query=news.example.com qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:18:33Z client=10.20.0.6 query=mail.example.org qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:18:55Z client=10.20.1.101 query=mail.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:19:07Z client=10.20.2.46 query=files.example.net qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:19:08Z client=10.20.0.134 query=mail.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:19:36Z client=10.20.0.172 query=files.example.net qtype=AAAA rcode=NXDOMAIN resolver=dns01"
+    ]
+   }
+  ],
+  [
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "firewall",
+     "RemoteHost": "collector-02.example.org",
+     "ReceivedTime": "2026-12-18T09:22:25.000Z"
+    },
+    "lines": [
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:20:12 src=10.20.1.59 spt=52985 dst=203.0.113.23 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:20:13 src=10.20.3.17 spt=56779 dst=203.0.113.9 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 09:20:21 src=10.20.3.34 spt=54514 dst=203.0.113.15 dpt=80 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:20:40 src=10.20.2.48 spt=47490 dst=203.0.113.20 dpt=80 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:21:05 src=10.20.2.199 spt=47835 dst=203.0.113.21 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:21:32 src=10.20.3.79 spt=50003 dst=203.0.113.29 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:21:35 src=10.20.1.198 spt=49416 dst=203.0.113.44 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:22:05 src=10.20.3.107 spt=50965 dst=203.0.113.16 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:22:20 src=10.20.1.186 spt=53167 dst=203.0.113.46 dpt=80 proto=TCP act=allow"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "proxy",
+     "RemoteHost": "collector-01.example.org",
+     "ReceivedTime": "2026-12-18T09:26:36.000Z"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-18T09:22:42Z\", \"user\": \"dave\", \"client_ip\": \"10.20.2.110\", \"method\": \"GET\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 553, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:22:55Z\", \"user\": \"alice\", \"client_ip\": \"10.20.2.12\", \"method\": \"GET\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 69286, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:23:15Z\", \"user\": \"bob\", \"client_ip\": \"10.20.1.248\", \"method\": \"POST\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 86079, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:23:46Z\", \"user\": \"alice\", \"client_ip\": \"10.20.2.63\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 51291, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:24:12Z\", \"user\": \"bob\", \"client_ip\": \"10.20.2.21\", \"method\": \"GET\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 83949, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:24:35Z\", \"user\": \"dave\", \"client_ip\": \"10.20.3.104\", \"method\": \"POST\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 38164, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:25:04Z\", \"user\": \"dave\", \"client_ip\": \"10.20.3.149\", \"method\": \"POST\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 67310, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:25:36Z\", \"user\": \"alice\", \"client_ip\": \"10.20.1.189\", \"method\": \"POST\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 83175, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:26:12Z\", \"user\": \"alice\", \"client_ip\": \"10.20.0.31\", \"method\": \"POST\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 25110, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:26:17Z\", \"user\": \"alice\", \"client_ip\": \"10.20.0.123\", \"method\": \"GET\", \"url\": \"https://mail.example.org/inbox\", \"status\": 403, \"bytes\": 55569, \"action\": \"blocked\"}",
+     "{\"time\": \"2026-12-18T09:26:18Z\", \"user\": \"bob\", \"client_ip\": \"10.20.0.228\", \"method\": \"POST\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 87005, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:26:31Z\", \"user\": \"bob\", \"client_ip\": \"10.20.0.156\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 63641, \"action\": \"allowed\"}"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "dns",
+     "RemoteHost": "collector-01.example.org",
+     "ReceivedTime": "2026-12-18T09:31:55.000Z"
+    },
+    "lines": [
+     "ts=2026-12-18T09:27:07Z client=10.20.3.75 query=intranet.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:27:28Z client=10.20.2.40 query=intranet.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:27:43Z client=10.20.1.167 query=files.example.net qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:28:23Z client=10.20.1.97 query=news.example.com qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:28:51Z client=10.20.1.236 query=intranet.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:28:55Z client=10.20.0.128 query=news.example.com qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:29:09Z client=10.20.0.86 query=files.example.net qtype=AAAA rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:29:44Z client=10.20.2.205 query=news.example.com qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:30:10Z client=10.20.1.144 query=mail.example.org qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:30:36Z client=10.20.2.116 query=files.example.net qtype=A rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:31:15Z client=10.20.1.82 query=files.example.net qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:31:50Z client=10.20.2.57 query=intranet.example.org qtype=A rcode=NOERROR resolver=dns01"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "proxy",
+     "RemoteHost": "collector-02.example.org",
+     "ReceivedTime": "2026-12-18T09:35:38.000Z"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-18T09:32:02Z\", \"user\": \"alice\", \"client_ip\": \"10.20.1.91\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 87700, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:32:28Z\", \"user\": \"dave\", \"client_ip\": \"10.20.1.46\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 59190, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:32:36Z\", \"user\": \"carol\", \"client_ip\": \"10.20.2.163\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 30946, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:33:04Z\", \"user\": \"bob\", \"client_ip\": \"10.20.0.129\", \"method\": \"POST\", \"url\": \"https://mail.example.org/inbox\", \"status\": 200, \"bytes\": 23562, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:33:43Z\", \"user\": \"dave\", \"client_ip\": \"10.20.0.156\", \"method\": \"GET\", \"url\": \"https://mail.example.org/inbox\", \"status\": 200, \"bytes\": 80837, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:34:19Z\", \"user\": \"bob\", \"client_ip\": \"10.20.3.49\", \"method\": \"GET\", \"url\": \"https://mail.example.org/inbox\", \"status\": 200, \"bytes\": 41553, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:34:26Z\", \"user\": \"bob\", \"client_ip\": \"10.20.1.35\", \"method\": \"POST\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 56173, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:34:29Z\", \"user\": \"bob\", \"client_ip\": \"10.20.0.34\", \"method\": \"GET\", \"url\": \"https://mail.example.org/inbox\", \"status\": 200, \"bytes\": 23502, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:34:43Z\", \"user\": \"dave\", \"client_ip\": \"10.20.1.203\", \"method\": \"POST\", \"url\": \"https://intranet.example.org/home\", \"status\": 403, \"bytes\": 52395, \"action\": \"blocked\"}",
+     "{\"time\": \"2026-12-18T09:35:12Z\", \"user\": \"dave\", \"client_ip\": \"10.20.2.29\", \"method\": \"GET\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 30344, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:35:13Z\", \"user\": \"carol\", \"client_ip\": \"10.20.0.117\", \"method\": \"GET\", \"url\": \"https://intranet.example.org/home\", \"status\": 403, \"bytes\": 28954, \"action\": \"blocked\"}",
+     "{\"time\": \"2026-12-18T09:35:33Z\", \"user\": \"alice\", \"client_ip\": \"10.20.0.238\", \"method\": \"GET\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 65151, \"action\": \"allowed\"}"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "firewall",
+     "RemoteHost": "collector-01.example.org",
+     "ReceivedTime": "2026-12-18T09:39:42.000Z"
+    },
+    "lines": [
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:35:54 src=10.20.1.111 spt=43061 dst=203.0.113.41 dpt=80 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:36:27 src=10.20.2.116 spt=49974 dst=203.0.113.39 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:37:04 src=10.20.0.249 spt=41801 dst=203.0.113.9 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:37:09 src=10.20.3.116 spt=52935 dst=203.0.113.27 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 09:37:48 src=10.20.1.98 spt=57735 dst=203.0.113.6 dpt=80 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:38:25 src=10.20.0.149 spt=49139 dst=203.0.113.9 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:39:00 src=10.20.0.41 spt=48555 dst=203.0.113.25 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:39:21 src=10.20.3.177 spt=49333 dst=203.0.113.19 dpt=80 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 09:39:37 src=10.20.3.116 spt=43813 dst=203.0.113.23 dpt=443 proto=TCP act=deny"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "dns",
+     "RemoteHost": "collector-02.example.org",
+     "ReceivedTime": "2026-12-18T09:42:39.000Z"
+    },
+    "lines": [
+     "ts=2026-12-18T09:40:13Z client=10.20.0.9 query=mail.example.org qtype=AAAA rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:40:40Z client=10.20.2.191 query=files.example.net qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:41:06Z client=10.20.3.57 query=mail.example.org qtype=A rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:41:40Z client=10.20.2.150 query=mail.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:42:13Z client=10.20.3.67 query=news.example.com qtype=AAAA rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:42:31Z client=10.20.2.196 query=news.example.com qtype=A rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:42:32Z client=10.20.0.230 query=intranet.example.org qtype=AAAA rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:42:33Z client=10.20.3.217 query=news.example.com qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:42:34Z client=10.20.0.41 query=news.example.com qtype=AAAA rcode=NXDOMAIN resolver=dns01"
+    ]
+   }
+  ],
+  [
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "proxy",
+     "RemoteHost": "collector-01.example.org",
+     "ReceivedTime": "2026-12-18T09:46:44.000Z"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-18T09:43:14Z\", \"user\": \"carol\", \"client_ip\": \"10.20.3.36\", \"method\": \"GET\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 403, \"bytes\": 61025, \"action\": \"blocked\"}",
+     "{\"time\": \"2026-12-18T09:43:41Z\", \"user\": \"alice\", \"client_ip\": \"10.20.3.20\", \"method\": \"GET\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 967, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:43:49Z\", \"user\": \"dave\", \"client_ip\": \"10.20.3.127\", \"method\": \"GET\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 36113, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:43:55Z\", \"user\": \"bob\", \"client_ip\": \"10.20.2.226\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 49815, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:44:27Z\", \"user\": \"dave\", \"client_ip\": \"10.20.0.45\", \"method\": \"GET\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 403, \"bytes\": 53135, \"action\": \"blocked\"}",
+     "{\"time\": \"2026-12-18T09:44:46Z\", \"user\": \"dave\", \"client_ip\": \"10.20.2.133\", \"method\": \"GET\", \"url\": \"https://mail.example.org/inbox\", \"status\": 403, \"bytes\": 68337, \"action\": \"blocked\"}",
+     "{\"time\": \"2026-12-18T09:44:57Z\", \"user\": \"alice\", \"client_ip\": \"10.20.0.62\", \"method\": \"GET\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 75682, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:45:25Z\", \"user\": \"dave\", \"client_ip\": \"10.20.2.238\", \"method\": \"GET\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 36814, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:45:52Z\", \"user\": \"carol\", \"client_ip\": \"10.20.1.71\", \"method\": \"POST\", \"url\": \"https://mail.example.org/inbox\", \"status\": 200, \"bytes\": 56289, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:46:23Z\", \"user\": \"carol\", \"client_ip\": \"10.20.0.180\", \"method\": \"GET\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 20420, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:46:39Z\", \"user\": \"alice\", \"client_ip\": \"10.20.0.139\", \"method\": \"GET\", \"url\": \"https://intranet.example.org/home\", \"status\": 403, \"bytes\": 70562, \"action\": \"blocked\"}"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "firewall",
+     "RemoteHost": "collector-01.example.org",
+     "ReceivedTime": "2026-12-18T09:51:53.000Z"
+    },
+    "lines": [
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:47:00 src=10.20.1.112 spt=58824 dst=203.0.113.20 dpt=80 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 09:47:38 src=10.20.2.178 spt=44700 dst=203.0.113.26 dpt=80 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 09:48:09 src=10.20.3.242 spt=50483 dst=203.0.113.25 dpt=22 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:48:45 src=10.20.0.97 spt=51627 dst=203.0.113.20 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:49:06 src=10.20.3.101 spt=54463 dst=203.0.113.15 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:49:32 src=10.20.2.10 spt=52717 dst=203.0.113.43 dpt=80 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:50:07 src=10.20.0.198 spt=46618 dst=203.0.113.7 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:50:44 src=10.20.3.156 spt=55169 dst=203.0.113.6 dpt=80 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:50:56 src=10.20.3.140 spt=58582 dst=203.0.113.46 dpt=80 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:50:57 src=10.20.1.240 spt=47999 dst=203.0.113.45 dpt=80 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:51:32 src=10.20.3.117 spt=42935 dst=203.0.113.50 dpt=80 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 09:51:48 src=10.20.1.116 spt=51702 dst=203.0.113.40 dpt=80 proto=TCP act=deny"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "proxy",
+     "RemoteHost": "collector-02.example.org",
+     "ReceivedTime": "2026-12-18T09:55:18.000Z"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-18T09:51:55Z\", \"user\": \"bob\", \"client_ip\": \"10.20.0.27\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 35159, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:52:31Z\", \"user\": \"dave\", \"client_ip\": \"10.20.2.32\", \"method\": \"POST\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 89721, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:53:06Z\", \"user\": \"alice\", \"client_ip\": \"10.20.3.200\", \"method\": \"GET\", \"url\": \"https://files.example.net/q3.xlsx\", \"status\": 200, \"bytes\": 70163, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:53:11Z\", \"user\": \"dave\", \"client_ip\": \"10.20.0.5\", \"method\": \"GET\", \"url\": \"https://mail.example.org/inbox\", \"status\": 403, \"bytes\": 24442, \"action\": \"blocked\"}",
+     "{\"time\": \"2026-12-18T09:53:32Z\", \"user\": \"alice\", \"client_ip\": \"10.20.1.109\", \"method\": \"GET\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 28361, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:53:45Z\", \"user\": \"alice\", \"client_ip\": \"10.20.0.116\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 403, \"bytes\": 23674, \"action\": \"blocked\"}",
+     "{\"time\": \"2026-12-18T09:54:25Z\", \"user\": \"dave\", \"client_ip\": \"10.20.3.32\", \"method\": \"GET\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 52924, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:54:46Z\", \"user\": \"dave\", \"client_ip\": \"10.20.1.58\", \"method\": \"POST\", \"url\": \"https://news.example.com/today\", \"status\": 403, \"bytes\": 36894, \"action\": \"blocked\"}",
+     "{\"time\": \"2026-12-18T09:54:55Z\", \"user\": \"bob\", \"client_ip\": \"10.20.1.240\", \"method\": \"GET\", \"url\": \"https://news.example.com/today\", \"status\": 200, \"bytes\": 17094, \"action\": \"allowed\"}",
+     "{\"time\": \"2026-12-18T09:55:13Z\", \"user\": \"carol\", \"client_ip\": \"10.20.2.117\", \"method\": \"GET\", \"url\": \"https://intranet.example.org/home\", \"status\": 200, \"bytes\": 78266, \"action\": \"allowed\"}"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "dns",
+     "RemoteHost": "collector-02.example.org",
+     "ReceivedTime": "2026-12-18T09:59:22.000Z"
+    },
+    "lines": [
+     "ts=2026-12-18T09:55:27Z client=10.20.1.226 query=news.example.com qtype=A rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:55:30Z client=10.20.2.194 query=files.example.net qtype=A rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:56:02Z client=10.20.3.5 query=mail.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:56:14Z client=10.20.1.226 query=news.example.com qtype=AAAA rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:56:43Z client=10.20.1.87 query=files.example.net qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:57:03Z client=10.20.0.120 query=news.example.com qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:57:11Z client=10.20.0.107 query=files.example.net qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:57:51Z client=10.20.1.106 query=files.example.net qtype=AAAA rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:58:09Z client=10.20.2.44 query=mail.example.org qtype=A rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:58:21Z client=10.20.3.87 query=mail.example.org qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T09:58:45Z client=10.20.0.15 query=news.example.com qtype=AAAA rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T09:59:17Z client=10.20.0.100 query=news.example.com qtype=A rcode=NXDOMAIN resolver=dns01"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "firewall",
+     "RemoteHost": "collector-02.example.org",
+     "ReceivedTime": "2026-12-18T10:02:34.000Z"
+    },
+    "lines": [
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 09:59:44 src=10.20.1.129 spt=40705 dst=203.0.113.44 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 10:00:12 src=10.20.3.145 spt=50046 dst=203.0.113.31 dpt=443 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 10:00:19 src=10.20.3.136 spt=51782 dst=203.0.113.42 dpt=22 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 10:00:25 src=10.20.2.68 spt=46235 dst=203.0.113.2 dpt=80 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 10:00:40 src=10.20.1.94 spt=46951 dst=203.0.113.25 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 10:01:00 src=10.20.3.80 spt=51601 dst=203.0.113.9 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 10:01:03 src=10.20.3.217 spt=53149 dst=203.0.113.35 dpt=443 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 10:01:29 src=10.20.3.101 spt=52443 dst=203.0.113.22 dpt=22 proto=TCP act=allow",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 10:01:45 src=10.20.3.78 spt=55249 dst=203.0.113.30 dpt=443 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|101|Connection denied|6|rt=Dec 18 2026 10:02:21 src=10.20.0.156 spt=59624 dst=203.0.113.44 dpt=80 proto=TCP act=deny",
+     "CEF:0|Acme|EdgeWall|4.2|100|Connection allowed|3|rt=Dec 18 2026 10:02:29 src=10.20.3.89 spt=54493 dst=203.0.113.44 dpt=443 proto=TCP act=allow"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-158",
+     "LogType": "dns",
+     "RemoteHost": "collector-01.example.org",
+     "ReceivedTime": "2026-12-18T10:05:45.000Z"
+    },
+    "lines": [
+     "ts=2026-12-18T10:02:49Z client=10.20.2.112 query=mail.example.org qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T10:03:16Z client=10.20.1.173 query=news.example.com qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T10:03:45Z client=10.20.0.165 query=intranet.example.org qtype=A rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T10:03:56Z client=10.20.2.15 query=mail.example.org qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T10:04:29Z client=10.20.2.112 query=mail.example.org qtype=AAAA rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T10:04:57Z client=10.20.0.41 query=files.example.net qtype=AAAA rcode=NOERROR resolver=dns01",
+     "ts=2026-12-18T10:05:17Z client=10.20.2.44 query=mail.example.org qtype=A rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T10:05:18Z client=10.20.0.199 query=files.example.net qtype=A rcode=NXDOMAIN resolver=dns01",
+     "ts=2026-12-18T10:05:40Z client=10.20.3.124 query=intranet.example.org qtype=AAAA rcode=NOERROR resolver=dns01"
+    ]
+   }
+  ]
+ ]
+}

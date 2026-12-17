@@ -51,7 +51,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// the directory controllers' events are wanted, and a processor filter can't read a part's headers, so the earliest
 /// cull is the group's XSLT, a part at a time.
 ///
-/// The build surveys the feed with the attribute named (`meta:<Attribute>`, never found unasked), each part's
+/// The build surveys the feed with the attribute named (`meta:<Attribute>`, put to the user first), each part's
 /// records counted by its value; the registry's rows are list-member rows (`AD DS ∈ Active Directory Domain
 /// Services`, and `DNS in DNS Server` in ASCII); a group of AD DS is classified, drafted and built, its pipeline
 /// stepped and processed: only the controllers' parts' records become Events, every other part's passed over whole

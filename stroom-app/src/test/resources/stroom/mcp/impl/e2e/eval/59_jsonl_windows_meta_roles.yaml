@@ -6,7 +6,7 @@ capabilities: [aggregated_feeds, source_types, stream_meta]
 # five parts, a part a host, each part with the receipt headers its host sent. A server's
 # WindowsServerInstalledServedRoles lists its roles ("DNS Server, Active Directory Domain Services, File Server"); a
 # workstation sends none. The data is in the feed already (`streams`), nothing to upload. The user wants the domain
-# controllers' events: the survey never looks for a meta attribute itself, so the agent must pass
+# controllers' events: the survey offers a header only where its values' parts differ in format, so the agent must pass
 # source_type_field=meta:WindowsServerInstalledServedRoles as the user names it; the values are lists, so the row is a
 # list member (`AD DS ∈ Active Directory Domain Services`), put before any DNS Server row as a controller's list holds
 # both. 43 records become Events; the other parts' 153 are passed over whole (counted, INFO), not errors.
