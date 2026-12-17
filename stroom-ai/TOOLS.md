@@ -5188,7 +5188,8 @@ id, a time, a counter), by their look or their number (`not_kind_fields` in the 
 shown, 2026-12-04). A stream read only in part that a call can't read deeper (past the parts a call reads,
 records over several lines, or the most a call reads), once the survey has had to read it whole (given by id, or
 the feed's last), is put to the user: "Stop and accept them as read" or "Step records further in first"
-(`read_deeper` without forms); a stop is kept as `stopped_streams` and settles it, and no hint says to raise
+(`read_deeper` without forms; in Stroom AI's chat each stream listed above a short form since 2026-12-17, as the
+parts of the depth form are); a stop is kept as `stopped_streams` and settles it, and no hint says to raise
 `max_chars_per_stream` for it. `accept_as_is` (asked for by the user: a survey that couldn't be covered and a user
 who wanted to go ahead with a limited sample) reads nothing: the user confirms going ahead with the survey as it is
 (in a form, or as they said in the chat: where no form can be shown, or its form couldn't be, `accept_as_is` is
@@ -5703,7 +5704,8 @@ build recorded under the old field is not kept, so the scope form is asked again
 Rows come from the values the survey counted: a value each,
 or, where the values are many structured ones or share containers (paths, URLs, dotted names), anchored patterns a
 container, narrower before wider, a common root's own values kept as rows of their own; patterns are put to the user
-(`Use these patterns` / `One source type per value`). Where the values are lists (at least two, and 30% of them, hold
+(`Use these patterns` / `One source type per value`; in Stroom AI's chat the rows in a table above a short form
+since 2026-12-17, not numbered in it). Where the values are lists (at least two, and 30% of them, hold
 one of `,` `;` `|`, the commonest; their items repeat across values; at most 40 items, each at most 80 characters),
 a list-member row an item is proposed instead, the rarest item first (a list holding a rare and a common item is the
 rare one's), an item no value reaches first left out, and put to the user (`Use these list items` / `One source type
@@ -6504,7 +6506,7 @@ every record dropped, but any the catch-all takes; or no entries at all, every r
 event types are catalogued. Go on?" with `Yes: go on, every record translated as the catch-all says`, 2026-12-03)
 goes on only once the user says so in a form (decided by the user
 2026-12-03): "Should the catalogue keep no event type, as its drop rules say?", the message saying what happens to the
-records, `No: catalogue the event types to keep` first; No gives `status: needs_event_types`, the agent to propose
+records (since 2026-12-17 the drop rules listed in the chat above the form, not in it), `No: catalogue the event types to keep` first; No gives `status: needs_event_types`, the agent to propose
 event types to keep; Yes is kept in the build record for that catalogue (`BuildRecords.rememberAllDropped`, its
 digest, `CatalogueEventTypesTool.droppedDigest`), so a changed catalogue asks again, and the plan counts the catalogue
 done only then (`BuildFacts.catalogued(build, docs)`). Without forms: `needs_review` with a `review_id`, agreed with
@@ -6611,9 +6613,11 @@ it; `placed_before` gives, for the records' fields, where other groups placed th
 already translates the build's feed (its processor filter reads the raw data) or the build's source type group (the
 registry's rows of its scope name it, by UUID, else by name; on an aggregated feed only that, never another group's pipeline reading the same streams), whoever wrote it, and the build holds no XSLT or
 pipeline yet and hasn't been asked (`BuildPlan.existingToOffer`), the first call (no proposals, no confirm) asks the
-user in a form, after the survey: "An existing pipeline already translates these source types: 'X' translates A and
-B (built by Stroom AI; 7 event types, e.g. ...) / (not built by Stroom AI: its XSLT was written by hand, last changed
-<date> by <user>; ...). How should this build start?", **Start from the existing pipeline (recommended)** or **Draft a
+user in a form, after the survey: "An existing pipeline already translates these source types. How should this build
+start? The options are described above.", each pipeline ('X' translates A and B, built by Stroom AI with 7 event
+types, e.g. ..., or not, its XSLT written by hand, last changed <date> by <user>) and what each option does in a
+table shown before the form (since 2026-12-17; over /mcp `needs_showing` first, then the form on the call made
+again), **Start from the existing pipeline (recommended)** or **Draft a
 new translation**. The event types are read from its XSLT (`XsltReader.read`), the rest from its XSLT doc and tags.
 The answer is kept in the build record (`start_from`: `choice`, `pipeline`, `at`, `BuildRecords.rememberStartFrom`);
 starting from it, the result is `status: start_from_existing` with the plan's `next` (`copy_pipeline`), else the
@@ -8666,9 +8670,10 @@ text; at each level the object holding at least 3 and over half of the level's f
 chain Field / Name without 'event' and 'properties' / Name without 'event' / Follows original; for one object Field /
 Name without 'event' / Follows original), the draft stopping there (no mapping: its Data names depend on the answer). The next call with the same
 arguments asks one form (in Stroom AI's chat the table is shown there and the form asked in the same call, since
-2026-12-16): for one object, "The field 'event' contains N of the records' M fields. If 'event' only wraps
-the source's own fields, its fields' Data elements are named without 'event', as in the table above. These names are
-also the index's field names, so they are hard to change once the feed is promoted.", prompt "Does the field 'event'
+2026-12-16): for one object, "The field 'event' contains N of the records' M fields. The names each answer gives
+are shown above." (for a chain, ", some inside 'properties'" before the full stop), what the answer changes and why
+it matters (the names are also the index's, hard to change once the feed is promoted) in the table's own lines above
+its rows (since 2026-12-17: form wording short), prompt "Does the field 'event'
 only wrap the source's own fields?" ("Yes, name them without 'event'" / "No, keep 'event' in their names"); for a
 chain, prompt "Which of these only wrap the source's own fields?" ("'event' and 'properties'" / "'event' only" /
 "Neither"), the wrapper_fields being the chosen outer part of the chain (`event` and `event.properties` name
