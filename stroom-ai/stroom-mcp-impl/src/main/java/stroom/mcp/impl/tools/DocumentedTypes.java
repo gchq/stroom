@@ -97,6 +97,10 @@ final class DocumentedTypes {
                                           + "of?";
     /// The question put after a call that found nothing.
     static final String FURTHER_QUESTION = "Search further for the documented event types not found yet?";
+    // The keys of the marks of the types listed before each form ([ShownAgain#asking]).
+    private static final String DECIDE_SHOWN = "documented_decide_shown";
+    private static final String SETTLE_SHOWN = "documented_settle_shown";
+    private static final String FURTHER_SHOWN = "documented_further_shown";
     /// The question put once the search is done or stopped.
     static final String SETTLE_QUESTION = "Keep the documented event types not found, or leave them out?";
     /// The answers.
@@ -365,7 +369,20 @@ final class DocumentedTypes {
                 ? "as documented "
                 : "") + "but not seen yet, or leave them out of the catalogue?";
         final String question = question(DECIDE_QUESTION, pending);
-        final Optional<Map<String, String>> chosen = answers(calling, question, message, pending,
+        // The types listed in the chat before the form, its message short (decided by the user 2026-12-17: form
+        // wording short, supporting detail in the chat before the form).
+        final ShownAgain.Asking asking = asking(calling, question, DECIDE_SHOWN, listedBy(pending) + " "
+                                                                                + pending.size() + " event type(s) "
+                                                                                + "the build's sample has no record "
+                                                                                + "of:\n\n" + listed(lines),
+                listedBy(pending) + " " + pending.size() + " event type(s) the build's sample has no record of "
+                + "(listed above). Search the whole feed for them, keep them " + (documentedOnly(pending)
+                        ? "as documented "
+                        : "") + "but not seen yet, or leave them out of the catalogue?", message);
+        if (asking.showsFirst()) {
+            return asking.showing();
+        }
+        final Optional<Map<String, String>> chosen = answers(calling, question, asking.message(), pending,
                 List.of(SEARCH_OPTION, keepOption(pending), LEAVE_OPTION, EACH_OPTION),
                 List.of(EACH_SEARCH, EACH_KEEP, EACH_LEAVE));
         if (chosen.isEmpty()) {
@@ -432,8 +449,18 @@ final class DocumentedTypes {
         if (given != null && consent.takesChatAnswer(context, NAME, question)) {
             chosen = Optional.of(furtherInChat(given));
         } else {
-            chosen = consent.choose(call, context.formTitled("Search further"), NAME, message, List.of(FURTHER_OPTION,
-                    STOP_OPTION), question);
+            // The types listed in the chat before the form, its message short (decided by the user 2026-12-17).
+            final ShownAgain.Asking asking = asking(calling, question, FURTHER_SHOWN, "Not found by the last search "
+                                                                                      + "step:\n\n"
+                                                                                      + listed(searching.stream()
+                    .map(EventType::typeId).toList()), "The last search step found no record of " + searching.size()
+                                                       + " " + kindSaid(searching) + " (listed above). "
+                                                       + progressSaid(search) + ". Search further, or stop?", message);
+            if (asking.showsFirst()) {
+                return asking.showing();
+            }
+            chosen = consent.choose(call, context.formTitled("Search further"), NAME, asking.message(),
+                    List.of(FURTHER_OPTION, STOP_OPTION), question);
         }
         if (chosen.isEmpty()) {
             return inChat(calling, question, message, searching, "further or stop");
@@ -482,7 +509,21 @@ final class DocumentedTypes {
                 : "Their conditions may be wrong. Keep them but not seen yet") + ", or leave them out of the "
                                + "catalogue?";
         final String question = question(SETTLE_QUESTION, searching);
-        final Optional<Map<String, String>> chosen = answers(calling, question, message, searching,
+        // The types and their near misses in the chat before the form, its message short (decided by the user
+        // 2026-12-17).
+        final ShownAgain.Asking asking = asking(calling, question, SETTLE_SHOWN, searching.size() + " "
+                                                                                + kindSaid(searching) + " not found "
+                                                                                + "in the feed ("
+                                                                                + progressSaid(search) + "):\n\n"
+                                                                                + listed(lines),
+                searching.size() + " " + kindSaid(searching) + " were not found in the feed (listed above). "
+                + (documented
+                        ? "Keep them as documented but not seen yet"
+                        : "Keep them but not seen yet") + ", or leave them out of the catalogue?", message);
+        if (asking.showsFirst()) {
+            return asking.showing();
+        }
+        final Optional<Map<String, String>> chosen = answers(calling, question, asking.message(), searching,
                 List.of(keepOption(searching), LEAVE_OPTION, EACH_OPTION), List.of(EACH_KEEP, EACH_LEAVE));
         if (chosen.isEmpty()) {
             final Map<String, Object> result = inChat(calling, question, message, searching,
@@ -543,6 +584,28 @@ final class DocumentedTypes {
         return out.size() == types.size()
                 ? Optional.of(out)
                 : Optional.empty();
+    }
+
+    // The form's message, short where its detail is shown first ([ShownAgain#asking]); the long one where the answer
+    // was given in the chat, or nothing can be shown first.
+    private ShownAgain.Asking asking(final CatalogueEventTypesTool.Calling calling,
+                                     final String question,
+                                     final String key,
+                                     final String detail,
+                                     final String shortMessage,
+                                     final String message) {
+        final Object given = AbstractBuiltInTool.argsMap(calling.call()).get(ARG);
+        if (given != null && consent.takesChatAnswer(calling.context(), NAME, question)) {
+            return new ShownAgain.Asking(null, message);
+        }
+        return ShownAgain.asking(calling.call(), calling.context(), buildRecords.get(), calling.build(), key, detail,
+                calling.startedMs(), "a short form asks the user about the documented event types not found.",
+                shortMessage, message);
+    }
+
+    // Lines as a Markdown list.
+    private static String listed(final List<String> lines) {
+        return "- " + String.join("\n- ", lines);
     }
 
     // The question to ask in the chat: no form could be shown.

@@ -112,9 +112,14 @@ class TestCatalogueDocumentedTypes {
         final Map<String, Object> searched = call(confirm(), user.context());
 
         // Asked of the two documented types with no record; the purge, documented and in the sample, isn't.
+        // Decided by the user 2026-12-17: form wording short, the types listed in the chat before the form.
         assertThat(user.asked).singleElement().satisfies(intro -> assertThat(intro)
-                .contains("2 event type(s) the build's sample has no record of")
-                .contains("Create-Archive").contains("Delete-Backup").doesNotContain("Delete-Records"));
+                .contains("2 event type(s) the build's sample has no record of (listed above)")
+                .doesNotContain("Create-Archive").doesNotContain("Delete-Records"));
+        assertThat(user.chat.getFirst()).startsWith("table: The documentation lists 2 event type(s) the build's sample "
+                                                    + "has no record of:")
+                .contains("- Create-Archive", "- Delete-Backup").doesNotContain("Delete-Records");
+        assertThat(user.chat.get(1)).isEqualTo("form: " + user.asked.getFirst());
         assertThat(searched).containsEntry("status", "documented_searched");
         assertThat(list(searched.get("documented"))).extracting(entry -> entry.get("type_id"), entry -> entry.get(
                 "found")).containsExactly(tuple("Create-Archive",
@@ -135,14 +140,17 @@ class TestCatalogueDocumentedTypes {
 
         assertThat(settled).containsEntry("status", "documented_settled");
         assertThat(user.asked).last().satisfies(intro -> assertThat(intro)
-                .startsWith("1 documented event type(s) were not found in the feed")
-                .contains("Delete-Backup: action (equals 'wipe'): closest 'WIPE'"));
+                .startsWith("1 documented event type(s) were not found in the feed (listed above)")
+                .doesNotContain("closest"));
+        assertThat(user.chat).anySatisfy(shown -> assertThat(shown).startsWith("table: 1 documented event type(s) "
+                                                                               + "not found")
+                .contains("- Delete-Backup: action (equals 'wipe'): closest 'WIPE'"));
         Mockito.verify(sampleStreamTexts, Mockito.atLeastOnce()).readRecords(Map.of(3L, Map.of(0, Set.of(1L))));
 
         // Kept: the sets go to the user.
-        final Map<String, Object> sets = call(confirm(), user.context());
+        final String sets = text(confirm(), user.context());
 
-        assertThat(sets.get("status")).isNotIn("documented_searched", "documented_settled", "documented_decided");
+        assertThat(sets).doesNotContain("documented_searched", "documented_settled", "documented_decided");
         assertThat(map(map(CatalogueEventTypesTool.confirming(notes()).get(DocumentedTypes.KEY))
                 .get(DocumentedTypes.DECISIONS)))
                 .containsEntry("Create-Archive", DocumentedTypes.FOUND)
@@ -171,7 +179,8 @@ class TestCatalogueDocumentedTypes {
 
         assertThat(user.asked).singleElement().satisfies(intro -> assertThat(intro)
                 .startsWith("You named 1 event type(s) the build's sample has no record of")
-                .contains("Create-Archive").contains("keep them but not seen yet").doesNotContain("documentation"));
+                .contains("keep them but not seen yet").doesNotContain("documentation"));
+        assertThat(user.chat.getFirst()).contains("- Create-Archive");
         assertThat(searched).containsEntry("status", "documented_searched");
         assertThat(DocumentedTypes.joined(notes())).containsExactly(List.of(3L, 0L, 1L));
     }
@@ -206,8 +215,8 @@ class TestCatalogueDocumentedTypes {
                 .containsExactlyInAnyOrder("Delete-Records", "Authenticate-Logon");
         assertThat(stroomFacts().documentedUnsettled(BUILD, notesDocs())).isEmpty();
         // Not asked again: the sets go to the user.
-        assertThat(call(confirm(), user.context()).get("status")).isNotEqualTo("documented_decided");
-        assertThat(user.asked).hasSize(1);
+        assertThat(text(confirm(), user.context())).doesNotContain("documented_decided");
+        assertThat(user.asked).filteredOn(intro -> intro.startsWith("The documentation lists")).hasSize(1);
     }
 
     @Test
@@ -272,7 +281,10 @@ class TestCatalogueDocumentedTypes {
 
         assertThat(further).containsEntry("status", "documented_searched");
         assertThat(user.asked.get(1)).startsWith("The last search step found no record of 2 documented event type(s)")
-                .contains("1 stream(s) and 1 record(s) read, newest first; older streams left");
+                .contains("1 stream(s) and 1 record(s) read, newest first; older streams left")
+                .doesNotContain("Create-Archive");
+        assertThat(user.chat).contains("table: Not found by the last search step:\n\n- Create-Archive\n- "
+                                       + "Delete-Backup");
         assertThat(parts.read()).containsExactly(3L, 2L);
 
         // Nothing found again: stopped.
@@ -542,11 +554,14 @@ class TestCatalogueDocumentedTypes {
     // --------------------------------------------------------------------------------
 
 
-    // A user of a client that shows forms, answering each by its message, the messages kept.
+    // A user of Stroom AI's chat, answering each form by its message, the messages kept, and the tables shown above
+    // the forms.
     private static final class Answering implements UserQuestions {
 
         private final Function<String, Map<String, Object>> answers;
         private final List<String> asked = new ArrayList<>();
+        // What the chat showed, in order: each table as "table: <Markdown>", each form as "form: <message>".
+        private final List<String> chat = new ArrayList<>();
 
         private Answering(final Function<String, Map<String, Object>> answers) {
             this.answers = answers;
@@ -565,11 +580,23 @@ class TestCatalogueDocumentedTypes {
         }
 
         @Override
+        public boolean canShow() {
+            return true;
+        }
+
+        @Override
+        public boolean show(final String toolName, final String callId, final String key, final String markdown) {
+            chat.add("table: " + markdown);
+            return true;
+        }
+
+        @Override
         public ElicitResult ask(final String toolName,
                                 final String callId,
                                 final String intro,
                                 final Map<String, Object> form) {
             asked.add(intro);
+            chat.add("form: " + intro);
             return new ElicitResult(ElicitResult.Action.ACCEPT, answers.apply(intro));
         }
     }
