@@ -480,6 +480,7 @@ public class TablePresenter extends AbstractComponentPresenter<TableView>
                 .orElse(null);
         if (!Objects.equals(currentSelectionFilter, selectionFilter)) {
             currentSelectionFilter = selectionFilter;
+            getDashboardContext().fireComponentChangeEvent(this);
             return true;
         }
         return false;
@@ -1249,6 +1250,7 @@ public class TablePresenter extends AbstractComponentPresenter<TableView>
         setQueryId(tableComponentSettings.getQueryId());
         updatePageSize();
         updateSelectionFilter();
+        refresh();
 
         // Update styles and re-render
         rowStyles.setConditionalFormattingRules(tableComponentSettings.getConditionalFormattingRules());
