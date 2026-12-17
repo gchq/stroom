@@ -61,6 +61,7 @@ import jakarta.inject.Provider;
 import jakarta.validation.constraints.NotNull;
 import org.apache.commons.lang3.mutable.MutableLong;
 import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
@@ -84,7 +85,6 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
 /**
  * An Off Heap implementation of {@link RefDataStore} using LMDB.
@@ -1229,10 +1229,8 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
         Objects.requireNonNull(entryConsumer);
 
         lmdbEnvironment.doWithReadTxn(readTxn -> {
-            try (final CursorIterable<ByteBuffer> keyValueDbIterable = keyValueStoreDb.getLmdbDbi().iterate(
-                    readTxn, KeyRange.all());
-                    final CursorIterable<ByteBuffer> rangeValueDbIterable = rangeStoreDb.getLmdbDbi().iterate(
-                            readTxn, KeyRange.all())) {
+            try (final Stream<KeyVal<ByteBuffer>> keyValueDbEntries = keyValueStoreDb.getLmdbDbi().stream(readTxn);
+                    final Stream<KeyVal<ByteBuffer>> rangeValueDbEntries = rangeStoreDb.getLmdbDbi().stream(readTxn)) {
 
                 // Transient caches of some of the low caridinality but high frequency lookups
                 // Only provides limited performance gains.
@@ -1241,14 +1239,14 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
 
                 final Stream<RefStoreEntry> keyValueStream = buildKeyValueStoreEntryStream(
                         readTxn,
-                        keyValueDbIterable,
+                        keyValueDbEntries,
                         uidToMapDefMap,
                         mapDefToProcessingInfoMap);
 
                 final Stream<RefStoreEntry> rangeValueStream =
                         buildRangeValueStoreEntryStream(
                                 readTxn,
-                                rangeValueDbIterable,
+                                rangeValueDbEntries,
                                 uidToMapDefMap,
                                 mapDefToProcessingInfoMap);
 
@@ -1274,11 +1272,11 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
     @NotNull
     private Stream<RefStoreEntry> buildRangeValueStoreEntryStream(
             final Txn<ByteBuffer> readTxn,
-            final CursorIterable<ByteBuffer> rangeValueDbIterable,
+            final Stream<KeyVal<ByteBuffer>> rangeValueDbEntries,
             final Map<UID, MapDefinition> uidToMapDefMap,
             final Map<MapDefinition, RefDataProcessingInfo> mapDefToProcessingInfoMap) {
 
-        return StreamSupport.stream(rangeValueDbIterable.spliterator(), false)
+        return rangeValueDbEntries
                 .map(rangeStoreDb::deserializeKeyVal)
                 .map(entry -> {
                     final RangeStoreKey rangeStoreKey = entry.getKey();
@@ -1298,11 +1296,11 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
     @NotNull
     private Stream<RefStoreEntry> buildKeyValueStoreEntryStream(
             final Txn<ByteBuffer> readTxn,
-            final CursorIterable<ByteBuffer> keyValueDbIterable,
+            final Stream<KeyVal<ByteBuffer>> keyValueDbEntries,
             final Map<UID, MapDefinition> uidToMapDefMap,
             final Map<MapDefinition, RefDataProcessingInfo> mapDefToProcessingInfoMap) {
 
-        return StreamSupport.stream(keyValueDbIterable.spliterator(), false)
+        return keyValueDbEntries
                 .map(keyValueStoreDb::deserializeKeyVal)
                 .map(entry -> {
                     final KeyValueStoreKey keyValueStoreKey = entry.getKey();

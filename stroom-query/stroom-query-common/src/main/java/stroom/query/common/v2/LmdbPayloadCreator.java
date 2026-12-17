@@ -29,10 +29,12 @@ import stroom.util.logging.SimpleMetrics;
 import com.esotericsoftware.kryo.KryoException;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
-import org.lmdbjava.Cursor;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 
 import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
+import java.util.Iterator;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class LmdbPayloadCreator {
@@ -198,11 +200,12 @@ public class LmdbPayloadCreator {
                 long size = 0;
                 long count = 0;
 
-                try (final Cursor<ByteBuffer> cursor = db.getDbi().openCursor(writeTxn.get())) {
-                    boolean isFound = cursor.first();
-                    while (isFound) {
-                        final ByteBuffer keyBuffer = cursor.key();
-                        final ByteBuffer valBuffer = cursor.val();
+                try (final CursorIterable<ByteBuffer> entries = db.getDbi().iterate(writeTxn.get())) {
+                    final Iterator<KeyVal<ByteBuffer>> iterator = entries.iterator();
+                    while (iterator.hasNext()) {
+                        final KeyVal<ByteBuffer> entry = iterator.next();
+                        final ByteBuffer keyBuffer = entry.key();
+                        final ByteBuffer valBuffer = entry.val();
 
                         // Add to the size of the current payload.
                         size += 4;
@@ -217,7 +220,8 @@ public class LmdbPayloadCreator {
                             payloadOutput.writeInt(valBuffer.remaining());
                             payloadOutput.writeByteBuffer(valBuffer);
 
-                            db.delete(writeTxn, keyBuffer.flip());
+                            // Deletes the entry under the iterator's cursor
+                            iterator.remove();
 
                         } else {
                             // We have reached the maximum payload size so stop adding.
@@ -225,8 +229,6 @@ public class LmdbPayloadCreator {
                             finalPayload.set(false);
                             break;
                         }
-
-                        isFound = cursor.next();
                     }
                 }
 
@@ -238,19 +240,16 @@ public class LmdbPayloadCreator {
                 final PayloadOutput payloadOutput = new PayloadOutput(minPayloadSize);
                 writeSpan(payloadOutput, span);
                 long count = 0;
-                try (final Cursor<ByteBuffer> cursor = db.getDbi().openCursor(writeTxn.get())) {
-                    boolean isFound = cursor.first();
-                    while (isFound) {
-                        final ByteBuffer keyBuffer = cursor.key();
-                        final ByteBuffer valBuffer = cursor.val();
+                try (final CursorIterable<ByteBuffer> entries = db.getDbi().iterate(writeTxn.get())) {
+                    for (final KeyVal<ByteBuffer> entry : entries) {
+                        final ByteBuffer keyBuffer = entry.key();
+                        final ByteBuffer valBuffer = entry.val();
                         count++;
 
                         payloadOutput.writeInt(keyBuffer.remaining());
                         payloadOutput.writeByteBuffer(keyBuffer);
                         payloadOutput.writeInt(valBuffer.remaining());
                         payloadOutput.writeByteBuffer(valBuffer);
-
-                        isFound = cursor.next();
                     }
                 }
 

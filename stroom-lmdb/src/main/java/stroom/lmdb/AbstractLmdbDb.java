@@ -52,7 +52,6 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
 /**
  * An abstract class representing a generic LMDB table with understanding of how to (de)serialise
@@ -113,21 +112,35 @@ public abstract class AbstractLmdbDb<K, V>
     private final int keyBufferCapacity;
     private final int valueBufferCapacity;
 
+    /// Opens the DB, creating it if it doesn't exist.
+    ///
+    /// @param lmdbEnvironment The LMDB environment to add this DB to.
+    /// @param byteBufferPool  A self loading pool of reusable ByteBuffers.
+    /// @param keySerde        The [Serde] to use for the keys.
+    /// @param valueSerde      The [Serde] to use for the values.
+    /// @param dbName          The name of the database.
+    public AbstractLmdbDb(final LmdbEnv lmdbEnvironment,
+                          final ByteBufferPool byteBufferPool,
+                          final Serde<K> keySerde,
+                          final Serde<V> valueSerde,
+                          final String dbName) {
+        this(lmdbEnvironment, byteBufferPool, keySerde, valueSerde, dbName, DbiFlags.MDB_CREATE);
+    }
+
     /**
      * @param lmdbEnvironment The LMDB {@link Env} to add this DB to.
      * @param byteBufferPool  A self loading pool of reusable ByteBuffers.
      * @param keySerde        The {@link Serde} to use for the keys.
      * @param valueSerde      The {@link Serde} to use for the values.
      * @param dbName          The name of the database.
-     * @param dbiFlags        The dbi flags to use when initialising the DB. If not provided, only MDB_CREATE will
-     *                        be used.
+     * @param dbiFlags        The dbi flags to use when initialising the DB.
      */
     public AbstractLmdbDb(final LmdbEnv lmdbEnvironment,
                           final ByteBufferPool byteBufferPool,
                           final Serde<K> keySerde,
                           final Serde<V> valueSerde,
                           final String dbName,
-                          final DbiFlags... dbiFlags) {
+                          final DbiFlagSet dbiFlags) {
         this.keySerde = keySerde;
         this.valueSerde = valueSerde;
         this.dbName = dbName;
@@ -145,24 +158,6 @@ public abstract class AbstractLmdbDb<K, V>
         }
         this.keyBufferCapacity = Math.min(envMaxKeySize, keySerdeCapacity);
         this.valueBufferCapacity = valueSerde.getBufferCapacity();
-    }
-
-    private static Dbi<ByteBuffer> openDbi(final Env<ByteBuffer> env,
-                                           final String name,
-                                           final DbiFlags... dbiFlags) {
-        LOGGER.debug("Opening LMDB database with name: {}", name);
-        final DbiFlags[] flags = dbiFlags.length > 0
-                ? dbiFlags
-                : (new DbiFlags[]{DbiFlags.MDB_CREATE});
-        try {
-            return env.dbiBuilder()
-                    .name(name)
-                    .defaultComparator()
-                    .flags(DbiFlagSet.of(flags))
-                    .open();
-        } catch (final Exception e) {
-            throw new RuntimeException(LogUtil.message("Error opening LMDB database {}", name), e);
-        }
     }
 
     @Override
@@ -373,10 +368,7 @@ public abstract class AbstractLmdbDb<K, V>
                                       final KeyRange<ByteBuffer> keyRange,
                                       final Function<Stream<CursorIterable.KeyVal<ByteBuffer>>, T> streamFunction) {
 
-        try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(txn, keyRange)) {
-            final Stream<CursorIterable.KeyVal<ByteBuffer>> stream =
-                    StreamSupport.stream(cursorIterable.spliterator(), false);
-
+        try (final Stream<CursorIterable.KeyVal<ByteBuffer>> stream = getLmdbDbi().stream(txn, keyRange)) {
             return streamFunction.apply(stream);
         }
     }

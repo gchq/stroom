@@ -33,7 +33,8 @@ import jakarta.annotation.Nullable;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import org.lmdbjava.Dbi;
-import org.lmdbjava.DbiFlags;
+import org.lmdbjava.DbiFlagSet;
+import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 import org.lmdbjava.EnvInfo;
 import org.lmdbjava.Stat;
@@ -46,7 +47,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Lock;
 import java.util.function.Consumer;
@@ -101,11 +101,11 @@ public class RefDataLmdbEnv {
         lmdbEnvironment.sync(force);
     }
 
-    public Set<EnvFlags> getEnvFlags() {
+    public EnvFlagSet getEnvFlags() {
         return lmdbEnvironment.getEnvFlags();
     }
 
-    public Dbi<ByteBuffer> openDbi(final String name, final DbiFlags... dbiFlags) {
+    public Dbi<ByteBuffer> openDbi(final String name, final DbiFlagSet dbiFlags) {
         return lmdbEnvironment.openDbi(name, dbiFlags);
     }
 

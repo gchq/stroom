@@ -27,7 +27,6 @@ import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlagSet;
-import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
 import org.lmdbjava.KeyRange;
 import org.lmdbjava.PutFlagSet;
@@ -37,7 +36,6 @@ import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
-import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -46,17 +44,17 @@ import java.util.stream.Stream;
 public class LmdbDb {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LmdbDb.class);
-    private static final Charset DB_NAME_CHARSET = StandardCharsets.UTF_8;
+    static final Charset DB_NAME_CHARSET = StandardCharsets.UTF_8;
 
     private final Env<ByteBuffer> env;
     private final Dbi<ByteBuffer> dbi;
     private final String name;
-    private final Set<DbiFlags> dbiFlags;
+    private final DbiFlagSet dbiFlags;
     private final LmdbErrorHandler errorHandler;
 
     public LmdbDb(final Env<ByteBuffer> env,
                   final String name,
-                  final Set<DbiFlags> dbiFlags,
+                  final DbiFlagSet dbiFlags,
                   final LmdbErrorHandler errorHandler) {
         this.env = env;
         this.name = name;
@@ -67,7 +65,7 @@ public class LmdbDb {
             dbi = env.dbiBuilder()
                     .name(convertDbName(name))
                     .defaultComparator()
-                    .flags(DbiFlagSet.of(dbiFlags))
+                    .flags(dbiFlags)
                     .open();
         } catch (final RuntimeException e) {
             errorHandler.error(e);
@@ -132,8 +130,8 @@ public class LmdbDb {
     }
 
     private void read(final Consumer<Txn<ByteBuffer>> consumer) {
-        try (final Txn<ByteBuffer> txn = env.txnRead()) {
-            consumer.accept(txn);
+        try {
+            env.read(consumer);
         } catch (final RuntimeException e) {
             error(e);
             throw e;
@@ -141,8 +139,8 @@ public class LmdbDb {
     }
 
     private <R> R readResult(final Function<Txn<ByteBuffer>, R> function) {
-        try (final Txn<ByteBuffer> txn = env.txnRead()) {
-            return function.apply(txn);
+        try {
+            return env.readValue(function);
         } catch (final RuntimeException e) {
             error(e);
             throw e;
@@ -290,13 +288,5 @@ public class LmdbDb {
 //        } else {
 //            return dbName.getBytes(DB_NAME_CHARSET);
 //        }
-    }
-
-    /**
-     * Converts a DB name byte[] into {@link String} form.
-     * Null safe to allow for the un-named DB.
-     */
-    static String convertDbName(final byte[] dbNameBytes) {
-        return NullSafe.get(dbNameBytes, bytes -> new String(bytes, DB_NAME_CHARSET));
     }
 }

@@ -26,7 +26,6 @@ import stroom.util.logging.LambdaLoggerFactory;
 import org.lmdbjava.CopyFlagSet;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlagSet;
-import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
 import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
@@ -96,11 +95,11 @@ public class PlanBEnv implements AutoCloseable {
                 .open(lmdbEnvDir.getEnvDir());
     }
 
-    public Dbi<ByteBuffer> openDbi(final String name, final DbiFlags... flags) {
+    public Dbi<ByteBuffer> openDbi(final String name, final DbiFlagSet flags) {
         return env.dbiBuilder()
                 .name(name.getBytes(StandardCharsets.UTF_8))
                 .defaultComparator()
-                .flags(DbiFlagSet.of(flags))
+                .flags(flags)
                 .open();
     }
 
@@ -121,8 +120,8 @@ public class PlanBEnv implements AutoCloseable {
 
     public final <T> T readAndWrite(final BiFunction<Txn<ByteBuffer>, LmdbWriter, T> function) {
         try (final LmdbWriter writer = createWriter()) {
-            try (final Txn<ByteBuffer> readTxn = env.txnRead()) {
-                return function.apply(readTxn, writer);
+            try {
+                return env.readValue(readTxn -> function.apply(readTxn, writer));
             } catch (final Throwable e) {
                 fail(writer, e);
                 throw e;
@@ -198,9 +197,7 @@ public class PlanBEnv implements AutoCloseable {
         try {
             concurrentReaderSemaphore.acquire();
             try {
-                try (final Txn<ByteBuffer> readTxn = env.txnRead()) {
-                    return function.apply(readTxn);
-                }
+                return env.readValue(function);
             } finally {
                 concurrentReaderSemaphore.release();
             }
@@ -246,9 +243,8 @@ public class PlanBEnv implements AutoCloseable {
 
     public List<String> getDbNames() {
         return env
-                .dbiNames()
+                .dbiNames(StandardCharsets.UTF_8)
                 .stream()
-                .map(String::new)
                 .sorted()
                 .toList();
     }

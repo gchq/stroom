@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.lmdbjava.CursorIterable.KeyVal;
-import org.lmdbjava.DbiFlags;
+import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.EnvFlags;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -70,7 +70,7 @@ class TestLmdbEnv {
                     .isTrue();
 
             // Un-named DB exists by default
-            final LmdbDb unNamedDb = lmdbEnv.openDb(null, new DbiFlags[0]);
+            final LmdbDb unNamedDb = lmdbEnv.openDb(null, DbiFlagSet.empty());
             lmdbEnv.read(readTxn -> {
                 try (final Stream<KeyVal<ByteBuffer>> stream = unNamedDb.stream(readTxn)) {
                     stream.forEach(entry -> {

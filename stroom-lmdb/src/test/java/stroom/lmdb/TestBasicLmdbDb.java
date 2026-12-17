@@ -53,7 +53,9 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 import org.lmdbjava.KeyRange;
 import org.lmdbjava.PutFlagSet;
@@ -135,8 +137,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                 Serde.usingNativeOrder(new IntegerSerde()), // MDB_INTEGERKEY needs native byte order
                 new StringSerde(),
                 "MyBasicLmdb4",
-                DbiFlags.MDB_CREATE,
-                DbiFlags.MDB_INTEGERKEY);
+                DbiFlagSet.of(DbiFlags.MDB_CREATE, DbiFlags.MDB_INTEGERKEY));
 
         basicLmdbDb5 = new BasicLmdbDb<>(
                 lmdbEnv,
@@ -290,8 +291,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                 new StringSerde(),
                 new StringSerde(),
                 "dupDb",
-                DbiFlags.MDB_CREATE,
-                DbiFlags.MDB_DUPSORT);
+                DbiFlagSet.of(DbiFlags.MDB_CREATE, DbiFlags.MDB_DUPSORT));
 
         lmdbEnv.doWithWriteTxn(writeTxn -> {
             // Two entries with the same key
@@ -387,8 +387,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                 new StringSerde(),
                 new StringSerde(),
                 "dupDb",
-                DbiFlags.MDB_CREATE,
-                DbiFlags.MDB_DUPSORT);
+                DbiFlagSet.of(DbiFlags.MDB_CREATE, DbiFlags.MDB_DUPSORT));
 
         lmdbEnv.doWithWriteTxn(writeTxn -> {
             // Two entries with the same key
@@ -513,7 +512,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         });
 
         final TimedCase incrementLongInPlaceCase = TimedCase.of("Increment long in place", (round, iterations) -> {
-            if (lmdbEnv.getEnvFlags().contains(EnvFlags.MDB_WRITEMAP)) {
+            if (lmdbEnv.getEnvFlags().isSet(EnvFlags.MDB_WRITEMAP)) {
                 lmdbEnv.doWithWriteTxn(writeTxn -> {
                     entries
                             .forEach(entry -> {
@@ -536,7 +535,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         final TimedCase incUnsignedInPlaceCase = TimedCase.of(
                 "Increment unsigned long in place",
                 (round, iterations) -> {
-                    if (lmdbEnv.getEnvFlags().contains(EnvFlags.MDB_WRITEMAP)) {
+                    if (lmdbEnv.getEnvFlags().isSet(EnvFlags.MDB_WRITEMAP)) {
                         lmdbEnv.doWithWriteTxn(writeTxn -> {
                             entries.forEach(entry -> {
                                 try (final PooledByteBufferPair pooledBufferPair = lmdbDb.getPooledBufferPair()) {
@@ -1466,9 +1465,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     void testConcurrentEnvs() throws IOException, ExecutionException, InterruptedException {
 
         try (final TemporaryPathCreator temporaryPathCreator = new TemporaryPathCreator()) {
-            final EnvFlags[] envFlags = new EnvFlags[]{
-                    EnvFlags.MDB_NOTLS
-            };
+            final EnvFlagSet envFlags = EnvFlagSet.of(EnvFlags.MDB_NOTLS);
             LOGGER.info("baseDir: {}", temporaryPathCreator.getBaseTempDir().toAbsolutePath().normalize());
 
             // Dedicated two thread executor: on the common pool a small box (parallelism 1)
@@ -1612,7 +1609,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         try (final TemporaryPathCreator temporaryPathCreator = new TemporaryPathCreator()) {
             final BasicLmdbDb<String, String> basicLmdb1 = createEnvAndDb(
                     temporaryPathCreator,
-                    new EnvFlags[]{EnvFlags.MDB_NOTLS},
+                    EnvFlags.MDB_NOTLS,
                     false,
                     "1");
             final LmdbEnv lmdbEnv = basicLmdb1.getLmdbEnvironment();
@@ -1704,14 +1701,14 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     }
 
     private BasicLmdbDb<String, String> createEnvAndDb(final TemporaryPathCreator temporaryPathCreator,
-                                                       final EnvFlags[] envFlags,
+                                                       final EnvFlagSet envFlags,
                                                        final String id) {
         return createEnvAndDb(temporaryPathCreator, envFlags, true, id);
 
     }
 
     private BasicLmdbDb<String, String> createEnvAndDb(final TemporaryPathCreator temporaryPathCreator,
-                                                       final EnvFlags[] envFlags,
+                                                       final EnvFlagSet envFlags,
                                                        final boolean isReadBlockedByWrite,
                                                        final String id) {
         final LmdbEnv lmdbEnv = new LmdbEnvFactory(

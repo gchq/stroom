@@ -33,8 +33,6 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.Collection;
 import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
@@ -119,13 +117,8 @@ public class LmdbEnvFactory {
             return this;
         }
 
-        public AbstractEnvBuilder withEnvFlags(final EnvFlags... envFlags) {
-            this.envFlags.addAll(Arrays.asList(envFlags));
-            return this;
-        }
-
-        public AbstractEnvBuilder withEnvFlags(final Collection<EnvFlags> envFlags) {
-            this.envFlags.addAll(envFlags);
+        public AbstractEnvBuilder withEnvFlags(final EnvFlagSet envFlags) {
+            this.envFlags.addAll(envFlags.flags());
             return this;
         }
 
@@ -211,6 +204,7 @@ public class LmdbEnvFactory {
                     envFlags.add(EnvFlags.MDB_NORDAHEAD);
                 }
 
+                final EnvFlagSet envFlagSet = EnvFlagSet.of(envFlags);
                 LOGGER.debug("Creating LMDB environment in dir {}, maxSize: {}, maxDbs {}, maxReaders {}, "
                                 + "isReadAheadEnabled {}, isReaderBlockedByWriter {}, envFlags {}",
                         envDir.toAbsolutePath().normalize(),
@@ -219,16 +213,16 @@ public class LmdbEnvFactory {
                         maxReaders,
                         isReadAheadEnabled,
                         isReaderBlockedByWriter,
-                        envFlags);
+                        envFlagSet);
 
-                env = builder.flags(EnvFlagSet.of(envFlags))
+                env = builder.flags(envFlagSet)
                         .open(envDir);
             } catch (final Exception e) {
                 throw new RuntimeException(LogUtil.message(
                         "Error creating LMDB env at {}: {}",
                         envDir.toAbsolutePath().normalize(), e.getMessage()), e);
             }
-            return new LmdbEnv(envDir, name, env, envFlags, isReaderBlockedByWriter, isDedicatedDir);
+            return new LmdbEnv(envDir, name, env, EnvFlagSet.of(envFlags), isReaderBlockedByWriter, isDedicatedDir);
         }
     }
 
@@ -280,13 +274,7 @@ public class LmdbEnvFactory {
         }
 
         @Override
-        public CustomEnvBuilder withEnvFlags(final EnvFlags... envFlags) {
-            super.withEnvFlags(envFlags);
-            return this;
-        }
-
-        @Override
-        public CustomEnvBuilder withEnvFlags(final Collection<EnvFlags> envFlags) {
+        public CustomEnvBuilder withEnvFlags(final EnvFlagSet envFlags) {
             super.withEnvFlags(envFlags);
             return this;
         }
@@ -329,13 +317,7 @@ public class LmdbEnvFactory {
         }
 
         @Override
-        public SimpleEnvBuilder withEnvFlags(final EnvFlags... envFlags) {
-            super.withEnvFlags(envFlags);
-            return this;
-        }
-
-        @Override
-        public SimpleEnvBuilder withEnvFlags(final Collection<EnvFlags> envFlags) {
+        public SimpleEnvBuilder withEnvFlags(final EnvFlagSet envFlags) {
             super.withEnvFlags(envFlags);
             return this;
         }
