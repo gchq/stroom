@@ -744,7 +744,8 @@ final class EventSourceStep {
                + "sample, the feed's name, an existing translation, the records' fields); a record field or header "
                + "whose value varies per record, mapped or not, as field:<name> or meta:<Header>. They are offered "
                + "in the form after the values from the data, in your order; the user chooses. Where one value is "
-               + "written several ways in a header or record field (e.g. Contoso Ltd, Contoso Limited), also give "
+               + "written several ways in a header or record field (in case or punctuation, e.g. Contoso Ltd, "
+               + "CONTOSO LTD, Contoso Ltd., or abbreviated, e.g. Contoso Limited), also give "
                + EventSourceStandard.ARG + "={\"<element>\": {\"<written as>\": [\"<value read>\"]}}."
                // Seen in chat 230: the Generator suggested was the translation itself (decided by the user
                // 2026-12-16).

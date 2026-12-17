@@ -721,6 +721,11 @@ class TestEventSourceStep {
                           + "or meta:<Header>"));
         assertThat(String.valueOf(JsonValues.mapOrEmpty(wanting.get("next")).get("do")))
                 .contains("2-3 alternatives with reasons where the data don't settle one");
+        // Decided by the user 2026-12-17 (chat 236): case and punctuation differences count as one value written
+        // several ways, as abbreviations do; the agent proposes, the user confirms.
+        assertThat(JsonValues.strings(wanting.get("notes"))).anySatisfy(note -> assertThat(note)
+                .contains("(in case or punctuation, e.g. Contoso Ltd, CONTOSO LTD, Contoso Ltd., or abbreviated, e.g. "
+                          + "Contoso Limited), also give " + EventSourceStandard.ARG));
     }
 
     @Test
@@ -1222,6 +1227,43 @@ class TestEventSourceStep {
         return "needs_showing".equals(first.get("status"))
                 ? world.call(tool, args)
                 : first;
+    }
+
+    @Test
+    void valuesDifferingOnlyInCaseOrPunctuationProposedAsOneAreOfferedStandardisedAndWrittenAsAMap() {
+        // Decided by the user 2026-12-17 (chat 236): case and punctuation differences are one value written several
+        // ways; the agent proposes them (same words, so never refused as words added) and the user confirms.
+        variantSample();
+        world.forms = true;
+        world.answers.put("Type another name", "Web shop");
+        listHeaders(12L);
+        final Map<String, Object> args = Map.of("stream_ids", List.of(12), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, Map.of("Org", "System/Organisation", "Classification",
+                        "System/Classification/Text"),
+                EventSourceForm.PROPOSALS_ARG, Map.of(),
+                EventSourceStandard.ARG, Map.of("System/Organisation", Map.of("Contoso Ltd",
+                        List.of("CONTOSO LTD", "contoso-ltd."))));
+
+        final Map<String, Object> draft = shownThenCalled(args);
+
+        assertThat(draft).doesNotContainKey("error");
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"))).contains(
+                Map.of("path", "EventSource/System/Organisation", "meta", "Org",
+                        "map", Map.of("CONTOSO LTD", "Contoso Ltd", "contoso-ltd.", "Contoso Ltd"),
+                        "keep_unmapped", true));
+    }
+
+    // Stream 12: parts writing their organisation in several cases and punctuations, and their marking with a
+    // qualifier added in one.
+    private void variantSample() {
+        Mockito.when(world.sampleStreamTexts.read(List.of(12L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 12", RECORDS), List.of()));
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(12L))).thenReturn(List.of(
+                Map.of("Org", "Contoso Ltd", "Classification", "OFFICIAL"),
+                Map.of("Org", "Contoso Ltd", "Classification", "OFFICIAL"),
+                Map.of("Org", "CONTOSO LTD", "Classification", "OFFICIAL-SENSITIVE"),
+                Map.of("Org", "contoso-ltd.", "Classification", "OFFICIAL"),
+                Map.of("Org", "Contoso Limited", "Classification", "OFFICIAL")));
     }
 
     // The draft without a proposal, as an agent's first: the headers listed for it to match.

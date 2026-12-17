@@ -76,6 +76,17 @@ class TestEventSourceStandard {
     }
 
     @Test
+    void valuesDifferingOnlyInCaseOrPunctuationAreOneValueWrittenSeveralWaysNotWordsAdded() {
+        // Decided by the user 2026-12-17 (chat 236): case and punctuation differences are standardised too; they
+        // hold the same words, so are never refused as a qualifier lost.
+        assertThat(EventSourceStandard.read(Map.of(ORGANISATION, Map.of("Contoso Ltd",
+                List.of("CONTOSO LTD", "contoso-ltd", "Contoso Ltd.", "contoso  ltd"))), CANDIDATES).get(ORGANISATION))
+                .containsOnlyKeys("CONTOSO LTD", "contoso-ltd", "Contoso Ltd.", "contoso  ltd");
+        assertThat(EventSourceStandard.addsWords("contoso-ltd.", "Contoso Ltd")).isFalse();
+        assertThat(EventSourceStandard.addsWords("OFFICIAL-SENSITIVE", "OFFICIAL")).isTrue();
+    }
+
+    @Test
     void atMostFiveValuesInASourceAreStandardised() {
         // Lowered from 10 by the user (2026-12-17).
         assertThat(EventSourceStandard.MOST_VALUES).isEqualTo(5);
