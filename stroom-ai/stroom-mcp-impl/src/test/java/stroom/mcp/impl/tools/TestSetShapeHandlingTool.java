@@ -190,8 +190,8 @@ class TestSetShapeHandlingTool {
         final String uuid = survey();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final ToolCallContext context = user.context();
-        final String arguments = "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], \"handling\": "
-                + "\"drop\", \"reason\": \"cluster housekeeping\", \"confirm\": true}";
+        final String arguments = "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], "
+                                 + "\"handling\": \"drop\", \"reason\": \"cluster housekeeping\", \"confirm\": true}";
 
         final Map<String, Object> first = ShownFirst.once(tool, BuildToolCalls.mcpCall(SetShapeHandlingTool.NAME,
                 arguments), context);
@@ -201,11 +201,13 @@ class TestSetShapeHandlingTool {
         assertThat(first).containsEntry("status", "needs_showing");
         assertThat(String.valueOf(first.get("table"))).as("the kinds table shown before its form")
                 .startsWith("## Leave untranslated (no Events): kinds of event in 'ACME'")
-                .contains("| # | Kind of event | Records | Share |", "org.jgroups", "- **Kinds:** 1, in the table shown");
+                .contains("| # | Kind of event | Records | Share |", "org.jgroups",
+                        "- **Kinds:** 1, in the table shown");
         assertThat(again).as("asked at once, not stopped again").doesNotContainEntry("status", "needs_showing")
                 .containsEntry("handling", "drop");
         assertThat(user.shown()).singleElement().asString().startsWith("Leave untranslated (no Events): 1 kind(s)");
-        assertThat(SurveyDoc.dropped(SurveyDoc.readState(world.body(uuid)))).containsKey("loggerName=org.jgroups.protocols");
+        assertThat(SurveyDoc.dropped(SurveyDoc.readState(world.body(uuid))))
+                .containsKey("loggerName=org.jgroups.protocols");
     }
 
     @Test
@@ -214,9 +216,10 @@ class TestSetShapeHandlingTool {
         survey();
         final ChatTableUser user = ChatTableUser.answering(Map.of("value", true));
 
-        final Map<String, Object> done = json(user.run(BuildToolCalls.call(SetShapeHandlingTool.NAME, "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], \"handling\": "
-                + "\"drop\", \"reason\": \"cluster housekeeping\", \"confirm\": true}"),
-                tool::execute, user::context));
+        final Map<String, Object> done = json(user.run(BuildToolCalls.call(SetShapeHandlingTool.NAME,
+                "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], \"handling\": "
+                + "\"drop\", \"reason\": \"cluster housekeeping\", \"confirm\": true}"), tool::execute,
+                user::context));
 
         assertThat(done).containsEntry("handling", "drop");
         assertThat(user.chat().getFirst()).startsWith(ChatTableUser.TABLE
