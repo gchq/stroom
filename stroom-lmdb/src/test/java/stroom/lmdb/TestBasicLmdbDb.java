@@ -934,11 +934,11 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
                 final List<String> keysFoundAsBytes = new ArrayList<>();
 
-                basicLmdbDb.forEachEntryAsBytes(txn, keyRange, kvTuple -> {
+                basicLmdbDb.forEachEntryAsBytes(txn, keyRange, (key, val) -> {
                     LOGGER.info("{} - {}",
-                            ByteBufferUtils.byteBufferInfo(kvTuple.key()),
-                            ByteBufferUtils.byteBufferInfo(kvTuple.val()));
-                    keysFoundAsBytes.add(basicLmdbDb.deserializeKey(kvTuple.key()));
+                            ByteBufferUtils.byteBufferInfo(key),
+                            ByteBufferUtils.byteBufferInfo(val));
+                    keysFoundAsBytes.add(basicLmdbDb.deserializeKey(key));
                 });
 
                 assertThat(keysFoundAsBytes)

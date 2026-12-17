@@ -120,13 +120,8 @@ public class MapUidForwardDb extends AbstractLmdbDb<MapDefinition, UID> {
             // map of the stream
             final KeyRange<ByteBuffer> keyRange = KeyRange.prefix(startKeyIncBuffer);
 
-            try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(readTxn, keyRange)) {
-                for (final CursorIterable.KeyVal<ByteBuffer> keyVal : cursorIterable) {
-
-                    final MapDefinition mapDefinition = deserializeKey(keyVal.key());
-                    mapDefinitions.add(mapDefinition);
-                }
-            }
+            forEachEntryAsBytes(readTxn, keyRange, (key, val) ->
+                    mapDefinitions.add(deserializeKey(key)));
         }
         return mapDefinitions;
     }

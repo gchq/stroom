@@ -267,9 +267,7 @@ public class StoreMigrator {
         LOGGER.debug("Migrating Key/Value entries for {}, {}", mapDefinition, migrationState);
         // Loop over all KV entries for this map name in this stream
         updateTaskContextInfoSupplier("Migrating key/value entries");
-        keyValueStoreDb.forEachEntryAsBytes(readTxn, mapUid, keyValBuffers -> {
-            final ByteBuffer keyValueStoreKeyBuffer = keyValBuffers.key();
-            final ByteBuffer valueStoreKeyBuffer = keyValBuffers.val();
+        keyValueStoreDb.forEachEntryAsBytes(readTxn, mapUid, (keyValueStoreKeyBuffer, valueStoreKeyBuffer) -> {
 
             final Byte typeId = valueStore.getTypeId(readTxn, valueStoreKeyBuffer);
             Objects.requireNonNull(typeId, "Every entry should have a corresponding value meta");
@@ -297,9 +295,7 @@ public class StoreMigrator {
         LOGGER.debug("Migrating Range/Value entries for {}, {}", mapDefinition, migrationState);
         // Loop over all range:value entries for this map name in this stream
         updateTaskContextInfoSupplier("Migrating range/value entries");
-        rangeStoreDb.forEachEntryAsBytes(sourceReadTxn, mapUid, keyValBuffers -> {
-            final ByteBuffer rangeStoreKeyBuffer = keyValBuffers.key();
-            final ByteBuffer valueStoreKeyBuffer = keyValBuffers.val();
+        rangeStoreDb.forEachEntryAsBytes(sourceReadTxn, mapUid, (rangeStoreKeyBuffer, valueStoreKeyBuffer) -> {
 
             final Byte typeId = valueStore.getTypeId(sourceReadTxn, valueStoreKeyBuffer);
             Objects.requireNonNull(typeId, "Every entry should have a corresponding value meta");

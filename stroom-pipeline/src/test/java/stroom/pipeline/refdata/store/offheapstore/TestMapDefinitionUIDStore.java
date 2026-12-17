@@ -371,6 +371,40 @@ class TestMapDefinitionUIDStore extends AbstractStoreDbTest {
         });
     }
 
+    // Every map of the stream, in key order, and none of another stream's.
+    @Test
+    void testGetMapDefinitions() {
+        final String pipelineUuid = UUID.randomUUID().toString();
+        final String pipelineVersion = UUID.randomUUID().toString();
+        final RefStreamDefinition refStreamDefinition1 = new RefStreamDefinition(
+                pipelineUuid, pipelineVersion, 1);
+        final RefStreamDefinition refStreamDefinition2 = new RefStreamDefinition(
+                pipelineUuid, pipelineVersion, 2);
+        final RefStreamDefinition refStreamDefinition3 = new RefStreamDefinition(
+                pipelineUuid, pipelineVersion, 3);
+
+        final MapDefinition mapDefinition11 = new MapDefinition(refStreamDefinition1, "map1");
+        final MapDefinition mapDefinition21 = new MapDefinition(refStreamDefinition2, "map1");
+        final MapDefinition mapDefinition22 = new MapDefinition(refStreamDefinition2, "map2");
+        final MapDefinition mapDefinition31 = new MapDefinition(refStreamDefinition3, "map1");
+
+        loadEntries(Arrays.asList(
+                mapDefinition22,
+                mapDefinition11,
+                mapDefinition31,
+                mapDefinition21));
+
+        lmdbEnv.doWithReadTxn(readTxn -> {
+            assertThat(mapDefinitionUIDStore.getMapDefinitions(readTxn, refStreamDefinition2))
+                    .containsExactly(mapDefinition21, mapDefinition22);
+            assertThat(mapDefinitionUIDStore.getMapDefinitions(readTxn, refStreamDefinition1))
+                    .containsExactly(mapDefinition11);
+            assertThat(mapDefinitionUIDStore.getMapDefinitions(
+                    readTxn, new RefStreamDefinition(pipelineUuid, pipelineVersion, 4)))
+                    .isEmpty();
+        });
+    }
+
     private void doGetNextMapDefinitionTest(final Txn<ByteBuffer> writeTxn,
                                             final RefStreamDefinition inputRefStreamDefinition,
                                             final Optional<MapDefinition> optExpectedMapDefinition,

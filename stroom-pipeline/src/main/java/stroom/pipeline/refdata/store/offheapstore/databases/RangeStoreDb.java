@@ -200,12 +200,15 @@ public class RangeStoreDb
         }
     }
 
-    /**
-     * Apply the passes entryConsumer for each entry found matching the supplied UID
-     */
+    /// Passes the raw bytes of each entry of the map, in key order, to the consumer.
+    ///
+    /// @param txn              The transaction to read in.
+    /// @param mapUid           The map whose entries to visit.
+    /// @param keyValueConsumer Receives each key and value. The buffers are reused for every
+    ///                         entry and only valid during the call, so copy them to keep them.
     public void forEachEntryAsBytes(final Txn<ByteBuffer> txn,
                                     final UID mapUid,
-                                    final Consumer<KeyVal<ByteBuffer>> keyValueConsumer) {
+                                    final org.lmdbjava.EntryConsumer<ByteBuffer> keyValueConsumer) {
         try (final PooledByteBuffer startKeyBuffer = getPooledKeyBuffer();
                 final PooledByteBuffer stopKeyBuffer = getPooledKeyBuffer()) {
 

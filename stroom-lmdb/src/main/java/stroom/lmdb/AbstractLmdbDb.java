@@ -32,6 +32,7 @@ import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.EntryConsumer;
 import org.lmdbjava.Env;
 import org.lmdbjava.GetOp;
 import org.lmdbjava.KeyRange;
@@ -380,10 +381,8 @@ public abstract class AbstractLmdbDb<K, V>
                              final KeyRange<ByteBuffer> keyRange,
                              final Consumer<Entry<K, V>> keyValueTupleConsumer) {
 
-        forEachEntryAsBytes(txn, keyRange, keyVal -> {
-            final Entry<K, V> deSerialisedKeyValue = deserializeKeyVal(keyVal);
-            keyValueTupleConsumer.accept(deSerialisedKeyValue);
-        });
+        forEachEntryAsBytes(txn, keyRange, (key, val) ->
+                keyValueTupleConsumer.accept(Map.entry(deserializeKey(key), deserializeValue(val))));
     }
 
     /**
@@ -392,34 +391,30 @@ public abstract class AbstractLmdbDb<K, V>
     public void forEachEntry(final Txn<ByteBuffer> txn,
                              final Consumer<Entry<K, V>> keyValueTupleConsumer) {
 
-        forEachEntryAsBytes(txn, keyVal -> {
-            final Entry<K, V> deSerialisedKeyValue = deserializeKeyVal(keyVal);
-            keyValueTupleConsumer.accept(deSerialisedKeyValue);
-        });
+        forEachEntryAsBytes(txn, (key, val) ->
+                keyValueTupleConsumer.accept(Map.entry(deserializeKey(key), deserializeValue(val))));
     }
 
-    /**
-     * Apply the passed entryConsumer for each entry found in the keyRange. The consumer works on
-     * the raw bytes of the entry.
-     */
+    /// Passes the raw bytes of each entry in the key range, in the range's order, to the consumer.
+    ///
+    /// @param txn           The transaction to read in.
+    /// @param keyRange      The keys to visit.
+    /// @param entryConsumer Receives each key and value. The buffers are reused for every entry
+    ///                      and only valid during the call, so copy them to keep them.
     public void forEachEntryAsBytes(final Txn<ByteBuffer> txn,
                                     final KeyRange<ByteBuffer> keyRange,
-                                    final Consumer<CursorIterable.KeyVal<ByteBuffer>> entryConsumer) {
-
-        try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(txn, keyRange)) {
-            for (final CursorIterable.KeyVal<ByteBuffer> keyVal : cursorIterable) {
-                entryConsumer.accept(keyVal);
-            }
-        }
+                                    final EntryConsumer<ByteBuffer> entryConsumer) {
+        getLmdbDbi().forEach(txn, keyRange, entryConsumer);
     }
 
-    /**
-     * Apply the passed entryConsumer for all entries. The consumer works on
-     * the raw bytes of the entry.
-     */
+    /// Passes the raw bytes of every entry, in key order, to the consumer.
+    ///
+    /// @param txn           The transaction to read in.
+    /// @param entryConsumer Receives each key and value. The buffers are reused for every entry
+    ///                      and only valid during the call, so copy them to keep them.
     public void forEachEntryAsBytes(final Txn<ByteBuffer> txn,
-                                    final Consumer<CursorIterable.KeyVal<ByteBuffer>> entryConsumer) {
-        forEachEntryAsBytes(txn, KeyRange.all(), entryConsumer);
+                                    final EntryConsumer<ByteBuffer> entryConsumer) {
+        getLmdbDbi().forEach(txn, entryConsumer);
     }
 
     /**

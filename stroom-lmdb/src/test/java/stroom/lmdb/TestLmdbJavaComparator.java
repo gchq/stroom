@@ -69,12 +69,12 @@ public class TestLmdbJavaComparator extends AbstractLmdbDbTest {
                             false);
                 }
 //                db.logDatabaseContents(writeTxn, LOGGER::debug);
-                db.forEachEntryAsBytes(writeTxn, keyVal -> {
-                    final PaddedLong paddedLong = db.deserializeKey(keyVal.key());
+                db.forEachEntryAsBytes(writeTxn, (key, val) -> {
+                    final PaddedLong paddedLong = db.deserializeKey(key);
                     LOGGER.debug("paddedLong: {}, key: {}, val: {}",
                             paddedLong,
-                            ByteBufferUtils.byteBufferToHex(keyVal.key()),
-                            ByteBufferUtils.byteBufferInfo(keyVal.val()));
+                            ByteBufferUtils.byteBufferToHex(key),
+                            ByteBufferUtils.byteBufferInfo(val));
                 });
             });
         }
@@ -105,10 +105,10 @@ public class TestLmdbJavaComparator extends AbstractLmdbDbTest {
             db.put(writeTxn, byteBuffer1, "A", false);
             db.put(writeTxn, byteBuffer2, "B", false);
 
-            db.forEachEntryAsBytes(writeTxn, keyVal -> {
+            db.forEachEntryAsBytes(writeTxn, (key, val) -> {
                 LOGGER.debug("key: {}, val: {}",
-                        ByteBufferUtils.byteBufferInfo(keyVal.key()),
-                        ByteBufferUtils.byteBufferInfo(keyVal.val()));
+                        ByteBufferUtils.byteBufferInfo(key),
+                        ByteBufferUtils.byteBufferInfo(val));
             });
             final SequencedMap<ByteBuffer, String> data = db.asSequencedMap(writeTxn, KeyRange.all());
             assertThat(data.firstEntry().getValue())
