@@ -202,7 +202,7 @@ class TestStepRecordsTool {
         Mockito.when(chats.localFile(1, WorkspacePath.parse("/outputs/survey_feed/eval-65.json"))).thenReturn(file);
         final ToolCallContext context = world.contextBuilder().workspace(new SessionWorkspace(chats, 1)).build();
 
-        final ToolResult result = new StepRecordsTool(world.stepping()).execute(BuildToolCalls.call(
+        final ToolResult result = ShownFirst.execute(new StepRecordsTool(world.stepping()), BuildToolCalls.call(
                 StepRecordsTool.NAME, "{\"pipeline_uuid\": \"p-1\", \"locations_from\": "
                                       + "\"/outputs/survey_feed/eval-65.json\"}"), context);
 
@@ -210,7 +210,7 @@ class TestStepRecordsTool {
         assertThat(BuildToolCalls.json(result.text()).get("records_stepped")).isEqualTo(2);
         assertThat(world.steps).containsExactly("REFRESH 0:0", "REFRESH 0:5");
 
-        final ToolResult missing = new StepRecordsTool(world.stepping()).execute(BuildToolCalls.call(
+        final ToolResult missing = ShownFirst.execute(new StepRecordsTool(world.stepping()), BuildToolCalls.call(
                 StepRecordsTool.NAME, "{\"pipeline_uuid\": \"p-1\", \"locations_from\": \"/outputs/x.json\"}"),
                 context);
         assertThat(missing.isError()).isTrue();
@@ -318,7 +318,7 @@ class TestStepRecordsTool {
 
     @Test
     void aLocationWithoutARecordIsRefused() {
-        final ToolResult result = new StepRecordsTool(world.stepping()).execute(BuildToolCalls.call(
+        final ToolResult result = ShownFirst.execute(new StepRecordsTool(world.stepping()), BuildToolCalls.call(
                 StepRecordsTool.NAME, "{\"pipeline_uuid\": \"p-1\", \"locations\": [{\"stream\": 7}]}"),
                 world.context());
 
@@ -344,7 +344,7 @@ class TestStepRecordsTool {
         Mockito.when(chats.localFile(1, WorkspacePath.parse("/outputs/survey_feed/az.json"))).thenReturn(file);
         final ToolCallContext context = world.contextBuilder().workspace(new SessionWorkspace(chats, 1)).build();
 
-        final ToolResult result = new StepRecordsTool(world.stepping()).execute(BuildToolCalls.call(
+        final ToolResult result = ShownFirst.execute(new StepRecordsTool(world.stepping()), BuildToolCalls.call(
                 StepRecordsTool.NAME, "{\"pipeline_uuid\": \"p-1\", \"locations_from\": "
                                       + "\"/outputs/survey_feed/az.json\"}"), context);
 
@@ -407,7 +407,7 @@ class TestStepRecordsTool {
     }
 
     private Map<String, Object> stepRecords(final String arguments) {
-        final ToolResult result = new StepRecordsTool(world.stepping()).execute(BuildToolCalls.call(
+        final ToolResult result = ShownFirst.execute(new StepRecordsTool(world.stepping()), BuildToolCalls.call(
                 StepRecordsTool.NAME, arguments), world.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());

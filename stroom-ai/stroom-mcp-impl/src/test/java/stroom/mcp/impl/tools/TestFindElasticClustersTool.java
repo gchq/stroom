@@ -109,7 +109,7 @@ class TestFindElasticClustersTool {
     }
 
     private Map<String, Object> call(final String arguments) {
-        final ToolResult result = tool.execute(new ToolCall("1", FindElasticClustersTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool, new ToolCall("1", FindElasticClustersTool.NAME, arguments),
                 ToolCallContext.builder(ToolSession.chat(1)).build());
         assertThat(result.isError()).isFalse();
         return result.structuredContent();

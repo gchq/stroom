@@ -101,7 +101,8 @@ class TestVerifyIndexTool {
     }
 
     private Map<String, Object> call(final String arguments, final ToolCallContext context) {
-        final ToolResult result = tool.execute(BuildToolCalls.call(VerifyIndexTool.NAME, arguments), context);
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(VerifyIndexTool.NAME, arguments),
+                context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
     }
@@ -121,7 +122,7 @@ class TestVerifyIndexTool {
                 "Events stream(s) [6] of pipeline 'ACME-Events' were made before its code last changed"));
         tool.setFreshness(() -> freshness);
 
-        final ToolResult result = tool.execute(BuildToolCalls.call(VerifyIndexTool.NAME, args("")),
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(VerifyIndexTool.NAME, args("")),
                 IndexingWorld.noForms());
 
         assertThat(result.isError()).isTrue();
@@ -169,8 +170,8 @@ class TestVerifyIndexTool {
 
         final String start = IndexChecks.windowStart(List.of("2026-08-08T10:00:00.000Z"));
         assertThat(start).isEqualTo("2026-08-05T00:00:00.000Z");
-        assertThat(world.asked).singleElement().asString()
-                .contains("- initial query: @timestamp from " + start + " through today");
+        assertThat(world.shownFirst).singleElement().asString()
+                .contains("- **Initial query:** @timestamp from " + start + " through today");
     }
 
     @Test
@@ -178,7 +179,7 @@ class TestVerifyIndexTool {
         index(true);
 
         // Without a form the user can't confirm it: nothing is made.
-        final ToolResult refused = tool.execute(BuildToolCalls.call(VerifyIndexTool.NAME, args("")),
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(VerifyIndexTool.NAME, args("")),
                 IndexingWorld.noForms());
         assertThat(refused.text()).startsWith("Not done: Create the verification dashboard 'ACME-ES-VERIFY' on "
                                               + "index 'ACME-ES'.");
@@ -186,8 +187,9 @@ class TestVerifyIndexTool {
 
         final Map<String, Object> verified = call(args(""), agreeing());
         assertThat(world.asked).singleElement().asString()
-                .startsWith("Create the verification dashboard 'ACME-ES-VERIFY' on index 'ACME-ES'")
-                .contains("- initial query: @timestamp from 2026-10-04T00:00:00.000Z through today");
+                .startsWith("Create the verification dashboard 'ACME-ES-VERIFY' on index 'ACME-ES'");
+        assertThat(world.shownFirst).singleElement().asString()
+                .contains("- **Initial query:** @timestamp from 2026-10-04T00:00:00.000Z through today");
         assertThat(world.world.created).containsExactly("Folder:Indexing", "Dashboard:ACME-ES-VERIFY");
         final Map<?, ?> dashboard = (Map<?, ?>) verified.get("dashboard");
         assertThat(dashboard.get("saved")).isEqualTo(true);
@@ -222,10 +224,10 @@ class TestVerifyIndexTool {
 
         final Map<String, Object> verified = call(args(", \"dashboard_name\": \"ACME V1-VERIFY\""), agreeing());
 
-        assertThat(world.asked).singleElement().asString()
-                .startsWith("Change the columns of dashboard 'ACME -VERIFY'")
+        assertThat(world.asked).singleElement().asString().startsWith("Change the columns of dashboard 'ACME -VERIFY'");
+        assertThat(world.shownFirst).singleElement().asString()
                 // Every column, never cut, on one line separated by commas (decided by the user 2026-12-17).
-                .contains("- columns (newest first): @timestamp, user.name")
+                .contains("- **Columns (newest first):** @timestamp, user.name")
                 .doesNotContain("\n  - @timestamp");
         assertThat(world.world.created).isEmpty();
         assertThat(((Map<?, ?>) verified.get("dashboard")).get("uuid")).isEqualTo("dash");
@@ -244,7 +246,7 @@ class TestVerifyIndexTool {
             return Presence.absent();
         });
 
-        final ToolResult result = tool.execute(BuildToolCalls.call(VerifyIndexTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(VerifyIndexTool.NAME,
                 args(", \"pipeline_uuid\": \"p1\"")), IndexingWorld.noForms());
 
         assertThat(result.isError()).isTrue();
@@ -294,7 +296,7 @@ class TestVerifyIndexTool {
         world.world.docs.remove("i");
         final TestVerifyIndexTool other = new TestVerifyIndexTool();
         other.index(false);
-        final ToolResult refused = other.tool.execute(BuildToolCalls.call(VerifyIndexTool.NAME,
+        final ToolResult refused = ShownFirst.execute(other.tool, BuildToolCalls.call(VerifyIndexTool.NAME,
                 args(", \"checks\": false")), IndexingWorld.noForms());
         assertThat(refused.isError()).isTrue();
         assertThat(refused.text()).contains("so no dashboard is saved for it");
@@ -304,7 +306,7 @@ class TestVerifyIndexTool {
     void columnsNotInTheIndexAreRefused() {
         index(true);
 
-        final ToolResult refused = tool.execute(BuildToolCalls.call(VerifyIndexTool.NAME, args("").replace(
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(VerifyIndexTool.NAME, args("").replace(
                 "\"user.name\"]", "\"EventSource.User.Id\"]")), IndexingWorld.noForms());
 
         assertThat(refused.isError()).isTrue();
@@ -316,7 +318,7 @@ class TestVerifyIndexTool {
     void aSearchThatWouldMisleadIsRefusedBeforeAnythingIsMade() {
         index(true);
 
-        final ToolResult refused = tool.execute(BuildToolCalls.call(VerifyIndexTool.NAME, args(
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(VerifyIndexTool.NAME, args(
                 ", \"searches\": [{\"field\": \"user.name\", \"condition\": \"STARTS_WITH\", \"value\": \"al\"}]")),
                 IndexingWorld.noForms());
 

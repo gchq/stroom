@@ -89,7 +89,8 @@ class TestCopyPipelineTool {
                                                                   + "\"doc_uuid\": \"x2\", \"doc_type\": "
                                                                   + "\"XSLT\"}]}", user.context());
 
-        assertThat(user.shown()).singleElement().asString().containsPattern("- copied documents: ACME-V2(\n|$)");
+        assertThat(user.seen()).singleElement().asString()
+                .containsPattern("- \\*\\*Copied documents:\\*\\* ACME-V2(\n|$)");
     }
 
     @Test
@@ -613,7 +614,7 @@ class TestCopyPipelineTool {
                                                                  + "\"p1\", \"new_name\": \"" + ELASTIC_PIPELINE
                                                                  + "\"}", user.context()));
 
-        assertThat(user.shown().getLast()).contains("- index: its own, 'acme-events-v2' (was 'acme-events-v1')")
+        assertThat(user.seen().getLast()).contains("- **Index:** its own, 'acme-events-v2' (was 'acme-events-v1')")
                 .contains("Acme-Events-V2.0-Indexing instead");
         final PipelineDoc copy = pipelines.pipelineNamed("Acme-Events-V1.1-Indexing");
         assertThat(made).containsEntry("name", "Acme-Events-V1.1-Indexing")
@@ -791,6 +792,6 @@ class TestCopyPipelineTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return tool.execute(BuildToolCalls.call(CopyPipelineTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.call(CopyPipelineTool.NAME, arguments), context);
     }
 }

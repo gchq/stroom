@@ -290,7 +290,7 @@ class TestSurveyFeedToolLongRecords {
                 PartSampler.sample(() -> new StringReader(text), invocation.getArgument(2), () -> false));
         Mockito.when(streamReader.partSize(eq(STREAM), anyInt())).thenReturn((long) text.length());
         final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, "{\"stream_ids\": [7]}");
-        final ToolResult result = tool.execute(call, BuildToolCalls.context());
+        final ToolResult result = ShownFirst.execute(tool, call, BuildToolCalls.context());
         if (result.isError()) {
             return Map.of("error", result.text());
         }

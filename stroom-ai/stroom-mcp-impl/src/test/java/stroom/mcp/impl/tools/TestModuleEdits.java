@@ -73,6 +73,9 @@ class TestModuleEdits {
     private static final long EDITED_AT = Instant.parse("2026-11-20T10:00:00Z").toEpochMilli();
     private static final String COMMON_QUESTION = "The common module was edited by hand";
     private static final String HELPERS_QUESTION = "The feed's helpers were edited by hand";
+    // The short forms' questions, their detail shown first (decided by the user 2026-12-17).
+    private static final String COMMON_FORM = "'PEGA - Common' was edited by hand";
+    private static final String HELPERS_FORM = "'PEGA - Helpers' was edited by hand";
 
     private final TranslationWorld world = new TranslationWorld();
     private final BuildTranslationXsltTool tool = world.buildTool();
@@ -123,14 +126,15 @@ class TestModuleEdits {
                 "<Environment>Production</Environment>"));
         world.forms = true;
         world.answers.put("Source type group 'PEGA integration'", "Into the same feed (PEGA)");
-        world.answers.put(COMMON_QUESTION, ModuleEdits.KEEP);
+        world.answers.put(COMMON_FORM, ModuleEdits.KEEP);
 
         final Map<String, Object> saved = world.call(tool, args(withSharedCall(integration()), "PEGA integration",
                 List.of("PegaIntegration")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(world.asked).filteredOn(intro -> intro.startsWith(COMMON_QUESTION)).singleElement()
-                .satisfies(question -> assertThat(question).contains("'PEGA - Common' was changed in Stroom since the "
+        assertThat(world.asked).filteredOn(intro -> intro.startsWith(COMMON_FORM)).hasSize(1);
+        assertThat(world.shownFirst).anySatisfy(question -> assertThat(question)
+                .contains("'PEGA - Common' (the common module) was changed in Stroom since the "
                                                                      + "tools saved it (by john.smith, 2026-11-20 UTC)",
                         "EventSource/System/Environment is now \"Production\" (was \"Prod\")",
                         "This build needs to add group 'PEGA integration''s shared call(s) to it"));
@@ -193,7 +197,7 @@ class TestModuleEdits {
 
         // Stop, in a form: nothing written.
         world.forms = true;
-        world.answers.put(COMMON_QUESTION, ModuleEdits.STOP);
+        world.answers.put(COMMON_FORM, ModuleEdits.STOP);
         assertThat(String.valueOf(world.call(tool, integration).get("error")))
                 .contains("Nothing was saved: the user chose to stop, leaving 'PEGA - Common' as edited by hand");
         assertNothingWritten(common, edited, registryWrites);
@@ -250,12 +254,12 @@ class TestModuleEdits {
                 List.of("PegaIntegration"));
         again.remove("own_output_feed");
         world.forms = true;
-        world.answers.put(COMMON_QUESTION, ModuleEdits.DISCARD);
+        world.answers.put(COMMON_FORM, ModuleEdits.DISCARD);
 
         final Map<String, Object> saved = world.call(tool, again);
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(world.asked).anySatisfy(intro -> assertThat(intro).startsWith(COMMON_QUESTION));
+        assertThat(world.asked).anySatisfy(intro -> assertThat(intro).startsWith(COMMON_FORM));
         final XsltDoc version = world.xslt(xsltsInBuild().get("PEGA - Common V1.1"));
         assertThat(version.getData()).contains("<Environment>Prod</Environment>").doesNotContain("Production");
         assertThat(world.xslt(common).getData()).isEqualTo(edited);
@@ -295,14 +299,15 @@ class TestModuleEdits {
         final String edited = editByHand(helpers, code -> code.replace("A record's time zone as Stroom reads one",
                 "A record's time zone, as our site reads one"));
         world.forms = true;
-        world.answers.put(HELPERS_QUESTION, ModuleEdits.KEEP);
+        world.answers.put(HELPERS_FORM, ModuleEdits.KEEP);
 
         final Map<String, Object> kept = world.call(tool, args(security(), "PEGA security",
                 List.of("PegaSecurityEvent")));
 
         assertThat(kept.get("problems")).as("%s", kept).isEqualTo(List.of());
-        assertThat(world.asked).filteredOn(intro -> intro.startsWith(HELPERS_QUESTION)).singleElement()
-                .satisfies(question -> assertThat(question).contains("'PEGA - Helpers' was changed in Stroom",
+        assertThat(world.asked).filteredOn(intro -> intro.startsWith(HELPERS_FORM)).hasSize(1);
+        assertThat(world.shownFirst).anySatisfy(question -> assertThat(question)
+                .contains("'PEGA - Helpers' (the feed's helpers) was changed in Stroom",
                         "write the generator's helpers (version " + HelpersXslt.VERSION + ") over them",
                         "nothing is added to it"));
         assertThat(world.xslt(helpers).getData()).isEqualTo(edited);
@@ -313,7 +318,7 @@ class TestModuleEdits {
         world.askedFor.clear();
         assertThat(world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent"))).get("problems"))
                 .isEqualTo(List.of());
-        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith(HELPERS_QUESTION));
+        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith(HELPERS_FORM));
         final Map<String, Object> discarding = args(security(), "PEGA security", List.of("PegaSecurityEvent"));
         discarding.put("hand_edit_choices", Map.of("PEGA - Helpers", "overwrite"));
         final Map<String, Object> discarded = world.call(tool, discarding);

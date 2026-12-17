@@ -2099,23 +2099,15 @@ final class EventSourceForm {
                            + "|---|---|\n" + String.join("\n", lines));
     }
 
-    /// @param rows The rows asked.
-    /// @return True where an option of theirs is standardised, so what it writes is shown before the forms.
-    static boolean standardises(final List<Row> rows) {
-        return rows.stream().flatMap(row -> row.options().stream())
-                .anyMatch(option -> option.label().endsWith(EventSourceStandard.STANDARDISED));
-    }
-
-    /// The table shown before the forms for a client over /mcp ([EventSourceAnswers#showing]): the required values'
-    /// sources where an option is standardised, and the optional values' table where their form is asked.
+    /// The table shown before the forms for a client over /mcp ([EventSourceAnswers#showing]): what the sample shows
+    /// of the required values' sources, always (decided by the user 2026-12-17: every form's detail shown first, as
+    /// in Stroom AI's chat), and the optional values' table where their form is asked.
     ///
     /// @param rows     The rows asked.
     /// @param optional The optional values' table, or null where their form isn't asked.
     /// @return The table; null where nothing is to be shown first.
     static String shownFirst(final List<Row> rows, final String optional) {
-        final String sources = standardises(rows)
-                ? sourcesTable(rows).orElse(null)
-                : null;
+        final String sources = sourcesTable(rows).orElse(null);
         if (sources == null) {
             return optional;
         }

@@ -99,8 +99,6 @@ public class Consent {
                                                                      + "proposed|as suggested|proposed|suggested|as "
                                                                      + "they are|as is))\\b");
 
-    /// The most characters a form's message holds.
-    public static final int FORM_MESSAGE_LIMIT = 600;
     /// The key [#review] gives the free text under.
     public static final String REVIEW_TEXT = "_text";
     /// What [#chooseOrTypeEach] adds to a question's field's key for its text field's, e.g. `a1_typed`.
@@ -123,10 +121,6 @@ public class Consent {
     public static final String LEAVE_OUT_KEY = "x-stroom-leave-out";
     /// The option leaving one question of a set out, the same everywhere.
     public static final String LEAVE_OUT = "Leave this out";
-    // The most a form's message runs to with its documents' links, well inside what a form may hold (2,000).
-    private static final int LINKED_MESSAGE_LIMIT = 1_500;
-    // Characters of one detail's value in a form.
-    private static final int DETAIL_LIMIT = 160;
     // Characters of one detail's value shown in the chat above its form ([#chatDetails]).
     private static final int CHAT_DETAIL_LIMIT = 600;
     /// The title of an approval's yes or no field.
@@ -148,10 +142,10 @@ public class Consent {
     private static final Duration UNSHOWN_KEPT = Duration.ofHours(2);
     // The most sessions whose forms not shown are kept.
     private static final int SESSIONS_KEPT = 1_000;
+    // What the mark of a form's detail shown first is kept under, before its key (ShownAgain#showFirst).
+    private static final String SHOWN_FIRST = "shown first\n";
     // What a question the agent was told to ask in the chat is kept under, after its topic.
     private static final String ASKED_IN_CHAT = "\nasked in the chat";
-    // The key part of values too many for a form, refused once to be shown in the chat first.
-    private static final String SHOWN_IN_CHAT = "\nshown in the chat\n";
     // Why a form that fits wasn't shown: the client answered it with an error.
     private static final String CLIENT_COULD_NOT_SHOW = "the client couldn't show it";
     // Why a question's form isn't shown: the user put it aside for a message in the chat, or wrote in it something
@@ -165,7 +159,7 @@ public class Consent {
     private final Map<ToolCallContext, CallState> calls = Collections.synchronizedMap(new WeakHashMap<>());
     // The forms that couldn't be shown, by session, then by tool and question.
     // The oldest session's are dropped past SESSIONS_KEPT.
-    private final Map<String, Map<String, Unshown>> unshown = Collections.synchronizedMap(new LinkedHashMap<>());
+    private final Map<String, Map<String, Kept>> unshown = Collections.synchronizedMap(new LinkedHashMap<>());
 
     /// @param auditLogProvider Records each request, grant and refusal.
     @Inject
@@ -197,46 +191,55 @@ public class Consent {
         // A request bound to what the chat showed (a layout, a template, a table) has its detail there already.
         final boolean shownAlready = request.binding() != null;
         final Map<String, Object> schema = schema(request);
-        final String problem = ElicitationSchema.check(message(context, request, shownAlready), schema);
+        final String problem = ElicitationSchema.check(message(request, shownAlready), schema);
         if (problem == null) {
-            ask(call, context, request, shown(call, context, request, shownAlready), schema, state);
+            ask(call, context, request, shown(call, context, request, shownAlready, null), schema, state);
         } else if (!request.editable().isEmpty()) {
-            confirmShown(call, context, request, shownAlready, state);
+            confirmShown(call, context, request, state);
         } else {
             refuseUnshown(context, request, problem);
         }
     }
 
-    // The form's message: in Stroom AI's chat, the one-line action, its details shown in the chat right above it
-    // ([#shown]); elsewhere the summary with its details, short ([#formMessage(String, Map, List)]).
-    private static String message(final ToolCallContext context, final Request request, final boolean shownAlready) {
-        if (!context.userQuestions().canShow()) {
-            return formMessage(request.summary(), request.details(), request.documents());
-        }
+    // The form's one message, for every client (decided by the user 2026-12-17): the one-line action, then, where
+    // it has details, that they are in the chat above it, shown there first ([#shown]).
+    private static String message(final Request request, final boolean shownAlready) {
         final String headline = linked(heading(request.summary()), request.documents());
         return shownAlready || chatDetails(request).isEmpty()
                 ? headline
                 : headline + "\n" + DETAILS_ABOVE;
     }
 
-    // The form's message, as [#message], its details shown in Stroom AI's chat first, once for the call (decided by
-    // the user 2026-12-17: forms short, supporting information in the chat before them, as a table and its form are
-    // shown in one call). The call made again with the form's answer doesn't show them twice. Where the chat shows
-    // nothing after all, the details go in the form's message, as elsewhere.
-    private static String shown(final ToolCall call,
-                                final ToolCallContext context,
-                                final Request request,
-                                final boolean shownAlready) {
-        final String message = message(context, request, shownAlready);
+    // The form's message ([#message]), its details shown first (decided by the user 2026-12-17: forms short, their
+    // details always shown before them). In Stroom AI's chat they are shown there, once for the call, and the form
+    // is asked in the same call; for a client over /mcp the call stops there with a needs_showing result
+    // ([ShownAgain#showFirst], the mark kept in the session), and the form is asked on the call made again.
+    private String shown(final ToolCall call,
+                         final ToolCallContext context,
+                         final Request request,
+                         final boolean shownAlready,
+                         final String also) {
+        final String message = message(request, shownAlready);
         final String details = chatDetails(request);
-        if (!context.userQuestions().canShow() || shownAlready || details.isEmpty()) {
+        if (shownAlready || details.isEmpty()) {
             return message;
         }
-        final String key = DETAILS_KEY + "-" + digest(request.action(), request.details(), request.binding(),
-                request.options(), request.questions()).substring(0, 16);
-        return context.userQuestions().show(call.name(), call.id(), key, details)
-                ? message
-                : formMessage(request.summary(), request.details(), request.documents());
+        if (context.userQuestions().canShow()) {
+            final String key = DETAILS_KEY + "-" + digest(request.action(), request.details(), request.binding(),
+                    request.options(), request.questions()).substring(0, 16);
+            context.userQuestions().show(call.name(), call.id(), key, details);
+            return message;
+        }
+        final Optional<Map<String, Object>> showing = ShownAgain.showFirst(call, context, this, null, null, null,
+                details, context.startedMs(), "a short form asks the user to " + (request.kind() == Kind.APPROVAL
+                        ? "approve"
+                        : "confirm") + ": " + heading(request.summary()) + NullSafe.string(also));
+        if (showing.isPresent()) {
+            audit(context.session(), request.kind().word(), request, "not asked yet: its details shown first",
+                    false);
+            throw ShownAgain.stop(context, showing.get());
+        }
+        return message;
     }
 
     /// What Stroom AI's chat shows right above a confirmation's or approval's form, as Markdown: the summary's
@@ -1354,103 +1357,6 @@ public class Consent {
         return Optional.ofNullable(state(context).chosen.get(key));
     }
 
-    /// What a form shows where its details can't be shown in the chat above it (an MCP client: Stroom AI's chat shows
-    /// them there, the form saying only the action; decided by the user 2026-12-17): the summary and its details,
-    /// short, a line each (a [Listed] value's items each on a line of their own, indented, never a list inside a
-    /// list). A form is a question, not a document: what the user reviews at length (a template, a layout) is shown
-    /// in the chat first. Seen in testing: an index template's
-    /// confirmation ran to 2,000 characters (every field, every note, the component templates), the client declined
-    /// the form as too long, and the user could never agree the template. Each detail is cut short, and details
-    /// past [#FORM_MESSAGE_LIMIT] are left to the chat; a form cut so is logged, as its caller's details should be
-    /// shorter.
-    ///
-    /// @param summary What the user is asked to agree to.
-    /// @param details Its details.
-    /// @return The form's message.
-    public static String formMessage(final String summary, final Map<String, Object> details) {
-        return formMessage(summary, details, List.of());
-    }
-
-    /// [#formMessage(String, Map)], each document the request names a link that opens it, by its UUID: where
-    /// the summary names it in quotes, and a detail that is its name.
-    ///
-    /// @param summary   What the user is asked to agree to.
-    /// @param details   Its details.
-    /// @param documents The documents it names.
-    /// @return The form's message.
-    public static String formMessage(final String summary,
-                                     final Map<String, Object> details,
-                                     final List<DocRef> documents) {
-        final String text = NullSafe.string(summary).strip();
-        final String head = text.length() <= 300
-                ? text
-                : heading(text, 300);
-        // What is cut is measured as the user reads it, without the links (seen: a late detail, the index
-        // template, cut once its pipeline was a link).
-        String message = head;
-        String withLinks = linked(head, documents);
-        final List<String> lines = new ArrayList<>();
-        final List<String> linkedLines = new ArrayList<>();
-        // The lines shown in full, whatever their length (Listed), within what a form may hold.
-        final List<Boolean> inFull = new ArrayList<>();
-        NullSafe.map(details).forEach((key, value) -> {
-            inFull.add(value instanceof Listed);
-            if (value instanceof final Listed listed) {
-                final String line = listed.isInline()
-                        ? "- " + key + ": " + String.join(", ", listed)
-                        : "- " + key + ":" + String.join("", listed.stream()
-                                .map(item -> "\n  " + item)
-                                .toList());
-                lines.add(line);
-                linkedLines.add(line);
-                return;
-            }
-            final String shown = shortDetail(value);
-            lines.add("- " + key + ": " + shown);
-            linkedLines.add("- " + key + ": " + documents.stream()
-                    .filter(docRef -> shown.equals(docRef.getName()))
-                    .findFirst()
-                    .map(Consent::docLink)
-                    .orElse(shown));
-        });
-        // Characters of the lines shown in full, which the other lines' limit leaves out.
-        int full = 0;
-        for (int i = 0; i < lines.size(); i++) {
-            final String line = lines.get(i);
-            final int counted = inFull.get(i)
-                    ? message.length()
-                    : message.length() - full;
-            if (counted + line.length() + 30 > (inFull.get(i)
-                    ? LINKED_MESSAGE_LIMIT
-                    : FORM_MESSAGE_LIMIT)
-                || message.length() + line.length() + 30 > LINKED_MESSAGE_LIMIT) {
-                final int shown = i;
-                LOGGER.warn(() -> LogUtil.message(
-                        "Form for '{}' cut: {} of its {} details shown",
-                        heading(text, 80),
-                        shown,
-                        lines.size()));
-                return within(withLinks, message, "\n- … (the rest is in the chat)");
-            }
-            final String gap = i == 0
-                    ? "\n\n"
-                    : "\n";
-            message += gap + line;
-            withLinks += gap + linkedLines.get(i);
-            if (inFull.get(i)) {
-                full += gap.length() + line.length();
-            }
-        }
-        return within(withLinks, message, "");
-    }
-
-    // The message with its links, unless they make it longer than a form can show; then without them.
-    private static String within(final String withLinks, final String plain, final String tail) {
-        return withLinks.length() + tail.length() <= LINKED_MESSAGE_LIMIT
-                ? withLinks + tail
-                : plain + tail;
-    }
-
     /// @param text A question.
     /// @return It as the heading of its answer: its first line, cut at a word near 150 characters.
     public static String heading(final String text) {
@@ -1571,46 +1477,33 @@ public class Consent {
                 new Change(request.editable().get(name).proposed(), theirs)));
     }
 
-    // The values to edit are too many for one form (a field each): the agent shows them in the chat first, and the
-    // same call made again, with the same values, asks the user to confirm them in a short form, bound to what was
-    // shown. To change one, the user says so in the chat and the call is made with it changed (which shows them
-    // again). Asked for by the user, 2026-11-18: forms fit, and what they can't hold is shown in the chat. The
-    // values refused are remembered for the session, not passed back as an argument no tool declares (decided by
-    // the user, 2026-12-12: a model can drop an undeclared argument, and the call is then refused for ever).
+    // The values to edit are too many for one form (a field each): they are shown first, with the request's details
+    // (in Stroom AI's chat right above the form; for a client over /mcp in a needs_showing result, the form asked on
+    // the call made again with the same arguments: [#shown]), and the user confirms them in a short form, bound to
+    // what was shown. To change one, the user says so in the chat and the call is made with it changed (which shows
+    // them again). Asked for by the user, 2026-11-18: forms fit, and what they can't hold is shown in the chat;
+    // shown first as every form's detail is (decided by the user 2026-12-17).
     private void confirmShown(final ToolCall call,
                               final ToolCallContext context,
                               final Request request,
-                              final boolean shownAlready,
                               final CallState state) {
         final List<String> values = new ArrayList<>();
         request.editable().values().forEach(value -> values.add(value.title() + ": " + value.proposed()));
-        final String shown = String.join("\n", values);
-        final String shownId = reviewId(shown);
-        final String key = request.action() + SHOWN_IN_CHAT + shownId;
-        if (unshownFor(context.session(), key) == null) {
-            remember(context.session(), key, new Unshown("shown in the chat", Instant.now()));
-            audit(context.session(), request.kind().word(), request, "not asked yet: its " + values.size()
-                                                                     + " values to be shown in the chat first",
-                    false);
-            throw new ToolRefusal("Nothing was done yet: " + request.summary() + " proposes " + values.size()
-                                  + " values, too many to edit in one form. Show the user them in the chat, as a "
-                                  + "list, as they are:\n- " + String.join("\n- ", values) + "\nThen call "
-                                  + request.action() + " again with the same arguments: the user confirms them in "
-                                  + "a short form. If they want one changed, call with it changed instead (its "
-                                  + "argument), which shows them again.");
-        }
+        final String shownId = reviewId(String.join("\n", values));
         final Map<String, Object> details = new LinkedHashMap<>(request.details());
-        details.put("values", "the " + values.size() + " shown in the chat, as they are");
+        details.put("values proposed", new Listed(values));
         final Request confirming = new Request(request.kind(), request.action(), request.summary(), details,
                 Map.of(), request.documents(), NullSafe.string(request.binding()) + "\nshown " + shownId,
                 request.options(), request.questions());
         final Map<String, Object> schema = schema(confirming);
-        final String problem = ElicitationSchema.check(message(context, confirming, shownAlready), schema);
+        final String problem = ElicitationSchema.check(message(confirming, false), schema);
         if (problem != null) {
             refuseUnshown(context, request, problem);
             return;
         }
-        ask(call, context, confirming, shown(call, context, confirming, shownAlready), schema, state);
+        ask(call, context, confirming, shown(call, context, confirming, false, " (" + values.size() + " values, too "
+                + "many to edit in one form: if they want one changed, they say so in the chat, and you call with it "
+                + "changed instead, which shows them again)"), schema, state);
     }
 
     // A confirmation whose form can't be shown (too large however it is cut, or the client couldn't show it) is
@@ -1646,7 +1539,7 @@ public class Consent {
         return session.kind() + ":" + session.id();
     }
 
-    private void remember(final ToolSession session, final String key, final Unshown form) {
+    private void remember(final ToolSession session, final String key, final Kept form) {
         synchronized (unshown) {
             unshown.computeIfAbsent(sessionKey(session), ignored -> new LinkedHashMap<>()).put(key, form);
             if (unshown.size() > SESSIONS_KEPT) {
@@ -1657,18 +1550,18 @@ public class Consent {
 
     private void forget(final ToolSession session, final String key) {
         synchronized (unshown) {
-            final Map<String, Unshown> forms = unshown.get(sessionKey(session));
+            final Map<String, Kept> forms = unshown.get(sessionKey(session));
             if (forms != null) {
                 forms.remove(key);
             }
         }
     }
 
-    // The form not shown for the key in the session, if it is kept still.
-    private Unshown unshownFor(final ToolSession session, final String key) {
+    // What the session keeps under the key, if it is kept still.
+    private Kept keptFor(final ToolSession session, final String key) {
         synchronized (unshown) {
-            final Map<String, Unshown> forms = unshown.get(sessionKey(session));
-            final Unshown form = forms == null
+            final Map<String, Kept> forms = unshown.get(sessionKey(session));
+            final Kept form = forms == null
                     ? null
                     : forms.get(key);
             if (form != null && expired(form)) {
@@ -1679,8 +1572,50 @@ public class Consent {
         }
     }
 
-    private static boolean expired(final Unshown form) {
+    // The form not shown for the key in the session, if it is kept still.
+    private Unshown unshownFor(final ToolSession session, final String key) {
+        return keptFor(session, key) instanceof final Unshown form
+                ? form
+                : null;
+    }
+
+    private static boolean expired(final Kept form) {
         return form.at().plus(UNSHOWN_KEPT).isBefore(Instant.now());
+    }
+
+    /// Where the mark of a form's detail shown first ([ShownAgain#showFirst]) is kept when the call has no build to
+    /// keep it in: the session's own state, with the forms not shown, so it never crosses into another session
+    /// (decided by the user 2026-12-17: every form shows its detail first, over /mcp too).
+    ///
+    /// @param session The session.
+    /// @param key     What tells the mark apart, e.g. the tool, a digest of its arguments and one of the detail.
+    /// @return The session's marks of the key.
+    ShownAgain.Marks shownMarks(final ToolSession session, final String key) {
+        final String kept = SHOWN_FIRST + key;
+        return new ShownAgain.Marks() {
+            @Override
+            public Map<String, Object> read() {
+                if (session == null || !(keptFor(session, kept) instanceof final ShownMark mark)) {
+                    return Map.of();
+                }
+                final Map<String, Object> out = new LinkedHashMap<>();
+                out.put(ShownAgain.DIGEST, mark.digest());
+                out.put(ShownAgain.AT, mark.at().toEpochMilli());
+                if (mark.askedBy() != null) {
+                    out.put(ShownAgain.ASKED_BY, mark.askedBy());
+                }
+                return out;
+            }
+
+            @Override
+            public void keep(final Map<String, Object> mark) {
+                if (session != null && mark.get(ShownAgain.AT) instanceof final Number at) {
+                    remember(session, kept, new ShownMark(String.valueOf(mark.get(ShownAgain.DIGEST)),
+                            NullSafe.get(mark.get(ShownAgain.ASKED_BY), String::valueOf),
+                            Instant.ofEpochMilli(at.longValue())));
+                }
+            }
+        };
     }
 
     // With a value to edit, the form is just that field, prefilled: accepting it confirms (clients step through
@@ -1853,13 +1788,6 @@ public class Consent {
             name.append(c);
         }
         return "[" + name + "](?action=open-doc&docType=" + docRef.getType() + "&docUuid=" + docRef.getUuid() + ")";
-    }
-
-    private static String shortDetail(final Object value) {
-        final String text = oneLine(value);
-        return text.length() <= DETAIL_LIMIT
-                ? text
-                : cutAtWord(text, DETAIL_LIMIT) + "…";
     }
 
     // A detail's value on one line: a list's items separated by commas, runs of white space a single space.
@@ -2278,8 +2206,21 @@ public class Consent {
         }
     }
 
+    // What a session keeps of its forms: one that couldn't be shown, or a form's detail shown first.
+    private sealed interface Kept permits Unshown, ShownMark {
+
+        // When it was kept.
+        Instant at();
+    }
+
     // A form that couldn't be shown: why, and when.
-    private record Unshown(String problem, Instant at) {
+    private record Unshown(String problem, Instant at) implements Kept {
+
+    }
+
+    // A form's detail shown first: the digest of what was shown, the call asking its form (or null), and when it was
+    // shown.
+    private record ShownMark(String digest, String askedBy, Instant at) implements Kept {
 
     }
 

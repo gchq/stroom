@@ -101,8 +101,10 @@ class TestLookupAgreements {
         assertThat(asked).isEmpty();
     }
 
+    // The call made again where its details are shown first, as a client over /mcp makes it.
     private void require(final ToolCallContext context, final String document, final String code) {
-        lookups.require(CALL, context, document, "Save XSLT 'X'", "XSLT not saved", code, null);
+        ShownFirst.again(() -> lookups.require(CALL, context, document, "Save XSLT 'X'", "XSLT not saved", code,
+                null));
     }
 
     private ToolCallContext context(final String session) {

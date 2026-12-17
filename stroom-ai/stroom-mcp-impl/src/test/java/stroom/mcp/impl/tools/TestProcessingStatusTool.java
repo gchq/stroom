@@ -91,7 +91,7 @@ class TestProcessingStatusTool {
 
     @Test
     void eachFiltersProgressSaysWhetherItHasFinished() {
-        final Map<String, Object> result = BuildToolCalls.json(tool.execute(
+        final Map<String, Object> result = BuildToolCalls.json(ShownFirst.execute(tool,
                 BuildToolCalls.call(ProcessingStatusTool.NAME, "{\"pipeline_uuid\": \"p\"}"),
                 BuildToolCalls.context()).text());
 
@@ -143,7 +143,8 @@ class TestProcessingStatusTool {
                                                                      + "permission to list them"))
                 .when(processorFilterAccess).filtersOf(Mockito.any());
 
-        assertThat(tool.execute(BuildToolCalls.call(ProcessingStatusTool.NAME, "{\"pipeline_uuid\": \"p\"}"),
+        assertThat(ShownFirst.execute(tool, BuildToolCalls.call(ProcessingStatusTool.NAME,
+                "{\"pipeline_uuid\": \"p\"}"),
                 BuildToolCalls.context()).text())
                 .startsWith("Error: Stroom refused to list this pipeline's processor filters: You need the Manage "
                             + "Processors permission");

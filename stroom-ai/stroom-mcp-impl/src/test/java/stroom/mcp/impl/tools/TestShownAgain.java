@@ -16,6 +16,8 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
@@ -24,14 +26,19 @@ import stroom.ai.impl.tools.UserQuestions;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestShownAgain {
+
+    private final AiAuditLog auditLog = Mockito.mock(AiAuditLog.class);
+    private final Consent consent = new Consent(() -> auditLog);
 
     @Test
     void theReasonGivesTheTimePassedAndTheCallToMake() {
@@ -107,26 +114,119 @@ class TestShownAgain {
                 .isFalse();
     }
 
-    // The rule every table shown before its form keeps: in view up to 90 s after it was shown, and late after.
+    // Decided by the user 2026-12-17: one short form text everywhere, its detail always shown first.
     @Test
-    void askingGivesTheShortMessageWhereTheDetailIsShownAndTheLongOneElsewhere() {
-        // Decided by the user 2026-12-17: form wording short, supporting detail in the chat before the form.
+    void askingGivesTheOneShortMessageItsDetailShownInTheChatInTheSameCall() {
         final ToolCall call = new ToolCall("c1", "tool", "{}");
         final BuildToolCalls.FormUser chatUser = BuildToolCalls.user(Map.of()).showingTables();
         final ToolCallContext chat = chatUser.chatContext();
 
-        final ShownAgain.Asking shown = ShownAgain.asking(call, chat, null, null, null, "| detail |", 0L, "",
-                "Short?", "Long, with the detail?");
+        final ShownAgain.Asking shown = ShownAgain.asking(call, chat, consent, null, null, null, "| detail |", 0L, "",
+                "Short?");
         assertThat(shown.message()).isEqualTo("Short?");
         assertThat(shown.showsFirst()).isFalse();
         assertThat(chatUser.chat()).containsExactly("table: | detail |");
-        // No detail: the long message, nothing shown.
-        assertThat(ShownAgain.asking(call, chat, null, null, null, "", 0L, "", "Short?", "Long?").message())
-                .isEqualTo("Long?");
-        // A client over /mcp with no build to mark it shown in: the long message.
-        final BuildToolCalls.FormUser mcpUser = BuildToolCalls.user(Map.of());
-        assertThat(ShownAgain.asking(call, mcpUser.context(), null, null, null, "| detail |", 0L, "", "Short?",
-                "Long?").message()).isEqualTo("Long?");
+        // No detail: the same message, nothing shown.
+        assertThat(ShownAgain.asking(call, chat, consent, null, null, null, "", 0L, "", "Short?").message())
+                .isEqualTo("Short?");
+    }
+
+    // Decided by the user 2026-12-17: with no build, the mark kept in the MCP session's own state, so every form
+    // shows its detail first over /mcp too, never a long form text instead.
+    @Test
+    void aFormWithNoBuildOverMcpShowsItsDetailFirstThenAsksItsShortForm() {
+        final ToolCallContext mcp = mcp("s1");
+        final ToolCall call = new ToolCall("c1", "survey_feed", "{\"feed\": \"A\", \"build\": null}");
+
+        assertThatThrownBy(() -> ShownAgain.message(call, mcp, consent, "- streams to read: 100", "a short form "
+                                                                                             + "asks the user which "
+                                                                                             + "streams.",
+                "Which streams?"))
+                .isInstanceOfSatisfying(NeedsShowing.class, stop -> assertThat(stop.result())
+                        .containsEntry("status", "needs_showing")
+                        .containsEntry("table", "- **Streams to read:** 100")
+                        .hasEntrySatisfying("hint", hint -> assertThat(hint).asString()
+                                .startsWith("Show the table to the user in your reply, as it is, whole")
+                                .endsWith("call survey_feed again with the same arguments: a short form asks the "
+                                          + "user which streams."))
+                        .hasEntrySatisfying("next", next -> assertThat(((Map<?, ?>) next).get("tool"))
+                                .isEqualTo("survey_feed")));
+        // The call made again with the same arguments (in another order), within 90 s: the short form, nothing
+        // shown again.
+        assertThat(ShownAgain.message(new ToolCall("c2", "survey_feed", "{\"build\": null, \"feed\": \"A\"}"), mcp,
+                consent, "- streams to read: 100", "", "Which streams?")).isEqualTo("Which streams?");
+        // Other arguments, or another detail: shown first again.
+        assertThatThrownBy(() -> ShownAgain.message(new ToolCall("c3", "survey_feed", "{\"feed\": \"B\"}"), mcp,
+                consent, "- streams to read: 100", "", "Which streams?")).isInstanceOf(NeedsShowing.class);
+        assertThatThrownBy(() -> ShownAgain.message(call, mcp, consent, "- streams to read: 200", "",
+                "Which streams?")).isInstanceOf(NeedsShowing.class);
+    }
+
+    @Test
+    void aDetailShownFirstInOneMcpSessionIsShownAgainInAnother() {
+        final ToolCall call = new ToolCall("c1", "survey_feed", "{\"feed\": \"A\"}");
+        assertThatThrownBy(() -> ShownAgain.message(call, mcp("s1"), consent, "| detail |", "", "Short?"))
+                .isInstanceOf(NeedsShowing.class);
+        assertThat(ShownAgain.message(call, mcp("s1"), consent, "| detail |", "", "Short?")).isEqualTo("Short?");
+
+        // The same call in another session: its agent never showed the detail.
+        assertThatThrownBy(() -> ShownAgain.message(call, mcp("s2"), consent, "| detail |", "", "Short?"))
+                .isInstanceOf(NeedsShowing.class);
+        // Nor does another consent (another node's) know of it.
+        assertThatThrownBy(() -> ShownAgain.message(call, mcp("s1"), new Consent(() -> auditLog), "| detail |", "",
+                "Short?")).isInstanceOf(NeedsShowing.class);
+    }
+
+    @Test
+    void aDetailShownLongerAgoThan90SecondsIsShownAgainSayingWhy() {
+        final ToolCall call = new ToolCall("c1", "tool", "{}");
+        final ToolCallContext mcp = mcp("s1");
+        assertThat(ShownAgain.showFirst(call, mcp, consent, null, null, null, "| detail |", 0L, "")).isPresent();
+
+        final long late = System.currentTimeMillis() + 200_000L;
+        assertThat(ShownAgain.showFirst(call, mcp, consent, null, null, null, "| detail |", late, ""))
+                .hasValueSatisfying(showing -> assertThat(showing.get("hint")).asString()
+                        .startsWith("Shown again: 3 min 20 s passed since it was shown, more than 90 s;")
+                        .endsWith("call tool again with the same arguments: a short form asks the user."));
+    }
+
+    @Test
+    void theStopIsKeptWithTheCallsQuestions() {
+        final List<NeedsShowing> kept = new ArrayList<>();
+        final UserQuestions client = new UserQuestions() {
+            @Override
+            public boolean canAsk() {
+                return true;
+            }
+
+            @Override
+            public ElicitResult ask(final String toolName,
+                                    final String callId,
+                                    final String intro,
+                                    final Map<String, Object> form) {
+                throw new AssertionError("Not asked");
+            }
+
+            @Override
+            public void showingFirst(final NeedsShowing showing) {
+                kept.add(showing);
+            }
+        };
+        final ToolCallContext mcp = ToolCallContext.builder(session("s1")).userQuestions(client).build();
+        // A tool's catch-all that takes the stop for a failure doesn't lose it: the call returns it all the same.
+        assertThatThrownBy(() -> ShownAgain.message(new ToolCall("c1", "tool", "{}"), mcp.formTitled("Form"), consent,
+                "| detail |", "", "Short?")).isInstanceOf(NeedsShowing.class);
+        assertThat(kept).singleElement().satisfies(stop -> assertThat(stop.result()).containsEntry("status",
+                "needs_showing"));
+    }
+
+    private static ToolCallContext mcp(final String session) {
+        return ToolCallContext.builder(session(session)).userQuestions(BuildToolCalls.user(Map.of())).build();
+    }
+
+    private static ToolSession session(final String id) {
+        return new ToolSession(ToolSession.Kind.MCP, id, new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT,
+                "A test client"));
     }
 
     @Test

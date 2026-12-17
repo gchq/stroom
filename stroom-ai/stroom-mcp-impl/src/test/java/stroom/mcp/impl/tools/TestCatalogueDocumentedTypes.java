@@ -91,7 +91,8 @@ class TestCatalogueDocumentedTypes {
         // it, basis documentation is refused (decided by the user 2026-12-05). The build's own feed first: notes are
         // refused for a build with no feed yet (decided by the user 2026-12-06).
         facts.docs.add(FakeBuildFacts.doc("Feed", "f", FEED));
-        notesTool.execute(BuildToolCalls.call(RecordSourceNotesTool.NAME, JsonUtil.writeValueAsString(Map.of(
+        ShownFirst.execute(notesTool, BuildToolCalls.call(RecordSourceNotesTool.NAME,
+                JsonUtil.writeValueAsString(Map.of(
                 "build", BUILD, "source", BUILD, "summary", "A records app's audit log.", "documents", List.of(Map.of(
                         "title", "Event codes", "text", "The audit log's event codes."))), false)),
                 BuildToolCalls.context());
@@ -144,7 +145,7 @@ class TestCatalogueDocumentedTypes {
                 .doesNotContain("closest"));
         assertThat(user.chat).anySatisfy(shown -> assertThat(shown).startsWith("table: 1 documented event type(s) "
                                                                                + "not found")
-                .contains("- Delete-Backup: action (equals 'wipe'): closest 'WIPE'"));
+                .contains("- **Delete-Backup:** action (equals 'wipe'): closest 'WIPE'"));
         Mockito.verify(sampleStreamTexts, Mockito.atLeastOnce()).readRecords(Map.of(3L, Map.of(0, Set.of(1L))));
 
         // Kept: the sets go to the user.
@@ -522,7 +523,8 @@ class TestCatalogueDocumentedTypes {
     }
 
     private String text(final Map<String, Object> arguments, final ToolCallContext context) {
-        return tool.execute(BuildToolCalls.call(CatalogueEventTypesTool.NAME, JsonUtil.writeValueAsString(arguments,
+        return ShownFirst.execute(tool, BuildToolCalls.call(CatalogueEventTypesTool.NAME,
+                JsonUtil.writeValueAsString(arguments,
                 false)), context).text();
     }
 

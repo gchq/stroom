@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ChatPlace;
+import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
@@ -24,6 +25,7 @@ import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.query.api.UserTimeZone;
 import stroom.util.json.JsonUtil;
+import stroom.util.shared.NullSafe;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 
@@ -34,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /// Calls of the build tools for their tests, as an MCP client makes them.
 final class BuildToolCalls {
@@ -110,9 +113,16 @@ final class BuildToolCalls {
     /// A user of an MCP client that shows forms: answers every form the same, and keeps the forms' messages.
     static final class FormUser implements UserQuestions {
 
+        // A label whose first word is a plain word FormText capitalised: a capital, then lower case letters only.
+        private static final Pattern FIRST_WORD_CAPITALISED = Pattern.compile("[A-Z][a-z]*(?=[ :'\"’]|$)");
+
         private final ElicitResult answer;
         private final List<String> shown = new ArrayList<>();
         private final List<String> callIds = new ArrayList<>();
+        // The detail shown first before each form (over /mcp, a needs_showing table), or null, in order.
+        private final List<String> details = new ArrayList<>();
+        // The detail shown first and not yet followed by its form, or null.
+        private String shownFirst;
         private final List<Map<String, Object>> schemas = new ArrayList<>();
         // What Stroom AI's chat shows, in order: each table as `table: <Markdown>`, each form as `form: <message>`.
         private final List<String> chat = new ArrayList<>();
@@ -181,7 +191,34 @@ final class BuildToolCalls {
                     .build();
         }
 
-        /// @return The message of each form shown, in order.
+        /// Keeps a detail shown first, before the form that follows on the call made again ([ShownFirst]), as the
+        /// agent shows it to the user in the chat.
+        ///
+        /// @param table The detail.
+        void shownFirst(final String table) {
+            shownFirst = table;
+            chat.add("table: " + table);
+        }
+
+        @Override
+        public void showingFirst(final NeedsShowing showing) {
+            shownFirst(String.valueOf(showing.result().get("table")));
+        }
+
+        /// @return What the user saw of each form shown, in order: the detail shown first right before it (decided
+        /// by the user 2026-12-17: a form's detail is always shown first, over /mcp as a `needs_showing` table),
+        /// then a blank line, then the form's message; the message alone where nothing was shown first.
+        List<String> seen() {
+            final List<String> seen = new ArrayList<>();
+            for (int i = 0; i < shown.size(); i++) {
+                seen.add(details.get(i) == null
+                        ? shown.get(i)
+                        : details.get(i) + "\n\n" + shown.get(i));
+            }
+            return seen;
+        }
+
+        /// @return The message of each form shown, in order, without the detail shown first ([#seen]).
         List<String> shown() {
             return shown;
         }
@@ -192,8 +229,8 @@ final class BuildToolCalls {
         }
 
         /// Each form shown, as a map of its `status` (`needs_confirmation` or `needs_approval`, as the form's id
-        /// says), its `summary` and its `details` (as the form shows them, each cut short: see
-        /// [Consent#formMessage]).
+        /// says), its `summary` (the form's message, without its line saying the details are above) and its
+        /// `details` (the labelled lines of the detail shown first, labels without their bold).
         ///
         /// @return The forms shown, in order.
         List<Map<String, Object>> forms() {
@@ -202,23 +239,50 @@ final class BuildToolCalls {
                 final String message = shown.get(i);
                 final String key = callIds.get(i).substring(callIds.get(i).indexOf(UserQuestions.FORM_SEPARATOR)
                                                             + UserQuestions.FORM_SEPARATOR.length());
-                final int split = message.indexOf("\n\n");
                 final Map<String, Object> details = new LinkedHashMap<>();
-                if (split >= 0) {
-                    message.substring(split + 2).lines()
-                            .filter(line -> line.startsWith("- ") && line.contains(": "))
-                            .forEach(line -> details.put(line.substring(2, line.indexOf(": ")),
-                                    line.substring(line.indexOf(": ") + 2)));
-                }
+                NullSafe.string(this.details.get(i)).lines()
+                        .filter(line -> line.startsWith("- ") && line.contains(":"))
+                        .map(line -> line.substring(2).replaceFirst("^\\*\\*([^*]+):\\*\\*", "$1:"))
+                        .filter(line -> line.contains(": "))
+                        .forEach(line -> details.put(asGiven(line.substring(0, line.indexOf(": "))),
+                                line.substring(line.indexOf(": ") + 2)));
                 final Map<String, Object> form = new LinkedHashMap<>();
                 form.put("status", "needs_" + key.substring(0, key.indexOf('-')));
-                form.put("summary", split < 0
-                        ? message
-                        : message.substring(0, split));
+                form.put("summary", summary(message, this.details.get(i)));
                 form.put("details", details);
                 forms.add(form);
             }
             return forms;
+        }
+
+        // A form's summary: its message's one line, then the summary's other lines, shown first above the details'
+        // list ([Consent#chatDetails]).
+        private static String summary(final String message, final String detail) {
+            if (!message.endsWith("\n" + Consent.DETAILS_ABOVE)) {
+                return message;
+            }
+            final List<String> lines = new ArrayList<>(List.of(message.substring(0, message.length()
+                                                                                    - Consent.DETAILS_ABOVE.length()
+                                                                                    - 1)));
+            NullSafe.string(detail).lines()
+                    .takeWhile(line -> !line.startsWith("- "))
+                    .filter(line -> !line.isBlank())
+                    .forEach(lines::add);
+            // A heading cut short in the form is given whole first in the detail.
+            final String heading = lines.getFirst();
+            if (lines.size() > 1 && heading.endsWith("…")
+                && lines.get(1).startsWith(heading.substring(0, heading.length() - 1))) {
+                lines.removeFirst();
+            }
+            return String.join("\n", lines);
+        }
+
+        // A label as the tool gave it: the chat's detail starts each label's first plain word with a capital
+        // ([FormText#forChat]); the tools give them in lower case.
+        private static String asGiven(final String label) {
+            return FIRST_WORD_CAPITALISED.matcher(label).lookingAt()
+                    ? Character.toLowerCase(label.charAt(0)) + label.substring(1)
+                    : label;
         }
 
         @Override
@@ -246,6 +310,8 @@ final class BuildToolCalls {
                                 final String intro,
                                 final Map<String, Object> form) {
             shown.add(intro);
+            details.add(shownFirst);
+            shownFirst = null;
             chat.add("form: " + intro);
             callIds.add(callId);
             schemas.add(form);

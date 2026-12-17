@@ -131,25 +131,6 @@ final class SurveyDepth {
         return sb.toString().stripTrailing();
     }
 
-    /// @param feed  The feed.
-    /// @param parts The parts read in part.
-    /// @return The form's message: plain text, a line a part (the first few), how far each was read.
-    static String intro(final String feed, final List<Part> parts) {
-        final List<String> lines = new ArrayList<>();
-        lines.add("Survey of feed '" + feed + "': " + parts.size() + " part(s) read only in part.");
-        for (final Part part : parts.subList(0, Math.min(5, parts.size()))) {
-            lines.add("Stream " + part.stream() + (part.part() == 0
-                    ? ""
-                    : " part " + (part.part() + 1)) + ": " + StreamReader.thousands(part.readTo()) + " of about "
-                      + StreamReader.thousands(part.estimate()) + " records read.");
-        }
-        if (parts.size() > 5) {
-            lines.add("And " + (parts.size() - 5) + " more.");
-        }
-        lines.add("Kinds of event further in are only found by reading deeper.");
-        return String.join("\n", lines);
-    }
-
     /// Reads a part further, in order, from where it was read to, up to how far the user asked, skipping the records
     /// its windows read: their shapes added, each where it is.
     ///

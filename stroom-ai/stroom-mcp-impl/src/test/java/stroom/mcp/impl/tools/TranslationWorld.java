@@ -22,6 +22,7 @@ import stroom.ai.impl.ElicitationSchema;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.ChatModelNames;
 import stroom.ai.impl.tools.ChatPlace;
+import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
@@ -146,6 +147,8 @@ final class TranslationWorld {
     final List<String> asked = new ArrayList<>();
     // The same messages, as the consent tests read them.
     final List<String> shown = asked;
+    // Each detail shown first, over /mcp, before the form that follows on the call made again, in order.
+    final List<String> shownFirst = new ArrayList<>();
     // Each form's schema, as the user was shown it, in order.
     final List<Map<String, Object>> formsShown = new ArrayList<>();
     // Each form's title and message, `<title>: <message>` (the message alone where it has no title), in order: a
@@ -289,6 +292,13 @@ final class TranslationWorld {
                     }
 
                     @Override
+                    public void showingFirst(final NeedsShowing showing) {
+                        final String table = String.valueOf(showing.result().get("table"));
+                        shownFirst.add(table);
+                        chat.add("table: " + table.lines().findFirst().orElse(""));
+                    }
+
+                    @Override
                     public ElicitResult ask(final String toolName,
                                             final String callId,
                                             final String intro,
@@ -354,8 +364,22 @@ final class TranslationWorld {
     }
 
     /// @return The result of a call of the tool with the arguments, as JSON, its text as `error` when refused.
-    Map<String, Object> call(final stroom.ai.impl.tools.StroomTool tool, final Object arguments) {
+    /// As [#call], once: a `needs_showing` result as it comes, not followed.
+    ///
+    /// @param tool      The tool.
+    /// @param arguments Its arguments.
+    /// @return Its result, read; an error as `error`.
+    Map<String, Object> callOnce(final stroom.ai.impl.tools.StroomTool tool, final Object arguments) {
         final ToolResult result = tool.execute(new ToolCall(callId, tool.definition().name(),
+                JsonUtil.writeValueAsString(arguments, false)), context());
+        if (result.isError()) {
+            return Map.of("error", result.text());
+        }
+        return BuildToolCalls.json(result.text());
+    }
+
+    Map<String, Object> call(final stroom.ai.impl.tools.StroomTool tool, final Object arguments) {
+        final ToolResult result = ShownFirst.execute(tool, new ToolCall(callId, tool.definition().name(),
                 JsonUtil.writeValueAsString(arguments, false)), context());
         if (result.isError()) {
             return Map.of("error", result.text());

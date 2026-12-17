@@ -120,7 +120,7 @@ class TestSummariseStreamsTool {
     }
 
     private String text(final String arguments) {
-        final ToolResult result = tool.execute(BuildToolCalls.call(SummariseStreamsTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(SummariseStreamsTool.NAME, arguments),
                 BuildToolCalls.context());
         return result.text();
     }

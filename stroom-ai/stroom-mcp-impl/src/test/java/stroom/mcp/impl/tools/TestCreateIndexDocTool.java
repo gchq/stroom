@@ -106,8 +106,9 @@ class TestCreateIndexDocTool {
         final Map<String, Object> arguments = elastic("acme-v1");
         arguments.remove("cluster_uuid");
         call(arguments, world.forms(question -> null));
-        assertThat(world.asked).singleElement().asString()
-                .contains("\n- cluster: ES_DEV (the cluster the existing Elastic Index docs use)");
+        // Shown first, over /mcp too (decided by the user 2026-12-17).
+        assertThat(world.shownFirst).singleElement().asString()
+                .contains("\n- **Cluster:** ES_DEV (the cluster the existing Elastic Index docs use)");
     }
 
     @Test
@@ -136,7 +137,8 @@ class TestCreateIndexDocTool {
         assertThat(added.getAllValues().getLast().getIndexField().getAnalyzerType().name()).isEqualTo("KEYWORD");
         // The form refers to the plan's table draft_index_mapping showed, rather than listing it (seen in testing:
         // the user was asked to approve an index of fields never shown to them).
-        assertThat(world.asked).first().asString().contains("- fields: 2 field(s), as the index field plan ");
+        assertThat(world.shownFirst).first().asString().contains("- **Fields:** 2 field(s), as the index field "
+                                                                 + "plan ");
     }
 
     @Test
@@ -260,14 +262,14 @@ class TestCreateIndexDocTool {
     }
 
     private Map<String, Object> call(final Map<String, Object> arguments, final ToolCallContext context) {
-        final ToolResult result = world.createTool().execute(BuildToolCalls.call(CreateIndexDocTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.createTool(), BuildToolCalls.call(CreateIndexDocTool.NAME,
                 ToolJson.dumps(arguments)), context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
     }
 
     private String refused(final Map<String, Object> arguments) {
-        final ToolResult result = world.createTool().execute(BuildToolCalls.call(CreateIndexDocTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.createTool(), BuildToolCalls.call(CreateIndexDocTool.NAME,
                 ToolJson.dumps(arguments)), IndexingWorld.noForms());
         assertThat(result.isError()).as(result.text()).isTrue();
         return result.text();

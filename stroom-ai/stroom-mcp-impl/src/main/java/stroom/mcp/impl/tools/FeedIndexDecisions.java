@@ -438,14 +438,11 @@ class FeedIndexDecisions {
         final String clashing = "Fields of this build clash with index " + JsonValues.text(entry.get(INDEX))
                                 + ", which holds the Events of group(s) " + String.join(", ",
                 FeedIndexes.groupsOf(entry)) + ".";
-        final String longIntro = clashing + " " + clashes.size() + " clash(es): choose for each.\n"
-                                 + Consent.firstLines(lines, "all are listed in the chat");
-        // The clashes listed in Stroom AI's chat before the form, its message short (decided by the user 2026-12-17:
-        // form wording short, supporting detail in the chat before the form); a client over /mcp is given them in
-        // the form, the call having no build to keep the mark of a needs_showing in.
-        final String intro = ShownAgain.asking(call, context, null, null, null, clashing + "\n\n- "
-                                                                               + String.join("\n- ", lines), 0L, "",
-                clashesShortIntro(JsonValues.text(entry.get(INDEX)), clashes.size()), longIntro).message();
+        // The clashes listed before the form, its message short (decided by the user 2026-12-17: one short form text
+        // everywhere, its detail always shown first; over /mcp the mark kept in the session).
+        final String intro = ShownAgain.message(call, context, consent, clashing + "\n\n- " + String.join("\n- ",
+                lines), "a short form asks the user how to settle each field clash with the index.",
+                clashesShortIntro(JsonValues.text(entry.get(INDEX)), clashes.size()));
         if (lines.size() > Consent.LINES_SHOWN) {
             said.put("index_clashes", lines);
         }

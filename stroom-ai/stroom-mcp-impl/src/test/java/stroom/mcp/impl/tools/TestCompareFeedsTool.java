@@ -245,7 +245,7 @@ class TestCompareFeedsTool {
     }
 
     private Map<String, Object> call(final Map<String, Object> args, final ToolCallContext context) {
-        final ToolResult result = tool.execute(BuildToolCalls.call(CompareFeedsTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(CompareFeedsTool.NAME,
                 JsonUtil.writeValueAsString(args)), context);
         return result.isError()
                 ? Map.of("error", result.text())

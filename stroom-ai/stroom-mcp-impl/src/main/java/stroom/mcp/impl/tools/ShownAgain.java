@@ -17,9 +17,12 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.FormText;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -56,9 +59,12 @@ final class ShownAgain {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ShownAgain.class);
 
-    private static final String DIGEST = "digest";
-    private static final String AT = "at";
-    private static final String ASKED_BY = "asked_by";
+    /// The key of a mark's digest of the detail shown.
+    static final String DIGEST = "digest";
+    /// The key of when a mark's detail was shown, in epoch milliseconds.
+    static final String AT = "at";
+    /// The key of a mark's call asking the form.
+    static final String ASKED_BY = "asked_by";
 
     private static final long MS_A_SECOND = 1_000L;
     private static final long SECONDS_A_MINUTE = 60L;
@@ -127,27 +133,21 @@ final class ShownAgain {
                 table);
     }
 
-    /// @param context The call's context.
-    /// @param records The build records, or null.
-    /// @param build   The build, or null.
-    /// @return True where a form's detail can be shown before it ([#showFirst]): in Stroom AI's chat, or for a client
-    /// over /mcp with a build to keep the table's mark in. False elsewhere, so the form says its detail itself.
-    static boolean canShowFirst(final ToolCallContext context, final BuildRecords records, final String build) {
-        return context.userQuestions().canShow() || (records != null && NullSafe.isNonBlankString(build));
-    }
-
     /// A short form's detail (the fields it is about, their values, why one option is recommended) shown before it,
-    /// never inside it (decided by the user 2026-12-17: form wording short and concise, supporting detail in the
-    /// chat before the form). The same mechanism as the EventSource and wrapper tables: in Stroom AI's chat the
-    /// detail is shown there now and the form is asked in this call ([#shownInChat]); for a client over /mcp the
-    /// detail goes back in a `needs_showing` result, and the form follows on the next call made within
-    /// [#SHOWN_FRESH_MS] of it (else it is shown again first, saying why). Only where [#canShowFirst].
+    /// never inside it, everywhere (decided by the user 2026-12-17: one short form text for every client, its detail
+    /// always shown first). In Stroom AI's chat the detail is shown there now and the form is asked in this call
+    /// ([#shownInChat]); for a client over /mcp the detail goes back in a `needs_showing` result, and the form
+    /// follows on the next call made within [#SHOWN_FRESH_MS] of it (else it is shown again first, saying why). The
+    /// detail's mark is kept in the build's record where there is a build, else in the MCP session's own state
+    /// ([Consent#shownMarks]), so every form can show first.
     ///
     /// @param call      The call asking the form.
     /// @param context   Its context.
-    /// @param records   The build records, keeping the detail's mark for a client over /mcp.
-    /// @param build     The build.
-    /// @param key       The mark's key in the build's draft choices, one for each form, e.g. `domain_split_shown`.
+    /// @param consent   Keeps the detail's mark in the session where there is no build.
+    /// @param records   The build records, keeping the detail's mark for a client over /mcp, or null.
+    /// @param build     The build, or null.
+    /// @param key       The mark's key in the build's draft choices, one for each form, e.g. `domain_split_shown`, or
+    ///                  null with no build.
     /// @param detail    The detail, as Markdown (a table, a line or two under it).
     /// @param startedMs When the call started, before its own work, in epoch milliseconds.
     /// @param form      What the call made again asks, for the agent, e.g. `a short form asks the user whether to
@@ -156,21 +156,29 @@ final class ShownAgain {
     @SuppressWarnings("checkstyle:ParameterNumber")
     static Optional<Map<String, Object>> showFirst(final ToolCall call,
                                                    final ToolCallContext context,
+                                                   final Consent consent,
                                                    final BuildRecords records,
                                                    final String build,
                                                    final String key,
                                                    final String detail,
                                                    final long startedMs,
                                                    final String form) {
+        final String shown = FormText.forChat(detail);
         if (context.userQuestions().canShow()) {
-            shownInChat(call, context, detail);
+            shownInChat(call, context, shown, key == null
+                    ? shown
+                    : key + "\n" + shown);
             return Optional.empty();
         }
-        if (records == null || NullSafe.isBlankString(build)) {
-            return Optional.empty();
-        }
-        final String digest = Consent.reviewId(build + "\n" + detail);
-        final Map<String, Object> mark = markOf(records, build, key);
+        final boolean inBuild = records != null && NullSafe.isNonBlankString(build) && key != null;
+        final Marks marks = inBuild
+                ? buildMarks(records, build, key)
+                : consent.shownMarks(context.session(), call.name() + "\n" + argumentsDigest(call) + "\n"
+                                                        + Consent.reviewId(shown));
+        final String digest = Consent.reviewId((inBuild
+                ? build
+                : "") + "\n" + shown);
+        final Map<String, Object> mark = marks.read();
         final boolean same = digest.equals(mark.get(DIGEST)) && mark.get(AT) instanceof Number;
         if (same && (Objects.equals(call.id(), mark.get(ASKED_BY))
                      || fresh(((Number) mark.get(AT)).longValue(), startedMs))) {
@@ -178,7 +186,7 @@ final class ShownAgain {
             if (call.id() != null && !call.id().equals(mark.get(ASKED_BY))) {
                 final Map<String, Object> asking = new LinkedHashMap<>(mark);
                 asking.put(ASKED_BY, call.id());
-                remember(records, build, key, asking);
+                marks.keep(asking);
             }
             return Optional.empty();
         }
@@ -190,10 +198,11 @@ final class ShownAgain {
                 : "";
         final Map<String, Object> showing = new LinkedHashMap<>();
         showing.put("status", "needs_showing");
-        showing.put("table", detail);
+        showing.put("table", shown);
         showing.put("hint", why + "Show the table to the user in your reply, as it is, whole (Markdown: don't "
                             + "shorten, restyle or summarise it), then, in the same turn and without waiting for a "
-                            + "reply (the form is what asks the user), call " + again + ": " + form);
+                            + "reply (the form is what asks the user), call " + again + ": "
+                            + NullSafe.nonBlankStringElse(form, "a short form asks the user."));
         final Map<String, Object> next = new LinkedHashMap<>();
         next.put("tool", call.name());
         next.put("arguments", JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(call)));
@@ -203,70 +212,108 @@ final class ShownAgain {
         marked.put(DIGEST, digest);
         // Marked as late as can be, right before the result goes back.
         marked.put(AT, System.currentTimeMillis());
-        remember(records, build, key, marked);
+        marks.keep(marked);
         return Optional.of(showing);
     }
 
-    /// A short form's message, its detail shown before it ([#showFirst]) where that can be done ([#canShowFirst]),
-    /// else the long message, its detail in it (decided by the user 2026-12-17: form wording short, supporting detail
-    /// in the chat before the form, never inside it). With no build records given, only Stroom AI's chat shows the
-    /// detail first; a client over /mcp is asked the long message.
+    /// A short form's one message, its detail shown before it ([#showFirst]). Where no form can be asked now, or
+    /// there is no detail, nothing is shown and the message is given as it is.
     ///
-    /// @param call         The call asking the form.
-    /// @param context      Its context.
-    /// @param records      The build records, keeping the detail's mark for a client over /mcp, or null.
-    /// @param build        The build, or null.
-    /// @param key          The mark's key in the build's draft choices, e.g. `start_shown`, or null with no records.
-    /// @param detail       The detail, as Markdown.
-    /// @param startedMs    When the call started, before its own work, in epoch milliseconds.
-    /// @param form         What the call made again asks, for the agent.
-    /// @param shortMessage The form's message where its detail is shown first.
-    /// @param longMessage  The form's message with its detail in it.
+    /// @param call      The call asking the form.
+    /// @param context   Its context.
+    /// @param consent   Keeps the detail's mark in the session where there is no build.
+    /// @param records   The build records, keeping the detail's mark, or null.
+    /// @param build     The build, or null.
+    /// @param key       The mark's key in the build's draft choices, e.g. `start_shown`, or null with no build.
+    /// @param detail    The detail, as Markdown.
+    /// @param startedMs When the call started, before its own work, in epoch milliseconds.
+    /// @param form      What the call made again asks, for the agent.
+    /// @param message   The form's message, short: its detail is shown first.
     /// @return The message to ask, or the result showing the detail first (the call to stop there).
     @SuppressWarnings("checkstyle:ParameterNumber")
     static Asking asking(final ToolCall call,
                          final ToolCallContext context,
+                         final Consent consent,
                          final BuildRecords records,
                          final String build,
                          final String key,
                          final String detail,
                          final long startedMs,
                          final String form,
-                         final String shortMessage,
-                         final String longMessage) {
-        if (NullSafe.isBlankString(detail) || !context.userQuestions().canAsk()
-            || !canShowFirst(context, records, build)) {
-            return new Asking(null, longMessage);
+                         final String message) {
+        if (NullSafe.isBlankString(detail) || !context.userQuestions().canAsk()) {
+            return new Asking(null, message);
         }
-        if (context.userQuestions().canShow()) {
-            return shownInChat(call, context, detail, key == null
-                    ? detail
-                    : key + "\n" + detail)
-                    ? new Asking(null, shortMessage)
-                    : new Asking(null, longMessage);
-        }
-        return new Asking(showFirst(call, context, records, build, key, detail, startedMs, form).orElse(null),
-                shortMessage);
+        return new Asking(showFirst(call, context, consent, records, build, key, detail, startedMs, form)
+                .orElse(null), message);
     }
 
-    private static Map<String, Object> markOf(final BuildRecords records, final String build, final String key) {
-        try {
-            return records.draftChoice(build, key).map(JsonValues::mapOrEmpty).orElse(Map.of());
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("Couldn't read build {}'s {}: {}", build, key, e.getMessage()));
-            return Map.of();
+    /// As [#asking], with no build: the detail's mark kept in the session, the call's start its context's. Where
+    /// the detail is to be shown first over /mcp, the call stops there: [NeedsShowing] is thrown, its result the
+    /// call's.
+    ///
+    /// @param call    The call asking the form.
+    /// @param context Its context.
+    /// @param consent Keeps the detail's mark in the session.
+    /// @param detail  The detail, as Markdown.
+    /// @param form    What the call made again asks, for the agent, e.g. `a short form asks the user which streams
+    ///                the survey reads.`
+    /// @param message The form's message, short: its detail is shown first.
+    /// @return The message to ask.
+    /// @throws NeedsShowing where the detail goes back first, for the call made again to ask the form.
+    static String message(final ToolCall call,
+                          final ToolCallContext context,
+                          final Consent consent,
+                          final String detail,
+                          final String form,
+                          final String message) {
+        final Asking asking = asking(call, context, consent, null, null, null, detail, context.startedMs(), form,
+                message);
+        if (asking.showsFirst()) {
+            throw stop(context, asking.showing());
         }
+        return asking.message();
     }
 
-    private static void remember(final BuildRecords records,
-                                 final String build,
-                                 final String key,
-                                 final Map<String, Object> mark) {
-        try {
-            records.rememberDraftChoice(build, key, mark);
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("Couldn't keep build {}'s {}: {}", build, key, e.getMessage()));
-        }
+    /// @param context The call's context.
+    /// @param showing The result showing a form's detail first.
+    /// @return The stop to throw, kept with the call's questions too
+    /// ([stroom.ai.impl.tools.UserQuestions#showingFirst]).
+    static NeedsShowing stop(final ToolCallContext context, final Map<String, Object> showing) {
+        final NeedsShowing stop = new NeedsShowing(showing);
+        context.userQuestions().showingFirst(stop);
+        return stop;
+    }
+
+    // The call's arguments, told apart however their keys are ordered.
+    private static String argumentsDigest(final ToolCall call) {
+        return Consent.reviewId(ToolJson.dumpsSortedKeys(JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(call))));
+    }
+
+    // A mark kept in the build's record, under its key in the build's draft choices.
+    private static Marks buildMarks(final BuildRecords records, final String build, final String key) {
+        return new Marks() {
+            @Override
+            public Map<String, Object> read() {
+                try {
+                    return records.draftChoice(build, key).map(JsonValues::mapOrEmpty).orElse(Map.of());
+                } catch (final RuntimeException e) {
+                    LOGGER.debug(() -> LogUtil.message("Couldn't read build {}'s {}: {}", build, key,
+                            e.getMessage()));
+                    return Map.of();
+                }
+            }
+
+            @Override
+            public void keep(final Map<String, Object> mark) {
+                try {
+                    records.rememberDraftChoice(build, key, mark);
+                } catch (final RuntimeException e) {
+                    LOGGER.debug(() -> LogUtil.message("Couldn't keep build {}'s {}: {}", build, key,
+                            e.getMessage()));
+                }
+            }
+        };
     }
 
     /// @param context The call's context.
@@ -313,6 +360,17 @@ final class ShownAgain {
             parts.add(rest + " s");
         }
         return String.join(" ", parts);
+    }
+
+    /// Where a detail shown first is marked: its digest ([#DIGEST]), when it was shown ([#AT]) and the call asking
+    /// its form ([#ASKED_BY]).
+    interface Marks {
+
+        /// @return The mark, empty where there is none.
+        Map<String, Object> read();
+
+        /// @param mark The mark to keep, over any kept before.
+        void keep(Map<String, Object> mark);
     }
 
     /// What [#asking] settled.

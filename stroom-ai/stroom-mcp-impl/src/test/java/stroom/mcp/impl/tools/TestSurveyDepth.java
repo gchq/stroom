@@ -68,10 +68,6 @@ class TestSurveyDepth {
         assertThat(back.target()).isEqualTo(Long.MAX_VALUE);
         assertThat(back.settled()).isFalse();
         assertThat(PART.withChoice(SurveyDepth.STOP).settled()).isTrue();
-        assertThat(SurveyDepth.intro("ACME", List.of(PART))).isEqualTo("""
-                Survey of feed 'ACME': 1 part(s) read only in part.
-                Stream 7: 10,000 of about 25,000 records read.
-                Kinds of event further in are only found by reading deeper.""");
     }
 
     @Test

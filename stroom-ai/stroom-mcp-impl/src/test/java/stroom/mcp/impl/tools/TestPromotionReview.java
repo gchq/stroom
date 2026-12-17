@@ -46,7 +46,7 @@ class TestPromotionReview {
         assertThat(backfill.everything()).isTrue();
         final String question = "Build 'acme' promotes a new version of a promoted pipeline. Which streams does the "
                                 + "new version's filter read?";
-        assertThat(user.shown()).containsExactly(question);
+        assertThat(user.seen()).containsExactly(question);
         assertThat(user.chat()).containsExactly("table: Enabled, a filter reading everything reprocesses the whole "
                                                 + "feed, so both versions' Events exist for its old data. A feed no "
                                                 + "earlier filter selects is read whole, its history too, whatever is "
@@ -54,15 +54,18 @@ class TestPromotionReview {
     }
 
     @Test
-    void aClientOverMcpIsAskedTheWholeQuestion() {
+    void aClientOverMcpIsShownTheDetailFirstThenAskedTheShortQuestion() {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
                 "From now on (recommended): streams arriving after promotion"));
         final ToolCallContext context = user.context();
 
-        review.backfill(BuildToolCalls.call(PromoteBuildTool.NAME, "{}"), context, "acme",
-                UserTimeZones.preference(context));
+        ShownFirst.again(() -> review.backfill(BuildToolCalls.call(PromoteBuildTool.NAME, "{}"), context, "acme",
+                UserTimeZones.preference(context)));
 
-        assertThat(user.shown()).singleElement().asString().contains("Which streams does the new version's filter "
-                                                                     + "read?", "reprocesses the whole feed");
+        // The detail shown first, over /mcp too (decided by the user 2026-12-17), the question short.
+        assertThat(user.shown()).singleElement().asString().contains("Which streams does the new version's "
+                                                                        + "filter read?")
+                .doesNotContain("reprocesses the whole feed");
+        assertThat(user.seen()).singleElement().asString().contains("reprocesses the whole feed");
     }
 }

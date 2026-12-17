@@ -1153,7 +1153,7 @@ class TestBuildTranslationXsltTool {
         world.facts.ownRaw = List.of(7L);
         world.facts.survey = Map.of("saturated", true, "streams", List.of(7L));
 
-        final ToolResult refused = tool.execute(BuildToolCalls.call(BuildTranslationXsltTool.NAME,
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(BuildTranslationXsltTool.NAME,
                         JsonUtil.writeValueAsString(Map.of("mapping", TranslationWorld.mapping(), "build", "acme-v1",
                                 "name", "N", "sample", SAMPLE), false)), BuildToolCalls.context());
 
@@ -1250,9 +1250,11 @@ class TestBuildTranslationXsltTool {
                 "sample", SAMPLE, "reviewed", reviewId));
         // The form says in plain words which records, without the review id (seen in testing: "rule 'SEGOther':
         // 1651 of 21503 sample records" and "as shown in the chat: e998d10dadc5" left the user unsure which).
+        // Bound to the review shown, its records listed there (show_user above): the form is its one line, over
+        // /mcp too (decided by the user 2026-12-17).
         assertThat(world.shown).singleElement().asString()
-                .startsWith("Translate these records as Unknown events")
-                .contains("- Rule 'status': 2 of 4 sample records, holding ", "action: status")
+                .isEqualTo("Translate these records as Unknown events (what happened in them isn't known; the chat "
+                           + "lists them in full)")
                 .doesNotContain(reviewId);
         assertThat(done).as(String.valueOf(done)).containsKey("saved");
         final String uuid = String.valueOf(map(done.get("saved")).get("uuid"));
@@ -1333,9 +1335,12 @@ class TestBuildTranslationXsltTool {
         world.answers.put("Split the domain off", DomainSplits.SPLIT);
         final Map<String, Object> split = world.call(tool, Map.of("mapping", mapping, "build", "acme-v1",
                 "name", "N", "sample", sample));
+        // The fields shown first, over /mcp too (decided by the user 2026-12-17), the question short.
+        assertThat(world.shownFirst).singleElement().asString()
+                .contains("| user | EventDetail/Authenticate/User/Id | ACME\\alice |");
         assertThat(world.asked).singleElement().asString()
-                .isEqualTo("Split the domain off the users' Ids from 'user' (EventDetail/Authenticate/User/Id)? "
-                           + "E.g. ACME\\alice: the Id alice, the Domain ACME.");
+                .isEqualTo("Split the domain off the users' Ids (e.g. ACME\\alice: Id alice, Domain ACME)? The "
+                           + "fields are listed above.");
         assertThat(split).as(String.valueOf(split)).containsKey("saved");
         assertThat(list(split.get("changes_applied"))).containsExactly("the domain split off 'user', as the user "
                 + "chose: EventDetail/Authenticate/User/Id: strip_domain, and EventDetail/Authenticate/User/Domain "
@@ -1406,7 +1411,8 @@ class TestBuildTranslationXsltTool {
         world.forms = true;
         world.answers.put("Split the domain off", DomainSplits.SPLIT);
 
-        final Map<String, Object> shown = world.call(tool, args);
+        // Called once, as the client makes it: the needs_showing as it comes.
+        final Map<String, Object> shown = world.callOnce(tool, args);
 
         assertThat(shown).as(String.valueOf(shown)).containsEntry("status", "needs_showing")
                 .doesNotContainKey("saved");
@@ -1416,7 +1422,7 @@ class TestBuildTranslationXsltTool {
         assertThat(world.asked).isEmpty();
 
         world.callId = "2";
-        final Map<String, Object> saved = world.call(tool, args);
+        final Map<String, Object> saved = world.callOnce(tool, args);
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
         assertThat(world.asked).singleElement().asString()
@@ -1449,9 +1455,12 @@ class TestBuildTranslationXsltTool {
         final Map<String, Object> split = world.call(tool, Map.of("mapping", mapping, "build", "acme-v1",
                 "name", "N", "sample", sample));
 
-        assertThat(world.asked).singleElement().asString().startsWith("Split the domain off the users' Ids from "
-                + "'recipients' (EventDetail/Send/Destination/User/Id)? E.g. sam@acme.example: the Id sam, the "
-                + "Domain acme.example.");
+        // The fields shown first, over /mcp too (decided by the user 2026-12-17), the question short.
+        assertThat(world.shownFirst).singleElement().asString().contains("| recipients | "
+                                                                         + "EventDetail/Send/Destination/User/Id | "
+                                                                         + "sam@acme.example |");
+        assertThat(world.asked).singleElement().asString().isEqualTo("Split the domain off the users' Ids (e.g. "
+                + "sam@acme.example: Id sam, Domain acme.example)? The fields are listed above.");
         assertThat(split).as(String.valueOf(split)).containsKey("saved");
         assertThat(list(split.get("problems"))).isEmpty();
         assertThat(list(split.get("changes_applied"))).containsExactly("the domain split off 'recipients', as the "
@@ -1865,9 +1874,11 @@ class TestBuildTranslationXsltTool {
         final Map<String, Object> split = world.call(tool, Map.of("mapping", mapping, "build", "acme-v1",
                 "name", "N", "sample", sample));
 
-        assertThat(world.asked).singleElement().asString()
-                .startsWith("Split the domain off the users' Ids from 'target' (EventDetail/Authenticate/User/Id), "
-                            + "'user' (EventDetail/Authenticate/User/Id)?");
+        // One form for both fields, listed in the table shown first.
+        assertThat(world.asked).singleElement().asString().startsWith("Split the domain off the users' Ids (e.g. ");
+        assertThat(world.shownFirst).singleElement().asString()
+                .contains("| target | EventDetail/Authenticate/User/Id |",
+                        "| user | EventDetail/Authenticate/User/Id |");
         assertThat(split).as(String.valueOf(split)).containsKey("saved");
         assertThat(list(split.get("changes_applied"))).hasSize(2);
     }

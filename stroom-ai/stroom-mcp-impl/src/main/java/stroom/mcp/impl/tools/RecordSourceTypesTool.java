@@ -115,11 +115,9 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
     // The questions of the patterns' and list items' forms.
     static final String PATTERNS_QUESTION = "Use these patterns, or one source type per value?";
     static final String ITEMS_QUESTION = "Use these list items, or one source type per value?";
-    // Where a form's message says the rest of its rows are.
     // Envelopes whose records need a parser of their own, not a Data Splitter's line at a time.
     private static final Set<String> MULTI_LINE_STRUCTURED = Set.of(SampleProfiler.JSON_ARRAY,
             SampleProfiler.JSON_OBJECT, SampleProfiler.XML);
-    private static final String ROWS_IN_THE_CHAT = "all are in the table shown in the chat";
 
     private final SurveyDocuments surveyDocuments;
     private final SourceTypeRegistries registries;
@@ -824,15 +822,13 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                 feed, field, proposal, "The values of '" + field + "' in feed '" + feed + "' are "
                                                        + "lists: " + proposal.rows().size() + " source types are "
                                                        + "proposed (listed above), one an item, tried in order; a "
-                                                       + "record holding several items is of the first row's.",
-                                itemsIntro(feed, field, proposal)),
+                                                       + "record holding several items is of the first row's."),
                                 ITEMS_QUESTION, List.of(USE_ITEMS, ONE_PER_VALUE))
                         : consent.answer(call, context.formTitled("Source types"), NAME, rowsShownFirst(call, context,
                                 feed, field, proposal, "The values of '" + field + "' in feed '" + feed + "' are "
                                                        + "paths or names: " + proposal.rows().size() + " source "
                                                        + "types are proposed (listed above), tried in order, the "
-                                                       + "first match winning.",
-                                patternsIntro(feed, field, proposal)),
+                                                       + "first match winning."),
                                 PATTERNS_QUESTION, List.of(USE_PATTERNS, ONE_PER_VALUE));
         if (answer.isEmpty()) {
             final Map<String, Object> result = new LinkedHashMap<>();
@@ -1072,19 +1068,18 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // The form's message: each list item proposed with the values and records it covers, in plain text.
-    // The form's message: in Stroom AI's chat, the rows proposed shown right above it as a table and the message
-    // without them (decided by the user 2026-12-17: form wording short, supporting detail in the chat before the
-    // form); elsewhere the message with the first rows in it.
-    private static String rowsShownFirst(final ToolCall call,
-                                         final ToolCallContext context,
-                                         final String feed,
-                                         final String field,
-                                         final SourceTypeRows.Proposal proposal,
-                                         final String shortIntro,
-                                         final String longIntro) {
-        return ShownAgain.asking(call, context, null, null, null, rowsTable(feed, field, proposal), 0L, "",
-                shortIntro, longIntro).message();
+    // The form's one short message, the rows proposed shown before it as a table (decided by the user 2026-12-17:
+    // one short form text everywhere, its detail always shown first).
+    private String rowsShownFirst(final ToolCall call,
+                                  final ToolCallContext context,
+                                  final String feed,
+                                  final String field,
+                                  final SourceTypeRows.Proposal proposal,
+                                  final String intro) {
+        return ShownAgain.message(call, context, consent, rowsTable(feed, field, proposal), "a short form asks the "
+                                                                                            + "user to confirm the "
+                                                                                            + "source types proposed.",
+                intro);
     }
 
     /// @param feed     The feed.
@@ -1106,43 +1101,6 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                             : ""))).append(" |\n");
         }
         return sb.toString().stripTrailing();
-    }
-
-    private static String itemsIntro(final String feed,
-                                     final String field,
-                                     final SourceTypeRows.Proposal proposal) {
-        final String separator = proposal.rows().isEmpty()
-                ? SourceTypeRows.DEFAULT_SEPARATOR
-                : proposal.rows().getFirst().row().separatorOrDefault();
-        final List<String> lines = new ArrayList<>();
-        int n = 1;
-        for (final SourceTypeRows.Proposed row : proposal.rows()) {
-            lines.add(n++ + ". " + row.row().name() + " " + row.row().said() + ": " + row.records() + " records ("
-                      + row.values().size() + " value(s))");
-        }
-        return "The values of '" + field + "' in feed '" + feed + "' are lists (split on '" + separator + "'): "
-               + proposal.rows().size() + " source types are proposed, one an item, tried in this order, rarest "
-               + "first; a record whose list holds several items is of the first row's. A value none matches later "
-               + "is a new source type.\n" + Consent.firstLines(lines, ROWS_IN_THE_CHAT);
-    }
-
-    // The form's message: each pattern with the values and records it covers, in plain text.
-    private static String patternsIntro(final String feed,
-                                        final String field,
-                                        final SourceTypeRows.Proposal proposal) {
-        final List<String> lines = new ArrayList<>();
-        int n = 1;
-        for (final SourceTypeRows.Proposed row : proposal.rows()) {
-            lines.add(n++ + ". " + row.row().name() + " " + row.row().said() + ": " + row.records() + " records ("
-                      + String.join(", ", row.values().subList(0, Math.min(4, row.values().size())))
-                      + (row.values().size() > 4
-                    ? ", +" + (row.values().size() - 4) + " more"
-                    : "") + ")");
-        }
-        return "The values of '" + field + "' in feed '" + feed + "' are paths or names: " + proposal.rows().size()
-               + " source types are proposed, tried in this order, the first match winning (a pattern matches values "
-               + "starting so). A value none matches later is a new source type.\n"
-               + Consent.firstLines(lines, ROWS_IN_THE_CHAT);
     }
 
     // A row as the user gave it: `name = value`, `name ~ ^pattern`, or `name ∈ item` (`name in item`); for a

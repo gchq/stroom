@@ -1855,7 +1855,9 @@ class TestDraftTranslationMappingTool {
         final Map<String, Object> first = world.call(tool, Map.of("samples", samples, "build", "acme-v1"));
 
         assertThat(world.asked).anySatisfy(question -> assertThat(question).startsWith(ChangeSides.QUESTION)
-                .contains("event.ModifiedProperties", "OldValue or NewValue", "\"OldValue\": \"Sam T\""));
+                .contains("event.ModifiedProperties", "OldValue or NewValue"));
+        // Its item shown first, over /mcp too (decided by the user 2026-12-17).
+        assertThat(world.shownFirst).anySatisfy(table -> assertThat(table).contains("\"OldValue\": \"Sam T\""));
         // The keys' names propose OldValue, though NewValue comes first in the items: listed first.
         final int asked = world.asked.indexOf(world.asked.stream()
                 .filter(question -> question.startsWith(ChangeSides.QUESTION)).findFirst().orElseThrow());

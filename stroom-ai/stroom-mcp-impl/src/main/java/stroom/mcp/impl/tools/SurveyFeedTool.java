@@ -3673,14 +3673,13 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                     || given.toLowerCase(Locale.ROOT).contains("step");
         final Optional<String> answer = answersThis
                 ? Optional.of(given)
-                : consent.answer(call, context.formTitled("Survey depth"), NAME, ShownAgain.asking(call, context,
-                                null, null, null, "The survey read only part of these streams, too big to read whole "
-                                                  + "in one go:\n\n- " + String.join("\n- ",
-                                        inPartEach(reading, other)), 0L, "",
+                : consent.answer(call, context.formTitled("Survey depth"), NAME, ShownAgain.message(call, context,
+                                consent, "The survey read only part of these streams, too big to read whole in one "
+                                         + "go:\n\n- " + String.join("\n- ", inPartEach(reading, other)),
+                                "a short form asks the user whether to stop there or step further in.",
                                 "The survey read only part of " + other.size() + " stream(s), too big to read whole "
                                 + "in one go (shown above). Kinds of event that only appear later in them haven't "
-                                + "been seen.", inPartSaid(reading, other, true) + " Kinds of event that only "
-                                                + "appear later in them haven't been seen.").message(),
+                                + "been seen."),
                         STOP_QUESTION, List.of(STOP_THERE, STEP_FURTHER));
         if (answer.isEmpty()) {
             result.put("coverage", "NOT COVERED: " + said + " The user decides whether to stop and accept them as "
@@ -3800,9 +3799,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         if (!fresh.isEmpty()) {
             final Optional<String> answer = NullSafe.isNonBlankString(request.readDeeper())
                     ? Optional.of(request.readDeeper())
-                    : consent.answer(call, context.formTitled("Survey depth"), NAME, ShownAgain.asking(call, context,
-                            null, null, null, SurveyDepth.detail(feed, fresh), 0L, "",
-                            SurveyDepth.shortIntro(feed, fresh), SurveyDepth.intro(feed, fresh)).message(),
+                    : consent.answer(call, context.formTitled("Survey depth"), NAME, ShownAgain.message(call, context,
+                            consent, SurveyDepth.detail(feed, fresh), "a short form asks the user how deep the "
+                                                                      + "survey reads the streams it read in part.",
+                            SurveyDepth.shortIntro(feed, fresh)),
                             SurveyDepth.QUESTION,
                             SurveyDepth.suggestions(fresh));
             if (answer.isPresent()) {

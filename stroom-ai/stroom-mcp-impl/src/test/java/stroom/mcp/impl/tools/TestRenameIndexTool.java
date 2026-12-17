@@ -138,12 +138,13 @@ class TestRenameIndexTool {
         assertThat(refused("acme-prod-v1")).startsWith("Not done: Use index name 'acme-prod-v1' instead of "
                                                        + "'acme-v1'.");
         assertThat(((ElasticIndexDoc) world.world.docs.get("i")).getIndexName()).isEqualTo("acme-v1");
-        final ToolResult declined = world.renameTool().execute(BuildToolCalls.call(RenameIndexTool.NAME,
+        final ToolResult declined = ShownFirst.execute(world.renameTool(), BuildToolCalls.call(RenameIndexTool.NAME,
                 ToolJson.dumps(Map.of("index_uuid", "i", "index_name", "acme-prod-v1"))),
                 world.forms(question -> Map.of("value", false)));
         assertThat(declined.text()).startsWith("The user did not agree to:");
-        assertThat(world.asked).singleElement().asString()
-                .containsPattern("- indexing pipelines changed with it: ACME-Indexing(\n|$)");
+        // Its details shown first, over /mcp too (decided by the user 2026-12-17).
+        assertThat(world.shownFirst).singleElement().asString()
+                .containsPattern("- \\*\\*Indexing pipelines changed with it:\\*\\* ACME-Indexing(\n|$)");
         assertThat(((ElasticIndexDoc) world.world.docs.get("i")).getIndexName()).isEqualTo("acme-v1");
     }
 
@@ -209,7 +210,7 @@ class TestRenameIndexTool {
 
     private Map<String, Object> rename(final String indexName,
                                        final ToolCallContext context) {
-        final ToolResult result = world.renameTool().execute(BuildToolCalls.call(RenameIndexTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.renameTool(), BuildToolCalls.call(RenameIndexTool.NAME,
                 ToolJson.dumps(Map.of("index_uuid", "i", "index_name", indexName))), context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
@@ -220,7 +221,7 @@ class TestRenameIndexTool {
     }
 
     private String refused(final String indexName, final String uuid) {
-        final ToolResult result = world.renameTool().execute(BuildToolCalls.call(RenameIndexTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.renameTool(), BuildToolCalls.call(RenameIndexTool.NAME,
                 ToolJson.dumps(Map.of("index_uuid", uuid, "index_name", indexName))), IndexingWorld.noForms());
         assertThat(result.isError()).as(result.text()).isTrue();
         return result.text();

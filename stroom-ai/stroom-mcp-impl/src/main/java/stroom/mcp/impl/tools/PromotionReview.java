@@ -76,9 +76,11 @@ class PromotionReview {
                                 + "read?";
         // What a backfill does shown in Stroom AI's chat above the form, its question short (decided by the user
         // 2026-12-17: form wording short, supporting detail in the chat before the form).
-        final String asked = ShownAgain.asking(call, context, null, null, null, BACKFILL_DETAIL, 0L, "",
+        final String asked = ShownAgain.message(call, context, consent, BACKFILL_DETAIL, "a short form asks the user "
+                                                                                         + "which streams the new "
+                                                                                         + "version's filter reads.",
                 "Build '" + build + "' promotes a new version of a promoted pipeline. Which streams does the new "
-                + "version's filter read?", question).message();
+                + "version's filter read?");
         final Optional<String> chosen = consent.choose(call, context.formTitled("Streams to read"),
                 PromoteBuildTool.NAME, asked,
                 BACKFILL_OPTIONS, "Which streams the new version's filter reads");

@@ -83,9 +83,8 @@ class TestSetShapeHandlingTool {
         assertThat(user.forms()).singleElement().satisfies(asked -> {
             assertThat(asked.get("summary")).isEqualTo("Leave untranslated (no Events): 1 kind(s) of event in feed "
                                                        + "'ACME'");
-            // Short and plain: the kinds are in the table shown.
-            assertThat(String.valueOf(((Map<?, ?>) asked.get("details")).get("kinds")))
-                    .isEqualTo("1, in the table shown");
+            // Bound to the table shown: its one line, the kinds in the table (decided by the user 2026-12-17).
+            assertThat(asked.get("details")).isEqualTo(Map.of());
         });
 
         assertThat(done.get("handling")).isEqualTo("drop");
@@ -206,7 +205,7 @@ class TestSetShapeHandlingTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return tool.execute(BuildToolCalls.call(SetShapeHandlingTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.call(SetShapeHandlingTool.NAME, arguments), context);
     }
 
     private static Map<String, Object> json(final ToolResult result) {

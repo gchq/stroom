@@ -171,14 +171,13 @@ final class LongValues {
                 NullSafe.map(notesNow));
         if (choice == null && !longest.isEmpty() && context.userQuestions().canAsk()) {
             // The long fields shown before the form, its message short (decided by the user 2026-12-17).
-            final Optional<Map<String, Object>> showing = ShownAgain.showFirst(call, context, records, build, SHOWN,
-                    detail(longest, fields), startedMs, "a short form asks the user whether to keep the long values "
-                                                        + "whole or cut them.");
+            final Optional<Map<String, Object>> showing = ShownAgain.showFirst(call, context, consent, records,
+                    build, SHOWN, detail(longest, fields), startedMs, "a short form asks the user whether to keep "
+                                                                      + "the long values whole or cut them.");
             if (showing.isPresent()) {
                 return showing;
             }
-            choice = asked(call, context, consent, longest, fields, ShownAgain.canShowFirst(context, records, build))
-                    .orElse(null);
+            choice = asked(call, context, consent, longest, fields).orElse(null);
             how = "form";
         }
         if (choice == null) {
@@ -529,19 +528,15 @@ final class LongValues {
     // The user's answer in a short form; empty when no form can be shown. The recommended answer is listed first
     // and marked: binary data left out, else kept whole where cutting leaves a held field unreadable that something
     // reads inside, else cut (decided by the user 2026-12-03). What cutting does to each long field (or that it is
-    // binary data) is shown before the form, its message short (decided by the user 2026-12-17); said in it only
-    // where nothing can be shown first.
+    // binary data) is shown before the form, its message short, for every client (decided by the user 2026-12-17).
     private static Optional<String> asked(final ToolCall call,
                                           final ToolCallContext context,
                                           final Consent consent,
                                           final List<Map<String, Object>> longest,
-                                          final List<LongField> fields,
-                                          final boolean shownFirst) {
+                                          final List<LongField> fields) {
         final Map<String, String> answers = answers(longest, fields);
         return consent.choose(call, context.formTitled("Long values"), DraftTranslationMappingTool.NAME,
-                shownFirst
-                        ? shortQuestion(longest, fields)
-                        : question(longest, fields),
+                        shortQuestion(longest, fields),
                         List.copyOf(answers.keySet()), "Values longer than the JSON parser keeps")
                 .map(answers::get);
     }
@@ -632,7 +627,8 @@ final class LongValues {
         return out.toString();
     }
 
-    /// The form's question: the long fields, what cutting does to each, and the recommendation.
+    /// The question the agent asks in the chat where no form can be shown ([#askedInChat]): the long fields, what
+    /// cutting does to each, and the recommendation.
     ///
     /// @param longest The longest values, as [JsonStringValues#longStrings] gives them.
     /// @param fields  What cutting does to each long field ([LongField#of]).

@@ -209,7 +209,7 @@ class TestSurveyFeedToolParts {
 
     private ToolResult call(final String arguments) {
         final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, arguments);
-        return tool.execute(call, BuildToolCalls.context());
+        return ShownFirst.execute(tool, call, BuildToolCalls.context());
     }
 
     private static Map<String, Object> json(final ToolResult result) {

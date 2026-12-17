@@ -384,12 +384,13 @@ class TestUploadSampleTool {
     }
 
     private ToolResult call(final String arguments) {
-        return tool.execute(BuildToolCalls.call(UploadSampleTool.NAME, arguments), BuildToolCalls.context());
+        return ShownFirst.execute(tool, BuildToolCalls.call(UploadSampleTool.NAME, arguments),
+                BuildToolCalls.context());
     }
 
     // A call over /mcp in a session with a workspace.
     private ToolResult call(final String arguments, final ChatWorkspace chats) {
-        return tool.execute(BuildToolCalls.call(UploadSampleTool.NAME, arguments),
+        return ShownFirst.execute(tool, BuildToolCalls.call(UploadSampleTool.NAME, arguments),
                 ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
                                 new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
                         .userQuestions(UserQuestions.NONE)

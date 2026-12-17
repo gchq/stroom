@@ -19,12 +19,15 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.draft.DraftMapping;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -35,6 +38,19 @@ class TestChangeSides {
 
     private final Consent consent = new Consent(() -> Mockito.mock(AiAuditLog.class));
     private final BuildRecords records = Mockito.mock(BuildRecords.class);
+    // The build's draft choices, as the records keep them.
+    private final Map<String, Object> choices = new HashMap<>();
+
+    @BeforeEach
+    void keepChoices() {
+        Mockito.when(records.draftChoice(Mockito.anyString(), Mockito.anyString())).thenAnswer(invocation ->
+                Optional.ofNullable(choices.get(invocation.getArgument(1, String.class))));
+        Mockito.when(records.rememberDraftChoice(Mockito.anyString(), Mockito.anyString(), Mockito.any()))
+                .thenAnswer(invocation -> {
+                    choices.put(invocation.getArgument(1), invocation.getArgument(2));
+                    return Map.of();
+                });
+    }
 
     @Test
     void inTheChatTheExampleItemIsShownAboveAShortQuestion() {
@@ -48,7 +64,7 @@ class TestChangeSides {
         assertThat(answered).containsExactly(Map.entry("event.ModifiedProperties", "OldValue"));
         final String question = ChangeSides.QUESTION + " event.ModifiedProperties: OldValue or NewValue? An item is "
                                 + "shown above.";
-        assertThat(user.shown()).containsExactly(question);
+        assertThat(user.seen()).containsExactly(question);
         assertThat(user.chat()).hasSize(2);
         assertThat(user.chat().getFirst()).startsWith("table: An item of event.ModifiedProperties (its Name names the "
                                                       + "property):").contains("\"OldValue\": \"Sam T\"");
@@ -56,14 +72,14 @@ class TestChangeSides {
     }
 
     @Test
-    void aClientOverMcpIsAskedWithTheExampleInTheQuestion() {
+    void aClientOverMcpIsShownTheExampleFirstThenAskedTheShortQuestion() {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", ANSWER));
 
-        ChangeSides.ask(BuildToolCalls.call("draft_translation_mapping", "{}"), user.context(), consent,
-                "draft_translation_mapping", records, "acme-v1", result());
+        ShownFirst.again(() -> ChangeSides.ask(BuildToolCalls.call("draft_translation_mapping", "{}"),
+                user.context(), consent, "draft_translation_mapping", records, "acme-v1", result()));
 
-        assertThat(user.shown()).singleElement().asString().startsWith(ChangeSides.QUESTION)
-                .contains("\"OldValue\": \"Sam T\"");
+        assertThat(user.shown()).singleElement().asString().startsWith(ChangeSides.QUESTION);
+        assertThat(user.seen()).singleElement().asString().contains("\"OldValue\": \"Sam T\"");
     }
 
     // A draft's result with one list taken by its keys' order.

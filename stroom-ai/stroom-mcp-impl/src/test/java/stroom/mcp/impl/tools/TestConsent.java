@@ -22,6 +22,7 @@ import stroom.ai.impl.ChatForms;
 import stroom.ai.impl.ElicitationSchema;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.ChatUserQuestions;
+import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
@@ -170,24 +171,24 @@ class TestConsent {
     @Test
     void aFormIsUsedWhenTheSessionCanAsk() {
         final Questions accept = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
-        consent.require(CALL, accept.context(), Consent.Request.confirmation("create_feed",
+        required(CALL, accept.context(), Consent.Request.confirmation("create_feed",
                 "Create feed X", Map.of("feed name", "X")));
-        assertThat(accept.intros.getFirst()).contains("feed name: X");
+        assertThat(accept.intros.getFirst()).isEqualTo("Create feed X\n" + Consent.DETAILS_ABOVE);
         final Map<?, ?> value = (Map<?, ?>) ((Map<?, ?>) accept.forms.getFirst().get("properties")).get("value");
         assertThat(value.get("type")).isEqualTo("boolean");
         assertThat(value.get("title")).isEqualTo(Consent.CONFIRM);
 
         final Questions no = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", false)));
-        assertThatThrownBy(() -> consent.require(CALL, no.context(), Consent.Request.confirmation("create_feed",
+        assertThatThrownBy(() -> required(CALL, no.context(), Consent.Request.confirmation("create_feed",
                 "Create feed X", Map.of()))).hasMessage("The user did not agree to: Create feed X");
 
         final Questions decline = new Questions(new ElicitResult(ElicitResult.Action.DECLINE, null));
-        assertThatThrownBy(() -> consent.require(CALL, decline.context(), Consent.Request.confirmation(
+        assertThatThrownBy(() -> required(CALL, decline.context(), Consent.Request.confirmation(
                 "create_feed", "Create feed X", Map.of()))).hasMessageContaining("did not agree");
 
         // Closed or run out without an answer (Stroom answers cancel when its form expires): not a refusal.
         final Questions cancel = new Questions(new ElicitResult(ElicitResult.Action.CANCEL, null));
-        assertThatThrownBy(() -> consent.require(CALL, cancel.context(), Consent.Request.confirmation(
+        assertThatThrownBy(() -> required(CALL, cancel.context(), Consent.Request.confirmation(
                 "create_feed", "Create feed X", Map.of())))
                 .hasMessageMatching("No answer yet to: Create feed X\\..*call create_feed again.*");
     }
@@ -224,14 +225,14 @@ class TestConsent {
                                + "from it: it wrote the same output as the XSLT for all 120 records of the sample";
         assertThat(summary).hasSizeGreaterThan(150);
         final Questions approve = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
-        consent.require(CALL, approve.context(), Consent.Request.approval("rebuild_mapping", summary, Map.of()));
-        assertThat(approve.intros.getFirst()).startsWith(summary);
+        required(CALL, approve.context(), Consent.Request.approval("rebuild_mapping", summary, Map.of()));
+        assertThat(approve.intros.getFirst()).isEqualTo(Consent.heading(summary) + "\n" + Consent.DETAILS_ABOVE);
         final Map<?, ?> approval = (Map<?, ?>) ((Map<?, ?>) approve.forms.getFirst().get("properties")).get("value");
         assertThat(approval.get("title")).isEqualTo(Consent.APPROVE);
         assertThat(approval.containsKey("description")).isFalse();
 
         final Questions agree = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
-        consent.require(CALL, agree.context(), Consent.Request.confirmation("rebuild_mapping", summary, Map.of()));
+        required(CALL, agree.context(), Consent.Request.confirmation("rebuild_mapping", summary, Map.of()));
         final Map<?, ?> confirmation = (Map<?, ?>) ((Map<?, ?>) agree.forms.getFirst().get("properties"))
                 .get("value");
         assertThat(confirmation.get("title")).isEqualTo(Consent.CONFIRM);
@@ -259,7 +260,7 @@ class TestConsent {
                 Map.of("layout", "3 document(s)")).withOption("tidy_up", "Tidy up", true);
         final Questions ticked = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
         final ToolCallContext tickedCall = ticked.context();
-        consent.require(CALL, tickedCall, approval);
+        required(CALL, tickedCall, approval);
 
         final Map<String, Object> properties = asMap(ticked.forms.getFirst().get("properties"));
         assertThat(properties.keySet()).containsExactly("value", "tidy_up");
@@ -273,13 +274,13 @@ class TestConsent {
         final Questions unticked = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true,
                 "tidy_up", false)));
         final ToolCallContext untickedCall = unticked.context();
-        consent.require(CALL, untickedCall, approval);
+        required(CALL, untickedCall, approval);
         assertThat(consent.option(untickedCall, "tidy_up", true)).isFalse();
 
         // A choice is part of what is agreed: the form's id differs from the same approval without it.
         final Questions plain = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
         final ToolCallContext plainCall = plain.context();
-        consent.require(CALL, plainCall, Consent.Request.approval("promote_build", "Promote build 'bb'",
+        required(CALL, plainCall, Consent.Request.approval("promote_build", "Promote build 'bb'",
                 Map.of("layout", "3 document(s)")));
         assertThat(plain.callIds.getFirst()).isNotEqualTo(ticked.callIds.getFirst());
         assertThat(consent.option(plainCall, "tidy_up", true)).isTrue();
@@ -288,7 +289,7 @@ class TestConsent {
         // Declined: nothing agreed, so no choice either.
         final Questions declined = new Questions(new ElicitResult(ElicitResult.Action.DECLINE, null));
         final ToolCallContext declinedCall = declined.context();
-        assertThatThrownBy(() -> consent.require(CALL, declinedCall, approval))
+        assertThatThrownBy(() -> required(CALL, declinedCall, approval))
                 .hasMessageContaining("did not agree");
         assertThat(consent.option(declinedCall, "tidy_up", false)).isFalse();
     }
@@ -301,7 +302,7 @@ class TestConsent {
         final Questions corrected = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
                 Map.of("name", " ACME-FW-V1.0 ")));
         final ToolCallContext context = corrected.context();
-        consent.require(CALL, context, request);
+        required(CALL, context, request);
         final Map<?, ?> properties = (Map<?, ?>) corrected.forms.getFirst().get("properties");
         // One prompt: accepting it confirms.
         assertThat(new ArrayList<Object>(properties.keySet())).containsExactly("name");
@@ -319,14 +320,14 @@ class TestConsent {
         // Left empty, the proposal stands.
         final Questions empty = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("name", "")));
         final ToolCallContext same = empty.context();
-        consent.require(CALL, same, request);
+        required(CALL, same, request);
         assertThat(consent.edited(same, "name", "FIREWALL-EDGE-V1.0")).isEqualTo("FIREWALL-EDGE-V1.0");
         assertThat(consent.changes(same)).isEmpty();
 
         // Declining the form stops it; a form that ran out is no answer yet, not a refusal.
-        assertThatThrownBy(() -> consent.require(CALL, new Questions(new ElicitResult(ElicitResult.Action.DECLINE,
+        assertThatThrownBy(() -> required(CALL, new Questions(new ElicitResult(ElicitResult.Action.DECLINE,
                 null)).context(), request)).hasMessageContaining("did not agree");
-        assertThatThrownBy(() -> consent.require(CALL, new Questions(new ElicitResult(ElicitResult.Action.CANCEL,
+        assertThatThrownBy(() -> required(CALL, new Questions(new ElicitResult(ElicitResult.Action.CANCEL,
                 null)).context(), request)).hasMessageMatching("No answer yet to: Create feed.*they didn't decline.*");
     }
 
@@ -339,7 +340,7 @@ class TestConsent {
         final Questions chosen = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
                 Map.of("amendments", "Accept all 2 event types")));
         final ToolCallContext context = chosen.context();
-        consent.require(CALL, context, request);
+        required(CALL, context, request);
         final Map<?, ?> properties = (Map<?, ?>) chosen.forms.getFirst().get("properties");
         assertThat(new ArrayList<Object>(properties.keySet())).containsExactly("amendments");
         final Map<?, ?> field = (Map<?, ?>) properties.get("amendments");
@@ -357,7 +358,7 @@ class TestConsent {
         // Left empty, the proposal stands.
         final Questions empty = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of()));
         final ToolCallContext same = empty.context();
-        consent.require(CALL, same, request);
+        required(CALL, same, request);
         assertThat(consent.edited(same, "amendments", "Accept all 2 event types"))
                 .isEqualTo("Accept all 2 event types");
         assertThat(consent.changes(same)).isEmpty();
@@ -366,12 +367,12 @@ class TestConsent {
         final Questions typed = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
                 Map.of("amendments", " logout is a session timeout ")));
         final ToolCallContext own = typed.context();
-        consent.require(CALL, own, request);
+        required(CALL, own, request);
         assertThat(consent.changes(own)).isEqualTo(Map.of("amendments",
                 new Consent.Change("Accept all 2 event types", "logout is a session timeout")));
 
         // Declining the form stops it.
-        assertThatThrownBy(() -> consent.require(CALL, new Questions(new ElicitResult(ElicitResult.Action.DECLINE,
+        assertThatThrownBy(() -> required(CALL, new Questions(new ElicitResult(ElicitResult.Action.DECLINE,
                 null)).context(), request)).hasMessageContaining("did not agree");
     }
 
@@ -429,7 +430,7 @@ class TestConsent {
         final Questions questions = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
                 Map.of("value", true, "choice", "B")));
         final ToolCallContext context = questions.context();
-        consent.require(CALL, context, confirmation());
+        required(CALL, context, confirmation());
         assertThat(consent.choose(CALL, context, "create_feed", "Which?", List.of("A", "B"), null)).contains("B");
         assertThat(questions.callIds).hasSize(2).doesNotHaveDuplicates()
                 .allSatisfy(id -> assertThat(UserQuestions.toolCallId(id)).isEqualTo("call-1"));
@@ -743,21 +744,6 @@ class TestConsent {
     }
 
     @Test
-    void aFormMessageIsShortWhateverItsDetails() {
-        // Seen in testing: a 2,000-character confirmation, which the client declined as too long.
-        final Map<String, Object> details = new LinkedHashMap<>();
-        for (int n = 0; n < 20; n++) {
-            details.put("detail " + n, "x ".repeat(400));
-        }
-        final String message = Consent.formMessage("Use the index template\nAs shown in the chat.", details);
-        assertThat(message.length()).isLessThanOrEqualTo(Consent.FORM_MESSAGE_LIMIT);
-        assertThat(message).startsWith("Use the index template\nAs shown in the chat.")
-                .endsWith("(the rest is in the chat)")
-                .contains("…");
-        assertThat(Consent.formMessage("Create feed X", Map.of("name", "X"))).isEqualTo("Create feed X\n\n- name: X");
-    }
-
-    @Test
     void theDocumentsAFormNamesAreLinkedByTheirUuids() {
         // Asked for by the user: the pipeline an approval names opens from its form, as the document it is.
         final DocRef pipeline = new DocRef("Pipeline", "a123a852-baaf-4ead-866f-96f756da1dea", "Twitter_Events");
@@ -767,15 +753,17 @@ class TestConsent {
         details.put("pipeline", "Twitter_Events");
         details.put("streams", List.of(1));
 
-        assertThat(Consent.formMessage("Reprocess\nReprocess 1 stream(s) with 'Twitter_Events'.", details,
-                List.of(pipeline)))
-                .isEqualTo("Reprocess\nReprocess 1 stream(s) with '" + link + "'.\n\n- pipeline: " + link
-                           + "\n- streams: 1");
+        assertThat(Consent.chatDetails(Consent.Request.approval("reprocess", "Reprocess\nReprocess 1 stream(s) with "
+                                                                             + "'Twitter_Events'.", details)
+                .withDocuments(pipeline, null)))
+                .isEqualTo("Reprocess 1 stream(s) with '" + link + "'.\n\n- **Pipeline:** " + link
+                           + "\n- **Streams:** 1");
         // Not part of what is agreed to: the request is the same one without them.
         assertThat(Consent.Request.approval("t", "s", details).withDocuments(pipeline, null).documents())
                 .containsExactly(pipeline);
-        assertThat(Consent.formMessage("Create feed X", Map.of("name", "X"), List.of(pipeline)))
-                .isEqualTo("Create feed X\n\n- name: X");
+        assertThat(Consent.chatDetails(Consent.Request.confirmation("create_feed", "Create feed X", Map.of("name",
+                "X")).withDocuments(pipeline)))
+                .isEqualTo("- **Name:** X");
     }
 
     // Decided by the user 2026-12-17: in Stroom AI's chat a confirmation's details are shown in the chat right above
@@ -807,13 +795,53 @@ class TestConsent {
                                                + "- **Template:** " + link + "\n"
                                                + "- **Sets:** splitFilter.splitCount, xsltFilter.xslt\n"
                                                + "- **Columns:** EventTime, UserId\n"
-                                               + "- Steps:\n  - First\n  - Second");
+                                               + "- **Steps:**\n  - First\n  - Second");
         assertThat(chat.shownIds).singleElement().asString().startsWith("call-9" + UserQuestions.FORM_SEPARATOR
                                                                         + "details-");
         assertThat(chat.intros).containsOnly("Create pipeline 'P1' from template '" + link + "'\n"
                                              + Consent.DETAILS_ABOVE);
         final Map<String, Object> field = asMap(asMap(chat.forms.getFirst().get("properties")).get("value"));
         assertThat(field).containsEntry("title", Consent.CONFIRM).doesNotContainKey("description");
+    }
+
+    // Decided by the user 2026-12-17: over /mcp too, a confirmation's details are shown first (needs_showing), then
+    // its form says only the action, as in Stroom AI's chat: one form text for every client.
+    @Test
+    void aConfirmationOverMcpShowsItsDetailsFirstThenAsksItsOneLineForm() {
+        final Questions client = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
+        final Consent.Request request = Consent.Request.confirmation("create_feed", "Create feed X", Map.of(
+                "feed name", "X"));
+
+        final Map<String, Object> shown = showing(() -> consent.require(CALL, client.context(), request));
+
+        assertThat(client.forms).as("nothing asked before the details are shown").isEmpty();
+        assertThat(shown).containsEntry("status", "needs_showing").containsEntry("table", "- **Feed name:** X");
+        assertThat(shown.get("hint")).asString().endsWith("call create_feed again with the same arguments: a short "
+                                                          + "form asks the user to confirm: Create feed X");
+        Mockito.verify(auditLog).processed(Mockito.eq(SESSION), Mockito.isNull(), Mockito.eq("confirmation"),
+                Mockito.anyString(), Mockito.eq("not asked yet: its details shown first"), Mockito.eq(false));
+
+        // The call made again: the one-line form, its details not in it.
+        consent.require(CALL, client.context(), request);
+        assertThat(client.intros).containsExactly("Create feed X\n" + Consent.DETAILS_ABOVE);
+    }
+
+    // Decided by the user 2026-12-17: the details shown before a form read as the chat's do, each label bold and in
+    // sentence case, whatever case the tool gave it.
+    @Test
+    void detailsShownFirstHaveBoldSentenceCaseLabels() {
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put("pipeline name", "ACME-VPN-EVENTS");
+        details.put("filled from the build", "EventSource/System/Name");
+        details.put("reference data", new Consent.Listed(List.of("ACME-USERS", "ACME-HOSTS")));
+
+        assertThat(Consent.chatDetails(Consent.Request.confirmation("create_pipeline", "Create pipeline", details)))
+                .isEqualTo("""
+                        - **Pipeline name:** ACME-VPN-EVENTS
+                        - **Filled from the build:** EventSource/System/Name
+                        - **Reference data:**
+                          - ACME-USERS
+                          - ACME-HOSTS""");
     }
 
     @Test
@@ -853,30 +881,36 @@ class TestConsent {
     }
 
     @Test
-    void aChatThatShowsNothingAfterAllHasTheDetailsInTheForm() {
+    void aChatThatShowsNothingAfterAllAsksTheSameOneLineForm() {
+        // One form text whatever the chat shows (decided by the user 2026-12-17): never the details in the form.
         final ChatShowing chat = new ChatShowing(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)),
                 false);
         consent.require(CALL, chat.answered(), confirmation());
-        assertThat(chat.intros).containsExactly("Create feed A\n\n- feed name: A");
+        assertThat(chat.intros).containsExactly("Create feed A\n" + Consent.DETAILS_ABOVE);
     }
+
 
     // An MCP client: the details stay in the form's message (decided for now, 2026-12-17: no second call for every
     // confirmation), a line each, no list inside a list, a Listed value never cut.
     @Test
-    void anMcpClientsFormHasItsDetailsALineEach() {
+    void anMcpClientsConfirmationShowsItsDetailsALineEachFirst() {
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("columns", Consent.Listed.inline(List.of("EventTime", "UserId")));
         details.put("steps", new Consent.Listed(List.of("first", "second")));
         final Questions questions = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value",
                 true)));
+        final Consent.Request request = Consent.Request.confirmation("verify_index",
+                "Create the verification dashboard 'D'", details);
 
-        consent.require(CALL, questions.context(), Consent.Request.confirmation("verify_index",
-                "Create the verification dashboard 'D'", details));
+        assertThat(showing(() -> consent.require(CALL, questions.context(), request)).get("table"))
+                .isEqualTo("- **Columns:** EventTime, UserId\n"
+                           + "- **Steps:**\n  - First\n  - Second");
+        consent.require(CALL, questions.context(), request);
 
-        assertThat(questions.intros).containsExactly("Create the verification dashboard 'D'\n\n"
-                                                     + "- columns: EventTime, UserId\n"
-                                                     + "- steps:\n  first\n  second");
+        assertThat(questions.intros).containsExactly("Create the verification dashboard 'D'\n"
+                                                     + Consent.DETAILS_ABOVE);
     }
+
 
     @Test
     void aReviewIdIsOfExactlyWhatWasShown() {
@@ -901,7 +935,7 @@ class TestConsent {
         consent.require(CALL, context, confirmation().boundTo("another table"));
 
         assertThat(questions.intros).allSatisfy(intro -> assertThat(intro)
-                .isEqualTo("Create feed A\n\n- feed name: A")
+                .isEqualTo("Create feed A")
                 .doesNotContain(Consent.reviewId("the table shown"), Consent.reviewId("another table")));
         assertThat(questions.callIds.get(0)).isEqualTo(questions.callIds.get(1));
         assertThat(questions.callIds.get(2)).isNotEqualTo(questions.callIds.get(0));
@@ -1067,16 +1101,19 @@ class TestConsent {
         final Consent.Request many = request;
         final Questions user = Questions.strict(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
 
-        final String shown = refusal(() -> consent.require(CALL, user.context(), many));
+        // Shown first, as every form's detail is (decided by the user 2026-12-17): the call stops with them.
+        final Map<String, Object> shown = showing(() -> consent.require(CALL, user.context(), many));
 
         assertThat(user.forms).as("nothing asked before the values are shown").isEmpty();
-        assertThat(shown).contains("Nothing was done yet", "too many to edit in one form",
-                "Copy of XSLT 1: XSLT 1 V2.0", "Copy of XSLT 25: XSLT 25 V2.0", "again with the same arguments")
+        assertThat(shown.get("table")).asString().contains("- **Build:** b", "- **Values proposed:**",
+                "  - **Copy of XSLT 1:** XSLT 1 V2.0", "  - **Copy of XSLT 25:** XSLT 25 V2.0")
                 .doesNotContain("shown_id");
+        assertThat(shown.get("hint")).asString().contains("again with the same arguments", "too many to edit in "
+                                                                                           + "one form");
         // Other values are not what was shown: shown again, and nothing asked.
         final Consent.Request other = many.withEditable("doc1", "Copy of XSLT 1", "XSLT 1 V3.0");
-        assertThat(refusal(() -> consent.require(CALL, user.context(), other)))
-                .contains("too many to edit in one form", "XSLT 1 V3.0");
+        assertThat(showing(() -> consent.require(CALL, user.context(), other)).get("table")).asString()
+                .contains("XSLT 1 V3.0");
         assertThat(user.forms).isEmpty();
 
         // The same call again, with the values shown: confirmed in one short form, no argument passed back.
@@ -1084,7 +1121,7 @@ class TestConsent {
 
         assertThat(user.forms).singleElement().satisfies(form -> assertThat(asMap(form.get("properties")))
                 .containsOnlyKeys("value"));
-        assertThat(user.intros.getFirst()).contains("Copy pipeline 'P' as 'P V2.0'", "the 25 shown in the chat");
+        assertThat(user.intros).containsExactly("Copy pipeline 'P' as 'P V2.0'\n" + Consent.DETAILS_ABOVE);
         // The values stand as proposed.
         assertThat(consent.changes(user.context())).isEmpty();
     }
@@ -1097,14 +1134,14 @@ class TestConsent {
         final Consent.Request request = Consent.Request.confirmation("create_feed", "Create feed A", Map.of(
                 "feed name", "A")).withEditable("name", "Feed name", "A");
 
-        final String refused = refusal(() -> consent.require(CALL, client.context(), request));
+        final String refused = refusal(() -> required(CALL, client.context(), request));
 
         assertThat(refused).startsWith("The client couldn't show the form, so the user wasn't asked to agree and "
                                        + "nothing was done")
                 .contains("Create feed A", "given only in a form, not in the chat")
                 .doesNotContain("confirmed_in_chat");
         // The same call again is refused again: nothing passed back grants it.
-        assertThat(refusal(() -> consent.require(withArg("confirmed_in_chat", "anything"), client.context(),
+        assertThat(refusal(() -> required(withArg("confirmed_in_chat", "anything"), client.context(),
                 request))).contains("given only in a form");
         Mockito.verify(auditLog, Mockito.never()).processed(Mockito.any(), Mockito.any(), Mockito.any(),
                 Mockito.anyString(), Mockito.anyString(), Mockito.eq(true));
@@ -1308,6 +1345,25 @@ class TestConsent {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> asMap(final Object value) {
         return (Map<String, Object>) value;
+    }
+
+    // Requires as a client over /mcp does: where the call stops to show the details first, it is made again.
+    private void required(final ToolCall call, final ToolCallContext context, final Consent.Request request) {
+        try {
+            consent.require(call, context, request);
+        } catch (final NeedsShowing shown) {
+            consent.require(call, context, request);
+        }
+    }
+
+    // The needs_showing result a call stopped with to show a form's details first.
+    private static Map<String, Object> showing(final Runnable call) {
+        try {
+            call.run();
+        } catch (final NeedsShowing stop) {
+            return stop.result();
+        }
+        throw new AssertionError("Not stopped to show the details first");
     }
 
     private static final class Questions implements UserQuestions {

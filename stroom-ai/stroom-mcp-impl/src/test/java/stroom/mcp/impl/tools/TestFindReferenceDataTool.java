@@ -112,7 +112,7 @@ class TestFindReferenceDataTool {
     @Test
     @SuppressWarnings("unchecked")
     void testTheMapsTheirLoadersAndWhoUsesThemAreFound() {
-        final ToolResult result = tool.execute(new ToolCall("1", FindReferenceDataTool.NAME, "{}"),
+        final ToolResult result = ShownFirst.execute(tool, new ToolCall("1", FindReferenceDataTool.NAME, "{}"),
                 ToolCallContext.builder(ToolSession.chat(1)).build());
         final Map<String, Object> out = result.structuredContent();
 

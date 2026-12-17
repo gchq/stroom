@@ -329,7 +329,8 @@ class TestCatalogueDescribeInPlace {
     }
 
     private String text(final Map<String, Object> arguments, final ToolCallContext context) {
-        return tool.execute(BuildToolCalls.call(CatalogueEventTypesTool.NAME, JsonUtil.writeValueAsString(arguments,
+        return ShownFirst.execute(tool, BuildToolCalls.call(CatalogueEventTypesTool.NAME,
+                JsonUtil.writeValueAsString(arguments,
                 false)), context).text();
     }
 

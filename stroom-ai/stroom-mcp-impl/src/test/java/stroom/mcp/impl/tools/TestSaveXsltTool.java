@@ -365,9 +365,12 @@ class TestSaveXsltTool {
                 "code", lookingUp("stroom:host-name(@ip)")));
 
         assertThat(made).containsKey("uuid");
+        // Its details shown first (decided by the user 2026-12-17), the form's one line cut short.
         assertThat(world.asked).singleElement().asString()
-                .startsWith("Save XSLT 'n', which calls stroom:host-name(): it " + XsltSafety.LOOKUP_EFFECT)
-                .contains("used in: stroom:host-name() in template match='record' (line 3)");
+                .startsWith("Save XSLT 'n', which calls stroom:host-name(): it ")
+                .endsWith("\n" + Consent.DETAILS_ABOVE);
+        assertThat(world.shownFirst).singleElement().asString().contains(XsltSafety.LOOKUP_EFFECT,
+                "Used in:** stroom:host-name() in template match='record' (line 3)");
         // Saved again with it: the XSLT it replaces already calls it, so the user isn't asked again.
         final Map<String, Object> again = world.call(world.saveXsltTool(), Map.of("build", BUILD, "name", "n",
                 "code", lookingUp("stroom:host-name(.)"), "uuid", made.get("uuid")));
@@ -438,8 +441,8 @@ class TestSaveXsltTool {
         final String code = lookingUp("stroom:host-name(@ip)");
         world.forms = true;
         world.answers.put("Step draft XSLT", "yes");
-        world.lookups.require(new ToolCall("1", StepPipelineTool.NAME, "{}"), world.context(), uuid,
-                "Step draft XSLT for element 'translationFilter'", "not stepped", code, null);
+        ShownFirst.again(() -> world.lookups.require(new ToolCall("1", StepPipelineTool.NAME, "{}"), world.context(),
+                uuid, "Step draft XSLT for element 'translationFilter'", "not stepped", code, null));
         assertThat(world.asked).hasSize(1);
 
         final Map<String, Object> saved = world.call(world.saveXsltTool(), Map.of("build", BUILD, "name",

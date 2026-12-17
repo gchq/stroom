@@ -138,7 +138,7 @@ class TestReadAnnotationTool {
     }
 
     private ToolResult call(final String arguments) {
-        return tool.execute(new ToolCall("1", ReadAnnotationTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, new ToolCall("1", ReadAnnotationTool.NAME, arguments), context);
     }
 
     private String refusal(final String arguments) {

@@ -278,10 +278,11 @@ class TestUpdatePipelineTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return tool.execute(BuildToolCalls.call(UpdatePipelineTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.call(UpdatePipelineTool.NAME, arguments), context);
     }
 
     private ToolResult call(final String arguments) {
-        return tool.execute(BuildToolCalls.call(UpdatePipelineTool.NAME, arguments), BuildToolCalls.context());
+        return ShownFirst.execute(tool, BuildToolCalls.call(UpdatePipelineTool.NAME, arguments),
+                BuildToolCalls.context());
     }
 }

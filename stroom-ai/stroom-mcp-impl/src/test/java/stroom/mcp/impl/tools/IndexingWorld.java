@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.api.ElasticClusterTests;
 import stroom.ai.api.ElasticIndexTemplates;
+import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolSession;
@@ -84,6 +85,8 @@ final class IndexingWorld {
             keptMappings, inputs, world.guard(), plans, List.of());
     /// Every form's question, in the order asked.
     final List<String> asked = new ArrayList<>();
+    // The details shown first, over /mcp, before their forms ([#forms]), in order.
+    final List<String> shownFirst = new ArrayList<>();
 
     IndexingWorld() {
         for (final String type : List.of(ElasticIndexDoc.TYPE, ElasticClusterDoc.TYPE, XsltDoc.TYPE,
@@ -188,6 +191,11 @@ final class IndexingWorld {
                     @Override
                     public boolean canAsk() {
                         return true;
+                    }
+
+                    @Override
+                    public void showingFirst(final NeedsShowing showing) {
+                        shownFirst.add(String.valueOf(showing.result().get("table")));
                     }
 
                     @Override

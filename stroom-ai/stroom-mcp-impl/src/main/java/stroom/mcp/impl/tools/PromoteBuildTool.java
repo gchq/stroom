@@ -1588,12 +1588,13 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                              + "documentation): the first feed's folder, or another folder you name?";
         // Each feed's folder shown in Stroom AI's chat above the form, its message short (decided by the user
         // 2026-12-17: form wording short, supporting detail in the chat before the form).
-        final String asked = ShownAgain.asking(call, context, null, null, null, "The folders of build '" + build
-                                                                                 + "''s feeds:\n\n| Feed | Folder |"
-                                                                                 + "\n|---|---|\n" + folderRows(byFeed),
-                0L, "", "Build '" + build + "' is for feeds in different folders (shown above). Where do the "
-                        + "documents they share go: the first feed's folder, or another folder you name?", intro)
-                .message();
+        final String asked = ShownAgain.message(call, context, consent, "The folders of build '" + build + "''s feeds:"
+                                                                        + "\n\n| Feed | Folder |\n|---|---|\n"
+                                                                        + folderRows(byFeed), "a short form asks the "
+                                                                                              + "user where the "
+                                                                                              + "shared documents go.",
+                "Build '" + build + "' is for feeds in different folders (shown above). Where do the documents they "
+                + "share go: the first feed's folder, or another folder you name?");
         final Optional<String> answer = consent.answer(call, context.formTitled("Shared documents folder"), NAME, asked,
                 "Folder for the shared documents", first);
         if (answer.isEmpty()) {

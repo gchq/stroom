@@ -55,6 +55,8 @@ final class ChangeSides {
     private static final String OLD_KEY = "old_key";
     private static final String NEW_KEY = "new_key";
     private static final String BY = "by";
+    // The build record's mark of a list's example item shown before its form, before the list's name.
+    private static final String SHOWN_PREFIX = "change_sides_shown_";
 
     private ChangeSides() {
         // Static only.
@@ -80,6 +82,18 @@ final class ChangeSides {
             LOGGER.debug(() -> LogUtil.message("Couldn't read build {}'s {}: {}", build, CHOICE, e.getMessage()));
         }
         return out;
+    }
+
+    // Keeps the answers given, over those kept before.
+    private static void keep(final BuildRecords records, final String build, final Map<String, String> answered) {
+        final Map<String, String> all = kept(records, build);
+        all.putAll(answered);
+        try {
+            records.rememberDraftChoice(build, CHOICE, new LinkedHashMap<>(all));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't keep {} in build {}'s record: {}", CHOICE, build,
+                    e.getMessage()), e);
+        }
     }
 
     /// @param sourceNotes The source notes the draft reads, or null.
@@ -132,23 +146,27 @@ final class ChangeSides {
             answers.put(second + " holds the value before, " + first + " the value after", second);
             // The example item shown in Stroom AI's chat above the form, its message short (decided by the user
             // 2026-12-17: form wording short, supporting detail in the chat before the form).
-            final String asked = list.get("example") == null
-                    ? question(list)
-                    : ShownAgain.asking(call, context, null, null, null, detail(list), 0L, "", shortQuestion(list),
-                            question(list)).message();
+            final String asked;
+            if (list.get("example") == null) {
+                asked = question(list);
+            } else {
+                final ShownAgain.Asking asking = ShownAgain.asking(call, context, consent, records, build,
+                        SHOWN_PREFIX + name, detail(list), context.startedMs(), "a short form asks the user which key "
+                                                                                + "holds the value before the change.",
+                        shortQuestion(list));
+                if (asking.showsFirst()) {
+                    throw ShownAgain.stop(context, asking.showing());
+                }
+                asked = asking.message();
+            }
             final Optional<String> chosen = consent.choose(call, context.formTitled("Before and after values"), action,
                     asked,
                     List.copyOf(answers.keySet()), prompt(list)).map(answers::get);
-            chosen.ifPresent(before -> answered.put(name, before));
-        }
-        if (!answered.isEmpty()) {
-            final Map<String, String> all = kept(records, build);
-            all.putAll(answered);
-            try {
-                records.rememberDraftChoice(build, CHOICE, new LinkedHashMap<>(all));
-            } catch (final RuntimeException e) {
-                LOGGER.debug(() -> LogUtil.message("Couldn't keep {} in build {}'s record: {}", CHOICE, build,
-                        e.getMessage()), e);
+            if (chosen.isPresent()) {
+                answered.put(name, chosen.get());
+                // Kept as soon as it is given: a later list's detail shown first stops the call (decided by the user
+                // 2026-12-17: every form's detail shown first), and this answer isn't asked again.
+                keep(records, build, answered);
             }
         }
         return answered;

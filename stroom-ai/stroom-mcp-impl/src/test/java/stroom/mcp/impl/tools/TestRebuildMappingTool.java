@@ -220,7 +220,7 @@ class TestRebuildMappingTool {
         final Map<String, Object> done = call(Map.of());
 
         assertThat(done).containsKey("saved");
-        assertThat(world.shown).singleElement().asString().contains("event types", "changed: event type Logon");
+        assertThat(world.shownFirst).singleElement().asString().contains("Event types:", "changed: event type Logon");
         final Map<String, Object> said = (Map<String, Object>) done.get("catalogue");
         assertThat((List<String>) said.get("changes")).singleElement().asString()
                 .startsWith("changed: event type Logon (recognised by action = signin, was action = login)");
@@ -362,7 +362,7 @@ class TestRebuildMappingTool {
         final String before = world.xslt(uuid).getData();
         world.forms = true;
         call(Map.of("accept_differences", true));
-        assertThat(world.shown).singleElement().asString().contains("1 output paths differ, as shown");
+        assertThat(world.shownFirst).singleElement().asString().contains("1 output paths differ, as shown");
         assertThat(world.xslt(uuid).getData()).isEqualTo(before);
     }
 
@@ -477,7 +477,7 @@ class TestRebuildMappingTool {
         assertThat(done).as("rebuilt: %s", done).containsKey("saved").containsEntry("mode", "mapping lost");
         assertThat(String.valueOf(done.get("left_out"))).startsWith("left out, as the original: src_ip")
                 .contains("ignored_fields");
-        assertThat(world.shown).singleElement().asString().contains("left out, as the original: src_ip");
+        assertThat(world.shownFirst).singleElement().asString().contains("left out, as the original: src_ip");
         final XsltDoc saved = world.xslt(uuid);
         final TranslationMapping kept = TranslationMapping.parse(KeptMapping.readMapping(saved.getDescription())
                 .orElseThrow().payload().get("mapping"));

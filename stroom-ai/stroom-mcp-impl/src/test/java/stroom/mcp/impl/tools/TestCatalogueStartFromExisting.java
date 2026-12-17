@@ -115,7 +115,7 @@ class TestCatalogueStartFromExisting {
         timed.setExistingTranslations(() -> existing);
         final String arguments = JsonUtil.writeValueAsString(Map.of("build", BUILD), false);
 
-        final Map<String, Object> shown = BuildToolCalls.json(timed.execute(BuildToolCalls.call(
+        final Map<String, Object> shown = BuildToolCalls.json(ShownFirst.execute(timed, BuildToolCalls.call(
                 CatalogueEventTypesTool.NAME, arguments), user.context()).text());
 
         assertThat(shown).containsEntry("status", "needs_showing");
@@ -124,7 +124,7 @@ class TestCatalogueStartFromExisting {
         assertThat(String.valueOf(shown.get("hint"))).contains("catalogue_event_types again with the same arguments");
         assertThat(user.shown()).isEmpty();
 
-        final Map<String, Object> result = BuildToolCalls.json(timed.execute(BuildToolCalls.call(
+        final Map<String, Object> result = BuildToolCalls.json(ShownFirst.execute(timed, BuildToolCalls.call(
                 CatalogueEventTypesTool.NAME, arguments), user.context()).text());
 
         assertThat(result).containsEntry("status", "start_from_existing");
@@ -226,7 +226,8 @@ class TestCatalogueStartFromExisting {
     }
 
     private String text(final Map<String, Object> arguments, final ToolCallContext context) {
-        return tool.execute(BuildToolCalls.call(CatalogueEventTypesTool.NAME, JsonUtil.writeValueAsString(arguments,
+        return ShownFirst.execute(tool, BuildToolCalls.call(CatalogueEventTypesTool.NAME,
+                JsonUtil.writeValueAsString(arguments,
                 false)), context).text();
     }
 

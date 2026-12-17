@@ -216,7 +216,7 @@ class TestSurveyFeedToolWindow {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final Map<String, Object> first = json(call(args, user.context(TIME_LIMIT)));
 
-        assertThat(user.shown()).singleElement().asString().contains("over as many calls as it takes");
+        assertThat(user.seen()).singleElement().asString().contains("over as many calls as it takes");
         assertThat((List<?>) first.get("streams_read")).hasSize(100);
         assertThat(first).containsEntry("saturated", false);
         assertThat((String) first.get("coverage")).startsWith("NOT COVERED: 100 of the 130 streams created in");
@@ -599,7 +599,7 @@ class TestSurveyFeedToolWindow {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
 
         assertThat(call(args, user.context()).text()).contains("before it had read a stream");
-        assertThat(user.shown()).singleElement().asString().contains("132 streams", "over as many calls as it takes");
+        assertThat(user.seen()).singleElement().asString().contains("132 streams", "over as many calls as it takes");
         stopping.set(false);
         // The call's time runs out as it reads the window's 100th stream.
         timeRunsOutReading(1297);
@@ -763,7 +763,7 @@ class TestSurveyFeedToolWindow {
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
         final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, arguments);
-        return tool.execute(call, context);
+        return ShownFirst.execute(tool, call, context);
     }
 
     @SuppressWarnings("unchecked")

@@ -93,7 +93,7 @@ class TestStepSampleTool {
         final StepSampleTool tool = tool(50, 100);
         tool.setWrites(() -> writes);
 
-        final ToolResult refused = tool.execute(BuildToolCalls.call(StepSampleTool.NAME,
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(StepSampleTool.NAME,
                 "{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}"), world.context());
 
         assertThat(refused.isError()).isTrue();
@@ -302,7 +302,8 @@ class TestStepSampleTool {
         // With no step after the translation, nothing more is judged or said.
         final SteppingWorld plain = new SteppingWorld();
         plain.records(1, AN_EVENT);
-        final ToolResult said = new StepSampleTool(plain.stepping()).execute(BuildToolCalls.call(StepSampleTool.NAME,
+        final ToolResult said = ShownFirst.execute(new StepSampleTool(plain.stepping()),
+                BuildToolCalls.call(StepSampleTool.NAME,
                 "{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}"), plain.context());
         assertThat(BuildToolCalls.json(said.text())).doesNotContainKey("final_events_check");
     }
@@ -877,7 +878,7 @@ class TestStepSampleTool {
                 .limits(SteppingWorld.queryTimeLimit(PipelineStepping.MARGIN.plusSeconds(1)))
                 .build();
 
-        final Map<String, Object> result = BuildToolCalls.json(tool(2, 500).execute(BuildToolCalls.call(
+        final Map<String, Object> result = BuildToolCalls.json(ShownFirst.execute(tool(2, 500), BuildToolCalls.call(
                 StepSampleTool.NAME, "{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}"), context).text());
 
         assertThat(result).doesNotContainKey("stopped_early");
@@ -1068,7 +1069,7 @@ class TestStepSampleTool {
     }
 
     private Map<String, Object> stepSample(final StepSampleTool tool, final String arguments) {
-        final ToolResult result = tool.execute(BuildToolCalls.call(StepSampleTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(StepSampleTool.NAME, arguments),
                 world.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
@@ -1096,7 +1097,8 @@ class TestStepSampleTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return new StepSampleTool(world.stepping()).execute(BuildToolCalls.call(StepSampleTool.NAME, arguments),
+        return ShownFirst.execute(new StepSampleTool(world.stepping()), BuildToolCalls.call(StepSampleTool.NAME,
+                arguments),
                 context);
     }
 

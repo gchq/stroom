@@ -64,9 +64,9 @@ class TestCreateFeedTool {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of());
         final Map<String, Object> made = json(call(arguments, user.context()));
 
-        assertThat(user.shown()).singleElement().asString().startsWith("Create feed 'ACME-VPN-V1.0'")
-                .contains("- build: onboard-acme", "- feed name: ACME-VPN-V1.0", "- encoding: UTF-16LE",
-                        "- stream type: Raw Events");
+        assertThat(user.seen()).singleElement().asString().contains("Create feed 'ACME-VPN-V1.0'")
+                .contains("- **Build:** onboard-acme", "- **Feed name:** ACME-VPN-V1.0", "- **Encoding:** UTF-16LE",
+                        "- **Stream type:** Raw Events");
         // Titled for its card in the chat (decided by the user 2026-12-17, from chat 232).
         assertThat(user.schemas()).singleElement()
                 .satisfies(schema -> assertThat(schema).containsEntry(UserQuestions.FORM_TITLE, "Create the feed"));
@@ -182,7 +182,7 @@ class TestCreateFeedTool {
         final ToolResult refused = call("{\"build\": \"bb\", \"name\": \"VPN-GATEWAY-SAMPLES\"}",
                 BuildToolCalls.context());
 
-        assertThat(refused.text()).startsWith("Build 'bb' works from the existing feed(s) VPN-GATEWAY:")
+        assertThat(refused.text()).contains("Build 'bb' works from the existing feed(s) VPN-GATEWAY:")
                 .contains("user_samples=");
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of());
         final String arguments = "{\"build\": \"bb\", \"name\": \"VPN-GATEWAY-SAMPLES\", \"user_samples\": "
@@ -191,10 +191,10 @@ class TestCreateFeedTool {
         json(call(arguments, user.context()));
 
         // The confirmation shows the user the choice: their files instead of the feed's data.
-        assertThat(user.shown()).singleElement().asString()
-                .startsWith("Create test feed 'VPN-GATEWAY-SAMPLES' for your sample files (samples/vpn_1.csv) "
+        assertThat(user.seen()).singleElement().asString()
+                .contains("Create test feed 'VPN-GATEWAY-SAMPLES' for your sample files (samples/vpn_1.csv) "
                             + "instead of the data in VPN-GATEWAY")
-                .contains("- works from: VPN-GATEWAY");
+                .contains("- **Works from:** VPN-GATEWAY");
 
         // The user's choice, kept: upload_sample takes samples for this feed only.
         final DocRef made = feeds.feedNamed("VPN-GATEWAY-SAMPLES");
@@ -302,7 +302,7 @@ class TestCreateFeedTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return tool.execute(BuildToolCalls.call(CreateFeedTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.call(CreateFeedTool.NAME, arguments), context);
     }
 
     private static Map<String, Object> json(final ToolResult result) {

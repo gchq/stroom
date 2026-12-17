@@ -346,7 +346,7 @@ class TestDraftIndexMappingTool {
                         "EventDetail/Alert/Data[@Name='Ticket']/@Value")));
         final Map<String, Object> amended = call(Map.of("backend", "elasticsearch", "index_name", "ecs-firewall-v1",
                 "changes", changes), IndexingWorld.noForms());
-        final ToolResult other = world.draftTool().execute(BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult other = ShownFirst.execute(world.draftTool(), BuildToolCalls.call(DraftIndexMappingTool.NAME,
                 ToolJson.dumps(Map.of("backend", "elasticsearch", "index_name", "ecs-other-v1", "changes",
                         Map.of("drop_when", List.of())))), IndexingWorld.noForms());
         assertThat(other.text()).contains("No plan for 'ecs-other-v1'")
@@ -392,7 +392,7 @@ class TestDraftIndexMappingTool {
         final Map<String, Object> drafted = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
                 true, "extra_fields", List.of(ordered("name", "firewall.ssl.bypass", "type", "keyword", "source",
                         "EventDetail//Configuration/Type"))), agreeing());
-        final ToolResult refused = world.draftTool().execute(BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult refused = ShownFirst.execute(world.draftTool(), BuildToolCalls.call(DraftIndexMappingTool.NAME,
                 ToolJson.dumps(Map.of("backend", "elasticsearch", "index_name", "ecs-firewall-v1", "changes",
                         Map.of("fields", List.of(ordered("name", "firewall.ssl.bypass.reason", "type", "keyword",
                                 "source", "EventDetail/Alert/Data[@Name='Reason']/@Value")))))),
@@ -478,7 +478,7 @@ class TestDraftIndexMappingTool {
 
     @Test
     void aClashBetweenTheAgentsOwnFieldsIsRefusedSayingWhichToChange() {
-        final ToolResult result = world.draftTool().execute(BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.draftTool(), BuildToolCalls.call(DraftIndexMappingTool.NAME,
                 ToolJson.dumps(ordered("backend", "elasticsearch", "index_name", "ecs-firewall-v1",
                         "events_stream_ids", List.of(1), "convention", "ecs", "without_example", true,
                         "extra_fields", List.of(ordered("name", "firewall.ssl.bypass", "type", "keyword", "source",
@@ -557,18 +557,21 @@ class TestDraftIndexMappingTool {
                 "fortinet-firewall-v1", "events_stream_ids", List.of(1), "like_index", "a96e");
         assertThat(refused(arguments)).startsWith("Not done: Name the fields of index 'fortinet-firewall-v1' after "
                                                   + "an existing index in Stroom.");
-        final ToolResult declined = world.draftTool().execute(BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult declined = ShownFirst.execute(world.draftTool(),
+                BuildToolCalls.call(DraftIndexMappingTool.NAME,
                 ToolJson.dumps(arguments)), world.forms(question -> Map.of("value", false)));
         // The fields are read first, so the user sees what they'd get; nothing is drafted before they agree.
         assertThat(declined.text()).startsWith("The user did not agree to: Name the fields of index "
                                                + "'fortinet-firewall-v1' after an existing index in Stroom");
         Mockito.verify(world.summaries, Mockito.never()).summariseEvents(anyList(), anyInt());
         assertThat(world.asked).singleElement().asString()
-                .startsWith("Name the fields of index 'fortinet-firewall-v1' after an existing index in Stroom")
-                .contains("- follow: Elastic Index doc 'FortiOS-V1' (index ecs-fortios-v1)")
-                .contains("- read through Stroom: 2 fields and their types", "source.ip (ip)")
+                .startsWith("Name the fields of index 'fortinet-firewall-v1' after an existing index in Stroom");
+        // Its details shown first, over /mcp too (decided by the user 2026-12-17).
+        assertThat(world.shownFirst).singleElement().asString()
+                .contains("- **Follow:** Elastic Index doc 'FortiOS-V1' (index ecs-fortios-v1)")
+                .contains("- **Read through Stroom:** 2 fields and their types", "source.ip (ip)")
                 // What Stroom can't give: the template itself, which the user may still paste.
-                .contains("- not readable through Stroom: ", "component templates", "paste its index template");
+                .contains("- **Not readable through Stroom:** ", "component templates", "paste its index template");
     }
 
     @Test
@@ -1284,7 +1287,7 @@ class TestDraftIndexMappingTool {
     }
 
     private Map<String, Object> call(final DraftIndexMappingTool tool, final Map<String, Object> arguments) {
-        final ToolResult result = tool.execute(BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(DraftIndexMappingTool.NAME,
                 ToolJson.dumps(arguments)), agreeing());
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
@@ -1339,7 +1342,7 @@ class TestDraftIndexMappingTool {
     }
 
     private Map<String, Object> call(final Map<String, Object> arguments, final ToolCallContext context) {
-        final ToolResult result = world.draftTool().execute(BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.draftTool(), BuildToolCalls.call(DraftIndexMappingTool.NAME,
                 ToolJson.dumps(arguments)), context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
@@ -1347,14 +1350,15 @@ class TestDraftIndexMappingTool {
 
     // As Stroom's /mcp endpoint makes it: a new call id every call.
     private Map<String, Object> overMcp(final Map<String, Object> arguments, final ToolCallContext context) {
-        final ToolResult result = world.draftTool().execute(BuildToolCalls.mcpCall(DraftIndexMappingTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.draftTool(),
+                BuildToolCalls.mcpCall(DraftIndexMappingTool.NAME,
                 ToolJson.dumps(arguments)), context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
     }
 
     private String refused(final Map<String, Object> arguments) {
-        final ToolResult result = world.draftTool().execute(BuildToolCalls.call(DraftIndexMappingTool.NAME,
+        final ToolResult result = ShownFirst.execute(world.draftTool(), BuildToolCalls.call(DraftIndexMappingTool.NAME,
                 ToolJson.dumps(arguments)), IndexingWorld.noForms());
         assertThat(result.isError()).as(result.text()).isTrue();
         return result.text();

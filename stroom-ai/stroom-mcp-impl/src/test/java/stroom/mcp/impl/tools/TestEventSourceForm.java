@@ -438,6 +438,20 @@ class TestEventSourceForm {
         assertThat(EventSourceForm.shownFirst(List.of(), "T")).isEqualTo("T");
     }
 
+    // Decided by the user 2026-12-17: what the sample shows of the required values is always shown before their
+    // forms over /mcp, as in Stroom AI's chat, not only where a value is standardised or optional values are asked.
+    @Test
+    void theRequiredValuesSourcesAreAlwaysShownFirst() {
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, HEADERS,
+                Map.of("Environment", "System/Environment"), Map.of(), Map.of(), Set.of());
+        assertThat(plan.rows()).flatExtracting(EventSourceForm.Row::options).extracting(EventSourceForm.Option::label)
+                .noneMatch(label -> label.endsWith(EventSourceStandard.STANDARDISED));
+        final String sources = EventSourceForm.sourcesTable(plan.rows()).orElseThrow();
+
+        assertThat(EventSourceForm.shownFirst(plan.rows(), null)).isEqualTo(sources);
+        assertThat(EventSourceForm.shownFirst(plan.rows(), "T")).isEqualTo(sources + "\n\nT");
+    }
+
     @Test
     void theChatNoteListsEachRowAndTheArgument() {
         final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, HEADERS,

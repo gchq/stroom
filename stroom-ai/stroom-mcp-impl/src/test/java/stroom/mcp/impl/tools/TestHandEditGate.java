@@ -358,7 +358,9 @@ class TestHandEditGate {
         world.answers.put("XSLT '" + NAME + "' was edited by hand", "Overwrite the XSLT with the change");
         assertSaved(save(plan(email())));
         assertThat(choicesAsked()).hasSize(1);
-        assertThat(choicesAsked().getFirst()).contains("(the edit changed 3 other things as well)");
+        // What else the edit changed is in the detail shown first (decided by the user 2026-12-17).
+        assertThat(world.shownFirst).anySatisfy(table -> assertThat(table)
+                .contains("The edit changed 3 other things as well."));
         assertThat(code()).contains("EventSource/User/Email").doesNotContain("User/Name").doesNotContain("bytes");
     }
 

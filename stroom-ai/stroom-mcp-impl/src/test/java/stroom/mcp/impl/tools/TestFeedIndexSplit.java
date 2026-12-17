@@ -90,8 +90,8 @@ class TestFeedIndexSplit {
         // Asked in a form: one per feed first, recommended.
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", FeedIndexSplit.PER_FEED
                                                                                   + " (recommended)"));
-        final Map<String, Object> first = split.settle(call(Map.of()), user.context(), BUILD, "ACME-A-Index",
-                null).orElseThrow();
+        final Map<String, Object> first = ShownFirst.again(() -> split.settle(call(Map.of()), user.context(), BUILD,
+                "ACME-A-Index", null)).orElseThrow();
         assertThat(String.valueOf(user.schemas().getFirst())).contains("One index per feed (recommended)",
                 FeedIndexSplit.SHARED);
         assertThat(first).containsEntry("index_split", BuildRecords.INDEX_PER_FEED)
@@ -104,7 +104,8 @@ class TestFeedIndexSplit {
                 .hasMessageContaining("name this index doc for exactly one feed");
         assertThat(split.settle(call(Map.of()), BuildToolCalls.context(), BUILD, "ACME-B-Index", "acme-b-events")
                 .orElseThrow()).containsEntry("for_feed", "ACME-B");
-        Mockito.verify(readAccess, Mockito.times(2)).access(Mockito.anyList());
+        // Once without forms, and once for each of the two calls of the form, its detail shown first.
+        Mockito.verify(readAccess, Mockito.times(3)).access(Mockito.anyList());
     }
 
     @Test
@@ -129,8 +130,8 @@ class TestFeedIndexSplit {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", FeedIndexSplit.PER_FEED
                                                                                   + " (recommended)"));
 
-        final Map<String, Object> settled = split.settle(call(Map.of("index_split", "shared")), user.context(),
-                BUILD, "ACME-A-Index", null).orElseThrow();
+        final Map<String, Object> settled = ShownFirst.again(() -> split.settle(call(Map.of("index_split",
+                "shared")), user.context(), BUILD, "ACME-A-Index", null)).orElseThrow();
 
         assertThat(user.schemas()).hasSize(1);
         assertThat(settled).containsEntry("index_split", BuildRecords.INDEX_PER_FEED);
@@ -149,8 +150,8 @@ class TestFeedIndexSplit {
         assertThat(world.records().feedComparison(BUILD)).containsEntry("index", BuildRecords.INDEX_PER_FEED);
         // With forms: asked again, the form's answer kept.
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", FeedIndexSplit.SHARED));
-        assertThat(split.settle(call(Map.of("index_split", "shared")), user.context(), BUILD, "ACME-Index",
-                null).orElseThrow()).containsEntry("index_split", BuildRecords.INDEX_SHARED);
+        assertThat(ShownFirst.again(() -> split.settle(call(Map.of("index_split", "shared")), user.context(), BUILD,
+                "ACME-Index", null)).orElseThrow()).containsEntry("index_split", BuildRecords.INDEX_SHARED);
         assertThat(user.schemas()).hasSize(1);
         // The same choice again: not asked.
         final BuildToolCalls.FormUser again = BuildToolCalls.user(Map.of("choice", FeedIndexSplit.SHARED));

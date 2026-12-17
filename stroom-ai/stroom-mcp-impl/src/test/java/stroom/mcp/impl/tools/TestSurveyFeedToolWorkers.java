@@ -163,7 +163,7 @@ class TestSurveyFeedToolWorkers {
         final long start = System.nanoTime();
         final ToolResult result;
         try {
-            result = tool(4).execute(call(), BuildToolCalls.context());
+            result = ShownFirst.execute(tool(4), call(), BuildToolCalls.context());
         } finally {
             Thread.interrupted();
         }
@@ -215,7 +215,7 @@ class TestSurveyFeedToolWorkers {
         final SurveyFeedTool tool = tool(4);
         tool.setTaskContextFactory(tasks);
 
-        assertThat(tool.execute(call(), BuildToolCalls.context()).isError()).isFalse();
+        assertThat(ShownFirst.execute(tool, call(), BuildToolCalls.context()).isError()).isFalse();
 
         assertThat(children).hasSizeGreaterThan(STREAMS / 2).allMatch(name -> name.startsWith("Survey stream "));
     }
@@ -227,7 +227,7 @@ class TestSurveyFeedToolWorkers {
         final SurveyFeedTool tool = tool(4);
         tool.setTaskContextFactory(tasks);
 
-        assertThat(tool.execute(call(), BuildToolCalls.context()).isError()).isFalse();
+        assertThat(ShownFirst.execute(tool, call(), BuildToolCalls.context()).isError()).isFalse();
 
         Mockito.verify(tasks, Mockito.never()).childContextResult(any(), anyString(),
                 Mockito.<Function<TaskContext, Object>>any());
@@ -282,7 +282,7 @@ class TestSurveyFeedToolWorkers {
     }
 
     private String survey(final int workers, final List<Long> ids) {
-        final ToolResult result = tool(workers).execute(BuildToolCalls.call(SurveyFeedTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool(workers), BuildToolCalls.call(SurveyFeedTool.NAME,
                 "{\"stream_ids\": " + ids + "}"), BuildToolCalls.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return result.text();

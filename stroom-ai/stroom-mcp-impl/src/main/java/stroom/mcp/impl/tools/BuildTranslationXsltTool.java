@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.CallProgress;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
+import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -572,10 +573,11 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final Build b = new Build(request);
         try {
             return built(call, context, b);
-        } catch (final AiChatRunManager.WaitingForUserException e) {
+        } catch (final AiChatRunManager.WaitingForUserException | NeedsShowing e) {
             // In the chat a form stops the call, which is made again with the answer and merges its changes
             // again: kept now, they were merged twice (seen: "changes.common removes 'EventDetail/Purpose', which
-            // the mapping does not have", and the user's answer in the form lost with the call).
+            // the mapping does not have", and the user's answer in the form lost with the call). So too a detail
+            // shown first over /mcp, its form on the call made again (2026-12-17).
             b.sent = null;
             throw e;
         } catch (final ToolRefusal e) {
@@ -668,7 +670,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final boolean split = splitDomains(call, context, b);
         if (b.domainShowing != null) {
             // The users' Ids that carry a domain shown first, for a client over /mcp; the form follows on the next
-            // call.
+            // call, the same call made again, which merges its changes again: not kept now, as for a form that
+            // stops the call.
+            b.sent = null;
             return b.domainShowing;
         }
         final boolean leftOut = leavePlaceholdersOut(call, context, b);
@@ -1217,8 +1221,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
         // What changed shown in Stroom AI's chat above the form, its question short (decided by the user 2026-12-17:
         // form wording short, supporting detail in the chat before the form).
-        final String asked = ShownAgain.asking(call, context, null, null, null, ModuleEdits.detail(edit, ask.needs(),
-                UserTimeZones.preference(context)), 0L, "", ModuleEdits.shortQuestion(edit), question).message();
+        final String asked = ShownAgain.message(call, context, consent, ModuleEdits.detail(edit, ask.needs(),
+                UserTimeZones.preference(context)), "a short form asks the user whether to keep the module's hand "
+                                                    + "edit, discard it, or stop.", ModuleEdits.shortQuestion(edit));
         final Optional<String> chosen = consent.choose(call, context.formTitled("Hand-edited module"), NAME, asked,
                 ModuleEdits.options(edit),
                 "'" + edit.name() + "', edited by hand: keep the edit, discard it, or stop?");
@@ -2489,22 +2494,18 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             final BuildRecords records = buildRecords == null
                     ? null
                     : buildRecords.get();
-            final String question;
-            if (context.userQuestions().canAsk() && ShownAgain.canShowFirst(context, records, build)) {
-                final Optional<Map<String, Object>> showing = ShownAgain.showFirst(call, context, records, build,
-                        DOMAIN_SHOWN, DomainSplits.detail(unasked, differ), b.startedMs, "a short form asks the "
-                                                                                       + "user whether to split the "
-                                                                                       + "domain off the users' Ids.");
+            if (context.userQuestions().canAsk()) {
+                final Optional<Map<String, Object>> showing = ShownAgain.showFirst(call, context, consent, records,
+                        build, DOMAIN_SHOWN, DomainSplits.detail(unasked, differ), b.startedMs, "a short form asks "
+                                                                                              + "the user whether to "
+                                                                                              + "split the domain off "
+                                                                                              + "the users' Ids.");
                 if (showing.isPresent()) {
                     b.domainShowing = showing.get();
                     return false;
                 }
-                question = DomainSplits.shortQuestion(unasked);
-            } else {
-                question = DomainSplits.question(unasked) + (differ.isEmpty()
-                        ? ""
-                        : " " + differ);
             }
+            final String question = DomainSplits.shortQuestion(unasked);
             answer = consent.choose(call, context.formTitled("Split user domains"), NAME, question,
                     List.of(DomainSplits.SPLIT, DomainSplits.KEEP), DomainSplits.PROMPT);
         }

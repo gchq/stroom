@@ -60,7 +60,7 @@ class TestFindPipelineTemplatesTool {
     }
 
     private ToolResult call(final String arguments) {
-        return tool.execute(new ToolCall("1", FindPipelineTemplatesTool.NAME, arguments),
+        return ShownFirst.execute(tool, new ToolCall("1", FindPipelineTemplatesTool.NAME, arguments),
                 ToolCallContext.builder(ToolSession.chat(1)).build());
     }
 }

@@ -17,6 +17,7 @@
 package stroom.mcp.impl;
 
 import stroom.ai.impl.tools.FormText;
+import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.workspace.ToolDeadline;
 
@@ -25,6 +26,8 @@ import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 /// Asks an MCP client's user a tool's questions (e.g. ask_user's) as a form (MCP elicitation), and waits for the
 /// answer, holding the call: unlike a chat's run, an MCP call has nothing to stop and carry on later.
@@ -38,6 +41,8 @@ final class McpUserQuestions implements UserQuestions {
     private final McpAsyncServerExchange exchange;
     private final McpForms forms;
     private final McpCallSlot slot;
+    // The call's stop to show a form's detail first, if it made one.
+    private final AtomicReference<NeedsShowing> showing = new AtomicReference<>();
 
     /// @param session  The session asking.
     /// @param exchange The request the questions are asked in.
@@ -76,5 +81,19 @@ final class McpUserQuestions implements UserQuestions {
         // A form's title is Stroom AI's chat's alone: an MCP form's schema has none.
         final Map<String, Object> sent = UserQuestions.untitled(form);
         return slot.releasedWhile(() -> ToolDeadline.paused(() -> forms.ask(session, exchange, text, sent)));
+    }
+
+    /// Keeps the call's stop to show a form's detail first, the call's result whatever the tool gives.
+    ///
+    /// @param showing The stop.
+    @Override
+    public void showingFirst(final NeedsShowing showing) {
+        this.showing.set(showing);
+    }
+
+    /// @return The call's stop to show a form's detail first, if it made one.
+    @Override
+    public Optional<NeedsShowing> shownFirst() {
+        return Optional.ofNullable(showing.get());
     }
 }

@@ -686,9 +686,11 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
         // The templates and what each stage does shown in Stroom AI's chat above the form, its message and labels
         // short (decided by the user 2026-12-17: form wording short, supporting detail in the chat before the form).
         final Map<String, String> shortLabels = shortTemplateLabels(offered);
-        final String asked = ShownAgain.asking(call, context, null, null, null, templatesDetail(offered), 0L, "",
-                TEMPLATE_PROMPT + " Each is described above.", TEMPLATE_QUESTION).message();
-        final boolean shortForm = !asked.equals(TEMPLATE_QUESTION) && shortLabels.size() == offered.size();
+        final String asked = ShownAgain.message(call, context, consent, templatesDetail(offered), "a short form asks "
+                                                                                             + "the user which CEF "
+                                                                                             + "template to use.",
+                TEMPLATE_PROMPT + " Each is described above.");
+        final boolean shortForm = shortLabels.size() == offered.size();
         final Optional<String> chosen = consent.choose(call, context.formTitled("CEF template"), NAME, shortForm
                         ? asked
                         : TEMPLATE_QUESTION, shortForm
@@ -1156,10 +1158,9 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
         // What each answer means shown in Stroom AI's chat above the form, its message short (decided by the user
         // 2026-12-17: form wording short, supporting detail in the chat before the form).
         final Optional<Boolean> chosen = consent.choose(call, context.formTitled("CEF custom fields"), NAME,
-                ShownAgain.asking(call, context, null, null, null, CUSTOM_DETAIL, 0L, "", CUSTOM_PROMPT + " What "
-                                                                                          + "each answer means is "
-                                                                                          + "shown above.",
-                        CUSTOM_QUESTION).message(), CUSTOM_OPTIONS,
+                ShownAgain.message(call, context, consent, CUSTOM_DETAIL, "a short form asks the user whether the "
+                                                                          + "CEF custom fields are allowed.",
+                        CUSTOM_PROMPT + " What each answer means is shown above."), CUSTOM_OPTIONS,
                         CUSTOM_PROMPT)
                 .map(CUSTOM_OPTIONS.get(1)::equals);
         chosen.ifPresent(allowed -> choices.chooseCustomKeys(request.build(), allowed));

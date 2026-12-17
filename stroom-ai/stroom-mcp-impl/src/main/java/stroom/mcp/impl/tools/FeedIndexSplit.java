@@ -177,8 +177,10 @@ class FeedIndexSplit {
                 : List.of(PER_FEED + " (recommended)", SHARED);
         // Each feed's readers shown in Stroom AI's chat above the form, its message short (decided by the user
         // 2026-12-17: form wording short, supporting detail in the chat before the form).
-        final String asked = ShownAgain.asking(call, context, null, null, null, access.table(), 0L, "",
-                shortWhy(access) + QUESTION, why + QUESTION).message();
+        final String asked = ShownAgain.message(call, context, consent, access.table(), "a short form asks the user "
+                                                                                       + "whether the feeds share one "
+                                                                                       + "index or have one each.",
+                shortWhy(access) + QUESTION);
         final Optional<String> answer = consent.choose(call, context.formTitled("Index for the group"),
                 CreateIndexDocTool.NAME, asked,
                 options, QUESTION);

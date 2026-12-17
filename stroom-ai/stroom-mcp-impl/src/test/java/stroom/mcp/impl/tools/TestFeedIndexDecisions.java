@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.ElicitationSchema;
+import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -333,14 +334,15 @@ class TestFeedIndexDecisions {
                 new Consent(() -> mock(AiAuditLog.class)), mock(IndexFields.class), () -> mock(BuildPlan.class));
         final Renaming user = new Renaming();
 
-        final FeedIndexDecisions.ForPlan forPlan = decisions.forPlan(call("{\"share_index_with\": \"" + SECURITY
-                                                                           + "\"}"), user.context(), BUILD,
-                List.of(MAIL_EVENTS), plan(SECURITY_INDEX, ours.toArray(PlannedField[]::new)),
-                "draft_index_mapping");
+        final FeedIndexDecisions.ForPlan forPlan = ShownFirst.again(() -> decisions.forPlan(call(
+                "{\"share_index_with\": \"" + SECURITY + "\"}"), user.context(), BUILD, List.of(MAIL_EVENTS),
+                plan(SECURITY_INDEX, ours.toArray(PlannedField[]::new)), "draft_index_mapping"));
 
         assertThat(user.forms).singleElement().satisfies(form -> assertThat((Map<?, ?>) form.get("properties"))
                 .hasSize(ElicitationSchema.MAX_FIELDS));
-        assertThat(user.intros.getFirst()).contains("30 clash(es)", "And 25 more");
+        // The clashes shown first, over /mcp too (decided by the user 2026-12-17), the form's text short.
+        assertThat(user.tables).singleElement().asString().contains("- **Field Field1:**", "- **Field Field30:**");
+        assertThat(user.intros.getFirst()).startsWith("30 field(s) of this build clash with index ");
         assertThat((List<?>) forPlan.said().get("clashes_resolved")).hasSize(30);
         assertThat(forPlan.plan().fields()).extracting(PlannedField::name)
                 .contains("Field1_pega_mail", "Field30_pega_mail");
@@ -373,8 +375,8 @@ class TestFeedIndexDecisions {
                                                 + " (listed above). Choose for each.");
         assertThat(user.tables).singleElement().asString().startsWith("Fields of this build clash with index "
                                                                       + SECURITY_INDEX)
-                .contains("\n- Field Field1: long in this build's plan, keyword in index " + SECURITY_INDEX,
-                        "\n- Field Field3:");
+                .contains("\n- **Field Field1:** long in this build's plan, keyword in index " + SECURITY_INDEX,
+                        "\n- **Field Field3:**");
         assertThat(String.valueOf(user.forms.getFirst())).contains("Rename: rename it Field1_pega_mail")
                 .doesNotContain("rename this build's field");
         assertThat((List<?>) forPlan.said().get("clashes_resolved")).hasSize(3);
@@ -431,9 +433,9 @@ class TestFeedIndexDecisions {
                 new Consent(() -> mock(AiAuditLog.class)), mock(IndexFields.class), () -> mock(BuildPlan.class));
         final Renaming user = new Renaming();
 
-        final FeedIndexDecisions.ForPlan forPlan = decisions.forPlan(call("{}"), user.context(), BUILD,
-                List.of(MAIL_EVENTS), plan(FieldPlan.ELASTICSEARCH, "pega-mail-events",
-                        ours.toArray(PlannedField[]::new)), "draft_index_mapping");
+        final FeedIndexDecisions.ForPlan forPlan = ShownFirst.again(() -> decisions.forPlan(call("{}"),
+                user.context(), BUILD, List.of(MAIL_EVENTS), plan(FieldPlan.ELASTICSEARCH, "pega-mail-events",
+                        ours.toArray(PlannedField[]::new)), "draft_index_mapping"));
 
         assertThat(forPlan.plan().indexName()).isEqualTo("pega-mail-events");
         assertThat(forPlan.plan().fields()).filteredOn(field -> "Org".equals(field.name()))
@@ -508,6 +510,11 @@ class TestFeedIndexDecisions {
         public boolean show(final String toolName, final String callId, final String key, final String markdown) {
             tables.add(markdown);
             return showsTables;
+        }
+
+        @Override
+        public void showingFirst(final NeedsShowing showing) {
+            tables.add(String.valueOf(showing.result().get("table")));
         }
 
         @Override

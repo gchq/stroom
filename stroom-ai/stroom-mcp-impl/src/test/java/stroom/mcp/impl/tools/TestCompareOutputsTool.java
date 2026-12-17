@@ -219,14 +219,14 @@ class TestCompareOutputsTool {
     }
 
     private Map<String, Object> compare(final String arguments) {
-        final ToolResult result = tool().execute(BuildToolCalls.call(CompareOutputsTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(CompareOutputsTool.NAME, arguments),
                 world.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
     }
 
     private String refused(final String arguments) {
-        final ToolResult result = tool().execute(BuildToolCalls.call(CompareOutputsTool.NAME, arguments),
+        final ToolResult result = ShownFirst.execute(tool(), BuildToolCalls.call(CompareOutputsTool.NAME, arguments),
                 world.context());
         assertThat(result.isError()).isTrue();
         return result.text();

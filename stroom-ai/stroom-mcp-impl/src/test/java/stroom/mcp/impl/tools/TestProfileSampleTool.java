@@ -201,7 +201,7 @@ class TestProfileSampleTool {
         final ProfileSampleTool withStreams = new ProfileSampleTool(new SampleProfiling.Profiled(),
                 new SampleStreamTexts(streamReader, documentAccess, AiConfig::new), memory, builds::records);
 
-        final Map<String, Object> result = BuildToolCalls.json(withStreams.execute(BuildToolCalls.call(
+        final Map<String, Object> result = BuildToolCalls.json(ShownFirst.execute(withStreams, BuildToolCalls.call(
                 ProfileSampleTool.NAME, "{\"stream_ids\": [7]}"), BuildToolCalls.context()).text());
 
         assertThat(result).containsEntry("format", SampleProfiler.JSON_ARRAY).containsEntry("records", 2);
@@ -297,7 +297,8 @@ class TestProfileSampleTool {
     }
 
     private ToolResult call(final Map<String, Object> arguments) {
-        return tool.execute(BuildToolCalls.call(ProfileSampleTool.NAME, JsonUtil.writeValueAsString(arguments,
+        return ShownFirst.execute(tool, BuildToolCalls.call(ProfileSampleTool.NAME,
+                JsonUtil.writeValueAsString(arguments,
                 false)), BuildToolCalls.context());
     }
 

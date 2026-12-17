@@ -205,19 +205,16 @@ class CompareFeedsTool extends AbstractBuiltInTool {
         }
         // The differences and the AGENTS conflicts shown before the form, its message short (decided by the user
         // 2026-12-17: form wording short, supporting detail in the chat before the form).
-        final String longIntro = "Build '" + build + "': " + String.join(" ", comparison.said().isEmpty()
-                ? List.of("its feeds' records look alike.")
-                : comparison.said());
+        final String intro = shortIntro(build, comparison, conflicts);
         final ShownAgain.Asking asking = ToolArgs.raw(call, CONFIRM_ARG) != null
-                ? new ShownAgain.Asking(null, longIntro)
-                : ShownAgain.asking(call, context, records, build, SHOWN, detail(build, feeds, comparison, conflicts),
-                        startedMs, "a short form asks the user to confirm one translation for the feeds.",
-                        shortIntro(build, comparison, conflicts), longIntro);
+                ? new ShownAgain.Asking(null, intro)
+                : ShownAgain.asking(call, context, consent, records, build, SHOWN, detail(build, feeds, comparison,
+                        conflicts), startedMs, "a short form asks the user to confirm one translation for the feeds.",
+                        intro);
         if (asking.showsFirst()) {
             return asking.showing();
         }
-        final Answers answers = answers(call, context, build, feeds, comparison, conflicts,
-                new Intro(asking.message(), !asking.message().equals(longIntro)));
+        final Answers answers = answers(call, context, build, feeds, comparison, conflicts, asking.message());
         if (answers == null) {
             result.put("status", "needs_user");
             result.put("hint", "Show the user the feeds table and differences_said in the chat (a table: feed, "
@@ -335,7 +332,7 @@ class CompareFeedsTool extends AbstractBuiltInTool {
                             final List<String> feeds,
                             final FeedShapeComparison.Comparison comparison,
                             final List<AgentsConflicts.Conflict> conflicts,
-                            final Intro intro) {
+                            final String intro) {
         final Object confirm = ToolArgs.raw(call, CONFIRM_ARG);
         if (confirm != null) {
             if (!JsonValues.truthy(confirm)) {
@@ -350,15 +347,13 @@ class CompareFeedsTool extends AbstractBuiltInTool {
                 : "These feeds' records look alike. One translation for them all?", List.of(UNION, NOT_UNION)));
         final Map<String, Map<String, AgentsConflicts.Ruled>> options = new LinkedHashMap<>();
         for (final AgentsConflicts.Conflict conflict : conflicts) {
-            // Short labels where the detail (each value's AGENTS doc and feeds) is shown before the form.
-            final Map<String, AgentsConflicts.Ruled> each = intro.shortForm()
-                    ? conflict.shortOptions(feeds)
-                    : conflict.options(feeds);
+            // Short labels: the detail (each value's AGENTS doc and feeds) is shown before the form.
+            final Map<String, AgentsConflicts.Ruled> each = conflict.shortOptions(feeds);
             options.put(conflict.key(), each);
             questions.put(conflict.key(), new Consent.Question(conflict.question(), List.copyOf(each.keySet())));
         }
         final Optional<Map<String, String>> chosen = consent.chooseEach(call, context.formTitled("Compare feeds"), NAME,
-                intro.message(), questions);
+                intro, questions);
         if (chosen.isEmpty()) {
             return null;
         }
@@ -485,11 +480,6 @@ class CompareFeedsTool extends AbstractBuiltInTool {
 
     // The user's answers: each feed's zone (where asked) and each conflict's choice.
     private record Answers(Map<String, Object> zones, Map<String, Object> agents) {
-
-    }
-
-    // The form's message, and whether it is the short one (its detail shown before it).
-    private record Intro(String message, boolean shortForm) {
 
     }
 }

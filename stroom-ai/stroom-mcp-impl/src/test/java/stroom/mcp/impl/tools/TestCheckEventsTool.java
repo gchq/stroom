@@ -170,7 +170,7 @@ class TestCheckEventsTool {
     void eventsXmlOrStreamIdsNotBoth() {
         for (final Map<String, Object> arguments : List.<Map<String, Object>>of(
                 Map.of("events_xml", EVENT, "stream_ids", List.of(42)), Map.of())) {
-            final ToolResult result = tool.execute(BuildToolCalls.call(CheckEventsTool.NAME,
+            final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(CheckEventsTool.NAME,
                     JsonUtil.writeValueAsString(arguments, false)), BuildToolCalls.context());
             assertThat(result.isError()).isTrue();
             assertThat(result.text()).isEqualTo("Give events_xml (an <Events> document) or stream_ids (Events "
@@ -208,7 +208,7 @@ class TestCheckEventsTool {
         tool.setFreshness(() -> new EventsFreshness(world.pipelineShapes, world.documentAccess, null, world::guard,
                 () -> streamReader, world::records));
 
-        final ToolResult result = tool.execute(BuildToolCalls.call(CheckEventsTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(CheckEventsTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("stream_ids", List.of(42)), false)), BuildToolCalls.context());
 
         assertThat(result.isError()).isTrue();
@@ -312,7 +312,7 @@ class TestCheckEventsTool {
         Mockito.when(eventChecks.validateEvents(anyString(), any(), anyMap()))
                 .thenThrow(new ToolRefusal("Events XML is not well-formed XML: oops"));
 
-        final ToolResult result = tool.execute(BuildToolCalls.call(CheckEventsTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(CheckEventsTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("events_xml", "<Events"), false)), BuildToolCalls.context());
 
         assertThat(result.isError()).isTrue();
@@ -339,7 +339,7 @@ class TestCheckEventsTool {
         final Map<String, Object> accepted = call(Map.of("stream_ids", List.of(42), "accept_findings",
                 List.of(Map.of("rule", "empty_element", "path", NATIONALITY))), user.context());
 
-        assertThat(user.shown()).singleElement().satisfies(form -> assertThat(form)
+        assertThat(user.seen()).singleElement().satisfies(form -> assertThat(form)
                 .contains("Accept 1 check_events finding(s) as expected for the Events of 'Acme', so check_events "
                           + "passes with them")
                 .contains("empty_element at " + NATIONALITY + " (1 event(s))"));
@@ -451,7 +451,7 @@ class TestCheckEventsTool {
         assertThat(result.get("ok")).isEqualTo(false);
         assertThat(String.valueOf(result.get("not_accepted"))).contains("none of accept_findings is among");
         assertThat(user.shown()).isEmpty();
-        final ToolResult refused = tool.execute(BuildToolCalls.call(CheckEventsTool.NAME,
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(CheckEventsTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("stream_ids", List.of(42), "accept_findings",
                         List.of("empty_element")), false)), BuildToolCalls.context());
         assertThat(refused.isError()).isTrue();
@@ -508,7 +508,7 @@ class TestCheckEventsTool {
 
     private Map<String, Object> call(final Map<String, Object> arguments,
                                      final ToolCallContext context) {
-        return BuildToolCalls.json(tool.execute(BuildToolCalls.call(CheckEventsTool.NAME,
+        return BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(CheckEventsTool.NAME,
                 JsonUtil.writeValueAsString(arguments, false)), context).text());
     }
 
@@ -547,7 +547,7 @@ class TestCheckEventsTool {
     }
 
     private Map<String, Object> call(final Map<String, Object> arguments) {
-        return BuildToolCalls.json(tool.execute(BuildToolCalls.call(CheckEventsTool.NAME,
+        return BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(CheckEventsTool.NAME,
                 JsonUtil.writeValueAsString(arguments, false)), BuildToolCalls.context()).text());
     }
 }

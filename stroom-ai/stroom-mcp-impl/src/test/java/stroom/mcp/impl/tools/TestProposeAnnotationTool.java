@@ -525,12 +525,12 @@ class TestProposeAnnotationTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return tool.execute(new ToolCall("call-1", ProposeAnnotationTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, new ToolCall("call-1", ProposeAnnotationTool.NAME, arguments), context);
     }
 
     // As Stroom's /mcp endpoint makes it: a new call id every call.
     private ToolResult overMcp(final String arguments, final ToolCallContext context) {
-        return tool.execute(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, arguments), context);
     }
 
     // confirm=true made again over /mcp, nothing changed, until a form is asked or the calls run out: each call's

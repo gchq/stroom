@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.ElicitationSchema;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
@@ -195,8 +196,9 @@ class TestRecordSourceTypesTool {
         assertThat(removed).as("%s", removed).doesNotContainKey("error");
         assertThat(rows().stream().map(row -> row.get("name")).toList()).containsExactly("PegaIntegration",
                 "PegaDB");
-        assertThat(user.shown()).anySatisfy(message -> assertThat(message).contains("PegaSecurityEvent")
-                .doesNotContain("**").doesNotContain("| "));
+        // The change shown first, its form one short plain line (decided by the user 2026-12-17).
+        assertThat(user.seen()).anySatisfy(message -> assertThat(message).contains("PegaSecurityEvent"));
+        assertThat(user.shown()).allSatisfy(message -> assertThat(message).doesNotContain("**").doesNotContain("| "));
     }
 
     @Test
@@ -212,7 +214,7 @@ class TestRecordSourceTypesTool {
         assertThat(recorded(user.context(), Map.of("rows", changed))).doesNotContainKey("error");
         assertThat(rowNamed("PegaSecurityEvent")).containsEntry("match", SourceTypeRows.PATTERN)
                 .containsEntry("value", "^PegaSecurity").containsEntry("status", SourceTypeRegistry.TRANSLATED);
-        assertThat(user.shown()).anySatisfy(message -> assertThat(message).contains("^PegaSecurity"));
+        assertThat(user.seen()).anySatisfy(message -> assertThat(message).contains("^PegaSecurity"));
 
         final List<String> renamed = new ArrayList<>(OTHERS);
         renamed.addFirst("Security = PegaSecurityEvent");
@@ -364,8 +366,10 @@ class TestRecordSourceTypesTool {
 
         final Map<String, Object> result = once(user.context(), Map.of());
 
+        // The patterns shown first, the form short (decided by the user 2026-12-17).
         assertThat(user.intros()).as("the patterns form is shown").singleElement().asString()
-                .contains("65 source types are proposed", "And 60 more (all are in the table shown in the chat).");
+                .contains("65 source types are proposed (listed above)");
+        assertThat(user.tablesShownFirst()).singleElement().asString().contains("application65");
         assertThat(result).as("%s", result).containsEntry("status", "needs_review");
         assertThat((List<?>) result.get("rows")).hasSize(65);
     }
@@ -1134,7 +1138,8 @@ class TestRecordSourceTypesTool {
         // Regression: the reply gave the (no value) row back as '(no value) no value', which the next call refused.
         surveyedByPair(List.of());
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "feed", FEED));
-        final Map<String, Object> shown = result(tool.execute(BuildToolCalls.call(RecordSourceTypesTool.NAME,
+        final Map<String, Object> shown = result(ShownFirst.execute(tool,
+                BuildToolCalls.call(RecordSourceTypesTool.NAME,
                 JsonUtil.writeValueAsString(args, false)), BuildToolCalls.context()));
         final List<String> given = JsonValues.strings(shown.get("rows"));
         assertThat(given).contains(SourceTypeRows.NO_VALUE, "Teams System = Teams + = System");
@@ -1164,7 +1169,8 @@ class TestRecordSourceTypesTool {
         Mockito.when(surveyDocuments.load(BUILD, FEED)).thenReturn(Optional.of(new SurveyRecord("s",
                 "PEGA - Survey", SurveyDoc.render(survey))));
         Mockito.when(registries.registry(BUILD, FEED)).thenReturn(Optional.empty());
-        final Map<String, Object> shown = result(tool.execute(BuildToolCalls.call(RecordSourceTypesTool.NAME,
+        final Map<String, Object> shown = result(ShownFirst.execute(tool,
+                BuildToolCalls.call(RecordSourceTypesTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("build", BUILD, "feed", FEED), false)), BuildToolCalls.context()));
 
         final Map<String, Object> again = called(BuildToolCalls.context(), Map.of("rows", shown.get("rows"),
@@ -1424,7 +1430,7 @@ class TestRecordSourceTypesTool {
         final Map<String, Object> args = new LinkedHashMap<>(given);
         args.put("build", BUILD);
         args.put("feed", FEED);
-        return result(tool.execute(BuildToolCalls.call(RecordSourceTypesTool.NAME,
+        return result(ShownFirst.execute(tool, BuildToolCalls.call(RecordSourceTypesTool.NAME,
                 JsonUtil.writeValueAsString(args, false)), context));
     }
 
@@ -1442,13 +1448,14 @@ class TestRecordSourceTypesTool {
         final Map<String, Object> args = new LinkedHashMap<>(given);
         args.put("build", BUILD);
         args.put("feed", FEED);
-        final Map<String, Object> shown = result(tool.execute(BuildToolCalls.call(RecordSourceTypesTool.NAME,
+        final Map<String, Object> shown = result(ShownFirst.execute(tool,
+                BuildToolCalls.call(RecordSourceTypesTool.NAME,
                 JsonUtil.writeValueAsString(args, false)), context));
         if (shown.containsKey("error")) {
             return shown;
         }
         args.put("reviewed", shown.get("review_id"));
-        return result(tool.execute(BuildToolCalls.call(RecordSourceTypesTool.NAME,
+        return result(ShownFirst.execute(tool, BuildToolCalls.call(RecordSourceTypesTool.NAME,
                 JsonUtil.writeValueAsString(args, false)), context));
     }
 
@@ -1516,6 +1523,7 @@ class TestRecordSourceTypesTool {
         private final String name;
         private final List<String> intros = new ArrayList<>();
         private final List<Map<String, Object>> forms = new ArrayList<>();
+        private final List<String> shownFirst = new ArrayList<>();
 
         private GroupUser(final List<String> chosen, final String name) {
             this.chosen = chosen;
@@ -1534,6 +1542,15 @@ class TestRecordSourceTypesTool {
 
         private List<Map<String, Object>> forms() {
             return forms;
+        }
+
+        private List<String> tablesShownFirst() {
+            return shownFirst;
+        }
+
+        @Override
+        public void showingFirst(final NeedsShowing showing) {
+            shownFirst.add(String.valueOf(showing.result().get("table")));
         }
 
         @Override

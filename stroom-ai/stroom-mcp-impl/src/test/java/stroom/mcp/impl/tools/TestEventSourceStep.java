@@ -160,7 +160,7 @@ class TestEventSourceStep {
 
         // The optional values found (the classification header) are shown in the chat first, the draft stopping
         // there (decided by the user 2026-12-14).
-        final Map<String, Object> showing = world.call(tool, args);
+        final Map<String, Object> showing = world.callOnce(tool, args);
         assertThat(showing).containsEntry("status", "needs_showing");
         assertThat(String.valueOf(showing.get("table"))).contains("| Element | From | Sample values | Filled in |",
                 "| System/Classification/Text | header 'MySecurityClassification' | OFFICIAL | 2 of 2 parts |");
@@ -343,7 +343,7 @@ class TestEventSourceStep {
                 EventSourceStandard.ARG, Map.of("System/Environment", Map.of("Production", List.of("Prod")),
                         "System/Organisation", Map.of("Contoso Ltd", List.of("Contoso Limited"))));
 
-        final Map<String, Object> showing = world.call(tool, args);
+        final Map<String, Object> showing = world.callOnce(tool, args);
         assertThat(String.valueOf(showing.get("table"))).contains(
                 "| Element | From | Sample values | Filled in | Written as |",
                 "| 'Contoso Limited' written as 'Contoso Ltd' |");
@@ -487,7 +487,7 @@ class TestEventSourceStep {
 
         final Map<String, Object> args = Map.of("stream_ids", List.of(7), "build", BUILD, EventSourceForm.HEADERS_ARG,
                 matching(), EventSourceForm.PROPOSALS_ARG, Map.of());
-        assertThat(world.call(tool, args)).containsEntry("status", "needs_showing");
+        assertThat(world.callOnce(tool, args)).containsEntry("status", "needs_showing");
         world.call(tool, args);
 
         final String shown = EventSourceForms.shown(world);

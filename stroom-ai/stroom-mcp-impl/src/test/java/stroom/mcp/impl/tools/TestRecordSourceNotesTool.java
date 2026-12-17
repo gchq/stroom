@@ -333,7 +333,8 @@ class TestRecordSourceNotesTool {
     }
 
     private ToolResult call(final String arguments) {
-        return tool.execute(BuildToolCalls.call(RecordSourceNotesTool.NAME, arguments), BuildToolCalls.context());
+        return ShownFirst.execute(tool, BuildToolCalls.call(RecordSourceNotesTool.NAME, arguments),
+                BuildToolCalls.context());
     }
 
     private static Map<String, Object> json(final ToolResult result) {

@@ -700,9 +700,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         } else {
             // The pipeline and each option's detail shown before the form, its message short (decided by the user
             // 2026-12-17: form wording short, supporting detail in the chat before the form).
-            final ShownAgain.Asking asking = ShownAgain.asking(call, context, buildRecords.get(), calling.build(),
-                    START_SHOWN, startDetail(said, scope.map(inPlace -> inPlace.said(zone))), calling.startedMs(),
-                    "a short form asks the user how the build starts.", startShortQuestion(described), message);
+            final ShownAgain.Asking asking = ShownAgain.asking(call, context, consent, buildRecords.get(),
+                    calling.build(), START_SHOWN, startDetail(said, scope.map(inPlace -> inPlace.said(zone))),
+                    calling.startedMs(), "a short form asks the user how the build starts.",
+                    startShortQuestion(described));
             if (asking.showsFirst()) {
                 return Optional.of(asking.showing());
             }
@@ -831,10 +832,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             // The feeds and their streams shown before the form, its message short (decided by the user
             // 2026-12-17: form wording short, supporting detail in the chat before the form).
             final String said = scope.said(UserTimeZones.preference(calling.context()));
-            final ShownAgain.Asking asking = ShownAgain.asking(calling.call(), calling.context(), buildRecords.get(),
-                    calling.build(), FEEDS_SHOWN, said, calling.startedMs(), "a short form asks the user which feeds "
-                                                                            + "the survey covers.",
-                    feedsShortQuestion(all.size()), said);
+            final ShownAgain.Asking asking = ShownAgain.asking(calling.call(), calling.context(), consent,
+                    buildRecords.get(), calling.build(), FEEDS_SHOWN, said, calling.startedMs(), "a short form asks "
+                                                                                                + "the user which "
+                                                                                                + "feeds the survey "
+                                                                                                + "covers.",
+                    feedsShortQuestion(all.size()));
             if (asking.showsFirst()) {
                 return asking.showing();
             }
@@ -2521,12 +2524,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (context.userQuestions().canAsk()) {
             // The drop rules listed in the chat before the form, its message short (decided by the user 2026-12-17:
             // form wording short, supporting detail in the chat before the form).
-            final ShownAgain.Asking asking = ShownAgain.asking(calling.call(), context, buildRecords.get(),
+            final ShownAgain.Asking asking = ShownAgain.asking(calling.call(), context, consent, buildRecords.get(),
                     calling.build(), DROPS_SHOWN, empty
                             ? ""
                             : dropsDetail(drops), calling.startedMs(), "a short form asks the user whether to drop "
                                                                      + "every record.",
-                    droppedShortQuestion(drops.size(), uncatalogued, translatedAs), message);
+                    empty
+                            ? message
+                            : droppedShortQuestion(drops.size(), uncatalogued, translatedAs));
             if (asking.showsFirst()) {
                 return Optional.of(asking.showing());
             }

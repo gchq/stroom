@@ -365,7 +365,8 @@ class TestCreateIndexingPipelineTool {
 
     @Test
     void withNoTemplateItSaysWhereToFindOneNotTheFallback() {
-        final String refused = tool.execute(BuildToolCalls.call(CreateIndexingPipelineTool.NAME, "{\"build\": \"b\", "
+        final String refused = ShownFirst.execute(tool, BuildToolCalls.call(CreateIndexingPipelineTool.NAME,
+                "{\"build\": \"b\", "
                                                                                                   + "\"name\": \"n\", "
                                                                                                   + "\"xslt_uuid\": "
                                                                                                   + "\"x\"}"),
@@ -506,7 +507,8 @@ class TestCreateIndexingPipelineTool {
                                  + "\"events_stream_ids\": [7]}";
 
         // Without a form the user can't confirm it: nothing is made.
-        final ToolResult refused = made.execute(BuildToolCalls.call(CreateIndexingPipelineTool.NAME, arguments),
+        final ToolResult refused = ShownFirst.execute(made, BuildToolCalls.call(CreateIndexingPipelineTool.NAME,
+                arguments),
                 BuildToolCalls.context());
 
         assertThat(refused.text()).startsWith("Not done: Create pipeline 'ACME-INDEX - Indexing' from template "
@@ -515,7 +517,7 @@ class TestCreateIndexingPipelineTool {
         assertThat(have).isEmpty();
 
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of());
-        final Map<String, Object> result = PipelineWorld.json(made.execute(BuildToolCalls.call(
+        final Map<String, Object> result = PipelineWorld.json(ShownFirst.execute(made, BuildToolCalls.call(
                 CreateIndexingPipelineTool.NAME, arguments), user.context()));
 
         assertThat(user.shown()).singleElement().asString()
@@ -633,12 +635,13 @@ class TestCreateIndexingPipelineTool {
                                                                                    + "\"n\", \"template_uuid\": \"t\", "
                                                                                    + "\"xslt_uuid\": \"" + xsltUuid
                                                                                    + "\"}");
-        return tool.execute(call, BuildToolCalls.context());
+        return ShownFirst.execute(tool, call, BuildToolCalls.context());
     }
 
     // A call for a discovery pipeline of its own, with the arguments, on build b.
     private ToolResult standalone(final String arguments) {
-        return tool.execute(BuildToolCalls.call(CreateIndexingPipelineTool.NAME, "{\"build\": \"b\", \"name\": "
+        return ShownFirst.execute(tool, BuildToolCalls.call(CreateIndexingPipelineTool.NAME,
+                "{\"build\": \"b\", \"name\": "
                                                                                   + "\"n\", \"standalone\": "
                                                                                   + "\"discovery\", \"xslt_uuid\": "
                                                                                   + "\"x\", " + arguments + "}"),

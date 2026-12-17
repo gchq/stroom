@@ -378,7 +378,7 @@ final class DocumentedTypes {
                 listedBy(pending) + " " + pending.size() + " event type(s) the build's sample has no record of "
                 + "(listed above). Search the whole feed for them, keep them " + (documentedOnly(pending)
                         ? "as documented "
-                        : "") + "but not seen yet, or leave them out of the catalogue?", message);
+                        : "") + "but not seen yet, or leave them out of the catalogue?");
         if (asking.showsFirst()) {
             return asking.showing();
         }
@@ -455,7 +455,7 @@ final class DocumentedTypes {
                                                                                       + listed(searching.stream()
                     .map(EventType::typeId).toList()), "The last search step found no record of " + searching.size()
                                                        + " " + kindSaid(searching) + " (listed above). "
-                                                       + progressSaid(search) + ". Search further, or stop?", message);
+                                                       + progressSaid(search) + ". Search further, or stop?");
             if (asking.showsFirst()) {
                 return asking.showing();
             }
@@ -519,7 +519,7 @@ final class DocumentedTypes {
                 searching.size() + " " + kindSaid(searching) + " were not found in the feed (listed above). "
                 + (documented
                         ? "Keep them as documented but not seen yet"
-                        : "Keep them but not seen yet") + ", or leave them out of the catalogue?", message);
+                        : "Keep them but not seen yet") + ", or leave them out of the catalogue?");
         if (asking.showsFirst()) {
             return asking.showing();
         }
@@ -586,21 +586,20 @@ final class DocumentedTypes {
                 : Optional.empty();
     }
 
-    // The form's message, short where its detail is shown first ([ShownAgain#asking]); the long one where the answer
-    // was given in the chat, or nothing can be shown first.
+    // The form's one short message, its detail shown first ([ShownAgain#asking]); nothing shown where the answer was
+    // given in the chat.
     private ShownAgain.Asking asking(final CatalogueEventTypesTool.Calling calling,
                                      final String question,
                                      final String key,
                                      final String detail,
-                                     final String shortMessage,
                                      final String message) {
         final Object given = AbstractBuiltInTool.argsMap(calling.call()).get(ARG);
         if (given != null && consent.takesChatAnswer(calling.context(), NAME, question)) {
             return new ShownAgain.Asking(null, message);
         }
-        return ShownAgain.asking(calling.call(), calling.context(), buildRecords.get(), calling.build(), key, detail,
-                calling.startedMs(), "a short form asks the user about the documented event types not found.",
-                shortMessage, message);
+        return ShownAgain.asking(calling.call(), calling.context(), consent, buildRecords.get(), calling.build(), key,
+                detail, calling.startedMs(), "a short form asks the user about the documented event types not "
+                                             + "found.", message);
     }
 
     // Lines as a Markdown list.

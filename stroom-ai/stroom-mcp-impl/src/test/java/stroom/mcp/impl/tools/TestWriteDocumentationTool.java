@@ -396,7 +396,7 @@ class TestWriteDocumentationTool {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final Map<String, Object> made = world.call(tool, user.context(), arguments);
 
-        assertThat(user.shown()).singleElement().asString().contains("decorationFilter: No HR record for user "
+        assertThat(user.seen()).singleElement().asString().contains("decorationFilter: No HR record for user "
                                                                      + "svc-* -- service accounts have none");
 
         final String text = world.world.body(String.valueOf(made.get("uuid")));
@@ -472,7 +472,7 @@ class TestWriteDocumentationTool {
                                                                           + "\"change\": \"More\", "
                                                                           + "\"accept_errors\": [" + accepted
                                                                           + ", " + another + "]}");
-        assertThat(user.shown()).singleElement().asString().contains("Record 1 kind(s) of error")
+        assertThat(user.seen()).singleElement().asString().contains("Record 1 kind(s) of error")
                 .contains("xsltFilter: Value too long")
                 .doesNotContain("decorationFilter");
         assertThat(String.valueOf(made.get("accept_errors_already_recorded")))

@@ -191,7 +191,7 @@ class TestEventSourceCheck {
         final Map<String, Object> args = Map.of("mapping", mapping, "build", BUILD, "name", "W", "sample", RECORDS);
 
         // The optional values' table shown in the chat first, the save stopping there with nothing asked or saved.
-        final Map<String, Object> showing = world.call(save, args);
+        final Map<String, Object> showing = world.callOnce(save, args);
         assertThat(showing).as(String.valueOf(showing)).containsEntry("status", "needs_showing")
                 .doesNotContainKey("saved");
         assertThat(String.valueOf(showing.get("table"))).contains(
@@ -217,7 +217,7 @@ class TestEventSourceCheck {
         final Object step = world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow();
         world.answers.put("Optional values", EventSourceForm.LEAVE_ALL);
         final Map<String, Object> args = Map.of("mapping", mapping, "build", BUILD, "name", "W", "sample", RECORDS);
-        world.call(save, args);
+        world.callOnce(save, args);
         final Map<String, Object> saved = world.call(save, args);
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));

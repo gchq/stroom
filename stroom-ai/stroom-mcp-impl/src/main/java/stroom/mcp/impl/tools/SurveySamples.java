@@ -510,8 +510,8 @@ class SurveySamples {
         final String intro = intro(feed, whole, period, streamsCap, periodCap, sampling);
         // Each option's streams, size and time shown in Stroom AI's chat above the form, its message short (decided
         // by the user 2026-12-17: form wording short, supporting detail in the chat before the form).
-        final String asked = ShownAgain.asking(call, context, null, null, null, detail(whole, period, streamsCap,
-                periodCap, sampling), 0L, "", shortIntro(feed), intro).message();
+        final String asked = ShownAgain.message(call, context, consent, detail(whole, period, streamsCap, periodCap,
+                sampling), "a short form asks the user which streams the survey reads.", shortIntro(feed));
         final Optional<Map<String, String>> answers = consent.chooseOrTypeEach(call,
                 context.formTitled("Survey streams"),
                 SurveyFeedTool.NAME, asked, Map.of("sample", new Consent.OpenQuestion("Which streams to survey?",

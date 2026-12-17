@@ -138,7 +138,7 @@ class TestDescribeTemplateTool {
     }
 
     private ToolResult call(final String arguments) {
-        return tool.execute(new ToolCall("1", DescribeTemplateTool.NAME, arguments),
+        return ShownFirst.execute(tool, new ToolCall("1", DescribeTemplateTool.NAME, arguments),
                 ToolCallContext.builder(ToolSession.chat(1)).build());
     }
 

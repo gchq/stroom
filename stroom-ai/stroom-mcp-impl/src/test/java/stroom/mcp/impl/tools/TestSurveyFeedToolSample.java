@@ -133,10 +133,10 @@ class TestSurveyFeedToolSample {
         final Map<String, Object> result = json(call(build(""), user.context()));
 
         // Both options, with their streams, size and cap: 25 streams of 200 KB fill the 5 MB budget.
-        assertThat(user.shown()).singleElement().asString()
-                .contains("(1) Streams spread over the feed's life (recommended): 25 of its 50 streams averaging "
-                          + "200 KB, about 5 MB",
-                        "(2) The latest 24 hours: its 24 streams, about 5 MB",
+        assertThat(user.seen()).singleElement().asString()
+                .contains("| Streams spread over the feed's life (recommended) | 25 of its 50 averaging 200 KB | "
+                          + "about 5 MB |",
+                        "| The latest 24 hours | its 24 | about 5 MB |",
                         "as many streams as 5 MB of text holds", "up to 1,000 streams",
                         "No time is estimated yet");
         final List<Long> read = ids(result.get("streams_read"));
@@ -162,7 +162,7 @@ class TestSurveyFeedToolSample {
         // A later call reads on through the same sample, unasked.
         final Map<String, Object> again = json(call(build(""), user.context()));
 
-        assertThat(user.shown()).hasSize(1);
+        assertThat(user.seen()).hasSize(1);
         assertThat((String) again.get("coverage")).startsWith("covered: 25 of the 25 stream(s) of the build's "
                                                               + "sample");
     }
@@ -313,8 +313,8 @@ class TestSurveyFeedToolSample {
         final Map<String, Object> result = json(call(build(""), user.context()));
 
         // 500 KB a stream (two parts of 250 KB): the 5 MB budget holds 10, so the floor of 20 is recommended.
-        assertThat(user.shown()).singleElement().asString()
-                .contains("20 of its 50 streams averaging 500 KB (measured: no Raw Size kept), about 10 MB");
+        assertThat(user.seen()).singleElement().asString()
+                .contains("| 20 of its 50 averaging 500 KB (measured: no Raw Size kept) | about 10 MB |");
         assertThat(ids(result.get("streams_read"))).hasSize(20);
     }
 
@@ -866,7 +866,8 @@ class TestSurveyFeedToolSample {
     // The call as an agent following its hint makes it: where the source type field's table comes back first (a
     // client over /mcp), shown, and the call made again with the same arguments for its form.
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        final ToolResult result = tool.execute(BuildToolCalls.call(SurveyFeedTool.NAME, arguments), context);
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(SurveyFeedTool.NAME, arguments),
+                context);
         if (result.isError() || !result.text().startsWith("{")) {
             return result;
         }
@@ -875,7 +876,7 @@ class TestSurveyFeedToolSample {
             return result;
         }
         tablesShown.add(String.valueOf(read.get("table")));
-        return tool.execute(BuildToolCalls.call(SurveyFeedTool.NAME, arguments), context);
+        return ShownFirst.execute(tool, BuildToolCalls.call(SurveyFeedTool.NAME, arguments), context);
     }
 
     @SuppressWarnings("unchecked")

@@ -209,9 +209,13 @@ class McpTools {
             final Duration limit = tool.callTimeLimit(callTimeLimit(chatWorkspace.limits()));
             final Supplier<ToolResult> work = () -> guard.run(tool, toolCall, context, tool::execute);
             // A limit of zero is taken as none.
-            final ToolResult result = limit.isPositive()
+            final ToolResult run = limit.isPositive()
                     ? ToolDeadline.run(limit, work)
                     : work.get();
+            // A form's detail shown first is the call's result, even where the tool took the stop for a failure.
+            final ToolResult result = context.userQuestions().shownFirst()
+                    .map(showing -> ToolResult.text(JsonUtil.writeValueAsString(showing.result(), false)))
+                    .orElse(run);
             final String text = NullSafe.string(result.text());
             final boolean error = result.isError() || text.startsWith("Error");
             audit(session, name, arguments, error

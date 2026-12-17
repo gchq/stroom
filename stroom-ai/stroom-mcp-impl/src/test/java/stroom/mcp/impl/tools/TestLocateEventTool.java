@@ -119,6 +119,7 @@ class TestLocateEventTool {
     }
 
     private String text(final String arguments) {
-        return tool.execute(BuildToolCalls.call(LocateEventTool.NAME, arguments), BuildToolCalls.context()).text();
+        return ShownFirst.execute(tool, BuildToolCalls.call(LocateEventTool.NAME, arguments),
+                BuildToolCalls.context()).text();
     }
 }

@@ -151,8 +151,7 @@ class HandEditGate {
             && !copied(decided).keySet().containsAll(clashes.keySet())) {
             upfront = upfrontQuestion(doc, by, items, clashes);
             final Optional<String> chosen = consent.choose(call, context.formTitled("Hand-edited XSLT"), ACTION,
-                    shownFirst(call, context, upfrontDetail(doc, by, items, clashes), upfrontShort(doc, by, clashes),
-                            upfront),
+                    shownFirst(call, context, upfrontDetail(doc, by, items, clashes), upfrontShort(doc, by, clashes)),
                     List.of(OVERWRITE_ALL, PER_FIELD), "XSLT '" + doc.getName() + "', edited by hand: overwrite it, "
                                                        + "or decide field by field?");
             if (chosen.isPresent()) {
@@ -177,7 +176,7 @@ class HandEditGate {
             final Optional<String> chosen = upfront != null
                     ? Optional.empty()
                     : consent.choose(call, context.formTitled("Hand-edited XSLT"), ACTION, shownFirst(call, context,
-                            fieldDetail(doc, by, label, clash.getValue()), fieldShort(doc, label), question),
+                            fieldDetail(doc, by, label, clash.getValue()), fieldShort(doc, label)),
                             List.of(KEEP,
                             OVERWRITE),
                             label + ", edited by hand: keep your edit, or use the proposed one?");
@@ -229,16 +228,14 @@ class HandEditGate {
                + ". Overwrite the XSLT with the change, dropping your hand edits, or decide field by field?";
     }
 
-    // A form's message: short in Stroom AI's chat, its detail (the edits and the values) shown right above it
-    // (decided by the user 2026-12-17: form wording short, supporting detail in the chat before the form); the long
-    // one elsewhere.
-    private static String shownFirst(final ToolCall call,
-                                     final ToolCallContext context,
-                                     final String detail,
-                                     final String shortQuestion,
-                                     final String longQuestion) {
-        return ShownAgain.asking(call, context, null, null, null, detail, 0L, "", shortQuestion, longQuestion)
-                .message();
+    // A form's one short message, its detail (the edits and the values) shown before it (decided by the user
+    // 2026-12-17: one short form text everywhere, its detail always shown first).
+    private String shownFirst(final ToolCall call,
+                              final ToolCallContext context,
+                              final String detail,
+                              final String question) {
+        return ShownAgain.message(call, context, consent, detail, "a short form asks the user what to do with the "
+                                                                  + "XSLT's hand edits.", question);
     }
 
     /// @param doc     The XSLT.

@@ -234,7 +234,8 @@ class TestCheckXsltTool {
                             + "</xsl:template></xsl:stylesheet>";
 
         final List<?> flagged = (List<?>) call(hand).get("errors");
-        final List<?> fine = (List<?>) BuildToolCalls.json(tool.execute(BuildToolCalls.call(CheckXsltTool.NAME,
+        final List<?> fine = (List<?>) BuildToolCalls.json(ShownFirst.execute(tool,
+                BuildToolCalls.call(CheckXsltTool.NAME,
                         JsonUtil.writeValueAsString(Map.of("xslt", hand, "input_namespace", ""), false)),
                 BuildToolCalls.context()).text()).get("errors");
 
@@ -266,7 +267,8 @@ class TestCheckXsltTool {
         call(XSLT.replace("<Event>", "<Events Version=\"4.1.0\"><Event>").replace("</Event>", "</Event></Events>"));
         Mockito.verify(heldSchemas).eventSchema("4.1.0");
 
-        BuildToolCalls.json(tool.execute(BuildToolCalls.call(CheckXsltTool.NAME, JsonUtil.writeValueAsString(
+        BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(CheckXsltTool.NAME,
+                JsonUtil.writeValueAsString(
                 Map.of("xslt", XSLT, "schema_version", "3.5.2"), false)), BuildToolCalls.context()).text());
         Mockito.verify(heldSchemas).eventSchema("3.5.2");
     }
@@ -279,7 +281,8 @@ class TestCheckXsltTool {
         Mockito.when(heldSchemas.eventSchema("4.1.0", "doc-b"))
                 .thenThrow(new ToolRefusal(HeldSchemas.NO_EVENT_LOGGING));
 
-        BuildToolCalls.json(tool.execute(BuildToolCalls.call(CheckXsltTool.NAME, JsonUtil.writeValueAsString(
+        BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(CheckXsltTool.NAME,
+                JsonUtil.writeValueAsString(
                 Map.of("xslt", XSLT, "schema_version", "4.1.0"), false)), BuildToolCalls.context()).text());
 
         Mockito.verify(heldSchemas).eventSchema("4.1.0", "doc-b");
@@ -474,7 +477,7 @@ class TestCheckXsltTool {
 
     @Test
     void anXsltIsNeededToCheck() {
-        final ToolResult result = tool.execute(BuildToolCalls.call(CheckXsltTool.NAME, "{}"),
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(CheckXsltTool.NAME, "{}"),
                 BuildToolCalls.context());
 
         assertThat(result.isError()).isTrue();
@@ -536,7 +539,8 @@ class TestCheckXsltTool {
         assertThat(alone.get("ok")).isEqualTo(false);
         assertThat(alone.get("errors").toString()).contains("calls stroom:http-call()");
 
-        final Map<String, Object> replacing = BuildToolCalls.json(tool.execute(BuildToolCalls.call(CheckXsltTool.NAME,
+        final Map<String, Object> replacing = BuildToolCalls.json(ShownFirst.execute(tool,
+                BuildToolCalls.call(CheckXsltTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("xslt", calls, "replaces", "saved"), false)),
                 BuildToolCalls.context()).text());
         assertThat(replacing.get("ok")).isEqualTo(true);
@@ -546,7 +550,7 @@ class TestCheckXsltTool {
     }
 
     private Map<String, Object> call(final String xslt) {
-        return BuildToolCalls.json(tool.execute(BuildToolCalls.call(CheckXsltTool.NAME,
+        return BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(CheckXsltTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("xslt", xslt), false)), BuildToolCalls.context()).text());
     }
 

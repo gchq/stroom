@@ -548,8 +548,9 @@ class TestSurveyFeedTool {
                                 + "above). Kinds of event that only appear later in them haven't been seen.";
         assertThat(user.shown()).containsExactly(question);
         assertThat(user.chat()).containsExactly("table: The survey read only part of these streams, too big to read "
-                                                + "whole in one go:\n\n- Stream 7: 60 records from parts 0, 1, 2, 3, "
-                                                + "5, 6, …, 18, 20, 21, 22 and 24; it has 25 parts, more than a call "
+                                                + "whole in one go:\n\n- **Stream 7:** 60 records from parts 0, 1, 2, "
+                                                + "3, 5, 6, …, 18, 20, 21, 22 and 24; it has 25 parts, more than a "
+                                                + "call "
                                                 + "reads (20), so 20 were read, spread through it from its first "
                                                 + "to its last.", "form: "
                                                                                                     + question);
@@ -575,8 +576,8 @@ class TestSurveyFeedTool {
 
         // Asked in a short form, how far each part was read and the choices.
         assertThat(user.shown()).singleElement().asString().startsWith("Survey of feed 'ACME-VPN': 1 part(s) read "
-                                                                      + "only in part.")
-                .contains("Stream 7: 8 of about");
+                                                                      + "only in part (shown above).");
+        assertThat(user.seen()).singleElement().asString().contains("| 7 | 1 | 8 | 638 |");
         // Read on from where it stopped: the rare kind further in found; the part read whole, so covered.
         assertThat(String.valueOf(result.get("kinds"))).contains("csrf_block");
         assertThat(result.get("records_read")).isEqualTo(10);
@@ -1059,7 +1060,7 @@ class TestSurveyFeedTool {
                 new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)),
                 consent, new FewerStreams(securityContext), world.documentAccess, auditLog, besideFeed(),
                 world::records, () -> plan, AiConfig::new, Mockito.mock(SecurityContext.class));
-        final ToolResult again = restarted.execute(BuildToolCalls.call(SurveyFeedTool.NAME, args),
+        final ToolResult again = ShownFirst.execute(restarted, BuildToolCalls.call(SurveyFeedTool.NAME, args),
                 BuildToolCalls.context());
         assertThat(again.text()).doesNotContain("Not done: Survey feed 'ACME-VPN' only 3 stream(s)");
         assertThat(json(again)).containsEntry(SurveyDoc.FEWER_STREAMS, 3);
@@ -1120,7 +1121,8 @@ class TestSurveyFeedTool {
                 () -> plan, AiConfig::new, Mockito.mock(SecurityContext.class));
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "unused"));
 
-        final Map<String, Object> surveyed = json(withRegistry.execute(BuildToolCalls.call(SurveyFeedTool.NAME,
+        final Map<String, Object> surveyed = json(ShownFirst.execute(withRegistry,
+                BuildToolCalls.call(SurveyFeedTool.NAME,
                 "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}"), user.context()));
 
         assertThat(user.shown()).noneSatisfy(message -> assertThat(message).contains("aggregates several sources"));
@@ -1451,10 +1453,10 @@ class TestSurveyFeedTool {
     void findIsRefusedWithoutABuildARegistryRowOrASourceTypeField() {
         sampleFeedInABuild();
         final SurveyFeedTool finder = withRegistry(registry("source", sourceRows()));
-        assertThat(finder.execute(BuildToolCalls.call(SurveyFeedTool.NAME, "{\"feed\": \"ACME-VPN\", "
+        assertThat(ShownFirst.execute(finder, BuildToolCalls.call(SurveyFeedTool.NAME, "{\"feed\": \"ACME-VPN\", "
                                                                            + "\"find\": \"Security\"}"),
                 BuildToolCalls.context()).text()).contains("find needs build");
-        assertThat(finder.execute(BuildToolCalls.call(SurveyFeedTool.NAME, "{\"feed\": \"ACME-VPN\", "
+        assertThat(ShownFirst.execute(finder, BuildToolCalls.call(SurveyFeedTool.NAME, "{\"feed\": \"ACME-VPN\", "
                                                                            + "\"build\": \"acme-v1\", "
                                                                            + "\"find\": \"PowerBI\"}"),
                 BuildToolCalls.context()).text()).contains("has no row 'PowerBI'", "[Security, Database, "
@@ -1463,7 +1465,7 @@ class TestSurveyFeedTool {
         assertThat(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"find\": \"Security\"}").text())
                 .contains("has no source type registry");
         // A registry with no field, and no survey to say one.
-        final ToolResult noField = withRegistry(registry(null, sourceRows())).execute(BuildToolCalls.call(
+        final ToolResult noField = ShownFirst.execute(withRegistry(registry(null, sourceRows())), BuildToolCalls.call(
                 SurveyFeedTool.NAME, "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"find\": \"Security\"}"),
                 BuildToolCalls.context());
         assertThat(noField.text()).contains("No source type field is known");
@@ -1480,7 +1482,7 @@ class TestSurveyFeedTool {
         final SurveyFeedTool finder = withRegistry(registry("source", sourceRows()));
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "unused"));
 
-        final Map<String, Object> result = json(finder.execute(BuildToolCalls.call(SurveyFeedTool.NAME,
+        final Map<String, Object> result = json(ShownFirst.execute(finder, BuildToolCalls.call(SurveyFeedTool.NAME,
                 "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"find\": \"Security\"}"), user.context()));
 
         // Newest first, stopping at the first stream that held enough: the oldest isn't read.
@@ -1522,7 +1524,7 @@ class TestSurveyFeedTool {
         world.records().rememberSurveySample("acme-v1", "ACME-VPN", sample);
         final SurveyFeedTool finder = withRegistry(registry("source", sourceRows()));
 
-        final Map<String, Object> result = json(finder.execute(BuildToolCalls.call(SurveyFeedTool.NAME,
+        final Map<String, Object> result = json(ShownFirst.execute(finder, BuildToolCalls.call(SurveyFeedTool.NAME,
                 "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"find\": \"Security\"}"),
                 BuildToolCalls.context()));
 
@@ -1552,7 +1554,7 @@ class TestSurveyFeedTool {
                 row("Back end", SourceTypeRows.PATTERN, "^(Database|Integration)$"),
                 row("Security", SourceTypeRows.VALUE, "Security"))));
 
-        final Map<String, Object> result = json(finder.execute(BuildToolCalls.call(SurveyFeedTool.NAME,
+        final Map<String, Object> result = json(ShownFirst.execute(finder, BuildToolCalls.call(SurveyFeedTool.NAME,
                 "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"find\": \"back END\"}"),
                 BuildToolCalls.context()));
 
@@ -1568,7 +1570,7 @@ class TestSurveyFeedTool {
         stream(7, "ACME-VPN", 0, sourceLines(30, "Database", "Database", "Integration"), false);
         final SurveyFeedTool finder = withRegistry(registry("source", sourceRows()));
 
-        final Map<String, Object> result = json(finder.execute(BuildToolCalls.call(SurveyFeedTool.NAME,
+        final Map<String, Object> result = json(ShownFirst.execute(finder, BuildToolCalls.call(SurveyFeedTool.NAME,
                 "{\"stream_ids\": [7], \"build\": \"acme-v1\", \"find\": \"Security\"}"),
                 BuildToolCalls.context()));
 
@@ -1590,7 +1592,8 @@ class TestSurveyFeedTool {
         final SurveyFeedTool finder = withRegistry(registry("source", sourceRows()));
         final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"find\": \"Security\"}";
 
-        final Map<String, Object> result = json(finder.execute(BuildToolCalls.call(SurveyFeedTool.NAME, args),
+        final Map<String, Object> result = json(ShownFirst.execute(finder, BuildToolCalls.call(SurveyFeedTool.NAME,
+                args),
                 BuildToolCalls.context()));
 
         assertThat((Map<String, Object>) result.get("find")).containsEntry("found", false)
@@ -1598,7 +1601,8 @@ class TestSurveyFeedTool {
         assertThat((String) result.get("hint")).startsWith("Not found: none of the 2 stream(s) read")
                 .contains("60 record(s)", "may not have arrived");
         // Asked again: every stream has been read for the build.
-        final Map<String, Object> again = json(finder.execute(BuildToolCalls.call(SurveyFeedTool.NAME, args),
+        final Map<String, Object> again = json(ShownFirst.execute(finder, BuildToolCalls.call(SurveyFeedTool.NAME,
+                args),
                 BuildToolCalls.context()));
         assertThat((String) again.get("hint")).startsWith("No stream of feed 'ACME-VPN' is left to search")
                 .contains("may not have arrived");
@@ -1624,13 +1628,15 @@ class TestSurveyFeedTool {
                 .timeLimit(Duration.ofSeconds(1))
                 .build();
 
-        final Map<String, Object> stopped = json(finder.execute(BuildToolCalls.call(SurveyFeedTool.NAME, args),
+        final Map<String, Object> stopped = json(ShownFirst.execute(finder, BuildToolCalls.call(SurveyFeedTool.NAME,
+                args),
                 limited));
         assertThat(stopped.get("streams_read")).isEqualTo(List.of(12));
         assertThat((String) stopped.get("hint")).contains("time limit for a call stopped the search",
                 "again to carry on");
 
-        final Map<String, Object> resumed = json(finder.execute(BuildToolCalls.call(SurveyFeedTool.NAME, args),
+        final Map<String, Object> resumed = json(ShownFirst.execute(finder, BuildToolCalls.call(SurveyFeedTool.NAME,
+                args),
                 BuildToolCalls.context()));
         assertThat(resumed.get("streams_read")).isEqualTo(List.of(11));
         assertThat((Map<String, Object>) resumed.get("find")).containsEntry("found", true);
@@ -2319,7 +2325,7 @@ class TestSurveyFeedTool {
 
     private ToolResult callOnce(final String arguments, final ToolCallContext context) {
         final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, arguments);
-        return tool.execute(call, context);
+        return ShownFirst.execute(tool, call, context);
     }
 
     private static Map<String, Object> json(final ToolResult result) {

@@ -224,7 +224,7 @@ class TestIndexTemplateTools {
         tool.setConsent(world.feeds.consent);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", ProposeIndexTemplateTool.PASTE));
 
-        final ToolResult refused = tool.execute(call(ProposeIndexTemplateTool.NAME, with(with(args("plan",
+        final ToolResult refused = ShownFirst.execute(tool, call(ProposeIndexTemplateTool.NAME, with(with(args("plan",
                 plan.toJson()), "pipeline_uuid", "p1"), "events_stream_ids", List.of(7))), context(user));
 
         assertThat(refused.isError()).as(refused.text()).isTrue();
@@ -281,7 +281,8 @@ class TestIndexTemplateTools {
         // The same rule as draft_index_mapping's (2026-12-06): kept in a doc named for the build's feed.
         keepingExamples();
 
-        final ToolResult refused = proposeTool().execute(call(ProposeIndexTemplateTool.NAME, args("pipeline_uuid",
+        final ToolResult refused = ShownFirst.execute(proposeTool(), call(ProposeIndexTemplateTool.NAME,
+                args("pipeline_uuid",
                 "p1", "plan", plan().toJson(), "example_template", EXAMPLE, "component_templates", COMPONENTS,
                 "events_stream_ids", List.of(8))), context(UserQuestions.NONE));
 
@@ -296,7 +297,8 @@ class TestIndexTemplateTools {
         final FieldPlan plan = plan();
 
         // Nothing kept yet: refused as it can't be read, and nothing kept.
-        final ToolResult refused = proposeTool().execute(call(ProposeIndexTemplateTool.NAME, args("pipeline_uuid",
+        final ToolResult refused = ShownFirst.execute(proposeTool(), call(ProposeIndexTemplateTool.NAME,
+                args("pipeline_uuid",
                 "p1", "plan", plan.toJson(), "example_template", "the one the VPN index uses",
                 "events_stream_ids", List.of(8))), context(UserQuestions.NONE));
         assertThat(refused.isError()).as(refused.text()).isTrue();
@@ -628,7 +630,7 @@ class TestIndexTemplateTools {
         assertThat(String.valueOf(result.get("hint"))).contains("Show the user pipeline_changes");
         // ecs-acme-v2* also covers ecs-acme-v20: warned of, not blocking.
         assertThat(String.valueOf(result.get("warnings"))).contains("index pattern 'ecs-acme-v2*' ends in a digit");
-        final ToolResult bad = checkTool().execute(call(CheckIndexTemplateTool.NAME, args("template", "{",
+        final ToolResult bad = ShownFirst.execute(checkTool(), call(CheckIndexTemplateTool.NAME, args("template", "{",
                 "pipeline_uuid", "p1", "events_stream_ids", List.of(8))),
                 context(UserQuestions.NONE));
         assertThat(bad.isError()).isTrue();
@@ -669,12 +671,10 @@ class TestIndexTemplateTools {
         assertThat(asked).containsEntry("status", "needs_confirmation").containsEntry("summary",
                 "Use Elasticsearch index template 'ecs-acme-v2' for index 'ecs-acme-v2' (cluster ES_DEV), as shown "
                 + "in the chat");
-        final Map<String, Object> details = (Map<String, Object>) asked.get("details");
-        // Without the review id, which meant nothing to the user: the answer is bound to it unseen.
-        assertThat(details).containsEntry("index template", "ecs-acme-v2, exactly as shown in the chat")
-                .doesNotContainKey("notes");
-        assertThat(String.valueOf(details.get("applies to"))).startsWith("ecs-acme-v2 (priority ");
-        assertThat(Integer.parseInt(String.valueOf(details.get("fields mapped here")))).isPositive();
+        // Bound to the template shown (decided by the user 2026-12-17: one short form text): its one line, no
+        // details, and without the review id, which meant nothing to the user: the answer is bound to it unseen.
+        assertThat((Map<String, Object>) asked.get("details")).isEmpty();
+        assertThat(user.shown()).singleElement().asString().doesNotContain(String.valueOf(shown.get("review_id")));
         // Short (seen in testing: every field, note and component made it 2,000 characters, and the client
         // declined it as too long): the notes are beside it in the reply, for the chat.
         assertThat(user.shown().getFirst()).hasSizeLessThan(400);
@@ -731,9 +731,8 @@ class TestIndexTemplateTools {
         final BuildToolCalls.FormUser again2 = BuildToolCalls.user(Map.of("value", true));
         check(args("template", text, "reviewed", shownAgain.get("review_id")), again2);
         final Map<String, Object> askedAgain = again2.forms().getFirst();
-        assertThat(askedAgain).containsEntry("status", "needs_confirmation");
-        assertThat(String.valueOf(((Map<String, Object>) askedAgain.get("details")).get("applies to")))
-                .contains("(priority 500)");
+        // Bound to the template shown: its one line (decided by the user 2026-12-17).
+        assertThat(askedAgain).containsEntry("status", "needs_confirmation").containsEntry("details", Map.of());
         final String devTools = String.valueOf(KeptMapping.readAgreedTemplate(description()).orElseThrow()
                 .get("dev_tools"));
         assertThat(((Map<String, Object>) ToolJson.loads(devTools.split("\n", 2)[1])).get("priority"))
@@ -1047,7 +1046,7 @@ class TestIndexTemplateTools {
         }).toList();
         final Map<String, Object> given = with(args("plan", plan.toJson(), "example_template", EXAMPLE,
                 "component_templates", COMPONENTS), "pipeline_uuid", "p1", "events_stream_ids", List.of(8));
-        final ToolResult result = proposeTool().execute(call(ProposeIndexTemplateTool.NAME, given),
+        final ToolResult result = ShownFirst.execute(proposeTool(), call(ProposeIndexTemplateTool.NAME, given),
                 ToolCallContext.builder(ToolSession.chat(7))
                         .userQuestions(UserQuestions.NONE)
                         .links(StroomLinks.absolute("https://stroom.example"))
@@ -1078,7 +1077,7 @@ class TestIndexTemplateTools {
                                     final Map<String, Object> arguments,
                                     final UserQuestions user) {
         final Map<String, Object> withStreams = with(arguments, "events_stream_ids", List.of(8));
-        final ToolResult result = tool.execute(call(name, withStreams), context(user));
+        final ToolResult result = ShownFirst.execute(tool, call(name, withStreams), context(user));
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
     }
@@ -1087,7 +1086,7 @@ class TestIndexTemplateTools {
     private String refused(final stroom.ai.impl.tools.StroomTool tool,
                            final String name,
                            final Map<String, Object> arguments) {
-        final ToolResult result = tool.execute(call(name, with(with(arguments, "pipeline_uuid", "p1"),
+        final ToolResult result = ShownFirst.execute(tool, call(name, with(with(arguments, "pipeline_uuid", "p1"),
                 "events_stream_ids", List.of(8))), context(UserQuestions.NONE));
         assertThat(result.isError()).as(result.text()).isTrue();
         return result.text();

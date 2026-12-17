@@ -142,7 +142,7 @@ class TestReprocessStreamsTool {
         final ReprocessStreamsTool tool = w.reprocessTool();
         tool.setHolds(() -> holds);
 
-        final ToolResult result = tool.execute(BuildToolCalls.call(ReprocessStreamsTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(ReprocessStreamsTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "ev", "stream_ids", List.of(4)))),
                 BuildToolCalls.user(Map.of("value", true)).context());
 
@@ -455,7 +455,7 @@ class TestReprocessStreamsTool {
     private ToolResult call(final Map<String, Object> arguments, final ToolCallContext context) {
         final Map<String, Object> all = new LinkedHashMap<>(arguments);
         all.put("pipeline_uuid", "p1");
-        return w.reprocessTool().execute(BuildToolCalls.call(ReprocessStreamsTool.NAME,
+        return ShownFirst.execute(w.reprocessTool(), BuildToolCalls.call(ReprocessStreamsTool.NAME,
                 JsonUtil.writeValueAsString(all)), context);
     }
 

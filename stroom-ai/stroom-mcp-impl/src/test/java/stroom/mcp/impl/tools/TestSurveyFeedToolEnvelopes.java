@@ -243,7 +243,7 @@ class TestSurveyFeedToolEnvelopes {
                 world.documentAccess, auditLog, registries, world::records, () -> plan, () -> config,
                 Mockito.mock(SecurityContext.class));
         final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, arguments);
-        return tool.execute(call, BuildToolCalls.context());
+        return ShownFirst.execute(tool, call, BuildToolCalls.context());
     }
 
     private static Map<String, Object> json(final ToolResult result) {

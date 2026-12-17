@@ -222,7 +222,8 @@ class TestReviewCoverageTool {
         Mockito.when(reads.errorBatch(any(), anyLong(), anyInt())).thenReturn(new CoverageReads.ErrorBatch(
                 List.of(), null));
 
-        final String said = text(tool.execute(call("{\"pipeline_uuid\": \"ev\"}"), new SteppingWorld().context()));
+        final String said = text(ShownFirst.execute(tool, call("{\"pipeline_uuid\": \"ev\"}"),
+                new SteppingWorld().context()));
 
         assertThat(said).contains("Pipeline 'Acme-Events' has processed nothing yet");
     }
@@ -525,7 +526,7 @@ class TestReviewCoverageTool {
 
     @Test
     void maxStreamsOutOfRangeIsRefused() {
-        final String said = text(tool.execute(call("{\"pipeline_uuid\": \"ev\", \"max_streams\": 9000}"),
+        final String said = text(ShownFirst.execute(tool, call("{\"pipeline_uuid\": \"ev\", \"max_streams\": 9000}"),
                 new SteppingWorld().context()));
 
         assertThat(said).contains("max_streams must be a whole number from 1 to 5000");

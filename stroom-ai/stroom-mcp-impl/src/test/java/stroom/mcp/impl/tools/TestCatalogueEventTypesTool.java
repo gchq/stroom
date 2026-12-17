@@ -283,7 +283,7 @@ class TestCatalogueEventTypesTool {
         final CatalogueEventTypesTool breadthFirst = new CatalogueEventTypesTool(notesTool, texts, consent, plan,
                 builds, world::records, now::get);
 
-        final Map<String, Object> listed = BuildToolCalls.json(breadthFirst.execute(BuildToolCalls.call(
+        final Map<String, Object> listed = BuildToolCalls.json(ShownFirst.execute(breadthFirst, BuildToolCalls.call(
                 CatalogueEventTypesTool.NAME, JsonUtil.writeValueAsString(Map.of("build", BUILD), false)),
                 plain()).text());
 
@@ -1584,11 +1584,9 @@ class TestCatalogueEventTypesTool {
         assertThat(user.shown()).isEmpty();
 
         final Map<String, Object> high = call(Map.of("build", BUILD, "confirm", true), user.context());
+        // One short text (decided by the user 2026-12-17): the set and its source notes are in the table above.
         assertThat(user.shown()).singleElement().satisfies(form -> assertThat(form)
-                .startsWith("Accept all 2 event types, or type your amendments, or ask about any of them")
-                .doesNotContain("|")
-                .contains("the 2 event types in the chat, as they are", "every row: [Source notes](")
-                .doesNotContain("confidence"));
+                .isEqualTo("Accept all 2 event types, or type your amendments, or ask about any of them"));
         assertThat(high).containsEntry("status", "needs_showing").containsEntry("confirmed_now",
                 List.of("Authenticate-Logon", "Authenticate-Logoff"));
         // The medium ones as a summary too, each worth a look (decided by the user 2026-11-20).
@@ -1726,11 +1724,10 @@ class TestCatalogueEventTypesTool {
         assertThat(user.shown()).hasSize(3);
         // The form says the set plainly, its confidence aside (decided by the user 2026-12-07).
         // One read as one (seen in chat 222: "Accept all 1 event type", "the 1 event type in the chat, as they are").
-        assertThat(user.shown().get(0)).startsWith("Accept the 1 event type, or type your amendments, or ask about "
-                                                    + "it").contains("the event type in the chat, as it is")
-                .doesNotContain("Accept all", "as they are", "any of them");
-        assertThat(user.shown().get(1)).startsWith("Accept the 1 event type,")
-                .contains("the event type in the chat, as it is");
+        assertThat(user.shown().get(0)).isEqualTo("Accept the 1 event type, or type your amendments, or ask about "
+                                                   + "it");
+        assertThat(user.shown().get(1)).isEqualTo("Accept the 1 event type, or type your amendments, or ask about "
+                                                   + "it");
         assertThat(user.shown().get(2)).contains("uncatalogued records");
     }
 
@@ -1957,7 +1954,8 @@ class TestCatalogueEventTypesTool {
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final String question = "how is a logon recognised?";
         final List<String> answers = new ArrayList<>(List.of(question));
-        final Answering user = new Answering(form -> form.contains("event types") && !answers.isEmpty()
+        // The set's form ("Accept the 1 event type, ..."), not the catch-all's.
+        final Answering user = new Answering(form -> form.startsWith("Accept ") && !answers.isEmpty()
                 ? Map.of("amendments", answers.removeFirst())
                 : Map.of("value", true));
         call(Map.of("build", BUILD, "confirm", true), user.context());
@@ -2086,7 +2084,7 @@ class TestCatalogueEventTypesTool {
         final ChatTableUser user = ChatTableUser.suggesting();
         final ToolCall call = BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false));
-        assertThatThrownBy(() -> tool.execute(call, user.context()))
+        assertThatThrownBy(() -> ShownFirst.execute(tool, call, user.context()))
                 .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
         assertThat(user.chat()).hasSize(2);
         now.addAndGet(5 * 60_000L);
@@ -2141,7 +2139,8 @@ class TestCatalogueEventTypesTool {
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final ChatTalk talk = new ChatTalk();
         final List<String> answers = new ArrayList<>(List.of("how is a logon recognised?"));
-        final Answering user = new Answering(form -> form.contains("event types") && !answers.isEmpty()
+        // The set's form ("Accept the 1 event type, ..."), not the catch-all's.
+        final Answering user = new Answering(form -> form.startsWith("Accept ") && !answers.isEmpty()
                 ? Map.of("amendments", answers.removeFirst())
                 : Map.of("value", true));
         inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk));
@@ -2149,7 +2148,7 @@ class TestCatalogueEventTypesTool {
                 "needs_confirmation");
         talk.anotherCall();
 
-        final String refused = tool.execute(BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+        final String refused = ShownFirst.execute(tool, BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true, "answered", true), false)),
                 user.chatContext(talk)).text();
         assertThat(refused).contains("how is a logon recognised?", "nothing has been said to them since",
@@ -2449,9 +2448,9 @@ class TestCatalogueEventTypesTool {
         call(Map.of("build", BUILD, "confirm", true, "catch_all", Map.of("allow_unknown", "The user keeps the "
                                                                                           + "rest as Unknown")),
                 user.context());
-        assertThat(user.shown().getLast()).contains("8 by the catalogue's drop rules; 1 of the uncatalogued records "
-                                                    + "by the build's mapping's drop rules")
-                .contains("1 of the uncatalogued records");
+        // Bound to the catch-all's table (above, with what is dropped and what becomes Unknown): its one line.
+        assertThat(user.shown().getLast()).isEqualTo("Keep the uncatalogued records (those no event type recognises) "
+                                                     + "as Unknown events, their fields kept as Data");
     }
 
     @Test
@@ -2559,11 +2558,13 @@ class TestCatalogueEventTypesTool {
     @Test
     void theNotesKeepOneDocWhateverTheSourceIsCalledAndRecordSourceNotesKeepsTheCatalogue() {
         withOwnFeed();
-        notesTool.execute(BuildToolCalls.call(RecordSourceNotesTool.NAME, JsonUtil.writeValueAsString(Map.of(
+        ShownFirst.execute(notesTool, BuildToolCalls.call(RecordSourceNotesTool.NAME,
+                JsonUtil.writeValueAsString(Map.of(
                 "build", BUILD, "source", BUILD, "summary", "A records app's audit log."), false)), plain());
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         // Notes recorded again afterwards keep the catalogue.
-        notesTool.execute(BuildToolCalls.call(RecordSourceNotesTool.NAME, JsonUtil.writeValueAsString(Map.of(
+        ShownFirst.execute(notesTool, BuildToolCalls.call(RecordSourceNotesTool.NAME,
+                JsonUtil.writeValueAsString(Map.of(
                 "build", BUILD, "source", BUILD, "summary", "The audit log.", "fields", List.of(Map.of("field",
                         "user", "meaning", "Who acted"))), false)), plain());
 
@@ -3317,7 +3318,8 @@ class TestCatalogueEventTypesTool {
     // refused for a build with no feed yet).
     private void keepDocumentation() {
         withOwnFeed();
-        notesTool.execute(BuildToolCalls.call(RecordSourceNotesTool.NAME, JsonUtil.writeValueAsString(Map.of(
+        ShownFirst.execute(notesTool, BuildToolCalls.call(RecordSourceNotesTool.NAME,
+                JsonUtil.writeValueAsString(Map.of(
                 "build", BUILD, "source", BUILD, "summary", "A records app's audit log.", "documents", List.of(Map.of(
                         "title", "Event codes", "text", "unlock: an account unlocked; login: a user logged on"))),
                 false)), plain());
@@ -3408,13 +3410,14 @@ class TestCatalogueEventTypesTool {
     }
 
     private String text(final Map<String, Object> arguments, final ToolCallContext context) {
-        return tool.execute(BuildToolCalls.call(CatalogueEventTypesTool.NAME, JsonUtil.writeValueAsString(arguments,
+        return ShownFirst.execute(tool, BuildToolCalls.call(CatalogueEventTypesTool.NAME,
+                JsonUtil.writeValueAsString(arguments,
                 false)), context).text();
     }
 
     // As Stroom's /mcp endpoint makes it: a new call id every call.
     private Map<String, Object> overMcp(final Map<String, Object> arguments, final ToolCallContext context) {
-        final String text = tool.execute(BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+        final String text = ShownFirst.execute(tool, BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
                 JsonUtil.writeValueAsString(arguments, false)), context).text();
         assertThat(text).as("a JSON result").startsWith("{");
         return BuildToolCalls.json(text);
@@ -3445,7 +3448,7 @@ class TestCatalogueEventTypesTool {
     private List<Object> confirmedOverMcpUntilAsked(final BuildToolCalls.FormUser user, final int calls) {
         final List<Object> statuses = new ArrayList<>();
         for (int i = 0; i < calls && user.shown().isEmpty(); i++) {
-            final String text = tool.execute(BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+            final String text = ShownFirst.execute(tool, BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
                     JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false)),
                     user.context()).text();
             statuses.add(text.startsWith("{")

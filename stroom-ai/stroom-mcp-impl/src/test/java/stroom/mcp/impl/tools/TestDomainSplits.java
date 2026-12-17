@@ -54,17 +54,7 @@ class TestDomainSplits {
             List.of("EventSource/User/Id", "EventDetail/Authenticate/User/Id"), List.of("domain.com\\sam.lee"));
 
     @Test
-    void theQuestionShowsWhatTheSplitGives() {
-        assertThat(DomainSplits.question(List.of(BY_USER))).isEqualTo("Split the domain off the users' Ids from "
-                                                                     + "'by_user' (EventSource/User/Id, "
-                                                                     + "EventDetail/Authenticate/User/Id)? E.g. "
-                                                                     + "domain.com\\sam.lee: the Id sam.lee, the "
-                                                                     + "Domain domain.com.");
-        assertThat(DomainSplits.question(List.of(new QualifiedIds("upn", List.of("EventSource/User/Id"),
-                List.of("sam.lee@acme.example")), BY_USER)))
-                .startsWith("Split the domain off the users' Ids from 'upn' (EventSource/User/Id), 'by_user' (")
-                .endsWith("the Id sam.lee, the Domain acme.example.");
-        // Another Id the field goes into is asked about again.
+    void anotherIdTheFieldGoesIntoIsAskedAboutAgain() {
         assertThat(DomainSplits.key(BY_USER)).isEqualTo("by_user -> EventSource/User/Id, "
                                                         + "EventDetail/Authenticate/User/Id");
     }

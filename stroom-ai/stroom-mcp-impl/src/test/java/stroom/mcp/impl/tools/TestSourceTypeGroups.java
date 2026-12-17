@@ -2090,7 +2090,7 @@ class TestSourceTypeGroups {
         stepping.records(1, "<Events xmlns=\"event-logging:3\"><Event/></Events>");
         final String draft = securityDraft();
 
-        new StepSampleTool(stepping.stepping()).execute(BuildToolCalls.call(StepSampleTool.NAME,
+        ShownFirst.execute(new StepSampleTool(stepping.stepping()), BuildToolCalls.call(StepSampleTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p-1", "stream_ids", List.of(7),
                         "draft_code", Map.of("translationFilter", draft)), false)), stepping.context());
 
@@ -2104,7 +2104,7 @@ class TestSourceTypeGroups {
         stepping.records(1, "<Events xmlns=\"event-logging:3\"><Event/></Events>");
         final String draft = securityDraft();
 
-        new CompareOutputsTool(stepping.stepping(), Mockito.mock(EventLocations.class)).execute(
+        ShownFirst.execute(new CompareOutputsTool(stepping.stepping(), Mockito.mock(EventLocations.class)),
                 BuildToolCalls.call(CompareOutputsTool.NAME, JsonUtil.writeValueAsString(Map.of("pipeline_uuid",
                         "p-1", "stream_ids", List.of(7), "draft_code", Map.of("translationFilter", draft)),
                         false)), stepping.context());
@@ -2132,7 +2132,7 @@ class TestSourceTypeGroups {
                 compare, stepSample, Mockito.mock(StepRecordsTool.class), stepping.documentAccess);
         final String draft = securityDraft();
 
-        final ToolResult result = fix.execute(BuildToolCalls.call(SummariseFixTool.NAME,
+        final ToolResult result = ShownFirst.execute(fix, BuildToolCalls.call(SummariseFixTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p-1", "element", "translationFilter", "draft",
                         draft, "stream_ids", List.of(7), "expected_paths", List.of("Event/X")), false)),
                 stepping.context());

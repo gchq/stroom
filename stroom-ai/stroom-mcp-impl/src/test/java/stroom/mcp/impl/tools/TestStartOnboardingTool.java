@@ -84,7 +84,7 @@ class TestStartOnboardingTool {
                 "build", "onboard-fortios-firewall", "name", "<the feed name the user confirmed>")));
         assertThat(result.get("standing_instructions")).isEqualTo(Map.of("instructions", List.of()));
 
-        final ToolResult refused = tool.execute(BuildToolCalls.call(StartOnboardingTool.NAME,
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(StartOnboardingTool.NAME,
                 "{\"source_name\": \"x\", \"samples\": {}}"), BuildToolCalls.context());
         assertThat(refused.isError()).isTrue();
         assertThat(refused.text()).startsWith("Give the sample files");
@@ -159,7 +159,7 @@ class TestStartOnboardingTool {
         Mockito.doThrow(new stroom.ai.impl.tools.ToolRefusal("build 'other' is open on it"))
                 .when(registries).refuseOpenBuild("PEGA", "acme-v1", false);
 
-        final ToolResult refused = tool.execute(BuildToolCalls.call(StartOnboardingTool.NAME,
+        final ToolResult refused = ShownFirst.execute(tool, BuildToolCalls.call(StartOnboardingTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("source_name", "Acme", "build", "acme-v1", "stream_ids",
                         List.of(7)), false)), BuildToolCalls.context());
 
@@ -181,7 +181,7 @@ class TestStartOnboardingTool {
         // A build just started: its folder, nothing in it yet.
         world.guard().buildFolder("bb");
         final BuildStatusTool status = new BuildStatusTool(plan, new PendingDocumentation());
-        final Map<String, Object> result = BuildToolCalls.json(status.execute(BuildToolCalls.call(
+        final Map<String, Object> result = BuildToolCalls.json(ShownFirst.execute(status, BuildToolCalls.call(
                 BuildStatusTool.NAME, "{\"build\": \"bb\"}"), BuildToolCalls.context()).text());
         assertThat(result.get("build")).isEqualTo("bb");
         assertThat(((Map<?, ?>) result.get("next")).get("step")).isEqualTo("feed");
@@ -198,9 +198,9 @@ class TestStartOnboardingTool {
         // A build just started: its folder, nothing in it yet.
         world.guard().buildFolder("bb");
         final BuildStatusTool status = new BuildStatusTool(plan, new PendingDocumentation());
-        final Map<String, Object> brief = BuildToolCalls.json(status.execute(BuildToolCalls.call(
+        final Map<String, Object> brief = BuildToolCalls.json(ShownFirst.execute(status, BuildToolCalls.call(
                 BuildStatusTool.NAME, "{\"build\": \"bb\"}"), BuildToolCalls.context()).text());
-        final Map<String, Object> full = BuildToolCalls.json(status.execute(BuildToolCalls.call(
+        final Map<String, Object> full = BuildToolCalls.json(ShownFirst.execute(status, BuildToolCalls.call(
                 BuildStatusTool.NAME, "{\"build\": \"bb\", \"full\": true}"), BuildToolCalls.context()).text());
 
         assertThat(brief.keySet()).startsWith("next", "before_promotion", "steps");
@@ -220,7 +220,7 @@ class TestStartOnboardingTool {
     }
 
     private Map<String, Object> call(final Map<String, Object> arguments) {
-        final ToolResult result = tool.execute(BuildToolCalls.call(StartOnboardingTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(StartOnboardingTool.NAME,
                 JsonUtil.writeValueAsString(arguments, false)), BuildToolCalls.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
@@ -293,7 +293,7 @@ class TestStartOnboardingTool {
     void aReferenceTableIsStartedAsReferenceData() {
         // Asked for by the user: a table to look values up in was planned as an events onboarding.
         facts.kind = "reference";
-        final Map<String, Object> started = BuildToolCalls.json(tool.execute(BuildToolCalls.call(
+        final Map<String, Object> started = BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(
                 StartOnboardingTool.NAME, "{\"source_name\": \"HR users\", \"files\": [\"users.csv\"], "
                                           + "\"kind\": \"reference\"}"), BuildToolCalls.context()).text());
 

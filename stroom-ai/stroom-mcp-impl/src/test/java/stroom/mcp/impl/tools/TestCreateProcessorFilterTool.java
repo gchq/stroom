@@ -20,6 +20,7 @@ import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.AiBuildsConfig;
 import stroom.ai.impl.AiChatRunManager;
+import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
@@ -417,18 +418,19 @@ class TestCreateProcessorFilterTool {
         for (int call = 0; call < 3; call++) {
             final CreateProcessorFilterTool tool = w.createTool();
             tool.setClock(now::get);
-            assertThat(catchThrowable(() -> tool.execute(BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+            assertThat(catchThrowable(() -> ShownFirst.execute(tool, BuildToolCalls.call(CreateProcessorFilterTool.NAME,
                     arguments), user.context()))).isInstanceOf(AiChatRunManager.WaitingForUserException.class);
             now.addAndGet(60_000L);
         }
         assertThat(user.asked).hasSize(3);
         assertThat(Set.copyOf(user.asked)).hasSize(1);
-        assertThat(user.asked.getFirst()).contains("from 2026-10-10T00:00:00.000Z until now");
+        // What it reads, in its details shown first (decided by the user 2026-12-17).
+        assertThat(user.shownFirst).last().asString().contains("from 2026-10-10T00:00:00.000Z until now");
 
         user.answered = true;
         final CreateProcessorFilterTool tool = w.createTool();
         tool.setClock(now::get);
-        final ToolResult done = tool.execute(BuildToolCalls.call(CreateProcessorFilterTool.NAME, arguments),
+        final ToolResult done = ShownFirst.execute(tool, BuildToolCalls.call(CreateProcessorFilterTool.NAME, arguments),
                 user.context());
 
         assertThat(done.isError()).as(done.text()).isFalse();
@@ -751,7 +753,7 @@ class TestCreateProcessorFilterTool {
         arguments.put("stream_ids", List.of(7));
         arguments.put("source_pipeline_uuid", "ev");
 
-        final ToolResult called = w.createTool().execute(BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+        final ToolResult called = ShownFirst.execute(w.createTool(), BuildToolCalls.call(CreateProcessorFilterTool.NAME,
                 JsonUtil.writeValueAsString(arguments)), BuildToolCalls.user(Map.of("value", true)).context());
 
         assertThat(ProcessingWorld.json(called)).containsEntry("status", ExistingIndexes.STATUS);
@@ -919,7 +921,7 @@ class TestCreateProcessorFilterTool {
 
         final CreateProcessorFilterTool tool = w.createTool();
         tool.setHolds(this::holds);
-        final ToolResult result = tool.execute(BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, BuildToolCalls.call(CreateProcessorFilterTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "stream_ids", List.of(6),
                         "source_pipeline_uuid", "ev"))), ProcessingWorld.context());
 
@@ -932,7 +934,7 @@ class TestCreateProcessorFilterTool {
         w.idFilter("p1", 3, 6);
         final ReprocessStreamsTool reprocess = w.reprocessTool();
         reprocess.setHolds(this::holds);
-        assertThat(reprocess.execute(BuildToolCalls.call(ReprocessStreamsTool.NAME,
+        assertThat(ShownFirst.execute(reprocess, BuildToolCalls.call(ReprocessStreamsTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "stream_ids", List.of(6),
                         "source_pipeline_uuid", "ev"))), ProcessingWorld.context()).text())
                 .startsWith("Nothing indexed");
@@ -1042,7 +1044,9 @@ class TestCreateProcessorFilterTool {
 
         final Gated gated = gatedThrough(arguments);
 
-        assertThat(gated.statuses()).containsExactly("needs_confirmation", "needs_approval");
+        // The confirmation, answered before the approval's details stopped the call to be shown first, is asked
+        // again on the call made again over /mcp: no answer is carried across the call made again (open).
+        assertThat(gated.statuses()).containsExactly("needs_confirmation", "needs_confirmation", "needs_approval");
         assertThat(String.valueOf(gated.gates().getFirst().get("summary"))).contains("which this server did not build");
         assertThat(gated.result().get("events_from_pipeline")).isEqualTo("Acme-Events");
         assertThat(w.lastExpression().getChildren().get(1)).isEqualTo(PIPELINE_TERM);
@@ -1277,7 +1281,8 @@ class TestCreateProcessorFilterTool {
         w.stream(6, "ACME", "Raw Events", null, null);
 
         final ToolResult created = call(Map.of("stream_ids", List.of(6)));
-        final ToolResult reprocessed = w.reprocessTool().execute(BuildToolCalls.call(ReprocessStreamsTool.NAME,
+        final ToolResult reprocessed = ShownFirst.execute(w.reprocessTool(),
+                BuildToolCalls.call(ReprocessStreamsTool.NAME,
                 "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [6]}"), ProcessingWorld.context());
 
         assertThat(created.text()).contains("was not created by this server");
@@ -1411,7 +1416,7 @@ class TestCreateProcessorFilterTool {
                 .build(), ProcessingWorld.FEED_MADE);
         w.stream(6, "ACME", "Raw Events", null, null);
 
-        final ToolResult result = w.createTool().execute(BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+        final ToolResult result = ShownFirst.execute(w.createTool(), BuildToolCalls.call(CreateProcessorFilterTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "stream_ids", List.of(6)))),
                 BuildToolCalls.user(Map.of("value", true)).context());
 
@@ -1457,7 +1462,7 @@ class TestCreateProcessorFilterTool {
     private ToolResult call(final Map<String, Object> arguments, final ToolCallContext context) {
         final Map<String, Object> all = new LinkedHashMap<>(arguments);
         all.put("pipeline_uuid", "p1");
-        return w.createTool().execute(BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+        return ShownFirst.execute(w.createTool(), BuildToolCalls.call(CreateProcessorFilterTool.NAME,
                 JsonUtil.writeValueAsString(all)), context);
     }
 
@@ -1507,6 +1512,8 @@ class TestCreateProcessorFilterTool {
     static final class ReplayUser implements UserQuestions {
 
         private final List<String> asked = new ArrayList<>();
+        // The details shown first, before their forms.
+        private final List<String> shownFirst = new ArrayList<>();
         private boolean answered;
 
         private ToolCallContext context() {
@@ -1516,6 +1523,11 @@ class TestCreateProcessorFilterTool {
         @Override
         public boolean canAsk() {
             return true;
+        }
+
+        @Override
+        public void showingFirst(final NeedsShowing showing) {
+            shownFirst.add(String.valueOf(showing.result().get("table")));
         }
 
         @Override

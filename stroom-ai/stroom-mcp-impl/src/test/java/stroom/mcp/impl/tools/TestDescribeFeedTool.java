@@ -192,14 +192,14 @@ class TestDescribeFeedTool {
     void testAFeedThatIsntHereIsRefused() {
         Mockito.when(feedNames.resolve(anyString(), anyString(), any(), any()))
                 .thenThrow(new ToolRefusal("No feed named 'X', nor any like it, in this Stroom."));
-        final ToolResult result = tool.execute(new ToolCall("1", DescribeFeedTool.NAME, "{\"feed\":\"X\"}"),
+        final ToolResult result = ShownFirst.execute(tool, new ToolCall("1", DescribeFeedTool.NAME, "{\"feed\":\"X\"}"),
                 context());
         assertThat(result.isError()).isTrue();
         assertThat(result.text()).startsWith("No feed named 'X'");
     }
 
     private Map<String, Object> describe(final Map<String, Object> args) {
-        final ToolResult result = tool.execute(new ToolCall("1", DescribeFeedTool.NAME,
+        final ToolResult result = ShownFirst.execute(tool, new ToolCall("1", DescribeFeedTool.NAME,
                 stroom.util.json.JsonUtil.writeValueAsString(args, false)), context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return result.structuredContent();

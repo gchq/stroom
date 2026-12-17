@@ -90,7 +90,8 @@ class TestSetProcessorFilterEnabledTool {
     }
 
     private ToolResult call(final String arguments) {
-        return w.setEnabledTool().execute(BuildToolCalls.call(SetProcessorFilterEnabledTool.NAME, arguments),
+        return ShownFirst.execute(w.setEnabledTool(), BuildToolCalls.call(SetProcessorFilterEnabledTool.NAME,
+                arguments),
                 ProcessingWorld.context());
     }
 }

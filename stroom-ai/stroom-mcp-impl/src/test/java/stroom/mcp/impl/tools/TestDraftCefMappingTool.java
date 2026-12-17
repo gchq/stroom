@@ -61,6 +61,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.startsWith;
 
 /// draft_cef_mapping, the tool: asking the user about keys outside ArcSight's dictionary, what the standing
 /// instructions say, and saving; and the overrides on a plan, a review of a CEF pipeline and a save the user is asked
@@ -183,7 +184,8 @@ class TestDraftCefMappingTool {
         // Seen: asked whether keys outside ArcSight's dictionary may be used on every call of one CEF pipeline's
         // building.
         Mockito.when(consent.choose(any(), any(), eq(DraftCefMappingTool.NAME),
-                        eq(DraftCefMappingTool.CUSTOM_QUESTION), anyList(), eq(DraftCefMappingTool.CUSTOM_PROMPT)))
+                        startsWith(DraftCefMappingTool.CUSTOM_PROMPT), anyList(),
+                                eq(DraftCefMappingTool.CUSTOM_PROMPT)))
                 .thenReturn(Optional.of(DraftCefMappingTool.CUSTOM_OPTIONS.get(1)));
 
         assertThat(draft("{\"stream_ids\": [7], \"topic\": \"t\", \"build\": \"b\"}").get("custom_keys"))
@@ -191,11 +193,11 @@ class TestDraftCefMappingTool {
         assertThat(draft("{\"stream_ids\": [7], \"topic\": \"t\", \"build\": \"b\"}").get("custom_keys"))
                 .isEqualTo(true);
         Mockito.verify(consent, Mockito.times(1)).choose(any(), any(), eq(DraftCefMappingTool.NAME),
-                eq(DraftCefMappingTool.CUSTOM_QUESTION), anyList(), eq(DraftCefMappingTool.CUSTOM_PROMPT));
+                startsWith(DraftCefMappingTool.CUSTOM_PROMPT), anyList(), eq(DraftCefMappingTool.CUSTOM_PROMPT));
         // Another build's is its own.
         draft("{\"stream_ids\": [7], \"topic\": \"t\", \"build\": \"other\"}");
         Mockito.verify(consent, Mockito.times(2)).choose(any(), any(), eq(DraftCefMappingTool.NAME),
-                eq(DraftCefMappingTool.CUSTOM_QUESTION), anyList(), eq(DraftCefMappingTool.CUSTOM_PROMPT));
+                startsWith(DraftCefMappingTool.CUSTOM_PROMPT), anyList(), eq(DraftCefMappingTool.CUSTOM_PROMPT));
     }
 
     @Test
@@ -237,7 +239,8 @@ class TestDraftCefMappingTool {
     @Test
     void theUsersAnswerInAFormIsTaken() throws Exception {
         Mockito.when(consent.choose(any(), any(), eq(DraftCefMappingTool.NAME),
-                        eq(DraftCefMappingTool.CUSTOM_QUESTION), anyList(), eq(DraftCefMappingTool.CUSTOM_PROMPT)))
+                        startsWith(DraftCefMappingTool.CUSTOM_PROMPT), anyList(),
+                                eq(DraftCefMappingTool.CUSTOM_PROMPT)))
                 .thenReturn(Optional.of(DraftCefMappingTool.CUSTOM_OPTIONS.get(1)));
 
         final Map<String, Object> result = draft("{\"stream_ids\": [7], \"topic\": \"t\"}");
@@ -332,7 +335,8 @@ class TestDraftCefMappingTool {
                 stroom.pipeline.shared.XsltDoc.builder().uuid("x-2").name("Hand").build()));
         Mockito.when(saves.lostMapping(any(), any())).thenReturn(Optional.empty());
 
-        final String said = tool.execute(call("{\"stream_ids\": [7], \"custom_keys\": false, \"uuid\": \"x-2\"}"),
+        final String said = ShownFirst.execute(tool,
+                call("{\"stream_ids\": [7], \"custom_keys\": false, \"uuid\": \"x-2\"}"),
                 world.context()).text();
 
         assertThat(said).contains("XSLT x-2 keeps no CEF plan: draft without uuid, or review its pipeline "
@@ -387,7 +391,8 @@ class TestDraftCefMappingTool {
     void aPipelineThatWritesNoCefLinesIsRefused() {
         world.records(1, "<Events/>");
 
-        final String said = tool.execute(call("{\"stream_ids\": [7], \"custom_keys\": false, \"pipeline_uuid\": "
+        final String said = ShownFirst.execute(tool,
+                call("{\"stream_ids\": [7], \"custom_keys\": false, \"pipeline_uuid\": "
                                               + "\"p-1\"}"), world.context()).text();
 
         assertThat(said).contains("Stepping the pipeline over streams [7] gave no CEF lines at its element "
@@ -396,7 +401,7 @@ class TestDraftCefMappingTool {
 
     @Test
     void anUnknownHeaderFieldIsRefused() {
-        final String said = tool.execute(call("{\"stream_ids\": [7], \"header\": {\"colour\": \"red\"}}"),
+        final String said = ShownFirst.execute(tool, call("{\"stream_ids\": [7], \"header\": {\"colour\": \"red\"}}"),
                 world.context()).text();
 
         assertThat(said).contains("header has no ['colour']: its fields are ['vendor', 'product', 'version', "
@@ -481,7 +486,8 @@ class TestDraftCefMappingTool {
 
         // Answered in a form: the two stages.
         Mockito.when(consent.choose(any(), any(), eq(DraftCefMappingTool.NAME),
-                        eq(DraftCefMappingTool.TEMPLATE_QUESTION), anyList(), eq(DraftCefMappingTool.TEMPLATE_PROMPT)))
+                        startsWith(DraftCefMappingTool.TEMPLATE_PROMPT), anyList(),
+                                eq(DraftCefMappingTool.TEMPLATE_PROMPT)))
                 .thenAnswer(inv -> Optional.of(((List<String>) inv.getArgument(4)).getFirst()));
         final Map<String, Object> chosen = draft("{\"stream_ids\": [7], \"custom_keys\": false}");
         assertThat(((Map<?, ?>) chosen.get("shape")).get("decided_by")).isEqualTo("the user chose 'Kafka Forwarding'");
@@ -529,14 +535,16 @@ class TestDraftCefMappingTool {
     @Test
     void aTemplateThatCantBeFoundOrWhoseSharedXsltCantBeReadIsRefused() {
         forwardingTemplates();
-        assertThat(tool.execute(call("{\"stream_ids\": [7], \"custom_keys\": false, \"template\": \"nope\"}"),
+        assertThat(ShownFirst.execute(tool,
+                call("{\"stream_ids\": [7], \"custom_keys\": false, \"template\": \"nope\"}"),
                 world.context()).text()).contains("template 'nope' is no pipeline you may view");
 
         Mockito.when(sources.pipeline("fwd")).thenReturn(Optional.of(TWO_STAGES));
         xslt("sx", "Shared Kafka output", "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" "
                                           + "version=\"2.0\" xmlns=\"kafka-records:1\"><xsl:template match=\"/\">"
                                           + "<kafkaRecords/></xsl:template></xsl:stylesheet>");
-        assertThat(tool.execute(call("{\"stream_ids\": [7], \"custom_keys\": false, \"template\": \"fwd\"}"),
+        assertThat(ShownFirst.execute(tool,
+                call("{\"stream_ids\": [7], \"custom_keys\": false, \"template\": \"fwd\"}"),
                 world.context()).text()).contains("Can't tell what the shared XSLT 'Shared Kafka output' (at "
                                                   + "'kafkaOutputFilter') reads");
     }
@@ -697,7 +705,7 @@ class TestDraftCefMappingTool {
     @SuppressWarnings("unchecked")
     private Map<String, Object> draft(final String arguments) throws Exception {
         final ToolCallContext context = world.context();
-        final ToolResult result = tool.execute(call(arguments), context);
+        final ToolResult result = ShownFirst.execute(tool, call(arguments), context);
         // The structured content keeps what the JSON text leaves out (a null).
         return result.structuredContent() != null
                 ? result.structuredContent()

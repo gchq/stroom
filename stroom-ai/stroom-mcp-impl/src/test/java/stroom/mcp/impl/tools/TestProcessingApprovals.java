@@ -60,8 +60,8 @@ class TestProcessingApprovals {
         assertThat(w.pipelineDoc("p1").getDescription()).isEqualTo("Indexes Acme.");
 
         final ToolCallContext agreeing = BuildToolCalls.answering(Map.of("value", true));
-        final ProcessingApprovals.Committed said = w.approvals.committed(call, agreeing, doc, destination,
-                CreateProcessorFilterTool.NAME, true);
+        final ProcessingApprovals.Committed said = ShownFirst.again(() -> w.approvals.committed(call, agreeing, doc,
+                destination, CreateProcessorFilterTool.NAME, true));
 
         final Map<String, Object> kept = KeptMapping.readAgreedTemplate(w.pipelineDoc("p1").getDescription())
                 .orElseThrow();
