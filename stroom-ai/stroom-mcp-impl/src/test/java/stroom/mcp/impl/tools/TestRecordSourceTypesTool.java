@@ -274,6 +274,26 @@ class TestRecordSourceTypesTool {
     }
 
     @Test
+    void inTheChatTheRowsProposedAreShownAboveAShortForm() {
+        // Decided by the user 2026-12-17: form wording short, the rows in the chat before the form (the 2026-12-17
+        // audit: numbered rows in the form repeating the chat's table).
+        patternValues();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", RecordSourceTypesTool.USE_PATTERNS))
+                .showingTables();
+
+        final Map<String, Object> result = once(user.chatContext(), Map.of());
+
+        assertThat(result).as("%s", result).containsEntry("status", "needs_review");
+        final String question = "The values of 'file_path' in feed 'PEGA' are paths or names: 65 source types are "
+                                + "proposed (listed above), tried in order, the first match winning.";
+        assertThat(user.shown()).containsExactly(question);
+        assertThat(user.chat().getFirst()).startsWith("table: Source types proposed for 'file_path' in feed 'PEGA', in "
+                                                      + "the order tried:")
+                .contains("| # | Source type | Matches | Records | Values |", "| 65 | ");
+        assertThat(user.chat().get(1)).isEqualTo("form: " + question);
+    }
+
+    @Test
     void aQuestionTypedInThePatternsFormIsNotTakenForOneSourceTypePerValue() {
         // As above: a question starting "one ..." taken for "One source type per value".
         patternValues();

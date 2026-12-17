@@ -820,11 +820,19 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         final Optional<String> answer = given2 != null
                 ? Optional.of(given2)
                 : proposal.lists()
-                        ? consent.answer(call, context.formTitled("Source types"), NAME, itemsIntro(feed, field,
-                                proposal),
+                        ? consent.answer(call, context.formTitled("Source types"), NAME, rowsShownFirst(call, context,
+                                feed, field, proposal, "The values of '" + field + "' in feed '" + feed + "' are "
+                                                       + "lists: " + proposal.rows().size() + " source types are "
+                                                       + "proposed (listed above), one an item, tried in order; a "
+                                                       + "record holding several items is of the first row's.",
+                                itemsIntro(feed, field, proposal)),
                                 ITEMS_QUESTION, List.of(USE_ITEMS, ONE_PER_VALUE))
-                        : consent.answer(call, context.formTitled("Source types"), NAME, patternsIntro(feed, field,
-                                proposal),
+                        : consent.answer(call, context.formTitled("Source types"), NAME, rowsShownFirst(call, context,
+                                feed, field, proposal, "The values of '" + field + "' in feed '" + feed + "' are "
+                                                       + "paths or names: " + proposal.rows().size() + " source "
+                                                       + "types are proposed (listed above), tried in order, the "
+                                                       + "first match winning.",
+                                patternsIntro(feed, field, proposal)),
                                 PATTERNS_QUESTION, List.of(USE_PATTERNS, ONE_PER_VALUE));
         if (answer.isEmpty()) {
             final Map<String, Object> result = new LinkedHashMap<>();
@@ -1065,6 +1073,41 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
     }
 
     // The form's message: each list item proposed with the values and records it covers, in plain text.
+    // The form's message: in Stroom AI's chat, the rows proposed shown right above it as a table and the message
+    // without them (decided by the user 2026-12-17: form wording short, supporting detail in the chat before the
+    // form); elsewhere the message with the first rows in it.
+    private static String rowsShownFirst(final ToolCall call,
+                                         final ToolCallContext context,
+                                         final String feed,
+                                         final String field,
+                                         final SourceTypeRows.Proposal proposal,
+                                         final String shortIntro,
+                                         final String longIntro) {
+        return ShownAgain.asking(call, context, null, null, null, rowsTable(feed, field, proposal), 0L, "",
+                shortIntro, longIntro).message();
+    }
+
+    /// @param feed     The feed.
+    /// @param field    The field whose values tell the source types apart.
+    /// @param proposal The rows proposed.
+    /// @return The rows proposed as a Markdown table, in the order they are tried: each source type, what it matches,
+    /// its records and values.
+    static String rowsTable(final String feed, final String field, final SourceTypeRows.Proposal proposal) {
+        final StringBuilder sb = new StringBuilder("Source types proposed for '" + field + "' in feed '" + feed
+                                                   + "', in the order tried:\n\n| # | Source type | Matches | "
+                                                   + "Records | Values |\n|---|---|---|---|---|\n");
+        int n = 1;
+        for (final SourceTypeRows.Proposed row : proposal.rows()) {
+            sb.append("| ").append(n++).append(" | ").append(cell(row.row().name())).append(" | ")
+                    .append(cell(row.row().said())).append(" | ").append(row.records()).append(" | ")
+                    .append(cell(String.join(", ", row.values().subList(0, Math.min(4, row.values().size())))
+                                 + (row.values().size() > 4
+                            ? ", +" + (row.values().size() - 4) + " more"
+                            : ""))).append(" |\n");
+        }
+        return sb.toString().stripTrailing();
+    }
+
     private static String itemsIntro(final String feed,
                                      final String field,
                                      final SourceTypeRows.Proposal proposal) {
