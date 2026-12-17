@@ -32,7 +32,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /// A tool's result too large for a client outside Stroom to take whole: saved whole to the session's workspace, the
 /// result giving its large parts as outlines, and saying where the whole is and how to read a part of it.
@@ -49,7 +51,8 @@ import java.util.regex.Pattern;
 ///
 /// A tool says, in order, the steps that make its result smaller ([#outline], [#step]), each run only while the
 /// result is still past the limit, and the parts the agent must act on, never cut ([#keep]): status, hint, next,
-/// problems and refusals, forms and review ids, the documents saved. Past its steps, the parts not kept are cut
+/// problems and refusals, forms and review ids, the documents saved; and the parts its own hint, next and notes name
+/// ([#namedInInstructions]). Past its steps, the parts not kept are cut
 /// ([#cutTheRest]), each list and long text saying how much more the saved file holds.
 public final class LargeResults {
 
@@ -91,6 +94,11 @@ public final class LargeResults {
     private static final int FEWEST_ENTRIES = 3;
     private static final int FEWEST_CHARS = 300;
     private static final Pattern PLAIN = Pattern.compile("[^A-Za-z0-9._-]");
+    // The parts of a result that tell the agent what to do next, read for the parts they name.
+    private static final List<String> INSTRUCTIONS = List.of("hint", "next", "notes");
+    // A part's key as its instructions name it: lower-case words joined by underscores.
+    private static final Pattern PART_NAME = Pattern.compile(
+            "(?<![A-Za-z0-9_])[a-z0-9]+(?:_[a-z0-9]+)+(?![A-Za-z0-9_])");
     // Of ACT_ON, those an outline may still cut: they can be long, and the tools that give them outline them (a
     // draft's notes, each to its start; a build's or a draft's schema check's warnings, without their examples).
     private static final Set<String> OUTLINED_ACT_ON = Set.of("check.typing", "notes", "warnings",
@@ -103,6 +111,10 @@ public final class LargeResults {
     private final String key;
     private final List<Step> steps = new ArrayList<>();
     private final Set<String> kept = new LinkedHashSet<>(ALWAYS_KEPT);
+    // The parts a tool outlines itself: never kept for being named in its instructions, as their outline is the tool's.
+    private final Set<String> outlinedParts = new LinkedHashSet<>();
+    // The parts the result's own instructions name, set for each apply ([#namedInInstructions]).
+    private Set<String> named = Set.of();
     private boolean cutsTheRest;
     private boolean textsAsLines = true;
 
@@ -130,6 +142,7 @@ public final class LargeResults {
     /// @param outliner Gives the part in outline.
     /// @return This, the part outlined next while the result is past the limit.
     public LargeResults outline(final String part, final Outliner outliner) {
+        outlinedParts.add(part);
         steps.add(new Step(part, (result, room) -> {
             final Object value = result.get(part);
             if (value == null) {
@@ -192,6 +205,10 @@ public final class LargeResults {
         final Map<String, Object> whole = new LinkedHashMap<>(result);
         final int characters = length(result);
         final int target = Math.max(0, limit - NOTE_ROOM);
+        // A part named that would take half the room or more is cut as before: kept whole, the result couldn't fit.
+        named = namedInInstructions(result).stream()
+                .filter(part -> length(result.get(part)) <= target / 2)
+                .collect(Collectors.toUnmodifiableSet());
         final List<Step> toRun = new ArrayList<>(steps);
         if (!cutsTheRest) {
             toRun.add(new Step(null, this::cut));
@@ -416,7 +433,7 @@ public final class LargeResults {
         for (int i = 1; i <= MOST_CUTS && length(result) > room.target(); i++) {
             final double share = Math.pow(0.5, i);
             for (final Map.Entry<String, Object> entry : uncut.entrySet()) {
-                if (!kept.contains(entry.getKey())) {
+                if (!kept.contains(entry.getKey()) && !named.contains(entry.getKey())) {
                     final Object cutValue = cutValue(entry.getKey(), entry.getValue(), share);
                     if (!Objects.equals(cutValue, entry.getValue())) {
                         result.put(entry.getKey(), cutValue);
@@ -426,6 +443,34 @@ public final class LargeResults {
             }
         }
         return changed;
+    }
+
+    /// The parts of a result its own instructions (its `hint`, `next` and `notes`) name, by their key as a whole word
+    /// with an underscore (`meta_headers`): what the tool tells the agent to act on, so never cut, as the parts a tool
+    /// keeps ([#keep]) never are (decided by the user 2026-12-17; seen in chat 236: a draft's note asked the agent to
+    /// match each header of `meta_headers`, which the outline cut to 3 of 7). A part the tool outlines itself
+    /// ([#outline]) is left to its outline, and one taking half the room or more is cut as before (kept whole, the
+    /// result couldn't fit: a build's whole `draft_mapping`, say). A key with no underscore (`fields`, `events`) is too common a word to
+    /// tell a part named from plain words.
+    ///
+    /// @param result The result.
+    /// @return The parts named, but those the tool outlines.
+    Set<String> namedInInstructions(final Map<String, Object> result) {
+        final StringBuilder said = new StringBuilder();
+        for (final String part : INSTRUCTIONS) {
+            if (result.get(part) != null) {
+                said.append(JsonUtil.writeValueAsString(result.get(part), false)).append('\n');
+            }
+        }
+        final Set<String> out = new LinkedHashSet<>();
+        final Matcher word = PART_NAME.matcher(said);
+        while (word.find()) {
+            final String part = word.group();
+            if (result.containsKey(part) && !outlinedParts.contains(part) && !INSTRUCTIONS.contains(part)) {
+                out.add(part);
+            }
+        }
+        return Set.copyOf(out);
     }
 
     // A value cut to a share of it: a list to its first entries, then how many more the saved file holds; a long text
