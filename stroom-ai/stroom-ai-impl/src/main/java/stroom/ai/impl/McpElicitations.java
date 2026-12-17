@@ -416,10 +416,13 @@ public class McpElicitations {
     private boolean canCarryOnOnceStopped(final int chatId, final int messageId) {
         final long until = System.currentTimeMillis() + runStopWait.toMillis();
         while (true) {
-            if (canCarryOn(chatId, messageId)) {
+            // One read of the run for both checks: read twice, it could stop for the answers between them, seen as
+            // neither waiting nor running, and the answer refused (seen in the reference evals, now and then).
+            final Optional<AiChatRun> active = runDao.getActive(chatId);
+            if (canCarryOn(active, chatId, messageId)) {
                 return true;
             }
-            if (!isRunning(chatId) || System.currentTimeMillis() >= until) {
+            if (!isRunning(active) || System.currentTimeMillis() >= until) {
                 return false;
             }
             try {
@@ -431,19 +434,18 @@ public class McpElicitations {
         }
     }
 
-    // True if the chat's run is running (not waiting for the user, nor ended).
-    private boolean isRunning(final int chatId) {
-        return runDao.getActive(chatId)
-                .filter(run -> run.getStatus() == AiChatRunStatus.RUNNING)
-                .isPresent();
+    // True if the chat's run, as read, is running (not waiting for the user, nor ended).
+    private static boolean isRunning(final Optional<AiChatRun> active) {
+        return active.filter(run -> run.getStatus() == AiChatRunStatus.RUNNING).isPresent();
     }
 
     // True if the answer to questions a run stopped for can carry the chat on: its run is waiting for them, or has
     // ended (e.g. it was stopped, or the user's session ended) while they are part of the chat's latest question,
     // so a new run can carry on from them.
-    private boolean canCarryOn(final int chatId, final int messageId) {
-        if (runDao.getActive(chatId).isPresent()) {
-            return isWaiting(chatId, AiChatRunStopReason.NEEDS_ANSWERS);
+    private boolean canCarryOn(final Optional<AiChatRun> active, final int chatId, final int messageId) {
+        if (active.isPresent()) {
+            return active.filter(run -> run.getStatus() == AiChatRunStatus.WAITING_FOR_USER
+                                        && run.getStopReason() == AiChatRunStopReason.NEEDS_ANSWERS).isPresent();
         }
         final int latestQuestionId = aiDao.getLatestQuestionId(chatId);
         return latestQuestionId > 0 && messageId > latestQuestionId;

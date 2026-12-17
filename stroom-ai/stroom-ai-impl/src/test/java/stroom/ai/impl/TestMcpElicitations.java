@@ -471,6 +471,25 @@ class TestMcpElicitations {
     }
 
     @Test
+    void askUsersQuestionsAnsweredAsTheirRunStopsForThemAreTaken() {
+        // Seen in the reference evals (cases 117 and 156, now and then): the form was answered at once, and the run
+        // stopped for it between the check that it was waiting (still running) and the check that it was running (by
+        // then waiting), so neither held and the answer was refused as "no longer waiting".
+        final McpElicitations elicitations = elicitations(StroomDuration.ofMinutes(1), 5);
+        question();
+        assertThatThrownBy(() -> elicitations.askUser(CHAT_ID, "ask_user", "c1", "Which feed?", FORM))
+                .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
+        final AiChatRun waiting = new AiChatRun(9, CHAT_ID, AiChatRunStatus.WAITING_FOR_USER,
+                AiChatRunStopReason.NEEDS_ANSWERS, 0L, null, false, null);
+        // Each read of the run sees it a moment later: running for the first two, then stopped for the answers.
+        Mockito.when(runDao.getActive(CHAT_ID)).thenReturn(Optional.of(run), Optional.of(run), Optional.of(waiting));
+
+        assertThat(elicitations.answer(CHAT_ID, cardFor("c1").getId(), "ACCEPT", Map.of("feed", "ACME"))).isTrue();
+        assertThat(JsonUtil.readValue(cardFor("c1").getMessage(), ElicitationRecord.class).status())
+                .isEqualTo(ElicitationRecord.Status.ACCEPTED);
+    }
+
+    @Test
     void askUsersQuestionsAnsweredBeforeTheirRunHasStoppedForThemAreTaken() throws Exception {
         // Seen in TestAskStroomAiWideSampleForms, now and then: the form is stored as the tool call throws, and the
         // user (the test) answered it before the run had unwound and stopped for it. The answer was refused as "no
