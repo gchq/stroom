@@ -37,6 +37,7 @@ import stroom.security.shared.DocumentPermission;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -308,16 +309,21 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         if (stillThere.isPresent()) {
             return plan.nextFor(context, ref, stillThere.get());
         }
-        String summary = "Create processor filter and reprocess streams\nReprocess " + streamIds.size()
-                         + " stream(s) with '" + pipeline.getName() + "'.";
+        // The action on its first line, the form's message in Stroom AI's chat; what to know on the next, shown in
+        // the chat above the form with the details (decided by the user 2026-12-17).
+        final List<String> notes = new ArrayList<>();
         final List<String> verified = verifiedIndexingBesides(ref);
         if (!verified.isEmpty()) {
-            summary += " Until the new Events are indexed, searches of the build's index won't show these streams' "
-                       + "events.";
+            notes.add("Until the new Events are indexed, searches of the build's index won't show these streams' "
+                      + "events.");
         }
         if (details.containsKey(IndexingRuns.ALREADY_INDEXED)) {
-            summary += " Approve only once the index is dropped, as said below.";
+            notes.add("Approve only once the index is dropped, as said below.");
         }
+        final String summary = "Create processor filter and reprocess " + streamIds.size() + " stream(s) with '"
+                               + pipeline.getName() + "'" + (notes.isEmpty()
+                ? ""
+                : "\n" + String.join(" ", notes));
         consent.require(call, context.formTitled("Reprocess streams"), Consent.Request.approval(NAME, summary,
                 details).withDocuments(ref,
                 source.pipeline()));

@@ -548,11 +548,13 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         if (stillThere.isPresent()) {
             return plan.nextFor(context, run.ref(), stillThere.get());
         }
+        // The action on its first line, the form's message in Stroom AI's chat; what it reads on the next, shown in
+        // the chat above the form with the details (decided by the user 2026-12-17).
         String summary = run.streamIds().isEmpty()
-                ? "Create processor filter and process the feed\nProcess " + run.common().get("scope") + " with '"
-                  + run.pipeline().getName() + "'."
-                : "Create processor filter and process the sample\nProcess " + run.streamIds().size() + " sample "
-                  + "stream(s) with '" + run.pipeline().getName() + "'.";
+                ? "Create processor filter and process the feed with '" + run.pipeline().getName() + "'\nProcess "
+                  + run.common().get("scope") + "."
+                : "Create processor filter and process the sample with '" + run.pipeline().getName() + "'\nProcess "
+                  + run.streamIds().size() + " sample stream(s).";
         if (details.containsKey(IndexingRuns.ALREADY_INDEXED)) {
             summary += " Approve only once the index is dropped, as said below.";
         }
