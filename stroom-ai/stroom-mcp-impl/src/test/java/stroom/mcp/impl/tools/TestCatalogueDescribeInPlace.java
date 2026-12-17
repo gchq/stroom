@@ -106,15 +106,22 @@ class TestCatalogueDescribeInPlace {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
                 CatalogueEventTypesTool.START_IN_PLACE, "answer", "All 2 feeds"));
 
-        final Map<String, Object> result = call(Map.of("build", BUILD), user.context());
+        final Map<String, Object> result = call(Map.of("build", BUILD), user.showingTables().chatContext());
 
         assertThat(result).containsEntry("status", "described_in_place");
-        // The choice said what describing it in place covers: its pipeline, both feeds and the estimate.
-        assertThat(user.shown().getFirst()).contains(CatalogueEventTypesTool.START_IN_PLACE,
+        // The chat said what describing it in place covers (its pipeline, both feeds and the estimate) above a short
+        // form (decided by the user 2026-12-17: form wording short, the detail in the chat before the form).
+        assertThat(user.chat().getFirst()).startsWith("table: ").contains(CatalogueEventTypesTool.START_IN_PLACE,
                 "hidden blocks only", "no new version", "It runs in 1 pipeline ('ACME-Events')",
                 "ACME-A (Raw Events): 4 streams", "ACME-B (Raw Events): 4 streams", "survey call");
-        // Then which feeds the survey covers: every one, as answered.
+        // Then which feeds the survey covers: every one, as answered; the feeds shown above that form too.
         assertThat(user.shown()).hasSize(2);
+        assertThat(user.shown().getFirst()).doesNotContain("ACME-A (Raw Events)");
+        assertThat(user.shown().getLast()).isEqualTo("The XSLT serves 2 feeds, shown above with their streams. "
+                                                     + CatalogueEventTypesTool.FEEDS_QUESTION);
+        assertThat(user.chat()).hasSize(4);
+        assertThat(user.chat().get(2)).startsWith("table: Its translation XSLT 'ACME-Events'")
+                .contains("ACME-B (Raw Events): 4 streams");
         Mockito.verify(inPlace).describe(any(), eq(BUILD), eq(scope), eq(List.of("ACME-A",
                 "ACME-B")));
         assertThat(world.records().startFrom(BUILD).orElseThrow()).containsEntry("choice",
@@ -131,7 +138,7 @@ class TestCatalogueDescribeInPlace {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
                 CatalogueEventTypesTool.START_EXISTING));
 
-        call(Map.of("build", BUILD), user.context());
+        call(Map.of("build", BUILD), user.showingTables().chatContext());
 
         assertThat(world.records().startFrom(BUILD).orElseThrow()).containsEntry("choice",
                 ExistingTranslations.EXISTING).containsEntry(InPlaceInduction.ELEMENT, "translationFilter")
@@ -195,7 +202,7 @@ class TestCatalogueDescribeInPlace {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
                 CatalogueEventTypesTool.START_IN_PLACE, "answer", "only acme-b for now"));
 
-        call(Map.of("build", BUILD), user.context());
+        call(Map.of("build", BUILD), user.showingTables().chatContext());
 
         Mockito.verify(inPlace).describe(any(), eq(BUILD), eq(scope), eq(List.of("ACME-B")));
     }
@@ -205,7 +212,7 @@ class TestCatalogueDescribeInPlace {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
                 CatalogueEventTypesTool.START_IN_PLACE, "answer", "the usual ones"));
 
-        assertThat(text(Map.of("build", BUILD), user.context())).contains("names none of the feeds",
+        assertThat(text(Map.of("build", BUILD), user.showingTables().chatContext())).contains("names none of the feeds",
                 "survey_feeds=");
         Mockito.verify(inPlace, Mockito.never()).describe(any(), any(), any(), any());
     }
@@ -223,7 +230,7 @@ class TestCatalogueDescribeInPlace {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
                 CatalogueEventTypesTool.START_IN_PLACE, "answer", "All 2 feeds"));
 
-        final Map<String, Object> result = call(Map.of("build", BUILD), user.context());
+        final Map<String, Object> result = call(Map.of("build", BUILD), user.showingTables().chatContext());
 
         assertThat(result).containsEntry("status", "described_in_place")
                 .containsEntry(InPlaceInduction.MAPPING_NOT_READ, "nothing in it reads as a mapping");
@@ -264,7 +271,7 @@ class TestCatalogueDescribeInPlace {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
                 CatalogueEventTypesTool.START_IN_PLACE));
 
-        call(Map.of("build", BUILD), user.context());
+        call(Map.of("build", BUILD), user.showingTables().chatContext());
 
         assertThat(user.shown()).hasSize(1);
         Mockito.verify(inPlace).describe(any(), eq(BUILD), any(), eq(List.of("ACME-A")));
@@ -292,7 +299,7 @@ class TestCatalogueDescribeInPlace {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
                 CatalogueEventTypesTool.START_DRAFT));
 
-        text(Map.of("build", BUILD), user.context());
+        text(Map.of("build", BUILD), user.showingTables().chatContext());
 
         assertThat(map(map(user.schemas().getFirst().get("properties")).get("choice")).get("enum"))
                 .isEqualTo(List.of(CatalogueEventTypesTool.START_EXISTING, CatalogueEventTypesTool.START_DRAFT));

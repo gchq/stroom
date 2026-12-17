@@ -107,14 +107,18 @@ class TestE2eStartFromExistingPipeline extends AbstractE2eTest {
         // 2. The user starts from the existing pipeline: the form says who wrote it and what it translates.
         client.answeringWith(choosing("Start from the existing pipeline (recommended)"));
         final int formsBefore = client.forms().size();
+        final int tablesBefore = tablesShown().size();
         final Map<String, Object> chosen = json(CATALOGUE, args("build", BUILD));
         client.answeringWith(McpTestClient::agree);
         dump("catalogue_event_types start", chosen);
         assertThat(chosen).containsEntry("status", "start_from_existing");
-        assertThat(formsSince(formsBefore)).anySatisfy(form -> assertThat(form.message())
-                .contains("An existing pipeline already translates this feed: '" + ORIGINAL + "'",
+        // The pipeline and the options shown first, the form short (decided by the user 2026-12-17).
+        assertThat(tablesShown().subList(tablesBefore, tablesShown().size())).anySatisfy(table -> assertThat(table)
+                .contains("An existing pipeline already translates what this build is to: '" + ORIGINAL + "'",
                         "not built by Stroom AI: its XSLT was written by hand", "4 event types",
                         "the original isn't touched"));
+        assertThat(formsSince(formsBefore)).anySatisfy(form -> assertThat(form.message())
+                .startsWith("An existing pipeline already translates this feed. How should this build start?"));
         assertThat(nextTool(chosen)).isEqualTo("copy_pipeline");
 
         // 3. Copied as a new version, under the names the user confirms.

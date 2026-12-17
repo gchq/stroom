@@ -188,6 +188,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static final String ROLES_CHANGE = "roles_change";
     /// The question put to the user when a pipeline already translates what the build is to.
     static final String START_QUESTION = "How should this build start?";
+    /// The key of the mark of the start form's detail shown before it ([ShownAgain#asking]).
+    static final String START_SHOWN = "start_shown";
+    /// The key of the mark of the drop rules shown before the form asking whether every record is dropped.
+    static final String DROPS_SHOWN = "drops_shown";
+    /// The key of the mark of the feeds shown before the form asking which the survey covers.
+    static final String FEEDS_SHOWN = "feeds_shown";
     /// The choice of starting from the existing pipeline.
     static final String START_EXISTING = "Start from the existing pipeline (recommended)";
     /// The choice of describing the existing pipeline in place (decided with the user 2026-11-25): its XSLT read
@@ -692,7 +698,15 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (given != null && consent.takesChatAnswer(context, NAME, START_QUESTION)) {
             chosen = Optional.of(chatChoice(given, scope.isPresent(), builtByTools));
         } else {
-            chosen = consent.choose(call, context.formTitled("Start the build"), NAME, message, options,
+            // The pipeline and each option's detail shown before the form, its message short (decided by the user
+            // 2026-12-17: form wording short, supporting detail in the chat before the form).
+            final ShownAgain.Asking asking = ShownAgain.asking(call, context, buildRecords.get(), calling.build(),
+                    START_SHOWN, startDetail(said, scope.map(inPlace -> inPlace.said(zone))), calling.startedMs(),
+                    "a short form asks the user how the build starts.", startShortQuestion(described), message);
+            if (asking.showsFirst()) {
+                return Optional.of(asking.showing());
+            }
+            chosen = consent.choose(call, context.formTitled("Start the build"), NAME, asking.message(), options,
                     START_QUESTION);
         }
         final Map<String, Object> result = new LinkedHashMap<>();
@@ -812,8 +826,22 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final List<String> all = scope.users().feeds().isEmpty()
                 ? plan.worksFrom(calling.build())
                 : scope.users().feeds();
+        String intro = null;
+        if (all.size() > 1 && argsMap(calling.call()).get(SURVEY_FEEDS_ARG) == null) {
+            // The feeds and their streams shown before the form, its message short (decided by the user
+            // 2026-12-17: form wording short, supporting detail in the chat before the form).
+            final String said = scope.said(UserTimeZones.preference(calling.context()));
+            final ShownAgain.Asking asking = ShownAgain.asking(calling.call(), calling.context(), buildRecords.get(),
+                    calling.build(), FEEDS_SHOWN, said, calling.startedMs(), "a short form asks the user which feeds "
+                                                                            + "the survey covers.",
+                    feedsShortQuestion(all.size()), said);
+            if (asking.showsFirst()) {
+                return asking.showing();
+            }
+            intro = asking.message();
+        }
         final Optional<List<String>> feeds = all.size() > 1
-                ? feedsChosen(calling, scope, all)
+                ? feedsChosen(calling, scope, all, intro)
                 : Optional.of(all);
         final Map<String, Object> result = new LinkedHashMap<>();
         if (feeds.isEmpty()) {
@@ -857,7 +885,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // agent asks in the chat).
     private Optional<List<String>> feedsChosen(final Calling calling,
                                                final InPlaceInduction.Scope scope,
-                                               final List<String> all) {
+                                               final List<String> all,
+                                               final String intro) {
         final Object given = argsMap(calling.call()).get(SURVEY_FEEDS_ARG);
         if (given instanceof final List<?> names && consent.takesChatAnswer(calling.context(), NAME,
                 FEEDS_QUESTION)) {
@@ -871,7 +900,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final String everyOne = "All " + all.size() + " feeds";
         final Optional<String> answer = consent.answer(calling.call(), calling.context().formTitled("Feeds to survey"),
                 NAME,
-                scope.said(UserTimeZones.preference(calling.context())),
+                NullSafe.nonBlankStringElse(intro, scope.said(UserTimeZones.preference(calling.context()))),
                 FEEDS_QUESTION, everyOne);
         if (answer.isEmpty()) {
             return Optional.empty();
@@ -886,6 +915,61 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                   + "=[those feeds].");
         }
         return Optional.of(named);
+    }
+
+    /// @param drops        How many drop rules the catalogue has, at least one.
+    /// @param uncatalogued How many records of the sample no drop rule takes.
+    /// @param translatedAs How the catch-all writes those.
+    /// @return The short message of the form asking whether every record is to be dropped, the drop rules listed
+    /// before it ([#dropsDetail]).
+    static String droppedShortQuestion(final int drops, final int uncatalogued, final String translatedAs) {
+        return "The catalogue keeps no event type, only " + (drops == 1
+                ? "a drop rule"
+                : drops + " drop rules") + " (listed above), so every record is dropped" + (uncatalogued == 0
+                ? " and the translation writes no events. "
+                : " but the " + uncatalogued + " no drop rule takes, written as " + translatedAs + ". ")
+               + ALL_DROPPED_QUESTION;
+    }
+
+    /// @param drops The catalogue's drop rules, by their TypeIds.
+    /// @return The drop rules, listed in the chat before the form asking whether every record is to be dropped.
+    static String dropsDetail(final List<String> drops) {
+        return "The catalogue's drop rules:\n\n- " + String.join("\n- ", drops);
+    }
+
+    /// @param feeds How many feeds the XSLT serves.
+    /// @return The short message of the form asking which feeds the survey covers, the feeds and their streams shown
+    /// before it.
+    static String feedsShortQuestion(final int feeds) {
+        return "The XSLT serves " + feeds + " feeds, shown above with their streams. " + FEEDS_QUESTION;
+    }
+
+    /// @param described The existing pipeline, as described.
+    /// @return The start form's short message, its detail shown before it ([#startDetail]).
+    static String startShortQuestion(final Map<String, Object> described) {
+        return "An existing pipeline already translates " + (JsonValues.strings(described.get("source_types")).isEmpty()
+                ? "this feed"
+                : "these source types") + ". " + START_QUESTION + " The options are described above.";
+    }
+
+    /// @param said    The existing pipeline, in words.
+    /// @param inPlace What describing it in place covers, where it can be; else empty (no such option).
+    /// @return What the start form is about, shown before it: the pipeline, and what each option does, as Markdown.
+    static String startDetail(final String said, final Optional<String> inPlace) {
+        final StringBuilder sb = new StringBuilder("An existing pipeline already translates what this build is to: ")
+                .append(said.strip()).append(said.strip().endsWith(".")
+                        ? ""
+                        : ".").append("\n\n| Option | What it does |\n|---|---|\n| ").append(START_EXISTING)
+                .append(" | It is copied as a new version and its XSLT read back into a mapping and a catalogue of "
+                        + "event types; what the tools can't read stays as XSLT; the original isn't touched. |\n");
+        inPlace.ifPresent(scopeSaid -> sb.append("| ").append(START_IN_PLACE).append(" | Its XSLT read into a "
+                                                                                    + "mapping and a catalogue kept "
+                                                                                    + "with it, in hidden blocks "
+                                                                                    + "only (its code and your text "
+                                                                                    + "untouched), no new version. ")
+                .append(scopeSaid.strip().replace("|", "\\|").replace('\n', ' ')).append(" |\n"));
+        sb.append("| ").append(START_DRAFT).append(" | Drafted from the sample. |");
+        return sb.toString();
     }
 
     // The words a set's summary starts with when the build started from an existing pipeline: where its event types
@@ -2435,7 +2519,18 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final ToolCallContext context = calling.context();
         final Optional<String> chosen;
         if (context.userQuestions().canAsk()) {
-            chosen = consent.choose(calling.call(), context.formTitled("Event types to keep"), NAME, message,
+            // The drop rules listed in the chat before the form, its message short (decided by the user 2026-12-17:
+            // form wording short, supporting detail in the chat before the form).
+            final ShownAgain.Asking asking = ShownAgain.asking(calling.call(), context, buildRecords.get(),
+                    calling.build(), DROPS_SHOWN, empty
+                            ? ""
+                            : dropsDetail(drops), calling.startedMs(), "a short form asks the user whether to drop "
+                                                                     + "every record.",
+                    droppedShortQuestion(drops.size(), uncatalogued, translatedAs), message);
+            if (asking.showsFirst()) {
+                return Optional.of(asking.showing());
+            }
+            chosen = consent.choose(calling.call(), context.formTitled("Event types to keep"), NAME, asking.message(),
                     List.of(KEEP_SOME, goOn), question);
         } else if (context.session() != null && context.session().isChat()) {
             // The user is away from the chat: never answered for them.

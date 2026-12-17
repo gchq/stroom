@@ -114,9 +114,27 @@ final class BuildToolCalls {
         private final List<String> shown = new ArrayList<>();
         private final List<String> callIds = new ArrayList<>();
         private final List<Map<String, Object>> schemas = new ArrayList<>();
+        // What Stroom AI's chat shows, in order: each table as `table: <Markdown>`, each form as `form: <message>`.
+        private final List<String> chat = new ArrayList<>();
+        // Whether tables can be shown in the chat, as in Stroom AI's chat while the user watches it.
+        private boolean showsTables;
 
         private FormUser(final ElicitResult answer) {
             this.answer = answer;
+        }
+
+        /// Shows tables in the chat right above the forms, as Stroom AI's chat does ([UserQuestions#show]).
+        ///
+        /// @return This user.
+        FormUser showingTables() {
+            showsTables = true;
+            return this;
+        }
+
+        /// @return What the chat showed, in order: each table as `table: <Markdown>`, each form as
+        /// `form: <message>`.
+        List<String> chat() {
+            return chat;
         }
 
         /// @return The context of a call in a Stroom AI chat, with no workspace, whose forms this user answers.
@@ -209,11 +227,26 @@ final class BuildToolCalls {
         }
 
         @Override
+        public boolean canShow() {
+            return showsTables;
+        }
+
+        @Override
+        public boolean show(final String toolName, final String callId, final String key, final String markdown) {
+            if (!showsTables) {
+                return false;
+            }
+            chat.add("table: " + markdown);
+            return true;
+        }
+
+        @Override
         public ElicitResult ask(final String toolName,
                                 final String callId,
                                 final String intro,
                                 final Map<String, Object> form) {
             shown.add(intro);
+            chat.add("form: " + intro);
             callIds.add(callId);
             schemas.add(form);
             return answer;

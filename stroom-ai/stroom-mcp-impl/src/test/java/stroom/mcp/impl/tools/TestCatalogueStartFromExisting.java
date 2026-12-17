@@ -76,14 +76,23 @@ class TestCatalogueStartFromExisting {
     @Test
     void theUserChoosesToStartFromTheExistingPipelineAndTheBuildIsRoutedToItsCopy() {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
-                CatalogueEventTypesTool.START_EXISTING));
-        final Map<String, Object> result = call(Map.of("build", BUILD), user.context());
+                CatalogueEventTypesTool.START_EXISTING)).showingTables();
+        final Map<String, Object> result = call(Map.of("build", BUILD), user.chatContext());
 
         assertThat(result).containsEntry("status", "start_from_existing");
-        // The form said what the pipeline is: who wrote it, when, and its event types.
-        assertThat(String.join("\n", user.shown())).contains(CatalogueEventTypesTool.START_QUESTION,
-                "'ACME-V1.0-Events' (not built by Stroom AI: its XSLT was written by hand, last changed 2026-03-02 "
-                + "by jbloggs; 4 event types, e.g. 1001, 1002, 1003)", "the original isn't touched");
+        // The chat said what the pipeline is (who wrote it, when, and its event types) and what each option does,
+        // right above a short form (decided by the user 2026-12-17: form wording short, the detail in the chat
+        // before the form).
+        final String question = "An existing pipeline already translates this feed. How should this build start? "
+                                + "The options are described above.";
+        assertThat(user.shown()).containsExactly(question);
+        assertThat(user.chat()).hasSize(2);
+        assertThat(user.chat().getFirst()).startsWith("table: An existing pipeline already translates")
+                .contains("'ACME-V1.0-Events' (not built by Stroom AI: its XSLT was written by hand, last changed "
+                          + "2026-03-02 by jbloggs; 4 event types, e.g. 1001, 1002, 1003)",
+                        "| " + CatalogueEventTypesTool.START_EXISTING + " | ", "the original isn't touched",
+                        "| " + CatalogueEventTypesTool.START_DRAFT + " | ");
+        assertThat(user.chat().getLast()).isEqualTo("form: " + question);
         final Map<String, Object> kept = world.records().startFrom(BUILD).orElseThrow();
         assertThat(kept).containsEntry("choice", ExistingTranslations.EXISTING)
                 .containsEntry("pipeline", Map.of("name", "ACME-V1.0-Events", "uuid", "prod-ev"));
@@ -95,12 +104,43 @@ class TestCatalogueStartFromExisting {
     }
 
     @Test
+    void aClientOverMcpIsShownTheStartDetailFirstAndTheShortFormFollowsOnTheNextCall() {
+        // The same, for a client over /mcp: the two-call needs_showing of the other tables shown before a form.
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
+                CatalogueEventTypesTool.START_EXISTING));
+
+        // The real clock: the form follows a table shown within ShownAgain.SHOWN_FRESH_MS of the call's start.
+        final CatalogueEventTypesTool timed = new CatalogueEventTypesTool(notesTool, sampleStreamTexts, consent, plan,
+                builds, world::records, System::currentTimeMillis);
+        timed.setExistingTranslations(() -> existing);
+        final String arguments = JsonUtil.writeValueAsString(Map.of("build", BUILD), false);
+
+        final Map<String, Object> shown = BuildToolCalls.json(timed.execute(BuildToolCalls.call(
+                CatalogueEventTypesTool.NAME, arguments), user.context()).text());
+
+        assertThat(shown).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(shown.get("table"))).contains("'ACME-V1.0-Events'",
+                "| " + CatalogueEventTypesTool.START_EXISTING + " | ");
+        assertThat(String.valueOf(shown.get("hint"))).contains("catalogue_event_types again with the same arguments");
+        assertThat(user.shown()).isEmpty();
+
+        final Map<String, Object> result = BuildToolCalls.json(timed.execute(BuildToolCalls.call(
+                CatalogueEventTypesTool.NAME, arguments), user.context()).text());
+
+        assertThat(result).containsEntry("status", "start_from_existing");
+        assertThat(user.shown()).singleElement().asString().startsWith("An existing pipeline already translates "
+                                                                       + "this feed. How should this build start?")
+                .doesNotContain("ACME-V1.0-Events");
+    }
+
+    @Test
     void theUserChoosingToDraftGetsTheEvidenceAndIsNotAskedAgain() {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
                 CatalogueEventTypesTool.START_DRAFT));
         Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", "time=2026-11-06T09:00:00Z action=login user=u1\n"), List.of()));
-        final Map<String, Object> result = call(Map.of("build", BUILD, "stream_ids", List.of(7)), user.context());
+        final Map<String, Object> result = call(Map.of("build", BUILD, "stream_ids", List.of(7)),
+                user.showingTables().chatContext());
 
         assertThat(result).containsEntry("status", "listed");
         assertThat(world.records().startFrom(BUILD).orElseThrow()).containsEntry("choice",
@@ -135,7 +175,7 @@ class TestCatalogueStartFromExisting {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
                 CatalogueEventTypesTool.START_EXISTING));
         final Map<String, Object> confirmed = call(Map.of("build", BUILD, "confirm", true, "start_from",
-                "in_place"), user.context());
+                "in_place"), user.showingTables().chatContext());
 
         assertThat(String.join("\n", user.shown())).contains(CatalogueEventTypesTool.START_QUESTION);
         assertThat(confirmed).containsEntry("status", "start_from_existing");

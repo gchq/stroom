@@ -344,13 +344,18 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
         // The choice states both pipelines and both feeds first; the user keeps both in the survey.
         client.answeringWith(choosing(IN_PLACE));
         final int formsBefore = client.forms().size();
+        final int tablesBefore = tablesShown().size();
         final Map<String, Object> described = json(CATALOGUE, args("build", build));
         client.answeringWith(McpTestClient::agree);
         dump("described in place", described);
-        assertThat(formsSince(formsBefore)).anySatisfy(form -> assertThat(form.message())
+        // Stated in the chat before the forms, the forms short (decided by the user 2026-12-17).
+        assertThat(String.join("\n", tablesShown().subList(tablesBefore, tablesShown().size())))
                 .contains("It runs in 2 pipelines", "'SHVPN-A-Events'", "'SHVPN-B-Events'",
                         "whose filters read 2 feeds", "SHVPN-A (Raw Events): 1 stream",
-                        "SHVPN-B (Raw Events): 1 stream", "survey call"));
+                        "SHVPN-B (Raw Events): 1 stream", "survey call");
+        assertThat(formsSince(formsBefore)).anySatisfy(form -> assertThat(form.message())
+                .isEqualTo("The XSLT serves 2 feeds, shown above with their streams. Which feeds should the survey "
+                           + "cover?"));
         assertThat(formsSince(formsBefore)).anySatisfy(form -> assertThat(String.valueOf(form.requestedSchema()))
                 .contains("Which feeds should the survey cover?", "All 2 feeds"));
         assertThat(described).containsEntry("status", "described_in_place")

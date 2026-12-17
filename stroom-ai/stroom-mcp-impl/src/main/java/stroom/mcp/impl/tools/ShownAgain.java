@@ -207,6 +207,48 @@ final class ShownAgain {
         return Optional.of(showing);
     }
 
+    /// A short form's message, its detail shown before it ([#showFirst]) where that can be done ([#canShowFirst]),
+    /// else the long message, its detail in it (decided by the user 2026-12-17: form wording short, supporting detail
+    /// in the chat before the form, never inside it). With no build records given, only Stroom AI's chat shows the
+    /// detail first; a client over /mcp is asked the long message.
+    ///
+    /// @param call         The call asking the form.
+    /// @param context      Its context.
+    /// @param records      The build records, keeping the detail's mark for a client over /mcp, or null.
+    /// @param build        The build, or null.
+    /// @param key          The mark's key in the build's draft choices, e.g. `start_shown`, or null with no records.
+    /// @param detail       The detail, as Markdown.
+    /// @param startedMs    When the call started, before its own work, in epoch milliseconds.
+    /// @param form         What the call made again asks, for the agent.
+    /// @param shortMessage The form's message where its detail is shown first.
+    /// @param longMessage  The form's message with its detail in it.
+    /// @return The message to ask, or the result showing the detail first (the call to stop there).
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    static Asking asking(final ToolCall call,
+                         final ToolCallContext context,
+                         final BuildRecords records,
+                         final String build,
+                         final String key,
+                         final String detail,
+                         final long startedMs,
+                         final String form,
+                         final String shortMessage,
+                         final String longMessage) {
+        if (NullSafe.isBlankString(detail) || !context.userQuestions().canAsk()
+            || !canShowFirst(context, records, build)) {
+            return new Asking(null, longMessage);
+        }
+        if (context.userQuestions().canShow()) {
+            return shownInChat(call, context, detail, key == null
+                    ? detail
+                    : key + "\n" + detail)
+                    ? new Asking(null, shortMessage)
+                    : new Asking(null, longMessage);
+        }
+        return new Asking(showFirst(call, context, records, build, key, detail, startedMs, form).orElse(null),
+                shortMessage);
+    }
+
     private static Map<String, Object> markOf(final BuildRecords records, final String build, final String key) {
         try {
             return records.draftChoice(build, key).map(JsonValues::mapOrEmpty).orElse(Map.of());
@@ -271,5 +313,17 @@ final class ShownAgain {
             parts.add(rest + " s");
         }
         return String.join(" ", parts);
+    }
+
+    /// What [#asking] settled.
+    ///
+    /// @param showing The result showing the detail first, the call to stop there; null where the form is asked now.
+    /// @param message The form's message.
+    record Asking(Map<String, Object> showing, String message) {
+
+        /// @return True where the call stops to show the detail first ([#showing]).
+        boolean showsFirst() {
+            return showing != null;
+        }
     }
 }

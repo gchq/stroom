@@ -2891,6 +2891,8 @@ class TestCatalogueEventTypesTool {
                 List.of(Map.of("field", "action", "one_of", List.of("view_case", "update_case", "login",
                         "delete_case", "heartbeat"))), "names", List.of())));
         assertThat(proposePega(List.of(all), plain())).containsEntry("recorded", true);
+        // The real clock: the drop rules shown first (needs_showing), the form follows on the call made again.
+        now.set(System.currentTimeMillis());
 
         // The user wants records kept: not on to the translation; the agent is to propose event types.
         final BuildToolCalls.FormUser keeping = user(Map.of("value", true, "choice",
@@ -2899,8 +2901,9 @@ class TestCatalogueEventTypesTool {
         assertThat(kept).containsEntry("status", CatalogueEventTypesTool.NEEDS_EVENT_TYPES);
         assertThat(String.valueOf(kept.get("hint"))).doesNotContain("draft_translation_mapping")
                 .contains("Propose the event types to keep");
-        assertThat(keeping.shown().getLast()).contains("The catalogue keeps no event type: only the drop rule "
-                                                       + "Operational", CatalogueEventTypesTool.ALL_DROPPED_QUESTION);
+        assertThat(keeping.shown().getLast()).contains("The catalogue keeps no event type, only a drop rule (listed "
+                                                       + "above)", CatalogueEventTypesTool.ALL_DROPPED_QUESTION)
+                .doesNotContain("Operational");
         assertThat(world.records().allDropped(BUILD)).isEmpty();
         final StroomBuildFacts facts = stroomFacts();
         assertThat(facts.catalogued(BUILD, notesDocs())).isFalse();
@@ -2931,6 +2934,33 @@ class TestCatalogueEventTypesTool {
         notesTool.recordCatalogue(plain(), BUILD, null, SourceNotes.catalogue(notes()), confirming);
         assertThat(facts.catalogued(BUILD, notesDocs())).isFalse();
         assertThat(facts.awaitingGoOn(BUILD, notesDocs())).isTrue();
+    }
+
+    @Test
+    void theDropRulesOfACatalogueKeepingNoEventTypeAreListedInTheChatAboveAShortForm() {
+        // Decided by the user 2026-12-17: form wording short, the drop rules in the chat before the form (the 2026-12-17
+        // audit: every drop rule named in the form's message, however many).
+        final Map<String, Object> all = withKeys(operationalDrop(), "recognised_by", List.of(Map.of("when",
+                List.of(Map.of("field", "action", "one_of", List.of("view_case", "update_case", "login",
+                        "delete_case", "heartbeat"))), "names", List.of())));
+        assertThat(proposePega(List.of(all), plain())).containsEntry("recorded", true);
+        final BuildToolCalls.FormUser keeping = user(Map.of("value", true, "choice",
+                CatalogueEventTypesTool.KEEP_SOME)).showingTables();
+
+        Map<String, Object> kept = Map.of();
+        for (int round = 0; round < 10 && !CatalogueEventTypesTool.NEEDS_EVENT_TYPES.equals(kept.get("status"));
+             round++) {
+            kept = call(Map.of("build", BUILD, "confirm", true, "catch_all", Map.of("allow_unknown", "Kept")),
+                    keeping.chatContext());
+        }
+
+        assertThat(kept).containsEntry("status", CatalogueEventTypesTool.NEEDS_EVENT_TYPES);
+        final String question = keeping.shown().getLast();
+        assertThat(question).startsWith("The catalogue keeps no event type, only a drop rule (listed above)")
+                .endsWith(CatalogueEventTypesTool.ALL_DROPPED_QUESTION).doesNotContain("Operational");
+        assertThat(question.length()).isLessThan(250);
+        assertThat(keeping.chat()).containsSubsequence("table: The catalogue's drop rules:\n\n- Operational",
+                "form: " + question);
     }
 
     @Test

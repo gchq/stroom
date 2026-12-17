@@ -141,11 +141,16 @@ class TestE2eFeedingPipelines extends AbstractE2eTest {
         json("survey_feed", args("feed", "PREVPN", "build", build));
         client.answeringWith(choosing("Start from the existing pipeline (recommended)"));
         final int formsBefore = client.forms().size();
+        final int tablesBefore = tablesShown().size();
         final Map<String, Object> chosen = json(CATALOGUE, args("build", build));
         client.answeringWith(McpTestClient::agree);
         dump("catalogue_event_types start", chosen);
+        // The pipeline shown first, its form short (decided by the user 2026-12-17).
+        assertThat(tablesShown().subList(tablesBefore, tablesShown().size())).anySatisfy(table -> assertThat(table)
+                .contains("An existing pipeline already translates what this build is to: 'PREVPN-Events'",
+                        "4 event types"));
         assertThat(formsSince(formsBefore)).anySatisfy(form -> assertThat(form.message())
-                .contains("An existing pipeline already translates this feed: 'PREVPN-Events'", "4 event types"));
+                .startsWith("An existing pipeline already translates this feed. How should this build start?"));
     }
 
     @Test

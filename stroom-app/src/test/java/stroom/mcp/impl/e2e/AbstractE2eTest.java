@@ -293,12 +293,21 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         // 2026-12-14; the source type field's, the long values' and the users' Ids carrying a domain, 2026-12-17); its
         // form follows on the call after, made with the same arguments as an agent following the hint makes it. One
         // table a call at most, each shown once.
-        for (int shown = 0; shown < 2 && SHOWS_BEFORE_ITS_FORM.contains(tool)
-                            && "needs_showing".equals(answer.get("status")); shown++) {
+        // Any tool's short form whose detail is shown first (ShownAgain.showFirst, decided by the user 2026-12-17)
+        // follows the same way: its next says so; a call may ask more than one such form in turn.
+        for (int shown = 0; shown < 4 && "needs_showing".equals(answer.get("status"))
+                            && (SHOWS_BEFORE_ITS_FORM.contains(tool) || shortFormNext(answer)); shown++) {
             tablesShown.add(String.valueOf(answer.get("table")));
             answer = client.json(tool, arguments);
         }
         return answer;
+    }
+
+    // Whether a needs_showing answer is a short form's detail shown first, the form following on the call made again
+    // with the same arguments (ShownAgain.showFirst's next).
+    private static boolean shortFormNext(final Map<String, Object> answer) {
+        return answer.get("next") instanceof final Map<?, ?> next
+               && "asks the user in a short form".equals(next.get("then"));
     }
 
     /// The index plan confirmed as an agent following create_index_doc's refusal does (decided by the user,
