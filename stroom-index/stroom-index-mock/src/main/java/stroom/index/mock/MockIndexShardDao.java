@@ -49,12 +49,12 @@ public class MockIndexShardDao implements IndexShardDao {
     private final Map<Long, String> writers = new HashMap<>();
 
     @Override
-    public Optional<IndexShard> fetch(final long id) {
+    public synchronized Optional<IndexShard> fetch(final long id) {
         return Optional.ofNullable(map.get(id));
     }
 
     @Override
-    public ResultPage<IndexShard> find(final FindIndexShardCriteria criteria) {
+    public synchronized ResultPage<IndexShard> find(final FindIndexShardCriteria criteria) {
         final List<IndexShard> results = new ArrayList<>();
         for (final IndexShard indexShard : map.values()) {
             boolean include = true;
@@ -87,7 +87,7 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public IndexShard create(final IndexShardKey key,
+    public synchronized IndexShard create(final IndexShardKey key,
                              final IndexVolume indexVolume,
                              final String ownerNodeName,
                              final String indexVersion) {
@@ -110,12 +110,12 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public boolean delete(final Long id) {
+    public synchronized boolean delete(final Long id) {
         return map.remove(id) != null;
     }
 
     @Override
-    public boolean setStatus(final Long id, final IndexShardStatus status) {
+    public synchronized boolean setStatus(final Long id, final IndexShardStatus status) {
         final IndexShard indexShard = map.get(id);
         if (indexShard != null) {
             map.put(id, indexShard.copy().status(status).build());
@@ -222,7 +222,7 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public int releaseLapsedLeases(final long graceMs, final long replacedCommitRetentionMs) {
+    public synchronized int releaseLapsedLeases(final long graceMs, final long replacedCommitRetentionMs) {
         // Leases here have no expiry time.
         return 0;
     }
@@ -259,12 +259,12 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public List<IndexShard> findShardsWithCommitsToPrune(final int limit) {
+    public synchronized List<IndexShard> findShardsWithCommitsToPrune(final int limit) {
         return List.of();
     }
 
     @Override
-    public void clearPruneCommitsTime(final long id) {
+    public synchronized void clearPruneCommitsTime(final long id) {
         // Prune times are not held.
     }
 
@@ -338,7 +338,7 @@ public class MockIndexShardDao implements IndexShardDao {
         }
     }
 
-    public long getMaxId() {
+    public synchronized long getMaxId() {
         return generatedId.get();
     }
 }
