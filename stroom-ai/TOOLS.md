@@ -401,7 +401,7 @@ user answered in a call that a later form's detail stopped are not asked again: 
 and session) made again within 90 seconds takes their answers, which are then forgotten (decided by the user
 2026-12-17). A call stops at most once: where a tool's own table stops it (the catalogue's sets and
 catch-all, draft_index_mapping's plan or propose_annotation's summary shown again), the details of the form the call
-made again asks are under that table, and that form is asked at once (decided by the user 2026-12-17: one stop). The EventSource required values' table is always shown before their forms over /mcp too.
+made again asks are under that table, and that form is asked at once (decided by the user 2026-12-17: one stop). In Stroom AI's chat those details are likewise under the tool's own table, one message, never a second one. The EventSource required values' table is always shown before their forms over /mcp too.
 
 ## Choosing between tools that overlap
 
