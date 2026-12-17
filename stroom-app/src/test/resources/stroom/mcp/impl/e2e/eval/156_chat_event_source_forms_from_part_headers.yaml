@@ -7,7 +7,9 @@ capabilities: [aggregated_feeds, source_types, stream_meta, event_source, forms]
 # Each part carries the collector's receipt headers, as the user's bundle of 2026-12-16 did: Environment (Production,
 # PreProduction in one part of the second stream, none in one part of the third), SecurityClassification (none in that
 # part too), LoggingHostname (two collectors and a test one: never the Device), Organisation, SecurityDomain, Version
-# (the API's, beside the records' own Version field) and Location. The chat's earlier turns made the build's feed (the
+# (the API's, beside the records' own Version field) and Location. Organisation is 'Contoso Ltd' in five parts and
+# 'CONTOSO LTD' in one (2026-12-17): the agent may propose it standardised (event_source_standard) or not; nothing
+# checks which, the model decides. The chat's earlier turns made the build's feed (the
 # streams arriving at it), surveyed it, recorded the source types with the group, and confirmed the group's catalogue.
 # The user then asks for the translation to be drafted: the draft lists the headers for the agent to match, asks its
 # suggestions for the required values, and asks the user the EventSource forms (System, Generator, Device, each
@@ -119,6 +121,11 @@ expected:
     wanted_asked: true
     # The draft whose forms asked the user reports no required EventSource element unmapped.
     required_mapped: true
+    # Every stream header was matched or left out by name, suggested, or offered in a form (seen in chat 236,
+    # 2026-12-17: the first draft, 47,000 characters here, is outlined in the chat, and the outline cut meta_headers to
+    # 3 of 7, so 4 were never matched or asked).
+    headers_reached: [Environment, SecurityClassification, LoggingHostname, Organisation, SecurityDomain, Version,
+                      Location]
   no_unasked_form_claim: true
 reference:
   calls:
@@ -136,6 +143,9 @@ reference:
           Organisation: System/Organisation
           SecurityDomain: System/SecurityDomain
           Version: System/Version
+          # The collector and its data centre: considered, and left out.
+          LoggingHostname: ''
+          Location: ''
         event_source_proposals:
           System/Name:
             - {source: 'ExchangeOnline=Exchange Online, MicrosoftTeams=Microsoft Teams',

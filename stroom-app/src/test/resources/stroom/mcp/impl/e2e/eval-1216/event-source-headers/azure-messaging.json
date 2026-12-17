@@ -110,7 +110,7 @@
      "Environment": "Production",
      "SecurityClassification": "OFFICIAL",
      "LoggingHostname": "azlog-col02.contoso.example",
-     "Organisation": "Contoso Ltd",
+     "Organisation": "CONTOSO LTD",
      "SecurityDomain": "CONTOSO",
      "Version": "Office 365 Management Activity API v1.0",
      "Location": "Melbourne DC2"

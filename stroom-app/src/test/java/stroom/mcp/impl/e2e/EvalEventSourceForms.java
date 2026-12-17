@@ -72,6 +72,9 @@ final class EvalEventSourceForms {
     private static final Pattern REQUIRED_UNMAPPED = Pattern.compile(
             "\\bEventSource/([A-Za-z/]+) is required by the schema(?! beside)");
     private static final Set<String> ANSWERED = Set.of("ACCEPTED", "DECLINED");
+    // A header an agent's suggestion reads, and one an option's label offers.
+    private static final Pattern META_SOURCE = Pattern.compile("meta:([^\"',}\\]|]+)");
+    private static final Pattern HEADER_OPTION = Pattern.compile("(?i)header '([^']+)'");
     // Where a heading ends in a message of a form with no title: at its place (` (1 of 4)`) or its colon.
     private static final Pattern HEADING_END = Pattern.compile(" \\(\\d+ of \\d+\\)|:");
 
@@ -330,6 +333,46 @@ final class EvalEventSourceForms {
         }
         return wanted.stream()
                 .filter(element -> titles.stream().noneMatch(title -> asks(title, element)))
+                .toList();
+    }
+
+    /// The stream meta headers given that the agent never reached (decided by the user 2026-12-17; seen in chat 236:
+    /// a large draft's outline cut its meta_headers to 3 of 7, so 4 were never matched nor asked): a header is
+    /// reached where an accepted draft call names it in `event_source_headers` (matched to an element, or to "" for
+    /// none), suggests it in `event_source_proposals` (`meta:<Header>`), or an EventSource form offers it in an
+    /// option's label (`Header '<Header>' ...`). Any case.
+    ///
+    /// @param forms   The chat's forms.
+    /// @param calls   The chat's calls.
+    /// @param headers The headers the case's stream parts carry.
+    /// @return Each header not reached, in the order given.
+    static List<String> headersUnreached(final List<EvalTimelineScore.Form> forms,
+                                         final List<EvalScore.SkillCall> calls,
+                                         final List<String> headers) {
+        final Set<String> reached = new LinkedHashSet<>();
+        for (final EvalScore.SkillCall call : calls) {
+            if (!DRAFT.equals(call.tool()) || call.error()) {
+                continue;
+            }
+            if (call.arguments().get("event_source_headers") instanceof final Map<?, ?> matched) {
+                matched.keySet().forEach(header -> reached.add(String.valueOf(header).strip()
+                        .toLowerCase(Locale.ROOT)));
+            }
+            final Matcher meta = META_SOURCE.matcher(String.valueOf(call.arguments().get("event_source_proposals")));
+            while (meta.find()) {
+                reached.add(meta.group(1).strip().toLowerCase(Locale.ROOT));
+            }
+        }
+        for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
+            questions(form).values().forEach(options -> options.forEach(label -> {
+                final Matcher header = HEADER_OPTION.matcher(label);
+                while (header.find()) {
+                    reached.add(header.group(1).toLowerCase(Locale.ROOT));
+                }
+            }));
+        }
+        return headers.stream()
+                .filter(header -> !reached.contains(header.strip().toLowerCase(Locale.ROOT)))
                 .toList();
     }
 

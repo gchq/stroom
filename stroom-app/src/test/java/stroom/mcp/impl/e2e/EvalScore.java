@@ -2838,6 +2838,9 @@ final class EvalScore {
     ///   user names each one's system); `wanted_asked`, every required element the agent was asked to suggest values
     ///   for (`event_source_proposals_wanted`) was asked in an EventSource form; `required_mapped`, the draft whose
     ///   forms asked the user reports no required EventSource element unmapped (`schema_check.problems`);
+    ///   `headers_reached`, each stream header listed was matched or left out by name in `event_source_headers`,
+    ///   suggested as `meta:<Header>` or offered in an EventSource form (a large draft's outline cutting
+    ///   `meta_headers` fails it, chat 236);
     /// * `expected.answer_must_say_all_of`, `answer_must_say_one_of` and `answer_must_not_say`: what the agent told
     ///   the user, as a question's are checked ([#scoreQuestion(Map, List)]).
     ///
@@ -2987,6 +2990,12 @@ final class EvalScore {
             questionCheck("each value suggested for asked", unasked.isEmpty(), "suggestions were wanted for "
                                                                               + unasked + ", yet no EventSource "
                                                                               + "form asked them");
+        }
+        final List<String> headers = strings(wanted.get("headers_reached"));
+        if (!headers.isEmpty()) {
+            final List<String> unreached = EvalEventSourceForms.headersUnreached(forms, run.calls(), headers);
+            questionCheck("every stream header reached", unreached.isEmpty(), "stream headers never matched, "
+                                                                             + "suggested or offered: " + unreached);
         }
         if (Boolean.TRUE.equals(wanted.get("required_mapped"))) {
             final List<String> unmapped = EvalEventSourceForms.requiredUnmapped(run.calls());

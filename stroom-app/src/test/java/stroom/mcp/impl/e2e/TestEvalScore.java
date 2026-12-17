@@ -2691,6 +2691,33 @@ class TestEvalScore {
     }
 
     @Test
+    void aStreamHeaderNeverMatchedSuggestedOrOfferedFails() {
+        // Seen in chat 236 (decided by the user 2026-12-17): the draft's outline cut meta_headers to 3 of 7, so the
+        // agent matched only those and Organisation was never asked.
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("headers_reached",
+                List.of("Environment", "Organisation", "LoggingHostname", "Location"))));
+        final Map<String, Object> matched = new LinkedHashMap<>();
+        matched.put("Environment", "System/Environment");
+        matched.put("loggingHostname", "");
+        final EvalScore.SkillCall draft = new EvalScore.SkillCall("draft_translation_mapping", Map.of("build",
+                "m365-messaging", "event_source_headers", matched, "event_source_proposals", Map.of("Device",
+                        List.of(Map.of("source", "meta:Location", "why", "the data centre")))), false, "{}");
+        final EvalTimelineScore.Form optional = esForm("EventSource optional values", esSchema(question(
+                "System/Organisation", List.of("Header 'Organisation' (2 values, e.g. Contoso Ltd)",
+                        "Leave this out"))), "ACCEPTED");
+        final EvalTimelineScore.Form other = esForm("EventSource optional values", esSchema(question(
+                "System/Organisation", List.of("'Contoso' (suggested)", "Leave this out"))), "ACCEPTED");
+
+        final EvalScore reached = new EvalScore("t");
+        reached.scoreSkill(evalCase, formsRun(List.of(draft), List.of(optional)));
+        final EvalScore cut = new EvalScore("t");
+        cut.scoreSkill(evalCase, formsRun(List.of(draft), List.of(other)));
+
+        assertThat(reached.passed()).as(reached.summary()).isTrue();
+        assertThat(cut.summary()).contains("stream headers never matched, suggested or offered: [Organisation]");
+    }
+
+    @Test
     void eventSourceFormChecksFailAChatThatAskedNoEventSourceForm() {
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("once", true)));
         final EvalScore none = scoredForms(evalCase, List.of(new EvalTimelineScore.Form("catalogue_event_types",
