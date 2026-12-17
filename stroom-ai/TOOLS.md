@@ -5292,7 +5292,9 @@ limit), so its partial results are written and returned before the call itself i
 kind and, with a build, no field new to a kind; without one, new fields aren't tracked and the result says so), when
 fewer streams were left to pick than asked (the feed's last ones), or when the given `stream_ids` were all read. The
 hint says which (`FeedSampling.Covered`: nothing new, the sample read, the feed read; 2026-12-15, a sample read whole
-with every kind new had been said to have "added no new kinds"). The
+with every kind new had been said to have "added no new kinds"). With a build (its plan's `next` given), the hint
+leaves the step after the survey to `next` and says nothing of translating or the broad check (2026-12-18, chat 239: a
+group's survey, next `catalogue_event_types`, said to translate every kind with step_records). The
 feed's last streams and given streams are read whole up to `ai.sampling.maxCharsPerStream` (2,000,000 characters)
 and 10,000 records a part; a feed's other streams up to 250,000 characters and 1,000 records a part. A stream read only in part is said with the parts read (`per_stream` `parts_read`), not "can't read further
 into it". A given stream, or a last stream, read only in part leaves
@@ -6423,7 +6425,12 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
   element has no snapshots), and an array of objects whose items each hold one says so with the group writing each
   item in both snapshots. A json_fields column's text is read as the JSON it holds for these lists (2026-12-02). A
   list field placed at a leaf is refused with the pair form suggested where it is a name/value list, the change form
-  where it is an old/new list (else a group or an xpath, as before). Where two or more event types have a
+  where it is an old/new list (else a group or an xpath, as before). A field named below a name/value list
+  (`event.Parameters.ForwardTo`, as a placement's field or in `kept_as_data`) is said as the list's pairs, never
+  for_each (2026-12-18, chat 239): Data named by pair name, kept as `'<list>'` (every pair) or `'<list>.<pair name>'`
+  (that one), a pair meaning an element placed by the pair form. `kept_as_data '<list>.<pair name>'` is taken where
+  the list has a pair of that name (refused naming the pairs it has otherwise), the same Data as the list kept; the
+  list leaves `to_account` once each of its pairs is kept or placed by name. Where two or more event types have a
   `to_account`, the `schema` entries every one of them has (e.g. EventSource's and the Outcome's) are said once, in
   the compact check's `elements_all` (`schema`, and `said`), and left out of each one's `schema` (dropped where
   nothing else is left); the listing saved whole keeps each event type's as it is (2026-11-22, seen in chats 184 to
