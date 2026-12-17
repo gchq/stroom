@@ -330,6 +330,9 @@ public class ToolCallGuard {
                                       final BiFunction<ToolCall, ToolCallContext, ToolResult> runner) {
         try {
             return runner.apply(call, context);
+        } catch (final NeedsShowing showing) {
+            // A form's detail shown first: the call's result, not a failure (decided by the user 2026-12-17).
+            return ToolResult.text(JsonUtil.writeValueAsString(showing.result(), false));
         } catch (final StackOverflowError e) {
             LOGGER.warn(() -> LogUtil.message("Tool '{}' overflowed the stack", name), e);
             return ToolResult.error("Error: " + name + " ran out of stack, most likely in a regular expression over "

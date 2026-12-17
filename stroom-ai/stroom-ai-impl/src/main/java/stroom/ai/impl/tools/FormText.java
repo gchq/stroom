@@ -34,6 +34,11 @@ public final class FormText {
     // the value.
     private static final Pattern LABELLED_LINE = Pattern.compile(
             "^(\\s*(?:[-*+]|\\d+[.)])\\s+)([A-Za-z][A-Za-z0-9 '’()/_.-]{0,48}?):(\\s+\\S.*)$");
+    // A list line that is a label alone, its values on the indented list lines under it.
+    private static final Pattern LABEL_LINE = Pattern.compile(
+            "^(\\s*(?:[-*+]|\\d+[.)])\\s+)([A-Za-z][A-Za-z0-9 '’()/_.-]{0,48}?):\\s*$");
+    // An indented list line, one of a label's values.
+    private static final Pattern SUB_LIST_LINE = Pattern.compile("^\\s+(?:[-*+]|\\d+[.)])\\s+\\S.*$");
     private static final String FENCE = "```";
 
     private FormText() {
@@ -91,9 +96,18 @@ public final class FormText {
             final Matcher matcher = inFence
                     ? null
                     : LABELLED_LINE.matcher(line);
-            out.append(matcher != null && matcher.matches()
-                    ? matcher.group(1) + "**" + matcher.group(2).strip() + ":**" + matcher.group(3)
-                    : line);
+            final Matcher label = inFence || i + 1 >= lines.length || !SUB_LIST_LINE.matcher(lines[i + 1]).matches()
+                    ? null
+                    : LABEL_LINE.matcher(line);
+            if (matcher != null && matcher.matches()) {
+                out.append(matcher.group(1)).append("**").append(matcher.group(2).strip()).append(":**")
+                        .append(matcher.group(3));
+            } else if (label != null && label.matches()) {
+                // A label whose values are listed under it, e.g. "- **Values proposed:**".
+                out.append(label.group(1)).append("**").append(label.group(2).strip()).append(":**");
+            } else {
+                out.append(line);
+            }
         }
         return out.toString();
     }

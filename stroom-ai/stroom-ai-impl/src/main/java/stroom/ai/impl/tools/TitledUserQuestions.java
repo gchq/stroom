@@ -68,4 +68,14 @@ final class TitledUserQuestions implements UserQuestions {
     public Optional<AiChatRunManager.WaitingForUserException> waitingForUser() {
         return questions.waitingForUser();
     }
+
+    @Override
+    public void showingFirst(final NeedsShowing showing) {
+        questions.showingFirst(showing);
+    }
+
+    @Override
+    public Optional<NeedsShowing> shownFirst() {
+        return questions.shownFirst();
+    }
 }

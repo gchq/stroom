@@ -105,6 +105,20 @@ public interface UserQuestions {
         return Optional.empty();
     }
 
+    /// Keeps the result stopping the call to show a form's detail first ([NeedsShowing]), for the call to return it
+    /// even if the tool that threw it gave a result of its own instead, e.g. from a catch-all that took it for a
+    /// failure. Only a client over /mcp keeps it: Stroom AI's chat shows the detail itself, in the same call.
+    ///
+    /// @param showing The stop.
+    default void showingFirst(final NeedsShowing showing) {
+        // Nothing kept by default.
+    }
+
+    /// @return The stop kept by [#showingFirst], if the call made one.
+    default Optional<NeedsShowing> shownFirst() {
+        return Optional.empty();
+    }
+
     /// The id to ask one of several forms of a tool call with. In a chat, the call is made again once a form is
     /// answered, and each form it asks is told apart by its id: a call asking a confirmation and then a choice
     /// gets the confirmation's answer again, then asks the choice.

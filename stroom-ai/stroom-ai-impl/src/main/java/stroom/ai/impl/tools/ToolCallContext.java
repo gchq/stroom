@@ -52,6 +52,8 @@ public final class ToolCallContext {
     private final Thread callThread;
     // The context standing for the call: this one, or the one a titled context was made from (formTitled).
     private final ToolCallContext identity;
+    // When the call started: when its context was made, right before the tool runs.
+    private final long startedMs;
 
     private ToolCallContext(final Builder builder) {
         this.session = Objects.requireNonNull(builder.session, "session");
@@ -69,6 +71,7 @@ public final class ToolCallContext {
         this.chatPlace = Objects.requireNonNullElse(builder.chatPlace, ChatPlace.NONE);
         this.callThread = Thread.currentThread();
         this.identity = this;
+        this.startedMs = System.currentTimeMillis();
     }
 
     // The same call's context, asking the user with the questions given.
@@ -88,12 +91,18 @@ public final class ToolCallContext {
         this.chatPlace = source.chatPlace;
         this.callThread = source.callThread;
         this.identity = source.identity;
+        this.startedMs = source.startedMs;
     }
 
     /// @param session The session the call is made in.
     /// @return A builder for a context.
     public static Builder builder(final ToolSession session) {
         return new Builder(session);
+    }
+
+    /// @return When the call started, in epoch milliseconds: when its context was made, right before the tool ran.
+    public long startedMs() {
+        return startedMs;
     }
 
     /// @return The session the call is made in.
