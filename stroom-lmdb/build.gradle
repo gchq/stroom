@@ -38,3 +38,31 @@ dependencies {
 checkstyle {
     sourceSets = []
 }
+
+// TestLmdbKeyRange checks lmdbjava's ranges with lmdbjava's own defaults for ending ranges by key
+// address. The test task turns that off for every test, as Stroom does in production, and lmdbjava
+// reads the setting once per JVM, so TestLmdbKeyRange runs in a JVM of its own.
+def lmdbjavaRangeTest = tasks.register('lmdbjavaRangeTest', Test) {
+    description = 'Runs TestLmdbKeyRange with lmdbjava\'s default ending of ranges by key address.'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    filter {
+        includeTestsMatching 'stroom.lmdb.stream.TestLmdbKeyRange'
+    }
+    // Same as the test task, needed by LMDB
+    jvmArgs '--add-opens', 'java.base/java.nio=ALL-UNNAMED',
+            '--add-opens', 'java.base/sun.nio.ch=ALL-UNNAMED'
+}
+
+tasks.named('test') {
+    filter {
+        excludeTestsMatching 'stroom.lmdb.stream.TestLmdbKeyRange'
+    }
+    finalizedBy lmdbjavaRangeTest
+}
+
+tasks.named('check') {
+    dependsOn lmdbjavaRangeTest
+}

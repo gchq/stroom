@@ -45,13 +45,14 @@ import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Times Stroom's own range iteration against lmdbjava's, with lmdbjava's ending by address off,
-/// at its default and after one entry, for the range shapes Stroom uses. Run with
-/// `./gradlew :stroom-lmdb:performanceTest --tests '*TestLmdbRangeBenchmark'`.
+/// Times Stroom's own range iteration ([LmdbIterable]) against lmdbjava's, with lmdbjava's ending by
+/// address off, at its default and after one entry, for the range shapes Stroom uses. It needs
+/// lmdbjava's default thresholds, so run it on its own:
+/// `./gradlew :stroom-lmdb:performanceTest --tests '*TestLmdbIterableBenchmark'`.
 @PerformanceTest
-class TestLmdbRangeBenchmark {
+class TestLmdbIterableBenchmark {
 
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestLmdbRangeBenchmark.class);
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestLmdbIterableBenchmark.class);
 
     private static final int SIZE = 1000;
     private static final int LOOKUPS = 2000;
@@ -62,6 +63,9 @@ class TestLmdbRangeBenchmark {
 
     @Test
     void testRanges(@TempDir final Path tempDir) {
+        // Run on its own (see the class comment), as other tests in the same JVM can turn ending by
+        // address off for every range.
+        LmdbJavaThresholds.assertDefaults(TestLmdbIterableBenchmark.class.getSimpleName());
         env = Env.builder()
                 .mapSize(ByteSize.ofGibibytes(1).getBytes())
                 .open(tempDir);
@@ -88,20 +92,20 @@ class TestLmdbRangeBenchmark {
         final List<TimedCase> cases = new ArrayList<>();
 
         // Whole database, one scan.
-        addShape(cases, "all", 1, (long) SIZE * SIZE,
+        addShape(cases, "all", false, 1, (long) SIZE * SIZE,
                 i -> LmdbKeyRange.all(),
                 t -> KeyRange.all());
-        addShape(cases, "all reverse", 1, (long) SIZE * SIZE,
+        addShape(cases, "all reverse", false, 1, (long) SIZE * SIZE,
                 i -> LmdbKeyRange.allReverse(),
                 t -> KeyRange.allBackward());
 
         // A long bounded range, 800,000 entries.
-        addShape(cases, "long range", 1, 800L * SIZE,
+        addShape(cases, "long range", true, 1, 800L * SIZE,
                 i -> LmdbKeyRange.builder().start(key(100, 0)).stop(key(899, SIZE - 1)).build(),
                 t -> threshold(KeyRange.builder()
                         .startInclusive(key(100, 0))
                         .stopInclusive(key(899, SIZE - 1)), t).build());
-        addShape(cases, "long range reverse", 1, 800L * SIZE,
+        addShape(cases, "long range reverse", true, 1, 800L * SIZE,
                 i -> LmdbKeyRange.builder().start(key(899, SIZE - 1)).stop(key(100, 0)).reverse().build(),
                 t -> threshold(KeyRange.builder()
                         .startInclusive(key(899, SIZE - 1))
@@ -109,18 +113,18 @@ class TestLmdbRangeBenchmark {
                         .reverse(), t).build());
 
         // Short bounded ranges, 100 entries each.
-        addShape(cases, "short range", LOOKUPS, LOOKUPS * 100L,
+        addShape(cases, "short range", true, LOOKUPS, LOOKUPS * 100L,
                 i -> LmdbKeyRange.builder().start(key(outer[i], 100)).stop(key(outer[i], 199)).build(),
                 t -> null);
-        addShape(cases, "short range reverse", LOOKUPS, LOOKUPS * 100L,
+        addShape(cases, "short range reverse", true, LOOKUPS, LOOKUPS * 100L,
                 i -> LmdbKeyRange.builder().start(key(outer[i], 199)).stop(key(outer[i], 100)).reverse().build(),
                 t -> null);
 
         // Prefixes: 1,000 entries, and a whole key (1 entry).
-        addShape(cases, "prefix 1000", LOOKUPS, LOOKUPS * (long) SIZE,
+        addShape(cases, "prefix 1000", true, LOOKUPS, LOOKUPS * (long) SIZE,
                 i -> LmdbKeyRange.builder().prefix(key(outer[i])).build(),
                 t -> null);
-        addShape(cases, "prefix 1", LOOKUPS * 10, LOOKUPS * 10L,
+        addShape(cases, "prefix 1", true, LOOKUPS * 10, LOOKUPS * 10L,
                 i -> LmdbKeyRange.builder().prefix(key(outer[i % LOOKUPS], i % SIZE)).build(),
                 t -> null);
 
@@ -129,11 +133,13 @@ class TestLmdbRangeBenchmark {
         return cases;
     }
 
-    /// Adds one case per implementation for a shape. `count` ranges are read per iteration, built by
+    /// Adds one case per implementation for a shape; lmdbjava is timed per threshold only if the
+    /// range has an end (`hasEnd`). `count` ranges are read per iteration, built by
     /// `stroomRange` (Stroom) and the matching lmdbjava range. For lmdbjava the range is built from
     /// the Stroom range's fields when `lmdbjavaRange` returns null.
     private void addShape(final List<TimedCase> cases,
                           final String name,
+                          final boolean hasEnd,
                           final int count,
                           final long expectedEntries,
                           final Function<Integer, LmdbKeyRange> stroomRange,
@@ -159,7 +165,10 @@ class TestLmdbRangeBenchmark {
             }
         }));
 
-        for (final int threshold : new int[]{0, DEFAULT, 1}) {
+        final int[] thresholds = hasEnd
+                ? new int[]{0, DEFAULT, 1}
+                : new int[]{DEFAULT};
+        for (final int threshold : thresholds) {
             final List<KeyRange<ByteBuffer>> ranges = new ArrayList<>();
             for (final LmdbKeyRange range : stroomRanges) {
                 final KeyRange<ByteBuffer> fixed = fixedLmdbjavaRange.apply(threshold);
@@ -167,7 +176,10 @@ class TestLmdbRangeBenchmark {
                         ? fixed
                         : toLmdbjava(range, threshold));
             }
-            cases.add(TimedCase.of("lmdbjava " + name + " " + thresholdName(threshold), (round, iterations) -> {
+            final String label = hasEnd
+                    ? "lmdbjava " + name + " " + thresholdName(threshold)
+                    : "lmdbjava " + name;
+            cases.add(TimedCase.of(label, (round, iterations) -> {
                 for (int it = 0; it < iterations; it++) {
                     long entries = 0;
                     try (final Txn<ByteBuffer> txn = env.txnRead()) {

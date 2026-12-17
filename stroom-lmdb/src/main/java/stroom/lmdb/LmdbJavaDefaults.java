@@ -21,6 +21,8 @@ import stroom.util.logging.LambdaLoggerFactory;
 
 import org.lmdbjava.Env;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 /// Sets Stroom's defaults for lmdbjava's system properties.
 ///
 /// lmdbjava reads these once, when it first iterates a range, so [#apply()] must run before any
@@ -35,12 +37,25 @@ public final class LmdbJavaDefaults {
     /// Java, and cost up to 15% on short ranges (see the lmdbjava master trial design, stage 2).
     static final String ADDRESS_THRESHOLD_OFF = "0";
 
+    private static final AtomicBoolean APPLIED = new AtomicBoolean();
+
     private LmdbJavaDefaults() {
         // Static methods only.
     }
 
-    /// Sets each of Stroom's lmdbjava defaults that has not already been set.
+    /// Sets each of Stroom's lmdbjava defaults that has not already been set. Only the first call in
+    /// a JVM does anything, as lmdbjava reads the properties only once.
     public static void apply() {
+        if (APPLIED.compareAndSet(false, true)) {
+            setIfAbsent(Env.RANGE_THRESHOLD_PROP, ADDRESS_THRESHOLD_OFF);
+            setIfAbsent(Env.PREFIX_THRESHOLD_PROP, ADDRESS_THRESHOLD_OFF);
+        }
+    }
+
+    /// Sets each of Stroom's lmdbjava defaults that has not already been set, even if [#apply()]
+    /// has already run. For tests.
+    static void applyAgain() {
+        APPLIED.set(true);
         setIfAbsent(Env.RANGE_THRESHOLD_PROP, ADDRESS_THRESHOLD_OFF);
         setIfAbsent(Env.PREFIX_THRESHOLD_PROP, ADDRESS_THRESHOLD_OFF);
     }
@@ -50,8 +65,10 @@ public final class LmdbJavaDefaults {
         if (existing == null) {
             System.setProperty(property, value);
             LOGGER.debug("Set {} to {}", property, value);
+        } else if (existing.equals(value)) {
+            LOGGER.debug("{} already {}", property, value);
         } else {
-            LOGGER.info("Leaving {} at {}, already set", property, existing);
+            LOGGER.info("Leaving {} at {}, set outside Stroom (Stroom's default is {})", property, existing, value);
         }
     }
 }

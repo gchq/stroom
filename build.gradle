@@ -341,6 +341,13 @@ subprojects {
             key.startsWith("test") || key.startsWith("bench") || key.startsWith("run")
         }
 
+        // Match production, where stroom.lmdb.LmdbJavaDefaults turns off lmdbjava's ending of ranges
+        // by key address. lmdbjava reads these once per JVM, so set them here, not in a test, so they
+        // hold whichever test reads a range first. stroom-lmdb's lmdbjavaRangeTest task checks lmdbjava
+        // with its own defaults.
+        systemProperty 'lmdbjava.range.threshold', '0'
+        systemProperty 'lmdbjava.prefix.threshold', '0'
+
         // Set heap size for the test JVM(s) as we were running out of heap on GH Actions
         //maxHeapSize = (8 / Runtime.runtime.availableProcessors().intdiv(2)) + "G"
 

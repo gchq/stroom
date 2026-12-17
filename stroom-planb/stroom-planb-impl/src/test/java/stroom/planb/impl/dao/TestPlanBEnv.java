@@ -1,0 +1,79 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.planb.impl.dao;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.lmdbjava.Env;
+
+import java.io.File;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class TestPlanBEnv {
+
+    private String originalRange;
+    private String originalPrefix;
+
+    @BeforeEach
+    void saveProperties() {
+        originalRange = System.getProperty(Env.RANGE_THRESHOLD_PROP);
+        originalPrefix = System.getProperty(Env.PREFIX_THRESHOLD_PROP);
+    }
+
+    @AfterEach
+    void restoreProperties() {
+        restore(Env.RANGE_THRESHOLD_PROP, originalRange);
+        restore(Env.PREFIX_THRESHOLD_PROP, originalPrefix);
+    }
+
+    /// Loading PlanBEnv must apply Stroom's lmdbjava defaults (stroom.lmdb.LmdbJavaDefaults), so
+    /// they are in place before any range is read. The class is loaded afresh in its own class
+    /// loader, so its static initialiser runs even if this JVM has loaded it already.
+    @Test
+    void testAppliesLmdbJavaDefaults() throws Exception {
+        System.clearProperty(Env.RANGE_THRESHOLD_PROP);
+        System.clearProperty(Env.PREFIX_THRESHOLD_PROP);
+
+        final List<URL> urls = new ArrayList<>();
+        for (final String entry : System.getProperty("java.class.path").split(File.pathSeparator)) {
+            urls.add(Path.of(entry).toUri().toURL());
+        }
+        try (final URLClassLoader classLoader = new URLClassLoader(
+                urls.toArray(new URL[0]), ClassLoader.getPlatformClassLoader())) {
+            final Class<?> planBEnv = Class.forName(PlanBEnv.class.getName(), true, classLoader);
+            assertThat(planBEnv.getClassLoader()).isSameAs(classLoader);
+        }
+
+        assertThat(System.getProperty(Env.RANGE_THRESHOLD_PROP)).isEqualTo("0");
+        assertThat(System.getProperty(Env.PREFIX_THRESHOLD_PROP)).isEqualTo("0");
+    }
+
+    private static void restore(final String property, final String value) {
+        if (value == null) {
+            System.clearProperty(property);
+        } else {
+            System.setProperty(property, value);
+        }
+    }
+}

@@ -50,12 +50,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 ///
 /// The keys are 1 to 3 bytes long and made from bytes either side of 0x80, so unsigned order,
 /// shorter-key-first order and prefixes ending in 0xFF are all covered. Each lmdbjava range is read
-/// with ending by address off, after one entry, at lmdbjava's default, and in a write transaction
-/// (where it never applies).
-class TestLmdbRangeEquivalence {
+/// with ending by address off, after one entry, after 32 entries, with no threshold of its own (so
+/// lmdbjava's default applies), and in a write transaction (where it never applies). It needs
+/// lmdbjava's default thresholds, so it runs in a JVM of its own: stroom-lmdb's lmdbjavaRangeTest task.
+class TestLmdbKeyRange {
 
     private static final byte[] BYTES = {0x00, 0x01, 0x7F, (byte) 0x80, (byte) 0x81, (byte) 0xFE, (byte) 0xFF};
     private static final HexFormat HEX = HexFormat.of();
+    // No threshold set on the range, so lmdbjava uses its default.
+    private static final int DEFAULT = -1;
 
     private static Env<ByteBuffer> env;
     private static Dbi<ByteBuffer> dbi;
@@ -67,6 +70,9 @@ class TestLmdbRangeEquivalence {
 
     @BeforeAll
     static void setUp(@TempDir final Path tempDir) {
+        // Runs in its own JVM (stroom-lmdb's lmdbjavaRangeTest task), as the test task turns ending
+        // by address off for every range.
+        LmdbJavaThresholds.assertDefaults(TestLmdbKeyRange.class.getSimpleName());
         env = Env.builder()
                 .mapSize(ByteSize.ofMebibytes(4).getBytes())
                 .open(tempDir);
@@ -143,11 +149,9 @@ class TestLmdbRangeEquivalence {
                                     .start(direct(start), inclusive)
                                     .reverse(reverse)
                                     .build(),
-                            threshold -> KeyRange.builder()
+                            threshold -> withThreshold(KeyRange.builder()
                                     .start(direct(start), inclusive)
-                                    .reverse(reverse)
-                                    .addressThreshold(threshold)
-                                    .build());
+                                    .reverse(reverse), threshold).build());
                 }
             }
         }
@@ -164,11 +168,9 @@ class TestLmdbRangeEquivalence {
                                     .stop(direct(stop), inclusive)
                                     .reverse(reverse)
                                     .build(),
-                            threshold -> KeyRange.builder()
+                            threshold -> withThreshold(KeyRange.builder()
                                     .stop(direct(stop), inclusive)
-                                    .reverse(reverse)
-                                    .addressThreshold(threshold)
-                                    .build());
+                                    .reverse(reverse), threshold).build());
                 }
             }
         }
@@ -189,12 +191,10 @@ class TestLmdbRangeEquivalence {
                             final String description = describe(
                                     start, startInclusive, stop, stopInclusive, reverse);
                             final Function<Integer, KeyRange<ByteBuffer>> lmdbjavaRange = threshold ->
-                                    KeyRange.builder()
+                                    withThreshold(KeyRange.builder()
                                             .start(direct(start), startInclusive)
                                             .stop(direct(stop), stopInclusive)
-                                            .reverse(reverse)
-                                            .addressThreshold(threshold)
-                                            .build();
+                                            .reverse(reverse), threshold).build();
                             if (isWrongWay) {
                                 // Stroom refuses a wrong-way range; lmdbjava returns nothing (decision 2).
                                 wrongWay++;
@@ -241,11 +241,9 @@ class TestLmdbRangeEquivalence {
                                 .prefix(direct(prefix))
                                 .reverse(reverse)
                                 .build(),
-                        threshold -> KeyRange.builder()
+                        threshold -> withThreshold(KeyRange.builder()
                                 .prefix(direct(prefix))
-                                .reverse(reverse)
-                                .addressThreshold(threshold)
-                                .build());
+                                .reverse(reverse), threshold).build());
             }
         }
         // Two faults in Stroom's own prefix iterators, neither reached by Stroom code; lmdbjava gets
@@ -276,12 +274,10 @@ class TestLmdbRangeEquivalence {
                         .isEqualTo(expected);
                 for (final int threshold : thresholds()) {
                     for (final boolean write : new boolean[]{false, true}) {
-                        assertThat(readLmdbjava(t -> KeyRange.builder()
+                        assertThat(readLmdbjava(t -> withThreshold(KeyRange.builder()
                                         .startInclusive(direct(seek))
                                         .stopInclusive(direct(prefix))
-                                        .reverse()
-                                        .addressThreshold(t)
-                                        .build(),
+                                        .reverse(), t).build(),
                                 threshold,
                                 write))
                                 .as("seek " + HEX.formatHex(seek) + " prefix " + HEX.formatHex(prefix)
@@ -322,10 +318,24 @@ class TestLmdbRangeEquivalence {
         }
     }
 
-    /// 0 is off, 1 ends by address after the first entry, and 32 is lmdbjava's default for ranges
-    /// (and below its default of 128 for prefixes, which these short ranges never reach).
+    /// 0 is off and 1 ends by address after the first entry. 32 is set on the range itself, and
+    /// DEFAULT sets nothing, so lmdbjava falls back to its default (32 for ranges, 128 for prefixes).
     private static int[] thresholds() {
-        return new int[]{0, 1, 32};
+        return new int[]{0, 1, 32, DEFAULT};
+    }
+
+    private static KeyRange.RangeBuilder<ByteBuffer> withThreshold(final KeyRange.RangeBuilder<ByteBuffer> builder,
+                                                                   final int threshold) {
+        return threshold == DEFAULT
+                ? builder
+                : builder.addressThreshold(threshold);
+    }
+
+    private static KeyRange.PrefixBuilder<ByteBuffer> withThreshold(final KeyRange.PrefixBuilder<ByteBuffer> builder,
+                                                                    final int threshold) {
+        return threshold == DEFAULT
+                ? builder
+                : builder.addressThreshold(threshold);
     }
 
     /// The keys a range should return, worked out from the sorted key list.
