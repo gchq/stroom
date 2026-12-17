@@ -250,33 +250,47 @@ final class WrapperChoice {
     }
 
     /// @param candidate The draft's [DraftMapping#WRAPPER_CANDIDATE].
-    /// @return The form's message, in plain words for the user: each object's share of the fields, what the answer
-    /// changes (shown in the table before it) and why it matters.
+    /// @return The form's message, in plain words for the user, short: the outermost object's share of the fields,
+    /// the rest (each inner object's share, what the answer changes and why it matters) in the table before it
+    /// (decided by the user 2026-12-17: form wording short, supporting detail in the chat before the form).
     static String question(final Map<String, Object> candidate) {
+        final String held = "The field " + shown(candidate, 0) + " contains " + candidate.get("holds") + " of the "
+                            + "records' " + candidate.get("fields") + " fields";
+        final List<String> inner = shownChain(candidate);
+        return held + (inner.size() == 1
+                ? ""
+                : ", some inside " + joined(inner.subList(1, inner.size()))) + ". The names each answer gives are "
+                                                                              + "shown above.";
+    }
+
+    // What the table says above its rows: each inner object's share of the fields, how the answer names them, and
+    // why it matters.
+    private static String tableSaid(final Map<String, Object> candidate) {
         final String object = shown(candidate, 0);
-        final String held = "The field " + object + " contains " + candidate.get("holds") + " of the records' "
-                            + candidate.get("fields") + " fields";
         final String why = " These names also become the index's field names, so they are hard to change once the "
                            + "feed is promoted.";
         final List<String> chain = chain(candidate);
         if (chain.size() == 1) {
-            return held + ". If " + object + " only wraps the source's own fields, its fields' Data elements are "
-                   + "named without " + object + ", as in the table above." + why;
+            return "If " + object + " only wraps the source's own fields, its fields' Data elements are named "
+                   + "without " + object + "." + why;
         }
         final List<Object> holds = JsonValues.listOrEmpty(candidate.get("chain_holds"));
         final List<String> inside = new ArrayList<>();
         for (int i = 1; i < chain.size(); i++) {
-            inside.add(shown(candidate, i) + " inside " + (i == 1
-                    ? "it"
-                    : shown(candidate, i - 1)) + " contains " + (i < holds.size()
+            inside.add(shown(candidate, i) + " inside " + shown(candidate, i - 1) + " contains " + (i < holds.size()
                     ? holds.get(i)
                     : "some"));
         }
         final String others = inside.size() == 1
-                ? "and " + inside.getFirst()
+                ? inside.getFirst()
                 : String.join(", ", inside.subList(0, inside.size() - 1)) + ", and " + inside.getLast();
-        return held + ", " + others + ". Fields inside a wrapper you choose are named without it, as shown in the "
-               + "table above." + why;
+        return capitalised(others) + ". Fields inside a wrapper you choose are named without it." + why;
+    }
+
+    private static String capitalised(final String text) {
+        return text.isEmpty()
+                ? text
+                : Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 
     /// @param candidate The draft's [DraftMapping#WRAPPER_CANDIDATE].
@@ -285,7 +299,8 @@ final class WrapperChoice {
     static String table(final Map<String, Object> candidate) {
         final String object = shown(candidate, 0);
         final StringBuilder out = new StringBuilder()
-                .append("Data element names for the fields inside ").append(object).append(":\n\n");
+                .append("Data element names for the fields inside ").append(object).append(":\n\n")
+                .append(tableSaid(candidate)).append("\n\n");
         final List<String> chain = chain(candidate);
         final List<String> shown = shownChain(candidate);
         // Decided by the user 2026-12-07: the columns in the order of the form's options, the whole chain left out

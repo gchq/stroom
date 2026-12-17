@@ -92,6 +92,9 @@ class TestDraftTranslationMappingTool {
     private static final String WRAPPER_TABLE = """
             Data element names for the fields inside 'event':
 
+            If 'event' only wraps the source's own fields, its fields' Data elements are named without 'event'. \
+            These names also become the index's field names, so they are hard to change once the feed is promoted.
+
             | Field | Name without 'event' | Follows original |
             |---|---|---|
             | event.Item.Attachments | ItemAttachments | eventItemAttachments |
@@ -454,10 +457,8 @@ class TestDraftTranslationMappingTool {
 
         assertThat(marked).doesNotContainKey("error").doesNotContainEntry("status", "needs_showing");
         assertThat(world.asked).filteredOn(question -> question.startsWith(WRAPPER_MESSAGE)).singleElement()
-                .isEqualTo("The field 'event' contains 9 of the records' 14 fields. If 'event' only wraps the source's "
-                           + "own fields, its fields' Data elements are named without 'event', as in the table "
-                           + "above. These names also become the index's field names, so they are hard to change "
-                           + "once the feed is promoted.");
+                .isEqualTo("The field 'event' contains 9 of the records' 14 fields. The names each answer gives are "
+                           + "shown above.");
         // Decided by the user 2026-12-07: the answer's heading is a short prompt, not the message cut off.
         final Map<?, ?> choice = wrapperChoice();
         assertThat(choice.get("title")).isEqualTo("Does the field 'event' only wrap the source's own fields?");
@@ -573,6 +574,10 @@ class TestDraftTranslationMappingTool {
         assertThat(shown).containsEntry("status", "needs_showing").containsEntry("table", """
                 Data element names for the fields inside 'event':
 
+                'properties' inside 'event' contains 5. Fields inside a wrapper you choose are named without it. \
+                These names also become the index's field names, so they are hard to change once the feed is \
+                promoted.
+
                 | Field | Name without 'event' and 'properties' | Name without 'event' | Follows original |
                 |---|---|---|---|
                 | event.properties.User.Id | UserId | propertiesUserId | eventPropertiesUserId |
@@ -585,10 +590,8 @@ class TestDraftTranslationMappingTool {
         final Map<String, Object> drafted = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
 
         assertThat(world.asked).filteredOn(question -> question.startsWith(WRAPPER_MESSAGE)).singleElement()
-                .isEqualTo("The field 'event' contains 7 of the records' 9 fields, and 'properties' inside it "
-                           + "contains 5. Fields inside a wrapper you choose are named without it, as shown in the "
-                           + "table above. These names also become the index's field names, so they are hard to "
-                           + "change once the feed is promoted.");
+                .isEqualTo("The field 'event' contains 7 of the records' 9 fields, some inside 'properties'. The "
+                           + "names each answer gives are shown above.");
         final Map<?, ?> choice = wrapperChoice();
         assertThat(choice.get("title")).isEqualTo("Which of these only wrap the source's own fields?");
         assertThat(JsonValues.strings(choice.get("enum"))).containsExactly("'event' and 'properties'",
