@@ -184,8 +184,7 @@ class StartBuildTool extends AbstractBuiltInTool {
         if (done.isEmpty()) {
             return Optional.empty();
         }
-        final String said = "Build '" + build + "' already exists, with these steps done: " + String.join(", ", done)
-                            + ".";
+        final String said = alreadyExists(build, done);
         final Optional<String> answer = consent.answer(call, context.formTitled("Existing build"), NAME, said,
                 "Carry on from it, or start afresh", List.of(CARRY_ON, START_AFRESH));
         if (answer.isEmpty()) {
@@ -216,6 +215,18 @@ class StartBuildTool extends AbstractBuiltInTool {
                            + "Start afresh under a new build name the user agrees to, or ask them to delete the "
                            + "build's folder in Stroom and call start_build again.");
         return Optional.of(result);
+    }
+
+    /// The existing build's form message: how many steps are done, and the last, not the whole list (decided by
+    /// the user 2026-12-17: form wording short, seen in the 2026-12-17 audit listing all 16 steps done).
+    ///
+    /// @param build The build's name.
+    /// @param done  Its steps done, in the plan's order, at least one.
+    /// @return The message, e.g. `Build 'x' already exists, with 16 steps done, up to index_documented.`
+    static String alreadyExists(final String build, final List<String> done) {
+        return "Build '" + build + "' already exists, with " + (done.size() == 1
+                ? "1 step done: " + done.getFirst()
+                : done.size() + " steps done, up to " + done.getLast()) + ".";
     }
 
     private Map<String, Object> start(final ToolCallContext context,

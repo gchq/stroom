@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.instructions.AgentInstructions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -144,12 +145,29 @@ class TestStartBuildTool {
         final Map<String, Object> started = json(tool.execute(BuildToolCalls.call(StartBuildTool.NAME,
                 "{\"build\": \"bb\"}"), user.context()));
 
-        assertThat(user.shown()).singleElement().asString().startsWith("Build 'bb' already exists, with these steps "
-                                                                      + "done: ").contains("feed");
+        assertThat(user.shown()).singleElement().asString().startsWith("Build 'bb' already exists, with ")
+                .isEqualTo("Build 'bb' already exists, with 2 steps done, up to catalogue.");
         assertThat(started).containsEntry("build", "bb").containsKeys("plan", "next");
         // The session now works on it: not asked again.
         tool.execute(BuildToolCalls.call(StartBuildTool.NAME, "{\"build\": \"bb\"}"), user.context());
         assertThat(user.shown()).hasSize(1);
+    }
+
+    @Test
+    void theExistingBuildsMessageCountsItsStepsDoneAndNamesTheLast() {
+        // Decided by the user 2026-12-17: short form wording, not every step done listed (the 2026-12-17 audit: all 16).
+        final List<String> sixteen = new ArrayList<>();
+        for (int i = 1; i <= 15; i++) {
+            sixteen.add("step" + i);
+        }
+        sixteen.add("index_documented");
+
+        assertThat(StartBuildTool.alreadyExists("x", sixteen))
+                .isEqualTo("Build 'x' already exists, with 16 steps done, up to index_documented.");
+        assertThat(StartBuildTool.alreadyExists("x", List.of("feed")))
+                .isEqualTo("Build 'x' already exists, with 1 step done: feed.");
+        assertThat(StartBuildTool.alreadyExists("x", List.of("feed", "samples")))
+                .isEqualTo("Build 'x' already exists, with 2 steps done, up to samples.");
     }
 
     @Test
