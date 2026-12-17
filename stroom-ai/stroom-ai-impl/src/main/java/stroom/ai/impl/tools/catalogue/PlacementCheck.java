@@ -1466,8 +1466,17 @@ final class PlacementCheck {
         // are accounted for.
         final Set<String> toAccount = new LinkedHashSet<>(data);
         toAccount.removeAll(codes);
-        final int kept = (int) toAccount.stream().filter(type.keptAsData()::containsKey).count();
+        int kept = (int) toAccount.stream().filter(type.keptAsData()::containsKey).count();
         toAccount.removeAll(type.keptAsData().keySet());
+        // A name/value list is accounted for once each of its pairs is: kept as Data by its pair's name, or placed by
+        // the pair form (chat 239, 2026-12-18).
+        for (final String field : List.copyOf(toAccount)) {
+            if (nameValueList(field).isPresent() && !keptPairs(type, field).isEmpty()
+                && unaccountedPairs(type, field, recognised).isEmpty()) {
+                toAccount.remove(field);
+                kept++;
+            }
+        }
         worthALook.addAll(nameNotes.notes(type, detail, toAccount, field -> wordy(field, recognised)));
         final DataToAccount account = toAccount.isEmpty()
                 ? null
@@ -1486,13 +1495,58 @@ final class PlacementCheck {
     }
 
     // The fields its kept_as_data names that no record has: each refused with the fields it may have meant, as a
-    // placement's field is.
+    // placement's field is. A pair of a name/value list named below it ('<list>.<pair name>') is kept as Data by its
+    // pair's name, as the list kept is (chat 239, 2026-12-18), and refused naming the pairs it has where it has none
+    // of that name.
     private List<String> keptProblems(final EventType type) {
         final List<String> out = new ArrayList<>();
         type.keptAsData().keySet().stream()
                 .filter(field -> !index.untold(field) && !index.anyHas(field))
-                .forEach(field -> out.add(EventType.KEPT_AS_DATA + " '" + field + "': " + nearest(field)));
+                .forEach(field -> {
+                    final Optional<Map.Entry<String, String>> pair = pairBelow(field);
+                    if (pair.isEmpty()) {
+                        out.add(EventType.KEPT_AS_DATA + " '" + field + "': " + nearest(field));
+                        return;
+                    }
+                    final String list = pair.get().getKey();
+                    final Map<String, Integer> names = NameValueLists.namesIn(heldBy(list, everyRecord()),
+                            nameValueList(list).orElseThrow().nameKey());
+                    if (!names.containsKey(pair.get().getValue())) {
+                        out.add(EventType.KEPT_AS_DATA + " '" + field + "': " + list + " is a name/value list with "
+                                + "no pair named '" + pair.get().getValue() + "' (its pairs: " + namesSaid(names)
+                                + "): keep one it has, or the list");
+                    }
+                });
         return out;
+    }
+
+    // A field named as a pair of a name/value list the records hold ('<list>.<pair name>'): the list and the pair's
+    // name; the nearest list above wins.
+    private Optional<Map.Entry<String, String>> pairBelow(final String field) {
+        for (int dot = field.lastIndexOf('.'); dot > 0; dot = field.lastIndexOf('.', dot - 1)) {
+            final String above = field.substring(0, dot);
+            if (index.fieldNames().contains(above) && nameValueList(above).isPresent()) {
+                return Optional.of(Map.entry(above, field.substring(dot + 1)));
+            }
+        }
+        return Optional.empty();
+    }
+
+    // The names of a list's pairs the event type keeps as Data by name ('<list>.<pair name>').
+    private static List<String> keptPairs(final EventType type, final String list) {
+        return type.keptAsData().keySet().stream()
+                .filter(field -> field.startsWith(list + "."))
+                .map(field -> field.substring(list.length() + 1))
+                .toList();
+    }
+
+    // The names of a list's pairs in the records given that the event type neither places nor keeps by name.
+    private Map<String, Integer> unaccountedPairs(final EventType type, final String list, final BitSet recognised) {
+        final Map<String, Integer> names = new LinkedHashMap<>(NameValueLists.namesIn(heldBy(list, recognised),
+                nameValueList(list).orElseThrow().nameKey()));
+        placedPairs(type, list).forEach(names::remove);
+        keptPairs(type, list).forEach(names::remove);
+        return names;
     }
 
     // The fields whose text the reading's extractions read into fields of their own: their parts (the text left
@@ -1584,11 +1638,8 @@ final class PlacementCheck {
                 }
                 continue;
             }
-            final Optional<NameValueList> pairs = nameValueList(field);
-            if (pairs.isPresent()) {
-                final Map<String, Integer> names = new LinkedHashMap<>(NameValueLists.namesIn(heldBy(field,
-                        recognised), pairs.get().nameKey()));
-                placedPairs(type, field).forEach(names::remove);
+            if (nameValueList(field).isPresent()) {
+                final Map<String, Integer> names = unaccountedPairs(type, field, recognised);
                 if (!names.isEmpty()) {
                     pairLists.add(field + ": a name/value list; names: " + namesSaid(names));
                 }

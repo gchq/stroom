@@ -1102,8 +1102,9 @@ public final class CatalogueCheck {
         private String pairsSaid(final String list, final String name, final NameValueList pairs) {
             final Map<String, Integer> names = NameValueLists.namesIn(index.heldValues(list), pairs.nameKey());
             return list + " is a name/value list (names: " + NameValueLists.said(names, NameValueLists.NAMES_SHOWN)
-                   + "): its pairs are Data, each named by its pair's name, with kept_as_data '" + list + "'; a pair "
-                   + "whose name means an element goes there by name, {path: '<element>', pair: {list: '" + list
+                   + "): its pairs are Data, each named by its pair's name, with kept_as_data '" + list
+                   + "' (every pair) or '" + list + "." + name + "' (that one); a pair whose name means an element "
+                   + "goes there by name, {path: '<element>', pair: {list: '" + list
                    + "', name: '" + name + "'}}";
         }
 

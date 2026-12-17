@@ -1064,11 +1064,42 @@ class TestPlacementCheck {
         assertThat(said(CatalogueCheck.check(catalogue(rule), ruleSample(), SCHEMA).problems()))
                 .singleElement().asString()
                 .contains("no record has the field event.Parameters.Name: event.Parameters is a name/value list",
-                        "pair: {list: 'event.Parameters', name: 'Name'}", "kept_as_data")
+                        "pair: {list: 'event.Parameters', name: 'Name'}",
+                        "kept_as_data 'event.Parameters' (every pair) or 'event.Parameters.Name' (that one)")
                 .doesNotContain("for_each");
         // A list of objects is still read by a group.
         assertThat(said(CatalogueCheck.check(catalogue(member), ruleSample(), SCHEMA).problems()))
                 .singleElement().asString().contains("for_each: {array: 'event.Members'}");
+    }
+
+    @Test
+    void aPairKeptAsDataByItsNameIsAcceptedAndTheListAccountedForOnceEveryPairIs() {
+        // Chat 239: each pair of event.Parameters kept as Data by its name ('event.Parameters.ForwardTo'), one placed
+        // by the pair form: the same as the list kept, its pairs Data named by their names.
+        final EventType rule = type("Create-InboxRule", "Create", "New-InboxRule", List.of(Map.of(
+                "path", "Configuration/Name", "pair", Map.of("list", "event.Parameters", "name", "Name"))));
+        final EventType some = rule.copy().keptAsData(Map.of("event.Parameters.From", "who the rule is for")).build();
+        final Map<String, String> both = new LinkedHashMap<>();
+        both.put("event.Parameters.From", "who the rule is for");
+        both.put("event.Parameters.MoveToFolder", "where it moves mail");
+        final EventType every = rule.copy().keptAsData(both).build();
+        final EventType unknown = rule.copy().keptAsData(Map.of("event.Parameters.ForwardTo", "where it forwards"))
+                .build();
+
+        final CatalogueCheckResult someChecked = CatalogueCheck.check(catalogue(some), ruleSample(), SCHEMA);
+        assertThat(said(someChecked.problems())).isEmpty();
+        assertThat(strings(toAccount(someChecked, "Create-InboxRule").get("arrays")))
+                .anyMatch(line -> line.startsWith("event.Parameters: a name/value list; names: MoveToFolder (2) —"));
+        final CatalogueCheckResult everyChecked = CatalogueCheck.check(catalogue(every), ruleSample(), SCHEMA);
+        assertThat(said(everyChecked.problems())).isEmpty();
+        final Map<String, Object> accounted = toAccount(everyChecked, "Create-InboxRule");
+        assertThat(strings(accounted.get("arrays"))).noneMatch(line -> line.startsWith("event.Parameters"));
+        assertThat(strings(accounted.get("data"))).noneMatch(line -> line.startsWith("event.Parameters"));
+        // A pair the list hasn't: refused, naming those it has.
+        assertThat(said(CatalogueCheck.check(catalogue(unknown), ruleSample(), SCHEMA).problems()))
+                .singleElement().asString()
+                .contains("kept_as_data 'event.Parameters.ForwardTo': event.Parameters is a name/value list with no "
+                          + "pair named 'ForwardTo'", "Name (4), From (4), MoveToFolder (2)");
     }
 
     @Test

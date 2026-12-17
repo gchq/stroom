@@ -827,6 +827,30 @@ class TestCatalogueTranslation extends DraftFixtures {
     }
 
     @Test
+    void pairsKeptAsDataByTheirNamesDraftAsTheListKept() {
+        // Chat 239 (2026-12-18): kept_as_data '<list>.<pair name>' keeps that pair as the list kept does, Data named
+        // by its pair's name, beside a pair placed by name.
+        final Map<String, Object> create = type("Create-InboxRule", "Create inbox rule", "Create", null, null,
+                way(eq("Operation", "New-InboxRule")));
+        create.put("placements", List.of(
+                Map.of("path", "Configuration/Name", "pair", Map.of("list", "event.Parameters", "name", "Name"))));
+        final Map<String, Object> listKept = new LinkedHashMap<>(create);
+        listKept.put("kept_as_data", Map.of("event.Parameters", "the rule's settings"));
+        final Map<String, Object> pairsKept = new LinkedHashMap<>(create);
+        pairsKept.put("kept_as_data", Map.of("event.Parameters.From", "who it is for",
+                "event.Parameters.MoveToFolder", "where it moves mail"));
+
+        final Map<String, Object> draft = draft(RULES, notes(List.of(pairsKept), true));
+
+        assertThat(draft).isEqualTo(draft(RULES, notes(List.of(listKept), true)))
+                .isEqualTo(draft(RULES, notes(List.of(create), true)));
+        assertThat(JsonValues.maps(rules(draft).get("create_inbox_rule").get("fields")))
+                .anySatisfy(field -> assertThat(field).containsEntry("path", "EventDetail/Create/Data")
+                        .containsEntry("pair", Map.of("list", "event.Parameters", "name_key", "Name", "value_key",
+                                "Value")));
+    }
+
+    @Test
     void aChangePlacedByNameIsTypedInBothSnapshotsAndTheListsOtherPropertiesAreDataOfTheAffectedObject() {
         // Decided by the user 2026-11-23: {path: User/Name, change: {list, name}} writes Before/User/Name (old) and
         // After/User/Name (new); the list's other properties Data of the object the event type acts on (affected_as).
