@@ -340,7 +340,10 @@ was `outlined` or `cut`, `text_lines`, and how to read a part with jq; its `read
 session only)", as an MCP session's workspace goes with it (2026-12-06; not in the chat's outline, whose workspace
 lasts). Never outlined: status, hint, next, problems
 and refusals, review ids and forms, saved documents, and `user_chose` (what the user chose in a form; seen in chat
-183: told it only in part, the agent asked again). Stroom AI's chat, a result within the limit, no workspace or a
+183: told it only in part, the agent asked again). Never cut either (2026-12-17, chat 236: a draft's meta_headers cut
+to 3 of 7): a part the result's own hint, next or notes name by its key (a key with an underscore, `meta_headers`),
+unless the tool outlines that part itself or it would take half the room or more (`LargeResults.namedInInstructions`;
+every outlining tool checked by TestOutlinesKeepWhatTheAgentActsOn, for /mcp and the chat). Stroom AI's chat, a result within the limit, no workspace or a
 failed write: the result whole, as before. Test clients read an outlined result back whole (`WholeResults`).
 `fetch_events` reads of a stream are outlined the same way (`FetchEventsOutline`). A result nothing in which can be
 shortened (all of it what the agent acts on) is given whole, still with `whole_result` first, saying plainly so: it
