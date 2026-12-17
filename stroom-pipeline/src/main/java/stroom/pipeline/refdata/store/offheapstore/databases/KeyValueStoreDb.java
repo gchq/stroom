@@ -228,7 +228,7 @@ public class KeyValueStoreDb
 
 //        keySerde.serializeWithoutKeyPart(endKeyExcBuffer, endKeyExc);
 
-        return KeyRange.closedOpen(startKeyIncBuffer, endKeyExcBuffer);
+        return KeyRange.builder().startInclusive(startKeyIncBuffer).stopExclusive(endKeyExcBuffer).build();
     }
 
 

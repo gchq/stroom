@@ -104,39 +104,46 @@ public class StoreMigrator {
             final Predicate<RefStreamDefinition> refStreamDefinitionPredicate = refStreamDef ->
                     refStreamDef.getStreamId() == refStreamId;
 
-            // Initially we scan the whole range but as we find stuff we move the start key
-            final AtomicReference<KeyRange<RefStreamDefinition>> keyRangeRef = new AtomicReference<>(KeyRange.all());
-            boolean wasMatchFound;
-            do {
-                // Allow for task termination
-                if (Thread.currentThread().isInterrupted() || taskContext.isTerminated()) {
-                    // As we are outside of a txn the interruption is ok and everything will be in
-                    // valid state for when purge is run again. Thus we don't n
-                    throw new TaskTerminatedException();
-                }
+            // Holds the key of the last definition found, for the next search to start after
+            try (final PooledByteBuffer startAfterPooledBuf = processingInfoDb.getPooledKeyBuffer()) {
+                // Initially we scan the whole range but as we find stuff we move the start key
+                final AtomicReference<KeyRange<ByteBuffer>> keyRangeRef = new AtomicReference<>(KeyRange.all());
+                boolean wasMatchFound;
+                do {
+                    // Allow for task termination
+                    if (Thread.currentThread().isInterrupted() || taskContext.isTerminated()) {
+                        // As we are outside of a txn the interruption is ok and everything will be in
+                        // valid state for when purge is run again. Thus we don't n
+                        throw new TaskTerminatedException();
+                    }
 
-                // RefStreamDefinition has variable width serialisation, so we have to scan to find what we are after
-                final Optional<Entry<RefStreamDefinition, RefDataProcessingInfo>> optEntry =
-                        sourceStore.getLmdbEnvironment().getWithReadTxn(readTxn ->
-                                processingInfoDb.findFirstMatchingKey(
-                                        readTxn,
-                                        keyRangeRef.get(),
-                                        refStreamDefinitionPredicate));
+                    // RefStreamDefinition has variable width serialisation, so we have to scan to find
+                    // what we are after
+                    final Optional<Entry<RefStreamDefinition, RefDataProcessingInfo>> optEntry =
+                            sourceStore.getLmdbEnvironment().getWithReadTxn(readTxn ->
+                                    processingInfoDb.findFirstMatchingKey(
+                                            readTxn,
+                                            keyRangeRef.get(),
+                                            refStreamDefinitionPredicate));
 
-                if (optEntry.isPresent()) {
-                    wasMatchFound = true;
-                    final RefStreamDefinition refStreamDefinition = optEntry.get().getKey();
-                    LOGGER.debug("refStreamDefinition: {}", refStreamDefinition);
+                    if (optEntry.isPresent()) {
+                        wasMatchFound = true;
+                        final RefStreamDefinition refStreamDefinition = optEntry.get().getKey();
+                        LOGGER.debug("refStreamDefinition: {}", refStreamDefinition);
 
-                    // Make the next iteration start just after this entry
-                    keyRangeRef.set(KeyRange.greaterThan(refStreamDefinition));
+                        // Make the next iteration start just after this entry
+                        processingInfoDb.serializeKey(startAfterPooledBuf.getByteBuffer(), refStreamDefinition);
+                        keyRangeRef.set(KeyRange.builder()
+                                .startExclusive(startAfterPooledBuf.getByteBuffer())
+                                .build());
 
-                    migrateRefStreamDef(refStreamDefinition, destinationStore);
-                } else {
-                    LOGGER.debug("No matching ref stream found");
-                    wasMatchFound = false;
-                }
-            } while (wasMatchFound);
+                        migrateRefStreamDef(refStreamDefinition, destinationStore);
+                    } else {
+                        LOGGER.debug("No matching ref stream found");
+                        wasMatchFound = false;
+                    }
+                } while (wasMatchFound);
+            }
 
             LOGGER.info("Completed migration of ref stream {} into store {} in {}",
                     refStreamId, destinationStore.getName(), timer);

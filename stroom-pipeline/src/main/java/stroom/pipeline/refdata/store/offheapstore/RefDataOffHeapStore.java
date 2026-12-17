@@ -495,7 +495,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
                     refStreamDef.getStreamId() == refStreamId && refStreamDef.getPartIndex() == partIndex;
 
             // Initially we scan the whole range but as we find stuff we move the start key
-            final AtomicReference<KeyRange<RefStreamDefinition>> keyRangeRef = new AtomicReference<>(KeyRange.all());
+            final AtomicReference<KeyRange<ByteBuffer>> keyRangeRef = new AtomicReference<>(KeyRange.all());
             boolean wasMatchFound;
             do {
                 // Allow for task termination
@@ -519,9 +519,12 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
                     final RefStreamDefinition refStreamDefinition = optEntry.get().getKey();
                     LOGGER.debug("refStreamDefinition: {}", refStreamDefinition);
 
-                    // Make the next iteration start just after this entry
-                    keyRangeRef.set(KeyRange.greaterThan(refStreamDefinition));
                     processingInfoDb.serializeKey(refStreamDefPooledBuf.getByteBuffer(), refStreamDefinition);
+                    // Make the next iteration start just after this entry. The purge below only
+                    // reads the buffer, so it still holds this key when the next iteration seeks.
+                    keyRangeRef.set(KeyRange.builder()
+                            .startExclusive(refStreamDefPooledBuf.getByteBuffer())
+                            .build());
 
                     // Always true predicate as there is no condition on the processing info
                     final RefStreamPurgeCounts refStreamPurgeCounts = purgeRefStreamIfEligible(

@@ -188,7 +188,10 @@ public class RangeStoreDb
             keySerde.serialize(endKeyBuf, endRangeStoreKey);
 
             // start key inclusive, end key exclusive
-            final KeyRange<ByteBuffer> keyRange = KeyRange.closedOpen(startKeyBuf, endKeyBuf);
+            final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                    .startInclusive(startKeyBuf)
+                    .stopExclusive(endKeyBuf)
+                    .build();
 
             try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(txn, keyRange)) {
                 // If we find anything in our range then it means this map uid is in the range store.
@@ -260,7 +263,7 @@ public class RangeStoreDb
 
         LOGGER.trace(() -> "Using startRangeStoreKey [" + startRangeStoreKey + "]");
         // we want to scan backward from (and including, if found) our start key
-        return KeyRange.atLeastBackward(startKeyBuf);
+        return KeyRange.builder().reverse().startInclusive(startKeyBuf).build();
     }
 
     public void deleteMapEntries(final BatchingWriteTxn batchingWriteTxn,
@@ -386,7 +389,7 @@ public class RangeStoreDb
 
 //        keySerde.serializeWithoutKeyPart(endKeyExcBuffer, endKeyExc);
 
-        return KeyRange.closedOpen(startKeyIncBuffer, endKeyExcBuffer);
+        return KeyRange.builder().startInclusive(startKeyIncBuffer).stopExclusive(endKeyExcBuffer).build();
     }
 
 

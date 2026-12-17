@@ -928,7 +928,10 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                         ByteBufferUtils.byteBufferInfo(startKeyBuffer),
                         ByteBufferUtils.byteBufferInfo(endKeyBuffer));
 
-                final KeyRange<ByteBuffer> keyRange = KeyRange.closedOpen(startKeyBuffer, endKeyBuffer);
+                final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                        .startInclusive(startKeyBuffer)
+                        .stopExclusive(endKeyBuffer)
+                        .build();
 
                 basicLmdbDb.forEachEntryAsBytes(txn, keyRange, kvTuple -> {
                     LOGGER.info("{} - {}",
@@ -938,7 +941,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
                 final List<String> keysFound = new ArrayList<>();
 
-                basicLmdbDb.forEachEntry(txn, KeyRange.closedOpen(startKey, endKey), kvTuple -> {
+                basicLmdbDb.forEachEntry(txn, keyRange, kvTuple -> {
                     keysFound.add(kvTuple.getKey());
                 });
 
@@ -1018,13 +1021,22 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         final int count = 15;
         populateDb(count);
 
-        final KeyRange<String> keyRange = KeyRange.closed("06", "10");
-        final List<Entry<String, String>> entries = lmdbEnv.getWithReadTxn(txn ->
-                basicLmdbDb.streamEntries(txn, keyRange, stream ->
-                        stream
-                                .peek(entry -> LOGGER.info("key: '{}', value: '{}'",
-                                        entry.getKey(), entry.getValue()))
-                                .collect(Collectors.toList())));
+        final List<Entry<String, String>> entries;
+        try (final PooledByteBuffer pooledStartKeyBuffer = basicLmdbDb.getPooledKeyBuffer();
+                final PooledByteBuffer pooledStopKeyBuffer = basicLmdbDb.getPooledKeyBuffer()) {
+            basicLmdbDb.serializeKey(pooledStartKeyBuffer.getByteBuffer(), "06");
+            basicLmdbDb.serializeKey(pooledStopKeyBuffer.getByteBuffer(), "10");
+            final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                    .startInclusive(pooledStartKeyBuffer.getByteBuffer())
+                    .stopInclusive(pooledStopKeyBuffer.getByteBuffer())
+                    .build();
+            entries = lmdbEnv.getWithReadTxn(txn ->
+                    basicLmdbDb.streamEntries(txn, keyRange, stream ->
+                            stream
+                                    .peek(entry -> LOGGER.info("key: '{}', value: '{}'",
+                                            entry.getKey(), entry.getValue()))
+                                    .collect(Collectors.toList())));
+        }
 
         assertThat(entries)
                 .hasSize(5);
@@ -1185,7 +1197,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             });
         });
 
-        final KeyRange<Integer> keyRangeAll = KeyRange.all();
+        final KeyRange<ByteBuffer> keyRangeAll = KeyRange.all();
 
         final List<Integer> output = lmdbEnv.getWithReadTxn(readTxn ->
                 basicLmdbDb3.streamEntries(readTxn, keyRangeAll, stream ->
@@ -1567,11 +1579,17 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
                 LOGGER.info("monthNum: {}, shortForm: {}", monthNum, shortForm);
 
-                basicLmdbDb2.forEachEntry(readTxn, KeyRange.atLeast(shortForm), entry2 -> {
-                    final String shortForm2 = entry2.getKey();
-                    final String longForm = entry2.getValue();
-                    LOGGER.info("  shortForm2: {}, longForm: {}", shortForm2, longForm);
-                });
+                try (final PooledByteBuffer pooledStartKeyBuffer = basicLmdbDb2.getPooledKeyBuffer()) {
+                    basicLmdbDb2.serializeKey(pooledStartKeyBuffer.getByteBuffer(), shortForm);
+                    final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                            .startInclusive(pooledStartKeyBuffer.getByteBuffer())
+                            .build();
+                    basicLmdbDb2.forEachEntry(readTxn, keyRange, entry2 -> {
+                        final String shortForm2 = entry2.getKey();
+                        final String longForm = entry2.getValue();
+                        LOGGER.info("  shortForm2: {}, longForm: {}", shortForm2, longForm);
+                    });
+                }
             });
         });
     }

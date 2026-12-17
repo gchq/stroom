@@ -151,7 +151,7 @@ public class ProcessingInfoDb extends AbstractLmdbDb<RefStreamDefinition, RefDat
         } else {
             LOGGER.debug(() -> LogUtil.message(
                     "Scanning from {}", ByteBufferUtils.byteBufferInfo(startKeyBuffer)));
-            keyRange = KeyRange.atLeast(startKeyBuffer);
+            keyRange = KeyRange.builder().startInclusive(startKeyBuffer).build();
         }
         int i = 0;
 

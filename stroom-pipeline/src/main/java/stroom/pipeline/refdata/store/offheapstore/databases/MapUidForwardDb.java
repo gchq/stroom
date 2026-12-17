@@ -82,17 +82,12 @@ public class MapUidForwardDb extends AbstractLmdbDb<MapDefinition, UID> {
 
             getKeySerde().serialize(startKeyIncBuffer, mapDefinitionWithNoMapName);
 
-            final KeyRange<ByteBuffer> keyRange = KeyRange.atLeast(startKeyIncBuffer);
+            // Holds only the refStreamDefinition part of the key, so is the prefix of every
+            // map of the stream
+            final KeyRange<ByteBuffer> keyRange = KeyRange.prefix(startKeyIncBuffer);
 
             try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(readTxn, keyRange)) {
                 for (final CursorIterable.KeyVal<ByteBuffer> keyVal : cursorIterable) {
-
-                    // our startKeyIncBuffer contains only the refStreamDefinition part
-                    // so ensure the key we get back from the cursor is prefixed with that
-                    // else we are on a different refStreamDefinition
-                    if (!ByteBufferUtils.containsPrefix(keyVal.key(), startKeyIncBuffer)) {
-                        break;
-                    }
 
                     // we want to use the bytebuffer outside the cursor so we must clone it first
                     final ByteBuffer newBuffer = uidBufferSupplier.get();
@@ -121,17 +116,12 @@ public class MapUidForwardDb extends AbstractLmdbDb<MapDefinition, UID> {
 
             getKeySerde().serialize(startKeyIncBuffer, mapDefinitionWithNoMapName);
 
-            final KeyRange<ByteBuffer> keyRange = KeyRange.atLeast(startKeyIncBuffer);
+            // Holds only the refStreamDefinition part of the key, so is the prefix of every
+            // map of the stream
+            final KeyRange<ByteBuffer> keyRange = KeyRange.prefix(startKeyIncBuffer);
 
             try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(readTxn, keyRange)) {
                 for (final CursorIterable.KeyVal<ByteBuffer> keyVal : cursorIterable) {
-
-                    // our startKeyIncBuffer contains only the refStreamDefinition part
-                    // so ensure the key we get back from the cursor is prefixed with that
-                    // else we are on a different refStreamDefinition
-                    if (!ByteBufferUtils.containsPrefix(keyVal.key(), startKeyIncBuffer)) {
-                        break;
-                    }
 
                     final MapDefinition mapDefinition = deserializeKey(keyVal.key());
                     mapDefinitions.add(mapDefinition);

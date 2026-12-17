@@ -1200,6 +1200,41 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
                 .isEqualTo((long) postPurgeRefStreamCount * entriesPerRefStream);
     }
 
+    @Test
+    void testPurgeRefStreamWithManyDefinitions() {
+        // Four definitions of stream 2 (each with its own pipeline) mixed in key order with four of
+        // other streams, so the purge has to page past each one it finds to reach the next.
+        final List<RefStreamDefinition> refStreamDefinitions = Arrays.asList(
+                buildUniqueRefStreamDefinition(1),
+                buildUniqueRefStreamDefinition(2),
+                buildUniqueRefStreamDefinition(3),
+                buildUniqueRefStreamDefinition(2),
+                buildUniqueRefStreamDefinition(4),
+                buildUniqueRefStreamDefinition(2),
+                buildUniqueRefStreamDefinition(5),
+                buildUniqueRefStreamDefinition(2));
+
+        bulkLoadAndAssert(refStreamDefinitions, false, 1000);
+
+        referenceDataConfig = referenceDataConfig.withPurgeAge(StroomDuration.ZERO);
+
+        final int entriesPerRefStream = MAPS_PER_REF_STREAM_DEF * ENTRIES_PER_MAP_DEF;
+
+        assertThat(refDataStore.getProcessingInfoEntryCount())
+                .isEqualTo(8);
+
+        refDataStore.purge(2, 0);
+
+        final int postPurgeRefStreamCount = refStreamDefinitions.size() - 4;
+
+        assertThat(refDataStore.getProcessingInfoEntryCount())
+                .isEqualTo(postPurgeRefStreamCount);
+        assertThat(refDataStore.getKeyValueEntryCount())
+                .isEqualTo((long) postPurgeRefStreamCount * entriesPerRefStream);
+        assertThat(refDataStore.getRangeValueEntryCount())
+                .isEqualTo((long) postPurgeRefStreamCount * entriesPerRefStream);
+    }
+
     /**
      * Make entryCount very big for manual performance testing or profiling
      * 50_000 takes about 4mins and makes a 250Mb db file.

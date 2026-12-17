@@ -296,30 +296,6 @@ public abstract class AbstractLmdbDb<K, V>
         }
     }
 
-    public KeyRange<ByteBuffer> serialiseKeyRange(final PooledByteBuffer pooledStartKeyBuffer,
-                                                  final PooledByteBuffer pooledStopKeyBuffer,
-                                                  final KeyRange<K> keyRange) {
-
-        final ByteBuffer startKeyBuffer;
-        final ByteBuffer stopKeyBuffer;
-
-        if (keyRange.getStart() != null) {
-            serializeKey(pooledStartKeyBuffer.getByteBuffer(), keyRange.getStart());
-            startKeyBuffer = pooledStartKeyBuffer.getByteBuffer();
-        } else {
-            startKeyBuffer = null;
-        }
-
-        if (keyRange.getStop() != null) {
-            serializeKey(pooledStopKeyBuffer.getByteBuffer(), keyRange.getStop());
-            stopKeyBuffer = pooledStopKeyBuffer.getByteBuffer();
-        } else {
-            stopKeyBuffer = null;
-        }
-
-        return new KeyRange<>(keyRange.getType(), startKeyBuffer, stopKeyBuffer);
-    }
-
     /**
      * Stream all entries found in keyRange in the order they are found in the DB.
      *
@@ -327,26 +303,18 @@ public abstract class AbstractLmdbDb<K, V>
      * @return The result of the stream mapping function.
      */
     public <T> T streamEntries(final Txn<ByteBuffer> txn,
-                               final KeyRange<K> keyRange,
+                               final KeyRange<ByteBuffer> keyRange,
                                final Function<Stream<Entry<K, V>>, T> streamFunction) {
 
-        try (final PooledByteBuffer startKeyPooledBuffer = getPooledKeyBuffer();
-                final PooledByteBuffer stopKeyPooledBuffer = getPooledKeyBuffer()) {
-
-            final KeyRange<ByteBuffer> serialisedKeyRange = serialiseKeyRange(startKeyPooledBuffer,
-                    stopKeyPooledBuffer,
-                    keyRange);
-
-            return streamEntriesAsBytes(txn, serialisedKeyRange, entryStream -> {
-                final Stream<Entry<K, V>> deSerialisedStream = entryStream.map(keyVal -> {
-                    final K key = deserializeKey(keyVal.key());
-                    final V value = deserializeValue(keyVal.val());
-                    return Map.entry(key, value);
-                });
-
-                return streamFunction.apply(deSerialisedStream);
+        return streamEntriesAsBytes(txn, keyRange, entryStream -> {
+            final Stream<Entry<K, V>> deSerialisedStream = entryStream.map(keyVal -> {
+                final K key = deserializeKey(keyVal.key());
+                final V value = deserializeValue(keyVal.val());
+                return Map.entry(key, value);
             });
-        }
+
+            return streamFunction.apply(deSerialisedStream);
+        });
     }
 
     /**
@@ -355,7 +323,7 @@ public abstract class AbstractLmdbDb<K, V>
      * @return The result of the stream mapping function.
      */
     public SequencedMap<K, V> asSequencedMap(final Txn<ByteBuffer> txn,
-                                             final KeyRange<K> keyRange) {
+                                             final KeyRange<ByteBuffer> keyRange) {
         return streamEntries(txn, keyRange, stream -> stream
                 .collect(Collectors.toMap(
                         Entry::getKey,
@@ -371,26 +339,18 @@ public abstract class AbstractLmdbDb<K, V>
      * is matched.
      */
     public Optional<Entry<K, V>> findFirstMatchingKey(final Txn<ByteBuffer> txn,
-                                                      final KeyRange<K> keyRange,
+                                                      final KeyRange<ByteBuffer> keyRange,
                                                       final Predicate<K> keyPredicate) {
 
-        try (final PooledByteBuffer startKeyPooledBuffer = getPooledKeyBuffer();
-                final PooledByteBuffer stopKeyPooledBuffer = getPooledKeyBuffer()) {
-
-            final KeyRange<ByteBuffer> serialisedKeyRange = serialiseKeyRange(startKeyPooledBuffer,
-                    stopKeyPooledBuffer,
-                    keyRange);
-
-            return streamEntriesAsBytes(txn, serialisedKeyRange, entryStream ->
-                    entryStream
-                            .map(keyVal ->
-                                    Map.entry(deserializeKey(keyVal.key()), keyVal.val()))
-                            .filter(entry -> keyPredicate.test(entry.getKey()))
-                            .map(entry -> Map.entry(
-                                    entry.getKey(),
-                                    deserializeValue(entry.getValue())))
-                            .findFirst());
-        }
+        return streamEntriesAsBytes(txn, keyRange, entryStream ->
+                entryStream
+                        .map(keyVal ->
+                                Map.entry(deserializeKey(keyVal.key()), keyVal.val()))
+                        .filter(entry -> keyPredicate.test(entry.getKey()))
+                        .map(entry -> Map.entry(
+                                entry.getKey(),
+                                deserializeValue(entry.getValue())))
+                        .findFirst());
     }
 
     /**
@@ -398,23 +358,15 @@ public abstract class AbstractLmdbDb<K, V>
      * Only de-serialises matched entries.
      */
     public Optional<Entry<K, V>> findFirstMatchingKeyBytes(final Txn<ByteBuffer> txn,
-                                                           final KeyRange<K> keyRange,
+                                                           final KeyRange<ByteBuffer> keyRange,
                                                            final Predicate<ByteBuffer> keyPredicate) {
 
-        try (final PooledByteBuffer startKeyPooledBuffer = getPooledKeyBuffer();
-                final PooledByteBuffer stopKeyPooledBuffer = getPooledKeyBuffer()) {
-
-            final KeyRange<ByteBuffer> serialisedKeyRange = serialiseKeyRange(startKeyPooledBuffer,
-                    stopKeyPooledBuffer,
-                    keyRange);
-
-            return streamEntriesAsBytes(txn, serialisedKeyRange, entryStream ->
-                    entryStream
-                            .filter(keyVal ->
-                                    keyPredicate.test(keyVal.key()))
-                            .map(this::deserializeKeyVal)
-                            .findFirst());
-        }
+        return streamEntriesAsBytes(txn, keyRange, entryStream ->
+                entryStream
+                        .filter(keyVal ->
+                                keyPredicate.test(keyVal.key()))
+                        .map(this::deserializeKeyVal)
+                        .findFirst());
     }
 
     public <T> T streamEntriesAsBytes(final Txn<ByteBuffer> txn,
@@ -433,21 +385,13 @@ public abstract class AbstractLmdbDb<K, V>
      * Apply the passes entryConsumer for each entry found in the keyRange.
      */
     public void forEachEntry(final Txn<ByteBuffer> txn,
-                             final KeyRange<K> keyRange,
+                             final KeyRange<ByteBuffer> keyRange,
                              final Consumer<Entry<K, V>> keyValueTupleConsumer) {
 
-        try (final PooledByteBuffer startKeyPooledBuffer = getPooledKeyBuffer();
-                final PooledByteBuffer stopKeyPooledBuffer = getPooledKeyBuffer()) {
-
-            final KeyRange<ByteBuffer> serialisedKeyRange = serialiseKeyRange(
-                    startKeyPooledBuffer,
-                    stopKeyPooledBuffer,
-                    keyRange);
-            forEachEntryAsBytes(txn, serialisedKeyRange, keyVal -> {
-                final Entry<K, V> deSerialisedKeyValue = deserializeKeyVal(keyVal);
-                keyValueTupleConsumer.accept(deSerialisedKeyValue);
-            });
-        }
+        forEachEntryAsBytes(txn, keyRange, keyVal -> {
+            final Entry<K, V> deSerialisedKeyValue = deserializeKeyVal(keyVal);
+            keyValueTupleConsumer.accept(deSerialisedKeyValue);
+        });
     }
 
     /**
