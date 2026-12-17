@@ -24,6 +24,7 @@ import stroom.util.logging.LogUtil;
 
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
+import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 
 import java.nio.ByteBuffer;
@@ -64,10 +65,10 @@ public class LmdbEnv implements AutoCloseable {
         this.errorHandler = errorHandler;
 
         try {
-            final Env.Builder<ByteBuffer> builder = Env.create()
-                    .setMapSize(maxStoreSize.getBytes())
-                    .setMaxDbs(maxDbs)
-                    .setMaxReaders(maxReaders);
+            final Env.Builder<ByteBuffer> builder = Env.builder()
+                    .mapSize(maxStoreSize.getBytes())
+                    .maxDbs(maxDbs)
+                    .maxReaders(maxReaders);
 
             LOGGER.debug("Creating LMDB environment in dir {}, maxSize: {}, maxDbs {}, maxReaders {}, "
                          + "envFlags {}",
@@ -77,8 +78,8 @@ public class LmdbEnv implements AutoCloseable {
                     maxReaders,
                     envFlags);
 
-            final EnvFlags[] envFlagsArr = envFlags.toArray(new EnvFlags[0]);
-            env = builder.open(lmdbEnvDir.getEnvDir().toFile(), envFlagsArr);
+            env = builder.flags(EnvFlagSet.of(envFlags))
+                    .open(lmdbEnvDir.getEnvDir());
         } catch (final Exception e) {
             throw new RuntimeException(LogUtil.message(
                     "Error creating LMDB env at {}: {}",
@@ -124,7 +125,7 @@ public class LmdbEnv implements AutoCloseable {
     public boolean hasDb(final String dbName) {
         Objects.requireNonNull(dbName);
         final byte[] dbNameBytes = LmdbDb.convertDbName(dbName);
-        return env.getDbiNames()
+        return env.dbiNames()
                 .stream()
                 .anyMatch(bytes -> Arrays.equals(bytes, dbNameBytes));
     }
@@ -134,7 +135,7 @@ public class LmdbEnv implements AutoCloseable {
      * Does not include the un-named DB.
      */
     public Set<String> getDbNames() {
-        return env.getDbiNames()
+        return env.dbiNames()
                 .stream()
                 .map(LmdbDb::convertDbName)
                 .collect(Collectors.toSet());

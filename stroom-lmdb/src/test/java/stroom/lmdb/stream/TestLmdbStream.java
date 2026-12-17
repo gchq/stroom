@@ -30,7 +30,6 @@ import org.lmdbjava.Txn;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -303,7 +302,11 @@ class TestLmdbStream {
     }
 
     private Dbi<ByteBuffer> setupDb(final Env<ByteBuffer> env) {
-        final Dbi<ByteBuffer> dbi = env.openDbi("test".getBytes(StandardCharsets.UTF_8), DbiFlags.MDB_CREATE);
+        final Dbi<ByteBuffer> dbi = env.dbiBuilder()
+                .name("test")
+                .defaultComparator()
+                .flags(DbiFlags.MDB_CREATE)
+                .open();
         try (final Txn<ByteBuffer> txn = env.txnWrite()) {
             final ByteBuffer key = ByteBuffer.allocateDirect(Integer.BYTES + Integer.BYTES);
             final ByteBuffer value = ByteBuffer.allocateDirect(0);
@@ -342,9 +345,9 @@ class TestLmdbStream {
                 final AtomicReference<ByteBuffer> firstItem = new AtomicReference<>();
                 final AtomicReference<ByteBuffer> lastItem = new AtomicReference<>();
                 final AtomicInteger count = new AtomicInteger();
-                try (final Env<ByteBuffer> env = Env.create()
-                        .setMapSize(ByteSize.ofMebibytes(1).getBytes())
-                        .open(path.toFile())) {
+                try (final Env<ByteBuffer> env = Env.builder()
+                        .mapSize(ByteSize.ofMebibytes(1).getBytes())
+                        .open(path)) {
                     final Dbi<ByteBuffer> dbi = setupDb(env);
                     try (final Txn<ByteBuffer> txn = env.txnRead()) {
                         try (final Stream<LmdbEntry> stream = function.apply(txn, dbi)) {

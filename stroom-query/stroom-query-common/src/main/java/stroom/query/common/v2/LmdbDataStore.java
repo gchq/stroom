@@ -64,6 +64,7 @@ import jakarta.inject.Provider;
 import org.lmdbjava.Env.MapFullException;
 import org.lmdbjava.EnvFlags;
 import org.lmdbjava.LmdbException;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 
 import java.nio.ByteBuffer;
@@ -854,7 +855,7 @@ public class LmdbDataStore implements DataStore {
 
                         final boolean ok;
                         try {
-                            ok = put(writeTxn, db, lmdbKV.key(), newValueBuffer);
+                            ok = put(writeTxn, db, lmdbKV.key(), newValueBuffer, PutFlagSet.empty());
                         } finally {
                             bufferFactory.release(newValueBuffer);
                         }
@@ -902,7 +903,7 @@ public class LmdbDataStore implements DataStore {
                         final LmdbDb db,
                         final ByteBuffer key,
                         final ByteBuffer val,
-                        final PutFlags... flags) {
+                        final PutFlagSet flags) {
         SearchProgressLog.increment(queryKey, SearchPhase.LMDB_DATA_STORE_DBI_PUT);
         return db.put(writeTxn, key, val, flags);
     }
@@ -1089,7 +1090,8 @@ public class LmdbDataStore implements DataStore {
                     writeTxn,
                     stateDb,
                     LmdbRowKeyFactoryFactory.DB_STATE_KEY,
-                    valueBuffer);
+                    valueBuffer,
+                    PutFlagSet.empty());
             if (!success) {
                 LOGGER.error("Unable to store event ref");
             }

@@ -26,6 +26,7 @@ import stroom.util.shared.ModelStringUtil;
 
 import com.google.common.collect.ImmutableMap;
 import org.lmdbjava.Dbi;
+import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
 import org.lmdbjava.EnvFlags;
@@ -190,7 +191,11 @@ public class LmdbEnv implements AutoCloseable {
                         Arrays.toString(flags),
                         localDir.toAbsolutePath().normalize()));
         try {
-            return env.openDbi(name, flags);
+            return env.dbiBuilder()
+                    .name(name)
+                    .defaultComparator()
+                    .flags(DbiFlagSet.of(flags))
+                    .open();
         } catch (final Exception e) {
             final String message = LogUtil.message("Error opening LMDB database '{}' in '{}' ({})",
                     name,
@@ -491,14 +496,14 @@ public class LmdbEnv implements AutoCloseable {
     }
 
     public List<String> getDbiNames() {
-        return env.getDbiNames().stream()
+        return env.dbiNames().stream()
                 .map(bytes ->
                         new String(bytes, StandardCharsets.UTF_8))
                 .collect(Collectors.toList());
     }
 
     public int getMaxKeySize() {
-        return env.getMaxKeySize();
+        return env.maxKeySize();
     }
 
     public EnvInfo info() {
@@ -523,7 +528,7 @@ public class LmdbEnv implements AutoCloseable {
             return ImmutableMap.<String, String>builder()
                     .putAll(statMap)
                     .putAll(envInfo)
-                    .put("maxKeySize", Integer.toString(env.getMaxKeySize()))
+                    .put("maxKeySize", Integer.toString(env.maxKeySize()))
                     .put("dbNames", dbNames)
                     .build();
         });

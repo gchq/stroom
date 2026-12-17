@@ -37,7 +37,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -80,11 +79,15 @@ public class TestLmdbStreamBenchmark {
     @Test
     void testForwardRange() throws IOException {
         dbDir = Files.createTempDirectory("stroom");
-        env = Env.create()
-                .setMapSize(ByteSize.ofGibibytes(100).getBytes())
-                .open(dbDir.toFile());
+        env = Env.builder()
+                .mapSize(ByteSize.ofGibibytes(100).getBytes())
+                .open(dbDir);
 
-        dbi = env.openDbi("test".getBytes(StandardCharsets.UTF_8), DbiFlags.MDB_CREATE);
+        dbi = env.dbiBuilder()
+                .name("test")
+                .defaultComparator()
+                .flags(DbiFlags.MDB_CREATE)
+                .open();
         final ByteBuffer key = ByteBuffer.allocateDirect(Integer.BYTES + Integer.BYTES);
         final ByteBuffer value = ByteBuffer.allocateDirect(0);
         try (final Txn<ByteBuffer> txn = env.txnWrite()) {
@@ -124,11 +127,15 @@ public class TestLmdbStreamBenchmark {
     void testIterationMethods() throws IOException {
 //        System.setProperty(Env.DISABLE_CHECKS_PROP, "true");
         dbDir = Files.createTempDirectory("stroom");
-        env = Env.create()
-                .setMapSize(ByteSize.ofGibibytes(10).getBytes())
-                .open(dbDir.toFile());
+        env = Env.builder()
+                .mapSize(ByteSize.ofGibibytes(10).getBytes())
+                .open(dbDir);
 
-        dbi = env.openDbi("test".getBytes(StandardCharsets.UTF_8), DbiFlags.MDB_CREATE);
+        dbi = env.dbiBuilder()
+                .name("test")
+                .defaultComparator()
+                .flags(DbiFlags.MDB_CREATE)
+                .open();
         writeData();
 
         final List<TimedCase> cases = new ArrayList<>();

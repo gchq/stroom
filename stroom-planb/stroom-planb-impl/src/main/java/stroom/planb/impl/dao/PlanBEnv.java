@@ -22,17 +22,18 @@ import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
-import org.lmdbjava.CopyFlags;
+import org.lmdbjava.CopyFlagSet;
 import org.lmdbjava.Dbi;
+import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
+import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 import org.lmdbjava.EnvInfo;
 import org.lmdbjava.LmdbException;
 import org.lmdbjava.Stat;
 import org.lmdbjava.Txn;
 
-import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -48,6 +49,10 @@ public class PlanBEnv implements AutoCloseable {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PlanBEnv.class);
 
     private static final int CONCURRENT_READERS = 1023;
+    private static final EnvFlagSet READ_ONLY_ENV_FLAGS = EnvFlagSet.of(
+            EnvFlags.MDB_NOTLS,
+            EnvFlags.MDB_NOLOCK,
+            EnvFlags.MDB_RDONLY_ENV);
     private final Semaphore concurrentReaderSemaphore;
     protected final Env<ByteBuffer> env;
     private final ReentrantLock writeTxnLock = new ReentrantLock();
@@ -73,26 +78,24 @@ public class PlanBEnv implements AutoCloseable {
             LOGGER.debug(() -> "Creating: " + path);
         }
 
-        final Env.Builder<ByteBuffer> builder = Env.create()
-                .setMapSize(mapSize == null
+        env = Env.builder()
+                .mapSize(mapSize == null
                         ? LmdbConfig.DEFAULT_MAX_STORE_SIZE.getBytes()
                         : mapSize)
-                .setMaxDbs(maxDbs)
-                .setMaxReaders(CONCURRENT_READERS + 1); // We use another reader for some writes.
-
-        if (readOnly) {
-            env = builder.open(lmdbEnvDir.getEnvDir().toFile(),
-                    EnvFlags.MDB_NOTLS,
-                    EnvFlags.MDB_NOLOCK,
-                    EnvFlags.MDB_RDONLY_ENV);
-        } else {
-            env = builder.open(lmdbEnvDir.getEnvDir().toFile(),
-                    EnvFlags.MDB_NOTLS);
-        }
+                .maxDbs(maxDbs)
+                .maxReaders(CONCURRENT_READERS + 1) // We use another reader for some writes.
+                .flags(readOnly
+                        ? READ_ONLY_ENV_FLAGS
+                        : EnvFlags.MDB_NOTLS)
+                .open(lmdbEnvDir.getEnvDir());
     }
 
     public Dbi<ByteBuffer> openDbi(final String name, final DbiFlags... flags) {
-        return env.openDbi(name.getBytes(StandardCharsets.UTF_8), flags);
+        return env.dbiBuilder()
+                .name(name.getBytes(StandardCharsets.UTF_8))
+                .defaultComparator()
+                .flags(DbiFlagSet.of(flags))
+                .open();
     }
 
     public final LmdbWriter createWriter() {
@@ -202,7 +205,11 @@ public class PlanBEnv implements AutoCloseable {
         }
     }
 
-    public void copy(final File dest, final CopyFlags... flags) {
+    /// Copies this environment to a new directory.
+    ///
+    /// @param dest  The destination directory, which must exist and be empty.
+    /// @param flags The copy flags, e.g. [org.lmdbjava.CopyFlags#MDB_CP_COMPACT].
+    public void copy(final Path dest, final CopyFlagSet flags) {
         env.copy(dest, flags);
     }
 
@@ -228,12 +235,12 @@ public class PlanBEnv implements AutoCloseable {
 
     public EnvInf getInfo() {
         final List<String> dbNames = getDbNames();
-        return new EnvInf(env.stat(), env.info(), env.getMaxKeySize(), dbNames);
+        return new EnvInf(env.stat(), env.info(), env.maxKeySize(), dbNames);
     }
 
     public List<String> getDbNames() {
         return env
-                .getDbiNames()
+                .dbiNames()
                 .stream()
                 .map(String::new)
                 .sorted()

@@ -227,11 +227,11 @@ public class LmdbUtils {
                                                   final T keyObject,
                                                   final Serde<T> keySerde) {
         try {
-            return buildDbBuffer(keyObject, keySerde, lmdbEnv.getMaxKeySize());
+            return buildDbBuffer(keyObject, keySerde, lmdbEnv.maxKeySize());
         } catch (final BufferOverflowException e) {
             throw new RuntimeException(LogUtil.message(
                     "The serialised form of keyObject {} is too big for an LMDB key, max bytes is {}",
-                    keyObject, lmdbEnv.getMaxKeySize()), e);
+                    keyObject, lmdbEnv.maxKeySize()), e);
         }
     }
 
@@ -256,7 +256,7 @@ public class LmdbUtils {
 
         final StringBuilder stringBuilder = new StringBuilder();
         stringBuilder.append(LogUtil.message("Dumping {} entries for database [{}]",
-                getEntryCount(env, txn, dbi), new String(dbi.getName())));
+                getEntryCount(env, txn, dbi), new String(dbi.name())));
 
         // loop over all DB entries
         LmdbIterable.iterate(txn, dbi, (key, val) ->
@@ -329,7 +329,7 @@ public class LmdbUtils {
 //                keyRange.getType().toString(),
 //                ByteBufferUtils.byteBufferToHex(keyRange.getStart()),
 //                ByteBufferUtils.byteBufferToHex(keyRange.getStop()),
-//                new String(dbi.getName())));
+//                new String(dbi.name())));
 //
 //        try (final CursorIterable<ByteBuffer> cursorIterable = dbi.iterate(txn, keyRange)) {
 //            for (final CursorIterable.KeyVal<ByteBuffer> keyVal : cursorIterable) {

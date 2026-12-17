@@ -30,7 +30,7 @@ import stroom.util.logging.LogUtil;
 
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
-import org.lmdbjava.PutFlags;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -56,11 +56,11 @@ public class PathwaysDb implements AutoCloseable {
         processingStatus = new SimpleDb(
                 env,
                 env.openDbi("processing-status", DbiFlags.MDB_CREATE),
-                new PutFlags[]{});
+                PutFlagSet.empty());
         pathways = new SimpleDb(
                 env,
                 env.openDbi("pathways", DbiFlags.MDB_CREATE),
-                new PutFlags[]{});
+                PutFlagSet.empty());
     }
 
     public SimpleDb getProcessingStatus() {
@@ -114,11 +114,11 @@ public class PathwaysDb implements AutoCloseable {
 
         private final PlanBEnv env;
         private final Dbi<ByteBuffer> dbi;
-        private final PutFlags[] putFlags;
+        private final PutFlagSet putFlags;
 
         public SimpleDb(final PlanBEnv env,
                         final Dbi<ByteBuffer> dbi,
-                        final PutFlags[] putFlags) {
+                        final PutFlagSet putFlags) {
             this.env = env;
             this.dbi = dbi;
             this.putFlags = putFlags;

@@ -27,9 +27,10 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import org.lmdbjava.Dbi;
+import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
-import org.lmdbjava.PutFlags;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -63,19 +64,40 @@ public class LmdbDb {
         this.errorHandler = errorHandler;
 
         try {
-            final DbiFlags[] envFlagsArr = dbiFlags.toArray(new DbiFlags[0]);
-            final byte[] nameBytes = convertDbName(name);
-            dbi = env.openDbi(nameBytes, envFlagsArr);
+            dbi = env.dbiBuilder()
+                    .name(convertDbName(name))
+                    .defaultComparator()
+                    .flags(DbiFlagSet.of(dbiFlags))
+                    .open();
         } catch (final RuntimeException e) {
             errorHandler.error(e);
             throw e;
         }
     }
 
+    /// Puts an entry with no put flags, overwriting any existing value for the key.
+    ///
+    /// @param writeTxn The write transaction.
+    /// @param key      The key.
+    /// @param val      The value.
+    /// @return True if the entry was put.
+    public boolean put(final WriteTxn writeTxn,
+                       final ByteBuffer key,
+                       final ByteBuffer val) {
+        return put(writeTxn, key, val, PutFlagSet.empty());
+    }
+
+    /// Puts an entry with the supplied put flags.
+    ///
+    /// @param writeTxn The write transaction.
+    /// @param key      The key.
+    /// @param val      The value.
+    /// @param flags    The put flags, e.g. a single [org.lmdbjava.PutFlags] value.
+    /// @return True if the entry was put, false if `MDB_NOOVERWRITE` found an existing key.
     public boolean put(final WriteTxn writeTxn,
                        final ByteBuffer key,
                        final ByteBuffer val,
-                       final PutFlags... flags) {
+                       final PutFlagSet flags) {
         try {
             return dbi.put(writeTxn.get(), key, val, flags);
         } catch (final RuntimeException e) {

@@ -56,6 +56,7 @@ import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.EnvFlags;
 import org.lmdbjava.KeyRange;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 import org.lmdbjava.Txn;
 
@@ -633,8 +634,8 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                                         writeTxn,
                                         keyBuff,
                                         valBuff,
-                                        PutFlags.MDB_NOOVERWRITE,
-                                        PutFlags.MDB_APPEND);
+                                        PutFlagSet.of(PutFlags.MDB_NOOVERWRITE,
+                                        PutFlags.MDB_APPEND));
                             }
                         });
             }, "sorted puts");
@@ -785,7 +786,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                     basicLmdbDb.getLmdbDbi().put(writeTxn,
                             keyBuffer,
                             valueBuffer,
-                            PutFlags.MDB_NOOVERWRITE, PutFlags.MDB_APPEND);
+                            PutFlagSet.of(PutFlags.MDB_NOOVERWRITE, PutFlags.MDB_APPEND));
                 });
         final TimedCase case4 = buildPutPerfTestCase("AbstractLmdb noOverwrite noAppend",
                 (writeTxn, keyBuffer, valueBuffer) -> {

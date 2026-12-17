@@ -26,6 +26,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.lmdbjava.Env;
 import org.lmdbjava.Env.Builder;
+import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 
 import java.io.IOException;
@@ -191,10 +192,10 @@ public class LmdbEnvFactory {
 
             final Env<ByteBuffer> env;
             try {
-                final Builder<ByteBuffer> builder = Env.create()
-                        .setMapSize(maxStoreSize.getBytes())
-                        .setMaxDbs(maxDbs)
-                        .setMaxReaders(maxReaders);
+                final Builder<ByteBuffer> builder = Env.builder()
+                        .mapSize(maxStoreSize.getBytes())
+                        .maxDbs(maxDbs)
+                        .maxReaders(maxReaders);
 
                 if (envFlags.contains(EnvFlags.MDB_NORDAHEAD) && isReadAheadEnabled) {
                     throw new RuntimeException("Can't set isReadAheadEnabled to true and add flag "
@@ -215,8 +216,8 @@ public class LmdbEnvFactory {
                         isReaderBlockedByWriter,
                         envFlags);
 
-                final EnvFlags[] envFlagsArr = envFlags.toArray(new EnvFlags[0]);
-                env = builder.open(envDir.toFile(), envFlagsArr);
+                env = builder.flags(EnvFlagSet.of(envFlags))
+                        .open(envDir);
             } catch (final Exception e) {
                 throw new RuntimeException(LogUtil.message(
                         "Error creating LMDB env at {}: {}",

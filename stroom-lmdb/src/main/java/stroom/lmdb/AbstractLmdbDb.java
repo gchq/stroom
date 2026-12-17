@@ -30,10 +30,12 @@ import org.lmdbjava.Cursor;
 import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Dbi;
+import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
 import org.lmdbjava.GetOp;
 import org.lmdbjava.KeyRange;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 import org.lmdbjava.Txn;
 
@@ -96,10 +98,10 @@ public abstract class AbstractLmdbDb<K, V>
         implements LmdbDb {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(AbstractLmdbDb.class);
-    private static final PutFlags[] NO_OVERWRITE = new PutFlags[]{PutFlags.MDB_NOOVERWRITE};
-    private static final PutFlags[] NO_OVERWRITE_AND_APPEND = new PutFlags[]{
+    private static final PutFlagSet NO_OVERWRITE = PutFlags.MDB_NOOVERWRITE;
+    private static final PutFlagSet NO_OVERWRITE_AND_APPEND = PutFlagSet.of(
             PutFlags.MDB_NOOVERWRITE,
-            PutFlags.MDB_APPEND};
+            PutFlags.MDB_APPEND);
 
     private final Serde<K> keySerde;
     private final Serde<V> valueSerde;
@@ -153,7 +155,11 @@ public abstract class AbstractLmdbDb<K, V>
                 ? dbiFlags
                 : (new DbiFlags[]{DbiFlags.MDB_CREATE});
         try {
-            return env.openDbi(name, flags);
+            return env.dbiBuilder()
+                    .name(name)
+                    .defaultComparator()
+                    .flags(DbiFlagSet.of(flags))
+                    .open();
         } catch (final Exception e) {
             throw new RuntimeException(LogUtil.message("Error opening LMDB database {}", name), e);
         }
@@ -663,7 +669,7 @@ public abstract class AbstractLmdbDb<K, V>
             // For use cases with heavy updates to existing entries this two-step put is not ideal,
             // we would need some kind of flag to indicate if we care about what was there before or not.
             // If we know the puts are in key order then using MDB_APPEND speeds up the puts a lot.
-            final PutFlags[] initialPutFlags = isAppending
+            final PutFlagSet initialPutFlags = isAppending
                     ? NO_OVERWRITE_AND_APPEND
                     : NO_OVERWRITE;
             didPutSucceed = lmdbDbi.put(writeTxn, keyBuffer, valueBuffer, initialPutFlags);
