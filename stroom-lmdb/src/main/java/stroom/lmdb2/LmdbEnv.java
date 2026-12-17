@@ -17,6 +17,7 @@
 package stroom.lmdb2;
 
 import stroom.lmdb.LmdbConfig;
+import stroom.lmdb.LmdbJavaDefaults;
 import stroom.util.io.ByteSize;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -40,6 +41,11 @@ import java.util.stream.Collectors;
 public class LmdbEnv implements AutoCloseable {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LmdbEnv.class);
+
+    static {
+        // Before any range is read through this env.
+        LmdbJavaDefaults.apply();
+    }
 
     private final Env<ByteBuffer> env;
     private final LmdbEnvDir lmdbEnvDir;

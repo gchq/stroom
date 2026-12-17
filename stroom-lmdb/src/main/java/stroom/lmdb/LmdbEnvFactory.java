@@ -44,6 +44,11 @@ public class LmdbEnvFactory {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LmdbEnvFactory.class);
 
+    static {
+        // Before any range is read through this env.
+        LmdbJavaDefaults.apply();
+    }
+
     private final PathCreator pathCreator;
 
     @Inject

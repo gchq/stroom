@@ -17,6 +17,7 @@
 package stroom.planb.impl.dao;
 
 import stroom.lmdb.LmdbConfig;
+import stroom.lmdb.LmdbJavaDefaults;
 import stroom.lmdb2.LmdbEnvDir;
 import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.logging.LambdaLogger;
@@ -47,6 +48,11 @@ import java.util.function.Function;
 public class PlanBEnv implements AutoCloseable {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PlanBEnv.class);
+
+    static {
+        // Before any range is read through this env.
+        LmdbJavaDefaults.apply();
+    }
 
     private static final int CONCURRENT_READERS = 1023;
     private static final EnvFlagSet READ_ONLY_ENV_FLAGS = EnvFlagSet.of(
