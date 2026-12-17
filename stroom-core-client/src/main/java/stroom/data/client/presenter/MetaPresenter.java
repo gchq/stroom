@@ -190,6 +190,14 @@ public class MetaPresenter
     protected void onBind() {
         super.onBind();
 
+        // Show new streams after an upload, wherever it was started from. Uploads can go to
+        // feeds other than this one, so this doesn't check which feed was uploaded to.
+        registerHandler(getEventBus().addHandler(DataUploadedEvent.getType(), event -> {
+            if (hasSetCriteria) {
+                refresh();
+            }
+        }));
+
         registerHandler(metaListPresenter.getSelectionModel().addSelectionHandler(event -> {
             metaRelationListPresenter.setSelectedStream(metaListPresenter.getSelected(), true,
                     !Status.UNLOCKED.equals(MetaExpressionUtil.getSingleStatus(getCriteria())));
@@ -261,7 +269,7 @@ public class MetaPresenter
         if (streamListUpload != null) {
             registerHandler(streamListUpload.addClickHandler(event -> {
                 if (MouseUtil.isPrimary(event)) {
-                    streamUploadPresenter.get().show(MetaPresenter.this, feedRef);
+                    streamUploadPresenter.get().show(feedRef);
                 }
             }));
         }

@@ -20,10 +20,10 @@ import stroom.data.shared.DataInfoSection;
 import stroom.data.shared.UploadDataRequest;
 import stroom.data.store.api.DataService;
 import stroom.meta.shared.FindMetaCriteria;
+import stroom.meta.shared.Meta;
 import stroom.pipeline.shared.AbstractFetchDataResult;
 import stroom.pipeline.shared.FetchDataRequest;
 import stroom.util.shared.ResourceGeneration;
-import stroom.util.shared.ResourceKey;
 
 import java.util.List;
 import java.util.Map;
@@ -37,8 +37,8 @@ public class MockDataService implements DataService {
     }
 
     @Override
-    public ResourceKey upload(final UploadDataRequest request) {
-        return null;
+    public List<Meta> upload(final UploadDataRequest request) {
+        return List.of();
     }
 
     @Override

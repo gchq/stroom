@@ -19,10 +19,10 @@ package stroom.data.store.api;
 import stroom.data.shared.DataInfoSection;
 import stroom.data.shared.UploadDataRequest;
 import stroom.meta.shared.FindMetaCriteria;
+import stroom.meta.shared.Meta;
 import stroom.pipeline.shared.AbstractFetchDataResult;
 import stroom.pipeline.shared.FetchDataRequest;
 import stroom.util.shared.ResourceGeneration;
-import stroom.util.shared.ResourceKey;
 
 import java.util.List;
 import java.util.Map;
@@ -32,7 +32,11 @@ public interface DataService {
 
     ResourceGeneration download(FindMetaCriteria criteria);
 
-    ResourceKey upload(UploadDataRequest request);
+    /// Uploads a file of data into the stream store.
+    ///
+    /// @param request The file to upload, and the feed and stream type to upload it to.
+    /// @return The streams that were written, in ID order.
+    List<Meta> upload(UploadDataRequest request);
 
     Map<String, String> metaAttributes(long id);
 
