@@ -22,6 +22,8 @@ import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
@@ -30,6 +32,7 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -42,6 +45,12 @@ import java.util.function.Supplier;
 /// answers busy at once, asking for an open first if the slot is CLOSED with nothing running. A use of a
 /// CLOSED slot within [#LAST_OPEN_KEPT] of an open that failed gets that open's failure, so a failing volume is
 /// tried once a second, not on every retry.
+///
+/// An open needs a writer permit, held until its writer's close is recorded, and a flush or a close that commits
+/// needs one of its volume's commit permits while it runs (D4). An operation waiting for its permit holds no
+/// thread: it is started when the permit is given to it, and if it has since been dropped or replaced it gives
+/// the permit straight back. Permits are given back only once the lock is let go, as giving one starts other
+/// work.
 ///
 /// Every database write that must follow the slot's work, a close's record, undoing a failed open, and giving
 /// up a prune's lease, is a record: the slot's own operation, tried again until the database answers. While
@@ -73,6 +82,25 @@ final class ShardSlot {
 
     // All guarded by lock.
     private State state = State.CLOSED;
+    // What to do once the lock is let go, e.g. give back a permit, as that may start other work.
+    private final List<Runnable> afterUnlock = new ArrayList<>();
+    // The volume of the writer, whose commit permits its flushes and closes take, or null if not known.
+    private Integer volumeId;
+    // Set while the running operation waits for its permit, with no thread, and when it began to wait.
+    private boolean awaitingPermit;
+    private long permitWaitSinceMs;
+    // Counts the operations started with permits, so that work given a permit after its operation has been
+    // dropped or replaced gives the permit back.
+    private long ticket;
+    // The writer permits the slot holds one of, from its open until its close is recorded, or null.
+    private Permits heldWriterPermits;
+    // The close running or waiting for its permit.
+    private Close runningClose;
+    // Set when a flush was asked for while an offered close waited for its permit, so that the flush runs if
+    // the offer is dropped.
+    private boolean closeFlushJoined;
+    // When a use, or a caller, last asked for the open waiting for a writer permit.
+    private long openWantedMs;
     // The writer while OPEN, kept while it is closed and its close recorded, so that a hang can be seen.
     private IndexShardWriter writer;
     // Whether the writer holds the shard's lease.
@@ -141,7 +169,7 @@ final class ShardSlot {
         try {
             return state;
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -151,7 +179,7 @@ final class ShardSlot {
         try {
             return running;
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -163,7 +191,7 @@ final class ShardSlot {
                     ? 0
                     : runningSinceMs;
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -175,7 +203,7 @@ final class ShardSlot {
                     ? null
                     : waiting.operation();
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -225,13 +253,14 @@ final class ShardSlot {
     void purge(final Runnable purge) {
         lock.lock();
         try {
-            if (state != State.OPEN || running == Operation.FLUSH || running == Operation.CLOSE) {
+            if (state != State.OPEN
+                || ((running == Operation.FLUSH || running == Operation.CLOSE) && !awaitingPermit)) {
                 throw new ShardBusyException("Unable to purge index shard " + indexShardId
                                              + " as its writer is committing");
             }
             purges++;
         } finally {
-            lock.unlock();
+            unlock();
         }
         try {
             purge.run();
@@ -241,7 +270,7 @@ final class ShardSlot {
                 purges--;
                 changed.signalAll();
             } finally {
-                lock.unlock();
+                unlock();
             }
         }
     }
@@ -257,7 +286,7 @@ final class ShardSlot {
                     ? Optional.ofNullable(writer)
                     : Optional.empty();
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -269,13 +298,14 @@ final class ShardSlot {
     CompletableFuture<Boolean> requestOpen() {
         lock.lock();
         try {
-            if (retired) {
+            if (retired || (state == State.CLOSED && running == null && operations.isStopping())) {
                 return CompletableFuture.completedFuture(false);
             }
             if (state == State.OPEN && running == null && waiting == null) {
                 return CompletableFuture.completedFuture(true);
             }
             if (running == Operation.OPEN) {
+                openWantedMs = clock.getAsLong();
                 return openResult;
             }
             if (state != State.CLOSED || running != null || waiting != null || isLastOpenKept()) {
@@ -283,7 +313,7 @@ final class ShardSlot {
             }
             return startOpen();
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -296,6 +326,10 @@ final class ShardSlot {
         lock.lock();
         try {
             if (closeResult != null) {
+                if (isOfferAwaitingPermit()) {
+                    // So that a flush runs in its place if the offer is dropped.
+                    closeFlushJoined = true;
+                }
                 return closeResult;
             }
             if (waiting != null) {
@@ -313,11 +347,15 @@ final class ShardSlot {
             if (running == null) {
                 return startFlush();
             }
+            if (running == Operation.FLUSH && awaitingPermit) {
+                // Not begun, so it commits the latest documents too.
+                return flushResult;
+            }
             // A flush running, which may have begun before the latest documents.
             waiting = new Request(Operation.FLUSH, null, new CompletableFuture<>(), false);
             return waiting.result();
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -374,8 +412,17 @@ final class ShardSlot {
         lock.lock();
         try {
             if (closeResult != null) {
+                if (running == Operation.CLOSE && awaitingPermit) {
+                    replaceCloseAwaitingPermit(close);
+                }
                 // The same close.
                 return closeResult;
+            }
+            if (state == State.OPEN && running == Operation.FLUSH && awaitingPermit && close.rollback()
+                && close.applies(writer, users, lastUsedMs)) {
+                // A rollback needs no permit, so it doesn't wait for the flush's. Its callers, and those of a
+                // request waiting behind it, get the rollback's result.
+                return rollBackInPlaceOfFlush(close);
             }
             if (waiting != null && waiting.operation() == Operation.CLOSE) {
                 if ((waiting.close().isOffer() && !close.isOffer())
@@ -390,6 +437,15 @@ final class ShardSlot {
                 }
                 return waiting.result();
             }
+            if (running == Operation.OPEN && awaitingPermit && close.isOffer()) {
+                // Dropped, as a use asked for the open.
+                return CompletableFuture.completedFuture(false);
+            }
+            if (running == Operation.OPEN && awaitingPermit) {
+                // In its place: nothing is opened, so there is nothing to close.
+                cancelOpenAwaitingPermit();
+                return CompletableFuture.completedFuture(true);
+            }
             if (running == Operation.OPEN) {
                 // Closes what the open opens.
                 waiting = new Request(Operation.CLOSE, close, new CompletableFuture<>(), false);
@@ -400,7 +456,8 @@ final class ShardSlot {
                 return CompletableFuture.completedFuture(true);
             }
             if (running == Operation.FLUSH) {
-                // In place of a flush waiting, whose caller then gets the close's result.
+                // In place of a flush waiting, whose caller then gets the close's result. A close that must
+                // happen takes the place of a flush waiting for its permit when the permit is given.
                 final CompletableFuture<Boolean> result = waiting == null
                         ? new CompletableFuture<>()
                         : waiting.result();
@@ -409,7 +466,7 @@ final class ShardSlot {
             }
             return startClose(close, new CompletableFuture<>(), false);
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -430,7 +487,7 @@ final class ShardSlot {
             start("Pruning index shard " + indexShardId, () -> runPrune(work));
             return true;
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -449,8 +506,74 @@ final class ShardSlot {
                     startRecord(record, null);
                 }
             } finally {
-                lock.unlock();
+                unlock();
             }
+        }
+    }
+
+    /// @return When the running operation began to wait for its permit, in epoch milliseconds, or null if it is
+    /// not waiting for one.
+    Long getPermitWaitSinceMs() {
+        lock.lock();
+        try {
+            return awaitingPermit
+                    ? permitWaitSinceMs
+                    : null;
+        } finally {
+            unlock();
+        }
+    }
+
+    /// @return The volume of the open writer, whose commit permits its flushes and closes take, or null.
+    Integer getVolumeId() {
+        lock.lock();
+        try {
+            return volumeId;
+        } finally {
+            unlock();
+        }
+    }
+
+    /// @return True while a close that will free the writer is under way: one running that is not waiting for
+    /// its permit, or one being recorded.
+    boolean isCloseUnderWay() {
+        lock.lock();
+        try {
+            return (running == Operation.CLOSE && !awaitingPermit)
+                   || (running == Operation.RECORD && state == State.OPEN);
+        } finally {
+            unlock();
+        }
+    }
+
+    /// @return True while an open waits for a writer permit.
+    boolean isOpenAwaitingPermit() {
+        lock.lock();
+        try {
+            return running == Operation.OPEN && awaitingPermit;
+        } finally {
+            unlock();
+        }
+    }
+
+    /// Drops an open waiting for a writer permit that no use has asked for within the given time, so that an
+    /// open nobody wants any more doesn't close another writer and hold a lease (D4).
+    ///
+    /// @param nowMs    The time now, in epoch milliseconds.
+    /// @param wantedMs How long an open may go without being asked for, `busyShardWait`.
+    /// @return True if the open was dropped.
+    boolean dropUnwantedOpen(final long nowMs, final Duration wantedMs) {
+        lock.lock();
+        try {
+            if (running == Operation.OPEN && awaitingPermit && nowMs - openWantedMs > wantedMs.toMillis()) {
+                LOGGER.debug("Dropped the open of index shard {} waiting for a writer permit as no use has "
+                             + "asked for it within {}", indexShardId, wantedMs);
+                cancelOpenAwaitingPermit();
+                return true;
+            }
+            return false;
+        } finally {
+            unlock();
         }
     }
 
@@ -470,7 +593,7 @@ final class ShardSlot {
             }
             return retired;
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -483,7 +606,7 @@ final class ShardSlot {
                    || running == Operation.OPEN
                    || running == Operation.PRUNE;
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -493,7 +616,7 @@ final class ShardSlot {
         try {
             return running == Operation.RECORD;
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -503,7 +626,7 @@ final class ShardSlot {
         try {
             return users > 0;
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -517,7 +640,7 @@ final class ShardSlot {
         try {
             return isBusyLocked();
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -553,7 +676,7 @@ final class ShardSlot {
                 return true;
             }
         } finally {
-            lock.unlock();
+            unlock();
         }
         return isHung(nowNanos, readWriteLimit, syncLimit);
     }
@@ -566,7 +689,7 @@ final class ShardSlot {
             retryRecordNow = running == Operation.RECORD;
             changed.signalAll();
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -578,7 +701,7 @@ final class ShardSlot {
             abandonRecords = true;
             changed.signalAll();
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -588,7 +711,7 @@ final class ShardSlot {
         try {
             return lastUsedMs;
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -598,7 +721,7 @@ final class ShardSlot {
         try {
             return lastFlushedMs;
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -608,7 +731,7 @@ final class ShardSlot {
         try {
             return state == State.OPEN && closeResult == null && lastUsedMs >= lastFlushedMs;
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -620,12 +743,15 @@ final class ShardSlot {
                    + (running == null
                     ? ""
                     : ", " + running)
+                   + (awaitingPermit
+                    ? " waiting for a permit"
+                    : "")
                    + (waiting == null
                     ? ""
                     : ", then " + waiting.operation())
                    + "}";
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -639,6 +765,10 @@ final class ShardSlot {
                 // Ends the run, as this node is closing every writer.
                 throw new NodeStoppingException("Unable to use index shard " + indexShardId
                                                 + " as this node is stopping");
+            }
+            if (state == State.OPEN && isOfferAwaitingPermit()) {
+                // An offer that has not begun, dropped as the slot is used.
+                dropOfferAwaitingPermit();
             }
             if (state == State.OPEN && (running == null || running == Operation.FLUSH) && !isCloseWaiting()) {
                 if (leased && operations.isLeaseUntrusted(indexShardId)) {
@@ -669,9 +799,14 @@ final class ShardSlot {
                 throw new ShardBusyException("Unable to use index shard " + indexShardId
                                              + " as its writer is being opened");
             }
+            if (running == Operation.OPEN && awaitingPermit) {
+                openWantedMs = clock.getAsLong();
+                throw new ShardBusyException("Unable to use index shard " + indexShardId + " as its open is "
+                                             + "waiting for a writer permit, as the most writers are open");
+            }
             throw new ShardBusyException("Unable to use index shard " + indexShardId + " as it is busy: " + this);
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -686,7 +821,7 @@ final class ShardSlot {
                 changed.signalAll();
             }
         } finally {
-            lock.unlock();
+            unlock();
         }
     }
 
@@ -698,7 +833,7 @@ final class ShardSlot {
     // Called holding the lock.
     private boolean isBusyLocked() {
         return running == Operation.OPEN
-               || running == Operation.CLOSE
+               || (running == Operation.CLOSE && !isOfferAwaitingPermit())
                || running == Operation.PRUNE
                || running == Operation.RECORD
                || isCloseWaiting();
@@ -714,6 +849,142 @@ final class ShardSlot {
     private void dropWaitingOffer() {
         LOGGER.debug("Dropped the offered close of index shard {} as it is in use", indexShardId);
         waiting = new Request(Operation.FLUSH, null, waiting.result(), false);
+    }
+
+    // Called holding the lock. An offered close that has not begun, as it waits for its permit.
+    private boolean isOfferAwaitingPermit() {
+        return running == Operation.CLOSE && awaitingPermit && runningClose != null && runningClose.isOffer();
+    }
+
+    // Called holding the lock. The work queued for the permit gives it back when it is given one. A flush asked
+    // for while the offer waited runs in its place.
+    private void dropOfferAwaitingPermit() {
+        LOGGER.debug("Dropped the offered close of index shard {} as it is in use", indexShardId);
+        final CompletableFuture<Boolean> result = closeResult;
+        final boolean flushJoined = closeFlushJoined;
+        ticket++;
+        awaitingPermit = false;
+        closeResult = null;
+        runningClose = null;
+        closeFlushJoined = false;
+        running = null;
+        changed.signalAll();
+        if (flushJoined) {
+            startFlush().whenComplete((flushed, e) -> result.complete(Boolean.TRUE.equals(flushed)));
+        } else {
+            result.complete(false);
+        }
+    }
+
+    // Called holding the lock. Nothing has been opened, and the work queued for the permit gives it back when it
+    // is given one.
+    private void cancelOpenAwaitingPermit() {
+        ticket++;
+        awaitingPermit = false;
+        final CompletableFuture<Boolean> result = openResult;
+        openResult = null;
+        result.complete(false);
+        endOperation();
+    }
+
+    // Called holding the lock, with a close waiting for its permit. A close that must happen takes the place of
+    // one that may not, keeping its place in the queue for the permit. A rollback needs no permit, so it starts
+    // at once in place of a close that would commit.
+    private void replaceCloseAwaitingPermit(final Close close) {
+        if (!close.applies(writer, users, lastUsedMs)) {
+            // E.g. a close of a writer that has since been replaced, which leaves the close waiting as it is.
+            return;
+        }
+        if (close.rollback() && !runningClose.rollback()) {
+            launchClose(runningClose.isOffer() || !close.isOffer()
+                    ? close
+                    : runningClose.withRollback(), closeResult);
+        } else if ((runningClose.isOffer() && !close.isOffer())
+                   || (close.isUnconditional() && !runningClose.isUnconditional())) {
+            runningClose = runningClose.rollback()
+                    ? close.withRollback()
+                    : close;
+        }
+    }
+
+    // Called holding the lock, with a flush waiting for its permit. The rollback starts at once, and the flush's
+    // callers, and those of any request waiting behind it, get its result.
+    private CompletableFuture<Boolean> rollBackInPlaceOfFlush(final Close close) {
+        final CompletableFuture<Boolean> flushCallers = flushResult;
+        final CompletableFuture<Boolean> result = waiting == null
+                ? new CompletableFuture<>()
+                : waiting.result();
+        ticket++;
+        awaitingPermit = false;
+        flushResult = null;
+        waiting = null;
+        launchClose(close, result);
+        result.whenComplete((closed, e) -> flushCallers.complete(Boolean.TRUE.equals(closed)));
+        return result;
+    }
+
+    // Called holding the lock. Starts the running operation's work once it holds a permit from the given
+    // permits, if any: at once, letting the lock go while it starts, or else when a permit is given to it,
+    // holding no thread meanwhile. Returns true if it waits for the permit.
+    private boolean startWithPermit(final String name, final Permits permits, final LongConsumer work) {
+        final long workTicket = ++ticket;
+        final Runnable run = () -> work.accept(workTicket);
+        if (permits == null || permits.acquireOrWait(() -> operations.start(name, run))) {
+            awaitingPermit = false;
+            start(name, run);
+            return false;
+        }
+        awaitingPermit = true;
+        permitWaitSinceMs = clock.getAsLong();
+        return true;
+    }
+
+    // Called holding the lock, as work that holds a permit begins. Returns false if its operation has since
+    // been dropped or replaced, giving the permit back.
+    private boolean beginPermitted(final long workTicket, final Permits permits) {
+        if (workTicket != ticket) {
+            releaseAfterUnlock(permits);
+            return false;
+        }
+        if (awaitingPermit) {
+            // The time the operation has run is from when it got its permit, as a wait for one is never hung.
+            awaitingPermit = false;
+            runningSinceMs = clock.getAsLong();
+        }
+        return true;
+    }
+
+    // Called holding the lock.
+    private void releaseAfterUnlock(final Permits permits) {
+        if (permits != null) {
+            afterUnlock.add(permits::release);
+        }
+    }
+
+    // Called holding the lock.
+    private void releaseWriterPermit() {
+        releaseAfterUnlock(heldWriterPermits);
+        heldWriterPermits = null;
+    }
+
+    // Lets the lock go, then does what was put off until it was, e.g. giving back permits.
+    private void unlock() {
+        final List<Runnable> actions;
+        if (lock.getHoldCount() == 1 && !afterUnlock.isEmpty()) {
+            actions = new ArrayList<>(afterUnlock);
+            afterUnlock.clear();
+        } else {
+            actions = List.of();
+        }
+        lock.unlock();
+        for (final Runnable action : actions) {
+            try {
+                action.run();
+            } catch (final RuntimeException | Error e) {
+                LOGGER.error(() -> LogUtil.message("Error giving back a permit of index shard {}", indexShardId),
+                        e);
+            }
+        }
     }
 
     // Called holding the lock.
@@ -751,11 +1022,26 @@ final class ShardSlot {
         setRunning(Operation.OPEN);
         final CompletableFuture<Boolean> result = new CompletableFuture<>();
         openResult = result;
-        start("Opening index shard " + indexShardId, () -> runOpen(result));
+        openWantedMs = clock.getAsLong();
+        final Permits permits = operations.getWriterPermits();
+        if (startWithPermit("Opening index shard " + indexShardId, permits,
+                workTicket -> runOpen(result, workTicket, permits))) {
+            // So that a writer is closed to make way for it, once the lock is let go.
+            afterUnlock.add(operations::onWaitingForWriterPermit);
+        }
         return result;
     }
 
-    private void runOpen(final CompletableFuture<Boolean> result) {
+    private void runOpen(final CompletableFuture<Boolean> result, final long workTicket, final Permits permits) {
+        lock.lock();
+        try {
+            if (!beginPermitted(workTicket, permits)) {
+                return;
+            }
+            heldWriterPermits = permits;
+        } finally {
+            unlock();
+        }
         final OpenResult opened = openQuietly();
         lock.lock();
         try {
@@ -764,6 +1050,7 @@ final class ShardSlot {
             if (opened.writer() != null) {
                 writer = opened.writer();
                 leased = opened.leased();
+                volumeId = opened.volumeId();
                 state = State.OPEN;
                 lastFlushedMs = clock.getAsLong();
                 lastOpenFailure = null;
@@ -774,6 +1061,8 @@ final class ShardSlot {
                 return;
             }
             lastOpenFailure = opened.failure();
+            // Nothing is open, so the permit goes.
+            releaseWriterPermit();
             final Record record;
             if (opened.markCorrupt() != null && corruptOnce) {
                 // Corrupt at two opens a second apart, so not a read that failed for a moment.
@@ -792,7 +1081,7 @@ final class ShardSlot {
                 endOperation();
             }
         } finally {
-            lock.unlock();
+            unlock();
         }
         if (opened.failure() instanceof Error) {
             LOGGER.error(() -> LogUtil.message("Error opening index shard {}", indexShardId), opened.failure());
@@ -870,22 +1159,53 @@ final class ShardSlot {
         final CompletableFuture<Boolean> result = new CompletableFuture<>();
         flushResult = result;
         final IndexShardWriter flushing = writer;
-        start("Flushing index shard " + indexShardId, () -> runFlush(flushing, result));
+        final Permits permits = operations.getCommitPermits(volumeId);
+        startWithPermit("Flushing index shard " + indexShardId, permits,
+                workTicket -> runFlush(flushing, result, workTicket, permits));
         return result;
     }
 
-    private void runFlush(final IndexShardWriter flushing, final CompletableFuture<Boolean> result) {
+    private void runFlush(final IndexShardWriter flushing,
+                          final CompletableFuture<Boolean> result,
+                          final long workTicket,
+                          final Permits permits) {
         boolean committed = false;
         final long startMs;
         lock.lock();
         try {
+            if (!beginPermitted(workTicket, permits)) {
+                return;
+            }
+            if (waiting != null
+                && waiting.operation() == Operation.CLOSE
+                && !waiting.close().isOffer()
+                && waiting.close().applies(writer, users, lastUsedMs)) {
+                // A close asked for while the flush waited for its permit takes its place, and the permit with
+                // it, so flushes never hold a close off. The flush's callers get the close's result.
+                final Request close = waiting;
+                waiting = null;
+                flushResult = null;
+                setRunning(Operation.CLOSE);
+                runningClose = close.close();
+                closeResult = close.result();
+                closeFlushJoined = false;
+                final long closeTicket = ++ticket;
+                close.result().whenComplete((closed, e) -> result.complete(Boolean.TRUE.equals(closed)));
+                unlock();
+                try {
+                    runClose(close.result(), closeTicket, permits);
+                } finally {
+                    lock.lock();
+                }
+                return;
+            }
             // A purge under way holds the writer's lock, which the commit would otherwise wait behind.
             while (purges > 0) {
                 changed.awaitUninterruptibly();
             }
             startMs = clock.getAsLong();
         } finally {
-            lock.unlock();
+            unlock();
         }
         try {
             flushing.flush();
@@ -907,9 +1227,10 @@ final class ShardSlot {
                             : waiting.result(), waiting != null);
                 }
                 result.complete(committed);
+                releaseAfterUnlock(permits);
                 endOperation();
             } finally {
-                lock.unlock();
+                unlock();
             }
         }
     }
@@ -932,17 +1253,33 @@ final class ShardSlot {
             }
             return result;
         }
-        setRunning(Operation.CLOSE);
-        closeResult = result;
-        start("Closing index shard " + indexShardId, () -> runClose(close, result));
+        launchClose(close, result);
         return result;
     }
 
-    private void runClose(final Close close, final CompletableFuture<Boolean> result) {
+    // Called holding the lock, with the slot OPEN. A close that commits waits for its volume's commit permit.
+    private void launchClose(final Close close, final CompletableFuture<Boolean> result) {
+        setRunning(Operation.CLOSE);
+        runningClose = close;
+        closeResult = result;
+        closeFlushJoined = false;
+        final Permits permits = close.rollback()
+                ? null
+                : operations.getCommitPermits(volumeId);
+        startWithPermit("Closing index shard " + indexShardId, permits,
+                workTicket -> runClose(result, workTicket, permits));
+    }
+
+    private void runClose(final CompletableFuture<Boolean> result, final long workTicket, final Permits permits) {
         final IndexShardWriter closing;
         final boolean closingLeased;
+        final Close close;
         lock.lock();
         try {
+            if (!beginPermitted(workTicket, permits)) {
+                return;
+            }
+            close = runningClose;
             // No new use starts once a close runs. Not interruptible, as a close that has begun must end.
             while (users > 0) {
                 changed.awaitUninterruptibly();
@@ -950,7 +1287,7 @@ final class ShardSlot {
             closing = writer;
             closingLeased = leased;
         } finally {
-            lock.unlock();
+            unlock();
         }
         // Rolled back, not committed, while the lease is too old to trust, as another node may by now have the
         // shard (D4).
@@ -963,17 +1300,22 @@ final class ShardSlot {
         } finally {
             lock.lock();
             try {
+                // The commit is over, so the volume's permit goes before the record.
+                releaseAfterUnlock(permits);
                 final String corruptReason = judgeCorruption(closing);
                 startRecord(recordCloseQuietly(closing, closingLeased, corruptReason), () -> {
-                    // Called holding the lock once the close is recorded.
+                    // Called holding the lock once the close is recorded, when the writer's permit goes.
+                    releaseWriterPermit();
                     writer = null;
                     leased = false;
+                    volumeId = null;
                     state = State.CLOSED;
                     closeResult = null;
+                    runningClose = null;
                     result.complete(isClosedCleanly(closing));
                 });
             } finally {
-                lock.unlock();
+                unlock();
             }
         }
     }
@@ -987,7 +1329,7 @@ final class ShardSlot {
                                    || running == Operation.PRUNE;
         setRunning(Operation.RECORD);
         if (sameThread) {
-            lock.unlock();
+            unlock();
             try {
                 runRecord(record, onRecorded);
             } finally {
@@ -1041,7 +1383,7 @@ final class ShardSlot {
                 awaitRetry(thisWaitMs);
                 waitMs = Math.min(waitMs * 2, operations.getLongestRecordWait().toMillis());
             } finally {
-                lock.unlock();
+                unlock();
             }
         }
     }
@@ -1092,7 +1434,7 @@ final class ShardSlot {
 
     // Called holding the lock, which is let go while the work starts.
     private void start(final String name, final Runnable work) {
-        lock.unlock();
+        unlock();
         try {
             operations.start(name, work);
         } finally {
@@ -1215,6 +1557,18 @@ final class ShardSlot {
         /// @param work The work.
         void start(String name, Runnable work);
 
+        /// @return The writer permits, of which each open holds one until its writer's close is recorded.
+        Permits getWriterPermits();
+
+        /// @param volumeId The volume, or null if not known.
+        /// @return The volume's commit permits, of which each flush, and each close that commits, holds one
+        /// while it runs.
+        Permits getCommitPermits(Integer volumeId);
+
+        /// Called, holding no lock, when an open has to wait for a writer permit, so that a writer is closed to
+        /// make way for it.
+        void onWaitingForWriterPermit();
+
         /// @return How long a record waits after its first failure, doubled after each.
         Duration getFirstRecordWait();
 
@@ -1242,21 +1596,31 @@ final class ShardSlot {
     ///
     /// @param writer      The writer, or null if the open failed.
     /// @param leased      True if the writer holds the shard's lease.
+    /// @param volumeId    The shard's volume, whose commit permits its flushes and closes take, or null.
     /// @param failure     Why the open failed, or null.
     /// @param undo        The record that undoes what a failed open did, e.g. giving up the lease, or null.
     /// @param markCorrupt For a shard found corrupt, the record that marks it so, written if it is found
     ///                    corrupt again at the next open; otherwise null.
     record OpenResult(IndexShardWriter writer,
                       boolean leased,
+                      Integer volumeId,
                       Throwable failure,
                       Record undo,
                       Record markCorrupt) {
 
         /// @param writer The writer.
         /// @param leased True if it holds the shard's lease.
-        /// @return An open that succeeded.
+        /// @return An open that succeeded, on a volume not known.
         static OpenResult opened(final IndexShardWriter writer, final boolean leased) {
-            return new OpenResult(writer, leased, null, null, null);
+            return new OpenResult(writer, leased, null, null, null, null);
+        }
+
+        /// @param writer   The writer.
+        /// @param leased   True if it holds the shard's lease.
+        /// @param volumeId The shard's volume, whose commit permits its flushes and closes take.
+        /// @return An open that succeeded.
+        static OpenResult opened(final IndexShardWriter writer, final boolean leased, final Integer volumeId) {
+            return new OpenResult(writer, leased, volumeId, null, null, null);
         }
 
         /// @param failure     Why it failed.
@@ -1264,7 +1628,7 @@ final class ShardSlot {
         /// @param markCorrupt What marks the shard corrupt, or null if it was not found corrupt.
         /// @return An open that failed.
         static OpenResult failed(final Throwable failure, final Record undo, final Record markCorrupt) {
-            return new OpenResult(null, false, failure, undo, markCorrupt);
+            return new OpenResult(null, false, null, failure, undo, markCorrupt);
         }
     }
 

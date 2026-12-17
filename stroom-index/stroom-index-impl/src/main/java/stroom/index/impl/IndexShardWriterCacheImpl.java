@@ -32,11 +32,8 @@ import stroom.index.shared.LuceneVersion;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.api.NodeInfo;
 import stroom.security.api.SecurityContext;
-import stroom.task.api.ExecutorProvider;
 import stroom.task.api.TaskContextFactory;
 import stroom.task.api.TerminateHandlerFactory;
-import stroom.task.api.ThreadPoolImpl;
-import stroom.task.shared.ThreadPool;
 import stroom.util.HasHealthCheck;
 import stroom.util.concurrent.ThreadUtil;
 import stroom.util.concurrent.UncheckedInterruptedException;
@@ -80,6 +77,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -93,7 +92,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(IndexShardWriterCacheImpl.class);
 
-    private static final ThreadPool THREAD_POOL = new ThreadPoolImpl("Index Shard Writer Cache", 3);
     // How soon a record that failed is first tried again, doubling up to the longest wait (D4).
     private static final Duration RECORD_FIRST_WAIT = Duration.ofSeconds(1);
     private static final Duration RECORD_LONGEST_WAIT = Duration.ofMinutes(1);
@@ -109,7 +107,12 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
     // The shortest time since the last sweep that is late, whatever maxCommitAge is, as the job runs every
     // minute.
     private static final Duration MIN_SWEEP_LATENESS = Duration.ofMinutes(2);
-    // Set while a slot's operation runs on the thread that asked for it, as the pool refused it.
+    // How many flushes and closes may commit at once on each volume, so that a node with hundreds of open
+    // writers doesn't flood a volume, and a volume that hangs holds up only its own shards (D4).
+    static final int COMMIT_PERMITS_PER_VOLUME = 8;
+    // How often the warnings that the most writers are open are given.
+    private static final Duration CEILING_WARNING_INTERVAL = Duration.ofMinutes(10);
+    // Set while a slot's operation runs on the thread that asked for it, as no thread could be started.
     private static final ThreadLocal<Boolean> RUNNING_REFUSED_WORK = ThreadLocal.withInitial(() -> false);
 
     private final NodeInfo nodeInfo;
@@ -143,6 +146,17 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
     private volatile long lastSweepMs;
     // When the sweep last warned that each shard's work has hung, so that it warns at most once a minute each.
     private final Map<Long, Long> hangWarnedMs = new ConcurrentHashMap<>();
+    // When the sweep last warned that each shard's operation has waited too long for a permit.
+    private final Map<Long, Long> permitWaitWarnedMs = new ConcurrentHashMap<>();
+    // The writer permits, twice maxOpenWriters, which hold the ceiling on open writers (D4).
+    private final Permits writerPermits;
+    // Each volume's commit permits, by volume id, with -1 for a volume not known.
+    private final Map<Integer, Permits> commitPermits = new ConcurrentHashMap<>();
+    // The asks for closes to make way for opens waiting for a writer permit, while one thread makes them.
+    private final AtomicInteger ceilingCloseAsks = new AtomicInteger();
+    // When the warnings that the most writers are open were last given.
+    private final AtomicLong ceilingWarnedMs = new AtomicLong(Long.MIN_VALUE / 2);
+    private final AtomicLong overLimitWarnedMs = new AtomicLong(Long.MIN_VALUE / 2);
     // Set while a close of the least used writers, queued as a writer opened, has still to run.
     private final AtomicBoolean limitingOpenWriters = new AtomicBoolean();
     // What the slots call on to do their work. Not exposed, as only a slot may do so.
@@ -178,6 +192,24 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         }
 
         @Override
+        public Permits getWriterPermits() {
+            return writerPermits;
+        }
+
+        @Override
+        public Permits getCommitPermits(final Integer volumeId) {
+            return commitPermits.computeIfAbsent(volumeId == null
+                    ? -1
+                    : volumeId, k -> new Permits(COMMIT_PERMITS_PER_VOLUME));
+        }
+
+        @Override
+        public void onWaitingForWriterPermit() {
+            warnAtCeiling();
+            askCeilingCloses();
+        }
+
+        @Override
         public Duration getFirstRecordWait() {
             return firstRecordWait;
         }
@@ -193,7 +225,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                                      final Provider<IndexWriterConfig> indexWriterConfigProvider,
                                      final LuceneIndexDocCache luceneIndexDocCache,
                                      final IndexShardDao indexShardDao,
-                                     final ExecutorProvider executorProvider,
                                      final TaskContextFactory taskContextFactory,
                                      final SecurityContext securityContext,
                                      final PathCreator pathCreator,
@@ -204,7 +235,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                 indexWriterConfigProvider,
                 luceneIndexDocCache,
                 indexShardDao,
-                executorProvider,
+                IndexShardWriterCacheImpl::startDaemonThread,
                 taskContextFactory,
                 securityContext,
                 pathCreator,
@@ -214,13 +245,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                 System::currentTimeMillis);
     }
 
-    /// Creates the slot map with the given clock, for tests of the sweep.
+    /// Creates the slot map with the given way to start operations and clock, for tests.
     ///
     /// @param nodeInfo                      This node.
     /// @param indexWriterConfigProvider     The writer settings.
     /// @param luceneIndexDocCache           The indexes.
     /// @param indexShardDao                 The shards.
-    /// @param executorProvider              Gives the pool that flushes and closes run on.
+    /// @param executor                      Starts each of the slots' operations on a thread of its own.
     /// @param taskContextFactory            Makes the contexts flushes and closes run in.
     /// @param securityContext               Runs work as the processing user.
     /// @param pathCreator                   Finds the shards' directories.
@@ -232,7 +263,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                               final Provider<IndexWriterConfig> indexWriterConfigProvider,
                               final LuceneIndexDocCache luceneIndexDocCache,
                               final IndexShardDao indexShardDao,
-                              final ExecutorProvider executorProvider,
+                              final Executor executor,
                               final TaskContextFactory taskContextFactory,
                               final SecurityContext securityContext,
                               final PathCreator pathCreator,
@@ -244,7 +275,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         this.indexWriterConfigProvider = indexWriterConfigProvider;
         this.luceneIndexDocCache = luceneIndexDocCache;
         this.indexShardDao = indexShardDao;
-        this.executor = executorProvider.get(THREAD_POOL);
+        this.executor = executor;
         this.taskContextFactory = taskContextFactory;
         this.securityContext = securityContext;
         this.pathCreator = pathCreator;
@@ -253,6 +284,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         this.commitRecorder = commitRecorder;
         this.clock = clock;
         this.lastSweepMs = clock.getAsLong();
+        this.writerPermits = new Permits(getWriterPermitCount(indexWriterConfigProvider.get()));
 
         // A shard whose lease has gone must not be written to again. Closing its writer discards what it has
         // not committed, as the writer finds the lease is no longer held.
@@ -284,6 +316,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
     void setRecordWaits(final Duration first, final Duration longest) {
         this.firstRecordWait = first;
         this.longestRecordWait = longest;
+    }
+
+    /// @return The writer permits, which hold the ceiling on open writers, for tests.
+    Permits getWriterPermits() {
+        return writerPermits;
     }
 
     /// Sets how long shutdown waits for records once every writer has closed, for tests.
@@ -643,7 +680,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                 final long openedMs = writer.getCreationTime();
                 LOGGER.debug(() -> LogUtil.message("Opened {} in {}ms",
                         indexShardId, System.currentTimeMillis() - openedMs));
-                return OpenResult.opened(writer, leased);
+                return OpenResult.opened(writer, leased, NullSafe.get(indexShard.getVolume(), IndexVolume::getId));
 
             } catch (final RuntimeException | Error e) {
                 if (writer != null) {
@@ -1068,8 +1105,129 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         if (open.size() > config.getMaxOpenWriters() && limitingOpenWriters.compareAndSet(false, true)) {
             closeLeastUsedInBackground(open);
         }
+        writerPermits.setCapacity(getWriterPermitCount(config));
+        dropUnwantedOpens(nowMs);
+        // Asked again, in case none qualified when the opens began to wait, or the closes haven't started.
+        closeForWaitingOpens(config);
         warnOfHungWork(config, nowMs);
+        warnOfLongPermitWaits(config, nowMs);
         startPrunes();
+    }
+
+    private static int getWriterPermitCount(final IndexWriterConfig config) {
+        return 2 * Math.max(1, config.getMaxOpenWriters());
+    }
+
+    // Drops the opens waiting for a writer permit that no use has asked for within busyShardWait.
+    private void dropUnwantedOpens(final long nowMs) {
+        slots.values().forEach(slot -> slot.dropUnwantedOpen(nowMs, ActiveShards.DEFAULT_BUSY_SHARD_WAIT));
+    }
+
+    // Warns, at most every ten minutes, that opens wait for a writer permit, as twice maxOpenWriters are open.
+    private void warnAtCeiling() {
+        final long nowMs = clock.getAsLong();
+        final long warnedMs = ceilingWarnedMs.get();
+        if (nowMs - warnedMs >= CEILING_WARNING_INTERVAL.toMillis() || warnedMs > nowMs) {
+            if (ceilingWarnedMs.compareAndSet(warnedMs, nowMs)) {
+                LOGGER.warn("Index shard writers are waiting to open as {} are open, twice the property "
+                            + "stroom.index.writer.maxOpenWriters. Each waiting open closes the writer used least "
+                            + "lately. Raise maxOpenWriters if this node has the memory for more writers",
+                        writerPermits.getCapacity());
+            }
+        }
+    }
+
+    // Has one thread at a time ask for the closes, so that many opens waiting at once don't each scan the slots
+    // on a thread of their own. Asked once an open has to wait, without the slot's lock.
+    private void askCeilingCloses() {
+        if (ceilingCloseAsks.getAndIncrement() == 0) {
+            final boolean queued = runInBackground("Closing index shard writers for waiting opens", () -> {
+                do {
+                    try {
+                        closeForWaitingOpens(indexWriterConfigProvider.get());
+                    } catch (final RuntimeException e) {
+                        LOGGER.error(e::getMessage, e);
+                    }
+                } while (ceilingCloseAsks.decrementAndGet() > 0);
+            });
+            if (!queued) {
+                ceilingCloseAsks.set(0);
+            }
+        }
+    }
+
+    // Asks for one close of an open writer for each open waiting for a writer permit, less the closes already
+    // asked for, so that each waiting open closes one writer (D4). The writer used least lately with no uses is
+    // closed, whatever its idle time, leaving out those whose work has hung and those on a volume with no free
+    // commit permit, so that a hung volume's idle writers don't take the closes. The close is not an offer, so it
+    // isn't dropped if the writer is used.
+    private void closeForWaitingOpens(final IndexWriterConfig config) {
+        final long waitingOpens = countSlots(ShardSlot::isOpenAwaitingPermit);
+        if (waitingOpens == 0) {
+            return;
+        }
+        final long nowNanos = System.nanoTime();
+        final Duration syncLimit = getSyncLimit(config);
+        // The closes that have started and not hung, and those being recorded, will free a writer soon. Those
+        // that wait for a permit, offers, which may be dropped, and hung ones are not counted.
+        long needed = waitingOpens - countSlots(slot -> slot.isCloseUnderWay()
+                                                        && !slot.isHung(nowNanos,
+                ActiveShards.DEFAULT_BUSY_SHARD_WAIT,
+                syncLimit));
+        if (needed <= 0) {
+            return;
+        }
+        final List<LastUse> leastUsedFirst = slots.values()
+                .stream()
+                .filter(slot -> slot.getState() == State.OPEN
+                                && slot.getRunning() != Operation.RECORD
+                                && !isClosing(slot)
+                                && !slot.isInUse()
+                                && !slot.isHung(nowNanos, ActiveShards.DEFAULT_BUSY_SHARD_WAIT, syncLimit)
+                                && hasFreeCommitPermit(slot))
+                .map(slot -> new LastUse(slot, slot.getLastUsedMs()))
+                .sorted(Comparator.comparingLong(LastUse::lastUsedMs))
+                .toList();
+        for (final LastUse lastUse : leastUsedFirst) {
+            if (needed <= 0) {
+                break;
+            }
+            LOGGER.debug("Closing index shard {} to make way for an open waiting for a writer permit",
+                    lastUse.slot().getIndexShardId());
+            lastUse.slot().requestClose();
+            needed--;
+        }
+    }
+
+    private boolean hasFreeCommitPermit(final ShardSlot slot) {
+        final Integer volumeId = slot.getVolumeId();
+        final Permits permits = commitPermits.get(volumeId == null
+                ? -1
+                : volumeId);
+        return permits == null || permits.getFree() > 0;
+    }
+
+    // Warns, at most once a minute for each shard, of an operation that has waited for a permit for longer than
+    // maxCommitAge, as the permits are then held by work that is slow or has hung.
+    private void warnOfLongPermitWaits(final IndexWriterConfig config, final long nowMs) {
+        final long limitMs = config.getMaxCommitAge().toMillis();
+        permitWaitWarnedMs.keySet().retainAll(slots.keySet());
+        slots.forEach((indexShardId, slot) -> {
+            final Long sinceMs = slot.getPermitWaitSinceMs();
+            if (sinceMs == null || nowMs - sinceMs <= limitMs) {
+                permitWaitWarnedMs.remove(indexShardId);
+                return;
+            }
+            final Long warnedMs = permitWaitWarnedMs.get(indexShardId);
+            if (warnedMs == null || warnedMs > nowMs || nowMs - warnedMs >= HANG_WARNING_INTERVAL.toMillis()) {
+                permitWaitWarnedMs.put(indexShardId, nowMs);
+                LOGGER.warn(() -> LogUtil.message("{} of index shard {} has waited {} for a permit, longer than "
+                                                  + "maxCommitAge {}, as the permits are held by work that is "
+                                                  + "slow or has hung",
+                        slot.getRunning(), indexShardId, Duration.ofMillis(nowMs - sinceMs),
+                        config.getMaxCommitAge()));
+            }
+        });
     }
 
     // Warns, at most once a minute for each shard, of work that has hung: a call to the shard's files in flight
@@ -1142,7 +1300,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
     }
 
     /// The health of this node's shard writers: unhealthy while any shard's work has hung, naming each with
-    /// what is running and what waits behind it, so that an operator can restart the node, or while the
+    /// what is running and what waits behind it, so that an operator can restart the node, while any shard's
+    /// operation has waited for a permit for longer than `maxCommitAge`, or while the
     /// sweep has not run for longer than `maxCommitAge`, e.g. as its job is disabled.
     ///
     /// @return The result.
@@ -1159,11 +1318,20 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                 hung.put(indexShardId, describeHang(slot, call, nowNanos, nowMs));
             }
         });
+        final Map<Long, String> waitingLong = new TreeMap<>();
+        final long maxCommitAgeMs = config.getMaxCommitAge().toMillis();
+        slots.forEach((indexShardId, slot) -> {
+            final Long sinceMs = slot.getPermitWaitSinceMs();
+            if (sinceMs != null && nowMs - sinceMs > maxCommitAgeMs) {
+                waitingLong.put(indexShardId, slot.getRunning() + " has waited "
+                                              + Duration.ofMillis(nowMs - sinceMs) + " for a permit");
+            }
+        });
         final Duration sinceLastSweep = Duration.ofMillis(Math.max(0, nowMs - lastSweepMs));
         final boolean sweepLate = isSweepLate(sinceLastSweep, config);
 
         final HealthCheck.ResultBuilder builder = HealthCheck.Result.builder();
-        if (hung.isEmpty() && !sweepLate) {
+        if (hung.isEmpty() && waitingLong.isEmpty() && !sweepLate) {
             builder.healthy();
         } else {
             builder.unhealthy();
@@ -1171,6 +1339,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
             if (!hung.isEmpty()) {
                 problems.add("The work of " + hung.size() + " index shard(s) has hung. Restart this node if it "
                              + "never ends");
+            }
+            if (!waitingLong.isEmpty()) {
+                problems.add("The work of " + waitingLong.size() + " index shard(s) has waited longer than "
+                             + config.getMaxCommitAge() + " for a permit, held by work that is slow or has hung");
             }
             if (sweepLate) {
                 problems.add("The job Index Writer Cache Sweep has not run for " + sinceLastSweep
@@ -1180,6 +1352,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         }
         return builder
                 .withDetail("hungShards", hung)
+                .withDetail("shardsWaitingLongForPermits", waitingLong)
                 .withDetail("sinceLastSweep", sinceLastSweep.toString())
                 .build();
     }
@@ -1213,7 +1386,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                     closed++;
                 }
             }
-            if (closed < excess) {
+            final long nowMs = clock.getAsLong();
+            final long warnedMs = overLimitWarnedMs.get();
+            if (closed < excess
+                && (nowMs - warnedMs >= CEILING_WARNING_INTERVAL.toMillis() || warnedMs > nowMs)
+                && overLimitWarnedMs.compareAndSet(warnedMs, nowMs)) {
                 final int stillOpen = openCount - closed;
                 LOGGER.warn("{} index shard writers are open, more than the most allowed of {}, as the others are "
                             + "in use. Configure this with property stroom.index.writer.maxOpenWriters",
@@ -1250,8 +1427,17 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         }
     }
 
-    // Starts a slot's operation in the background. If it can't be queued, e.g. after shutdown, it runs on this
-    // thread, as an operation that never runs would leave its slot busy for good.
+    // Each operation runs on a platform thread of its own, a daemon, started once it holds its permits, so that
+    // a hung one ties up only its own shard and can't keep the JVM from exiting (D9).
+    static void startDaemonThread(final Runnable work) {
+        Thread.ofPlatform()
+                .daemon()
+                .name("Index shard writer operation")
+                .start(work);
+    }
+
+    // Starts a slot's operation in the background. If it can't be started, it runs on this thread, as an
+    // operation that never runs would leave its slot busy for good.
     private void startOperation(final String name, final Runnable work) {
         if (!runInBackground(name, work)) {
             final boolean outer = RUNNING_REFUSED_WORK.get();
@@ -1264,13 +1450,18 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         }
     }
 
-    // Runs work on the pool, as the processing user. Returns false if it could not be queued.
+    // Runs work on a thread of its own, as the processing user, registered with the task manager so that it
+    // shows on the server tasks screen. Returns false if it could not be started.
     private boolean runInBackground(final String taskName, final Runnable work) {
+        // Set once the work begins, so that a failure of the work itself, where it runs on this thread, is not
+        // taken for a failure to start it.
+        final AtomicBoolean began = new AtomicBoolean();
         try {
             final Runnable runnable = securityContext.asProcessingUserResult(() -> taskContextFactory.context(
                     taskName,
                     TerminateHandlerFactory.NOOP_FACTORY,
                     taskContext -> {
+                        began.set(true);
                         try {
                             work.run();
                         } catch (final RuntimeException e) {
@@ -1279,7 +1470,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                     }));
             executor.execute(runnable);
             return true;
-        } catch (final RuntimeException e) {
+        } catch (final RuntimeException | OutOfMemoryError e) {
+            // E.g. no native thread could be made.
+            if (began.get()) {
+                throw e;
+            }
             LOGGER.error(() -> LogUtil.message("Unable to start '{}': {}", taskName, LogUtil.exceptionMessage(e)),
                     e);
             return false;
@@ -1437,7 +1632,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                 // A writer whose open was ending as the closes were asked for is open now, and its open may
                 // not have seen that the node is stopping, so it is asked to close again.
                 slots.values().forEach(slot -> {
-                    if (slot.getState() == State.OPEN) {
+                    if (slot.getState() == State.OPEN || slot.isOpenAwaitingPermit()) {
                         slot.requestClose();
                     }
                 });

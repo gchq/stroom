@@ -784,6 +784,229 @@ class TestShardSlot {
         flush.release();
     }
 
+    // Permits.
+
+    @Test
+    void testOpen_waitsForAWriterPermit_isNeverHung_andStartsWhenOneIsReleased() {
+        operations.writerPermits = takenPermits(1);
+
+        startOpen();
+
+        assertThat(slot.isOpenAwaitingPermit()).isTrue();
+        assertThat(slot.getPermitWaitSinceMs()).isEqualTo(nowMs.get());
+        assertThat(operations.writerPermitWaits).hasValue(1);
+        assertThat(operations.opens).hasValue(0);
+        // A wait for a permit is never hung, however long.
+        assertThat(slot.isHung(System.nanoTime() + Duration.ofDays(1).toNanos(), Duration.ofSeconds(1),
+                Duration.ofSeconds(1))).isFalse();
+        assertThatThrownBy(() -> slot.use(Function.identity()))
+                .isInstanceOf(ShardBusyException.class)
+                .hasMessageContaining("writer permit");
+
+        operations.writerPermits.release();
+        awaitState(State.OPEN);
+        assertThat(slot.getPermitWaitSinceMs()).isNull();
+        // Held by the open writer.
+        assertThat(operations.writerPermits.getFree()).isZero();
+    }
+
+    @Test
+    void testWriterPermit_heldUntilTheCloseIsRecorded() {
+        operations.writerPermits = new Permits(1);
+        openSlot();
+        assertThat(operations.writerPermits.getFree()).isZero();
+        final CountDownLatch records = operations.holdRecords();
+
+        final CompletableFuture<Boolean> close = slot.requestClose();
+        awaitRunning(Operation.RECORD);
+        assertThat(operations.writerPermits.getFree()).isZero();
+        records.countDown();
+
+        assertThat(close).succeedsWithin(WAIT).isEqualTo(true);
+        waitFor(() -> operations.writerPermits.getFree() == 1);
+    }
+
+    @Test
+    void testWriterPermit_givenBackWhenTheOpenFails() {
+        operations.writerPermits = new Permits(1);
+        operations.openResults.add(() -> OpenResult.failed(new IndexException("disk failing"), null, null));
+
+        startOpen();
+
+        awaitIdle();
+        waitFor(() -> operations.writerPermits.getFree() == 1);
+    }
+
+    @Test
+    void testCloseOfAnOpenWaitingForAPermit_nothingIsOpened_andThePermitIsPassedOn() {
+        operations.writerPermits = takenPermits(1);
+        startOpen();
+
+        assertThat(slot.requestClose()).isCompletedWithValue(true);
+        assertThat(slot.getRunning()).isNull();
+
+        // Given to the dropped open, which gives it straight back.
+        operations.writerPermits.release();
+        waitFor(() -> operations.writerPermits.getFree() == 1);
+        assertThat(operations.opens).hasValue(0);
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testUnwantedOpen_droppedOnlyOnceNoUseHasAskedForItWithinTheWait() {
+        operations.writerPermits = takenPermits(1);
+        startOpen();
+        nowMs.addAndGet(Duration.ofSeconds(20).toMillis());
+        // Asked for again by a use, which answers busy.
+        startOpen();
+
+        assertThat(slot.dropUnwantedOpen(nowMs.get() + Duration.ofSeconds(30).toMillis(),
+                Duration.ofSeconds(30))).isFalse();
+        assertThat(slot.dropUnwantedOpen(nowMs.get() + Duration.ofSeconds(30).toMillis() + 1,
+                Duration.ofSeconds(30))).isTrue();
+
+        assertThat(slot.getRunning()).isNull();
+        operations.writerPermits.release();
+        waitFor(() -> operations.writerPermits.getFree() == 1);
+        assertThat(operations.opens).hasValue(0);
+    }
+
+    @Test
+    void testFlushWaitingForACommitPermit_closeTakesItsPlace_committingOnce() {
+        openSlot();
+        operations.commitPermits = takenPermits(1);
+        final CompletableFuture<Boolean> flush = slot.requestFlush();
+        assertThat(slot.getPermitWaitSinceMs()).isNotNull();
+        // A flush waiting for its permit makes no use busy.
+        assertThat(slot.isBusy()).isFalse();
+        final CompletableFuture<Boolean> close = slot.requestClose();
+
+        operations.commitPermits.release();
+
+        assertThat(close).succeedsWithin(WAIT).isEqualTo(true);
+        assertThat(flush).succeedsWithin(WAIT).isEqualTo(true);
+        assertThat(lucene.shard(SHARD_ID).get(Op.FLUSH).getCalls()).isZero();
+        assertThat(operations.rollbacks).containsExactly(false);
+        waitFor(() -> operations.commitPermits.getFree() == 1);
+    }
+
+    @Test
+    void testRollbackWhileAFlushWaitsForACommitPermit_startsAtOnce() {
+        openSlot();
+        operations.commitPermits = takenPermits(1);
+        final CompletableFuture<Boolean> flush = slot.requestFlush();
+
+        final CompletableFuture<Boolean> rollback = slot.requestRollback();
+
+        assertThat(rollback).succeedsWithin(WAIT).isEqualTo(false);
+        // The flush's callers get the rollback's result.
+        assertThat(flush).succeedsWithin(WAIT).isEqualTo(false);
+        assertThat(operations.rollbacks).containsExactly(true);
+        operations.commitPermits.release();
+        waitFor(() -> operations.commitPermits.getFree() == 1);
+    }
+
+    @Test
+    void testRollbackWhileACloseWaitsForACommitPermit_takesItsPlaceAtOnce() {
+        openSlot();
+        operations.commitPermits = takenPermits(1);
+        final CompletableFuture<Boolean> close = slot.requestClose();
+
+        final CompletableFuture<Boolean> rollback = slot.requestRollback();
+
+        assertThat(rollback).isSameAs(close);
+        assertThat(rollback).succeedsWithin(WAIT).isEqualTo(false);
+        assertThat(operations.rollbacks).containsExactly(true);
+        operations.commitPermits.release();
+        waitFor(() -> operations.commitPermits.getFree() == 1);
+    }
+
+    @Test
+    void testRollbackWhileAFlushWaitsForACommitPermitWithACloseBehindIt_startsAtOnce() {
+        openSlot();
+        operations.commitPermits = takenPermits(1);
+        final CompletableFuture<Boolean> flush = slot.requestFlush();
+        final CompletableFuture<Boolean> close = slot.requestClose();
+
+        final CompletableFuture<Boolean> rollback = slot.requestRollback();
+
+        assertThat(rollback).isSameAs(close);
+        assertThat(rollback).succeedsWithin(WAIT).isEqualTo(false);
+        assertThat(flush).succeedsWithin(WAIT).isEqualTo(false);
+        assertThat(operations.rollbacks).containsExactly(true);
+        operations.commitPermits.release();
+        waitFor(() -> operations.commitPermits.getFree() == 1);
+    }
+
+    @Test
+    void testCloseOfAReplacedWriter_leavesAnOfferWaitingForItsPermitAsItIs() {
+        openSlot();
+        operations.commitPermits = takenPermits(1);
+        slot.offerClose(null, slot.getLastUsedMs());
+        final IndexShardWriter other = Mockito.mock(IndexShardWriter.class);
+
+        slot.requestCloseIfCurrent(other);
+
+        // Still an offer, so a use drops it.
+        assertThat(slot.isBusy()).isFalse();
+        slot.use(Function.identity());
+        operations.commitPermits.release();
+        waitFor(() -> operations.commitPermits.getFree() == 1);
+        assertThat(operations.closes).isEmpty();
+    }
+
+    @Test
+    void testOffer_leavesAnOpenWaitingForAPermit() {
+        operations.writerPermits = takenPermits(1);
+        startOpen();
+
+        assertThat(slot.offerClose(null, slot.getLastUsedMs())).isCompletedWithValue(false);
+
+        assertThat(slot.isOpenAwaitingPermit()).isTrue();
+        operations.writerPermits.release();
+        awaitState(State.OPEN);
+    }
+
+    @Test
+    void testRequestOpen_refusedOnceStopping() {
+        operations.stopping.set(true);
+
+        assertThat(slot.requestOpen()).isCompletedWithValue(false);
+        assertThat(slot.getRunning()).isNull();
+    }
+
+    @Test
+    void testOfferWaitingForACommitPermit_droppedByAUse() {
+        openSlot();
+        operations.commitPermits = takenPermits(1);
+        final CompletableFuture<Boolean> offer = slot.offerClose(null, slot.getLastUsedMs());
+        assertThat(slot.getPermitWaitSinceMs()).isNotNull();
+        assertThat(slot.isBusy()).isFalse();
+
+        slot.use(Function.identity());
+
+        assertThat(offer).isCompletedWithValue(false);
+        assertThat(slot.getRunning()).isNull();
+        operations.commitPermits.release();
+        waitFor(() -> operations.commitPermits.getFree() == 1);
+        assertThat(slot.getState()).isEqualTo(State.OPEN);
+        assertThat(operations.closes).isEmpty();
+    }
+
+    @Test
+    void testOfferWaitingForACommitPermit_flushAskedMeanwhileRunsIfItIsDropped() {
+        openSlot();
+        operations.commitPermits = takenPermits(1);
+        slot.offerClose(null, slot.getLastUsedMs());
+        final CompletableFuture<Boolean> flush = slot.requestFlush();
+
+        slot.use(Function.identity());
+        operations.commitPermits.release();
+
+        assertThat(flush).succeedsWithin(WAIT).isEqualTo(true);
+        assertThat(slot.getState()).isEqualTo(State.OPEN);
+    }
+
     @Test
     void testUntrustedLease_useIsANodeError() {
         openSlot();
@@ -1081,6 +1304,16 @@ class TestShardSlot {
         return corrupt;
     }
 
+    // Permits all of which are held elsewhere, so that the next asked for waits.
+    private static Permits takenPermits(final int capacity) {
+        final Permits permits = new Permits(capacity);
+        for (int i = 0; i < capacity; i++) {
+            assertThat(permits.acquireOrWait(() -> {
+            })).isTrue();
+        }
+        return permits;
+    }
+
     private void openSlot() {
         if (slot.getState() == State.CLOSED) {
             startOpen();
@@ -1159,6 +1392,9 @@ class TestShardSlot {
         private volatile CountDownLatch recordGate = new CountDownLatch(0);
         private volatile Duration firstRecordWait = Duration.ofMillis(1);
         private volatile Duration longestRecordWait = Duration.ofMillis(5);
+        private volatile Permits writerPermits = new Permits(1000);
+        private volatile Permits commitPermits = new Permits(1000);
+        private final AtomicInteger writerPermitWaits = new AtomicInteger();
 
         CountDownLatch holdOpen() {
             openGate = new CountDownLatch(1);
@@ -1246,6 +1482,21 @@ class TestShardSlot {
             }, name);
             thread.setDaemon(true);
             thread.start();
+        }
+
+        @Override
+        public Permits getWriterPermits() {
+            return writerPermits;
+        }
+
+        @Override
+        public Permits getCommitPermits(final Integer volumeId) {
+            return commitPermits;
+        }
+
+        @Override
+        public void onWaitingForWriterPermit() {
+            writerPermitWaits.incrementAndGet();
         }
 
         @Override

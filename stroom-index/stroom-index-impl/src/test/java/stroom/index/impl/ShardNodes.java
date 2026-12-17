@@ -30,9 +30,7 @@ import stroom.index.shared.LuceneVersionUtil;
 import stroom.query.language.functions.ValString;
 import stroom.search.extraction.FieldValue;
 import stroom.security.mock.MockSecurityContext;
-import stroom.task.api.ExecutorProvider;
 import stroom.task.api.SimpleTaskContextFactory;
-import stroom.task.shared.ThreadPool;
 import stroom.util.io.SimplePathCreator;
 
 import jakarta.inject.Provider;
@@ -100,13 +98,14 @@ final class ShardNodes implements AutoCloseable {
                 config,
                 luceneIndexDocCache,
                 dao.dao(),
-                new SharedExecutorProvider(executor),
+                executor,
                 new SimpleTaskContextFactory(),
                 MockSecurityContext.getInstance(),
                 new SimplePathCreator(() -> tempDir, () -> tempDir),
                 () -> luceneProviderFactory,
                 leases,
-                Mockito.mock(IndexShardCommitRecorder.class));
+                Mockito.mock(IndexShardCommitRecorder.class),
+                System::currentTimeMillis);
         final Node node = new Node(name, leases, writerCache);
         nodes.add(node);
         return node;
@@ -261,20 +260,5 @@ final class ShardNodes implements AutoCloseable {
     /// @param writerCache Its slot map.
     record Node(String name, IndexShardLeases leases, IndexShardWriterCacheImpl writerCache) {
 
-    }
-
-    // Gives every pool of every node the one executor, whose threads are made as they are needed, so that no
-    // piece of background work waits for another.
-    private record SharedExecutorProvider(Executor executor) implements ExecutorProvider {
-
-        @Override
-        public Executor get(final ThreadPool threadPool) {
-            return executor;
-        }
-
-        @Override
-        public Executor get() {
-            return executor;
-        }
     }
 }
