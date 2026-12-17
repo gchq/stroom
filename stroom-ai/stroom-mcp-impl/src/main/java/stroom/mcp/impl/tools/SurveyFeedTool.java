@@ -3566,8 +3566,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             answer = consent.answer(call, context.formTitled("Survey coverage"), NAME,
                     said + ". Going ahead with the survey as it is, kinds of "
                                                          + "event only in streams not read go to the mapping's "
-                                                         + "catch-all rules, until review_coverage finds them after "
-                                                         + "processing.", ACCEPT_QUESTION, List.of(ACCEPT,
+                                                         + "catch-all rules, until the coverage review finds them "
+                                                         + "after processing.", ACCEPT_QUESTION, List.of(ACCEPT,
                     KEEP_SURVEYING));
         }
         final Map<String, Object> result = new LinkedHashMap<>();
@@ -3673,9 +3673,14 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                     || given.toLowerCase(Locale.ROOT).contains("step");
         final Optional<String> answer = answersThis
                 ? Optional.of(given)
-                : consent.answer(call, context.formTitled("Survey depth"), NAME, inPartSaid(reading, other,
-                        true) + " Kinds of event that only "
-                                                       + "appear later in them haven't been seen.",
+                : consent.answer(call, context.formTitled("Survey depth"), NAME, ShownAgain.asking(call, context,
+                                null, null, null, "The survey read only part of these streams, too big to read whole "
+                                                  + "in one go:\n\n- " + String.join("\n- ",
+                                        inPartEach(reading, other)), 0L, "",
+                                "The survey read only part of " + other.size() + " stream(s), too big to read whole "
+                                + "in one go (shown above). Kinds of event that only appear later in them haven't "
+                                + "been seen.", inPartSaid(reading, other, true) + " Kinds of event that only "
+                                                + "appear later in them haven't been seen.").message(),
                         STOP_QUESTION, List.of(STOP_THERE, STEP_FURTHER));
         if (answer.isEmpty()) {
             result.put("coverage", "NOT COVERED: " + said + " The user decides whether to stop and accept them as "
@@ -3709,6 +3714,20 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     // a name in the agent's result, left the user asking what it meant).
     // A form's message (forForm) names the first few, and how many more (per_stream, in the chat, has each).
     private static String inPartSaid(final Reading reading, final List<Long> streams, final boolean forForm) {
+        final List<String> each = inPartEach(reading, streams);
+        final List<String> ids = streams.stream().map(String::valueOf).toList();
+        final String named = ids.size() == 1
+                ? "stream " + ids.getFirst()
+                : forForm && ids.size() > Consent.LINES_SHOWN
+                        ? "streams " + idsSaid(streams)
+                        : "streams " + String.join(", ", ids.subList(0, ids.size() - 1)) + " and " + ids.getLast();
+        return "The survey read only part of " + named + ", too big to read whole in one go." + (forForm
+                ? "\n" + Consent.firstLines(each, "each is in the survey's per_stream")
+                : " " + String.join(" ", each));
+    }
+
+    // Each stream read only in part, a line each: how much of it was read, and why it can't be read further.
+    private static List<String> inPartEach(final Reading reading, final List<Long> streams) {
         final List<String> each = new ArrayList<>();
         for (final long id : streams) {
             final Map<String, Object> stream = reading.perStream.stream()
@@ -3735,15 +3754,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     ? "; " + why
                     : "") + ".");
         }
-        final List<String> ids = streams.stream().map(String::valueOf).toList();
-        final String named = ids.size() == 1
-                ? "stream " + ids.getFirst()
-                : forForm && ids.size() > Consent.LINES_SHOWN
-                        ? "streams " + idsSaid(streams)
-                        : "streams " + String.join(", ", ids.subList(0, ids.size() - 1)) + " and " + ids.getLast();
-        return "The survey read only part of " + named + ", too big to read whole in one go." + (forForm
-                ? "\n" + Consent.firstLines(each, "each is in the survey's per_stream")
-                : " " + String.join(" ", each));
+        return each;
     }
 
     // Stream ids for a form's message: the first few, and how many more.
@@ -3789,7 +3800,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         if (!fresh.isEmpty()) {
             final Optional<String> answer = NullSafe.isNonBlankString(request.readDeeper())
                     ? Optional.of(request.readDeeper())
-                    : consent.answer(call, context.formTitled("Survey depth"), NAME, SurveyDepth.intro(feed, fresh),
+                    : consent.answer(call, context.formTitled("Survey depth"), NAME, ShownAgain.asking(call, context,
+                            null, null, null, SurveyDepth.detail(feed, fresh), 0L, "",
+                            SurveyDepth.shortIntro(feed, fresh), SurveyDepth.intro(feed, fresh)).message(),
                             SurveyDepth.QUESTION,
                             SurveyDepth.suggestions(fresh));
             if (answer.isPresent()) {

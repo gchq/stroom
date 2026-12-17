@@ -508,9 +508,13 @@ class SurveySamples {
         final int streamsCap = cap(whole, sampling);
         final int periodCap = cap(period, sampling);
         final String intro = intro(feed, whole, period, streamsCap, periodCap, sampling);
+        // Each option's streams, size and time shown in Stroom AI's chat above the form, its message short (decided
+        // by the user 2026-12-17: form wording short, supporting detail in the chat before the form).
+        final String asked = ShownAgain.asking(call, context, null, null, null, detail(whole, period, streamsCap,
+                periodCap, sampling), 0L, "", shortIntro(feed), intro).message();
         final Optional<Map<String, String>> answers = consent.chooseOrTypeEach(call,
                 context.formTitled("Survey streams"),
-                SurveyFeedTool.NAME, intro, Map.of("sample", new Consent.OpenQuestion("Which streams to survey?",
+                SurveyFeedTool.NAME, asked, Map.of("sample", new Consent.OpenQuestion("Which streams to survey?",
                         List.of(STREAMS_OPTION, PERIOD_OPTION), OTHER, "Your own: e.g. '800 streams', '48 hours' or "
                                                                        + "'100 streams over 24 hours'")));
         if (answers.isEmpty()) {
@@ -559,6 +563,38 @@ class SurveySamples {
     }
 
     // The form's message: each option's streams, size and estimated time, and how the recommendation is made.
+    /// @param feed The feed.
+    /// @return The survey streams form's short message, each option's detail shown before it.
+    static String shortIntro(final String feed) {
+        return "Which streams of feed '" + feed + "' should the build's survey read? Each option's size and time are "
+               + "shown above.";
+    }
+
+    // Each option's streams, size and time, and the recommendation, as Markdown shown before the form.
+    private String detail(final Scope whole,
+                          final Scope period,
+                          final int streamsCap,
+                          final int periodCap,
+                          final AiSamplingConfig sampling) {
+        return String.format(Locale.ROOT, "| Option | Streams | Size and time |\n|---|---|---|\n"
+                                          + "| %s | %,d of its %,d%s | %s |\n"
+                                          + "| %s | %s | %s |\n\n"
+                                          + "Recommended: as many streams as %,d MB of text holds (each part read up "
+                                          + "to %s), at least %d. You may choose more, up to %,d streams; a period "
+                                          + "holding more has that many read, spread over it. The catalogue and "
+                                          + "processing then work from the same sample. %s",
+                STREAMS_OPTION, streamsCap, whole.streams(), average(whole), cost(streamsCap, whole, sampling),
+                PERIOD_OPTION, periodCap < period.streams()
+                        ? String.format(Locale.ROOT, "%,d of its %,d, spread over them", periodCap,
+                        period.streams())
+                        : String.format(Locale.ROOT, "its %,d", period.streams()),
+                cost(periodCap, period, sampling), sampling.getSurveyBudgetMb(),
+                megabytes(sampling.getMaxCharsPerStream()), FLOOR, sampling.getSurveyMaxStreams(),
+                msPerMb().isPresent()
+                        ? "Times are estimates, from how fast this node's surveys have read."
+                        : "No time is estimated yet: this node hasn't surveyed a feed since it started.");
+    }
+
     private String intro(final String feed,
                          final Scope whole,
                          final Scope period,

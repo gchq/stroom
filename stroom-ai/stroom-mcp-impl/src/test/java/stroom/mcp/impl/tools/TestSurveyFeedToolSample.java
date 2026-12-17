@@ -168,6 +168,29 @@ class TestSurveyFeedToolSample {
     }
 
     @Test
+    void inTheChatEachOptionsSizeAndTimeAreShownAboveAShortForm() {
+        // Decided by the user 2026-12-17: form wording short, the detail in the chat before the form (the 2026-12-17
+        // audit: about 550 characters of costs and rules in the form).
+        hourly(50);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", SurveySamples.STREAMS_OPTION))
+                .showingTables();
+
+        final Map<String, Object> result = json(call(build(""), user.chatContext()));
+
+        assertThat(ids(result.get("streams_read"))).hasSize(25);
+        final String question = "Which streams of feed '" + FEED + "' should the build's survey read? Each option's "
+                                + "size and time are shown above.";
+        assertThat(user.shown()).containsExactly(question);
+        assertThat(user.chat()).hasSize(2);
+        assertThat(user.chat().getFirst()).startsWith("table: | Option | Streams | Size and time |")
+                .contains("| Streams spread over the feed's life (recommended) | 25 of its 50 averaging 200 KB | "
+                          + "about 5 MB",
+                        "| The latest 24 hours | its 24 | about 5 MB", "as many streams as 5 MB of text holds",
+                        "up to 1,000 streams", "No time is estimated yet");
+        assertThat(user.chat().getLast()).isEqualTo("form: " + question);
+    }
+
+    @Test
     void theLatestHoursChosenAreReadAndKeptWithTheirEnds() {
         hourly(50);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", SurveySamples.PERIOD_OPTION));

@@ -111,6 +111,27 @@ final class SurveyDepth {
 
     /// @param feed  The feed.
     /// @param parts The parts read in part.
+    /// @return The form's short message, each part shown before it ([#detail]; decided by the user 2026-12-17: form
+    /// wording short, supporting detail in the chat before the form).
+    static String shortIntro(final String feed, final List<Part> parts) {
+        return "Survey of feed '" + feed + "': " + parts.size() + " part(s) read only in part (shown above). Kinds of "
+               + "event further in are only found by reading deeper.";
+    }
+
+    /// @param feed  The feed.
+    /// @param parts The parts read in part.
+    /// @return Each part and how far it was read, as a Markdown table shown before the form.
+    static String detail(final String feed, final List<Part> parts) {
+        final StringBuilder sb = new StringBuilder("Parts of feed '" + feed + "' the survey read only in part:\n\n"
+                                                   + "| Stream | Part | Records read | Of about |\n|---|---|---|---|\n");
+        parts.forEach(part -> sb.append("| ").append(part.stream()).append(" | ").append(part.part() + 1)
+                .append(" | ").append(StreamReader.thousands(part.readTo())).append(" | ")
+                .append(StreamReader.thousands(part.estimate())).append(" |\n"));
+        return sb.toString().stripTrailing();
+    }
+
+    /// @param feed  The feed.
+    /// @param parts The parts read in part.
     /// @return The form's message: plain text, a line a part (the first few), how far each was read.
     static String intro(final String feed, final List<Part> parts) {
         final List<String> lines = new ArrayList<>();

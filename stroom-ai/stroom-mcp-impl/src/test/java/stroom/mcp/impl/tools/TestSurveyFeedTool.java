@@ -504,6 +504,57 @@ class TestSurveyFeedTool {
     }
 
     @Test
+    void inTheChatThePartsReadOnlyInPartAreShownAboveAShortForm() {
+        // Decided by the user 2026-12-17: form wording short, each part in the chat before the form.
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, logins(10), true);
+        Mockito.when(streamReader.partSize(7L, 0)).thenReturn(30_000L);
+        Mockito.when(streamReader.rawRecords(eq(7L), eq(0), any(), anyBoolean(), eq(8L), anyInt(), anyInt()))
+                .thenReturn(new RecordStream.Read(null, List.of(
+                        "time=2026-10-01T11:00:00Z action=login user=u4",
+                        "time=2026-10-01T23:59:00Z action=csrf_block user=u5"), 10, true, false, false));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "Read to the end"))
+                .showingTables();
+
+        final Map<String, Object> result = json(call("{\"stream_ids\": [7], \"max_streams\": 1, "
+                                                     + "\"max_records_per_stream\": 10, \"build\": \"acme-v1\"}",
+                user.chatContext()));
+
+        assertThat(user.shown()).containsExactly("Survey of feed 'ACME-VPN': 1 part(s) read only in part (shown "
+                                                 + "above). Kinds of event further in are only found by reading "
+                                                 + "deeper.");
+        assertThat(user.chat()).hasSize(2);
+        assertThat(user.chat().getFirst()).startsWith("table: Parts of feed 'ACME-VPN' the survey read only in part:")
+                .contains("| 7 | 1 | 8 | ");
+        assertThat(result.get("saturated")).isEqualTo(true);
+    }
+
+    @Test
+    void inTheChatTheStreamsTooBigToReadFurtherAreShownAboveAShortForm() {
+        // Decided by the user 2026-12-17: form wording short, each stream in the chat before the form.
+        sampleFeedInABuild();
+        final Meta meta = meta(7, "ACME-VPN", 0);
+        Mockito.when(streamReader.meta(7L)).thenReturn(meta);
+        Mockito.when(streamReader.readHead(eq(7L), anyInt(), anyInt()))
+                .thenReturn(new StreamReader.RawHead(logins(3), false, 25));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", SurveyFeedTool.STOP_THERE))
+                .showingTables();
+
+        final Map<String, Object> stopped = json(call("{\"stream_ids\": [7], \"max_streams\": 1, \"build\": "
+                                                      + "\"acme-v1\"}", user.chatContext()));
+
+        assertThat(stopped).containsEntry("saturated", true).containsEntry(SurveyDoc.STOPPED_STREAMS, List.of(7));
+        final String question = "The survey read only part of 1 stream(s), too big to read whole in one go (shown "
+                                + "above). Kinds of event that only appear later in them haven't been seen.";
+        assertThat(user.shown()).containsExactly(question);
+        assertThat(user.chat()).containsExactly("table: The survey read only part of these streams, too big to read "
+                                                + "whole in one go:\n\n- Stream 7: 60 records from parts 0, 1, 2, 3, "
+                                                + "5, 6, …, 18, 20, 21, 22 and 24; it has 25 parts, more than a call "
+                                                + "reads (20), so 20 were read, spread through it from its first to its last.", "form: "
+                                                                                                    + question);
+    }
+
+    @Test
     void aPartReadOnlyInPartIsReadDeeperAsTheUserSaysFindingKindsFurtherIn() {
         // Seen in testing: a 25,000-record stream surveyed to its 10,000th record, its two rarest kinds, near its
         // end, never seen nor classified. The user is asked whether to read deeper, and how far.
@@ -1937,7 +1988,9 @@ class TestSurveyFeedTool {
         final Map<String, Object> accepted = json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", "
                                                        + "\"accept_as_is\": \"true\"}", user.context()));
 
-        assertThat(user.shown()).singleElement().asString().contains("1 stream(s) of feed 'ACME-VPN' surveyed");
+        // No internal tool's name in the form (the 2026-12-17 audit: it named review_coverage).
+        assertThat(user.shown()).singleElement().asString().contains("1 stream(s) of feed 'ACME-VPN' surveyed",
+                "until the coverage review finds them").doesNotContain("review_coverage");
         assertThat(accepted).containsEntry("saturated", true).containsKey(SurveyDoc.ACCEPTED);
         assertThat((String) accepted.get("coverage")).startsWith("covered as far as the user chose");
     }
