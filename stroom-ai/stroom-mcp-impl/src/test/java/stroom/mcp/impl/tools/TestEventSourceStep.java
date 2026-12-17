@@ -418,7 +418,7 @@ class TestEventSourceStep {
         final Map<String, Object> showing = world.callOnce(tool, args);
         assertThat(String.valueOf(showing.get("table"))).contains(
                 "| EventSource element | From | Sample values | Filled in | Written as |",
-                "| 'Contoso Limited' written as 'Contoso Ltd' |");
+                "| Contoso Ltd, Contoso Limited | 2 of 2 parts | Contoso Ltd |");
         final Map<String, Object> draft = world.call(tool, args);
 
         assertThat(EventSourceForms.shown(world)).contains(
@@ -427,8 +427,7 @@ class TestEventSourceStep {
                 .doesNotContain("written as");
         // What the standardised option writes is in the table shown before the form, for a client over /mcp too.
         assertThat(String.valueOf(showing.get("table"))).contains("| System/Environment | Header 'Environment', "
-                                                                  + "standardised | 'Prod' written as 'Production' "
-                                                                  + "|");
+                                                                  + "standardised | Production (2 parts) |");
         assertThat(JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"))).contains(
                 Map.of("path", "EventSource/System/Environment", "meta", "Environment",
                         "map", Map.of("Prod", "Production"), "keep_unmapped", true),

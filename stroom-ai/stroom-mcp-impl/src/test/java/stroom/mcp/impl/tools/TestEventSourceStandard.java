@@ -134,11 +134,13 @@ class TestEventSourceStandard {
                 "Header 'Org' (2 values, e.g. Contoso Ltd)" + EventSourceStandard.AS_READ,
                 "'Contoso' (suggested)");
         assertThat(options.getFirst().answer().written()).containsExactly(Map.entry("Contoso Limited", "Contoso Ltd"));
-        // Decided by the user 2026-12-17: the label short, what it writes said in the table before the form.
-        assertThat(options.getFirst().detail()).isEqualTo("'Contoso Limited' written as 'Contoso Ltd'");
+        // Decided by the user 2026-12-17: the label short, what it writes said in the table before the form; its
+        // Sample values the values as written (2026-12-18, chat 240: "'Contoso Limited' written as 'Contoso Ltd'"
+        // said the change, not the values).
+        assertThat(options.getFirst().detail()).isEqualTo("Contoso Ltd (5 parts)");
         assertThat(EventSourceForm.sourcesTable(offered.rows())).hasValueSatisfying(table -> assertThat(table)
-                .contains("| System/Organisation | Header 'Org', standardised | 'Contoso Limited' written as "
-                          + "'Contoso Ltd' |"));
+                .contains("| System/Organisation | Header 'Org', standardised | Contoso Ltd (5 parts) |")
+                .doesNotContain("written as"));
         // Both read back to their answers.
         assertThat(EventSourceForm.answered(offered.rows().getFirst(), options.getFirst().label(), ""))
                 .isEqualTo(options.getFirst().answer());
@@ -193,10 +195,12 @@ class TestEventSourceStandard {
         final EventSourceForm.Extra written = offered.optional().getFirst();
         assertThat(written.proposed().written()).containsExactly(Map.entry("CONTOSO LTD", "Contoso Ltd"));
         final String table = EventSourceForm.table(offered.optional(), HEADERS, FILL);
+        // The Written as column holds the values written (chat 240, 2026-12-18: "'Contoso Ltd' written as 'Contoso
+        // Limited'" doubled the column's "Written as"), each value the sample holds as it is written.
         assertThat(table).contains("| EventSource element | From | Sample values | Filled in | Written as |")
-                .contains("| 'CONTOSO LTD' written as 'Contoso Ltd' |")
-                // Said once, in its own column, not again in From (the 2026-12-17 audit).
-                .contains("| record field 'org' |").containsOnlyOnce("written as 'Contoso Ltd'");
+                .contains("| record field 'org' | Contoso Ltd, CONTOSO LTD, Fabrikam | 3 of 4 records | Contoso Ltd, "
+                          + "Fabrikam |")
+                .doesNotContain("written as");
         // No value standardised: no column.
         assertThat(EventSourceForm.table(List.of(extra), HEADERS, FILL)).doesNotContain("Written as");
     }

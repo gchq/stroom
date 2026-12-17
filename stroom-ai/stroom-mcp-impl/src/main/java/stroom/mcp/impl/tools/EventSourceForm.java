@@ -2151,7 +2151,7 @@ final class EventSourceForm {
             if (standardised) {
                 out.append(" ").append(CatalogueTables.cell(answer.written().isEmpty()
                         ? "as read"
-                        : writtenSaid(answer.written()))).append(" |");
+                        : String.join(", ", writtenValues(answer, headers, fill)))).append(" |");
             }
             out.append("\n");
         }
@@ -2332,6 +2332,76 @@ final class EventSourceForm {
         return answer != null && answer.field() == null && answer.header() == null
                 ? answer.value()
                 : null;
+    }
+
+    /// What a standardised source writes over the sample, for the Sample values of its row in the table shown before
+    /// the form ([#sourcesTable]): each value as written with its parts or records, the variants counted with their
+    /// value (chat 240, 2026-12-18: the cell said the change, "'Contoso Limited' written as 'Contoso Ltd'", not the
+    /// values).
+    ///
+    /// @param answer  The answer, its [Answer#written] the variants to their values.
+    /// @param headers The sample parts' headers.
+    /// @param fill    What the sample's records hold in each record field.
+    /// @return The values as written, e.g. `Contoso Ltd (5 parts)`; the values written where the sample can't tell.
+    static String writtenShown(final Answer answer,
+                               final EventSourceHeaders.Headers headers,
+                               final SampleFill fill) {
+        final Map<String, String> written = answer.written();
+        String out = null;
+        if (answer.field() != null) {
+            final List<String> fields = new ArrayList<>(List.of(answer.field()));
+            fields.addAll(answer.orFields());
+            out = fieldShown(writtenFill(fill, written), fields);
+        } else if (answer.header() != null) {
+            out = headers.named(answer.header())
+                    .map(header -> {
+                        final Map<String, Integer> values = new LinkedHashMap<>();
+                        header.values().forEach((value, parts) -> values.merge(written.getOrDefault(value, value),
+                                parts, Integer::sum));
+                        return shown(new EventSourceHeaders.Header(header.name(), values, header.parts()),
+                                headers.parts());
+                    })
+                    .orElse(null);
+        }
+        return out != null
+                ? out
+                : String.join(", ", new LinkedHashSet<>(written.values()));
+    }
+
+    /// The values a standardised source writes over the sample, for an optional value's Written as column ([#table]):
+    /// each value the sample holds as written, once, in the sample's order (chat 240, 2026-12-18: "'Contoso Ltd'
+    /// written as 'Contoso Limited'" doubled the column's name).
+    ///
+    /// @param answer  The answer, its [Answer#written] the variants to their values.
+    /// @param headers The sample parts' headers.
+    /// @param fill    What the sample's records hold in each record field.
+    /// @return The values written; those the variants are written as where the sample can't tell.
+    static List<String> writtenValues(final Answer answer,
+                                      final EventSourceHeaders.Headers headers,
+                                      final SampleFill fill) {
+        final Map<String, String> written = answer.written();
+        final Set<String> out = new LinkedHashSet<>();
+        if (answer.field() != null) {
+            valuesOf(fill, List.of(answer.field())).ifPresent(values -> values.stream()
+                    .filter(Objects::nonNull)
+                    .forEach(value -> out.add(cut(written.getOrDefault(value, value)))));
+        } else if (answer.header() != null) {
+            headers.named(answer.header()).ifPresent(header -> header.values().keySet()
+                    .forEach(value -> out.add(cut(written.getOrDefault(value, value)))));
+        }
+        if (out.isEmpty()) {
+            written.values().forEach(value -> out.add(cut(value)));
+        }
+        return List.copyOf(out);
+    }
+
+    // A record's fields as a standardised source writes them: each variant as its value.
+    private static SampleFill writtenFill(final SampleFill fill, final Map<String, String> written) {
+        return field -> fill.values(field).map(values -> values.stream()
+                .map(value -> value == null
+                        ? null
+                        : written.getOrDefault(value, value))
+                .toList());
     }
 
     /// @param written Values read, each to the value it is written as.
