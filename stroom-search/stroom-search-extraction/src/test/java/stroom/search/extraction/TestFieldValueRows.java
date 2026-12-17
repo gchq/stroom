@@ -148,6 +148,13 @@ class TestFieldValueRows {
 
         assertThat(row[0]).isEqualTo(ValString.create("a"));
         assertThat(row[1]).isEqualTo(ValList.ofAny(List.of(ValString.create("bob"))));
+        // The field is set as having many, so the user need only run the query again
+        assertThat(errorConsumer.getErrorMessages())
+                .extracting(ErrorMessage::getMessage)
+                .singleElement()
+                .asString()
+                .startsWith("The field 'Groups' had more than one value")
+                .contains("run the query again");
     }
 
     // A search makes rows for each stream separately, but warns of each field once in all of them.

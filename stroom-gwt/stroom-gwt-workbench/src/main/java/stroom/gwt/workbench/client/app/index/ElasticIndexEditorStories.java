@@ -238,6 +238,26 @@ public final class ElasticIndexEditorStories {
                     play.waitFor(() -> play.expect(save).not().toHaveAttribute("aria-disabled"));
                     DocEditors.expectNoProblems(play);
                 })
+                // Ticking a field's Many Values in its Settings panel makes the index changed; a dense_vector
+                // field always has many, so has no box
+                .story("FieldManyValuesChange", context -> render(context, false))
+                .withPlay(play -> {
+                    openFields(play);
+                    final Query save = play.getByRole("button", "Save");
+                    play.expect(save).toHaveAttribute("aria-disabled", "true");
+                    selectField(play, "UserId");
+                    final Play settings = openFieldSettings(play, "UserId");
+                    final Query manyValues = settings.getByRole("checkbox", "Many Values");
+                    play.expect(manyValues).not().toBeChecked();
+                    play.click(manyValues);
+                    play.waitFor(() -> play.expect(save).not().toHaveAttribute("aria-disabled"));
+                    play.expect(manyValues).toBeChecked();
+
+                    selectField(play, "Embedding");
+                    openFieldSettings(play, "Embedding");
+                    play.expect(play.screen().queryByRole("checkbox", "Many Values")).toBeNull();
+                    DocEditors.expectNoProblems(play);
+                })
                 // Add Virtual Field asks for a name; OK adds and selects it, showing its settings
                 .story("AddVirtualFieldOk", context -> render(context, false))
                 .withPlay(play -> {

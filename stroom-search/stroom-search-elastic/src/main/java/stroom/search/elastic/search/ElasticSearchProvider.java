@@ -231,7 +231,10 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                     .findFirst()
                     .orElse(null);
             if (mappedField != null) {
-                return mappedField;
+                // The field's settings, which aren't in the mapping, say whether a search gives it as a list
+                return isManyValues(index, mappedField)
+                        ? mappedField.copy().manyValues(true).build()
+                        : mappedField;
             }
             final ElasticIndexFieldSettings settings = index.findFieldSettings(fieldName);
             if (settings != null && settings.isVirtual()) {
@@ -306,7 +309,8 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                             field.getNativeType(),
                             field.getFldName(),
                             field.isIndexed(),
-                            Boolean.TRUE.equals(field.getSupportsTopValues())));
+                            Boolean.TRUE.equals(field.getSupportsTopValues()),
+                            isManyValues(index, field)));
                 } catch (final IllegalArgumentException e) {
                     LOGGER.warn(e::getMessage, e);
                 }
@@ -339,7 +343,8 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                                          final String nativeType,
                                          final String fieldName,
                                          final Boolean isIndexed,
-                                         final boolean supportsTopValues)
+                                         final boolean supportsTopValues,
+                                         final boolean manyValues)
             throws IllegalArgumentException {
         final ConditionSet conditionSet = getConditionSet(elasticIndexFieldType, nativeType);
         return QueryField
@@ -352,7 +357,32 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                 .supportsTopValues(supportsTopValues
                         ? Boolean.TRUE
                         : null)
+                .manyValues(manyValues
+                        ? Boolean.TRUE
+                        : null)
                 .build();
+    }
+
+    /// A field gives a list of its values if its settings say a hit can have many, and a `dense_vector` field,
+    /// whose value is an array of numbers, always does. A multi-field has the values of the field it belongs to,
+    /// so has its setting.
+    ///
+    /// @param index the index doc holding the field settings
+    /// @param field a field of the index
+    /// @return `true` if a search gives the field's values as a list
+    public static boolean isManyValues(final ElasticIndexDoc index, final ElasticIndexField field) {
+        if (FieldType.DENSE_VECTOR.equals(field.getFldType())) {
+            return true;
+        }
+        final String parent = field.getMultiFieldParent();
+        return hasManyValuesSetting(index, parent == null
+                ? field.getFldName()
+                : parent);
+    }
+
+    private static boolean hasManyValuesSetting(final ElasticIndexDoc index, final String fieldName) {
+        final ElasticIndexFieldSettings settings = index.findFieldSettings(fieldName);
+        return settings != null && !settings.isVirtual() && settings.isManyValues();
     }
 
     /**

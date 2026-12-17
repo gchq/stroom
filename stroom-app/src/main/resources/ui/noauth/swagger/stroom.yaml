@@ -14638,6 +14638,8 @@ components:
           type: boolean
         fieldName:
           type: string
+        manyValues:
+          type: boolean
         virtualGroups:
           type: array
           items:

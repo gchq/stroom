@@ -27,6 +27,7 @@ import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.FieldType;
+import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.ConditionErrors;
 import stroom.query.common.v2.Coprocessors;
 import stroom.query.common.v2.ExpressionPredicateFactory;
@@ -41,6 +42,7 @@ import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValIp;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
@@ -52,6 +54,7 @@ import stroom.search.elastic.shared.ElasticDenseVectorSettings;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexField;
 import stroom.search.elastic.shared.ElasticIndexFieldSettings;
+import stroom.util.shared.Severity;
 import stroom.util.time.StroomDuration;
 
 import co.elastic.clients.elasticsearch.core.search.Hit;
@@ -79,6 +82,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -647,8 +651,10 @@ class TestElasticSearchTaskHandler {
         verifyNoInteractions(resultStore);
     }
 
+    // Before, the values were joined as text. A field that can have many gives a list, including the values of
+    // nested objects, and any other its first.
     @Test
-    void testProcessResultBatch_collectionsFlattenedToCommaJoinedString() {
+    void testProcessResultBatch_manyValuesAreListsAndOthersTheirFirst() {
         final FieldIndex fieldIndex = fieldIndex("tags", "user.name", "ids");
         final List<Hit<ObjectNode>> hits = List.of(
                 hit("1", """
@@ -658,14 +664,15 @@ class TestElasticSearchTaskHandler {
                           "ids": [1, 2, 3]
                         }"""));
 
-        processResultBatch(fieldIndex, hits, new AtomicLong());
+        processResultBatch(fieldIndex, Set.of(), Set.of(), Set.of("tags", "user.name"), hits, new AtomicLong());
 
         final List<Val[]> rows = captureRows(1);
         assertThat(rows.getFirst())
                 .containsExactly(
-                        ValString.create("a, b"),
-                        ValString.create("Alice, Bob"),
-                        ValString.create("1, 2, 3"));
+                        ValList.ofAny(List.of(ValString.create("a"), ValString.create("b"))),
+                        ValList.ofAny(List.of(ValString.create("Alice"), ValString.create("Bob"))),
+                        ValLong.create(1));
+        verify(errorConsumer).add(eq(Severity.WARNING), any());
     }
 
     @Test
@@ -725,7 +732,8 @@ class TestElasticSearchTaskHandler {
                         {"a": ["x"]}"""))
                 .highlight("a", List.of("<em>x</em>", "<em>x</em>")));
 
-        handler.processResultBatch(fieldIndex("a"), Set.of(), Set.of(), List.of(), new ElasticQueryParams(),
+        handler.processResultBatch(fieldIndex("a"),
+                hitValues(fieldIndex("a"), Set.of(), Set.of(), Set.of()), List.of(), new ElasticQueryParams(),
                 resultStore, valuesConsumer, errorConsumer, new AtomicLong(), List.of(hit));
 
         verify(resultStore).addHighlights(Set.of("<em>x</em>"));
@@ -739,7 +747,8 @@ class TestElasticSearchTaskHandler {
             throw exception;
         };
 
-        handler(false).processResultBatch(fieldIndex("a"), Set.of(), Set.of(), List.of(), new ElasticQueryParams(),
+        handler(false).processResultBatch(fieldIndex("a"),
+                hitValues(fieldIndex("a"), Set.of(), Set.of(), Set.of()), List.of(), new ElasticQueryParams(),
                 resultStore, failingConsumer, errorConsumer, new AtomicLong(),
                 List.of(hit("1", """
                         {"a": ["x"]}""")));
@@ -760,14 +769,15 @@ class TestElasticSearchTaskHandler {
 
         processResultBatch(fieldIndex, hits, new AtomicLong());
 
-        // No Val type can hold the value, so it is an error rather than a value
-        final ArgumentCaptor<Throwable> captor = ArgumentCaptor.forClass(Throwable.class);
-        verify(errorConsumer).add(captor.capture());
-        assertThat(captor.getValue())
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("field 'big'")
-                .hasMessageContaining("Value 18446744073709551615 is outside the range of a long");
-        verify(valuesConsumer, never()).accept(any());
+        // No Val type can hold the value, so it is an error rather than a value; before, the whole batch was lost
+        final Val[] row = captureRows(1).getFirst();
+        assertThat(row[0]).isInstanceOf(ValErr.class);
+        assertThat(row[0].toString())
+                .contains("field 'big'")
+                .contains("Value 18446744073709551615 is outside the range of a long");
+        assertThat(row[1]).isEqualTo(ValLong.create(42));
+        assertThat(row[2]).isInstanceOf(ValErr.class);
+        verify(errorConsumer, never()).add(any(Throwable.class));
     }
 
     @Test
@@ -778,11 +788,25 @@ class TestElasticSearchTaskHandler {
 
         processResultBatch(fieldIndex("bigs"), hits, new AtomicLong());
 
-        final ArgumentCaptor<Throwable> captor = ArgumentCaptor.forClass(Throwable.class);
-        verify(errorConsumer).add(captor.capture());
-        assertThat(captor.getValue())
-                .hasMessageContaining("field 'bigs'");
-        verify(valuesConsumer, never()).accept(any());
+        final Val[] row = captureRows(1).getFirst();
+        assertThat(row[0]).isInstanceOf(ValErr.class);
+        assertThat(row[0].toString()).contains("field 'bigs'");
+    }
+
+    // A hit with a value no type can hold doesn't lose the hits after it.
+    @Test
+    void testProcessResultBatch_aBadValueKeepsTheOtherHits() {
+        final List<Hit<ObjectNode>> hits = List.of(
+                hit("1", """
+                        {"big": [18446744073709551615]}"""),
+                hit("2", """
+                        {"big": [7]}"""));
+
+        processResultBatch(fieldIndex("big"), hits, new AtomicLong());
+
+        final List<Val[]> rows = captureRows(2);
+        assertThat(rows.get(0)[0]).isInstanceOf(ValErr.class);
+        assertThat(rows.get(1)[0]).isEqualTo(ValLong.create(7));
     }
 
     private void processResultBatch(final FieldIndex fieldIndex,
@@ -803,8 +827,26 @@ class TestElasticSearchTaskHandler {
                                     final Set<String> ipFieldNames,
                                     final List<Hit<ObjectNode>> hits,
                                     final AtomicLong hitCount) {
-        handler(false).processResultBatch(fieldIndex, dateFieldNames, ipFieldNames, List.of(),
+        processResultBatch(fieldIndex, dateFieldNames, ipFieldNames, Set.of(), hits, hitCount);
+    }
+
+    private void processResultBatch(final FieldIndex fieldIndex,
+                                    final Set<String> dateFieldNames,
+                                    final Set<String> ipFieldNames,
+                                    final Set<String> manyValuesFieldNames,
+                                    final List<Hit<ObjectNode>> hits,
+                                    final AtomicLong hitCount) {
+        handler(false).processResultBatch(fieldIndex,
+                hitValues(fieldIndex, dateFieldNames, ipFieldNames, manyValuesFieldNames), List.of(),
                 new ElasticQueryParams(), resultStore, valuesConsumer, errorConsumer, hitCount, hits);
+    }
+
+    private ElasticHitValues hitValues(final FieldIndex fieldIndex,
+                                       final Set<String> dateFieldNames,
+                                       final Set<String> ipFieldNames,
+                                       final Set<String> manyValuesFieldNames) {
+        return new ElasticHitValues(fieldIndex, dateFieldNames, ipFieldNames, manyValuesFieldNames,
+                new ElasticQueryParams()::firstWarningOf, errorConsumer);
     }
 
     @Test
@@ -828,8 +870,10 @@ class TestElasticSearchTaskHandler {
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:00Z")));
         assertThat(row[1])
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:00.000123456Z")));
+        // Before, the values were joined as text; a field without many values gives its first, with a warning
         assertThat(row[2])
-                .isEqualTo(ValString.create("2024-01-01T00:00:00.000Z, 2024-01-02T00:00:00.000Z"));
+                .isEqualTo(ValDateTime.create(Instant.parse("2024-01-01T00:00:00Z")));
+        verify(errorConsumer).add(eq(Severity.WARNING), any());
         assertThat(row[3])
                 .isInstanceOf(ValErr.class);
         assertThat(row[3].toString())
@@ -887,6 +931,56 @@ class TestElasticSearchTaskHandler {
     }
 
     @Test
+    void testProcessResultBatch_aFieldWithManyValuesGivesAList() {
+        final FieldIndex fieldIndex = fieldIndex("tags", "one", "times", "host");
+        final List<Hit<ObjectNode>> hits = List.of(
+                hit("1", """
+                        {
+                          "tags": ["a", "b"],
+                          "one": ["x"],
+                          "times": ["1704067200000", "1704153600000"],
+                          "host": ["h1"]
+                        }"""));
+
+        processResultBatch(fieldIndex, Set.of("times"), Set.of(), Set.of("tags", "one", "times"), hits,
+                new AtomicLong());
+
+        final Val[] row = captureRows(1).getFirst();
+        assertThat(row[0])
+                .isEqualTo(ValList.ofAny(List.of(ValString.create("a"), ValString.create("b"))));
+        // A list even of one, so that the field's type is the same in every row
+        assertThat(row[1])
+                .isEqualTo(ValList.ofAny(List.of(ValString.create("x"))));
+        assertThat(row[2])
+                .isEqualTo(ValList.ofAny(List.of(
+                        ValDateTime.create(Instant.parse("2024-01-01T00:00:00Z")),
+                        ValDateTime.create(Instant.parse("2024-01-02T00:00:00Z")))));
+        assertThat(row[3])
+                .isEqualTo(ValString.create("h1"));
+        verify(errorConsumer, never()).add(eq(Severity.WARNING), any());
+    }
+
+    // The query's types, which its expressions were checked against, decide where they have the field.
+    @Test
+    void testProcessResultBatch_theQuerysTypesDecideWhetherAFieldGivesAList() {
+        final FieldIndex fieldIndex = fieldIndex("tags", "host");
+        fieldIndex.setFieldTypes(List.of(
+                QueryField.createText("tags").copy().manyValues(true).build(),
+                QueryField.createText("host")));
+        final List<Hit<ObjectNode>> hits = List.of(
+                hit("1", """
+                        {"tags": ["a", "b"], "host": ["h1", "h2"]}"""));
+
+        processResultBatch(fieldIndex, Set.of(), Set.of(), Set.of("host"), hits, new AtomicLong());
+
+        final Val[] row = captureRows(1).getFirst();
+        assertThat(row[0])
+                .isEqualTo(ValList.ofAny(List.of(ValString.create("a"), ValString.create("b"))));
+        assertThat(row[1])
+                .isEqualTo(ValString.create("h1"));
+    }
+
+    @Test
     void testGetDateFieldNames() {
         final ElasticIndexDoc index = ElasticIndexDoc.builder()
                 .uuid("uuid")
@@ -905,7 +999,7 @@ class TestElasticSearchTaskHandler {
     // --------------------------------------------------------------------------------
 
     // A hit is kept if the check passes for any value of a field it has more than once, as Elasticsearch finds a hit
-    // if any of them matches; the row shows them all.
+    // if any of them matches; the row shows them all, for a field that can have many.
     @Test
     void testProcessResultBatch_checkPassesForAnyValueOfAField() {
         final ElasticQueryParams queryParams = new ElasticQueryParams();
@@ -919,10 +1013,12 @@ class TestElasticSearchTaskHandler {
                         {"other": ["b"]}"""));
         final AtomicLong hitCount = new AtomicLong();
 
-        handler(false).processResultBatch(fieldIndex("tags"), Set.of(), Set.of(), List.of(), queryParams,
-                resultStore, valuesConsumer, errorConsumer, hitCount, hits);
+        final FieldIndex fieldIndex = fieldIndex("tags");
+        handler(false).processResultBatch(fieldIndex, hitValues(fieldIndex, Set.of(), Set.of(), Set.of("tags")),
+                List.of(), queryParams, resultStore, valuesConsumer, errorConsumer, hitCount, hits);
 
-        assertThat(captureRows(1).getFirst()).containsExactly(ValString.create("A, B"));
+        assertThat(captureRows(1).getFirst())
+                .containsExactly(ValList.ofAny(List.of(ValString.create("A"), ValString.create("B"))));
         assertThat(hitCount).hasValue(3);
     }
 
@@ -979,7 +1075,8 @@ class TestElasticSearchTaskHandler {
         }
         json.append("]}");
 
-        handler(false).processResultBatch(fieldIndex("tags"), Set.of(), Set.of(), List.of(), queryParams,
+        handler(false).processResultBatch(fieldIndex("tags"),
+                hitValues(fieldIndex("tags"), Set.of(), Set.of(), Set.of()), List.of(), queryParams,
                 resultStore, valuesConsumer, errorConsumer, new AtomicLong(), List.of(hit("1", json.toString())));
 
         assertThat(captureRows(1)).hasSize(1);

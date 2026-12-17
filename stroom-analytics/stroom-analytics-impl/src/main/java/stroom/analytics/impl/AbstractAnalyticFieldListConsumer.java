@@ -19,7 +19,6 @@ package stroom.analytics.impl;
 import stroom.query.api.SearchRequest;
 import stroom.query.common.v2.StringFieldValue;
 import stroom.query.language.functions.FieldIndex;
-import stroom.query.language.functions.FieldValues;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.search.extraction.AnalyticFieldListConsumer;
@@ -70,7 +69,7 @@ abstract class AbstractAnalyticFieldListConsumer implements AnalyticFieldListCon
         this.fieldValueExtractor = fieldValueExtractor;
         this.fieldValueRows = new FieldValueRows(fieldIndex,
                 fieldValueExtractor,
-                fieldName -> warn(ruleIdentity, fieldName),
+                message -> warn(ruleIdentity, message),
                 null);
         this.valuesConsumer = valuesConsumer;
         this.memoryIndex = memoryIndex;
@@ -98,9 +97,9 @@ abstract class AbstractAnalyticFieldListConsumer implements AnalyticFieldListCon
     }
 
     // Before, a rule read the last value of such a field, so its owner may need to set the field as having many.
-    private static void warn(final String ruleIdentity, final String fieldName) {
-        if (WARNED.add(ruleIdentity + "\n" + fieldName)) {
-            LOGGER.warn("Rule {}: {}", ruleIdentity, FieldValues.tooManyMessage(fieldName));
+    private static void warn(final String ruleIdentity, final String message) {
+        if (WARNED.add(ruleIdentity + "\n" + message)) {
+            LOGGER.warn("Rule {}: {}", ruleIdentity, message);
         }
     }
 

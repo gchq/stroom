@@ -113,6 +113,7 @@ public class ElasticFieldSettingsController extends Controller {
         rerankModel.setRequiredPermissions(DocumentPermission.USE);
 
         view.setOnEnabledChange(this::onEnabledChange);
+        view.setOnManyValuesChange(this::onManyValuesChange);
         view.setOnDenseVectorChange(this::onDenseVectorChange);
         view.setOnGroupAction(this::onGroupAction);
         own(embeddingModel.addSelectionListener(docRef -> onDenseVectorChange()));
@@ -168,10 +169,12 @@ public class ElasticFieldSettingsController extends Controller {
                 view.setDenseVectorVisible(false);
                 view.setVirtualVisible(false);
                 view.setEnabledState(false, false, null);
+                view.setManyValuesState(false, false);
                 return;
             }
             view.setFieldName(row.getName());
             view.setEnabledState(row.isEnabled(), row.isEnabledEditable(), getEnabledNote(row));
+            view.setManyValuesState(row.isManyValuesEditable(), row.isManyValues());
             showDenseVector();
             showVirtual();
         } finally {
@@ -202,6 +205,13 @@ public class ElasticFieldSettingsController extends Controller {
     private void onEnabledChange() {
         if (canEdit()) {
             model.setEnabled(row.getName(), view.isEnabledTicked());
+            fireChanged(row.getName());
+        }
+    }
+
+    private void onManyValuesChange() {
+        if (canEdit()) {
+            model.setManyValues(row.getName(), view.isManyValuesTicked());
             fireChanged(row.getName());
         }
     }

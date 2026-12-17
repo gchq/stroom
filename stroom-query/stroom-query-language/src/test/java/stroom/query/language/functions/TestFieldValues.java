@@ -80,4 +80,16 @@ class TestFieldValues {
         assertThat(FieldValues.isManyValues(null, "Groups", true)).isTrue();
         assertThat(FieldValues.isManyValues(fieldIndex, null, false)).isFalse();
     }
+
+    @Test
+    void tooManyMessageSaysToSetTheFieldOrToRunTheQueryAgain() {
+        assertThat(FieldValues.tooManyMessage("Host"))
+                .isEqualTo(FieldValues.tooManyMessage("Host", false))
+                .isEqualTo("The field 'Host' had more than one value, but only its first is used. Set the field as "
+                           + "having many values to have them all as a list");
+        assertThat(FieldValues.tooManyMessage("Host", true))
+                .isEqualTo("The field 'Host' had more than one value, but only its first is used. The field was set "
+                           + "as having many values after the query's field types were read, so run the query again "
+                           + "to have them all as a list");
+    }
 }

@@ -1958,6 +1958,21 @@ content can change its meaning, so the branch isn't run against real content unt
      field both once and repeated in one batch inserts it marked. A search warns of a field once in all its
      streams, not once in each, so the warnings don't use up its count of errors. A row kept unchecked for too
      many values is counted with its stream and event as the example.
+   - **How 7d-2 was built**, 2026-12-17: an Elasticsearch field's settings have `manyValues`, held only when true,
+     so exported content is as it was, with a Many Values tickbox in the field's Settings panel and a column in
+     the list. A field with it is a list, even of one value, including the values gathered from nested objects;
+     before, a field's values were joined as text with `, `. Any other field gives its first value and the search
+     warns once of each, across all its slices. A `dense_vector` field, whose value is an array of numbers, is
+     always a list and has no box. A virtual field has no values, and a mapped field whose name a virtual field
+     holds has no settings of its own, so neither can be set. As with the index, the query's field types decide,
+     where they have the field, and the field's settings only where they don't.
+     Review fixes: a multi-field, as `tags.keyword`, has the values of the field it belongs to, so has its setting
+     and no box of its own. The field the search and extraction read carries the setting, so the two agree where
+     the query has no types. A field with a type conflict shows no many values, whatever is stored. Where the
+     field is set but the query's types, read before, say not, the warning says to run the query again rather than
+     to set it. A value no type can hold, as an `unsigned_long` above the largest long, is an error in its cell,
+     where before it lost the rest of the batch. An error among a list's values is still given in place of the
+     list, as for the index.
 8. Sorting and grouping by these rules, and then sort tables.
 9. The checker that fixes what is saved, where the fix is certain.
 

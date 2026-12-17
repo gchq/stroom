@@ -26,6 +26,8 @@ import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class ElasticQueryParams {
 
@@ -35,6 +37,8 @@ public class ElasticQueryParams {
     private ExpressionOperator where;
     private WhereCheck check;
     private LeftOut leftOut;
+    // The fields the search has warned had more than one value where they can't, shared by its slices.
+    private final Set<String> fieldsWarnedOfManyValues = ConcurrentHashMap.newKeySet();
 
     public ElasticQueryParams() {
         this.knnFieldQueries = new HashMap<>();
@@ -85,6 +89,15 @@ public class ElasticQueryParams {
         } else {
             LeftOutLog.add(WhereCheck.TOO_MANY_VALUES, example);
         }
+    }
+
+    /// Says whether the search is yet to warn of a field that had more than one value where it can't, so that it
+    /// warns of each once.
+    ///
+    /// @param fieldName The name of the field.
+    /// @return True the first time it is given the field's name.
+    public boolean firstWarningOf(final String fieldName) {
+        return fieldsWarnedOfManyValues.add(fieldName);
     }
 
     /// @return Stroom's check of each hit, or null if every hit is kept.

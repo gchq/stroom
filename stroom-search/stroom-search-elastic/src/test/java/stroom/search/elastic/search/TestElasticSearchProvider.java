@@ -529,6 +529,37 @@ class TestElasticSearchProvider {
         assertThat(fieldsMap.get("Vector").getSupportsTopValues()).isNull();
     }
 
+    // A field set as having many values is a list to the query, as is its multi-field, which has its values, and
+    // a dense vector, which is an array of numbers. The field the search reads says so too.
+    @Test
+    void testGetDataSourceFields_manyValues() throws IOException {
+        givenMapping("""
+                {
+                  "Tags": {
+                    "type": "text",
+                    "fields": {
+                      "keyword": { "type": "keyword" }
+                    }
+                  },
+                  "Host": { "type": "keyword" },
+                  "Vector": { "type": "dense_vector", "dims": 3 }
+                }""");
+        final ElasticIndexDoc index = createIndex().copy()
+                .fieldSettings(List.of(ElasticIndexFieldSettings.builder("Tags").manyValues(true).build()))
+                .build();
+        when(elasticIndexStore.readDocument(INDEX_REF)).thenReturn(index);
+
+        assertThat(elasticSearchProvider.getDataSourceFields(index))
+                .extracting(QueryField::getFldName, QueryField::manyValues)
+                .containsExactly(
+                        tuple("Host", false),
+                        tuple("Tags", true),
+                        tuple("Tags.keyword", true),
+                        tuple("Vector", true));
+        assertThat(elasticSearchProvider.getIndexField(INDEX_REF, "Tags.keyword").isManyValues()).isTrue();
+        assertThat(elasticSearchProvider.getIndexField(INDEX_REF, "Host").isManyValues()).isFalse();
+    }
+
     @Test
     void testGetDataSourceFields_virtualFieldSupportsTopValues() throws IOException {
         givenMapping("""

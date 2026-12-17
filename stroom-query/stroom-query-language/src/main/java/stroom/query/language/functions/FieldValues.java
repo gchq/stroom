@@ -70,7 +70,20 @@ public final class FieldValues {
     /// @param fieldName The name of the field.
     /// @return The message.
     public static String tooManyMessage(final String fieldName) {
-        return "The field '" + fieldName + "' had more than one value, but only its first is used. Set the field as "
-               + "having many values to have them all as a list";
+        return tooManyMessage(fieldName, false);
+    }
+
+    /// Says that a field that the query can't have many values of had more than one, so that only its first was
+    /// used. A field that its source has as having many, where the query's types, read before it was set, don't,
+    /// needs only the query to be run again.
+    ///
+    /// @param fieldName The name of the field.
+    /// @param set       True if the source has the field as having many values.
+    /// @return The message.
+    public static String tooManyMessage(final String fieldName, final boolean set) {
+        return "The field '" + fieldName + "' had more than one value, but only its first is used. " + (set
+                ? "The field was set as having many values after the query's field types were read, so run the "
+                  + "query again to have them all as a list"
+                : "Set the field as having many values to have them all as a list");
     }
 }

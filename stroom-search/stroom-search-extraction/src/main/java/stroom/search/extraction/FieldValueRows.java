@@ -37,7 +37,7 @@ public class FieldValueRows {
     private final FieldIndex fieldIndex;
     // The fields as the data source has them.
     private final FieldValueExtractor fieldValueExtractor;
-    // Warns of a field, by its name, or null for no warnings.
+    // Gives a warning of a field, as its text, or null for no warnings.
     private final Consumer<String> warning;
     // The fields that have been warned of, so that each is warned of once.
     private final Set<String> warnedFields;
@@ -46,8 +46,8 @@ public class FieldValueRows {
     ///
     /// @param fieldIndex          The fields of the rows.
     /// @param fieldValueExtractor The fields as the data source has them, for the same field index.
-    /// @param warning             Warns, once, of a field that had more than one value where it can't, given its
-    ///                            name, or null for no warnings. See [#warningTo].
+    /// @param warning             Given the warning, once for each field, of a field that had more than one value
+    ///                            where it can't, or null for no warnings. See [#warningTo].
     /// @param warnedFields        The fields that have been warned of, shared by all the rows of a search so that
     ///                            each field is warned of once in it, or null for a set of this one's own.
     public FieldValueRows(final FieldIndex fieldIndex,
@@ -74,9 +74,8 @@ public class FieldValueRows {
             final Integer pos = fieldIndex.getPos(fieldValue.field().getFldName());
             if (pos != null && fieldValue.value() != null) {
                 final IndexField field = fieldValue.field();
-                if (FieldValues.isManyValues(fieldIndex,
-                        field.getFldName(),
-                        field.isManyValues() || fieldValueExtractor.isManyValues(pos))) {
+                final boolean set = field.isManyValues() || fieldValueExtractor.isManyValues(pos);
+                if (FieldValues.isManyValues(fieldIndex, field.getFldName(), set)) {
                     if (lists == null) {
                         lists = newLists(values.length);
                     }
@@ -87,7 +86,7 @@ public class FieldValueRows {
                 } else if (values[pos] == null) {
                     values[pos] = fieldValue.value();
                 } else {
-                    warn(field.getFldName());
+                    warn(field.getFldName(), set);
                 }
             }
         }
@@ -101,9 +100,9 @@ public class FieldValueRows {
         return values;
     }
 
-    private void warn(final String fieldName) {
+    private void warn(final String fieldName, final boolean set) {
         if (warning != null && warnedFields.add(fieldName)) {
-            warning.accept(fieldName);
+            warning.accept(FieldValues.tooManyMessage(fieldName, set));
         }
     }
 
@@ -114,7 +113,7 @@ public class FieldValueRows {
     public static Consumer<String> warningTo(final ErrorConsumer errorConsumer) {
         return errorConsumer == null
                 ? null
-                : fieldName -> errorConsumer.add(Severity.WARNING, () -> FieldValues.tooManyMessage(fieldName));
+                : message -> errorConsumer.add(Severity.WARNING, () -> message);
     }
 
     @SuppressWarnings("unchecked")

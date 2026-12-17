@@ -35,7 +35,6 @@ import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValIp;
 import stroom.query.language.functions.ValNull;
-import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.query.language.types.TextReader;
@@ -245,12 +244,19 @@ public class ElasticSearchTaskHandler {
     /// @param fieldName      The name of the field.
     /// @param dateFieldNames The names of the fields of dates.
     /// @param ipFieldNames   The names of the fields of IP addresses.
-    /// @return The values, empty if it has none.
+    /// @return The values, empty if it has none, or an error for a value that no type can hold, as an
+    ///         `unsigned_long` above the largest long, so that the hit's other fields and the batch's other hits
+    ///         are kept.
     static List<Val> valuesOf(final Map<String, JsonData> searchHitMap,
                               final String fieldName,
                               final Set<String> dateFieldNames,
                               final Set<String> ipFieldNames) {
-        final Object fieldValue = getFieldValue(searchHitMap, fieldName);
+        final Object fieldValue;
+        try {
+            fieldValue = getFieldValue(searchHitMap, fieldName);
+        } catch (final IllegalArgumentException e) {
+            return List.of(ValErr.create(e.getMessage()));
+        }
         if (fieldValue == null) {
             return List.of();
         }
@@ -452,8 +458,9 @@ public class ElasticSearchTaskHandler {
 
             // Dates are asked for as milliseconds since the epoch, whatever the format of the mapping, so that
             // they can be given as datetimes.
-            final Set<String> dateFieldNames = getDateFieldNames(elasticIndex);
-            final Set<String> ipFieldNames = getIpFieldNames(elasticIndex);
+            final ElasticHitValues hitValues = ElasticHitValues.of(elasticIndex, fieldIndex, queryParams,
+                    errorConsumer);
+            final Set<String> dateFieldNames = hitValues.getDateFieldNames();
             searchRequestBuilder.fields(fieldNames.stream().toList().stream()
                     .map(fieldName -> dateFieldNames.contains(fieldName)
                             ? FieldAndFormat.of(f -> f.field(fieldName).format(EPOCH_MILLIS))
@@ -474,7 +481,7 @@ public class ElasticSearchTaskHandler {
                 // Continue requesting results until we have all results
                 while (!taskContext.isTerminated() && !searchHits.isEmpty()) {
                     totalHitCount += searchHits.size();
-                    processResultBatch(fieldIndex, dateFieldNames, ipFieldNames, rerankTargets, queryParams,
+                    processResultBatch(fieldIndex, hitValues, rerankTargets, queryParams,
                             resultStore, valuesConsumer, errorConsumer, hitCount, searchHits);
 
                     final long totalHits = totalHitCount;
@@ -556,8 +563,7 @@ public class ElasticSearchTaskHandler {
      * Receive a batch of search hits and send each one to the values consumer
      */
     void processResultBatch(final FieldIndex fieldIndex,
-                            final Set<String> dateFieldNames,
-                            final Set<String> ipFieldNames,
+                            final ElasticHitValues hitValues,
                             final List<RerankTarget> rerankTargets,
                             final ElasticQueryParams queryParams,
                             final ResultStore resultStore,
@@ -591,8 +597,7 @@ public class ElasticSearchTaskHandler {
                 // Only the hits that pass Stroom's check of what the index narrowed go on.
                 final WhereCheck check = queryParams.getCheck();
                 if (check != null) {
-                    final Outcome outcome = check.testAny(field ->
-                            valuesOf(searchHit.fields(), field, dateFieldNames, ipFieldNames));
+                    final Outcome outcome = check.testAny(field -> hitValues.valuesOf(searchHit.fields(), field));
                     if (outcome == Outcome.LEFT_OUT) {
                         continue;
                     } else if (outcome == Outcome.NOT_CHECKED) {
@@ -612,36 +617,25 @@ public class ElasticSearchTaskHandler {
                 for (final String fieldName : fieldIndex.getFields()) {
                     final Integer insertAt = fieldIndex.getPos(fieldName);
 
-                    final Object fieldValue;
+                    final Val value;
                     if (fieldToDocIdScores.containsKey(fieldName)) {
                         // If this is a rerank score field, obtain the score from the rerank content map and insert
                         // into the values returned to the consumer.
-                        fieldValue = fieldToDocIdScores.get(fieldName).get(searchHit.id());
+                        final Double score = fieldToDocIdScores.get(fieldName).get(searchHit.id());
+                        value = score == null
+                                ? null
+                                : Val.create(score);
                     } else {
-                        fieldValue = getFieldValue(mapSearchHit, fieldName);
+                        // A field with many values, including those gathered from across nested objects, is a
+                        // list if it can have many, and else its first value.
+                        value = hitValues.valueOf(mapSearchHit, fieldName);
                     }
 
-                    if (fieldValue != null) {
+                    if (value != null) {
                         if (values == null) {
                             values = new Val[fieldIndex.size()];
                         }
-
-                        final boolean date = dateFieldNames.contains(fieldName);
-                        if (fieldValue instanceof final Collection<?> collectionValue) {
-                            // Multivalued fields (including values gathered from across nested objects) are
-                            // flattened to a single, comma-delimited string.
-                            values[insertAt] = ValString.create(collectionValue.stream()
-                                    .map(value -> date
-                                            ? toDateTime(fieldName, value).toString()
-                                            : value.toString())
-                                    .collect(Collectors.joining(", ")));
-                        } else if (date) {
-                            values[insertAt] = toDateTime(fieldName, fieldValue);
-                        } else if (ipFieldNames.contains(fieldName)) {
-                            values[insertAt] = toIp(fieldValue);
-                        } else {
-                            values[insertAt] = Val.create(fieldValue);
-                        }
+                        values[insertAt] = value;
                     }
                 }
 

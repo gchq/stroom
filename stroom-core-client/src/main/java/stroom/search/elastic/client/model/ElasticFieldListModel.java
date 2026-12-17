@@ -204,6 +204,30 @@ public class ElasticFieldListModel {
         putSettings(builder.enabled(enabled).build());
     }
 
+    /// Sets whether a hit can have many values of a field, which a search then gives as a list.
+    ///
+    /// @param fieldName  the full name of the field
+    /// @param manyValues `true` if a hit can have many values of it
+    public void setManyValues(final String fieldName, final boolean manyValues) {
+        if (!canSetManyValues(fieldName)) {
+            return;
+        }
+        final ElasticIndexFieldSettings existing = settingsByName.get(fieldName);
+        final ElasticIndexFieldSettings.Builder builder = existing == null
+                ? ElasticIndexFieldSettings.builder(fieldName)
+                : existing.copy();
+        putSettings(builder.manyValues(manyValues).build());
+    }
+
+    /// A field whose name a virtual field holds has no settings of its own, so can't be set as having many values.
+    ///
+    /// @param fieldName the full name of a field
+    /// @return `true` if the field's settings can say whether a hit can have many values of it
+    public boolean canSetManyValues(final String fieldName) {
+        final ElasticIndexFieldSettings existing = settingsByName.get(fieldName);
+        return existing == null || !existing.isVirtual();
+    }
+
     /// Adds or replaces the settings for a field, keeping the position of any existing entry.
     ///
     /// @param settings the settings, whose field name identifies the entry
@@ -557,6 +581,19 @@ public class ElasticFieldListModel {
                 ? !field.hasTypeConflict() && isMappedFieldEnabled(field, rowSettings)
                 : settings == null || settings.isEnabled();
 
+        // A multi-field has the values of the field it belongs to, so has its setting, and a dense vector is an
+        // array of numbers, so always has many. A field with a type conflict can't be searched.
+        final boolean mappedWithOneType = kind == Kind.MAPPED && !field.hasTypeConflict();
+        final boolean denseVector = mappedWithOneType && field.getFldType() == FieldType.DENSE_VECTOR;
+        final String parent = mappedWithOneType
+                ? field.getMultiFieldParent()
+                : null;
+        final boolean manyValues = denseVector || (mappedWithOneType && hasManyValuesSetting(parent == null
+                ? name
+                : parent));
+        final boolean manyValuesEditable = mappedWithOneType && !denseVector && parent == null
+                                           && canSetManyValues(name);
+
         return new ElasticFieldRow(name,
                 kind,
                 field,
@@ -566,7 +603,14 @@ public class ElasticFieldListModel {
                 stateNote,
                 enabled,
                 enabledEditable,
+                manyValues,
+                manyValuesEditable,
                 expander);
+    }
+
+    private boolean hasManyValuesSetting(final String fieldName) {
+        final ElasticIndexFieldSettings settings = settingsByName.get(fieldName);
+        return settings != null && !settings.isVirtual() && settings.isManyValues();
     }
 
     private boolean isMappedFieldEnabled(final ElasticIndexField field,
@@ -588,6 +632,8 @@ public class ElasticFieldListModel {
                 row.getStateNote(),
                 row.isEnabled(),
                 row.isEnabledEditable(),
+                row.isManyValues(),
+                row.isManyValuesEditable(),
                 expander);
     }
 
@@ -611,6 +657,7 @@ public class ElasticFieldListModel {
             case TYPE -> Comparator.comparing(ElasticFieldRow::getTypeLabel, String.CASE_INSENSITIVE_ORDER)
                     .thenComparing(byName);
             case ENABLED -> Comparator.comparing(ElasticFieldRow::isEnabled).thenComparing(byName);
+            case MANY_VALUES -> Comparator.comparing(ElasticFieldRow::isManyValues).thenComparing(byName);
             case STATUS -> Comparator.comparing(
                             (ElasticFieldRow row) -> NullSafe.string(row.getStateNote()),
                             String.CASE_INSENSITIVE_ORDER)
@@ -630,6 +677,8 @@ public class ElasticFieldListModel {
         TYPE,
         /// Sort on whether the field is enabled.
         ENABLED,
+        /// Sort on whether a hit can have many values of the field.
+        MANY_VALUES,
         /// Sort on the field's problem, if it has one.
         STATUS
     }

@@ -204,7 +204,8 @@ class TestElasticSearchTaskHandlerWireMock {
                 .containsExactly(
                         new Val[]{ValString.create("web01"), ValString.create("Alice"), ValLong.create(1)},
                         new Val[]{ValString.create("web02"), null, ValLong.create(2)},
-                        new Val[]{null, ValString.create("Bob, Carol"), ValLong.create(3)},
+                        // A field not set as having many values gives its first
+                        new Val[]{null, ValString.create("Bob"), ValLong.create(3)},
                         new Val[]{ValString.create("web04"), null, null});
         assertThat(hitCount)
                 .hasValue(4);
