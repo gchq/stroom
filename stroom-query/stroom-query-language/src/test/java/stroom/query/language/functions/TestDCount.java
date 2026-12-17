@@ -56,11 +56,11 @@ class TestDCount {
         assertThat(compiled.eval()).isEqualTo(ValLong.create(2));
         compiled.set(ValString.create(""));
         assertThat(compiled.eval()).isEqualTo(ValLong.create(3));
-        // Values of different types are different, as they are to countDistinct().
+        // Numbers that are equal are one value, whatever their types, as they are one group, but text is not a number
         compiled.set(ValInteger.create(1));
         compiled.set(ValLong.create(1));
         compiled.set(ValString.create("1"));
-        assertThat(compiled.eval()).isEqualTo(ValLong.create(6));
+        assertThat(compiled.eval()).isEqualTo(ValLong.create(5));
     }
 
     @Test

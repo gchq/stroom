@@ -31,7 +31,7 @@ public class CompiledSort implements Serializable {
     private final int fieldIndex;
     private final int order;
     private final SortDirection direction;
-    private final Comparator<Val> comparator;
+    private final boolean nullsFirst;
     private final Function<Val, Val> sortValue;
     private final Comparator<Val> sortValueOrder;
 
@@ -59,9 +59,9 @@ public class CompiledSort implements Serializable {
             this.order = 0;
         }
         this.direction = sort.getDirection();
+        this.nullsFirst = sort.isNullsFirst();
         this.sortValue = sortValue;
         this.sortValueOrder = sortValueOrder;
-        this.comparator = (a, b) -> sortValueOrder.compare(sortValue.apply(a), sortValue.apply(b));
     }
 
     public int getFieldIndex() {
@@ -76,8 +76,9 @@ public class CompiledSort implements Serializable {
         return direction;
     }
 
-    public Comparator<Val> getComparator() {
-        return comparator;
+    /// @return True if nulls, and values that the column's format can't read, go first, whatever the direction.
+    public boolean isNullsFirst() {
+        return nullsFirst;
     }
 
     /// @return Reads a value of the column as the sort compares it, which a sort of many rows does once for each.
@@ -96,7 +97,7 @@ public class CompiledSort implements Serializable {
                 "fieldIndex=" + fieldIndex +
                 ", order=" + order +
                 ", direction=" + direction +
-                ", comparator=" + comparator +
+
                 '}';
     }
 }

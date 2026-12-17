@@ -10,7 +10,7 @@ where <FIELD> <CONDITION> <VALUE> [and|or|not]
 [eval...] <FIELD> = <EXPRESSION>
 [having] <FIELD> <CONDITION> <VALUE> [and|or|not]
 [group by] <FIELD>
-[sort by] <FIELD> [desc|asc] // asc by default
+[sort by] <FIELD> [desc|asc] [nulls first|last] [ignoring case] // asc by default
 select <FIELD> [as <COLUMN NAME>], ...
 [limit] <MAX_ROWS> 
 ```

@@ -21,6 +21,7 @@ import stroom.query.language.functions.ref.ValListReference;
 import stroom.query.language.functions.ref.ValueReferenceIndex;
 
 import java.text.ParseException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -140,8 +141,10 @@ class CountUnique extends AbstractFunction implements AggregateFunction {
             errors.leaveOut(values, val);
             if (val.type().isValue()) {
                 final List<Val> list = valListReference.get(storedValues);
-                if (!list.contains(val)) {
-                    list.add(val);
+                // Numbers that are equal are one value, whatever their types, as they are one group
+                final Val key = GroupValues.keyForm(val);
+                if (!list.contains(key)) {
+                    list.add(key);
                     valListReference.set(storedValues, list);
                 }
             }
@@ -153,14 +156,35 @@ class CountUnique extends AbstractFunction implements AggregateFunction {
             return ValInteger.create(list.size());
         }
 
+        // Replaces each value of a list with its key form, keeping one of those that are then the same, and says
+        // whether the list changed.
+        private static boolean toKeyForms(final List<Val> list) {
+            final List<Val> keys = new ArrayList<>(list.size());
+            for (final Val value : list) {
+                final Val key = GroupValues.keyForm(value);
+                if (!keys.contains(key)) {
+                    keys.add(key);
+                }
+            }
+            if (keys.equals(list)) {
+                return false;
+            }
+            list.clear();
+            list.addAll(keys);
+            return true;
+        }
+
         @Override
         public void merge(final StoredValues existingValues, final StoredValues newValues) {
             final List<Val> existingList = valListReference.get(existingValues);
             final List<Val> newList = valListReference.get(newValues);
-            boolean changed = false;
+            // Each list is of key forms, unless it was stored or sent before values were kept so; make it so, so
+            // that equal numbers are one value whatever wrote them
+            boolean changed = toKeyForms(existingList);
             for (final Val value : newList) {
-                if (!existingList.contains(value)) {
-                    existingList.add(value);
+                final Val key = GroupValues.keyForm(value);
+                if (!existingList.contains(key)) {
+                    existingList.add(key);
                     changed = true;
                 }
             }

@@ -78,7 +78,17 @@ joinWindow : {_input.LT(1).getText().equalsIgnoreCase("within")}? NAME
 // A window, as `EventTime by 1d advance 1h offset -6h`, which the reader of the query checks.
 windowPart : name | BY | DURATION | PERIOD | LONG | DOUBLE | MINUS | DOT | TEXT | LEFT_PAREN | RIGHT_PAREN | COMMA ;
 
-sortItem : qualifiedName NAME? ;
+// A sort of a field, as `Name desc nulls last ignoring case`, its options in any order. The words are checked by
+// the reader of the query.
+sortItem : qualifiedName
+           ({!_input.LT(1).getText().equalsIgnoreCase("nulls")
+             && !_input.LT(1).getText().equalsIgnoreCase("ignoring")}? direction=NAME)?
+           sortOption* ;
+
+sortOption : {_input.LT(1).getText().equalsIgnoreCase("nulls")}? NAME place=NAME?            # nullsOption
+           | {_input.LT(1).getText().equalsIgnoreCase("ignoring")}? NAME caseWord=NAME?      # ignoringCaseOption
+           | {_input.LT(1).getText().matches("(?i)asc|desc|ascending|descending")}? NAME   # directionOption
+           ;
 
 selectItem : TIMES                                                       # allSelectItem
            | expression (AS (name | TEXT | BAD_TEXT))?                   # expressionSelectItem

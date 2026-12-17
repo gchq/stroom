@@ -44,6 +44,7 @@ import stroom.gwt.workbench.framework.client.story.StoryLayout;
 import stroom.gwt.workbench.framework.client.story.StoryRegistry;
 import stroom.pipeline.stepping.client.event.BeginPipelineSteppingEvent;
 import stroom.security.shared.AppPermission;
+import stroom.widget.datagrid.client.SortIcon;
 
 import com.google.gwt.dom.client.Element;
 
@@ -486,6 +487,68 @@ public final class DashboardPaneStories {
                     play.expect(labels).not().toContain("Column Filter");
                     play.click(screen.getByText("Rename", StroomDom.MENU_ITEM_TEXT));
                     play.expect(screen.findByText("Rename Field", StroomDom.DIALOG_TITLE)).toBeInTheDocument();
+                    DashboardPlays.expectNoProblems(play);
+                })
+                // The sort menu's ticks for case and nulls are dead until the column is sorted; a sort made in it
+                // says that case matters, and the ticks change it and where its nulls go, which the next search
+                // sends; choosing where nulls already go clears it
+                .story("TableColumnSortOptions", DashboardSupport.story(DashboardDocs.QUERY_TABLE_DASHBOARD,
+                        routes -> {
+                        }))
+                .withPlay(play -> {
+                    final Play screen = play.screen();
+                    DashboardPlays.opened(play);
+                    DashboardPlays.runQuery(play, 0);
+                    play.waitFor(() -> play.expect(play.getByText("alpha")).toBeInTheDocument());
+
+                    openSortMenu(play);
+                    play.expect(screen.findByRole("menuitemcheckbox", "Ignore Case"))
+                            .toHaveAttribute("aria-disabled", "true");
+                    play.expect(screen.getByRole("menuitemcheckbox", "Nulls First"))
+                            .toHaveAttribute("aria-disabled", "true");
+                    play.click(screen.getByText(SortIcon.SORT_ASCENDING, StroomDom.MENU_ITEM_TEXT));
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            DashboardSupport.SEARCH
+                                    .withBody("t1's Name column sorts with case", body -> Boolean.TRUE.equals(
+                                            nameSort(body, "caseSensitive")) && nameSort(body, "nulls") == null)
+                                    .toSpyMatcher()));
+
+                    openSortMenu(play);
+                    play.expect(screen.findByRole("menuitemcheckbox", "Ignore Case"))
+                            .toHaveAttribute("aria-checked", "false");
+                    play.expect(screen.getByRole("menuitemcheckbox", "Nulls First"))
+                            .toHaveAttribute("aria-checked", "true");
+                    play.expect(screen.getByRole("menuitemcheckbox", "Nulls Last"))
+                            .toHaveAttribute("aria-checked", "false");
+                    play.click(screen.getByRole("menuitemcheckbox", "Nulls Last"));
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            DashboardSupport.SEARCH
+                                    .withBody("t1's Name column puts nulls last", body -> "LAST".equals(
+                                            nameSort(body, "nulls")))
+                                    .toSpyMatcher()));
+
+                    openSortMenu(play);
+                    play.expect(screen.findByRole("menuitemcheckbox", "Nulls Last"))
+                            .toHaveAttribute("aria-checked", "true");
+                    play.click(screen.getByRole("menuitemcheckbox", "Ignore Case"));
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            DashboardSupport.SEARCH
+                                    .withBody("t1's Name column ignores case, nulls still last", body ->
+                                            Boolean.FALSE.equals(nameSort(body, "caseSensitive"))
+                                            && "LAST".equals(nameSort(body, "nulls")))
+                                    .toSpyMatcher()));
+
+                    // Choosing where the sort already puts nulls clears it, so they follow the direction again
+                    openSortMenu(play);
+                    play.click(screen.findByRole("menuitemcheckbox", "Nulls Last"));
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            DashboardSupport.SEARCH
+                                    .withBody("t1's Name column's nulls follow the direction", body ->
+                                            Boolean.FALSE.equals(nameSort(body, "caseSensitive"))
+                                            && nameSort(body, "nulls") == null
+                                            && "ASCENDING".equals(nameSort(body, "direction")))
+                                    .toSpyMatcher()));
+                    play.expect(play.getByRole("button", "Save")).not().toHaveAttribute("aria-disabled");
                     DashboardPlays.expectNoProblems(play);
                 })
                 // The column menu moves a column one place and sets its width, as dragging its header
@@ -1432,6 +1495,18 @@ public final class DashboardPaneStories {
     private static Query filterButton(final Play play) {
         return play.within(DashboardPlays.headerCell(play, "Name"))
                 .querySelector(".filter-cell__disable-button");
+    }
+
+    // Opens the Name column's sort menu
+    private static void openSortMenu(final Play play) {
+        StroomDom.clickHeader(play, DashboardPlays.header(play, "Name"));
+        play.click(play.screen().findByText(SortIcon.SORT, StroomDom.MENU_ITEM_TEXT));
+    }
+
+    // A property of the Name column's sort in a dashboard search's request for t1
+    private static Object nameSort(final String body, final String property) {
+        return DashboardPlays.at(DashboardPlays.componentRequest(body, "t1"),
+                "tableSettings", "fields", 0, "sort", property);
     }
 
     // A property of the Name column's filter in a dashboard search's request for t1

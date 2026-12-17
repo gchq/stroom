@@ -22,6 +22,7 @@ import stroom.query.api.ColumnFilter;
 import stroom.query.api.ColumnValueSelection;
 import stroom.query.api.Sort;
 import stroom.query.api.Sort.SortDirection;
+import stroom.query.api.Sort.SortNulls;
 import stroom.query.client.cell.ColumnHeaderHtmlUtil;
 import stroom.query.client.result.component.ColumnFilterEditorController;
 import stroom.query.client.result.component.ColumnFormatController;
@@ -40,10 +41,12 @@ import stroom.widget.datagrid.client.Heading;
 import stroom.widget.datagrid.client.HeadingListener;
 import stroom.widget.datagrid.client.SortIcon;
 import stroom.widget.datagrid.client.model.TextScale;
+import stroom.widget.menu.client.CheckMenuItem;
 import stroom.widget.menu.client.HideMenuEvent;
 import stroom.widget.menu.client.IconMenuItem;
 import stroom.widget.menu.client.IconParentMenuItem;
 import stroom.widget.menu.client.Item;
+import stroom.widget.menu.client.Separator;
 import stroom.widget.menu.client.ShowMenuEvent;
 import stroom.widget.popup.client.PopupPosition;
 import stroom.widget.popup.client.PopupPosition.PopupLocation;
@@ -241,7 +244,8 @@ public class QueryTableColumnsManager implements HeadingListener, FilterCellMana
             final Sort sort = column.getSort();
             if (sort == null) {
                 final int lowestSortOrder = getLowestSortOrder(columns);
-                final Sort newSort = new Sort(lowestSortOrder + 1, direction);
+                // A sort made now says that case matters, as the menu shows
+                final Sort newSort = new Sort(lowestSortOrder + 1, direction, true, null);
                 newColumns = replaceColumns(columns, column, column.copy().sort(newSort).build());
                 change = true;
             } else {
@@ -251,7 +255,7 @@ public class QueryTableColumnsManager implements HeadingListener, FilterCellMana
                     // lower than this columns sort order as this column will now
                     // have the lowest order.
                     newColumns = increaseSortOrder(columns, column.getSort().getOrder());
-                    final Sort newSort = new Sort(lowestSortOrder, direction);
+                    final Sort newSort = sort.copy().order(lowestSortOrder).direction(direction).build();
                     newColumns = replaceColumns(newColumns, column, column.copy().sort(newSort).build());
                     change = true;
                 }
@@ -262,6 +266,12 @@ public class QueryTableColumnsManager implements HeadingListener, FilterCellMana
             tableController.setPreferredColumns(newColumns);
             tableController.refresh();
         }
+    }
+
+    // Changes how a sorted column's sort treats case or nulls, keeping its place and direction.
+    private void changeSortOptions(final Column column, final Sort newSort) {
+        tableController.setPreferredColumns(replaceColumns(getColumns(), column, column.copy().sort(newSort).build()));
+        tableController.refresh();
     }
 
     private int getLowestSortOrder(final List<Column> columns) {
@@ -282,7 +292,7 @@ public class QueryTableColumnsManager implements HeadingListener, FilterCellMana
         for (final Column column : columns) {
             final Sort sort = column.getSort();
             if (sort != null && sort.getOrder() > order) {
-                final Sort newSort = new Sort(sort.getOrder() - 1, sort.getDirection());
+                final Sort newSort = sort.copy().order(sort.getOrder() - 1).build();
                 newColumns = replaceColumns(newColumns, column, column.copy().sort(newSort).build());
             }
         }
@@ -556,12 +566,42 @@ public class QueryTableColumnsManager implements HeadingListener, FilterCellMana
                         SortDirection.DESCENDING));
         // An action, so it says what it does rather than naming the unsorted state
         menuItems.add(createSortOption(column, 2, SortIcon.SORT_NONE, "Clear Sort", null));
+        // How the sort treats case and nulls, which only a sorted column has
+        final Sort sort = column.getSort();
+        menuItems.add(new Separator(3));
+        menuItems.add(new CheckMenuItem.Builder()
+                .priority(4)
+                .text("Ignore Case")
+                .checked(sort != null && !sort.isCaseSensitive())
+                .enabled(sort != null)
+                .command(() -> changeSortOptions(column,
+                        sort.copy().caseSensitive(!sort.isCaseSensitive()).build()))
+                .build());
+        menuItems.add(createNullsOption(column, 5, SortNulls.FIRST));
+        menuItems.add(createNullsOption(column, 6, SortNulls.LAST));
         return new IconParentMenuItem.Builder()
                 .priority(2)
                 .icon(SortIcon.SORT_ASCENDING_ICON)
                 .text(SortIcon.SORT)
                 .children(menuItems)
                 .highlight(column.getSort() != null)
+                .build();
+    }
+
+    // A tick for where a sorted column's nulls go, which is ticked where they go now, by default where its
+    // direction puts them. Choosing where the sort already says they go clears it, so they follow the direction.
+    private Item createNullsOption(final Column column, final int pos, final SortNulls nulls) {
+        final Sort sort = column.getSort();
+        return new CheckMenuItem.Builder()
+                .priority(pos)
+                .text(nulls.getDisplayValue())
+                .checked(sort != null && sort.isNullsFirst() == (nulls == SortNulls.FIRST))
+                .enabled(sort != null)
+                .command(() -> changeSortOptions(column, sort.copy()
+                        .nulls(sort.getNulls() == nulls
+                                ? null
+                                : nulls)
+                        .build()))
                 .build();
     }
 

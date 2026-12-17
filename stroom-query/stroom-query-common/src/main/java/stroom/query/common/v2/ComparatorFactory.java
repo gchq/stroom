@@ -34,7 +34,8 @@ public class ComparatorFactory {
 
     /// Makes the comparator of a column's sort: each value is read as the column's format reads it, as its filters
     /// do, and then put in [SortOrder], where nulls, and values that the format can't read, are first and errors
-    /// last. Text is put in order ignoring case, as sorts always have, until a sort can say whether case matters.
+    /// last. Text is put in order with case as it is if the column's sort says so, and otherwise ignoring it, as
+    /// sorts saved before a sort could say always have.
     ///
     /// @param column           The column.
     /// @param dateTimeSettings The time zone of the table, or null for UTC.
@@ -56,7 +57,8 @@ public class ComparatorFactory {
         Objects.requireNonNull(column);
         final Function<Val, Val> sortValue = ColumnConditions.sortValue(column, dateTimeSettings);
         final ZoneId zone = ColumnConditions.sortZone(dateTimeSettings);
-        return new ColumnSort(sortValue, SortOrder.of(() -> zone, false));
+        final boolean caseSensitive = column.getSort() != null && column.getSort().isCaseSensitive();
+        return new ColumnSort(sortValue, SortOrder.of(() -> zone, caseSensitive));
     }
 
     /// The parts of a column's sort.

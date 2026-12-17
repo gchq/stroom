@@ -22380,6 +22380,11 @@ components:
       type: object
       description: Describes the sorting applied to a field
       properties:
+        caseSensitive:
+          type: boolean
+          description: "True if text is sorted by its characters as they are, so that\
+            \ 'Z' is before 'a', and false or absent if case is ignored, as sorts\
+            \ saved before this property were"
         direction:
           type: string
           description: "The direction to sort in, ASCENDING or DESCENDING"
@@ -22387,6 +22392,13 @@ components:
           - ASCENDING
           - DESCENDING
           example: ASCENDING
+        nulls:
+          type: string
+          description: "Where nulls go, FIRST or LAST, whatever the direction, or\
+            \ absent for first when ascending and last when descending"
+          enum:
+          - FIRST
+          - LAST
         order:
           type: integer
           format: int32

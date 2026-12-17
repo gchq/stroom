@@ -1839,13 +1839,6 @@ public class LmdbDataStore implements DataStore {
         }
 
         private void sort(final CompiledSorter<Item> sorter) {
-            int maxFieldIndex = -1;
-            final List<CompiledSort> compiledSorts = sorter.getCompiledSorts();
-            for (final CompiledSort compiledSort : compiledSorts) {
-                final int fieldIndex = compiledSort.getFieldIndex();
-                maxFieldIndex = Math.max(maxFieldIndex, fieldIndex);
-            }
-
             // Sort, reading each item's sort values once.
             sorter.sort(array, 0, size);
         }

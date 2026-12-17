@@ -685,10 +685,12 @@ As `<`, and then:
   change it.
 - Values that have no `<` are put in order so that they have a place: false is before true, periods are by months and
   then days, lists are by their values, and JSON and XML are by their text.
-- A column of `any` is in order of type first: boolean, number, date, duration, period, IP address, text, list, JSON,
-  XML and error. An error in any other column is last ascending.
+- A column of `any` is in order of type first: boolean, number, date, duration, period, IP address, text, list, JSON
+  and XML. Errors are always last, whatever the direction, after the nulls if they are last too, in order of their
+  messages, so that they never push the values a sort is for down the table.
 - A column's [format](#formats) says how to read its values, if it has one. What can't be read is with the nulls.
-- `sort by lowerCase(Name)` ignores case.
+- Text is by its code points, so `Z` is before `a`. `sort by Name ignoring case` ignores case, as
+  `sort by lowerCase(Name)` does, and so does a dashboard's sort saved before a sort could say.
 
 
 ## Grouping and joining
@@ -2048,6 +2050,26 @@ content can change its meaning, so the branch isn't run against real content unt
      period of days as milliseconds and a boolean as 1 or 0, as they show them; a sort reads each row's values once
      (`CompiledSorter.sort` and `apply`) rather than at each comparison, and folds case without making new text; and
      the changelog says that numbers held as text in a column with no format now sort as text.
+   - **Decided after 8a**, 2026-12-17: `countUnique()`, `countDistinct()` and `dcount()` count numbers that are
+     equal as one value, as grouping does, so their hashes of whole doubles, floats, ints and decimals change, and
+     a sketch kept from before the upgrade may count such a value twice; this is done with 8b. Join keys follow
+     "Grouping and joining" in a task of their own, 8d, after the sort tables. Each result keeps 4 sort tables by
+     default, a setting of the result store.
+   - **How 8b was built**, 2026-12-17: `Sort` has `caseSensitive` and `nulls` (`FIRST` or `LAST`), both optional
+     and left out of JSON when absent, so a sort saved before reads as it did: ignoring case, with nulls first
+     ascending and last descending. The sorter puts nulls, missing values and values the format can't read where
+     the sort says whatever its direction, and turns only the order of the other values round when descending.
+     StroomQL reads `sort by Name desc nulls first ignoring case`, the words being names rather than keywords, so
+     fields called `Nulls`, `First` or `Case` still sort, and a sort made in a query says that case matters unless
+     it says `ignoring case`. The sort menu of a column, in a dashboard's table and a query's, has ticks for Ignore
+     Case, Nulls First and Nulls Last, dead until the column is sorted; a sort made in the menu says that case
+     matters, a change of direction or of place keeps how it treats case and nulls, and the column's tooltip says
+     both. The help for `sort by` and the API's description of a sort say what they mean. Review fixes: errors are
+     always last, whatever the direction or where the nulls go (the user's choice); the changelog warns that saved
+     StroomQL, which is read again each time it runs, now sorts text with case unless it says `ignoring case` (the
+     user's choice); the direction can come after the options, and is refused if given twice; choosing Nulls First
+     or Nulls Last where the sort already puts them clears it; `countUnique()` merges a list kept before key forms by
+     key forms; and the comparator of values as they are, which nothing used, is gone.
 9. The checker that fixes what is saved, where the fix is certain.
 
 Left for later, in no stage yet:

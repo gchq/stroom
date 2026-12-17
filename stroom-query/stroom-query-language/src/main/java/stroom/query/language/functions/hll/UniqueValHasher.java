@@ -16,6 +16,7 @@
 
 package stroom.query.language.functions.hll;
 
+import stroom.query.language.functions.GroupValues;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValSerialiser;
 import stroom.query.language.functions.ref.KryoDataWriter;
@@ -38,14 +39,16 @@ public final class UniqueValHasher {
         // Static methods only.
     }
 
-    /// Hash a value.
+    /// Hash a value. Numbers that are equal have one hash, whatever their types, so long 5 and double 5.0 are one
+    /// value, as they are one group.
     ///
     /// @param val The value to hash.
     /// @return The 64-bit hash of the value.
     public static long hash(final Val val) {
         try (final Output output = new Output(INITIAL_BUFFER_SIZE, UNLIMITED_BUFFER_SIZE)) {
             try (final KryoDataWriter writer = new KryoDataWriter(output)) {
-                ValSerialiser.write(writer, val);
+                // Numbers that are equal are one value, whatever their types, as they are one group
+                ValSerialiser.write(writer, GroupValues.keyForm(val));
                 return LongHashFunction.xx3().hashBytes(output.getBuffer(), 0, output.position());
             }
         }

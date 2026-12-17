@@ -35,6 +35,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import java.time.DateTimeException;
@@ -1391,6 +1392,22 @@ class TestExpressionParser extends AbstractExpressionParserTest {
 
             out = gen.eval(storedValues, null);
             ValAssertions.valInteger(3).actual(out);
+        });
+    }
+
+    // Numbers that are equal are one value, whatever their types, as they are one group, but text is not a number.
+    @Test
+    void testCountUniqueEqualNumbers() {
+        createGenerator("countUnique(${val1})", (gen, storedValues) -> {
+            gen.set(new Val[]{ValLong.create(5)}, storedValues);
+            gen.set(new Val[]{ValDouble.create(5.0)}, storedValues);
+            gen.set(new Val[]{ValDecimal.create(new BigDecimal("5.00"))}, storedValues);
+            gen.set(new Val[]{ValInteger.create(5)}, storedValues);
+            ValAssertions.valInteger(1).actual(gen.eval(storedValues, null));
+
+            gen.set(new Val[]{ValString.create("5")}, storedValues);
+            gen.set(new Val[]{ValDouble.create(5.5)}, storedValues);
+            ValAssertions.valInteger(3).actual(gen.eval(storedValues, null));
         });
     }
 

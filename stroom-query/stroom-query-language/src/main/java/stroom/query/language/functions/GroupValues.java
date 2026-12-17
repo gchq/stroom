@@ -23,7 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /// Gives the values that a group is keyed by, where values of more than one kind meet, as in a column of `any`:
-/// numbers that are equal are one group, whatever their types.
+/// numbers that are equal are one group, whatever their types. The unique counts count values by the same forms.
 public final class GroupValues {
 
     private static final BigDecimal MIN_LONG = BigDecimal.valueOf(Long.MIN_VALUE);

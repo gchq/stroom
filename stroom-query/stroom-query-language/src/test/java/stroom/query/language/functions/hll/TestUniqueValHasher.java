@@ -16,6 +16,7 @@
 
 package stroom.query.language.functions.hll;
 
+import stroom.query.language.functions.GroupValues;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
@@ -63,14 +64,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestUniqueValHasher {
 
     // Hashes are stored and are sent between nodes, so a failure here means the stored format has changed.
-    // These were worked out with xxhsum -H3 from the bytes each value is written as.
+    // These were worked out with xxhsum -H3 from the bytes each value is written as. A number is written in the
+    // form a group keys it by, so equal numbers have one hash: a whole one as a long and any other as a decimal
+    // where it fits one.
     static Stream<Arguments> goldenHashes() {
         return Stream.of(
                 Arguments.of(ValNull.INSTANCE, 0xc44bdff4074eecdbL),
                 Arguments.of(ValBoolean.create(true), 0x070d80d6a76865f3L),
-                Arguments.of(ValFloat.create(1.5F), 0x6837db10039c5c70L),
-                Arguments.of(ValDouble.create(1.5D), 0x58bdc64af8b48dc4L),
-                Arguments.of(ValInteger.create(1), 0x7b2778a4c6f9151fL),
+                Arguments.of(ValFloat.create(1.5F), 0xb45db8966e597360L),
+                Arguments.of(ValDouble.create(1.5D), 0xb45db8966e597360L),
+                Arguments.of(ValInteger.create(1), 0xd8ab8df0ba7704d7L),
                 Arguments.of(ValLong.create(1), 0xd8ab8df0ba7704d7L),
                 Arguments.of(ValDateTime.create(1_790_000_000_000L), 0x6e5fd7499dec5ce0L),
                 Arguments.of(ValString.create("1"), 0x15521b14c85d67d1L),
@@ -80,8 +83,8 @@ class TestUniqueValHasher {
                 Arguments.of(ValErr.create("bad"), 0x7e9aa180a808cdccL),
                 Arguments.of(ValDuration.create(1_000L), 0x8da8ce49a815e469L),
                 Arguments.of(ValPeriod.create(1, 2, 3), 0xa8a047e43126b459L),
-                Arguments.of(ValByte.create((byte) 1), 0x75860af25bb3501bL),
-                Arguments.of(ValShort.create((short) 1), 0x78eef5bc1f3ad3f9L),
+                Arguments.of(ValByte.create((byte) 1), 0xd8ab8df0ba7704d7L),
+                Arguments.of(ValShort.create((short) 1), 0xd8ab8df0ba7704d7L),
                 Arguments.of(ValXml.create(new byte[]{1, 2, 3}), 0xe9f3dcfa643c8824L),
                 Arguments.of(ValDecimal.create(new BigDecimal("1.5")), 0xb45db8966e597360L),
                 Arguments.of(ValIp.create(new byte[]{10, 0, 0, 1}), 0xd5893eaea4f38de3L),
@@ -108,7 +111,8 @@ class TestUniqueValHasher {
                 .containsOnly(Type.values());
     }
 
-    // Values must have the same hash if, and only if, they are equal.
+    // Values must have the same hash if, and only if, they are equal as a group keys them, so equal numbers of
+    // different types have one hash.
     @Test
     void testHashFollowsEquals() {
         final List<Val> vals = vals();
@@ -119,7 +123,7 @@ class TestUniqueValHasher {
                 final Val right = sameVals.get(j);
                 assertThat(UniqueValHasher.hash(left) == UniqueValHasher.hash(right))
                         .as("%s %s and %s %s", left.type(), left, right.type(), right)
-                        .isEqualTo(left.equals(right));
+                        .isEqualTo(GroupValues.keyForm(left).equals(GroupValues.keyForm(right)));
             }
         }
     }

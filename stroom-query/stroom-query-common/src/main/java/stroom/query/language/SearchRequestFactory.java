@@ -33,6 +33,7 @@ import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.api.Sort;
 import stroom.query.api.Sort.SortDirection;
+import stroom.query.api.Sort.SortNulls;
 import stroom.query.api.SpecialColumns;
 import stroom.query.api.TableSettings;
 import stroom.query.api.TimeRange;
@@ -62,6 +63,7 @@ import stroom.query.language.functions.UserTimeZoneUtil;
 import stroom.query.language.grammar.StroomQLParser.AdditiveContext;
 import stroom.query.language.grammar.StroomQLParser.AllSelectItemContext;
 import stroom.query.language.grammar.StroomQLParser.ClauseContext;
+import stroom.query.language.grammar.StroomQLParser.DirectionOptionContext;
 import stroom.query.language.grammar.StroomQLParser.EvalClauseContext;
 import stroom.query.language.grammar.StroomQLParser.ExpandClauseContext;
 import stroom.query.language.grammar.StroomQLParser.ExpressionSelectItemContext;
@@ -69,9 +71,11 @@ import stroom.query.language.grammar.StroomQLParser.FilterClauseContext;
 import stroom.query.language.grammar.StroomQLParser.FromClauseContext;
 import stroom.query.language.grammar.StroomQLParser.GroupClauseContext;
 import stroom.query.language.grammar.StroomQLParser.HavingClauseContext;
+import stroom.query.language.grammar.StroomQLParser.IgnoringCaseOptionContext;
 import stroom.query.language.grammar.StroomQLParser.JoinClauseContext;
 import stroom.query.language.grammar.StroomQLParser.LimitClauseContext;
 import stroom.query.language.grammar.StroomQLParser.NameSourceContext;
+import stroom.query.language.grammar.StroomQLParser.NullsOptionContext;
 import stroom.query.language.grammar.StroomQLParser.ParamSourceContext;
 import stroom.query.language.grammar.StroomQLParser.QualifiedNameContext;
 import stroom.query.language.grammar.StroomQLParser.QueryContext;
@@ -80,6 +84,7 @@ import stroom.query.language.grammar.StroomQLParser.SelectItemContext;
 import stroom.query.language.grammar.StroomQLParser.ShowClauseContext;
 import stroom.query.language.grammar.StroomQLParser.SortClauseContext;
 import stroom.query.language.grammar.StroomQLParser.SortItemContext;
+import stroom.query.language.grammar.StroomQLParser.SortOptionContext;
 import stroom.query.language.grammar.StroomQLParser.SourceContext;
 import stroom.query.language.grammar.StroomQLParser.SqlClauseContext;
 import stroom.query.language.grammar.StroomQLParser.TextSourceContext;
@@ -1279,24 +1284,75 @@ public class SearchRequestFactory {
         private void processSortBy(final SortClauseContext ctx,
                                    final Map<String, Sort> sortMap) {
             for (final SortItemContext item : ctx.sortItem()) {
-                SortDirection direction = SortDirection.ASCENDING;
-                if (item.NAME() != null) {
-                    final String text = item.NAME().getText();
-                    if ("asc".equalsIgnoreCase(text)) {
-                        direction = SortDirection.ASCENDING;
-                    } else if ("desc".equalsIgnoreCase(text)) {
-                        direction = SortDirection.DESCENDING;
-                    } else {
-                        try {
-                            direction = SortDirection.valueOf(text);
-                        } catch (final IllegalArgumentException e) {
-                            throw source.refuse(item.NAME().getSymbol(),
-                                    "Syntax exception, expected sort direction 'asc' or 'desc'");
+                SortDirection direction = item.direction == null
+                        ? null
+                        : directionOf(item.direction);
+                // A sort made in a query says whether case matters, so text is by its characters as they are
+                // unless it says `ignoring case`.
+                boolean caseSensitive = true;
+                SortNulls nulls = null;
+                boolean ignoringGiven = false;
+                for (final SortOptionContext option : item.sortOption()) {
+                    if (option instanceof final NullsOptionContext nullsOption) {
+                        if (nulls != null) {
+                            throw source.refuse(nullsOption.NAME(0).getSymbol(), "'nulls' is given twice");
                         }
+                        nulls = nullsOf(nullsOption);
+                    } else if (option instanceof final DirectionOptionContext directionOption) {
+                        if (direction != null) {
+                            throw source.refuse(directionOption.NAME().getSymbol(),
+                                    "The sort direction is given twice");
+                        }
+                        direction = directionOf(directionOption.NAME().getSymbol());
+                    } else if (option instanceof final IgnoringCaseOptionContext ignoringOption) {
+                        if (ignoringGiven) {
+                            throw source.refuse(ignoringOption.NAME(0).getSymbol(), "'ignoring case' is given twice");
+                        } else if (ignoringOption.caseWord == null
+                                   || !"case".equalsIgnoreCase(ignoringOption.caseWord.getText())) {
+                            throw source.refuse(ignoringOption.caseWord == null
+                                            ? ignoringOption.NAME(0).getSymbol()
+                                            : ignoringOption.caseWord,
+                                    "Syntax exception, expected 'ignoring case'");
+                        }
+                        ignoringGiven = true;
+                        caseSensitive = false;
                     }
                 }
-                sortMap.put(ConditionReader.name(item.qualifiedName()), new Sort(sortMap.size(), direction));
+                sortMap.put(ConditionReader.name(item.qualifiedName()),
+                        new Sort(sortMap.size(), Objects.requireNonNullElse(direction, SortDirection.ASCENDING),
+                                caseSensitive, nulls));
             }
+        }
+
+        // A sort's direction, as `asc` or `desc`, or `ASCENDING` or `DESCENDING`.
+        private SortDirection directionOf(final org.antlr.v4.runtime.Token token) {
+            final String text = token.getText();
+            if ("asc".equalsIgnoreCase(text)) {
+                return SortDirection.ASCENDING;
+            } else if ("desc".equalsIgnoreCase(text)) {
+                return SortDirection.DESCENDING;
+            }
+            try {
+                return SortDirection.valueOf(text);
+            } catch (final IllegalArgumentException e) {
+                throw source.refuse(token, "Syntax exception, expected sort direction 'asc' or 'desc'");
+            }
+        }
+
+        // Where `nulls first` or `nulls last` puts nulls.
+        private SortNulls nullsOf(final NullsOptionContext option) {
+            final String place = option.place == null
+                    ? null
+                    : option.place.getText();
+            if ("first".equalsIgnoreCase(place)) {
+                return SortNulls.FIRST;
+            } else if ("last".equalsIgnoreCase(place)) {
+                return SortNulls.LAST;
+            }
+            throw source.refuse(option.place == null
+                            ? option.NAME(0).getSymbol()
+                            : option.place,
+                    "Syntax exception, expected 'nulls first' or 'nulls last'");
         }
 
         private void processGroupBy(final GroupClauseContext ctx,

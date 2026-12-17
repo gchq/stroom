@@ -482,6 +482,17 @@ class Structures {
                         ```stroomql
                         sort by feed desc
                         ```
+
+                        Text is sorted by its characters as they are, so `Z` is before `a`, unless you ask to ignore
+                        case, e.g.
+                        ```stroomql
+                        sort by name ignoring case
+                        ```
+
+                        Nulls are first when ascending and last when descending, unless you say where they go, e.g.
+                        ```stroomql
+                        sort by size desc nulls first
+                        ```
                         """,
                 "sort by ${1:field(s)}$0");
         add(list, name(TokenType.GROUP, TokenType.BY),
