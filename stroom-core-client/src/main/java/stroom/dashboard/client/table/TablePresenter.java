@@ -1249,8 +1249,10 @@ public class TablePresenter extends AbstractComponentPresenter<TableView>
         final TableComponentSettings tableComponentSettings = getTableComponentSettings();
         setQueryId(tableComponentSettings.getQueryId());
         updatePageSize();
-        updateSelectionFilter();
-        refresh();
+        final boolean filterChanged = updateSelectionFilter();
+        if (filterChanged) {
+            refresh();
+        }
 
         // Update styles and re-render
         rowStyles.setConditionalFormattingRules(tableComponentSettings.getConditionalFormattingRules());
