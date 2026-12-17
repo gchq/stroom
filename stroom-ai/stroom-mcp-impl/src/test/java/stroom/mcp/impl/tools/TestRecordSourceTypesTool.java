@@ -871,9 +871,8 @@ class TestRecordSourceTypesTool {
 
         final Map<String, Object> shown = once(user.context(), Map.of());
 
-        assertThat(String.valueOf(shown.get("hint"))).contains("group=<a name you suggest for the group>", "That form (a checkbox list) is "
-                                                                                + "the only ask: don't ask them "
-                                                                                + "yourself.")
+        assertThat(String.valueOf(shown.get("hint"))).contains("group=<a name you suggest for the group>",
+                        "That form (a checkbox list) is the only ask: don't ask them yourself.")
                 .doesNotContain("Suggest; don't choose for them.");
     }
 
