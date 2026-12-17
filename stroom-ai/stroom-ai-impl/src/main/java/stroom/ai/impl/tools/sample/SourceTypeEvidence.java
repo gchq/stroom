@@ -43,7 +43,7 @@ public final class SourceTypeEvidence {
     static final double FIELD_SHARE = 0.5;
     // The share of a value's records that must hold a message format for the format to be the value's.
     static final double FORMAT_SHARE = 0.1;
-    // The most groups of values said in a form's line, and the most fields or formats said of each.
+    // The most groups of values said in a table's cell, and the most fields or formats said of each.
     static final int FORM_GROUPS = 3;
     static final int FORM_NAMES = 3;
     // The most groups given the agent, and the most fields or formats given of each.
@@ -118,14 +118,6 @@ public final class SourceTypeEvidence {
     /// @return The message formats only some of the values' records hold, grouped as [#fields()] are.
     public List<Group> formats() {
         return formats;
-    }
-
-    /// @return One short plain line for a form, e.g. `Told apart by: ObjectId, SiteUrl, +4 more only in SharePoint,
-    /// OneDrive; text, xml html messages only in ExchangeOnline.`; empty where nothing tells the values apart.
-    public String said() {
-        return found()
-                ? "Told apart by: " + listed() + "."
-                : "";
     }
 
     /// @return What tells the values apart, as a table's cell shows it, e.g. `ObjectId, SiteUrl, +4 more only in

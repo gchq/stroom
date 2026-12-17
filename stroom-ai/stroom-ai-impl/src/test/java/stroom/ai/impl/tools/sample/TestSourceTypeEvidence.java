@@ -60,8 +60,8 @@ class TestSourceTypeEvidence {
             assertThat(group.values()).containsExactly("Exchange");
             assertThat(group.names()).containsExactly("xml Mail");
         });
-        assertThat(evidence.said()).startsWith("Told apart by: ObjectId, SiteUrl only in ")
-                .contains("message only in Exchange", "xml Mail messages only in Exchange").endsWith(".");
+        assertThat(evidence.listed()).startsWith("ObjectId, SiteUrl only in ")
+                .contains("message only in Exchange", "xml Mail messages only in Exchange").doesNotEndWith(".");
         final Map<String, Object> json = (Map<String, Object>) evidence.json();
         assertThat(json).containsOnlyKeys("fields_only_in", "message_formats_only_in");
     }
@@ -85,7 +85,7 @@ class TestSourceTypeEvidence {
         final SourceTypeEvidence evidence = SourceTypeEvidence.of(records, "source");
 
         assertThat(evidence.found()).isFalse();
-        assertThat(evidence.said()).isEmpty();
+        assertThat(evidence.listed()).isEmpty();
         assertThat(evidence.json()).asString().startsWith("none:");
     }
 
@@ -122,8 +122,6 @@ class TestSourceTypeEvidence {
 
         final SourceTypeEvidence evidence = SourceTypeEvidence.of(records, "source");
 
-        assertThat(evidence.said()).isEqualTo("Told apart by: f0, f1, f2, +7 more only in Wide.");
-        // As a table's cell shows it.
         assertThat(evidence.listed()).isEqualTo("f0, f1, f2, +7 more only in Wide");
         assertThat(String.valueOf(evidence.json())).contains("more=2");
     }
