@@ -66,6 +66,11 @@ final class DraftOutline {
     // The most rules, and Data fields, an entry of data_placement lists once it is cut.
     private static final int PLACEMENT_RULES_SHOWN = 10;
     private static final int PLACEMENT_DATA_SHOWN = 50;
+    // The sample parts' stream meta headers the EventSource step lists for the agent to match: never cut, as the
+    // agent acts on every one (seen in chat 236: cut to 3 of 7, the 4 others were never matched nor asked).
+    private static final String META_HEADERS = "meta_headers";
+    // The most values of a header of very many listed once the result is still too large: its commonest.
+    private static final int META_HEADER_VALUES_SHOWN = 10;
     private static final String EVENTS = "events";
     private static final String PATH = "path";
     private static final String FIELD = "field";
@@ -152,12 +157,14 @@ final class DraftOutline {
             final boolean outlined = LargeResults.of(DraftTranslationMappingTool.NAME, build)
                     .keep(SAVED, OUTLINE, "schema_version", "schema_version_settled", "splitter", "read_with",
                             "format", "records", "source_notes.fields", "source_notes.unread_fields",
-                            EventSourceStep.WANTED_KEY)
+                            EventSourceStep.WANTED_KEY, EventSourceStep.NAMES_EACH_KEY, META_HEADERS,
+                            EventSourceStep.OPTIONAL_TABLE_KEY, EventSourceForm.KEPT_KEY)
                     .outline("source_notes", (value, room) -> sourceNotes(value))
                     .outline("notes", (value, room) -> notes(value))
                     .outline("schema_check", (value, room) -> schemaCheck(value))
                     .outline(RuleFill.KEY, (value, room) -> RuleFill.withoutExamples(JsonValues.strings(value)))
                     .outline(PLACEMENT, (value, room) -> placementCut(value))
+                    .outline(META_HEADERS, (value, room) -> metaHeadersCapped(value))
                     .step(OUTLINE, (said, room) -> {
                         said.put(OUTLINE, outline(mapping, false, catalogue));
                         return true;
@@ -237,6 +244,28 @@ final class DraftOutline {
                                                   + "draft");
             result.put(OUTLINE, outline);
         }
+    }
+
+    // Each header kept, one of very many values listing its commonest, the rest counted (whole in the saved result).
+    private static Object metaHeadersCapped(final Object value) {
+        if (!(value instanceof final List<?> headers)) {
+            return value;
+        }
+        final List<Object> out = new ArrayList<>();
+        for (final Object each : headers) {
+            final Map<String, Object> header = JsonValues.map(each);
+            if (header != null && header.get("values") instanceof final List<?> values
+                && values.size() > META_HEADER_VALUES_SHOWN) {
+                final Map<String, Object> capped = new LinkedHashMap<>(header);
+                capped.put("values", new ArrayList<>(values.subList(0, META_HEADER_VALUES_SHOWN)));
+                capped.put("more_values", "+" + (values.size() - META_HEADER_VALUES_SHOWN)
+                                          + " more, in the saved file");
+                out.add(capped);
+            } else {
+                out.add(each);
+            }
+        }
+        return out;
     }
 
     // The source notes, their event types and those not in the sample counted, so far as they fit listed.

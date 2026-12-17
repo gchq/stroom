@@ -438,6 +438,79 @@ class TestDraftOutline {
     }
 
     @Test
+    void aDraftTooLargeToShowWholeStillListsEveryMetaHeader() {
+        // Seen in chat 236 (an aggregated feed's parts carrying 7 stream meta headers): a 69K draft outlined, its
+        // meta_headers cut to the first 3, so the agent matched only those and Organisation was never asked. Decided
+        // by the user 2026-12-17: never cut; a header of very many values lists its commonest.
+        final ChatWorkspace chats = TestLargeResults.writable();
+        final Map<String, Object> result = new LinkedHashMap<>();
+        final List<Map<String, Object>> rules = new ArrayList<>();
+        final List<String> events = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            rules.add(Map.of("name", "process_code" + i,
+                    "when", List.of(Map.of("field", "code", "equals", "EV" + i)),
+                    "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", "Process-Code" + i))));
+            events.add("Process-Code" + i + " (code = EV" + i + ") -> Process");
+        }
+        result.put("mapping", Map.of("input", "data_splitter", "events", rules));
+        result.put("notes", List.of("The sample's parts carry stream meta headers (meta_headers).",
+                "Drafted from the catalogue of event types: " + String.join("; ", events)));
+        result.put("data_placement", Map.of("event_source", List.of("Device/HostName"), "rules",
+                List.of(Map.of("rules", events, "action", "Process", "data", List.of("code")))));
+        result.put("meta_headers", metaHeaders());
+        result.put(EventSourceStep.OPTIONAL_TABLE_KEY, "| Element | From |\n| System/Organisation | header 'Org' |");
+        result.put("hint", "Build it as drafted.");
+
+        DraftOutline.outlineIfLarge(CLIENT, result, Optional.of(new SessionWorkspace(chats, 1)), "audit",
+                LargeResults.WHOLE_RESULT_CHARS);
+
+        assertThat(result).containsKey("whole_result");
+        final List<Map<String, Object>> headers = JsonValues.maps(result.get("meta_headers"));
+        assertThat(headers).extracting(header -> header.get("name")).containsExactly("SecurityDomain", "Version",
+                "SecurityClassification", "Environment", "Organisation", "LoggingHostname", "Location");
+        // A header of many values: its commonest listed, the rest counted.
+        final Map<String, Object> location = headers.getLast();
+        assertThat(JsonValues.maps(location.get("values"))).hasSize(10).first()
+                .isEqualTo(Map.of("value", "site-0", "parts", 40));
+        assertThat(location).containsEntry("more_values", "+30 more, in the saved file").containsEntry("parts", 40);
+        assertThat(headers.get(4)).isEqualTo(metaHeaders().get(4));
+        assertThat(result).containsEntry(EventSourceStep.OPTIONAL_TABLE_KEY,
+                "| Element | From |\n| System/Organisation | header 'Org' |");
+    }
+
+    @Test
+    void theChatsStubOfALargeDraftListsEveryMetaHeader() {
+        final ChatWorkspace chats = TestLargeResults.writable();
+        final Map<String, Object> result = largeDraft();
+        result.put("meta_headers", metaHeaders());
+
+        final Map<String, Object> outline = LargeResults.forCaller(ToolCaller.STROOM_AI_CHAT, result,
+                (caller, said, limit) -> DraftOutline.outlineIfLarge(caller, said,
+                        Optional.of(new SessionWorkspace(chats, 1)), "acme-v1", limit));
+
+        assertThat(JsonValues.maps(outline.get("meta_headers"))).extracting(header -> header.get("name"))
+                .hasSize(7).contains("Organisation", "Location");
+        assertThat(JsonValues.maps(result.get("meta_headers"))).isEqualTo(metaHeaders());
+    }
+
+    // Chat 236's seven headers, as meta_headers gives them; Location of 40 values, one a part.
+    private static List<Map<String, Object>> metaHeaders() {
+        final List<Map<String, Object>> out = new ArrayList<>();
+        for (final String name : List.of("SecurityDomain", "Version", "SecurityClassification", "Environment",
+                "Organisation", "LoggingHostname")) {
+            out.add(Map.of("name", name, "values", List.of(Map.of("value", name + "-value",
+                    "parts", 40)), "parts", 40, "of", 40));
+        }
+        final List<Map<String, Object>> sites = new ArrayList<>();
+        sites.add(Map.of("value", "site-0", "parts", 40));
+        for (int i = 1; i < 40; i++) {
+            sites.add(Map.of("value", "site-" + i, "parts", 1));
+        }
+        out.add(Map.of("name", "Location", "values", sites, "parts", 40, "of", 40));
+        return out;
+    }
+
+    @Test
     void withoutAWorkspaceTheDraftIsGivenWhole() {
         final Map<String, Object> result = drafted();
 
