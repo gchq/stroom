@@ -1156,7 +1156,10 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             basicLmdbDb.serializeKey(startKeyBuf, "key1");
 
             // Same start/end key
-            final KeyRange<ByteBuffer> keyRange = KeyRange.closed(startKeyBuf, startKeyBuf);
+            final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                    .startInclusive(startKeyBuf)
+                    .stopInclusive(startKeyBuf)
+                    .build();
 
             ByteBuffer foundKeyBuffer = null;
             try (final CursorIterable<ByteBuffer> cursorIterable = basicLmdbDb.iterate(txn, keyRange)) {
@@ -1429,9 +1432,10 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                             basicLmdbDb3.serializeKey(startKeyBuf.getByteBuffer(), key);
                             basicLmdbDb3.serializeKey(endKeyBuf.getByteBuffer(), key);
 
-                            final KeyRange<ByteBuffer> keyRange = KeyRange.closed(
-                                    startKeyBuf.getByteBuffer(),
-                                    endKeyBuf.getByteBuffer());
+                            final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                                    .startInclusive(startKeyBuf.getByteBuffer())
+                                    .stopInclusive(endKeyBuf.getByteBuffer())
+                                    .build();
 
                             try (final CursorIterable<ByteBuffer> cursorIterable = basicLmdbDb3.iterate(
                                     readTxn, keyRange)) {
