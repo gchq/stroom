@@ -148,6 +148,33 @@ class TestModuleEdits {
     }
 
     @Test
+    void inTheChatWhatChangedIsShownAboveAShortQuestion() {
+        // Decided by the user 2026-12-17: form wording short, what changed in the chat before the form.
+        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+        final String common = xsltsInBuild().get("PEGA - Common");
+        editByHand(common, code -> code.replace("<Environment>Prod</Environment>",
+                "<Environment>Production</Environment>"));
+        world.forms = true;
+        world.showsTables = true;
+        world.answers.put("Source type group 'PEGA integration'", "Into the same feed (PEGA)");
+        world.answers.put("'PEGA - Common' was edited by hand", ModuleEdits.KEEP);
+
+        final Map<String, Object> saved = world.call(tool, args(withSharedCall(integration()), "PEGA integration",
+                List.of("PegaIntegration")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        final String question = "'PEGA - Common' was edited by hand in Stroom (shown above). Keep the edit, discard "
+                                + "it, or stop?";
+        assertThat(world.asked).contains(question);
+        assertThat(world.chat).containsSubsequence("table: 'PEGA - Common' (the common module) was changed in Stroom "
+                                                   + "since the tools saved it (by john.smith, 2026-11-20 UTC): "
+                                                   + "EventSource/System/Environment is now \"Production\" (was "
+                                                   + "\"Prod\"). This build needs to add group 'PEGA integration''s "
+                                                   + "shared call(s) to it.", "form: " + question);
+        assertThat(world.xslt(common).getData()).contains("<Environment>Production</Environment>");
+    }
+
+    @Test
     void stopOrNoFormSavesNothingAndDiscardGoesBackToTheGeneratedCode() {
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         final String common = xsltsInBuild().get("PEGA - Common");

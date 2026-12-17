@@ -107,7 +107,7 @@ class TestE2eSourceTypePipelines extends AbstractE2eTest {
                 .contains("one source type group a build", "'" + SECURITY + "'", "later build");
         // The new group asked where its Events go, never which pipeline: every group has its own.
         final List<ElicitFormRequest> placements = formsSince(formsBefore).stream()
-                .filter(form -> form.message().contains("is new. It gets a pipeline of its own"))
+                .filter(form -> form.message().contains("is new, with a pipeline of its own"))
                 .toList();
         assertThat(placements).hasSize(1);
         assertThat(placements).allSatisfy(form -> assertThat(form.message()).doesNotContain("**", "`", "|"));
@@ -161,7 +161,7 @@ class TestE2eSourceTypePipelines extends AbstractE2eTest {
         final Map<String, Object> integration = group(second, feed, INTEGRATION, "PegaIntegration",
                 TestE2eSourceTypeGroups.integrationMapping(), stream);
         assertThat(formsSince(secondFormsBefore).stream()
-                .filter(form -> form.message().contains("is new. It gets a pipeline of its own"))).hasSize(1);
+                .filter(form -> form.message().contains("is new, with a pipeline of its own"))).hasSize(1);
         assertThat(map(integration, "pipeline")).containsEntry("name", integrationName);
         assertThat(integration).containsEntry("output_feed", "");
         assertThat(String.valueOf(integration.get("group_next"))).contains("create_feed", "create_pipeline");

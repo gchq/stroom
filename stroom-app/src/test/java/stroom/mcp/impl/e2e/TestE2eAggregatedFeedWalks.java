@@ -87,7 +87,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
     private static final int RECORDS = 1000;
     private static final int LATER_RECORDS = 300;
     private static final String OWN_FEED = "To an output feed of its own";
-    private static final String PLACEMENT = "is new. It gets a pipeline of its own";
+    private static final String PLACEMENT = "is new, with a pipeline of its own";
     // The form that asked whether a change to a promoted group went to its pipeline or a new version: never asked
     // now, a new version being the only way.
     private static final String PIPELINE_FORM = "runs in pipeline";

@@ -200,6 +200,37 @@ final class ModuleEdits {
                   + "generated code), or stop (nothing changed)?");
     }
 
+    /// The question's short form, what changed and what each answer does shown before it ([#detail]; decided by the
+    /// user 2026-12-17: form wording short, supporting detail in the chat before the form).
+    ///
+    /// @param edit The edit.
+    /// @return The short question, e.g. `'ACME-COMMON' was edited by hand in Stroom (shown above). Keep the edit,
+    /// discard it, or stop?`
+    static String shortQuestion(final Edit edit) {
+        return "'" + edit.name() + "' was edited by hand in Stroom (shown above). " + (edit.keepable()
+                ? "Keep the edit, discard it, or stop?"
+                : "Discard the edit, or stop?");
+    }
+
+    /// @param edit  The edit.
+    /// @param needs What the build needs of the module, e.g. `add the Fqdn helper`.
+    /// @param zone  The zone a date is said in.
+    /// @return What the question is about, shown before it: what changed, what the build needs, and what each answer
+    /// does, as Markdown.
+    static String detail(final Edit edit, final String needs, final ToolTimeZone zone) {
+        final String what = COMMON.equals(edit.key())
+                ? "the common module"
+                : "the feed's helpers";
+        return "'" + edit.name() + "' (" + what + ") was changed in Stroom since the tools saved it" + edit.by(zone)
+               + ": " + edit.changed() + ". This build needs to " + needs + ".\n\n" + (edit.keepable()
+                ? "- " + KEEP + ": " + (edit.read() != null
+                        ? "it is read into the module's mapping, and what the build needs is added beside it"
+                        : "nothing is added to it") + "\n"
+                : "- The edit can't be kept: " + edit.unkeepable() + "\n")
+               + "- " + DISCARD + ": the module goes back to the generated code\n"
+               + "- " + STOP + ": nothing changed";
+    }
+
     /// @param edit An edit.
     /// @return The options the user is offered: keep (where it can be kept), discard, stop.
     static List<String> options(final Edit edit) {

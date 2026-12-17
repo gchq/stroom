@@ -1215,7 +1215,11 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         if (recalled != null) {
             return recalled;
         }
-        final Optional<String> chosen = consent.choose(call, context.formTitled("Hand-edited module"), NAME, question,
+        // What changed shown in Stroom AI's chat above the form, its question short (decided by the user 2026-12-17:
+        // form wording short, supporting detail in the chat before the form).
+        final String asked = ShownAgain.asking(call, context, null, null, null, ModuleEdits.detail(edit, ask.needs(),
+                UserTimeZones.preference(context)), 0L, "", ModuleEdits.shortQuestion(edit), question).message();
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Hand-edited module"), NAME, asked,
                 ModuleEdits.options(edit),
                 "'" + edit.name() + "', edited by hand: keep the edit, discard it, or stop?");
         if (chosen.isEmpty()) {
@@ -1680,8 +1684,11 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                                          + "group's events, or change it.");
                 continue;
             }
+            // Short (decided by the user 2026-12-17: form wording short and concise).
             final Optional<String> chosen = consent.choose(call, context.formTitled("Other source type"), NAME,
-                    SourceTypeGroups.OTHER_SOURCE_TYPE_QUESTION + ": " + said + ". Keep it, or change it?",
+                    SourceTypeGroups.OTHER_SOURCE_TYPE_QUESTION + ": " + other.path() + " is '" + other.value()
+                    + "', which names " + other.sourceType() + ", outside group '" + b.group.group() + "'. Keep it, "
+                    + "or change it?",
                     List.of(SourceTypeGroups.CHANGE_IT, SourceTypeGroups.KEEP_IT),
                     "Keep '" + other.value() + "' as " + other.path() + "?");
             if (chosen.filter(SourceTypeGroups.KEEP_IT::equals).isPresent()) {
@@ -2023,15 +2030,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 : String.join(", ", types.subList(0, Consent.LINES_SHOWN)) + " and " + (types.size()
                                                                                        - Consent.LINES_SHOWN)
                   + " more";
+        // Short (decided by the user 2026-12-17: form wording short and concise).
         final Optional<String> chosen = consent.choose(call, context.formTitled("New source type group"), NAME,
-                "Source type group '" + b.group.group()
-                                                                            + "' (" + named + ") is new. It gets a "
-                                                                            + "pipeline of its own, '" + pipeline
-                                                                            + "', which reads every stream of the "
-                                                                            + "feed and passes over the other source "
-                                                                            + "types' records. Choose where its "
-                                                                            + "Events go.",
-                feeds, question);
+                "Source type group '" + b.group.group() + "' (" + named + ") is new, with a pipeline of its own, '"
+                + pipeline + "'. Where do its Events go?", feeds, question);
         if (chosen.isPresent()) {
             final boolean own = feeds.get(1).equals(chosen.get());
             UnsavedChoices.remember(context, placementTarget(b), PLACEMENT_CHOSEN, Map.of(b.group.group(),

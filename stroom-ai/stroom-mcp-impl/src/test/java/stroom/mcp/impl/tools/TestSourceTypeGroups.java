@@ -1720,7 +1720,7 @@ class TestSourceTypeGroups {
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
         assertThat(placementForms()).singleElement().satisfies(form -> assertThat(form).contains(
-                "a pipeline of its own, 'PEGA PEGA security V1.0'", "where its Events go").doesNotContain("**", "`",
+                "a pipeline of its own, 'PEGA PEGA security V1.0'", "Where do its Events go?").doesNotContain("**", "`",
                 "index"));
         assertThat(rowNamed(written.getLast(), "PegaSecurityEvent")).containsEntry("output_feed", "");
         // Saved again in the build: placed, so it isn't asked again.
@@ -1857,7 +1857,7 @@ class TestSourceTypeGroups {
         final Map<String, Object> saved = world.call(tool, messagingArgs(messaging("Microsoft M365")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(world.asked).noneMatch(form -> form.contains("is new. It gets a pipeline"));
+        assertThat(world.asked).noneMatch(form -> form.contains("is new, with a pipeline"));
         // A new version of the promoted XSLT, named for the pipeline's next version, the feed's V1.0 left.
         assertThat(xsltsInBuild()).containsKey(AZURE + " Messaging V1.1").doesNotContainKey(AZURE
                                                                                             + " Messaging V1.0");
@@ -2257,7 +2257,7 @@ class TestSourceTypeGroups {
 
     // The forms asking where a new group's Events go, as the user was shown them.
     private List<String> placementForms() {
-        return world.asked.stream().filter(form -> form.contains("is new. It gets a pipeline")).toList();
+        return world.asked.stream().filter(form -> form.contains("is new, with a pipeline")).toList();
     }
 
     // The security group as a first build promoted it: its XSLT and its pipeline in production, beside the feed, the
