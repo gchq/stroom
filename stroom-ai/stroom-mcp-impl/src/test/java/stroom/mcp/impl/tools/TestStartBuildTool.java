@@ -155,7 +155,8 @@ class TestStartBuildTool {
 
     @Test
     void theExistingBuildsMessageCountsItsStepsDoneAndNamesTheLast() {
-        // Decided by the user 2026-12-17: short form wording, not every step done listed (the 2026-12-17 audit: all 16).
+        // Decided by the user 2026-12-17: short form wording, not every step done listed (the 2026-12-17 audit: all
+        // 16).
         final List<String> sixteen = new ArrayList<>();
         for (int i = 1; i <= 15; i++) {
             sixteen.add("step" + i);
