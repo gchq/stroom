@@ -20,6 +20,7 @@ import stroom.query.api.Sort.SortDirection;
 import stroom.query.language.functions.Val;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Function;
@@ -53,9 +54,69 @@ public class CompiledSorter<E extends Item> implements Comparator<E>, Function<S
         }
     }
 
+    /// Sorts a stream of items, reading each item's sort values once rather than at each comparison.
+    ///
+    /// @param stream The items.
+    /// @return The items in order.
     @Override
     public Stream<E> apply(final Stream<E> stream) {
-        return stream.sorted(this);
+        return stream
+                .map(this::keyed)
+                .sorted(this::compareKeyed)
+                .map(Keyed::item);
+    }
+
+    /// Sorts part of an array of items, reading each item's sort values once rather than at each comparison.
+    ///
+    /// @param items The items.
+    /// @param from  The index of the first item sorted.
+    /// @param to    The index after the last item sorted.
+    public void sort(final E[] items, final int from, final int to) {
+        @SuppressWarnings("unchecked") final Keyed<E>[] keyed = new Keyed[to - from];
+        for (int i = from; i < to; i++) {
+            keyed[i - from] = keyed(items[i]);
+        }
+        Arrays.sort(keyed, this::compareKeyed);
+        for (int i = from; i < to; i++) {
+            items[i] = keyed[i - from].item();
+        }
+    }
+
+    private Keyed<E> keyed(final E item) {
+        final Val[] sortValues = new Val[compiledSorts.size()];
+        for (int i = 0; i < sortValues.length; i++) {
+            final CompiledSort compiledSort = compiledSorts.get(i);
+            final Val value = item.getValue(compiledSort.getFieldIndex());
+            sortValues[i] = value == null
+                    ? null
+                    : compiledSort.getSortValue().apply(value);
+        }
+        return new Keyed<>(item, sortValues);
+    }
+
+    private int compareKeyed(final Keyed<E> first, final Keyed<E> second) {
+        for (int i = 0; i < compiledSorts.size(); i++) {
+            final CompiledSort compiledSort = compiledSorts.get(i);
+            final int res = compare(first.sortValues()[i], second.sortValues()[i], compiledSort.getSortValueOrder());
+            if (res != 0) {
+                return SortDirection.DESCENDING.equals(compiledSort.getDirection())
+                        ? -res
+                        : res;
+            }
+        }
+        return 0;
+    }
+
+    // A value that is missing is the least.
+    private static int compare(final Val v1, final Val v2, final Comparator<Val> order) {
+        if (v1 != null && v2 != null) {
+            return order.compare(v1, v2);
+        } else if (v1 != null) {
+            return 1;
+        } else if (v2 != null) {
+            return -1;
+        }
+        return 0;
     }
 
     @Override
@@ -93,5 +154,10 @@ public class CompiledSorter<E extends Item> implements Comparator<E>, Function<S
         return "CompiledSorter{" +
                 "compiledSorts=" + compiledSorts +
                 '}';
+    }
+
+    // An item with the values that a sort compares of it.
+    private record Keyed<E>(E item, Val[] sortValues) {
+
     }
 }

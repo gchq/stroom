@@ -26,17 +26,27 @@ public class CompiledColumn {
     private final Generator generator;
     private final boolean hasAggregate;
     private final boolean requiresChildData;
+    private final boolean anyType;
 
+    /// @param column            The column.
+    /// @param groupDepth        The depth of its group, or -1 if it isn't grouped by.
+    /// @param generator         Makes its values.
+    /// @param hasAggregate      True if its expression aggregates.
+    /// @param requiresChildData True if its expression needs the rows of its group.
+    /// @param anyType           True if the type of its values isn't known until the query runs, so they can be of
+    ///                          more than one kind.
     public CompiledColumn(final Column column,
                           final int groupDepth,
                           final Generator generator,
                           final boolean hasAggregate,
-                          final boolean requiresChildData) {
+                          final boolean requiresChildData,
+                          final boolean anyType) {
         this.column = column;
         this.groupDepth = groupDepth;
         this.generator = generator;
         this.hasAggregate = hasAggregate;
         this.requiresChildData = requiresChildData;
+        this.anyType = anyType;
     }
 
     public Column getColumn() {
@@ -49,6 +59,12 @@ public class CompiledColumn {
 
     public Generator getGenerator() {
         return generator;
+    }
+
+    /// @return True if the type of the column's values isn't known until the query runs, so they can be of more
+    ///         than one kind, which are grouped by [GroupValues].
+    public boolean isAnyType() {
+        return anyType;
     }
 
     /**

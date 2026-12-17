@@ -30,9 +30,11 @@ import stroom.query.common.v2.format.DateTimeFormatter;
 import stroom.query.common.v2.format.Formatter;
 import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.common.v2.format.ListFormatter;
+import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.UserTimeZoneUtil;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDecimal;
@@ -41,6 +43,8 @@ import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValList;
+import stroom.query.language.functions.ValLong;
+import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValNumber;
 import stroom.query.language.functions.ValPeriod;
 import stroom.query.language.functions.ValString;
@@ -50,9 +54,11 @@ import stroom.query.language.types.TextReader;
 import stroom.util.shared.NullSafe;
 
 import java.math.BigDecimal;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -160,6 +166,33 @@ public final class ColumnConditions {
                     : list.getValues();
         }
         return Collections.singletonList(value);
+    }
+
+    /// Gives what a sort of a column puts in order for each of its values: the value as the column's format reads
+    /// it, as its filters do, a number in a column of numbers, a datetime in one of datetimes, a duration in one of
+    /// durations and the text shown in one of text, or null where the format can't read it, so it is with the
+    /// nulls. With no format a value is as it is. An error is always itself, and a list is of its values, each read.
+    ///
+    /// @param column           The column.
+    /// @param dateTimeSettings The time zone of the table.
+    /// @return Gives the value a sort compares.
+    public static Function<Val, Val> sortValue(final Column column, final DateTimeSettings dateTimeSettings) {
+        final ColumnReader reader = new ColumnReader(0, column,
+                new FormatterFactory(dateTimeSettings).create(column), sortZone(dateTimeSettings));
+        return reader::sortValue;
+    }
+
+    /// Gives the time zone of a table's sort: that of the table, or UTC if it can't be used, so that a sort of any
+    /// column always has an order.
+    ///
+    /// @param dateTimeSettings The time zone of the table, or null for UTC.
+    /// @return The time zone.
+    static ZoneId sortZone(final DateTimeSettings dateTimeSettings) {
+        try {
+            return UserTimeZoneUtil.getZoneId(dateTimeSettings);
+        } catch (final DateTimeException e) {
+            return ZoneOffset.UTC;
+        }
     }
 
     /// Gives the text that a column shows of a value, by its format, which a tick of the column's values matches.
@@ -560,6 +593,66 @@ public final class ColumnConditions {
                     : operand;
         }
 
+        /// Gives the value that a sort compares, as [#sortValue(Column, DateTimeSettings)] says.
+        ///
+        /// @param value A value of the column, or null.
+        /// @return The value as the format reads it, or null.
+        Val sortValue(final Val value) {
+            if (isNull(value)) {
+                return ValNull.INSTANCE;
+            } else if (value instanceof ValErr || kind == Kind.GENERAL) {
+                return value;
+            } else if (value instanceof final ValList list) {
+                final List<Val> values = new ArrayList<>(list.size());
+                for (final Val each : list.getValues()) {
+                    values.add(sortValue(each));
+                }
+                return ValList.ofAny(values);
+            }
+            return switch (kind) {
+                case NUMBER -> {
+                    if (value instanceof ValNumber) {
+                        yield value;
+                    } else if (value instanceof ValDateTime || value instanceof ValDuration
+                               || value instanceof ValPeriod) {
+                        // As a column of numbers shows them, as their milliseconds, a period of days or none
+                        final Long millis = Millis.cutOff(value);
+                        yield millis == null
+                                ? ValNull.INSTANCE
+                                : ValLong.create(millis);
+                    } else if (value instanceof ValBoolean) {
+                        // As a column of numbers shows it, 1 or 0
+                        yield ValLong.create(value.toBoolean()
+                                ? 1
+                                : 0);
+                    }
+                    final BigDecimal number = number(value);
+                    yield number == null
+                            ? ValNull.INSTANCE
+                            : ValDecimal.create(number);
+                }
+                case DATE_TIME -> {
+                    final Instant instant = dateTime(value);
+                    yield instant == null
+                            ? ValNull.INSTANCE
+                            : ValDateTime.create(instant);
+                }
+                case DURATION -> {
+                    final Duration duration = duration(value);
+                    yield duration == null
+                            ? ValNull.INSTANCE
+                            : ValDuration.create(duration);
+                }
+                case TEXT -> {
+                    final String shown = shown(value);
+                    yield shown == null
+                            ? ValNull.INSTANCE
+                            : ValString.create(shown);
+                }
+                case GENERAL -> value;
+            };
+        }
+
         // Whether a value is compared as text: in a column of text, text in a column with no format, and an error or
         // XML whatever the format.
         boolean comparesAsText(final Val value) {
@@ -644,12 +737,26 @@ public final class ColumnConditions {
                     final Instant byPattern = formatter instanceof final DateTimeFormatter dateTimeFormatter
                             ? dateTimeFormatter.parseInstant(text.toString())
                             : null;
-                    yield byPattern != null
-                            ? byPattern
-                            : TextReader.readDateTime(text.toString().trim(), zone);
+                    if (byPattern != null) {
+                        yield byPattern;
+                    }
+                    final Instant written = TextReader.readDateTime(text.toString().trim(), zone);
+                    // A column of datetimes shows whole-number text as milliseconds, as it does a number
+                    yield written == null && kind == Kind.DATE_TIME
+                            ? millisOf(text.toString().trim())
+                            : written;
                 }
                 default -> null;
             };
+        }
+
+        // Whole-number text as a datetime of its milliseconds, or null.
+        private static Instant millisOf(final String text) {
+            try {
+                return Instant.ofEpochMilli(Long.parseLong(text));
+            } catch (final NumberFormatException e) {
+                return null;
+            }
         }
 
         // A value as a duration, or null: a period of days as 24 hours each, a number as milliseconds, as a column

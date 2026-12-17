@@ -238,7 +238,7 @@ public class LmdbDataStore implements DataStore {
                 ? null
                 : windowRowGenerator;
         compiledDepths = new CompiledDepths(this.compiledColumnArray, tableSettings.showDetail());
-        compiledSorters = new CompiledSorters<>(compiledDepths, columns);
+        compiledSorters = new CompiledSorters<>(compiledDepths, columns, dateTimeSettings);
         final int maxStringFieldLength = tableSettings.overrideMaxStringFieldLength() &&
                                          tableSettings.getMaxStringFieldLength() != null
                 ?
@@ -1846,8 +1846,8 @@ public class LmdbDataStore implements DataStore {
                 maxFieldIndex = Math.max(maxFieldIndex, fieldIndex);
             }
 
-            // Sort.
-            Arrays.sort(array, 0, size, sorter);
+            // Sort, reading each item's sort values once.
+            sorter.sort(array, 0, size);
         }
 
         private void trim(final int trimmedSize,

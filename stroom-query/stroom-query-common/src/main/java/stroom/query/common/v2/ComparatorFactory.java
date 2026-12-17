@@ -17,42 +17,53 @@
 package stroom.query.common.v2;
 
 import stroom.query.api.Column;
-import stroom.query.api.Format;
-import stroom.query.api.Format.Type;
+import stroom.query.api.DateTimeSettings;
+import stroom.query.language.functions.SortOrder;
 import stroom.query.language.functions.Val;
-import stroom.query.language.functions.ValComparators;
-import stroom.util.shared.NullSafe;
 
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.Objects;
+import java.util.function.Function;
 
+/// Makes the comparator that a sort of a column puts its values in order with.
 public class ComparatorFactory {
 
     private ComparatorFactory() {
     }
 
-    public static Comparator<Val> create(final Column column) {
+    /// Makes the comparator of a column's sort: each value is read as the column's format reads it, as its filters
+    /// do, and then put in [SortOrder], where nulls, and values that the format can't read, are first and errors
+    /// last. Text is put in order ignoring case, as sorts always have, until a sort can say whether case matters.
+    ///
+    /// @param column           The column.
+    /// @param dateTimeSettings The time zone of the table, or null for UTC.
+    /// @return The comparator, ascending.
+    public static Comparator<Val> create(final Column column, final DateTimeSettings dateTimeSettings) {
+        final ColumnSort columnSort = createColumnSort(column, dateTimeSettings);
+        return (a, b) -> columnSort.order().compare(
+                columnSort.sortValue().apply(a),
+                columnSort.sortValue().apply(b));
+    }
+
+    /// Makes the parts of a column's sort, as [#create(Column, DateTimeSettings)] puts them together, so that a
+    /// sort of many rows can read each value once rather than at each comparison.
+    ///
+    /// @param column           The column.
+    /// @param dateTimeSettings The time zone of the table, or null for UTC.
+    /// @return What a sort reads of each value, and the order of what it reads, ascending.
+    public static ColumnSort createColumnSort(final Column column, final DateTimeSettings dateTimeSettings) {
         Objects.requireNonNull(column);
-        // We use case-insensitive comparators for sorting, but case-sensitive
-        // ones for the boolean condition funcs like >, <, =, !=, etc.
-        // Not sure this makes sense, but it is how it is.
-        final Format.Type formatType = NullSafe.get(
-                column,
-                Column::getFormat,
-                Format::getType);
-        // Format type trumps commonReturnType, but we may not have either
-        if (Type.TEXT == formatType) {
-            // Pure string comparison, no comparing as doubles first.
-            return ValComparators.AS_CASE_INSENSITIVE_STRING_COMPARATOR;
-        } else if (Type.NUMBER == formatType) {
-            return ValComparators.SORT_AS_DOUBLE_COMPARATOR;
-        } else if (Type.DATE_TIME == formatType) {
-            return ValComparators.AS_LONG_COMPARATOR;
-        } else {
-            // Even if we have numbers mixed in with words, we want the numbers
-            // sorted numerically, i.e. 3, 20, 100, foo
-            // rather than 100, 20, 3, foo
-            return ValComparators.SORT_AS_DOUBLE_THEN_CASE_INSENSITIVE_STRING_COMPARATOR;
-        }
+        final Function<Val, Val> sortValue = ColumnConditions.sortValue(column, dateTimeSettings);
+        final ZoneId zone = ColumnConditions.sortZone(dateTimeSettings);
+        return new ColumnSort(sortValue, SortOrder.of(() -> zone, false));
+    }
+
+    /// The parts of a column's sort.
+    ///
+    /// @param sortValue Reads a value of the column as the sort compares it.
+    /// @param order     Puts what is read in order, ascending.
+    public record ColumnSort(Function<Val, Val> sortValue, Comparator<Val> order) {
+
     }
 }

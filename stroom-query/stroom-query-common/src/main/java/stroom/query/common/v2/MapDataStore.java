@@ -25,6 +25,7 @@ import stroom.query.language.functions.ChildData;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Generator;
+import stroom.query.language.functions.GroupValues;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.query.language.functions.ref.StoredValues;
@@ -118,7 +119,7 @@ public class MapDataStore implements DataStore {
         valueReferenceIndex = compiledColumns.getValueReferenceIndex();
         this.compiledColumnsArray = compiledColumns.getCompiledColumns();
         final CompiledDepths compiledDepths = new CompiledDepths(this.compiledColumnsArray, tableSettings.showDetail());
-        this.compiledSorters = new CompiledSorters<>(compiledDepths, columns);
+        this.compiledSorters = new CompiledSorters<>(compiledDepths, columns, dateTimeSettings);
         this.compiledDepths = compiledDepths;
         final KeyFactoryConfig keyFactoryConfig = new BasicKeyFactoryConfig();
         keyFactory = KeyFactoryFactory.create(keyFactoryConfig, compiledDepths);
@@ -203,7 +204,10 @@ public class MapDataStore implements DataStore {
                     if (groupIndices[columnIndex]) {
                         // If we haven't already created the generator then do so now.
                         value = valCache.getVal(values, storedValues);
-                        groupValues[groupIndex++] = value;
+                        // Where kinds meet, a number has one form, so that 5 and 5.0 are one group
+                        groupValues[groupIndex++] = compiledColumn.isAnyType()
+                                ? GroupValues.keyForm(value)
+                                : value;
                     }
 
                     // If we need a value at this level then evaluate the expression and add the value.

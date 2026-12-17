@@ -36,8 +36,12 @@ import stroom.query.language.MockDataSourceResolver;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDecimal;
+import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
+import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.security.mock.MockSecurityContext;
 import stroom.util.io.ByteSize;
@@ -50,6 +54,7 @@ import stroom.util.shared.ResultPage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -287,6 +292,55 @@ abstract class AbstractDataStoreTest {
     }
 
     /// Check that the estimated and exact counts of unique values are the same for few values.
+    // In a column of any, equal numbers are one group whatever their types, and a sort puts values in order of kind,
+    // nulls first and errors last.
+    void groupedAnyTest() {
+        final TableSettings tableSettings = TableSettings.builder()
+                .addColumns(Column.builder()
+                        .id("Value")
+                        .name("Value")
+                        .expression(ParamUtil.create("Value"))
+                        .group(0)
+                        .sort(new Sort(0, SortDirection.ASCENDING))
+                        .build())
+                .addColumns(Column.builder()
+                        .id("Count")
+                        .name("Count")
+                        .expression("count()")
+                        .build())
+                .build();
+
+        final DataStore dataStore = create(tableSettings);
+        for (final Val value : List.of(
+                ValErr.create("bad"),
+                ValString.create("b"),
+                ValLong.create(5),
+                ValDouble.create(5.0),
+                ValDecimal.create(new BigDecimal("5.00")),
+                ValString.create("A"),
+                ValDouble.create(2.5),
+                ValNull.INSTANCE,
+                ValString.create("5"))) {
+            dataStore.accept(Val.of(value));
+        }
+        try {
+            dataStore.getCompletionState().signalComplete();
+            dataStore.getCompletionState().awaitCompletion();
+        } catch (final InterruptedException e) {
+            throw new RuntimeException(e.getMessage(), e);
+        }
+
+        final ResultRequest tableResultRequest = ResultRequest.builder()
+                .componentId("componentX")
+                .addMappings(tableSettings)
+                .requestedRange(new OffsetRange(0, 50))
+                .build();
+        final TableResult result = (TableResult) new TableResultCreator().create(dataStore, tableResultRequest);
+        assertThat(result.getRows())
+                .extracting(row -> row.getValues().get(0) + " x" + row.getValues().get(1))
+                .containsExactly("null x1", "2.5 x1", "5 x3", "5 x1", "A x1", "b x1", "ERR: bad x1");
+    }
+
     void countDistinctTest() {
         final TableSettings tableSettings = countDistinctTable();
         final DataStore dataStore = createUnlimitedDataStore(tableSettings);

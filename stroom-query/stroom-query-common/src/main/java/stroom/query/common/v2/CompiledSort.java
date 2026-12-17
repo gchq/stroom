@@ -22,6 +22,7 @@ import stroom.query.language.functions.Val;
 
 import java.io.Serializable;
 import java.util.Comparator;
+import java.util.function.Function;
 
 public class CompiledSort implements Serializable {
 
@@ -31,10 +32,26 @@ public class CompiledSort implements Serializable {
     private final int order;
     private final SortDirection direction;
     private final Comparator<Val> comparator;
+    private final Function<Val, Val> sortValue;
+    private final Comparator<Val> sortValueOrder;
 
+    /// @param fieldIndex The index of the column sorted.
+    /// @param sort       The sort.
+    /// @param comparator The order of the column's values, ascending.
     public CompiledSort(final int fieldIndex,
                         final Sort sort,
                         final Comparator<Val> comparator) {
+        this(fieldIndex, sort, Function.identity(), comparator);
+    }
+
+    /// @param fieldIndex     The index of the column sorted.
+    /// @param sort           The sort.
+    /// @param sortValue      Reads a value of the column as the sort compares it.
+    /// @param sortValueOrder The order of what is read, ascending.
+    public CompiledSort(final int fieldIndex,
+                        final Sort sort,
+                        final Function<Val, Val> sortValue,
+                        final Comparator<Val> sortValueOrder) {
         this.fieldIndex = fieldIndex;
         if (sort.getOrder() != null) {
             this.order = sort.getOrder();
@@ -42,7 +59,9 @@ public class CompiledSort implements Serializable {
             this.order = 0;
         }
         this.direction = sort.getDirection();
-        this.comparator = comparator;
+        this.sortValue = sortValue;
+        this.sortValueOrder = sortValueOrder;
+        this.comparator = (a, b) -> sortValueOrder.compare(sortValue.apply(a), sortValue.apply(b));
     }
 
     public int getFieldIndex() {
@@ -59,6 +78,16 @@ public class CompiledSort implements Serializable {
 
     public Comparator<Val> getComparator() {
         return comparator;
+    }
+
+    /// @return Reads a value of the column as the sort compares it, which a sort of many rows does once for each.
+    public Function<Val, Val> getSortValue() {
+        return sortValue;
+    }
+
+    /// @return The order of what [#getSortValue()] reads, ascending.
+    public Comparator<Val> getSortValueOrder() {
+        return sortValueOrder;
     }
 
     @Override

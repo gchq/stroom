@@ -68,6 +68,11 @@ class TestMapDataStore extends AbstractDataStoreTest {
     }
 
     @Test
+    void groupedAnyTest() {
+        super.groupedAnyTest();
+    }
+
+    @Test
     void countDistinctTest() {
         super.countDistinctTest();
     }

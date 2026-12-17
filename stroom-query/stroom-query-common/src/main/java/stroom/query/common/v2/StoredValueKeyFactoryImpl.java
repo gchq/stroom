@@ -17,6 +17,7 @@
 package stroom.query.common.v2;
 
 import stroom.query.language.functions.Generator;
+import stroom.query.language.functions.GroupValues;
 import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ref.StoredValues;
@@ -28,6 +29,8 @@ class StoredValueKeyFactoryImpl implements StoredValueKeyFactory {
 
     private final CompiledDepths compiledDepths;
     private final Generator[][] groupGenerators;
+    // For each depth, whether each group value can be of more than one kind
+    private final boolean[][] groupAnyTypes;
     private final Generator timeGenerator;
     private final ValHasher valHasher;
 
@@ -43,15 +46,18 @@ class StoredValueKeyFactoryImpl implements StoredValueKeyFactory {
         final boolean[][] groupIndicesByDepth = compiledDepths.getGroupIndicesByDepth();
         final int[] groupSizeByDepth = compiledDepths.getGroupSizeByDepth();
         groupGenerators = new Generator[groupSizeByDepth.length][];
+        final boolean[][] groupAnyTypes = new boolean[groupSizeByDepth.length][];
         for (int depth = 0; depth < groupIndicesByDepth.length; depth++) {
             final boolean[] groupIndices = groupIndicesByDepth[depth];
             final List<Generator> list = new ArrayList<>(groupSizeByDepth[depth]);
+            final List<Boolean> anyTypes = new ArrayList<>(groupSizeByDepth[depth]);
             for (int i = 0; i < compiledColumnArray.length; i++) {
                 final CompiledColumn compiledColumn = compiledColumnArray[i];
                 final Generator generator = compiledColumn.getGenerator();
                 // If we are grouping at this level then evaluate the expression and add to the group values.
                 if (groupIndices[i]) {
                     list.add(generator);
+                    anyTypes.add(compiledColumn.isAnyType());
                 }
 
                 // Get the value if this is a special field.
@@ -60,9 +66,14 @@ class StoredValueKeyFactoryImpl implements StoredValueKeyFactory {
                 }
             }
             groupGenerators[depth] = list.toArray(new Generator[0]);
+            groupAnyTypes[depth] = new boolean[anyTypes.size()];
+            for (int i = 0; i < anyTypes.size(); i++) {
+                groupAnyTypes[depth][i] = anyTypes.get(i);
+            }
         }
 
         this.groupGenerators = groupGenerators;
+        this.groupAnyTypes = groupAnyTypes;
         this.timeGenerator = timeGenerator;
     }
 
@@ -72,9 +83,14 @@ class StoredValueKeyFactoryImpl implements StoredValueKeyFactory {
 
         if (grouped) {
             final Generator[] generators = groupGenerators[depth];
+            final boolean[] anyTypes = groupAnyTypes[depth];
             final Val[] values = new Val[generators.length];
             for (int i = 0; i < generators.length; i++) {
-                values[i] = generators[i].eval(storedValues, null);
+                final Val value = generators[i].eval(storedValues, null);
+                // Where kinds meet, a number has one form, so that 5 and 5.0 are one group
+                values[i] = anyTypes[i]
+                        ? GroupValues.keyForm(value)
+                        : value;
             }
             return values;
         }

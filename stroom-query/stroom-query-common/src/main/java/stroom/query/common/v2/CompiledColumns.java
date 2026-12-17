@@ -78,6 +78,7 @@ public class CompiledColumns {
             Generator generator = Null.GEN;
             boolean hasAggregate = false;
             boolean requiresChildData = false;
+            boolean anyType = true;
             if (!NullSafe.isBlankString(column.getExpression())) {
                 try {
                     final Expression expression = expressionParser.parse(
@@ -89,6 +90,7 @@ public class CompiledColumns {
                     generator = expression.createGenerator();
                     hasAggregate = expression.hasAggregate();
                     requiresChildData = expression.requiresChildData();
+                    anyType = expression.staticType() == null;
                 } catch (final ParseException e) {
                     throw new RuntimeException(e.getMessage(), e);
                 }
@@ -100,7 +102,8 @@ public class CompiledColumns {
                             groupDepth,
                             generator,
                             hasAggregate,
-                            requiresChildData);
+                            requiresChildData,
+                            anyType);
 
             // Only include this field if it is used for display, grouping,
             // sorting.

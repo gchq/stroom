@@ -2020,6 +2020,34 @@ content can change its meaning, so the branch isn't run against real content unt
      array of each value's group, as it is where it isn't grouped. A value in the tick list of a column of lists is
      styled by the rule that it alone matches, not by one that another value of its list set off.
 8. Sorting and grouping by these rules, and then sort tables.
+   - **Decided for 8**, 2026-12-17: found today, a sort of text ignores case, numbers sort as doubles, a column with
+     no format puts numbers before words, a column of durations sorts as one with no format, nothing has `nulls
+     first` or `nulls last`, and a result held in LMDB is sorted by reading every row of a group on each fetch and
+     keeping at most `maxSortedItems` of them. Built in three tasks, each reviewed and committed on its own: 8a
+     sorting and grouping by the rules of this record; 8b `nulls first`, `nulls last` and ignoring case; 8c sort
+     tables. Text sorts by its code points, as the record says, and a sort can ignore case: a tick in the sort menu
+     of a dashboard's column and `sort by Name ignoring case` in StroomQL, beside `lowerCase()`. A sort saved before
+     this has no `caseSensitive` property, which is read as ignoring case, so it sorts as it did; a sort made after
+     it says whether case matters. The sort menu of a dashboard's column has nulls first and nulls last, and the
+     sort keeps them, as StroomQL does. Sort tables are made only for results held in LMDB, a few for each, by a
+     setting of the result store; results held in memory are sorted in memory.
+   - **How 8a was built**, 2026-12-17: `SortOrder` puts values in the order of this record, nulls first and errors
+     last by their messages, with kinds in the order of an `any` column, false before true, periods by months and
+     then days, lists value by value and JSON and XML by their text; text ignores case by Unicode's simple folding
+     until 8b lets a sort say otherwise. A date among datetimes is at its midnight in the time zone of the table, or
+     of UTC where that zone can't be used, so a sort always has an order. A column's sort reads each value as its
+     filters do (`ColumnConditions.sortValue`), so a column of numbers, datetimes or durations reads text as one and
+     a column of text sorts by what it shows, and what the format can't read sorts with the nulls. A column whose
+     expression has no static type is marked as `any`, and its group values are keyed by `GroupValues.keyForm`: a
+     whole number that fits a long is a long and any other a decimal where its exact value fits one, so long `5`,
+     double `5.0` and decimal `5.00` are one group in memory and in LMDB. Left as they are, for the user to decide:
+     the unique counts still count `5` and `5.0` apart, as their hashes are stored and sent between nodes and would
+     change; and join keys are still text, so number `42` matches text `'42'` and a blank key matches nothing, which
+     differ from "Grouping and joining". Review fixes: a table whose time zone can't be used sorts in UTC rather
+     than failing; a column of datetimes reads whole-number text as milliseconds and a column of numbers reads a
+     period of days as milliseconds and a boolean as 1 or 0, as they show them; a sort reads each row's values once
+     (`CompiledSorter.sort` and `apply`) rather than at each comparison, and folds case without making new text; and
+     the changelog says that numbers held as text in a column with no format now sort as text.
 9. The checker that fixes what is saved, where the fix is certain.
 
 Left for later, in no stage yet:
