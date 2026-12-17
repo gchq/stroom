@@ -1006,9 +1006,10 @@ class TestDraftIndexMappingTool {
 
         assertThat(result.text()).startsWith("{").doesNotContain("needs_showing");
         assertThat(BuildToolCalls.json(result.text())).containsEntry("status", "confirmed");
-        // The plan's table right above its own form.
+        // The plan's table, then its form's details (shown first since 2026-12-17), right above its own form.
         assertThat(user.chat()).filteredOn(said -> said.startsWith(ChatTableUser.TABLE)).containsExactly(
-                ChatTableUser.TABLE + "## Index fields planned for 'firewall-edge-v1'");
+                ChatTableUser.TABLE + "## Index fields planned for 'firewall-edge-v1'",
+                ChatTableUser.TABLE + "- **Index:** firewall-edge-v1");
         assertThat(user.chat().getLast()).startsWith(ChatTableUser.FORM + "Index plan for 'firewall-edge-v1'");
         assertThat(user.chat().get(user.chat().size() - 2)).startsWith(ChatTableUser.TABLE);
         assertThat(world.plans.confirmed(null, world.plans.drafted().get("firewall-edge-v1"))).isTrue();
@@ -1047,7 +1048,8 @@ class TestDraftIndexMappingTool {
                 world.draftTool()::execute, user::context);
 
         assertThat(BuildToolCalls.json(result.text())).containsEntry("status", "confirmed");
-        assertThat(user.chat()).hasSize(2);
+        // The plan, its form's details (shown first since 2026-12-17), its form.
+        assertThat(user.chat()).hasSize(3);
         assertThat(user.chat().getFirst()).isEqualTo(ChatTableUser.TABLE
                                                      + "## Index fields planned for 'firewall-edge-v1'");
         assertThat(user.forms()).singleElement().asString().startsWith("Index plan for 'firewall-edge-v1'");

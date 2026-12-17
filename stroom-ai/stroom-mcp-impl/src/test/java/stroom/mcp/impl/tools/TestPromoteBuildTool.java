@@ -417,9 +417,8 @@ class TestPromoteBuildTool {
         assertThat(docs.refusal(tool, later.context(), DocumentationWorld.args(args(destinations,
                 shown.get("review_id"))))).startsWith("The user did not agree to: Promote build");
         assertThat(later.forms()).hasSize(1);
-        // Bound to the layout shown (decided by the user 2026-12-17: bound requests stay as they are, one short text):
-        // the approval's one line, as in Stroom AI's chat; its details are no longer in the form over /mcp.
-        assertThat(later.forms().getFirst()).containsEntry("details", Map.of());
+        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        assertThat(String.valueOf(later.forms().getFirst())).contains("Indexing: System/Custom Indices");
     }
 
     @Test
@@ -697,9 +696,10 @@ class TestPromoteBuildTool {
                         "ACME Unused  (XSLT)")
                 .contains("Not promoted, left in the build (nothing uses them): ACME-V1.0-Splitter-OLD "
                           + "(TextConverter), ACME-V1.0-Splitter-OLD (Documentation), ACME Unused (XSLT)");
-        // Bound to the layout shown (decided by the user 2026-12-17: bound requests stay as they are, one short text):
-        // the approval's one line, as in Stroom AI's chat; its details are no longer in the form over /mcp.
-        assertThat(approvalForm(destinations, shown.get("review_id"))).containsEntry("details", Map.of());
+        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        assertThat(String.valueOf(((Map<?, ?>) approvalForm(destinations, shown.get("review_id")).get("details"))
+                .get("not promoted (nothing uses them)")))
+                .contains("ACME-V1.0-Splitter-OLD (TextConverter)", "ACME Unused (XSLT)");
 
         // Promoted: they stay in the build, untouched by the tidy-up; the rest moved.
         promote(BuildToolCalls.user(Map.of("value", true)), destinations);
@@ -1063,11 +1063,11 @@ class TestPromoteBuildTool {
                 shown.get("review_id"));
 
         assertThat(gate).containsEntry("status", "needs_approval");
-        // Bound to the layout shown (decided by the user 2026-12-17: bound requests stay as they are, one short text):
-        // the approval's one line, as in Stroom AI's chat; its details are no longer in the form over /mcp.
+        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        final Map<?, ?> asked = (Map<?, ?>) gate.get("details");
+        assertThat(asked.get("folders")).isEqualTo("System/Feeds/Acme");
         // Without the review id, which meant nothing to the user: the approval is bound to it unseen.
-        assertThat(gate).containsEntry("summary", "Promote build '" + BUILD + "' as shown in the chat")
-                .containsEntry("details", Map.of());
+        assertThat(String.valueOf(asked.get("layout"))).isEqualTo("1 document(s), as shown in the chat");
     }
 
     @Test
@@ -1151,9 +1151,9 @@ class TestPromoteBuildTool {
         final Map<String, Object> shown = call(Map.of("Pipeline", "/Feeds/Acme"), null);
         assertThat(shown.get("warnings")).isEqualTo(List.of(stale));
         final Map<String, Object> gate = approvalForm(Map.of("Pipeline", "/Feeds/Acme"), shown.get("review_id"));
-        // Bound to the layout shown (decided by the user 2026-12-17: bound requests stay as they are, one short text):
-        // the approval's one line, as in Stroom AI's chat; its details are no longer in the form over /mcp.
-        assertThat(gate).containsEntry("details", Map.of());
+        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        assertThat(String.valueOf(((Map<?, ?>) gate.get("details")).get("warnings")))
+                .startsWith(stale.substring(0, 100));
     }
 
     @Test
@@ -1364,10 +1364,10 @@ class TestPromoteBuildTool {
                             + "time>')";
         assertThat(shown.get("changed_in_production")).isEqualTo(List.of(said));
         assertThat(String.valueOf(shown.get("hint"))).contains("Say the changed_in_production too");
-        // The approval is the only form. Bound to the layout shown (decided by the user 2026-12-17: bound requests
-        // stay as they are, one short text): the approval's one line, as in Stroom AI's chat; its details are no
-        // longer in the form over /mcp.
-        assertThat(user.shown()).singleElement().isEqualTo("Promote build '" + BUILD + "' as shown in the chat");
+        // The approval is the only form, its details shown first in full (decided by the user 2026-12-17).
+        assertThat(user.shown()).singleElement().isEqualTo("Promote build '" + BUILD + "' as shown in the chat\n"
+                                                           + Consent.DETAILS_ABOVE);
+        assertThat(user.seen()).singleElement().asString().contains(said);
         // Declined: nothing promoted, production as it was.
         assertThat(((DocumentationDoc) world.docs.get("x-prod")).getData()).isEqualTo(NOTES_BY_HAND);
         assertThat(world.nodes).containsKey("x-copy");
@@ -1503,10 +1503,11 @@ class TestPromoteBuildTool {
 
         assertThat(docs.refusal(tool, user.context(), DocumentationWorld.args(args(destinations,
                 shown.get("review_id"))))).startsWith("The user did not agree to: Promote build");
-        // Bound to the layout shown (decided by the user 2026-12-17: bound requests stay as they are, one short text):
-        // the approval's one line, as in Stroom AI's chat; its details are no longer in the form over /mcp.
-        assertThat(user.forms().getLast()).containsEntry("summary", "Promote build '" + BUILD + "' as shown in the "
-                                                                    + "chat").containsEntry("details", Map.of());
+        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        assertThat(user.forms().getLast().get("details")).isEqualTo(Map.of("build", BUILD, "layout",
+                "2 document(s), as shown in the chat", "folders", "System/Feeds/Acme",
+                "tidy-up after promotion", "3 test document(s), as listed in the chat (stream counts and sizes as "
+                                           + "of the review)"));
         final Map<String, Object> fields = asMap(user.schemas().getLast().get("properties"));
         assertThat(asMap(fields.get(PromotionTidyUp.TIDY_UP))).containsEntry("type", "boolean")
                 .containsEntry("title", PromotionTidyUp.CHOICE_TITLE).containsEntry("default", true);
@@ -1633,9 +1634,8 @@ class TestPromoteBuildTool {
 
         assertThat(promoted.get("status")).isNotEqualTo("needs_review");
         assertThat(promoted).containsKey("tidied_up");
-        // Bound to the layout shown (decided by the user 2026-12-17: bound requests stay as they are, one short text):
-        // the approval's one line, as in Stroom AI's chat; its details are no longer in the form over /mcp.
-        assertThat(user.forms().getLast()).containsEntry("details", Map.of());
+        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        assertThat(String.valueOf(user.forms().getLast())).contains("as of the review");
     }
 
     @Test
@@ -2033,9 +2033,9 @@ class TestPromoteBuildTool {
                 "From now on (recommended): streams arriving after promotion"));
         final Map<String, Object> promoted = docs.call(tool, user.context(),
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));
-        // Bound to the layout shown (decided by the user 2026-12-17: bound requests stay as they are, one short text):
-        // the approval's one line, as in Stroom AI's chat; its details are no longer in the form over /mcp.
-        assertThat(user.shown()).contains("Promote build '" + BUILD + "' as shown in the chat");
+        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        assertThat(user.seen()).anySatisfy(form -> assertThat(form).contains("switch-over (yours, after "
+                                                                             + "promotion)"));
         assertThat(world.documentAccess.path(version)).isEqualTo("/Feeds/Acme/Events/V1.1");
         assertThat(world.documentAccess.path(before)).isEqualTo("/Feeds/Acme/Events/V1.0");
         return promoted;
@@ -2182,9 +2182,9 @@ class TestPromoteBuildTool {
 
         assertThat(shown).doesNotContainKey("follow_on_filters")
                 .containsEntry("follow_on_filters_passed_over", List.of(said));
-        // Bound to the layout shown (decided by the user 2026-12-17: bound requests stay as they are, one short text):
-        // the approval's one line, as in Stroom AI's chat; its details are no longer in the form over /mcp.
-        assertThat(approvalForm(destinations, shown.get("review_id"))).containsEntry("details", Map.of());
+        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        assertThat(String.valueOf(approvalForm(destinations, shown.get("review_id"))))
+                .contains("follow-on filters not made");
         final Map<String, Object> promoted = docs.call(tool, BuildToolCalls.answering(Map.of("value", true)),
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));
         assertThat(promoted).doesNotContainKey("follow_on_filters")

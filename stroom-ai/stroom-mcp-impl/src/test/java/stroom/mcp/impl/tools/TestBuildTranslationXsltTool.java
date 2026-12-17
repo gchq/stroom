@@ -1250,11 +1250,11 @@ class TestBuildTranslationXsltTool {
                 "sample", SAMPLE, "reviewed", reviewId));
         // The form says in plain words which records, without the review id (seen in testing: "rule 'SEGOther':
         // 1651 of 21503 sample records" and "as shown in the chat: e998d10dadc5" left the user unsure which).
-        // Bound to the review shown, its records listed there (show_user above): the form is its one line, over
-        // /mcp too (decided by the user 2026-12-17).
+        // Bound to the review shown, its records listed there (show_user above): the form is its one line, its
+        // details shown first, over /mcp too (decided by the user 2026-12-17).
         assertThat(world.shown).singleElement().asString()
                 .isEqualTo("Translate these records as Unknown events (what happened in them isn't known; the chat "
-                           + "lists them in full)")
+                           + "lists them in full)\n" + Consent.DETAILS_ABOVE)
                 .doesNotContain(reviewId);
         assertThat(done).as(String.valueOf(done)).containsKey("saved");
         final String uuid = String.valueOf(map(done.get("saved")).get("uuid"));

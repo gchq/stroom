@@ -213,6 +213,10 @@ final class ShownAgain {
         // Marked as late as can be, right before the result goes back.
         marked.put(AT, System.currentTimeMillis());
         marks.keep(marked);
+        if (consent != null) {
+            // The call stops here: the forms it asked are taken on the call made again, not asked again.
+            consent.keepAnswers(call, context);
+        }
         return Optional.of(showing);
     }
 
@@ -285,8 +289,9 @@ final class ShownAgain {
         return stop;
     }
 
-    // The call's arguments, told apart however their keys are ordered.
-    private static String argumentsDigest(final ToolCall call) {
+    /// @param call The call.
+    /// @return A digest of the call's arguments, the same however their keys are ordered.
+    static String argumentsDigest(final ToolCall call) {
         return Consent.reviewId(ToolJson.dumpsSortedKeys(JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(call))));
     }
 

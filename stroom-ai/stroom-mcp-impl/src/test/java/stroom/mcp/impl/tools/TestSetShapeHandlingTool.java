@@ -83,8 +83,10 @@ class TestSetShapeHandlingTool {
         assertThat(user.forms()).singleElement().satisfies(asked -> {
             assertThat(asked.get("summary")).isEqualTo("Leave untranslated (no Events): 1 kind(s) of event in feed "
                                                        + "'ACME'");
-            // Bound to the table shown: its one line, the kinds in the table (decided by the user 2026-12-17).
-            assertThat(asked.get("details")).isEqualTo(Map.of());
+            // Short and plain: the kinds are in the table shown; the details shown first (decided by the user
+            // 2026-12-17).
+            assertThat(String.valueOf(((Map<?, ?>) asked.get("details")).get("kinds")))
+                    .isEqualTo("1, in the table shown");
         });
 
         assertThat(done.get("handling")).isEqualTo("drop");
@@ -115,10 +117,13 @@ class TestSetShapeHandlingTool {
                 + "\"drop\", \"reason\": \"cluster housekeeping\"}"), tool::execute, user::context));
 
         assertThat(done).doesNotContainEntry("status", "needs_showing").containsEntry("handling", "drop");
-        // The table once, right above its form, though the call was made again with the answer.
-        assertThat(user.chat()).containsExactly(
-                ChatTableUser.TABLE + "## Leave untranslated (no Events): kinds of event in 'ACME'",
-                ChatTableUser.FORM + user.forms().getFirst());
+        // The table once, then its form's details (shown first since 2026-12-17), right above its form, though the
+        // call was made again with the answer.
+        assertThat(user.chat()).hasSize(3);
+        assertThat(user.chat().get(0)).isEqualTo(
+                ChatTableUser.TABLE + "## Leave untranslated (no Events): kinds of event in 'ACME'");
+        assertThat(user.chat().get(1)).startsWith(ChatTableUser.TABLE + "- **Feed:** ACME");
+        assertThat(user.chat().get(2)).isEqualTo(ChatTableUser.FORM + user.forms().getFirst());
         assertThat(user.forms().getFirst()).startsWith("Leave untranslated (no Events): 1 kind(s) of event in "
                                                        + "feed 'ACME'");
         assertThat(user.tables().getFirst()).contains("| # | Kind of event | Records | Share |", "org.jgroups");

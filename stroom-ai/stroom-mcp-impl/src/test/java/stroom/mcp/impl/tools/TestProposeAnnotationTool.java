@@ -142,7 +142,9 @@ class TestProposeAnnotationTool {
     void anExistingCaseGetsANewTableEntryItsLinkedEventsSkippedAndCounted() {
         final Annotation annotation = world.annotation(2147L, "jsmith leaver", AnnotationWorld.OPEN);
         Mockito.when(world.access.linkedEvents(annotation))
-                // Read for the summary, for the form, then once written.
+                // Read for the summary, for the form (twice: its details shown first, then the call made again),
+                // then once written.
+                .thenReturn(List.of(new EventId(7L, 1L)))
                 .thenReturn(List.of(new EventId(7L, 1L)))
                 .thenReturn(List.of(new EventId(7L, 1L)))
                 .thenReturn(List.of(new EventId(7L, 1L), new EventId(7L, 2L)));
@@ -339,9 +341,10 @@ class TestProposeAnnotationTool {
                 arguments), tool::execute, () -> world.chat(user, new ChatTalk())));
 
         assertThat(done).containsEntry("status", ProposeAnnotationTool.DONE);
-        assertThat(user.chat()).hasSize(2);
+        // The summary, its form's details (shown first since 2026-12-17), its form.
+        assertThat(user.chat()).hasSize(3);
         assertThat(user.chat().getFirst()).startsWith(ChatTableUser.TABLE);
-        assertThat(user.tables()).singleElement().asString().contains("One thing.");
+        assertThat(user.tables()).hasSize(2).first().asString().contains("One thing.");
         assertThat(user.forms()).singleElement().asString().startsWith("Add 1 comment to annotation #3");
 
         // Called with confirm, as an agent used to the two calls may: the same, the summary shown with its form.
@@ -350,7 +353,7 @@ class TestProposeAnnotationTool {
         assertThat(json(again.run(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, confirmed(arguments)),
                 tool::execute, () -> world.chat(again, new ChatTalk())))).containsEntry("status",
                 ProposeAnnotationTool.DONE);
-        assertThat(again.chat()).hasSize(2);
+        assertThat(again.chat()).hasSize(3);
     }
 
     @Test
@@ -372,7 +375,7 @@ class TestProposeAnnotationTool {
                 () -> world.chat(user, talk)))).containsEntry("status", ProposeAnnotationTool.DONE);
         // The summary shown again with its fresh form, a call of its own.
         assertThat(user.chat()).extracting(said -> said.substring(0, said.indexOf(':')))
-                .containsExactly("table", "form", "table", "form");
+                .containsExactly("table", "table", "form", "table", "table", "form");
     }
 
     @Test

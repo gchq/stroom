@@ -1586,7 +1586,8 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> high = call(Map.of("build", BUILD, "confirm", true), user.context());
         // One short text (decided by the user 2026-12-17): the set and its source notes are in the table above.
         assertThat(user.shown()).singleElement().satisfies(form -> assertThat(form)
-                .isEqualTo("Accept all 2 event types, or type your amendments, or ask about any of them"));
+                .isEqualTo("Accept all 2 event types, or type your amendments, or ask about any of them\n"
+                          + Consent.DETAILS_ABOVE));
         assertThat(high).containsEntry("status", "needs_showing").containsEntry("confirmed_now",
                 List.of("Authenticate-Logon", "Authenticate-Logoff"));
         // The medium ones as a summary too, each worth a look (decided by the user 2026-11-20).
@@ -1725,9 +1726,9 @@ class TestCatalogueEventTypesTool {
         // The form says the set plainly, its confidence aside (decided by the user 2026-12-07).
         // One read as one (seen in chat 222: "Accept all 1 event type", "the 1 event type in the chat, as they are").
         assertThat(user.shown().get(0)).isEqualTo("Accept the 1 event type, or type your amendments, or ask about "
-                                                   + "it");
+                                                   + "it" + "\n" + Consent.DETAILS_ABOVE);
         assertThat(user.shown().get(1)).isEqualTo("Accept the 1 event type, or type your amendments, or ask about "
-                                                   + "it");
+                                                   + "it" + "\n" + Consent.DETAILS_ABOVE);
         assertThat(user.shown().get(2)).contains("uncatalogued records");
     }
 
@@ -2040,16 +2041,20 @@ class TestCatalogueEventTypesTool {
 
         assertThat(JsonUtil.writeValueAsString(result, false)).doesNotContain("needs_showing");
         assertThat(result).containsEntry("status", "confirmed");
-        // Each table once, right above its form, though the call was made again with each answer.
+        // Each table once, right above its form (its details too, shown first since 2026-12-17), though the call
+        // was made again with each answer.
         assertThat(user.chat()).hasSizeGreaterThanOrEqualTo(4);
+        assertThat(user.chat().getFirst()).startsWith(ChatTableUser.TABLE);
         for (int i = 0; i < user.chat().size(); i++) {
-            assertThat(user.chat().get(i)).startsWith(i % 2 == 0
-                    ? ChatTableUser.TABLE
-                    : ChatTableUser.FORM);
+            if (user.chat().get(i).startsWith(ChatTableUser.FORM)) {
+                assertThat(user.chat().get(i - 1)).startsWith(ChatTableUser.TABLE);
+            }
         }
-        assertThat(user.tables()).doesNotHaveDuplicates();
-        assertThat(user.tables().getFirst()).contains("Authenticate-Logon").doesNotContain("Authenticate-Logoff");
-        assertThat(user.tables().get(1)).contains("Authenticate-Logoff");
+        // Each set's table once; the forms' details (shown first since 2026-12-17) may read alike.
+        final List<String> sets = user.tables().stream().filter(table -> !table.startsWith("- **")).toList();
+        assertThat(sets).doesNotHaveDuplicates();
+        assertThat(sets.getFirst()).contains("Authenticate-Logon").doesNotContain("Authenticate-Logoff");
+        assertThat(sets.get(1)).contains("Authenticate-Logoff");
         assertThat(user.forms().getFirst()).startsWith("Accept the 1 event type");
         assertThat(SourceNotes.catalogue(notes()).eventTypes()).allSatisfy(type -> assertThat(type.confirmed())
                 .isTrue());
@@ -2086,7 +2091,8 @@ class TestCatalogueEventTypesTool {
                 JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false));
         assertThatThrownBy(() -> ShownFirst.execute(tool, call, user.context()))
                 .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
-        assertThat(user.chat()).hasSize(2);
+        // The set's table, its details (shown first since 2026-12-17), its form.
+        assertThat(user.chat()).hasSize(3);
         now.addAndGet(5 * 60_000L);
 
         final Map<String, Object> answered = BuildToolCalls.json(user.run(call, tool::execute, user::context)
@@ -2095,8 +2101,9 @@ class TestCatalogueEventTypesTool {
         // The set confirmed, then the catch-all put in the same call, its own table above its form.
         assertThat(answered).containsEntry("status", "confirmed");
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").confirmed()).isTrue();
-        assertThat(user.tables()).hasSize(2).doesNotHaveDuplicates();
-        assertThat(user.chat()).hasSize(4);
+        // Each table and its form's details (shown first since 2026-12-17), once.
+        assertThat(user.tables()).hasSize(4).doesNotHaveDuplicates();
+        assertThat(user.chat()).hasSize(6);
     }
 
     @Test
@@ -2450,7 +2457,8 @@ class TestCatalogueEventTypesTool {
                 user.context());
         // Bound to the catch-all's table (above, with what is dropped and what becomes Unknown): its one line.
         assertThat(user.shown().getLast()).isEqualTo("Keep the uncatalogued records (those no event type recognises) "
-                                                     + "as Unknown events, their fields kept as Data");
+                                                     + "as Unknown events, their fields kept as Data\n"
+                                                     + Consent.DETAILS_ABOVE);
     }
 
     @Test

@@ -918,6 +918,8 @@ final class EventSourceAnswers {
         // Marked as late as can be, right before the result goes back.
         marked.put(AT, System.currentTimeMillis());
         remember(build, SHOWN, marked);
+        // The call stops here: the forms it asked are taken on the call made again, not asked again.
+        consent.keepAnswers(call, context);
         return Optional.of(showing);
     }
 

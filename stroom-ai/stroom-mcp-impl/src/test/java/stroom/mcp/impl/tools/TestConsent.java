@@ -861,7 +861,7 @@ class TestConsent {
     }
 
     @Test
-    void aConfirmationWithNothingMoreToSayOrBoundToWhatTheChatShowedShowsNothingMore() {
+    void aConfirmationWithNothingMoreToSayShowsNothingMore() {
         // Its form says it all.
         final ChatShowing plain = new ChatShowing(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value",
                 true)));
@@ -869,15 +869,102 @@ class TestConsent {
                 Map.of()));
         assertThat(plain.shown).isEmpty();
         assertThat(plain.intros).containsExactly("Create feed A");
+    }
 
-        // A layout, a template or a table the chat showed already: the form refers to it, nothing shown twice.
+    // Decided by the user 2026-12-17: a request bound to what was shown (a layout, a template, a table) shows its
+    // details first too, its binding kept (seen: a promotion's warnings, folders and follow-on filters were shown
+    // nowhere). In Stroom AI's chat they are shown above its one-line form, in the same call.
+    @Test
+    void aRequestBoundToWhatWasShownShowsItsDetailsFirstInTheChat() {
         final ChatShowing bound = new ChatShowing(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value",
                 true)));
-        consent.require(CALL, bound.answered(), Consent.Request.approval("promote_build",
-                "Promote build 'b1' as shown in the chat", Map.of("build", "b1", "folders",
-                        List.of("/Feeds"))).boundTo("the layout"));
-        assertThat(bound.shown).isEmpty();
-        assertThat(bound.intros).containsExactly("Promote build 'b1' as shown in the chat");
+
+        consent.require(CALL, bound.answered(), boundApproval());
+
+        assertThat(bound.shown).containsExactly("- **Build:** b1\n- **Warnings:** changed in production since copied");
+        assertThat(bound.intros).containsExactly("Promote build 'b1' as shown in the chat\n" + Consent.DETAILS_ABOVE);
+    }
+
+    // The same over /mcp: needs_showing with its details, then the one-line form on the call made again.
+    @Test
+    void aRequestBoundToWhatWasShownShowsItsDetailsFirstOverMcp() {
+        final Questions client = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
+
+        final Map<String, Object> shown = showing(() -> consent.require(CALL, client.context(), boundApproval()));
+
+        assertThat(client.forms).as("nothing asked before the details are shown").isEmpty();
+        assertThat(shown).containsEntry("status", "needs_showing")
+                .containsEntry("table", "- **Build:** b1\n- **Warnings:** changed in production since copied");
+        consent.require(CALL, client.context(), boundApproval());
+        assertThat(client.intros).containsExactly("Promote build 'b1' as shown in the chat\n" + Consent.DETAILS_ABOVE);
+    }
+
+    // Decided by the user 2026-12-17: over /mcp, a form answered in a call that a later form's details then stopped
+    // isn't asked again on the same call made again; its answer is taken once, then forgotten.
+    @Test
+    void aFormAnsweredBeforeALaterFormsDetailsStoppedTheCallIsNotAskedAgain() {
+        final Questions client = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
+        final Consent.Request confirming = Consent.Request.confirmation("create_feed", "Create feed A", Map.of(
+                "feed name", "A"));
+        final Consent.Request approving = Consent.Request.approval("create_feed", "Process feed A", Map.of(
+                "streams", "6"));
+
+        // The first call: the confirmation's details shown first.
+        showing(() -> twoForms(client.context(), confirming, approving));
+        // Made again: the confirmation asked, then the approval's details stop the call.
+        showing(() -> twoForms(client.context(), confirming, approving));
+        assertThat(client.intros).containsExactly("Create feed A\n" + Consent.DETAILS_ABOVE);
+        // Made again: the confirmation's answer taken, the approval asked.
+        twoForms(client.context(), confirming, approving);
+        assertThat(client.intros).containsExactly("Create feed A\n" + Consent.DETAILS_ABOVE,
+                "Process feed A\n" + Consent.DETAILS_ABOVE);
+
+        // Taken once: the call made after that asks both again (their details still in view).
+        twoForms(client.context(), confirming, approving);
+        assertThat(client.intros).hasSize(4);
+    }
+
+    // A call's kept answers are for the same call in the same session only.
+    @Test
+    void aFormAnsweredInAStoppedCallIsAskedAgainByAnotherCallOrSession() {
+        final Questions client = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
+        final Consent.Request confirming = Consent.Request.confirmation("create_feed", "Create feed A", Map.of(
+                "feed name", "A"));
+        final Consent.Request approving = Consent.Request.approval("create_feed", "Process feed A", Map.of(
+                "streams", "6"));
+        showing(() -> twoForms(client.context(), confirming, approving));
+        showing(() -> twoForms(client.context(), confirming, approving));
+        assertThat(client.intros).hasSize(1);
+
+        // Other arguments: asked again (its details shown first, then its form).
+        final ToolCall other = new ToolCall("call-2", "create_feed", "{\"feed\": \"B\"}");
+        showing(() -> consent.require(other, client.context(), confirming));
+        consent.require(other, client.context(), confirming);
+        assertThat(client.intros).hasSize(2);
+
+        // Another session: asked again.
+        final ToolSession another = new ToolSession(ToolSession.Kind.MCP, "s2",
+                new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client"));
+        final ToolCallContext elsewhere = ToolCallContext.builder(another).userQuestions(client).build();
+        showing(() -> consent.require(CALL, elsewhere, confirming));
+        consent.require(CALL, elsewhere, confirming);
+        assertThat(client.intros).hasSize(3);
+    }
+
+    // One call asking two forms in turn.
+    private void twoForms(final ToolCallContext context,
+                          final Consent.Request first,
+                          final Consent.Request second) {
+        consent.require(CALL, context, first);
+        consent.require(CALL, context, second);
+    }
+
+    private static Consent.Request boundApproval() {
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put("build", "b1");
+        details.put("warnings", "changed in production since copied");
+        return Consent.Request.approval("promote_build", "Promote build 'b1' as shown in the chat", details)
+                .boundTo("the layout");
     }
 
     @Test
@@ -930,9 +1017,11 @@ class TestConsent {
         // to exactly what the chat showed: the same form over another table is another question.
         final Questions questions = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
         final ToolCallContext context = questions.context();
-        consent.require(CALL, context, confirmation().boundTo("the table shown"));
-        consent.require(CALL, context, confirmation().boundTo("the table shown"));
-        consent.require(CALL, context, confirmation().boundTo("another table"));
+        // With no details to show first: asked at once.
+        final Consent.Request plain = Consent.Request.confirmation("create_feed", "Create feed A", Map.of());
+        consent.require(CALL, context, plain.boundTo("the table shown"));
+        consent.require(CALL, context, plain.boundTo("the table shown"));
+        consent.require(CALL, context, plain.boundTo("another table"));
 
         assertThat(questions.intros).allSatisfy(intro -> assertThat(intro)
                 .isEqualTo("Create feed A")

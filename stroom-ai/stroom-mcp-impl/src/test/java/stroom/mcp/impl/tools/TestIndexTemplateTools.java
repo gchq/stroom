@@ -671,10 +671,14 @@ class TestIndexTemplateTools {
         assertThat(asked).containsEntry("status", "needs_confirmation").containsEntry("summary",
                 "Use Elasticsearch index template 'ecs-acme-v2' for index 'ecs-acme-v2' (cluster ES_DEV), as shown "
                 + "in the chat");
-        // Bound to the template shown (decided by the user 2026-12-17: one short form text): its one line, no
-        // details, and without the review id, which meant nothing to the user: the answer is bound to it unseen.
-        assertThat((Map<String, Object>) asked.get("details")).isEmpty();
-        assertThat(user.shown()).singleElement().asString().doesNotContain(String.valueOf(shown.get("review_id")));
+        final Map<String, Object> details = (Map<String, Object>) asked.get("details");
+        // Its details shown first (decided by the user 2026-12-17), without the review id, which meant nothing to
+        // the user: the answer is bound to it unseen.
+        assertThat(details).containsEntry("index template", "ecs-acme-v2, exactly as shown in the chat")
+                .doesNotContainKey("notes");
+        assertThat(String.valueOf(details.get("applies to"))).startsWith("ecs-acme-v2 (priority ");
+        assertThat(Integer.parseInt(String.valueOf(details.get("fields mapped here")))).isPositive();
+        assertThat(user.seen()).singleElement().asString().doesNotContain(String.valueOf(shown.get("review_id")));
         // Short (seen in testing: every field, note and component made it 2,000 characters, and the client
         // declined it as too long): the notes are beside it in the reply, for the chat.
         assertThat(user.shown().getFirst()).hasSizeLessThan(400);
@@ -731,8 +735,9 @@ class TestIndexTemplateTools {
         final BuildToolCalls.FormUser again2 = BuildToolCalls.user(Map.of("value", true));
         check(args("template", text, "reviewed", shownAgain.get("review_id")), again2);
         final Map<String, Object> askedAgain = again2.forms().getFirst();
-        // Bound to the template shown: its one line (decided by the user 2026-12-17).
-        assertThat(askedAgain).containsEntry("status", "needs_confirmation").containsEntry("details", Map.of());
+        assertThat(askedAgain).containsEntry("status", "needs_confirmation");
+        assertThat(String.valueOf(((Map<String, Object>) askedAgain.get("details")).get("applies to")))
+                .contains("(priority 500)");
         final String devTools = String.valueOf(KeptMapping.readAgreedTemplate(description()).orElseThrow()
                 .get("dev_tools"));
         assertThat(((Map<String, Object>) ToolJson.loads(devTools.split("\n", 2)[1])).get("priority"))

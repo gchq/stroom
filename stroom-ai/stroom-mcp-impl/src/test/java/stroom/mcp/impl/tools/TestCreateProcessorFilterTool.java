@@ -1044,9 +1044,9 @@ class TestCreateProcessorFilterTool {
 
         final Gated gated = gatedThrough(arguments);
 
-        // The confirmation, answered before the approval's details stopped the call to be shown first, is asked
-        // again on the call made again over /mcp: no answer is carried across the call made again (open).
-        assertThat(gated.statuses()).containsExactly("needs_confirmation", "needs_confirmation", "needs_approval");
+        // Each asked once (decided by the user 2026-12-17): the confirmation, answered before the approval's details
+        // stopped the call over /mcp, is taken on the call made again, not asked again.
+        assertThat(gated.statuses()).containsExactly("needs_confirmation", "needs_approval");
         assertThat(String.valueOf(gated.gates().getFirst().get("summary"))).contains("which this server did not build");
         assertThat(gated.result().get("events_from_pipeline")).isEqualTo("Acme-Events");
         assertThat(w.lastExpression().getChildren().get(1)).isEqualTo(PIPELINE_TERM);

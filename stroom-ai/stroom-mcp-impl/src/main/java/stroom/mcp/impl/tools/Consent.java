@@ -144,6 +144,8 @@ public class Consent {
     private static final int SESSIONS_KEPT = 1_000;
     // What the mark of a form's detail shown first is kept under, before its key (ShownAgain#showFirst).
     private static final String SHOWN_FIRST = "shown first\n";
+    // What a form's answer in a call stopped to show a later form's detail is kept under, before its key.
+    private static final String ANSWERED = "answered\n";
     // What a question the agent was told to ask in the chat is kept under, after its topic.
     private static final String ASKED_IN_CHAT = "\nasked in the chat";
     // Why a form that fits wasn't shown: the client answered it with an error.
@@ -188,12 +190,13 @@ public class Consent {
             audit(context.session(), request.kind().word(), request, "refused: no form can be shown", false);
             throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), call.name(), request.summary()));
         }
-        // A request bound to what the chat showed (a layout, a template, a table) has its detail there already.
-        final boolean shownAlready = request.binding() != null;
+        // A request bound to what was shown (a layout, a template, a table) shows its details first too, its binding
+        // kept (decided by the user 2026-12-17: seen, a promotion's warnings, folders and follow-on filters were
+        // shown nowhere).
         final Map<String, Object> schema = schema(request);
-        final String problem = ElicitationSchema.check(message(request, shownAlready), schema);
+        final String problem = ElicitationSchema.check(message(request), schema);
         if (problem == null) {
-            ask(call, context, request, shown(call, context, request, shownAlready, null), schema, state);
+            ask(call, context, request, shown(call, context, request, null), schema, state);
         } else if (!request.editable().isEmpty()) {
             confirmShown(call, context, request, state);
         } else {
@@ -203,9 +206,9 @@ public class Consent {
 
     // The form's one message, for every client (decided by the user 2026-12-17): the one-line action, then, where
     // it has details, that they are in the chat above it, shown there first ([#shown]).
-    private static String message(final Request request, final boolean shownAlready) {
+    private static String message(final Request request) {
         final String headline = linked(heading(request.summary()), request.documents());
-        return shownAlready || chatDetails(request).isEmpty()
+        return chatDetails(request).isEmpty()
                 ? headline
                 : headline + "\n" + DETAILS_ABOVE;
     }
@@ -217,11 +220,10 @@ public class Consent {
     private String shown(final ToolCall call,
                          final ToolCallContext context,
                          final Request request,
-                         final boolean shownAlready,
                          final String also) {
-        final String message = message(request, shownAlready);
+        final String message = message(request);
         final String details = chatDetails(request);
-        if (shownAlready || details.isEmpty()) {
+        if (details.isEmpty()) {
             return message;
         }
         if (context.userQuestions().canShow()) {
@@ -1265,8 +1267,7 @@ public class Consent {
         forget(context.session(), topic + ASKED_IN_CHAT);
         final ElicitResult answer;
         try {
-            answer = context.userQuestions().ask(call.name(), UserQuestions.formCallId(call.id(), key), message,
-                    schema);
+            answer = elicit(call, context, key, message, schema);
         } catch (final ToolRefusal e) {
             // Only a form that can never be shown is refused so (the client answered it with an error).
             notShownNow(context, action, topic, message, CLIENT_COULD_NOT_SHOW);
@@ -1302,8 +1303,7 @@ public class Consent {
         }
         forget(context.session(), topic);
         try {
-            return context.userQuestions().ask(call.name(), UserQuestions.formCallId(call.id(), key), message,
-                    schema);
+            return elicit(call, context, key, message, schema);
         } catch (final ToolRefusal e) {
             notShownNow(context, action, topic, message, CLIENT_COULD_NOT_SHOW);
             return null;
@@ -1418,8 +1418,7 @@ public class Consent {
         final String key = kind + "-" + digest.substring(0, 16);
         final ElicitResult answer;
         try {
-            answer = context.userQuestions().ask(call.name(), UserQuestions.formCallId(call.id(), key), message,
-                    schema);
+            answer = elicit(call, context, key, message, schema);
         } catch (final ToolRefusal e) {
             // Only a form that can never be shown is refused so (the client answered it with an error).
             refuseUnshown(context, request, CLIENT_COULD_NOT_SHOW);
@@ -1496,14 +1495,60 @@ public class Consent {
                 Map.of(), request.documents(), NullSafe.string(request.binding()) + "\nshown " + shownId,
                 request.options(), request.questions());
         final Map<String, Object> schema = schema(confirming);
-        final String problem = ElicitationSchema.check(message(confirming, false), schema);
+        final String problem = ElicitationSchema.check(message(confirming), schema);
         if (problem != null) {
             refuseUnshown(context, request, problem);
             return;
         }
-        ask(call, context, confirming, shown(call, context, confirming, false, " (" + values.size() + " values, too "
+        ask(call, context, confirming, shown(call, context, confirming, " (" + values.size() + " values, too "
                 + "many to edit in one form: if they want one changed, they say so in the chat, and you call with it "
                 + "changed instead, which shows them again)"), schema, state);
+    }
+
+    // A form asked of the user. Over /mcp, a form already answered in this call when a later form's detail stopped it
+    // ([#keepAnswers]) isn't asked again on the same call made again within ShownAgain.SHOWN_FRESH_MS: its answer is
+    // taken, once (decided by the user 2026-12-17). Each answer is kept with the call, for a stop to keep.
+    private ElicitResult elicit(final ToolCall call,
+                                final ToolCallContext context,
+                                final String key,
+                                final String message,
+                                final Map<String, Object> schema) {
+        final String form = answeredKey(call, key, message);
+        if (!context.userQuestions().canShow() && keptFor(context.session(), form) instanceof final Answered kept) {
+            forget(context.session(), form);
+            if (ShownAgain.fresh(kept.at().toEpochMilli(), context.startedMs())) {
+                LOGGER.debug(() -> LogUtil.message("Form '{}' of {} answered before the call stopped: not asked again",
+                        heading(message, 80), call.name()));
+                state(context).answered.put(form, kept.answer());
+                return kept.answer();
+            }
+        }
+        final ElicitResult answer = context.userQuestions().ask(call.name(), UserQuestions.formCallId(call.id(), key),
+                message, schema);
+        state(context).answered.put(form, answer);
+        return answer;
+    }
+
+    /// Keeps the answers of the forms asked so far in a call that stops to show a later form's detail first
+    /// ([ShownAgain#showFirst]), so the same call made again (the same tool and arguments, in the same session)
+    /// within ShownAgain.SHOWN_FRESH_MS takes them, each once, rather than asking them again (decided by the user
+    /// 2026-12-17). Only a stopped call's answers are kept: a call that finishes keeps none.
+    ///
+    /// @param call    The call stopping.
+    /// @param context Its context.
+    void keepAnswers(final ToolCall call, final ToolCallContext context) {
+        if (context.session() == null || context.userQuestions().canShow()) {
+            return;
+        }
+        final Instant now = Instant.now();
+        state(context).answered.forEach((form, answer) -> remember(context.session(), form, new Answered(answer,
+                now)));
+    }
+
+    // Where a form's answer in a stopped call is kept: the call's tool and arguments, and the form.
+    private static String answeredKey(final ToolCall call, final String key, final String message) {
+        return ANSWERED + ShownAgain.argumentsDigest(call) + "\n" + call.name() + "\n" + key + "\n"
+               + reviewId(message);
     }
 
     // A confirmation whose form can't be shown (too large however it is cut, or the client couldn't show it) is
@@ -2207,7 +2252,7 @@ public class Consent {
     }
 
     // What a session keeps of its forms: one that couldn't be shown, or a form's detail shown first.
-    private sealed interface Kept permits Unshown, ShownMark {
+    private sealed interface Kept permits Unshown, ShownMark, Answered {
 
         // When it was kept.
         Instant at();
@@ -2224,6 +2269,11 @@ public class Consent {
 
     }
 
+    // A form's answer in a call stopped to show a later form's detail, and when the call stopped.
+    private record Answered(ElicitResult answer, Instant at) implements Kept {
+
+    }
+
     // What a call's forms settled: the value of each editable field, those the user changed, and each choice made.
     private static final class CallState {
 
@@ -2231,6 +2281,8 @@ public class Consent {
         private final Map<String, Change> changes = new LinkedHashMap<>();
         private final Map<String, Boolean> options = new LinkedHashMap<>();
         private final Map<String, String> chosen = new LinkedHashMap<>();
+        // Each form's answer, by where it is kept should the call stop ([#keepAnswers]).
+        private final Map<String, ElicitResult> answered = new LinkedHashMap<>();
     }
 
 
