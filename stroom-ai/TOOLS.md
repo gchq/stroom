@@ -8597,7 +8597,9 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   `event_source_choices={"System/Name": "db=Acme DB, web=Acme Web"}` takes it;
   `event_source_headers` (the agent's proposal of which EventSource element each stream meta header of
   `meta_headers` fills, `{"Environment": "System/Environment", "Hostname": "Device/HostName"}`, `{}` for none;
-  kept with the build; given before a draft of the build returned `meta_headers`, refused once with the headers,
+  kept with the build; `meta_headers` is never cut when a large draft is outlined, a header of more than 10 values
+  then listing its commonest 10 and `more_values`, as are `event_source_optional` and `event_source` (seen in chat
+  236: cut to 3 of 7 headers); given before a draft of the build returned `meta_headers`, refused once with the headers,
   the candidate elements and the matching hint, marked with the build so the proposal given again is taken); `event_source_choices` (only where no form can be shown: the user's answer for each EventSource
   row, by element, `field:<name>` (several tried in turn, written as `any_of`), `meta:<Header>` or a fixed value,
   joined with `|` in the order tried, a last plain value the fallback, e.g. `meta:Environment|Production` or
@@ -8843,7 +8845,10 @@ records hold no object of is left out.
     or a variant holding every word of its value and more (a qualifier lost, e.g. 'OFFICIAL: Sensitive' as
     'OFFICIAL') is refused. Offered in the same forms: an option reading such a source twice, `..., 'Contoso Limited' written as
     'Contoso Ltd'` then `..., as read`; the optional values' table gains a `Written as` column. Written as a map
-    with `keep_unmapped`: a value not listed is written as read. The suggestions note names it in one sentence.
+    with `keep_unmapped`: a value not listed is written as read. The suggestions note names it in one sentence,
+    the agent deciding: a value written several ways in case or punctuation (Contoso Ltd, CONTOSO LTD, Contoso Ltd.)
+    or abbreviated (Contoso Limited); the server lists no variants itself (decided by the user 2026-12-17). A case
+    or punctuation variant has the same words, so is never refused as a qualifier lost.
   * **Sets at least one of whose values is needed** (a required element none of whose children is required, found
     from the schema; 4.1's Device): a question per child the data fill well (a record field or header filling more
     than half the sample), titled by the child (`Device/HostName`), its own fallback asked as before, with `Leave this
