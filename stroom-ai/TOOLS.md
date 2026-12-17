@@ -5528,10 +5528,11 @@ from?`, asks `Which field says which source a record came from?`, and offers `<f
 label) and `Not an aggregated feed: one source`. Without forms, `status: needs_source_type_field` with the
 candidates, nothing surveyed.
 `source_type_field` gives the user's answer (`none` for one source). Given before the user was asked (no answer kept,
-no registry, not a `meta:` attribute, and the form neither put aside nor, without forms, the agent told to ask in the
-chat), it is the agent's word: where the census finds a candidate the form is shown with it as the first option,
+no registry, and the form neither put aside nor, without forms, the agent told to ask in the chat), it is the agent's
+word, a `meta:` attribute too: where the census finds a candidate the form is shown with it as the first option,
 and without forms the result is `needs_source_type_field`, its hint starting
-`source_type_field '<given>' wasn't taken`; where the census finds none it is taken. The table's `Told apart by` cell says
+`source_type_field '<given>' wasn't taken`; where the census finds none it is taken, but a `meta:` attribute is
+still put to the user (its row says what its values' parts hold). The table's `Told apart by` cell says
 what tells each candidate's values apart (`SourceTypeEvidence`): `<fields> only in <values>; <formats> messages only
 in <values>` (a field a value's records have at least half the time, and another's never; a message format a tenth
 of the time); `needs_source_type_field` gives it in each candidate's `told_apart_by` (`fields_only_in`,
@@ -5606,9 +5607,17 @@ where they share their shapes) are kept in the survey state (`rows_proposed`) fo
 combination the user names has its rows proposed from the head the same way. Each part the user gives is spelt as the
 records spell it, and refused where it reads no value from any record read.
 
-**A stream meta attribute as the source type field.** Only where the user names it, `source_type_field=meta:<Attribute>`
-(never found unasked; on its own, never among readings tried in turn or a combination's part, which a group's XSLT
-can't read): the attribute each part of a stream carries in its meta (its receipt headers, what
+**A stream meta attribute as the source type field.** `source_type_field=meta:<Attribute>` (on its own, never
+among readings tried in turn or a combination's part, which a group's XSLT can't read), offered by the form only where
+format-backed (`SourceTypeHeaders`, decided by the user 2026-12-18: a feed may take several kinds of log, each in its
+own format, told apart only by a part's header): the parts of the streams whose heads were read, up to 60 spread
+through each, have their meta read, and where a header could be one (carried by nine parts in ten, two values or
+more, each held by two parts on average, short names: not a constant, a receipt id or a time) the start of each
+part's records (8,000 characters; a stream's first part from its head) for its format. A header is offered where
+each value's parts share one format and the formats differ between values; a collector's header, each value carrying
+every format, never. Its row says `<value> <n> parts` and `Parts with <Header> = <value>: all <format>; ...`
+(`<f1>, <f2>` where a value's parts differ), `told_apart_by` without forms; the option is
+`meta:<Header> (<n> values)`. One the agent gives unasked is only suggested, shown first with its row: the attribute each part of a stream carries in its meta (its receipt headers, what
 `stroom:meta()` reads while the part is processed or stepped; `SourceTypeMeta`), for a feed whose source is said by
 a header, not a record's field (a proxy's aggregate of many hosts' parts, each with its own headers). The parts of
 the streams to be read are checked, up to 200 (`PartAttributes`): the attribute is spelt as the first part carrying

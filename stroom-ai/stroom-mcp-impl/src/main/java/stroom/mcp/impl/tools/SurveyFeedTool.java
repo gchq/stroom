@@ -48,6 +48,7 @@ import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.Shapes;
 import stroom.ai.impl.tools.sample.SourceTypeEvidence;
 import stroom.ai.impl.tools.sample.SourceTypeFields;
+import stroom.ai.impl.tools.sample.SourceTypeHeaders;
 import stroom.ai.impl.tools.sample.SourceTypeMeta;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
 import stroom.ai.impl.tools.sample.SourceTypeReading;
@@ -195,6 +196,12 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     // The most source type values a census reply lists (every one is in the survey state, and record_source_types
     // lists them all).
     private static final int CENSUS_VALUES_SAID = 30;
+    // The most parts whose headers are read for the source type field candidates, over the streams whose heads are
+    // read: each part's meta, and (only where a header could be format-backed) the start of its records.
+    private static final int HEADER_PARTS = 60;
+    // The characters of a part read to tell its records' format, and the records split from them.
+    private static final int FORMAT_CHARS = 8_000;
+    private static final int FORMAT_RECORDS = 40;
     /// What streams picked from the whole feed are spread over, in words.
     static final String FEED_LIFE = "the feed's life";
     /// The most records the source type candidates are read from by default, shared by their streams: the records a
@@ -2826,8 +2833,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
 
     // The source type field, as the user chose it: given now (source_type_field), kept by the survey, or found in
     // the first stream's head and put to the user in a form (or, with no forms, a needs_source_type_field result:
-    // nothing surveyed yet). A survey with no build only reads, so nothing is asked. A part's meta attribute is
-    // taken only where the user names it (meta:<Attribute>), checked against the parts of the streams to be read.
+    // nothing surveyed yet). A survey with no build only reads, so nothing is asked. A part's meta attribute
+    // (meta:<Attribute>) is offered beside the records' fields where format-backed ([SourceTypeHeaders], decided by
+    // the user 2026-12-18), and one the agent gives is checked against the parts of the streams to be read.
     // A field given before the user was ever asked is the agent's word, not theirs (seen in chat 209, 2026-12-04:
     // Haiku passed 'none' unasked for a feed of five workloads, and no source type was put to the user): where the
     // census finds a candidate, the form is shown with the given answer suggested first.
@@ -2875,7 +2883,15 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
         final List<SourceTypeFields.Candidate> found = SourceTypeFields.candidates(heads.get(),
                 request.aggregated());
-        if (found.isEmpty()) {
+        // A part's header the agent gives is only suggested, as a field is (decided by the user 2026-12-18): spelt
+        // as the parts spell it, refused where none carries it.
+        final String givenHeader = SourceTypeMeta.isMeta(given)
+                ? metaField(given, asked)
+                : null;
+        // The parts' headers, offered beside the records' fields where format-backed (decided by the user
+        // 2026-12-18).
+        final HeaderRead headerRead = headerCandidates(heads, asked, givenHeader);
+        if (found.isEmpty() && headerRead.offered().isEmpty() && givenHeader == null) {
             if (given != null) {
                 // Nothing to put to the user: the field given is taken, as before there was a form to ask.
                 return givenDecision(given, heads, asked, keptField, keptNone);
@@ -2892,7 +2908,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         // stream's first minutes.
         final SourceValueCounts.Counted counted = SourceValueCounts.count(streamReader, found, heads.get(),
                 heads.streamHeads, heads.read().streams().size(), SurveyFeedTool::timeIsUp);
-        final List<SourceTypeFields.Candidate> candidates = counted.candidates();
+        final List<SourceTypeFields.Candidate> candidates = new ArrayList<>(counted.candidates());
+        final Map<String, SourceTypeHeaders.Header> headers = headerRead.shown(givenHeader);
+        headers.values().forEach(header -> candidates.add(header.candidate()));
         final List<String> options = new ArrayList<>(candidates.stream()
                 .map(SourceFieldForm::option)
                 .toList());
@@ -2904,13 +2922,15 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         final String keyedBy = String.join("\n", offered) + "\n" + heads.said();
         // The agent's answer, given before the user was asked, offered first (the form's first option).
         if (given != null) {
-            suggestFirst(given, heads.get(), options, offered);
+            suggestFirst(givenHeader != null
+                    ? givenHeader
+                    : suggested(given, heads.get()), options, offered);
         }
         // The candidates' detail in a table shown before a short form (decided by the user 2026-12-17, from chat
         // 235): in Stroom AI's chat right above it, in this call; for a client over /mcp first, the form on the call
         // after. The table is told apart by the fields it offers and what they were read from, not its counts.
         final String table = SourceFieldForm.table(candidates, counted, heads.get(), heads.said(),
-                heads.canReadMore(), heads.read().indication());
+                heads.canReadMore(), heads.read().indication(), headers);
         final Optional<Map<String, Object>> showing = SourceFieldForm.showing(call, context, buildRecords.get(),
                 request.build(), feed, table, keyedBy, startedMs, heads.readMore());
         if (showing.isPresent()) {
@@ -2930,7 +2950,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             final String why = consent.whyInChat(context, NAME, SOURCE_FIELD_QUESTION);
             // Told to ask in the chat: the field the agent gives next is the user's answer.
             consent.askInChat(context, NAME, SOURCE_FIELD_QUESTION);
-            return new SourceDecision(null, null, needsSourceTypeField(why, feed, candidates, heads, given), false);
+            return new SourceDecision(null, null, needsSourceTypeField(why, feed, candidates, heads, given, headers),
+                    false);
         }
         final String said = answer.get().strip();
         // An option, or a field's name (or a reading into held values), said whole: anything else (seen in testing:
@@ -2942,8 +2963,11 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         final Optional<SourceTypeFields.Candidate> taken = candidates.stream()
                 .filter(candidate -> chosenBy(candidate, said))
                 .findFirst();
+        // A part's header the user writes (meta:<Attribute>), as the parts spell it.
         final Optional<String> field = taken.map(SourceTypeFields.Candidate::field)
-                .or(() -> fieldSaid(said, heads.get()));
+                .or(() -> SourceTypeMeta.isMeta(said)
+                        ? Optional.of(metaField(said, asked))
+                        : fieldSaid(said, heads.get()));
         if (field.isEmpty()) {
             throw consent.wroteInstead(context, NAME, SOURCE_FIELD_QUESTION, said, "ask them in the chat which field "
                                                                                + "says each record's source (or "
@@ -2995,16 +3019,17 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     }
 
     // Whether a source_type_field given is the user's answer, taken as it is: the build has one kept (the user
-    // changing it), a registry settles it, there is no build (nothing is asked), it names a part's meta attribute
-    // (the census never offers one), or the user was asked: the form put aside, too large or answered in other words
-    // (forms), or the agent told to ask in the chat (no forms). Otherwise it is the agent's word.
+    // changing it), a registry settles it, there is no build (nothing is asked), or the user was asked: the form put
+    // aside, too large or answered in other words (forms), or the agent told to ask in the chat (no forms).
+    // Otherwise it is the agent's word, a part's header too (decided by the user 2026-12-18, revising 2026-12-05:
+    // seen in eval case 147, the agent gave meta:RemoteHost unasked and it was recorded as the user's).
     private boolean takenAsSaid(final ToolCallContext context,
                                 final Request request,
                                 final String feed,
                                 final String given,
                                 final String keptField,
                                 final boolean keptNone) {
-        if (keptField != null || keptNone || request.build() == null || SourceTypeMeta.isMeta(given)
+        if (keptField != null || keptNone || request.build() == null
             || registryField(request.build(), feed).isPresent()) {
             return true;
         }
@@ -3023,12 +3048,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         if (saysOneSource(given)) {
             return new SourceDecision(sourcesChosen(null, "user"), null, null, keptField != null);
         }
-        if (SourceTypeMeta.isMeta(given) && SourceTypeReading.isReading(given)) {
-            throw new ToolRefusal(SOURCE_TYPE_FIELD_ARG + " '" + given + "': a stream meta attribute is read "
-                                  + "whole, never stepped into or tried in turn with another reading.");
-        }
         final String field = SourceTypeMeta.isMeta(given)
-                ? asked.attributes().field(given, asked.streams(), asked.maxParts())
+                ? metaField(given, asked)
                 : givenField(given, heads.get());
         return new SourceDecision(SourceTypeReadings.withRowsProposed(sourcesChosen(field, "user"), field,
                 heads.get(), null), field, null, keptField != null && !keptField.equals(field) || keptNone);
@@ -3088,21 +3109,92 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 + new TreeSet<>(fieldsOf(records)) + ". Ask the user which one they meant."));
     }
 
+    // The parts' headers read for the source type field candidates (decided by the user 2026-12-18): the meta of the
+    // parts of the streams whose heads were read (up to HEADER_PARTS, spread through each stream as the survey reads
+    // them), and, only where a header could be format-backed or the agent gave one, the start of each part's records
+    // for its format (a stream's first part from its head, read already).
+    private HeaderRead headerCandidates(final Heads heads, final Asked asked, final String givenHeader) {
+        final List<PartAt> where = new ArrayList<>();
+        final List<Map<String, String>> attributes = new ArrayList<>();
+        final Map<Long, RawHead> firstParts = new HashMap<>();
+        for (final SourceValueCounts.Head head : heads.streamHeads) {
+            final long stream = head.stream().getId();
+            firstParts.put(stream, head.raw());
+            final int most = Math.min(asked.maxParts(), HEADER_PARTS - where.size());
+            if (most <= 0 || timeIsUp()) {
+                break;
+            }
+            for (final int part : PartSampler.spread(Math.max(1, head.raw().parts()), most)) {
+                where.add(new PartAt(stream, part));
+                attributes.add(asked.attributes().of(stream, part));
+            }
+        }
+        if (where.isEmpty() || givenHeader == null && SourceTypeHeaders.worthReading(attributes).isEmpty()) {
+            return new HeaderRead(List.of(), List.of());
+        }
+        final List<SourceTypeHeaders.Part> parts = new ArrayList<>();
+        for (int i = 0; i < where.size(); i++) {
+            final PartAt at = where.get(i);
+            parts.add(new SourceTypeHeaders.Part(attributes.get(i), timeIsUp()
+                    ? null
+                    : partFormat(at.stream(), at.part(), firstParts.get(at.stream()))));
+        }
+        return new HeaderRead(parts, SourceTypeHeaders.formatBacked(parts));
+    }
+
+    // The format of a part's records, from the start of its text: a stream's first part from its head, read already;
+    // null where it can't be read or told.
+    private String partFormat(final long stream, final int part, final RawHead head) {
+        try {
+            final RawHead read = part == 0 && head != null
+                    ? head
+                    : streamReader.readHead(stream, part, FORMAT_CHARS);
+            String text = read.text();
+            boolean cut = read.truncated();
+            if (text.length() > FORMAT_CHARS) {
+                final int lineEnd = text.lastIndexOf('\n', FORMAT_CHARS);
+                text = text.substring(0, lineEnd > 0
+                        ? lineEnd + 1
+                        : FORMAT_CHARS);
+                cut = true;
+            }
+            return text.isBlank()
+                    ? null
+                    : RecordSplitter.split(text, FORMAT_RECORDS, cut).format();
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No format of stream {} part {}: {}", stream, part, e.getMessage()));
+            return null;
+        }
+    }
+
+    // A part's meta attribute named (meta:<Attribute>), as the parts spell it.
+    private static String metaField(final String given, final Asked asked) {
+        if (SourceTypeReading.isReading(given)) {
+            throw new ToolRefusal(SOURCE_TYPE_FIELD_ARG + " '" + given + "': a stream meta attribute is read "
+                                  + "whole, never stepped into or tried in turn with another reading.");
+        }
+        return asked.attributes().field(given, asked.streams(), asked.maxParts());
+    }
+
+    // The field the agent's answer, given before the user was asked, names: one source, or a field or reading of the
+    // records as they spell it.
+    private static String suggested(final String given, final List<Map<String, Object>> records) {
+        return saysOneSource(given)
+                ? SourceTypeFields.NOT_AGGREGATED
+                : givenField(given, records);
+    }
+
     /// The agent's answer, given before the user was asked, put first among the source type field form's options
     /// (added where it is none of them), the options and the fields offered kept in step.
     ///
-    /// @param given   The source_type_field given: a field or reading of the records, or one source (`none`).
-    /// @param records The records read.
+    /// @param field   The field the answer names, as the records (or the parts' headers) spell it, or
+    ///                [SourceTypeFields#NOT_AGGREGATED] for one source.
     /// @param options The form's options, changed in place.
     /// @param offered The fields offered, one for each option, changed in place.
     /// @return The option suggested, as the form shows it.
-    static String suggestFirst(final String given,
-                               final List<Map<String, Object>> records,
+    static String suggestFirst(final String field,
                                final List<String> options,
                                final List<String> offered) {
-        final String field = saysOneSource(given)
-                ? SourceTypeFields.NOT_AGGREGATED
-                : givenField(given, records);
         final int at = offered.indexOf(field);
         final String option = at >= 0
                 ? options.remove(at)
@@ -3279,13 +3371,22 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                                             final String feed,
                                                             final List<SourceTypeFields.Candidate> candidates,
                                                             final Heads heads,
-                                                            final String given) {
+                                                            final String given,
+                                                            final Map<String, SourceTypeHeaders.Header> headers) {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("feed", feed);
         result.put("status", "needs_source_type_field");
         result.put("candidates", candidates.stream().map(candidate -> {
             final Map<String, Object> json = new LinkedHashMap<>(SourceTypeReadings.json(candidate));
-            json.put("told_apart_by", SourceTypeEvidence.of(heads.get(), candidate.field()).json());
+            final SourceTypeHeaders.Header header = headers.get(candidate.field());
+            if (header != null) {
+                // A part's header: its values counted by the parts holding them.
+                json.remove("records");
+                json.put("parts", header.carried());
+            }
+            json.put("told_apart_by", header != null
+                    ? header.evidence()
+                    : SourceTypeEvidence.of(heads.get(), candidate.field()).json());
             return json;
         }).toList());
         result.put("candidates_read_from", heads.said());
@@ -5886,6 +5987,29 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     /// @param attributes Their parts' meta attributes, read once each.
     private record Asked(List<Long> streams, int maxParts, PartAttributes attributes) {
 
+    }
+
+    // A part of a stream.
+    private record PartAt(long stream, int part) {
+
+    }
+
+    /// The parts read for their headers, and the headers offered.
+    ///
+    /// @param parts   Each part's meta and its records' format; none where no header could be format-backed.
+    /// @param offered The format-backed headers.
+    private record HeaderRead(List<SourceTypeHeaders.Part> parts, List<SourceTypeHeaders.Header> offered) {
+
+        // The headers the table shows, by field: those offered, and the agent's own where it isn't one of them.
+        private Map<String, SourceTypeHeaders.Header> shown(final String givenHeader) {
+            final Map<String, SourceTypeHeaders.Header> out = new LinkedHashMap<>();
+            offered.forEach(header -> out.put(header.field(), header));
+            if (givenHeader != null && !out.containsKey(givenHeader)) {
+                SourceTypeHeaders.described(parts, SourceTypeMeta.attribute(givenHeader))
+                        .ifPresent(header -> out.put(header.field(), header));
+            }
+            return out;
+        }
     }
 
     // What a source type census call works from: the feed, the build's sample and its streams now, the source type

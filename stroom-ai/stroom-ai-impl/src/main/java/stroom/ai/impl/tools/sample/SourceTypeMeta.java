@@ -25,9 +25,9 @@ import java.util.Optional;
 import java.util.TreeMap;
 
 /// A source type field read from a stream part's meta (its receipt headers, what `stroom:meta()` reads) rather than
-/// from its records: `meta:<Attribute>`, used only where the user names it (survey_feed's `source_type_field`), never
-/// found by the survey on its own. Every record of a part has the part's value, so a source type group whose field is
-/// a meta attribute passes over a whole part at once, never judging its records one by one.
+/// from its records: `meta:<Attribute>`, as the user names it (survey_feed's `source_type_field`), or offered by the
+/// survey where format-backed ([SourceTypeHeaders]). Every record of a part has the part's value, so a source type
+/// group whose field is a meta attribute passes over a whole part at once, never judging its records one by one.
 ///
 /// The tools read a part's value as they read a record's ([SourceTypeFields#valueOf]): the part's attributes are
 /// laid over each of its records' fields under the field's name ([#withPart]), so the source type profiles, scopes

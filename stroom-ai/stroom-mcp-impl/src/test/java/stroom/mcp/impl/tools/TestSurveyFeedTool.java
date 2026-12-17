@@ -1272,6 +1272,9 @@ class TestSurveyFeedTool {
 
     @Test
     void aStreamMetaAttributeNamedAsTheSourceTypeFieldIsReadForEachPartAndCountedByItsValue() {
+        // Named by the user, asked in the chat: a header the agent gives unasked is only suggested (decided by the
+        // user 2026-12-18; TestSurveyFeedToolHeaders).
+        askedInChat();
         sampleFeedInABuild();
         final Meta meta = meta(9, "ACME-VPN", 0);
         Mockito.when(streamReader.meta(9L)).thenReturn(meta);

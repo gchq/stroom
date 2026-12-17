@@ -354,6 +354,15 @@ public final class SourceTypeFields {
         if (homed || ToolText.search(Shapes.MESSAGE, last) || ToolText.search(KIND_ROLE, last)) {
             return false;
         }
+        return namesLike(values);
+    }
+
+    /// Whether values look like the names of sources: short names, not sentences, addresses or times (a path may
+    /// hold a date: a log file rotated daily).
+    ///
+    /// @param values A field's (or a part's header's) values.
+    /// @return True if every one does.
+    static boolean namesLike(final Set<String> values) {
         return values.stream().allMatch(value -> value.length() <= MAX_VALUES
                                                  && WHITESPACE.split(value).length <= 4
                                                  && !ADDRESS.matcher(value).find()

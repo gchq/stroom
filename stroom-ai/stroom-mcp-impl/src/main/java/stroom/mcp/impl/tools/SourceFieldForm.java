@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.sample.SourceTypeEvidence;
 import stroom.ai.impl.tools.sample.SourceTypeFields;
+import stroom.ai.impl.tools.sample.SourceTypeHeaders;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -82,12 +83,40 @@ final class SourceFieldForm {
                         final String read,
                         final boolean more,
                         final boolean indication) {
+        return table(candidates, counted, records, read, more, indication, Map.of());
+    }
+
+    /// The table shown before the form ([#table(List, SourceValueCounts.Counted, List, String, boolean,
+    /// boolean)]), its candidates read from the parts' headers ([SourceTypeHeaders], decided by the user 2026-12-18)
+    /// each with the parts holding its values and what those parts hold.
+    ///
+    /// @param candidates The candidates, counted ([SourceValueCounts#count]), the headers' among them.
+    /// @param counted    What their values were counted over.
+    /// @param records    The records the candidates were chosen from.
+    /// @param read       What they were read from.
+    /// @param more       True when more could be read before the user answers.
+    /// @param indication True when the values are an indication only.
+    /// @param headers    The parts' headers among the candidates, by field (`meta:<Attribute>`).
+    /// @return The table, as Markdown, with one or two plain lines under it.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    static String table(final List<SourceTypeFields.Candidate> candidates,
+                        final SourceValueCounts.Counted counted,
+                        final List<Map<String, Object>> records,
+                        final String read,
+                        final boolean more,
+                        final boolean indication,
+                        final Map<String, SourceTypeHeaders.Header> headers) {
         final List<String> lines = new ArrayList<>();
         lines.add("| Field | Values (share of " + plural(counted.records(), "record") + ") | Told apart by |");
         lines.add("| --- | --- | --- |");
-        candidates.forEach(candidate -> lines.add("| " + CatalogueTables.cell(candidate.field()) + " | "
-                                                  + CatalogueTables.cell(values(candidate, counted)) + " | "
-                                                  + CatalogueTables.cell(toldApart(candidate, records)) + " |"));
+        candidates.forEach(candidate -> {
+            final SourceTypeHeaders.Header header = headers.get(candidate.field());
+            lines.add("| " + CatalogueTables.cell(candidate.field()) + " | " + CatalogueTables.cell(header != null
+                    ? header.valuesSaid()
+                    : values(candidate, counted)) + " | " + CatalogueTables.cell(header != null
+                    ? header.evidence()
+                    : toldApart(candidate, records)) + " |");
+        });
         lines.add("");
         final StringBuilder said = new StringBuilder("Read from " + read + " so far.");
         if (counted.streams() < counted.picked()) {

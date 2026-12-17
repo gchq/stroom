@@ -22,12 +22,12 @@ Terms:
   own), with its evidence; offer it as it is, never add a part yourself. Three or more parts only as the user names
   them. A source type by the held value's format alone
   (`event>#format`: json, xml, syslog, kv, text) is a last resort, only on the user's word, after you have looked
-  for a name inside the held value that says the source. Or, only where the
-  user names it, a stream meta attribute: `source_type_field=meta:<Attribute>` (a header each part of a stream
+  for a name inside the held value that says the source. Or a stream meta attribute: `source_type_field=meta:<Attribute>` (a header each part of a stream
   carries, as `stroom:meta()` reads it), for a feed whose source is said by a header rather than a record's field.
   Every record of a part has the part's value, so a group passes over a whole part not of its own at once: the
-  earliest cull inside Stroom, as a processor filter can't read a part's headers. The survey never looks for one
-  itself. A feed's registry has one field, all meta or all a record's.
+  earliest cull inside Stroom, as a processor filter can't read a part's headers. The survey offers one only where
+  each of its values' parts are in one record format and the formats differ between values. A feed's registry has
+  one field, all meta or all a record's.
 * **Source type**: the records one registry row matches: a value of that field exactly (`= Billing`), an anchored
   pattern on it (`~ ^/var/log/mail/`) where the values are many paths or names, or an item of a value that is a list
   (`∈ Mail Server`, in ASCII `in`: `Mail in Mail Server`), split on the separator the values use (`,` `;`

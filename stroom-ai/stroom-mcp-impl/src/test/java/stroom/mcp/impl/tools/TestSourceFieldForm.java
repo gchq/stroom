@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.sample.SourceTypeFields;
+import stroom.ai.impl.tools.sample.SourceTypeHeaders;
 
 import org.junit.jupiter.api.Test;
 
@@ -102,6 +103,25 @@ class TestSourceFieldForm {
         assertThat(table).contains("| event>logger_name | com.x.Auth 78%, com.x.Db 19%; read inside a held field "
                                    + "(json 1,200, xml 300); 40 records with no value |");
         assertThat(SourceFieldForm.option(held)).isEqualTo("event>logger_name (2 values)");
+    }
+
+    @Test
+    void aPartsHeaderIsARowOfItsValuesPartsAndWhatTheyHold() {
+        // Decided by the user 2026-12-18: a header offered where each value's parts share one record format.
+        final Map<String, Integer> parts = counts("firewall", 6, "dns", 4);
+        final Map<String, List<String>> formats = new LinkedHashMap<>();
+        formats.put("firewall", List.of("cef"));
+        formats.put("dns", List.of("key=value"));
+        final SourceTypeHeaders.Header header = new SourceTypeHeaders.Header("LogType", parts, formats, 10);
+        final SourceTypeFields.Candidate workload = workload();
+        final SourceValueCounts.Counted counted = new SourceValueCounts.Counted(List.of(workload), 2_000, 5, 5);
+
+        final String table = SourceFieldForm.table(List.of(workload, header.candidate()), counted, List.of(), READ,
+                false, false, Map.of(header.field(), header));
+
+        assertThat(table).contains("| meta:LogType | firewall 6 parts, dns 4 parts | Parts with LogType = firewall: "
+                                   + "all cef; = dns: all key=value |", "| Workload | SharePoint 32%");
+        assertThat(SourceFieldForm.option(header.candidate())).isEqualTo("meta:LogType (2 values)");
     }
 
     private static SourceTypeFields.Candidate workload() {
