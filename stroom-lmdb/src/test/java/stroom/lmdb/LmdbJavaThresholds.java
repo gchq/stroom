@@ -19,6 +19,7 @@ package stroom.lmdb;
 import java.lang.reflect.Field;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assumptions.assumeThat;
 
 /// Reads the thresholds lmdbjava is actually using to end ranges by key address.
 ///
@@ -30,6 +31,8 @@ final class LmdbJavaThresholds {
 
     static final int DEFAULT_RANGE_THRESHOLD = 32;
     static final int DEFAULT_PREFIX_THRESHOLD = 128;
+    /// Set by stroom-lmdb's `lmdbjavaRangeTest` task, which runs tests that need lmdbjava's defaults.
+    static final String RANGE_TEST_PROPERTY = "stroom.lmdbjavaRangeTest";
 
     private LmdbJavaThresholds() {
         // Static methods only.
@@ -47,6 +50,18 @@ final class LmdbJavaThresholds {
                 .as("%s needs lmdbjava's default prefix threshold; run it in a JVM of its own "
                     + "without lmdbjava.prefix.threshold set", testName)
                 .isEqualTo(DEFAULT_PREFIX_THRESHOLD);
+    }
+
+    /// Skips the calling test unless it runs in stroom-lmdb's `lmdbjavaRangeTest` task, which sets
+    /// [#RANGE_TEST_PROPERTY], and there fails unless lmdbjava is using its own default thresholds.
+    ///
+    /// @param testName The test that needs them, for the messages.
+    static void requireRangeTestTask(final String testName) {
+        assumeThat(Boolean.getBoolean(RANGE_TEST_PROPERTY))
+                .as("%s runs in stroom-lmdb's lmdbjavaRangeTest task, with lmdbjava's default "
+                    + "thresholds: ./gradlew :stroom-lmdb:lmdbjavaRangeTest", testName)
+                .isTrue();
+        assertDefaults(testName);
     }
 
     private static int read(final String fieldName) {

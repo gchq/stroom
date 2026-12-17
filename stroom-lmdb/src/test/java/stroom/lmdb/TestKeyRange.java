@@ -65,8 +65,8 @@ class TestKeyRange {
     @BeforeAll
     static void setUp(@TempDir final Path tempDir) {
         // Runs in its own JVM (stroom-lmdb's lmdbjavaRangeTest task), as the test task turns ending
-        // by address off for every range.
-        LmdbJavaThresholds.assertDefaults(TestKeyRange.class.getSimpleName());
+        // by address off for every range. Skipped anywhere else.
+        LmdbJavaThresholds.requireRangeTestTask(TestKeyRange.class.getSimpleName());
         env = Env.builder()
                 .mapSize(ByteSize.ofMebibytes(4).getBytes())
                 .open(tempDir);
@@ -115,7 +115,10 @@ class TestKeyRange {
 
     @AfterAll
     static void tearDown() {
-        env.close();
+        // Null when the test was skipped outside the lmdbjavaRangeTest task.
+        if (env != null) {
+            env.close();
+        }
     }
 
     @Test
