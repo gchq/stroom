@@ -21,10 +21,12 @@ import stroom.query.api.ColumnFilter;
 import stroom.query.api.ColumnValueSelection;
 import stroom.query.api.Format;
 import stroom.query.api.NumberFormatSettings;
+import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValPeriod;
@@ -35,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -259,6 +262,46 @@ class TestRowValueFilter {
     private static Predicate<Values> ticks(final ColumnValueSelection selection) {
         return RowValueFilter.create(List.of(column(selection)), null, new ExpressionPredicateFactory())
                 .orElseThrow();
+    }
+
+    // Each value of a list has a tick of its own, and a row shows where any of its values is ticked; an empty list,
+    // or one of nothing but nulls, is no value.
+    @Test
+    void tickOfEachValueOfAList() {
+        final Values adminOps = Values.of(ValList.create(Type.STRING,
+                List.of(ValString.create("admin"), ValString.create("ops"))));
+        final Values dev = Values.of(ValList.create(Type.STRING, List.of(ValString.create("dev"))));
+        final Values empty = Values.of(ValList.create(Type.STRING, List.of()));
+        final Values nulls = Values.of(ValList.ofAny(Arrays.asList(ValNull.INSTANCE, ValNull.INSTANCE)));
+
+        final Predicate<Values> admin = tick(Format.TEXT, "admin", false);
+        assertThat(admin.test(adminOps)).isTrue();
+        assertThat(admin.test(dev)).isFalse();
+        assertThat(admin.test(empty)).isFalse();
+
+        // With admin alone unticked, a row that has another value still shows
+        final Predicate<Values> allButAdmin = tick(Format.TEXT, "admin", true);
+        assertThat(allButAdmin.test(adminOps)).isTrue();
+        assertThat(allButAdmin.test(Values.of(ValList.create(Type.STRING, List.of(ValString.create("admin"))))))
+                .isFalse();
+        assertThat(allButAdmin.test(dev)).isTrue();
+
+        final Column noValue = Column.builder()
+                .id("c")
+                .name("c")
+                .format(Format.TEXT)
+                .columnValueSelection(new ColumnValueSelection(Set.of(), false, true))
+                .build();
+        final Predicate<Values> onlyNoValue = RowValueFilter.create(
+                List.of(noValue), null, new ExpressionPredicateFactory()).orElseThrow();
+        assertThat(onlyNoValue.test(empty)).isTrue();
+        assertThat(onlyNoValue.test(nulls)).isTrue();
+        assertThat(onlyNoValue.test(adminOps)).isFalse();
+
+        assertThat(ColumnConditions.tickValuesOf(adminOps.getValue(0)))
+                .containsExactly(ValString.create("admin"), ValString.create("ops"));
+        assertThat(ColumnConditions.tickValuesOf(empty.getValue(0))).containsExactly((Val) null);
+        assertThat(ColumnConditions.tickValuesOf(ValString.create("x"))).containsExactly(ValString.create("x"));
     }
 
     private static Predicate<Values> tick(final Format format, final String value, final boolean invert) {

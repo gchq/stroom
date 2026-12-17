@@ -122,4 +122,24 @@ class TestVisJson {
         assertThat(store.get("types").toString()).isEqualTo("[\"NUMBER\"]");
         assertThat(store.get("sum").get(0).asDouble()).isEqualTo(12000.0);
     }
+
+    // A list is an array of its values, and its numbers count to the minimum, maximum and sum.
+    @Test
+    void testListsAreArraysWhoseNumbersCount() {
+        final List<Column> columns = List.of(
+                Column.builder().name(":ParentKey").build(),
+                Column.builder().name(":Key").build(),
+                Column.builder().name(":Depth").build(),
+                Column.builder().name("Sizes").format(Format.NUMBER).build());
+        final List<List<Object>> rows = List.of(
+                Arrays.asList(null, null, 0, Arrays.asList(1.0, 9.0, null)),
+                Arrays.asList(null, null, 0, 5.0));
+        final String json = new VisJson().createJson(new FlatResult("vis", columns, rows, 2L, null, null));
+
+        final JsonNode store = JsonUtil.getNoIndentMapper().readTree(json);
+        assertThat(store.get("values").get(0).get(0).toString()).isEqualTo("[1.0,9.0,null]");
+        assertThat(store.get("min").get(0).asDouble()).isEqualTo(1.0);
+        assertThat(store.get("max").get(0).asDouble()).isEqualTo(9.0);
+        assertThat(store.get("sum").get(0).asDouble()).isEqualTo(15.0);
+    }
 }

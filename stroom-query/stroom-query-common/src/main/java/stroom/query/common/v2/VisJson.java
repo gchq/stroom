@@ -25,6 +25,7 @@ import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -176,11 +177,14 @@ public class VisJson {
                         if (valueTypes != null && i < valueTypes.length && Type.TEXT.name().equals(valueTypes[i])) {
                             continue;
                         }
-                        final Double dbl = VisTypeConverter.getDouble(vals.get(i));
-                        if (dbl != null) {
-                            min[i] = min(min[i], dbl);
-                            max[i] = max(max[i], dbl);
-                            sum[i] = sum(sum[i], dbl);
+                        // A list counts each of its numbers
+                        for (final Object each : numbersOf(vals.get(i))) {
+                            final Double dbl = VisTypeConverter.getDouble(each);
+                            if (dbl != null) {
+                                min[i] = min(min[i], dbl);
+                                max[i] = max(max[i], dbl);
+                                sum[i] = sum(sum[i], dbl);
+                            }
                         }
                     }
                 }
@@ -208,6 +212,13 @@ public class VisJson {
         }
 
         return store;
+    }
+
+    // The values of a list, or else the value itself.
+    private static List<?> numbersOf(final Object value) {
+        return value instanceof final List<?> list
+                ? list
+                : Collections.singletonList(value);
     }
 
     private Double min(final Double m1, final Double m2) {

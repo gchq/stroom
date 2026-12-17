@@ -35,7 +35,9 @@ import stroom.query.common.v2.Item;
 import stroom.query.common.v2.ItemMapper;
 import stroom.query.common.v2.Key;
 import stroom.query.common.v2.KeyFactory;
+import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.util.shared.PageRequest;
@@ -49,6 +51,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 
 class TestColumnValuesFinder {
@@ -189,6 +192,48 @@ class TestColumnValuesFinder {
 
         final ColumnValues filtered = findIn(rows, "!e");
         assertThat(values(filtered)).isEmpty();
+    }
+
+    // Each value of a list is a value of its own, and an empty list is no value.
+    @Test
+    void eachValueOfAListIsAValue() {
+        final List<TestItem> rows = List.of(
+                new TestItem(new Val[]{ValList.create(Type.STRING, List.of(
+                        ValString.create("blue"), ValString.create("red"))), ValString.create("circle")}),
+                new TestItem(new Val[]{ValList.create(Type.STRING, List.of(
+                        ValString.create("red"))), ValString.create("square")}),
+                new TestItem(new Val[]{ValList.create(Type.STRING, List.of()), ValString.create("star")}));
+
+        final ColumnValues result = finder.find(
+                dataStoreOf(rows),
+                resultRequest(tableSettings(column(COLOUR), column(SHAPE))),
+                column(COLOUR),
+                null,
+                null,
+                PageRequest.unlimited(),
+                DateTimeSettings.builder().build());
+
+        assertThat(values(result)).containsExactly("blue", "red", null);
+
+        // A value is styled by the rule that it alone matches, not one that another value of its list set off
+        final ConditionalFormattingRule redRule = ConditionalFormattingRule.builder()
+                .id("redRule")
+                .enabled(true)
+                .expression(ExpressionOperator.builder()
+                        .addTerm(COLOUR, Condition.EQUALS, "red")
+                        .build())
+                .build();
+        final ColumnValues styled = finder.find(
+                dataStoreOf(rows.subList(0, 1)),
+                resultRequest(tableSettings(column(COLOUR), column(SHAPE))),
+                column(COLOUR),
+                null,
+                List.of(redRule),
+                PageRequest.unlimited(),
+                DateTimeSettings.builder().build());
+        assertThat(styled.getValues())
+                .extracting(ColumnValue::getValue, ColumnValue::getMatchingRule)
+                .containsExactly(tuple("blue", null), tuple("red", "redRule"));
     }
 
     // The values are the text that the column shows, so values that are shown alike are one.
@@ -417,13 +462,17 @@ class TestColumnValuesFinder {
     }
 
     private static DataStore dataStore(final List<String[]> rows) {
+        return dataStoreOf(rows.stream().map(TestItem::of).toList());
+    }
+
+    private static DataStore dataStoreOf(final List<TestItem> rows) {
         final DataStore dataStore = Mockito.mock(DataStore.class);
         Mockito.when(dataStore.getColumns()).thenReturn(List.of(column(COLOUR), column(SHAPE)));
         Mockito.when(dataStore.getKeyFactory()).thenReturn(Mockito.mock(KeyFactory.class));
         Mockito.doAnswer(invocation -> {
             final ItemMapper mapper = invocation.getArgument(4);
-            for (final String[] row : rows) {
-                mapper.create(new TestItem(row)).forEach(item -> {
+            for (final TestItem row : rows) {
+                mapper.create(row).forEach(item -> {
                 });
             }
             return null;
@@ -446,7 +495,17 @@ class TestColumnValuesFinder {
         return list;
     }
 
-    private record TestItem(String[] row) implements Item {
+    private record TestItem(Val[] row) implements Item {
+
+        static TestItem of(final String[] row) {
+            final Val[] vals = new Val[row.length];
+            for (int i = 0; i < row.length; i++) {
+                vals[i] = row[i] == null
+                        ? ValNull.INSTANCE
+                        : ValString.create(row[i]);
+            }
+            return new TestItem(vals);
+        }
 
         @Override
         public Key getKey() {
@@ -455,9 +514,7 @@ class TestColumnValuesFinder {
 
         @Override
         public Val getValue(final int index) {
-            return row[index] == null
-                    ? ValNull.INSTANCE
-                    : ValString.create(row[index]);
+            return row[index];
         }
 
         @Override
@@ -467,11 +524,7 @@ class TestColumnValuesFinder {
 
         @Override
         public Val[] toArray() {
-            final Val[] vals = new Val[row.length];
-            for (int i = 0; i < row.length; i++) {
-                vals[i] = getValue(i);
-            }
-            return vals;
+            return row.clone();
         }
     }
 }

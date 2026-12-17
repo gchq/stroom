@@ -30,7 +30,9 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /// Parsed JSON, other than JSON's null, which is null. It is held as its text with no spaces, which two values that
@@ -122,6 +124,38 @@ public final class ValJson implements Val {
     /// @return The JSON.
     JsonNode node() {
         return node;
+    }
+
+    /// Gives the JSON as plain Java values, for whatever writes it as JSON rather than as text: an object as a map
+    /// in the order of its names, an array as a list, a number as it was read, text as a string, a boolean as one,
+    /// and JSON's null as a Java null.
+    ///
+    /// @return The JSON as Java values, which may be changed.
+    public Object toJavaValue() {
+        return javaValueOf(node);
+    }
+
+    private static Object javaValueOf(final JsonNode json) {
+        if (json.isObject()) {
+            final Map<String, Object> map = new LinkedHashMap<>();
+            for (final Map.Entry<String, JsonNode> entry : json.properties()) {
+                map.put(entry.getKey(), javaValueOf(entry.getValue()));
+            }
+            return map;
+        } else if (json.isArray()) {
+            final List<Object> list = new ArrayList<>(json.size());
+            for (final JsonNode value : json) {
+                list.add(javaValueOf(value));
+            }
+            return list;
+        } else if (json.isNumber()) {
+            return json.numberValue();
+        } else if (json.isBoolean()) {
+            return json.booleanValue();
+        } else if (json.isNull() || json.isMissingNode()) {
+            return null;
+        }
+        return json.asText();
     }
 
     /// Gives the values of JSON that is a list, each as JSON, or null for JSON's null.

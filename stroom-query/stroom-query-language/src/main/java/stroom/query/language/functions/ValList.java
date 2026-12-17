@@ -27,6 +27,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 
 /// A list of values, in order, any of which may be null, as `['a', 'b']`, and none of which is an error. Its type of
 /// values is the one kind that the values that aren't null are, a byte, short or integer being held as a long and a
@@ -168,13 +169,26 @@ public final class ValList implements Val {
     /// @return The text.
     @Override
     public String toString() {
+        return toString(value -> null);
+    }
+
+    /// Shows the list with each value as given, as a column's format shows it, in the list's own form.
+    ///
+    /// @param shown Gives the text of a value that isn't null, or null or empty for the list's own text of it.
+    /// @return The list's text.
+    public String toString(final Function<Val, String> shown) {
         final StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < values.size(); i++) {
             if (i > 0) {
                 sb.append(", ");
             }
             final Val value = values.get(i);
-            if (value.type().isNull()) {
+            final String text = value.type().isNull()
+                    ? null
+                    : shown.apply(value);
+            if (text != null && !text.isEmpty()) {
+                sb.append(text);
+            } else if (value.type().isNull()) {
                 sb.append("null");
             } else if (value instanceof ValString) {
                 value.appendString(sb);

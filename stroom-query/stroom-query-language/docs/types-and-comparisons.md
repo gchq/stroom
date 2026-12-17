@@ -1991,6 +1991,34 @@ content can change its meaning, so the branch isn't run against real content unt
      source is read as the client gives it, with no second parse, so one hit can't lose the rest of its batch. The
      refusal names a filter or a column, as it is shown for dashboards too, and gives an example only for a name
      StroomQL can write as it is.
+   - **Decided for 7e**, 2026-12-17: found today, a list in a column formatted as a number, datetime or duration
+     is an empty cell, as the formatter casts the whole list to one value, and it reaches a visualisation as its
+     text, as JSON does. A column's format applies to each value of a list, and the cell keeps the list's own form,
+     as `[2026-01-01T00:00:00.000Z, null]` or `['a', 'b']`, in the table, downloads and rule output alike. A column
+     filter or conditional formatting rule on a list is true where any of its values passes, and `!=` only where
+     none is equal, as a `where` on a field with many values is. The tick filter of a column of lists lists each
+     of their values, and shows a row where any of its values is ticked, an empty or null list being the empty
+     tick. A visualisation is given a list as an array of its values, each converted as the column's format says,
+     and JSON as the object or array it holds, other than with a format of text, which gives their text as now.
+   - **How 7e was built**, 2026-12-17: a column formatted as a number, datetime or duration formats with a
+     `ListFormatter`, which formats each value of a list and keeps its form; a value the format can't show, as
+     text in a column of numbers, is as the list shows it. A column with no format, or of text, shows a list as it
+     always has. Column filters and conditional formatting rules, which are read alike, work out each condition
+     for one value, `between` included, so one value must be in the range, and a list passes where any of its
+     values does; `!=` is that none is equal. A list has no value, for `is null`, where none of its values has
+     one, as an empty list. The tick filter lists each value of a list, an empty list being the empty tick, and a
+     row shows where any of its values is ticked, so unticking one value hides only the rows that have nothing
+     else ticked. Every visualisation, and a flat result, is given a list as an array of its values, each
+     converted as the column's format says, and JSON as plain values, an object being one in the order of its
+     names and a number as it was read; a format of text gives their text. A column with no format takes that of
+     a list's values, other than text, so a list of text is an array rather than one text.
+     Review fixes: a column's filters keep reading a day or a datetime without a zone in the zone of the column's
+     format, which wrapping its formatter had lost for the table's. A visualisation's minimum, maximum and sum
+     count each number of a list. Text in a formatted list is always quoted, as a datetime or duration format
+     shows text as it is, which would be lost among the list's commas. A column with no format takes one from its
+     first value once, so a later row can't change it. A list in a column of durations that is grouped by is an
+     array of each value's group, as it is where it isn't grouped. A value in the tick list of a column of lists is
+     styled by the rule that it alone matches, not by one that another value of its list set off.
 8. Sorting and grouping by these rules, and then sort tables.
 9. The checker that fixes what is saved, where the fix is certain.
 

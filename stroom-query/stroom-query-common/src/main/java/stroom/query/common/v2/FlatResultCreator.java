@@ -40,6 +40,8 @@ import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValDurationUtil;
 import stroom.query.language.functions.ValInteger;
+import stroom.query.language.functions.ValJson;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValNumber;
@@ -223,6 +225,9 @@ public class FlatResultCreator implements ResultCreator {
                     final List<Column> columns = child != null
                             ? child.getColumns()
                             : Collections.emptyList();
+                    // A column with no format takes one from its first value, once, as a default of general would
+                    // otherwise be worked out again for each row
+                    final boolean[] formatDecided = new boolean[columns.size()];
 
 
                     final Map<Integer, List<Column>> groupFields = new HashMap<>();
@@ -286,11 +291,13 @@ public class FlatResultCreator implements ResultCreator {
                                         Column column = col;
 
                                         // Ensure a column has a format if none explicitly set.
-                                        if (val.type().isValue() && (column.getFormat() == null ||
-                                                                     column.getFormat().getType() == Type.GENERAL)) {
+                                        if (!formatDecided[i] && val.type().isValue()
+                                            && (column.getFormat() == null
+                                                || column.getFormat().getType() == Type.GENERAL)) {
                                             column = column.copy().format(defaultFormat(val)).build();
 
                                             columns.set(i, column);
+                                            formatDecided[i] = true;
                                         }
 
                                         // Convert all list into fully resolved
@@ -367,18 +374,36 @@ public class FlatResultCreator implements ResultCreator {
     ///
     /// @param val A value of the column.
     /// @return The format: a datetime's, a duration's, which a visualisation is given as milliseconds, a number's, or
-    ///         otherwise text.
+    ///         otherwise text. A list has the format of its values, and one of text or of values of more than one
+    ///         kind, as JSON has, has none, so it is given as an array or object rather than as text.
     static Format defaultFormat(final Val val) {
-        return switch (val.type()) {
+        if (val instanceof final ValList list) {
+            final stroom.query.language.functions.Type elementType = list.getElementType();
+            if (elementType == null || elementType.isNull() || !elementType.isValue()) {
+                return Format.GENERAL;
+            }
+            final Format format = defaultFormat(elementType);
+            return Format.TEXT.equals(format)
+                    ? Format.GENERAL
+                    : format;
+        } else if (val instanceof ValJson) {
+            return Format.GENERAL;
+        }
+        return defaultFormat(val.type());
+    }
+
+    private static Format defaultFormat(final stroom.query.language.functions.Type type) {
+        return switch (type) {
             case DATETIME -> Format.DATE_TIME;
             case DURATION -> Format.DURATION;
-            default -> val.type().isNumber()
+            default -> type.isNumber()
                     ? Format.NUMBER
                     : Format.TEXT;
         };
     }
 
-    /// Converts a value to what a visualisation is given for a column.
+    /// Converts a value to what a visualisation is given for a column. A list is an array of its values, each
+    /// converted, and JSON the object or array it holds, other than with a format of text, which gives their text.
     ///
     /// @param column The column.
     /// @param val    The value.
@@ -386,7 +411,19 @@ public class FlatResultCreator implements ResultCreator {
     static Object convert(final Column column, final Val val) {
         final Format format = NullSafe.getOrElse(column, Column::getFormat, Format.GENERAL);
         final Type type = NullSafe.getOrElse(format, Format::getType, Type.GENERAL);
-        if (Type.NUMBER.equals(type) || Type.DATE_TIME.equals(type)) {
+        if (Type.TEXT.equals(type)) {
+            return val.toString();
+        } else if (val instanceof final ValList list) {
+            final List<Object> values = new ArrayList<>(list.size());
+            for (final Val value : list.getValues()) {
+                values.add(value == null || value.type().isNull()
+                        ? null
+                        : convert(column, value));
+            }
+            return values;
+        } else if (val instanceof final ValJson json && Type.GENERAL.equals(type)) {
+            return json.toJavaValue();
+        } else if (Type.NUMBER.equals(type) || Type.DATE_TIME.equals(type)) {
             // A datetime is given as its milliseconds, as it always has been.
             return Millis.cutOffAsDouble(val);
         } else if (Type.DURATION.equals(type)) {
@@ -395,8 +432,6 @@ public class FlatResultCreator implements ResultCreator {
             return millis == null
                     ? null
                     : millis.doubleValue();
-        } else if (Type.TEXT.equals(type)) {
-            return val.toString();
         }
 
         return val.unwrap();
@@ -409,7 +444,16 @@ public class FlatResultCreator implements ResultCreator {
     /// @return The text or number, or the value itself if the column's format doesn't say which.
     static Object convertGroup(final Column column, final Val val) {
         final Type type = NullSafe.get(column, Column::getFormat, Format::getType);
-        if (Type.DURATION.equals(type)) {
+        if (Type.DURATION.equals(type) && val instanceof final ValList list) {
+            // Each value of a list is as a group of one value is
+            final List<Object> values = new ArrayList<>(list.size());
+            for (final Val value : list.getValues()) {
+                values.add(value == null || value.type().isNull()
+                        ? null
+                        : convertGroup(column, value));
+            }
+            return values;
+        } else if (Type.DURATION.equals(type)) {
             // Text such as 1h and 60m, or numbers such as 1.2 and 1.7, are different groups that have the same
             // milliseconds.
             return switch (val) {

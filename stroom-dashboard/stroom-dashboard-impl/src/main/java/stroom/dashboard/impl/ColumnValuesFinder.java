@@ -44,6 +44,8 @@ import stroom.query.common.v2.ValueFunctionFactoriesImpl;
 import stroom.query.language.filter.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValList;
+import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.Values;
 import stroom.util.collections.TrimmedSortedList;
 import stroom.util.logging.LambdaLogger;
@@ -225,19 +227,27 @@ public class ColumnValuesFinder {
                           final Predicate<String> nameFilterPredicate,
                           final Predicate<Values> availablePredicate,
                           final List<RuleAndMatcher> ruleAndMatchers) {
-        final String value = shownText.apply(row.getValue(columnIndex));
-        if (!nameFilterPredicate.test(value)) {
-            return;
-        }
-
-        final ColumnValue existing = values.get(value);
-        if (existing == null) {
-            values.put(value, new ColumnValue(
-                    value,
-                    getMatchingRuleId(row, ruleAndMatchers),
-                    isAvailable(row, availablePredicate)));
-        } else if (!existing.isAvailable() && isAvailable(row, availablePredicate)) {
-            values.put(value, new ColumnValue(value, existing.getMatchingRule(), true));
+        // Each value of a list has a tick of its own, styled by the rule that it alone matches
+        final boolean list = row.getValue(columnIndex) instanceof ValList;
+        Boolean available = null;
+        for (final Val each : ColumnConditions.tickValuesOf(row.getValue(columnIndex))) {
+            final String value = shownText.apply(each);
+            if (nameFilterPredicate.test(value)) {
+                if (available == null) {
+                    available = isAvailable(row, availablePredicate);
+                }
+                final ColumnValue existing = values.get(value);
+                if (existing == null) {
+                    values.put(value, new ColumnValue(
+                            value,
+                            getMatchingRuleId(list
+                                    ? withValue(row, columnIndex, each)
+                                    : row, ruleAndMatchers),
+                            available));
+                } else if (!existing.isAvailable() && available) {
+                    values.put(value, new ColumnValue(value, existing.getMatchingRule(), true));
+                }
+            }
         }
     }
 
@@ -251,8 +261,17 @@ public class ColumnValuesFinder {
         }
     }
 
+    // The row with one value of a list in place of the list, for the rule that the value matches.
+    private static Values withValue(final Item row, final int columnIndex, final Val value) {
+        final Val[] vals = row.toArray();
+        vals[columnIndex] = value == null
+                ? ValNull.INSTANCE
+                : value;
+        return Values.of(vals);
+    }
+
     // The first rule that matches the row of a value, as the table's rows are styled.
-    private String getMatchingRuleId(final Item row, final List<RuleAndMatcher> ruleAndMatchers) {
+    private String getMatchingRuleId(final Values row, final List<RuleAndMatcher> ruleAndMatchers) {
         return ruleAndMatchers
                 .stream()
                 .filter(ruleAndMatcher -> matches(ruleAndMatcher, row))
@@ -275,7 +294,7 @@ public class ColumnValuesFinder {
         return new ColumnValues(resultPage.getValues(), resultPage.getPageResponse(), availableCount);
     }
 
-    private static boolean matches(final RuleAndMatcher ruleAndMatcher, final Item row) {
+    private static boolean matches(final RuleAndMatcher ruleAndMatcher, final Values row) {
         try {
             return ruleAndMatcher.matcher().test(row);
         } catch (final RuntimeException e) {

@@ -151,13 +151,18 @@ public final class RowValueFilter {
                                            final Function<Val, String> shownText) {
         final Set<String> ticked = NullSafe.set(selection.getValues());
         final boolean invert = selection.isInvert();
+        // A row shows where any value of it is ticked, each value of a list having a tick of its own.
         return values -> {
-            final Val value = values.getValue(index);
-            final String shown = shownText.apply(value);
-            final boolean selected = shown == null
-                    ? selection.isNoValue()
-                    : ticked.contains(shown) || ticked.contains(value.toString());
-            return selected != invert;
+            for (final Val value : ColumnConditions.tickValuesOf(values.getValue(index))) {
+                final String shown = shownText.apply(value);
+                final boolean selected = shown == null
+                        ? selection.isNoValue()
+                        : ticked.contains(shown) || ticked.contains(value.toString());
+                if (selected != invert) {
+                    return true;
+                }
+            }
+            return false;
         };
     }
 }

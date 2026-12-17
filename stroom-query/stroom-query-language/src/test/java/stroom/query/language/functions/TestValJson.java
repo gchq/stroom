@@ -20,7 +20,10 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -102,5 +105,17 @@ class TestValJson {
         ValJson.parse("{\"a\":\"it's\"}").appendString(sb);
 
         assertThat(sb.toString()).isEqualTo("parseJson('{\"a\":\"it\\'s\"}')");
+    }
+
+    // JSON is given as plain Java values, a number as it was read, for whatever writes it as JSON.
+    @Test
+    void toJavaValue() {
+        final Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("b", Arrays.asList(1, new BigDecimal("2.50"), null, true));
+        expected.put("a", Map.of("c", "x"));
+
+        assertThat(((ValJson) ValJson.parse("{\"b\":[1,2.50,null,true],\"a\":{\"c\":\"x\"}}")).toJavaValue())
+                .isEqualTo(expected);
+        assertThat(((ValJson) ValJson.parse("\"x\"")).toJavaValue()).isEqualTo("x");
     }
 }

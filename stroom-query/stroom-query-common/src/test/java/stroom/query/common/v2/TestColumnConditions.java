@@ -27,11 +27,14 @@ import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.Format;
 import stroom.query.api.UserTimeZone;
+import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValErr;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
@@ -43,7 +46,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -78,6 +83,31 @@ class TestColumnConditions {
             List.of(ValNull.INSTANCE, ValNull.INSTANCE, ValNull.INSTANCE, ValNull.INSTANCE, ValNull.INSTANCE),
             List.of(ValErr.create("Bad"), ValString.create("a, b"), ValString.create("c:\\temp"),
                     ValErr.create("Bad"), ValErr.create("Bad")));
+
+    // Rows of lists: the third has empty lists, and the fourth lists of nothing but nulls.
+    private static final List<List<Val>> LIST_ROWS = List.of(
+            List.of(ValList.create(Type.LONG, List.of(ValLong.create(5), ValLong.create(10))),
+                    ValList.create(Type.STRING, List.of(ValString.create("admin"), ValString.create("ops"))),
+                    ValString.create("x"),
+                    ValList.create(Type.DATETIME, List.of(
+                            ValDateTime.create(Instant.parse("2024-06-01T00:00:00Z")),
+                            ValDateTime.create(Instant.parse("2024-07-01T10:00:00Z")))),
+                    ValList.create(Type.DURATION, List.of(ValDuration.create(Duration.ofMinutes(90))))),
+            List.of(ValList.create(Type.LONG, List.of(ValLong.create(1), ValLong.create(7))),
+                    ValList.create(Type.STRING, List.of(ValString.create("dev"), ValString.create("devops"))),
+                    ValString.create("x"),
+                    ValNull.INSTANCE,
+                    ValNull.INSTANCE),
+            List.of(ValList.create(Type.LONG, List.of()),
+                    ValList.create(Type.STRING, List.of()),
+                    ValString.create("x"),
+                    ValNull.INSTANCE,
+                    ValNull.INSTANCE),
+            List.of(ValList.ofAny(Arrays.asList(ValNull.INSTANCE, ValNull.INSTANCE)),
+                    ValList.ofAny(Arrays.asList(ValNull.INSTANCE)),
+                    ValString.create("x"),
+                    ValNull.INSTANCE,
+                    ValNull.INSTANCE));
 
     // A term matches as a column filter does: by the column's format, ignoring case, with = finding what can't be
     // read by the text that the column shows, and != finding a row with no value.
@@ -179,7 +209,59 @@ class TestColumnConditions {
                 .hasMessageContaining("has no value");
     }
 
+    // A list passes where any of its values does, != only where none is equal, and between where one value is in the
+    // range, as a where on a field with many values does. A list has no value where none of its values has one.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "Number   | EQUALS                | 5          | 1",
+            "Number   | GREATER_THAN          | 8          | 1",
+            "Number   | NOT_EQUALS            | 5          | 2, 3, 4",
+            "Number   | BETWEEN               | 6,9        | 2",
+            "Number   | BETWEEN               | 9,10       | 1",
+            "Number   | IN                    | 7,10       | 1, 2",
+            "Number   | IS_NULL               |            | 3, 4",
+            "Number   | IS_NOT_NULL           |            | 1, 2",
+            "Text     | EQUALS                | admin      | 1",
+            "Text     | NOT_EQUALS            | admin      | 2, 3, 4",
+            "Text     | CONTAINS              | OPS        | 1, 2",
+            "Text     | STARTS_WITH           | dev        | 2",
+            "Time     | GREATER_THAN          | 15/06/2024 | 1",
+            "Duration | GREATER_THAN          | 1h         | 1"})
+    void aListPassesWhereAnyOfItsValuesDoes(final String column,
+                                            final Condition condition,
+                                            final String value,
+                                            final String rows) {
+        assertThat(rows(term(column, condition, value), LIST_ROWS)).isEqualTo(rows);
+    }
+
+    // A day in a column of datetimes starts at midnight in the zone of the column's format, not the table's.
+    @Test
+    void zoneIsTheColumnFormatsNotTheTables() {
+        final List<Column> columns = List.of(Column.builder().id("time").name("Time").format(Format.builder()
+                .type(Format.Type.DATE_TIME)
+                .settings(DateTimeFormatSettings.builder()
+                        .usePreferences(false)
+                        .timeZone(UserTimeZone.utc())
+                        .build())
+                .build()).build());
+        final Predicate<Values> predicate = ColumnConditions.create(
+                ExpressionOperator.builder()
+                        .addItem(term("Time", Condition.EQUALS, "2024-07-01T00:00:00.000Z"))
+                        .build(),
+                columns,
+                DateTimeSettings.builder().timeZone(UserTimeZone.fromOffset(10, 0)).build(),
+                new ExpressionPredicateFactory());
+
+        assertThat(predicate.test(row(List.of(ValDate.create(LocalDate.of(2024, 7, 1)))))).isTrue();
+        assertThat(predicate.test(row(List.of(ValList.create(Type.DATE, List.of(
+                ValDate.create(LocalDate.of(2024, 7, 1)))))))).isTrue();
+    }
+
     private static String rows(final ExpressionItem item) {
+        return rows(item, ROWS);
+    }
+
+    private static String rows(final ExpressionItem item, final List<List<Val>> rows) {
         final ExpressionOperator expression = item instanceof final ExpressionOperator operator
                 ? operator
                 : ExpressionOperator.builder().addItem(item).build();
@@ -187,8 +269,8 @@ class TestColumnConditions {
                 DateTimeSettings.builder().timeZone(UserTimeZone.utc()).build(),
                 new ExpressionPredicateFactory());
         final List<String> found = new ArrayList<>();
-        for (int i = 0; i < ROWS.size(); i++) {
-            if (predicate.test(row(ROWS.get(i)))) {
+        for (int i = 0; i < rows.size(); i++) {
+            if (predicate.test(row(rows.get(i)))) {
                 found.add(String.valueOf(i + 1));
             }
         }

@@ -41,10 +41,13 @@ public class FormatterFactory {
         final Type type = column.getFormat().getType();
         return switch (type) {
             case TEXT -> StringFormatter.create();
-            case NUMBER -> NumberFormatter.create((NumberFormatSettings) column.getFormat().getSettings());
-            case DATE_TIME -> DateTimeFormatter.create((DateTimeFormatSettings) column.getFormat().getSettings(),
-                    dateTimeSettings);
-            case DURATION -> DurationFormatter.create((DurationFormatSettings) column.getFormat().getSettings());
+            case NUMBER -> ListFormatter.of(
+                    NumberFormatter.create((NumberFormatSettings) column.getFormat().getSettings()));
+            case DATE_TIME -> ListFormatter.of(
+                    DateTimeFormatter.create((DateTimeFormatSettings) column.getFormat().getSettings(),
+                            dateTimeSettings));
+            case DURATION -> ListFormatter.of(
+                    DurationFormatter.create((DurationFormatSettings) column.getFormat().getSettings()));
             case GENERAL -> Unformatted.create();
         };
     }

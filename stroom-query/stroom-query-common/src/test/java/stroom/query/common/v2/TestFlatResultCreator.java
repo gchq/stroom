@@ -30,6 +30,7 @@ import stroom.query.api.SearchRequestSource;
 import stroom.query.api.TableSettings;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDateTime;
@@ -38,16 +39,20 @@ import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
+import stroom.query.language.functions.ValJson;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValPeriod;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.util.json.JsonUtil;
 import stroom.util.shared.Severity;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -84,6 +89,45 @@ class TestFlatResultCreator {
         assertThat(FlatResultCreator.defaultFormat(ValString.create("soon"))).isEqualTo(Format.TEXT);
     }
 
+    // A list has the format of its values, and one of text, of values of more than one kind, or JSON has none, so it
+    // is given as an array or object rather than as text.
+    @Test
+    void defaultFormatsOfListsAndJson() {
+        assertThat(FlatResultCreator.defaultFormat(ValList.create(Type.DATETIME, List.of(ValDateTime.create(0L)))))
+                .isEqualTo(Format.DATE_TIME);
+        assertThat(FlatResultCreator.defaultFormat(ValList.create(Type.LONG, List.of(ValLong.create(1L)))))
+                .isEqualTo(Format.NUMBER);
+        assertThat(FlatResultCreator.defaultFormat(ValList.create(Type.STRING, List.of(ValString.create("a")))))
+                .isEqualTo(Format.GENERAL);
+        assertThat(FlatResultCreator.defaultFormat(ValList.ofAny(List.of(ValString.create("a"), ValLong.create(1)))))
+                .isEqualTo(Format.GENERAL);
+        assertThat(FlatResultCreator.defaultFormat(ValJson.parse("{\"a\":1}"))).isEqualTo(Format.GENERAL);
+    }
+
+    // A visualisation is given a list as an array of its values, each converted as the column's format says, and
+    // JSON as the object or array it holds; a format of text gives their text, as before.
+    @Test
+    void listsAndJsonForAVisualisation() throws Exception {
+        final ValList strings = ValList.create(Type.STRING, Arrays.asList(ValString.create("a"), ValNull.INSTANCE));
+        final ValList times = ValList.create(Type.DATETIME, List.of(ValDateTime.create(1_500L)));
+        final Val json = ValJson.parse("{\"a\":[1,2.50],\"b\":\"x\"}");
+        final Column general = Column.builder().format(Format.GENERAL).build();
+
+        assertThat(FlatResultCreator.convert(general, strings)).isEqualTo(Arrays.asList("a", null));
+        assertThat(FlatResultCreator.convert(Column.builder().format(Format.DATE_TIME).build(), times))
+                .isEqualTo(List.of(1_500D));
+        assertThat(FlatResultCreator.convert(Column.builder().format(Format.TEXT).build(), strings))
+                .isEqualTo("['a', null]");
+        assertThat(FlatResultCreator.convert(Column.builder().format(Format.TEXT).build(), json))
+                .isEqualTo("{\"a\":[1,2.50],\"b\":\"x\"}");
+        // Written as JSON, as a visualisation's data is
+        assertThat(JsonUtil.writeValueAsString(FlatResultCreator.convert(general, json), false))
+                .isEqualTo("{\"a\":[1,2.50],\"b\":\"x\"}");
+        assertThat(JsonUtil.writeValueAsString(FlatResultCreator.convert(general,
+                ValList.ofAny(List.of(ValLong.create(1), ValJson.parse("{\"c\":true}")))), false))
+                .isEqualTo("[1,{\"c\":true}]");
+    }
+
     // Those that are different must stay so, or their rows would be added together.
     @Test
     void durationGroups() {
@@ -104,6 +148,10 @@ class TestFlatResultCreator {
         }
         assertThat(FlatResultCreator.convertGroup(column, ValPeriod.create(0, 0, 1))).isEqualTo("P1D");
         assertThat(FlatResultCreator.convertGroup(column, ValNull.INSTANCE)).isNull();
+        // Each value of a list is as a group of one value is
+        assertThat(FlatResultCreator.convertGroup(column, ValList.ofAny(Arrays.asList(
+                ValDuration.create(1_500L), ValString.create("soon"), ValNull.INSTANCE))))
+                .isEqualTo(Arrays.asList(1_500D, "soon", null));
     }
 
     @Test
@@ -172,9 +220,28 @@ class TestFlatResultCreator {
         assertThat(result.getErrorMessages()).hasSize(1);
     }
 
+    // A column with no format takes one from its first value, once, so a list of text, which has none, keeps it
+    // when a later row has text.
+    @Test
+    void testDefaultFormatIsDecidedOnce() {
+        final FlatResult result = createResult(create(errorConsumer -> {
+        }), ValList.create(Type.STRING, List.of(ValString.create("a"), ValString.create("b"))),
+                ValString.create("c"));
+
+        assertThat(result.getValues()).extracting(row -> row.getLast())
+                .containsExactly(List.of("a", "b"), "c");
+        assertThat(result.getStructure().getLast().getFormat()).isEqualTo(Format.GENERAL);
+    }
+
     private FlatResult createResult(final FlatResultCreator creator) {
+        return createResult(creator, ValString.create("a"));
+    }
+
+    private FlatResult createResult(final FlatResultCreator creator, final Val... rows) {
         final MapDataStore parentStore = store(parent, new ErrorConsumerImpl());
-        parentStore.accept(Val.of(ValString.create("a")));
+        for (final Val row : rows) {
+            parentStore.accept(Val.of(row));
+        }
         return (FlatResult) creator.create(parentStore, ResultRequest.builder()
                 .componentId(COMPONENT_ID)
                 .addMappings(parent)

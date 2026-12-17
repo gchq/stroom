@@ -29,6 +29,7 @@ import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactory;
 import stroom.query.common.v2.format.DateTimeFormatter;
 import stroom.query.common.v2.format.Formatter;
 import stroom.query.common.v2.format.FormatterFactory;
+import stroom.query.common.v2.format.ListFormatter;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.UserTimeZoneUtil;
 import stroom.query.language.functions.Val;
@@ -39,6 +40,7 @@ import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValFloat;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValNumber;
 import stroom.query.language.functions.ValPeriod;
 import stroom.query.language.functions.ValString;
@@ -146,6 +148,20 @@ public final class ColumnConditions {
                 : conditions.item(expression).orElse(values -> true);
     }
 
+    /// Gives the values of a cell that each have a tick in the list of a column's values: each value of a list, an
+    /// empty list being no value, or else the cell's value itself.
+    ///
+    /// @param value The value of a cell, or null.
+    /// @return The values, of which a null is no value.
+    public static List<Val> tickValuesOf(final Val value) {
+        if (value instanceof final ValList list) {
+            return list.getValues().isEmpty()
+                    ? Collections.singletonList(null)
+                    : list.getValues();
+        }
+        return Collections.singletonList(value);
+    }
+
     /// Gives the text that a column shows of a value, by its format, which a tick of the column's values matches.
     ///
     /// @param column           The column.
@@ -204,9 +220,9 @@ public final class ColumnConditions {
             throw new IllegalArgumentException("The term '" + term + "' names no column of the table");
         }
         if (condition == Condition.IS_NULL) {
-            return values -> column.hasNoValue(values);
+            return values -> column.hasNoValue(column.value(values));
         } else if (condition == Condition.IS_NOT_NULL) {
-            return values -> !column.hasNoValue(values);
+            return values -> !column.hasNoValue(column.value(values));
         }
         // Plain text is one value, commas and all, other than the values of in and between.
         final List<String> texts = term.hasLiteral() || condition == Condition.IN || condition == Condition.BETWEEN
@@ -217,54 +233,64 @@ public final class ColumnConditions {
         }
         final boolean caseSensitive = isCaseSensitive(condition);
         if (columnFilter && condition == Condition.CONTAINS) {
-            return plain(column, texts.getFirst());
+            return column.anyValue(plain(column, texts.getFirst()));
         }
+        // A list passes where any of its values does, and != only where none is equal, as a where on a field with
+        // many values does.
         return switch (condition) {
-            case EQUALS, EQUALS_CASE_SENSITIVE -> equal(column, texts.getFirst(), caseSensitive);
-            case NOT_EQUALS, NOT_EQUALS_CASE_SENSITIVE -> equal(column, texts.getFirst(), caseSensitive).negate();
+            case EQUALS, EQUALS_CASE_SENSITIVE -> column.anyValue(equal(column, texts.getFirst(), caseSensitive));
+            case NOT_EQUALS, NOT_EQUALS_CASE_SENSITIVE -> {
+                yield column.anyValue(equal(column, texts.getFirst(), caseSensitive)).negate();
+            }
             case IN -> {
-                final List<Predicate<Values>> any = texts.stream()
+                final List<Predicate<Val>> any = texts.stream()
                         .filter(text -> !text.isEmpty())
                         .map(text -> equal(column, text, false))
                         .toList();
-                yield values -> any.stream().anyMatch(one -> one.test(values));
+                yield column.anyValue(value -> any.stream().anyMatch(one -> one.test(value)));
             }
-            case GREATER_THAN -> order(column, term, texts.getFirst(), cmp -> cmp > 0);
-            case GREATER_THAN_OR_EQUAL_TO -> order(column, term, texts.getFirst(), cmp -> cmp >= 0);
-            case LESS_THAN -> order(column, term, texts.getFirst(), cmp -> cmp < 0);
-            case LESS_THAN_OR_EQUAL_TO -> order(column, term, texts.getFirst(), cmp -> cmp <= 0);
+            case GREATER_THAN -> column.anyValue(order(column, term, texts.getFirst(), cmp -> cmp > 0));
+            case GREATER_THAN_OR_EQUAL_TO -> column.anyValue(order(column, term, texts.getFirst(), cmp -> cmp >= 0));
+            case LESS_THAN -> column.anyValue(order(column, term, texts.getFirst(), cmp -> cmp < 0));
+            case LESS_THAN_OR_EQUAL_TO -> column.anyValue(order(column, term, texts.getFirst(), cmp -> cmp <= 0));
             case BETWEEN -> {
                 if (texts.size() != 2) {
                     throw new IllegalArgumentException("The term '" + term + "' needs two values for between");
                 }
-                final Predicate<Values> from = order(column, term, texts.get(0), cmp -> cmp >= 0);
-                final Predicate<Values> to = order(column, term, texts.get(1), cmp -> cmp <= 0);
-                yield from.and(to);
+                // One value must be in the range, not one above its start and another below its end
+                final Predicate<Val> from = order(column, term, texts.get(0), cmp -> cmp >= 0);
+                final Predicate<Val> to = order(column, term, texts.get(1), cmp -> cmp <= 0);
+                yield column.anyValue(from.and(to));
             }
-            case CONTAINS, CONTAINS_CASE_SENSITIVE -> text(column, texts.getFirst(), caseSensitive, String::contains);
+            case CONTAINS, CONTAINS_CASE_SENSITIVE -> {
+                yield column.anyValue(text(column, texts.getFirst(), caseSensitive, String::contains));
+            }
             case STARTS_WITH, STARTS_WITH_CASE_SENSITIVE -> {
-                yield text(column, texts.getFirst(), caseSensitive, String::startsWith);
+                yield column.anyValue(text(column, texts.getFirst(), caseSensitive, String::startsWith));
             }
-            case ENDS_WITH, ENDS_WITH_CASE_SENSITIVE -> text(column, texts.getFirst(), caseSensitive, String::endsWith);
-            case MATCHES_REGEX, MATCHES_REGEX_CASE_SENSITIVE -> regex(column, term, texts.getFirst(), caseSensitive);
+            case ENDS_WITH, ENDS_WITH_CASE_SENSITIVE -> {
+                yield column.anyValue(text(column, texts.getFirst(), caseSensitive, String::endsWith));
+            }
+            case MATCHES_REGEX, MATCHES_REGEX_CASE_SENSITIVE -> {
+                yield column.anyValue(regex(column, term, texts.getFirst(), caseSensitive));
+            }
             default -> delegate(term).orElse(values -> true);
         };
     }
 
     // Equal, as a column filter's = is: by the column's format, or as text if what is typed can't be read as it, or
     // has a wildcard.
-    private Predicate<Values> equal(final ColumnReader column, final String typed, final boolean caseSensitive) {
+    private Predicate<Val> equal(final ColumnReader column, final String typed, final boolean caseSensitive) {
         if (Wildcards.has(typed)) {
             final Pattern pattern = Wildcards.pattern(typed, caseSensitive);
-            return values -> {
-                final String shown = column.shown(values);
+            return value -> {
+                final String shown = column.shown(value);
                 return shown != null && pattern.matcher(shown).matches();
             };
         }
         final String text = Wildcards.unescape(typed);
         final Operand operand = column.operand(text, dateTimeSettings);
-        return values -> {
-            final Val value = column.value(values);
+        return value -> {
             final Integer cmp = operand == null
                     ? null
                     : column.compare(value, operand);
@@ -283,16 +309,16 @@ public final class ColumnConditions {
 
     // A term of a column filter with no match type: contains of a value that is compared as text, or is text that
     // the format can't read, and equal of any other, where `*` and `?` are themselves, as they are in contains.
-    private Predicate<Values> plain(final ColumnReader column, final String typed) {
-        final Predicate<Values> contains = text(column, typed, false, String::contains);
-        final Predicate<Values> equal = equal(column, Wildcards.escape(typed), false);
-        return values -> column.comparesAsText(column.value(values)) || column.isUnreadable(values)
-                ? contains.test(values)
-                : equal.test(values);
+    private Predicate<Val> plain(final ColumnReader column, final String typed) {
+        final Predicate<Val> contains = text(column, typed, false, String::contains);
+        final Predicate<Val> equal = equal(column, Wildcards.escape(typed), false);
+        return value -> column.comparesAsText(value) || column.isUnreadable(value)
+                ? contains.test(value)
+                : equal.test(value);
     }
 
     // An order, which what is typed must be read for, as the column's format, or as text in a column of text.
-    private Predicate<Values> order(final ColumnReader column,
+    private Predicate<Val> order(final ColumnReader column,
                                     final ExpressionTerm term,
                                     final String typed,
                                     final Predicate<Integer> test) {
@@ -302,8 +328,7 @@ public final class ColumnConditions {
             throw new IllegalArgumentException("'" + text + "' can't be read as the format of the column, "
                                                + column.kind.name + ", so can't be put in order with its values.");
         }
-        return values -> {
-            final Val value = column.value(values);
+        return value -> {
             final Integer cmp = operand == null
                     ? null
                     : column.compare(value, operand);
@@ -318,22 +343,22 @@ public final class ColumnConditions {
         };
     }
 
-    private static Predicate<Values> text(final ColumnReader column,
+    private static Predicate<Val> text(final ColumnReader column,
                                           final String typed,
                                           final boolean caseSensitive,
                                           final TextTest test) {
         final String text = caseSensitive
                 ? typed
                 : lower(typed);
-        return values -> {
-            final String shown = column.shown(values);
+        return value -> {
+            final String shown = column.shown(value);
             return shown != null && test.test(caseSensitive
                     ? shown
                     : lower(shown), text);
         };
     }
 
-    private static Predicate<Values> regex(final ColumnReader column,
+    private static Predicate<Val> regex(final ColumnReader column,
                                            final ExpressionTerm term,
                                            final String typed,
                                            final boolean caseSensitive) {
@@ -346,8 +371,8 @@ public final class ColumnConditions {
             throw new IllegalArgumentException("The term '" + term + "' has a regular expression that can't be read: "
                                                + e.getDescription(), e);
         }
-        return values -> {
-            final String shown = column.shown(values);
+        return value -> {
+            final String shown = column.shown(value);
             return shown != null && pattern.matcher(shown).find();
         };
     }
@@ -429,8 +454,9 @@ public final class ColumnConditions {
         ColumnReader(final int index, final Column column, final Formatter formatter, final ZoneId tableZone) {
             this.index = index;
             this.kind = Kind.of(column);
-            this.formatter = formatter;
-            this.zone = formatter instanceof final DateTimeFormatter dateTimeFormatter
+            // A list's values are read one at a time, so by the format of one
+            this.formatter = ListFormatter.single(formatter);
+            this.zone = this.formatter instanceof final DateTimeFormatter dateTimeFormatter
                     ? dateTimeFormatter.getZone()
                     : tableZone;
         }
@@ -439,9 +465,35 @@ public final class ColumnConditions {
             return values.getValue(index);
         }
 
-        boolean hasNoValue(final Values values) {
-            final Val value = value(values);
-            if (isNull(value)) {
+        /// Makes a test of a row from a test of one value, which is true where the test of the column's value is,
+        /// or of any value of a list.
+        ///
+        /// @param test The test of one value.
+        /// @return The test of a row.
+        Predicate<Values> anyValue(final Predicate<Val> test) {
+            return values -> {
+                final Val value = value(values);
+                if (value instanceof final ValList list) {
+                    for (final Val each : list.getValues()) {
+                        if (test.test(each)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                return test.test(value);
+            };
+        }
+
+        /// Says whether a value is no value: null, or one the format can't read, as text in a column of numbers. A
+        /// list has none where none of its values has one, as an empty list.
+        ///
+        /// @param value The value.
+        /// @return True if it has no value.
+        boolean hasNoValue(final Val value) {
+            if (value instanceof final ValList list) {
+                return list.getValues().stream().allMatch(this::hasNoValue);
+            } else if (isNull(value)) {
                 return true;
             } else if (isAlwaysText(value)) {
                 return false;
@@ -454,9 +506,12 @@ public final class ColumnConditions {
             };
         }
 
-        // Whether a row has a value that the format can't read, as text in a column of numbers.
-        boolean isUnreadable(final Values values) {
-            return !isNull(value(values)) && hasNoValue(values);
+        /// Says whether a value isn't null but can't be read by the format, as text in a column of numbers.
+        ///
+        /// @param value The value.
+        /// @return True if it can't be read.
+        boolean isUnreadable(final Val value) {
+            return !isNull(value) && hasNoValue(value);
         }
 
         // A duration as typed, or a whole number of milliseconds, as a number in the column is read.
@@ -474,10 +529,6 @@ public final class ColumnConditions {
             } catch (final ArithmeticException e) {
                 return null;
             }
-        }
-
-        String shown(final Values values) {
-            return shown(value(values));
         }
 
         // The text that the column shows of a value, or null if it has none. A value that the format can't show,
