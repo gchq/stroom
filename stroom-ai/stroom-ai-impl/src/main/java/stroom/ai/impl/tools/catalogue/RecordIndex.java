@@ -616,6 +616,22 @@ final class RecordIndex {
         return out;
     }
 
+    /// The values of a field in the records holding it, as [stroom.ai.impl.tools.sample.NameValueLists#detect]
+    /// reads them (a list, or JSON text); a field repeated in a record is not one list, so is left out.
+    ///
+    /// @param field A field, as the records spell it.
+    /// @return Its values, one per record holding it.
+    List<Object> heldValues(final String field) {
+        final List<Object> out = new ArrayList<>();
+        for (int n = 0; n < size; n++) {
+            final Object value = flat(n).get(field);
+            if (value != null && !(value instanceof ToolJson.Repeated)) {
+                out.add(value);
+            }
+        }
+        return out;
+    }
+
     /// The records whose value of a field is JSON text (or JSON a held field gives): objects and lists counted
     /// apart.
     ///

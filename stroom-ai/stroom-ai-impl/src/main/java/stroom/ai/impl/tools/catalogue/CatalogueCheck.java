@@ -37,6 +37,8 @@ import stroom.ai.impl.tools.generation.XPathText;
 import stroom.ai.impl.tools.query.FieldMatches;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 import stroom.ai.impl.tools.sample.KindFields;
+import stroom.ai.impl.tools.sample.NameValueLists;
+import stroom.ai.impl.tools.sample.NameValueLists.NameValueList;
 import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.Shapes;
@@ -1066,7 +1068,9 @@ public final class CatalogueCheck {
         }
 
         // A field below one holding JSON text the reading doesn't read keys from (2026-12-04: a message holding JSON
-        // in a few records only, so never put in json_fields): how to read it. The nearest such field above wins.
+        // in a few records only, so never put in json_fields): how to read it. The nearest such field above wins. A
+        // name/value list is read by pair, never by a group (2026-11-23; chat 239, 2026-12-18: its pairs' fields
+        // were refused with for_each advice).
         private Optional<String> heldJsonAbove(final String field) {
             final List<String> json = index.sample().reading().jsonFields();
             for (int dot = field.lastIndexOf('.'); dot > 0; dot = field.lastIndexOf('.', dot - 1)) {
@@ -1076,6 +1080,10 @@ public final class CatalogueCheck {
                 }
                 final RecordIndex.HeldJson held = index.heldJson(above);
                 if (held.lists() > 0) {
+                    final Optional<NameValueList> pairs = NameValueLists.detect(index.heldValues(above));
+                    if (pairs.isPresent()) {
+                        return Optional.of(pairsSaid(above, field.substring(dot + 1), pairs.get()));
+                    }
                     return Optional.of(above + " holds a list in " + held.lists() + " record(s): place it with "
                                        + "for_each (for_each: {array: '" + above + "'}), its items' keys read in "
                                        + "the group");
@@ -1088,6 +1096,15 @@ public final class CatalogueCheck {
                 }
             }
             return Optional.empty();
+        }
+
+        // A name/value list in words, for a field named below it: its pairs are Data, each named by its pair's name.
+        private String pairsSaid(final String list, final String name, final NameValueList pairs) {
+            final Map<String, Integer> names = NameValueLists.namesIn(index.heldValues(list), pairs.nameKey());
+            return list + " is a name/value list (names: " + NameValueLists.said(names, NameValueLists.NAMES_SHOWN)
+                   + "): its pairs are Data, each named by its pair's name, with kept_as_data '" + list + "'; a pair "
+                   + "whose name means an element goes there by name, {path: '<element>', pair: {list: '" + list
+                   + "', name: '" + name + "'}}";
         }
 
         private static String lastName(final String field) {

@@ -1053,6 +1053,25 @@ class TestPlacementCheck {
     }
 
     @Test
+    void aFieldBelowANameValueListIsRefusedWithThePairFormNotForEach() {
+        // Chat 239 (2026-12-18): 'event.Parameters.ForwardTo' was refused with "holds a list ... place it with
+        // for_each", against the pairs decision (2026-11-23): a pair is Data named by its name, or placed by name.
+        final EventType rule = type("Create-InboxRule", "Create", "New-InboxRule", List.of(
+                placement("Configuration/Name", "event.Parameters.Name")));
+        final EventType member = type("Create-InboxRule", "Create", "New-InboxRule", List.of(
+                placement("Configuration/Name", "event.Members.UPN")));
+
+        assertThat(said(CatalogueCheck.check(catalogue(rule), ruleSample(), SCHEMA).problems()))
+                .singleElement().asString()
+                .contains("no record has the field event.Parameters.Name: event.Parameters is a name/value list",
+                        "pair: {list: 'event.Parameters', name: 'Name'}", "kept_as_data")
+                .doesNotContain("for_each");
+        // A list of objects is still read by a group.
+        assertThat(said(CatalogueCheck.check(catalogue(member), ruleSample(), SCHEMA).problems()))
+                .singleElement().asString().contains("for_each: {array: 'event.Members'}");
+    }
+
+    @Test
     void aGroupOverANameValueListIsRefusedWithThePairFormSuggested() {
         // Chat 187: {path: 'Object', for_each: {array: OperationProperties}, fields: [Name <- Name, Description <-
         // Value]}: a setting's value written as an object's description.
