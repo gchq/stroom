@@ -391,7 +391,11 @@ class TestCreateProcessorFilterTool {
         final Gated gated = gatedThrough(Map.of("feed", "ACME", "created_after", "2026-10-10T00:00:00Z"));
 
         assertThat(gated.statuses()).containsExactly("needs_approval");
-        assertThat(String.valueOf(gated.gates().getFirst().get("summary"))).contains("process the feed");
+        // The action, naming the pipeline, on its first line: the form's message in Stroom AI's chat (decided by the
+        // user 2026-12-17); what it reads on the next.
+        assertThat(String.valueOf(gated.gates().getFirst().get("summary")).lines().toList()).satisfiesExactly(
+                first -> assertThat(first).matches("Create processor filter and process the feed with '[^']+'"),
+                second -> assertThat(second).startsWith("Process feed ACME (Raw Events) streams created from"));
         assertThat(String.valueOf(details(gated.gates().getFirst()).get("scope")))
                 .isEqualTo("feed ACME (Raw Events) streams created from 2026-10-10T00:00:00.000Z until now");
         assertThat(w.created.getLast().isEnabled()).isTrue();

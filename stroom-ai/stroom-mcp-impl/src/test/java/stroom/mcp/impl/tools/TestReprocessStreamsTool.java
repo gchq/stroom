@@ -73,6 +73,10 @@ class TestReprocessStreamsTool {
         final Gated gated = reprocessed(Map.of("stream_ids", List.of(5, 6)));
 
         assertThat(gated.statuses()).containsExactly("needs_approval");
+        // The action, naming the pipeline, on one line: the form's message in Stroom AI's chat (decided by the user
+        // 2026-12-17).
+        assertThat(String.valueOf(gated.gates().getFirst().get("summary")))
+                .matches("Create processor filter and reprocess 2 stream\\(s\\) with '[^'\n]+'");
         assertThat(String.valueOf(TestCreateProcessorFilterTool.details(gated.gates().getFirst())
                 .get("earlier outputs"))).contains("superseded");
         assertThat(List.copyOf(TestCreateProcessorFilterTool.details(gated.gates().getFirst()).keySet()))
@@ -107,8 +111,8 @@ class TestReprocessStreamsTool {
                 // Seen in testing: the agent didn't know a search of the index finds none of the replaced Events.
                 .contains("searches won't show them from now on: a search looks up each hit's stream");
         // The user is told too, before approving.
-        assertThat(String.valueOf(gated.gates().getLast().get("summary")))
-                .contains("searches of the build's index won't show these streams' events");
+        assertThat(String.valueOf(gated.gates().getLast().get("summary")).lines().toList()).hasSize(2).last()
+                .asString().contains("searches of the build's index won't show these streams' events");
     }
 
     @Test
