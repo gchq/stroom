@@ -2161,7 +2161,7 @@ class TestEvalScore {
                 .filteredOn(check -> Boolean.FALSE.equals(check.get("passed")))
                 .extracting(check -> String.valueOf(check.get("check")))
                 .noneMatch(check -> check.startsWith("data share"))
-                .contains("typed paths {text=MailItemsAccessed} at least 4", "typed paths {text=Send} at least 5",
+                .contains("typed paths {text=MailItemsAccessed} at least 3", "typed paths {text=Send} at least 5",
                         "typed paths {text=TeamMemberAdded} at least 4")
                 .anyMatch(check -> check.startsWith("typed {text=MailItemsAccessed} View/Folder/Path"))
                 .anyMatch(check -> check.startsWith("typed {text=Send} Send/Payload/Email/Subject"))
@@ -2180,14 +2180,18 @@ class TestEvalScore {
                 .hasEntrySatisfying("share", share -> assertThat((Double) share).isLessThan(0.4));
 
         // Haiku eval run 1 (2026-11-22): only what the schema requires placed, every other field kept as Data;
-        // each event type types too few elements.
+        // each event type types too few elements, but New-InboxRule, whose one typed path is now enough (lowered to
+        // 1 by the user, 2026-12-18, as Data is an equal answer for the rest).
         final EvalScore run1 = new EvalScore("56");
         run1.scoreEvents(expecting(expected), run1Events(), List.of(true, true, true, true, true, true), null);
 
         assertThat((List<Map<String, Object>>) run1.toMap().get("typed_checks"))
                 .filteredOn(check -> String.valueOf(check.get("check")).startsWith("typed paths"))
                 .hasSize(6)
-                .allSatisfy(check -> assertThat(check).containsEntry("passed", false));
+                .filteredOn(check -> Boolean.FALSE.equals(check.get("passed")))
+                .extracting(check -> String.valueOf(check.get("check")))
+                .hasSize(5)
+                .noneMatch(check -> check.contains("New-InboxRule"));
     }
 
     // Case 56's records translated as Haiku's build in eval run 1 translated them (its rules' typed entries).
