@@ -352,30 +352,42 @@ public class S3StreamStore extends AbstractS3StreamStore {
                                                   final Progress progress) {
         Objects.requireNonNull(simpleMeta);
         Objects.requireNonNull(dataVolume);
-        boolean success = true;
         LOGGER.debug("physicallyDelete() - simpleMeta: {}, dataVolume: {}", simpleMeta, dataVolume);
         // Remove the files on S3 first.
-        // No point storing a derived location as we are deleting it anyway
+        // No point storing a derived location as we are deleting it anyway.
+        // However, check that a derived location exists before deleting it. If the volume
+        // configuration has changed, an idempotent delete against the derived location could
+        // otherwise report success while leaving the legacy object at its original location.
+        final Set<S3Location> persistedLocations = dataVolumeService.findS3Locations(dataVolume);
         final S3Location s3Location = getS3Location(simpleMeta, dataVolume, false);
-        final List<S3Location> deletedLocations = new ArrayList<>();
         final S3Manager s3Manager = createS3Manager(dataVolume);
-        try {
-            s3Manager.delete(s3Location);
-            deletedLocations.add(s3Location);
-        } catch (final NoSuchKeyException e) {
-            LOGGER.warn("Unable to delete S3 object as key not found. May have previously been deleted. " +
-                        "s3Location: {}", s3Location);
-            success = false;
+
+        if (NullSafe.isEmptyCollection(persistedLocations)
+                && !s3Manager.keyExists(s3Location, null)) {
+            LOGGER.warn("Unable to delete legacy S3 object as the derived key does not exist. " +
+                        "The S3 configuration may have changed. s3Location: {}", s3Location);
+            return new S3PhysicalDeleteOutcome(false, dataVolume, simpleMeta, List.of());
         }
 
-        // Now remove the S3 location records in the DB.
+        try {
+            s3Manager.delete(s3Location);
+        } catch (final NoSuchKeyException e) {
+            // Deletion of an already absent object is safe and idempotent. This can occur if
+            // another process deleted the object after the existence check above.
+            LOGGER.warn("S3 object was already absent during deletion. s3Location: {}", s3Location);
+        }
+
+        // Only remove the location record after the S3 deletion has succeeded. Retaining it on
+        // failure is essential as it is the authoritative location for the next retry.
         final int count = fsMetaS3LocationDao.delete(List.of(simpleMeta.getId()));
         LOGGER.debug("physicallyDelete() - simpleMeta: {}, dataVolume: {}, count: {}",
                 simpleMeta, dataVolume, count);
 
-        deleteCachedData(simpleMeta.getId());
+        if (!deleteCachedData(simpleMeta.getId())) {
+            LOGGER.warn("Unable to delete cached data for meta {}", simpleMeta.getId());
+        }
 
-        return new S3PhysicalDeleteOutcome(success, dataVolume, simpleMeta, deletedLocations);
+        return new S3PhysicalDeleteOutcome(true, dataVolume, simpleMeta, List.of(s3Location));
     }
 
     /// Deletes the locally cached source for a stream.
