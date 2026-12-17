@@ -4821,8 +4821,8 @@ Where each document goes (`plan`):
   (2026-11-18), the feed in a folder named after it (`.../ABC/ABC-FEED`), its own folder given back was read as a root
   elsewhere, and every role went in `ABC-FEED/ABC-FEED/V1.0` with no role folders. With forms, all roles in one form
   on the review's call (`Consent.chooseOrTypeEach`): per role, a choice of the folders each option gives, as the
-  layout would put the role's pipeline (`System/Feeds/Endpoint/Events/V1.0 (the feed's own folder, where the sibling
-  feeds' Events pipelines are)`, then the feed's own folder where the proposal differs), ending in `another folder
+  layout would put the role's pipeline (`System/Feeds/Endpoint/Events/V1.0 (the feed's folder)`, the why under it:
+  `The feed's own folder, where the sibling feeds' Events pipelines are.`; since 2026-12-17), then the feed's own folder where the proposal differs), ending in `another folder
   (type it)`, with a text field under it (`a<n>_typed`) for the folder to hold `<feed folder>/<version>`; the user
   never sees a root. Seen in chat 194: the old form offered `System/Feeds` (the folder holding the feed's) as a
   suggested answer with a free box, which read as the wrong place; the user typed "feed's location", which was
@@ -8736,8 +8736,11 @@ records hold no object of is left out.
   value, or with a header the value for parts lacking it). E.g.
   `Where each EventSource value comes from. Choose one for each (the first is proposed), or type another value. A
   header is read from each part's metadata, so parts may differ. Where a box asks a fallback, what you type there
-  goes with the record field or header chosen.` with a row `System/Environment`: `Header 'Environment': Production
-  (12 parts), Test (3 parts)` / `'Prod' (as given)` / `Another value (type it below)`.
+  goes with the record field or header chosen.` with a row `System/Environment`: `Header 'Environment' (2 values,
+  e.g. Production)` / `'Prod' (as given)` / `Another value (type it below)`; each value per part (`Header 'Environment':
+  Production (12 parts), Test (3 parts)`), a source some parts or records lack, and a standardised value's mapping are
+  in the chat's table above the forms (`What the sample shows of the required EventSource values:`, since 2026-12-17,
+  decided by the user: short form wording, the detail in the chat before the form).
   A required element's row (System/Name, Environment, Generator, Device in its first child's row read from a source)
   asks its fallback too, the value written where its source is empty, in the same row (decided by the user
   2026-12-13, replacing the fallback the save asked from step_sample's `event_source_empty`, which went stale in Haiku
@@ -8928,8 +8931,8 @@ records hold no object of is left out.
     is refused as any answer refused twice (kept as declined, the call refused; the optional values' kept as
     declined under `optional`). An option whose typed box is an optional fallback (a header every part carries, a
     record field every sampled record fills) sent blank is still that option alone. One whose fallback is needed
-    (above) sent blank is refused the same way (`System/Environment: 'Header 'Environment': Production (13 parts),
-    PreProduction (1 part); 1 of 15 parts lack it' leaves 1 part without a value: type one for them.`; for a record
+    (above) sent blank is refused the same way (`System/Environment: 'Header 'Environment' (2 values, e.g. Production),
+    in 14 of 15 parts' leaves 1 part without a value: type one for them.`; for a record
     field `... leaves 1 of 3 sampled records without a value: type one for them.`); an option carrying its own
     fallback (`, else '...'`) and optional values are unaffected.
 * **Refuses**: no samples and no stream_ids; a pattern of the agent's that took too long on the sample
