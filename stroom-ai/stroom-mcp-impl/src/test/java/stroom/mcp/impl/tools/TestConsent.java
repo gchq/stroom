@@ -157,9 +157,14 @@ class TestConsent {
                 .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
         consent.require(CALL, context, confirmation());
 
+        // The details shown in the chat right above the form, the form's message the one-line action (decided by the
+        // user 2026-12-17).
+        Mockito.verify(elicitations, Mockito.times(2)).showTable(Mockito.eq(7), Mockito.eq("create_feed"),
+                Mockito.startsWith("call-1" + UserQuestions.FORM_SEPARATOR + "details-"),
+                Mockito.eq("- **Feed name:** A"));
         Mockito.verify(elicitations, Mockito.times(2)).askUser(Mockito.eq(7), Mockito.eq("create_feed"),
                 Mockito.startsWith("call-1" + UserQuestions.FORM_SEPARATOR + "confirmation-"),
-                Mockito.eq("Create feed A\n\n- **Feed name:** A"), Mockito.anyMap());
+                Mockito.eq("Create feed A\n" + Consent.DETAILS_ABOVE), Mockito.anyMap());
     }
 
     @Test
@@ -170,7 +175,7 @@ class TestConsent {
         assertThat(accept.intros.getFirst()).contains("feed name: X");
         final Map<?, ?> value = (Map<?, ?>) ((Map<?, ?>) accept.forms.getFirst().get("properties")).get("value");
         assertThat(value.get("type")).isEqualTo("boolean");
-        assertThat(value.get("title")).isEqualTo("Create feed X");
+        assertThat(value.get("title")).isEqualTo(Consent.CONFIRM);
 
         final Questions no = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", false)));
         assertThatThrownBy(() -> consent.require(CALL, no.context(), Consent.Request.confirmation("create_feed",
@@ -211,7 +216,7 @@ class TestConsent {
     }
 
     // Decided by the user 2026-12-07: a summary too long for a heading is said whole in the message, its field a short
-    // prompt, not the summary cut off.
+    // prompt, not the summary cut off; and 2026-12-17: every yes or no field so, never repeating the message.
     @Test
     void aSummaryTooLongForAHeadingHasAShortPrompt() {
         final String summary = "Save the mapping rebuilt from XSLT 'Acme-VPN-V1.0' (mappings), and the XSLT "
@@ -222,14 +227,15 @@ class TestConsent {
         consent.require(CALL, approve.context(), Consent.Request.approval("rebuild_mapping", summary, Map.of()));
         assertThat(approve.intros.getFirst()).startsWith(summary);
         final Map<?, ?> approval = (Map<?, ?>) ((Map<?, ?>) approve.forms.getFirst().get("properties")).get("value");
-        assertThat(approval.get("title")).isEqualTo("Do you approve this?");
+        assertThat(approval.get("title")).isEqualTo(Consent.APPROVE);
         assertThat(approval.containsKey("description")).isFalse();
 
         final Questions agree = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
         consent.require(CALL, agree.context(), Consent.Request.confirmation("rebuild_mapping", summary, Map.of()));
         final Map<?, ?> confirmation = (Map<?, ?>) ((Map<?, ?>) agree.forms.getFirst().get("properties"))
                 .get("value");
-        assertThat(confirmation.get("title")).isEqualTo("Do you agree to this?");
+        assertThat(confirmation.get("title")).isEqualTo(Consent.CONFIRM);
+        assertThat(confirmation.containsKey("description")).isFalse();
     }
 
     // A question of a several-question form with a detail: its heading the question, the detail under it.
@@ -304,6 +310,8 @@ class TestConsent {
         assertThat(field.get("default")).isEqualTo("FIREWALL-EDGE-V1.0");
         assertThat(field.containsKey("examples")).isFalse();
         assertThat(field.get("title")).isEqualTo("Feed name");
+        // Short, not repeating the proposal the field is filled with (decided by the user 2026-12-17).
+        assertThat(field.get("description")).isEqualTo(Consent.PROPOSAL_STANDS);
         assertThat(consent.edited(context, "name", "FIREWALL-EDGE-V1.0")).isEqualTo("ACME-FW-V1.0");
         assertThat(consent.changes(context)).isEqualTo(Map.of("name",
                 new Consent.Change("FIREWALL-EDGE-V1.0", "ACME-FW-V1.0")));
@@ -337,6 +345,7 @@ class TestConsent {
         final Map<?, ?> field = (Map<?, ?>) properties.get("amendments");
         assertThat(field.get("type")).isEqualTo("string");
         assertThat(field.get("title")).isEqualTo("Your answer");
+        assertThat(String.valueOf(field.get("description"))).doesNotContain("Accept all 2 event types", "Decline");
         // Offered as an answer to choose (a button in Stroom AI's chat), not filling the box.
         assertThat(field.get("examples")).isEqualTo(List.of("Accept all 2 event types"));
         assertThat(field.containsKey("default")).isFalse();
@@ -767,6 +776,106 @@ class TestConsent {
                 .containsExactly(pipeline);
         assertThat(Consent.formMessage("Create feed X", Map.of("name", "X"), List.of(pipeline)))
                 .isEqualTo("Create feed X\n\n- name: X");
+    }
+
+    // Decided by the user 2026-12-17: in Stroom AI's chat a confirmation's details are shown in the chat right above
+    // its form, in the same call, and the form says only the action.
+    @Test
+    void aConfirmationsDetailsAreShownInTheChatAboveItsOneLineForm() {
+        final DocRef template = new DocRef("Pipeline", "b123a852-baaf-4ead-866f-96f756da1dea", "Event Data (JSON)");
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put("build", "b1");
+        details.put("template", "Event Data (JSON)");
+        details.put("sets", List.of("splitFilter.splitCount", "xsltFilter.xslt"));
+        details.put("columns", Consent.Listed.inline(List.of("EventTime", "UserId")));
+        details.put("steps", new Consent.Listed(List.of("first", "second")));
+        final Consent.Request request = Consent.Request.confirmation("create_pipeline",
+                        "Create pipeline 'P1' from template 'Event Data (JSON)'", details)
+                .withDocuments(template);
+        final ChatShowing chat = new ChatShowing(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
+        final ToolCall call = new ToolCall("call-9", "create_pipeline", "{}");
+
+        // The run stops while the form waits; the call made again with the answer goes on.
+        assertThatThrownBy(() -> consent.require(call, chat.context(), request))
+                .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
+        consent.require(call, chat.context(), request);
+
+        final String link = "[Event Data \\(JSON\\)](?action=open-doc&docType=Pipeline&docUuid="
+                            + "b123a852-baaf-4ead-866f-96f756da1dea)";
+        // Shown once, however often the call is made again.
+        assertThat(chat.shown).containsExactly("- **Build:** b1\n"
+                                               + "- **Template:** " + link + "\n"
+                                               + "- **Sets:** splitFilter.splitCount, xsltFilter.xslt\n"
+                                               + "- **Columns:** EventTime, UserId\n"
+                                               + "- Steps:\n  - First\n  - Second");
+        assertThat(chat.shownIds).singleElement().asString().startsWith("call-9" + UserQuestions.FORM_SEPARATOR
+                                                                        + "details-");
+        assertThat(chat.intros).containsOnly("Create pipeline 'P1' from template '" + link + "'\n"
+                                             + Consent.DETAILS_ABOVE);
+        final Map<String, Object> field = asMap(asMap(chat.forms.getFirst().get("properties")).get("value"));
+        assertThat(field).containsEntry("title", Consent.CONFIRM).doesNotContainKey("description");
+    }
+
+    @Test
+    void aSummarysOtherLinesAndALongFirstLineAreShownInTheChatNotTheForm() {
+        final String first = "Use the Elasticsearch index template 'acme-template' for the index 'acme-events-v1' "
+                             + "on cluster 'ES_DEV', which the indexing pipeline writes every Event to";
+        assertThat(first).hasSizeGreaterThan(150);
+        final ChatShowing chat = new ChatShowing(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
+
+        consent.require(CALL, chat.answered(), Consent.Request.approval("create_processor_filter", first
+                                                                            + "\nApprove only once it is committed.",
+                Map.of()));
+
+        assertThat(chat.shown).containsExactly(first + "\nApprove only once it is committed.");
+        assertThat(chat.intros.getFirst()).isEqualTo(Consent.heading(first) + "\n" + Consent.DETAILS_ABOVE)
+                .endsWith("…\n" + Consent.DETAILS_ABOVE);
+    }
+
+    @Test
+    void aConfirmationWithNothingMoreToSayOrBoundToWhatTheChatShowedShowsNothingMore() {
+        // Its form says it all.
+        final ChatShowing plain = new ChatShowing(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value",
+                true)));
+        consent.require(CALL, plain.answered(), Consent.Request.confirmation("create_feed", "Create feed A",
+                Map.of()));
+        assertThat(plain.shown).isEmpty();
+        assertThat(plain.intros).containsExactly("Create feed A");
+
+        // A layout, a template or a table the chat showed already: the form refers to it, nothing shown twice.
+        final ChatShowing bound = new ChatShowing(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value",
+                true)));
+        consent.require(CALL, bound.answered(), Consent.Request.approval("promote_build",
+                "Promote build 'b1' as shown in the chat", Map.of("build", "b1", "folders",
+                        List.of("/Feeds"))).boundTo("the layout"));
+        assertThat(bound.shown).isEmpty();
+        assertThat(bound.intros).containsExactly("Promote build 'b1' as shown in the chat");
+    }
+
+    @Test
+    void aChatThatShowsNothingAfterAllHasTheDetailsInTheForm() {
+        final ChatShowing chat = new ChatShowing(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)),
+                false);
+        consent.require(CALL, chat.answered(), confirmation());
+        assertThat(chat.intros).containsExactly("Create feed A\n\n- feed name: A");
+    }
+
+    // An MCP client: the details stay in the form's message (decided for now, 2026-12-17: no second call for every
+    // confirmation), a line each, no list inside a list, a Listed value never cut.
+    @Test
+    void anMcpClientsFormHasItsDetailsALineEach() {
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put("columns", Consent.Listed.inline(List.of("EventTime", "UserId")));
+        details.put("steps", new Consent.Listed(List.of("first", "second")));
+        final Questions questions = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value",
+                true)));
+
+        consent.require(CALL, questions.context(), Consent.Request.confirmation("verify_index",
+                "Create the verification dashboard 'D'", details));
+
+        assertThat(questions.intros).containsExactly("Create the verification dashboard 'D'\n\n"
+                                                     + "- columns: EventTime, UserId\n"
+                                                     + "- steps:\n  first\n  second");
     }
 
     @Test
@@ -1256,6 +1365,77 @@ class TestConsent {
             callIds.add(callId);
             forms.add(form);
             return Optional.ofNullable(answer).orElseThrow();
+        }
+    }
+
+
+    // Stroom AI's chat, while the user watches it: what a call shows is shown once for it (as McpElicitations keeps
+    // it), and a form waits for its answer the first time it is asked, the call made again with it.
+    private static final class ChatShowing implements UserQuestions {
+
+        private final ElicitResult answer;
+        private final boolean shows;
+        private final List<String> shown = new ArrayList<>();
+        private final List<String> shownIds = new ArrayList<>();
+        private final List<String> intros = new ArrayList<>();
+        private final List<Map<String, Object>> forms = new ArrayList<>();
+        private final List<String> waited = new ArrayList<>();
+        private boolean waits = true;
+
+        private ChatShowing(final ElicitResult answer) {
+            this(answer, true);
+        }
+
+        private ChatShowing(final ElicitResult answer, final boolean shows) {
+            this.answer = answer;
+            this.shows = shows;
+        }
+
+        private ToolCallContext context() {
+            return ToolCallContext.builder(ToolSession.chat(7)).userQuestions(this).build();
+        }
+
+        // As context(), its forms answered at once.
+        private ToolCallContext answered() {
+            waits = false;
+            return context();
+        }
+
+        @Override
+        public boolean canAsk() {
+            return true;
+        }
+
+        @Override
+        public boolean canShow() {
+            return true;
+        }
+
+        @Override
+        public boolean show(final String toolName, final String callId, final String key, final String markdown) {
+            if (!shows) {
+                return false;
+            }
+            final String id = UserQuestions.formCallId(callId, key);
+            if (!shownIds.contains(id)) {
+                shownIds.add(id);
+                shown.add(markdown);
+            }
+            return true;
+        }
+
+        @Override
+        public ElicitResult ask(final String toolName,
+                                final String callId,
+                                final String intro,
+                                final Map<String, Object> form) {
+            intros.add(intro);
+            forms.add(form);
+            if (waits && !waited.contains(callId)) {
+                waited.add(callId);
+                throw new AiChatRunManager.WaitingForUserException("waiting");
+            }
+            return answer;
         }
     }
 

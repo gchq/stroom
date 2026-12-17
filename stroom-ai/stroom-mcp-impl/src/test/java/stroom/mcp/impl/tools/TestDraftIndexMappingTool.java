@@ -1027,7 +1027,7 @@ class TestDraftIndexMappingTool {
 
         assertThat(drafted).containsEntry("status", "needs_showing").containsKey("fields_not_in_sample");
         assertThat((List<String>) drafted.get("fields_not_in_sample")).contains("acme.ticket <- " + source);
-        assertThat(user.chat()).noneMatch(said -> said.startsWith(ChatTableUser.TABLE))
+        assertThat(user.chat()).noneMatch(said -> said.startsWith(ChatTableUser.TABLE + "## Index fields"))
                 .noneMatch(said -> said.startsWith(ChatTableUser.FORM + "Index plan"));
     }
 

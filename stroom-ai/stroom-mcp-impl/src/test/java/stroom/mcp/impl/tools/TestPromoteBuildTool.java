@@ -1361,7 +1361,7 @@ class TestPromoteBuildTool {
         // The approval is the only form, and shows it in full.
         assertThat(user.shown()).singleElement().satisfies(form -> assertThat(form)
                 .startsWith("Promote build '" + BUILD + "' as shown in the chat")
-                .contains("- changed in production since copied:\n  - " + said));
+                .contains("- changed in production since copied:\n  " + said));
         // Declined: nothing promoted, production as it was.
         assertThat(((DocumentationDoc) world.docs.get("x-prod")).getData()).isEqualTo(NOTES_BY_HAND);
         assertThat(world.nodes).containsKey("x-copy");

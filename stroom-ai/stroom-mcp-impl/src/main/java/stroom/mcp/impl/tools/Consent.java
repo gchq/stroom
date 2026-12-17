@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.ElicitationSchema;
 import stroom.ai.impl.McpElicitations;
+import stroom.ai.impl.tools.FormText;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -126,6 +127,18 @@ public class Consent {
     private static final int LINKED_MESSAGE_LIMIT = 1_500;
     // Characters of one detail's value in a form.
     private static final int DETAIL_LIMIT = 160;
+    // Characters of one detail's value shown in the chat above its form ([#chatDetails]).
+    private static final int CHAT_DETAIL_LIMIT = 600;
+    /// The title of an approval's yes or no field.
+    public static final String APPROVE = "Approve";
+    /// The title of a confirmation's yes or no field.
+    public static final String CONFIRM = "Confirm";
+    /// The description of a field prefilled with a proposed value, e.g. a name.
+    public static final String PROPOSAL_STANDS = "Change it if you want; left empty, the proposal stands.";
+    /// What a confirmation's form says in Stroom AI's chat where its details are shown right above it.
+    public static final String DETAILS_ABOVE = "Details are in the chat above.";
+    // What tells a confirmation's details shown in the chat apart from anything else its call shows.
+    private static final String DETAILS_KEY = "details";
     private static final int HEADING_LIMIT = 150;
     /// The most lines of a list a form's message shows ([#firstLines]); the rest are in the chat.
     public static final int LINES_SHOWN = 5;
@@ -181,16 +194,91 @@ public class Consent {
             audit(context.session(), request.kind().word(), request, "refused: no form can be shown", false);
             throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), call.name(), request.summary()));
         }
-        final String message = formMessage(request.summary(), request.details(), request.documents());
+        // A request bound to what the chat showed (a layout, a template, a table) has its detail there already.
+        final boolean shownAlready = request.binding() != null;
         final Map<String, Object> schema = schema(request);
-        final String problem = ElicitationSchema.check(message, schema);
+        final String problem = ElicitationSchema.check(message(context, request, shownAlready), schema);
         if (problem == null) {
-            ask(call, context, request, message, schema, state);
+            ask(call, context, request, shown(call, context, request, shownAlready), schema, state);
         } else if (!request.editable().isEmpty()) {
-            confirmShown(call, context, request, state);
+            confirmShown(call, context, request, shownAlready, state);
         } else {
             refuseUnshown(context, request, problem);
         }
+    }
+
+    // The form's message: in Stroom AI's chat, the one-line action, its details shown in the chat right above it
+    // ([#shown]); elsewhere the summary with its details, short ([#formMessage(String, Map, List)]).
+    private static String message(final ToolCallContext context, final Request request, final boolean shownAlready) {
+        if (!context.userQuestions().canShow()) {
+            return formMessage(request.summary(), request.details(), request.documents());
+        }
+        final String headline = linked(heading(request.summary()), request.documents());
+        return shownAlready || chatDetails(request).isEmpty()
+                ? headline
+                : headline + "\n" + DETAILS_ABOVE;
+    }
+
+    // The form's message, as [#message], its details shown in Stroom AI's chat first, once for the call (decided by
+    // the user 2026-12-17: forms short, supporting information in the chat before them, as a table and its form are
+    // shown in one call). The call made again with the form's answer doesn't show them twice. Where the chat shows
+    // nothing after all, the details go in the form's message, as elsewhere.
+    private static String shown(final ToolCall call,
+                                final ToolCallContext context,
+                                final Request request,
+                                final boolean shownAlready) {
+        final String message = message(context, request, shownAlready);
+        final String details = chatDetails(request);
+        if (!context.userQuestions().canShow() || shownAlready || details.isEmpty()) {
+            return message;
+        }
+        final String key = DETAILS_KEY + "-" + digest(request.action(), request.details(), request.binding(),
+                request.options(), request.questions()).substring(0, 16);
+        return context.userQuestions().show(call.name(), call.id(), key, details)
+                ? message
+                : formMessage(request.summary(), request.details(), request.documents());
+    }
+
+    /// What Stroom AI's chat shows right above a confirmation's or approval's form, as Markdown: the summary's
+    /// first line where the form's message cuts it, the summary's other lines, then each detail as a list line
+    /// (`- **Label:** value`), a document named a link that opens it. Empty where the form's message says it all.
+    ///
+    /// @param request The confirmation or approval.
+    /// @return What the chat shows, or empty.
+    static String chatDetails(final Request request) {
+        final List<String> lines = new ArrayList<>();
+        final List<String> summary = NullSafe.string(request.summary()).strip().lines().toList();
+        if (!summary.isEmpty() && summary.getFirst().strip().length() > HEADING_LIMIT) {
+            lines.add(summary.getFirst().strip());
+        }
+        summary.stream().skip(1).map(String::strip).filter(NullSafe::isNonBlankString).forEach(lines::add);
+        if (!request.details().isEmpty() && !lines.isEmpty()) {
+            lines.add("");
+        }
+        request.details().forEach((key, value) -> lines.add("- " + key + ":" + chatValue(value,
+                request.documents())));
+        return lines.isEmpty()
+                ? ""
+                : FormText.forChat(linked(String.join("\n", lines), request.documents()));
+    }
+
+    // A detail's value as the chat shows it, after its label: a [Listed] in full (on one line, or a line each), a
+    // document's name a link, anything else on one line, cut only where very long.
+    private static String chatValue(final Object value, final List<DocRef> documents) {
+        if (value instanceof final Listed listed) {
+            return listed.isInline()
+                    ? " " + String.join(", ", listed)
+                    : String.join("", listed.stream().map(item -> "\n  - " + item).toList());
+        }
+        final String text = oneLine(value);
+        final String shown = text.length() <= CHAT_DETAIL_LIMIT
+                ? text
+                : cutAtWord(text, CHAT_DETAIL_LIMIT) + "…";
+        return " " + documents.stream()
+                .filter(docRef -> shown.equals(docRef.getName()))
+                .findFirst()
+                .map(Consent::docLink)
+                .orElse(shown);
     }
 
     /// Whether a tool takes the user's answer to one of its questions as said in the chat (an argument the agent
@@ -1266,8 +1354,11 @@ public class Consent {
         return Optional.ofNullable(state(context).chosen.get(key));
     }
 
-    /// What a form shows: the summary and its details, short. A form is a question, not a document: what the user
-    /// reviews at length (a template, a layout) is shown in the chat first. Seen in testing: an index template's
+    /// What a form shows where its details can't be shown in the chat above it (an MCP client: Stroom AI's chat shows
+    /// them there, the form saying only the action; decided by the user 2026-12-17): the summary and its details,
+    /// short, a line each (a [Listed] value's items each on a line of their own, indented, never a list inside a
+    /// list). A form is a question, not a document: what the user reviews at length (a template, a layout) is shown
+    /// in the chat first. Seen in testing: an index template's
     /// confirmation ran to 2,000 characters (every field, every note, the component templates), the client declined
     /// the form as too long, and the user could never agree the template. Each detail is cut short, and details
     /// past [#FORM_MESSAGE_LIMIT] are left to the chat; a form cut so is logged, as its caller's details should be
@@ -1308,7 +1399,7 @@ public class Consent {
                 final String line = listed.isInline()
                         ? "- " + key + ": " + String.join(", ", listed)
                         : "- " + key + ":" + String.join("", listed.stream()
-                                .map(item -> "\n  - " + item)
+                                .map(item -> "\n  " + item)
                                 .toList());
                 lines.add(line);
                 linkedLines.add(line);
@@ -1489,6 +1580,7 @@ public class Consent {
     private void confirmShown(final ToolCall call,
                               final ToolCallContext context,
                               final Request request,
+                              final boolean shownAlready,
                               final CallState state) {
         final List<String> values = new ArrayList<>();
         request.editable().values().forEach(value -> values.add(value.title() + ": " + value.proposed()));
@@ -1512,14 +1604,13 @@ public class Consent {
         final Request confirming = new Request(request.kind(), request.action(), request.summary(), details,
                 Map.of(), request.documents(), NullSafe.string(request.binding()) + "\nshown " + shownId,
                 request.options(), request.questions());
-        final String message = formMessage(confirming.summary(), confirming.details(), confirming.documents());
         final Map<String, Object> schema = schema(confirming);
-        final String problem = ElicitationSchema.check(message, schema);
+        final String problem = ElicitationSchema.check(message(context, confirming, shownAlready), schema);
         if (problem != null) {
             refuseUnshown(context, request, problem);
             return;
         }
-        ask(call, context, confirming, message, schema, state);
+        ask(call, context, confirming, shown(call, context, confirming, shownAlready), schema, state);
     }
 
     // A confirmation whose form can't be shown (too large however it is cut, or the client couldn't show it) is
@@ -1603,20 +1694,12 @@ public class Consent {
         if (request.editable().isEmpty() && request.questions().isEmpty()) {
             final Map<String, Object> field = new LinkedHashMap<>();
             field.put("type", "boolean");
-            final String summary = NullSafe.string(request.summary()).strip();
-            if (summary.lines().findFirst().orElse("").length() <= HEADING_LIMIT) {
-                field.put("title", NullSafe.nonBlankStringElse(heading(summary), request.kind() == Kind.APPROVAL
-                        ? "Approve"
-                        : "Confirm"));
-                // Short: the form's message carries the summary.
-                field.put("description", heading(summary, DESCRIPTION_LIMIT));
-            } else {
-                // Too long for a heading: a short prompt, the summary said whole in the message above it, not cut
-                // off here (decided by the user 2026-12-07: forms carry a short prompt beside a longer message).
-                field.put("title", request.kind() == Kind.APPROVAL
-                        ? "Do you approve this?"
-                        : "Do you agree to this?");
-            }
+            // A short title and no description: the form's message says what is agreed, never repeated here
+            // (decided by the user 2026-12-17: seen in chats 220-235, the summary was the field's title and its
+            // description too).
+            field.put("title", request.kind() == Kind.APPROVAL
+                    ? APPROVE
+                    : CONFIRM);
             properties.put("value", field);
             required.add("value");
             request.options().forEach((name, option) -> {
@@ -1636,18 +1719,17 @@ public class Consent {
                     // empty answer, so one they must give (decided by the user 2026-12-08: the catalogue's timeline
                     // roles question, a drop-down before).
                     field.put("examples", editable.suggested());
-                    field.put("description", "Choose one, or type your own. Decline to stop.");
+                    field.put("description", "Choose one, or type your own.");
                     required.add(name);
                 } else if (editable.isSuggested()) {
                     // Shown as a button, with a box for the user's own words under it (asked for by the user,
                     // 2026-11-21: the catalogue's accept a button again, as classify_kinds' was, not a prefilled box).
                     field.put("examples", editable.suggested());
-                    field.put("description", "Choose \"" + editable.proposed() + "\", or type your own; left empty, "
-                                             + "it stands. Decline to stop.");
+                    field.put("description", "Choose it, or type your own; left empty, it stands.");
                 } else {
+                    // Prefilled with the proposal, which the field's description doesn't repeat.
                     field.put("default", editable.proposed());
-                    field.put("description", "Proposed: " + editable.proposed() + ". Accept to confirm it, or change "
-                                             + "it first; left empty, the proposal stands. Decline to stop.");
+                    field.put("description", PROPOSAL_STANDS);
                 }
                 properties.put(name, field);
             });
@@ -1774,16 +1856,21 @@ public class Consent {
     }
 
     private static String shortDetail(final Object value) {
+        final String text = oneLine(value);
+        return text.length() <= DETAIL_LIMIT
+                ? text
+                : cutAtWord(text, DETAIL_LIMIT) + "…";
+    }
+
+    // A detail's value on one line: a list's items separated by commas, runs of white space a single space.
+    private static String oneLine(final Object value) {
         final String raw;
         if (value instanceof final Collection<?> collection) {
             raw = String.join(", ", collection.stream().map(ToolText::str).toList());
         } else {
             raw = ToolText.str(value);
         }
-        final String text = String.join(" ", raw.strip().split("\\s+"));
-        return text.length() <= DETAIL_LIMIT
-                ? text
-                : cutAtWord(text, DETAIL_LIMIT) + "…";
+        return String.join(" ", raw.strip().split("\\s+"));
     }
 
     // The text cut at the last word break before the limit, without a trailing ',', ';' or ':'.
