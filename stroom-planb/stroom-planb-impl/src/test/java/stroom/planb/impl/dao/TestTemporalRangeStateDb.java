@@ -44,6 +44,8 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -280,6 +282,66 @@ class TestTemporalRangeStateDb {
             db.runRetention(Instant.now(), true);
             assertThat(db.count()).isEqualTo(0);
         }
+    }
+
+    /// Looks up keys in a range that ends at the range type's maximum value, including the
+    /// range's start, for every temporal precision (gh-6265).
+    ///
+    /// @param rangeType The range type under test.
+    /// @param rootDir   A temporary directory for the stores.
+    @ParameterizedTest
+    @EnumSource(RangeType.class)
+    void testGetStateWithMaxRangeEnd(final RangeType rangeType,
+                                     @TempDir final Path rootDir) throws IOException {
+        final long maxValue = switch (rangeType) {
+            case BYTE -> 0xFFL;
+            case SHORT -> 0xFFFFL;
+            case INT -> 0xFFFF_FFFFL;
+            case LONG -> Long.MAX_VALUE;
+        };
+        final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
+        final Key lowKey = new Key(0L, 9L, refTime);
+        final Key highKey = new Key(10L, maxValue, refTime);
+
+        for (final TemporalPrecision temporalPrecision : TemporalPrecision.values()) {
+            final TemporalRangeStateSettings settings = new TemporalRangeStateSettings.Builder()
+                    .keySchema(new TemporalRangeKeySchema.Builder()
+                            .rangeType(rangeType)
+                            .temporalPrecision(temporalPrecision)
+                            .build())
+                    .build();
+            final Path dbPath = Files.createDirectory(rootDir.resolve(temporalPrecision.name()));
+
+            try (final TemporalRangeStateDb db = TemporalRangeStateDb
+                    .create(dbPath, BYTE_BUFFERS, getDoc(settings), false)) {
+                db.write(writer -> {
+                    db.insert(writer, new TemporalRangeState(lowKey, ValString.create("low")));
+                    db.insert(writer, new TemporalRangeState(highKey, ValString.create("high")));
+                });
+
+                for (final long key : new long[]{0L, 9L}) {
+                    checkStateValue(db, key, refTime, "low");
+                }
+                for (final long key : new long[]{10L, 11L, maxValue - 1, maxValue}) {
+                    checkStateValue(db, key, refTime, "high");
+                    checkStateValue(db, key, refTime.plusSeconds(1), "high");
+                    checkState(db, key, refTime.minusSeconds(1), false);
+                }
+            }
+        }
+    }
+
+    private void checkStateValue(final TemporalRangeStateDb db,
+                                 final long key,
+                                 final Instant effectiveTime,
+                                 final String expectedValue) {
+        final TemporalRangeState state = db.getState(new TemporalRangeStateRequest(key, effectiveTime));
+        assertThat(state)
+                .as("key %s at %s", key, effectiveTime)
+                .isNotNull();
+        assertThat(state.val().toString())
+                .as("key %s at %s", key, effectiveTime)
+                .isEqualTo(expectedValue);
     }
 
     private void testWrite(final Path dbDir) {
