@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -42,11 +43,10 @@ final class EventSourceStandard {
 
     /// The agent's proposal: each element to the value written and the variants written as it.
     static final String ARG = "event_source_standard";
-    /// The most distinct values a header or record field may hold in the sample to be standardised. Chosen
-    /// conservatively (2026-12-17): an organisation, environment, classification or product name takes a handful of
-    /// spellings; a source with more (host names, addresses, ids) is high-cardinality, where variants are real
-    /// values, not spellings of one.
-    static final int MOST_VALUES = 10;
+    /// The most distinct values a header or record field may hold in the sample to be standardised (decided by the
+    /// user 2026-12-17): an organisation, environment or product name takes a handful of spellings; a source with
+    /// more (host names, addresses, ids) is high-cardinality, where variants are real values, not spellings of one.
+    static final int MOST_VALUES = 5;
     /// How the option reading a standardised source as it is written ends.
     static final String AS_READ = ", as read";
 
@@ -92,6 +92,11 @@ final class EventSourceStandard {
                                           + "values read that are written as it");
                 }
                 for (final String variant : others) {
+                    if (addsWords(variant, value)) {
+                        throw new ToolRefusal(ARG + " for " + element + ": '" + variant + "' holds every word of '"
+                                              + value + "' and more, so writing it as '" + value + "' would lose "
+                                              + "those words (a marking's qualifier, say); leave it as read");
+                    }
                     final String before = variants.put(variant, value);
                     if (before != null || groups.containsKey(variant)) {
                         throw new ToolRefusal(ARG + " for " + element + ": '" + variant + "' is in two groups; "
@@ -265,6 +270,25 @@ final class EventSourceStandard {
                                                       final Map<String, String> written) {
         return new EventSourceForm.Answer(answer.field(), answer.header(), answer.value(), answer.orFields(),
                 written);
+    }
+
+    // Whether a value read holds every word of the value it would be written as, and more (decided by the user
+    // 2026-12-17, lest a qualifier be lost, e.g. 'OFFICIAL: Sensitive' written as 'OFFICIAL'). Words are runs of
+    // letters and digits, in any case.
+    static boolean addsWords(final String variant, final String value) {
+        final Set<String> read = words(variant);
+        final Set<String> written = words(value);
+        return read.containsAll(written) && read.size() > written.size();
+    }
+
+    private static Set<String> words(final String text) {
+        final Set<String> out = new LinkedHashSet<>();
+        for (final String word : NullSafe.string(text).toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
+            if (!word.isEmpty()) {
+                out.add(word);
+            }
+        }
+        return out;
     }
 
     private static ToolRefusal shape() {

@@ -56,6 +56,32 @@ class TestEventSourceStandard {
     }
 
     @Test
+    void aValueReadHoldingEveryWordOfItsValueAndMoreIsRefusedLestAQualifierBeLost() {
+        // Seen as a risk by the user (2026-12-17): a marking's qualifier dropped, e.g. OFFICIAL: Sensitive as OFFICIAL.
+        assertThatThrownBy(() -> EventSourceStandard.read(Map.of("System/Classification/Text", Map.of("OFFICIAL",
+                List.of("OFFICIAL: Sensitive"))), List.of("System/Classification/Text")))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("'OFFICIAL: Sensitive' holds every word of 'OFFICIAL' and more");
+        assertThatThrownBy(() -> EventSourceStandard.read(Map.of(ORGANISATION, Map.of("Microsoft",
+                List.of("Microsoft Corporation"))), CANDIDATES))
+                .hasMessageContaining("'Microsoft Corporation' holds every word of 'Microsoft' and more");
+
+        // Other spellings of the same words, or other words in place of some, are still standardised.
+        assertThat(EventSourceStandard.read(Map.of(ORGANISATION, Map.of("Contoso Ltd",
+                List.of("Contoso Limited", "CONTOSO LTD", "Contoso Ltd."))), CANDIDATES).get(ORGANISATION))
+                .containsOnlyKeys("Contoso Limited", "CONTOSO LTD", "Contoso Ltd.");
+        // Fewer words than its value is no qualifier lost.
+        assertThat(EventSourceStandard.read(Map.of(ORGANISATION, Map.of("Contoso Ltd", List.of("Contoso"))),
+                CANDIDATES).get(ORGANISATION)).containsOnlyKeys("Contoso");
+    }
+
+    @Test
+    void atMostFiveValuesInASourceAreStandardised() {
+        // Lowered from 10 by the user (2026-12-17).
+        assertThat(EventSourceStandard.MOST_VALUES).isEqualTo(5);
+    }
+
+    @Test
     void anEmptyGroupAVariantInTwoGroupsAndAnElementNoHeaderFillsAreRefused() {
         assertThatThrownBy(() -> EventSourceStandard.read(Map.of(ORGANISATION, Map.of("Contoso Ltd", List.of())),
                 CANDIDATES))
@@ -69,7 +95,7 @@ class TestEventSourceStandard {
                 .hasMessageContaining("needs a list");
         final Map<String, Object> twice = new LinkedHashMap<>();
         twice.put("Contoso Ltd", List.of("Contoso Limited"));
-        twice.put("Contoso", List.of("Contoso Limited"));
+        twice.put("Contoso Pty", List.of("Contoso Limited"));
         assertThatThrownBy(() -> EventSourceStandard.read(Map.of(ORGANISATION, twice), CANDIDATES))
                 .hasMessageContaining("'Contoso Limited' is in two groups");
         assertThatThrownBy(() -> EventSourceStandard.read(Map.of("Tags", Map.of("a", List.of("b"))), CANDIDATES))
