@@ -2705,11 +2705,19 @@ class TestCatalogueEventTypesTool {
         // came too late; the catalogue refused the event type of records whose source type processing's cut hides.
         withCutSourceType();
         final BuildToolCalls.FormUser user = user(Map.of("choice", "Keep them whole (raise the JSON parser's limit "
-                                                                   + "to 30,000 characters)"));
+                                                                   + "to 30,000 characters) (recommended)"));
 
+        // A client over /mcp: the long fields shown first (decided by the user 2026-12-17), the form on the next call
+        // (within ShownAgain.SHOWN_FRESH_MS of the table being shown, on the clock it is marked by).
+        now.set(System.currentTimeMillis());
+        final Map<String, Object> showing = call(cutSourceTypeProposal(), user.context());
+        assertThat(showing).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(showing.get("table"))).startsWith("Values longer than Stroom's JSON parser keeps");
+        assertThat(user.shown()).isEmpty();
         final Map<String, Object> checked = call(cutSourceTypeProposal(), user.context());
 
-        assertThat(user.shown()).singleElement().asString().contains("longer than Stroom's JSON parser keeps");
+        assertThat(user.shown()).singleElement().asString().contains("longer than Stroom's JSON parser keeps")
+                .endsWith("The fields are listed above.");
         assertThat(world.records().longValues(BUILD)).hasValueSatisfying(kept -> assertThat(kept)
                 .containsEntry("choice", "whole").containsEntry("limit", 30_000));
         assertThat(checked).containsEntry("recorded", true).doesNotContainKey("refused")

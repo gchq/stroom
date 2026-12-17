@@ -75,7 +75,7 @@ class TestLongValues {
                 "records", 1));
 
         assertThat(LongValues.answers(longest, LongValues.LongField.of(longest, Map.of(), Map.of())))
-                .containsExactly(Map.entry("Cut them at 10,000 characters", LongValues.CUT),
+                .containsExactly(Map.entry("Cut them at 10,000 characters (recommended)", LongValues.CUT),
                         Map.entry("Keep them whole (raise the JSON parser's limit to 60,000 characters)",
                                 LongValues.WHOLE));
         assertThat(LongValues.answers(List.of(Map.of("field", "body", "length", 12_000)), List.of()))
@@ -121,8 +121,27 @@ class TestLongValues {
                         "Recommended: keep them whole, as what reads 'event' goes otherwise on the records where it "
                         + "is cut.");
         assertThat(LongValues.answers(longest, fields)).containsExactly(
-                Map.entry("Keep them whole (raise the JSON parser's limit to 50,000 characters)", LongValues.WHOLE),
+                Map.entry("Keep them whole (raise the JSON parser's limit to 50,000 characters) (recommended)",
+                        LongValues.WHOLE),
                 Map.entry("Cut them at 10,000 characters", LongValues.CUT));
+        // The form's message short, the fields and the recommendation shown before it (decided by the user
+        // 2026-12-17; seen in the 2026-12-17 audit: per-field detail and a 'Recommended' line in a 316-character
+        // message).
+        assertThat(LongValues.shortQuestion(longest, fields)).isEqualTo("Some values are longer than Stroom's JSON "
+                                                                        + "parser keeps (10,000 characters; the "
+                                                                        + "longest 25,000). Keep them whole or cut "
+                                                                        + "them? The fields are listed above.");
+        assertThat(LongValues.detail(longest, fields)).isEqualTo("""
+                Values longer than Stroom's JSON parser keeps (10,000 characters):
+
+                | Field | Sample records | If cut |
+                |---|---|---|
+                | event | 42 | JSON read field by field: cut, it can't be read at all on those records, so these \
+                fail there: drop rule Operational's condition on event.logger_name; the mapped field event.user (rule \
+                'security'). |
+                | detail | 1 | free text: cut, only its end is lost. |
+
+                Recommended: keep them whole, as what reads 'event' goes otherwise on the records where it is cut.""");
         assertThat(fields.getFirst().lostWhenCut()).contains("inside 'event' (42 sample records): drop rule "
                                                              + "Operational's condition on event.logger_name; the "
                                                              + "mapped field event.user (rule 'security')");
@@ -232,6 +251,14 @@ class TestLongValues {
         assertThat(LongValues.question(longest, fields)).contains("or leave the binary data out?",
                 "'url' (2 sample records) holds binary data (image/png, 30.0 KB): leave out recommended.",
                 "'body' (1 sample record) is free text");
+        assertThat(LongValues.shortQuestion(longest, fields)).endsWith("Keep them whole, cut them, or leave the "
+                                                                       + "binary data out? The fields are listed "
+                                                                       + "above.");
+        assertThat(LongValues.detail(longest, fields)).contains(
+                "| url | 2 | binary data (image/png, 30.0 KB): leave out recommended. |",
+                "| body | 1 | free text: cut, only its end is lost. |", "Recommended: leave the binary data out");
+        assertThat(LongValues.answers(longest, fields).keySet()).first().asString()
+                .isEqualTo("Leave the binary data out (write each value's media type and length) (recommended)");
         assertThat(LongValues.answers(longest, fields)).hasSize(3).containsValues(LongValues.WHOLE, LongValues.CUT)
                 .values().first().isEqualTo(LongValues.LEAVE_OUT);
         // With no binary field, leaving out isn't offered.

@@ -102,6 +102,9 @@ final class LongValues {
     // The binary fields left out, kept with a choice to leave them out.
     private static final String LEFT_OUT = "left_out";
     private static final String JSON_PARSER = "JSONParser";
+    private static final String RECOMMENDED = " (recommended)";
+    // The key of the mark of the long fields' table shown before the form ([ShownAgain#showFirst]).
+    private static final String SHOWN = "long_values_shown";
 
     private LongValues() {
         // Static only.
@@ -123,22 +126,29 @@ final class LongValues {
     ///                 cut can't be read at all on those records, so the form names every condition and mapped field
     ///                 read inside it (decided by the user 2026-12-03), and after a cut the documentation names what
     ///                 fails.
+    /// @param startedMs When the call started, before its own work, in epoch milliseconds: the long fields' table
+    ///                  shown before the form ([ShownAgain#showFirst]) is in view for it if shown within
+    ///                  [ShownAgain#SHOWN_FRESH_MS] of it.
+    /// @return The result showing the long fields' table before the form, for a client over /mcp: the call stops
+    /// there, the form follows on the next call; empty otherwise.
     /// @throws ToolRefusal if `long_values` isn't one of the choices, is given without a build, or differs from the
     ///                     choice recorded without `user_changed`.
-    static void apply(final ToolCall call,
-                      final ToolCallContext context,
-                      final Consent consent,
-                      final BuildRecords records,
-                      final String build,
-                      final Map<String, Object> result,
-                      final Map<String, Object> notesNow) {
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    static Optional<Map<String, Object>> apply(final ToolCall call,
+                                               final ToolCallContext context,
+                                               final Consent consent,
+                                               final BuildRecords records,
+                                               final String build,
+                                               final Map<String, Object> result,
+                                               final Map<String, Object> notesNow,
+                                               final long startedMs) {
         final String given = given(call);
         final List<Map<String, Object>> longest = JsonStringValues.longStringsOf(result);
         if (given != null && NullSafe.isBlankString(build)) {
             throw new ToolRefusal("long_values is kept with a build: give build= too");
         }
         if (NullSafe.isBlankString(build) || (longest.isEmpty() && given == null)) {
-            return;
+            return Optional.empty();
         }
         final Map<String, Object> recorded = recorded(records, build).orElse(null);
         final String recordedChoice = recorded == null
@@ -159,14 +169,22 @@ final class LongValues {
                 : recordedChoice;
         final List<LongField> fields = LongField.of(longest, JsonValues.mapOrEmpty(result.get("mapping")),
                 NullSafe.map(notesNow));
-        if (choice == null) {
-            choice = asked(call, context, consent, longest, fields).orElse(null);
+        if (choice == null && !longest.isEmpty() && context.userQuestions().canAsk()) {
+            // The long fields shown before the form, its message short (decided by the user 2026-12-17).
+            final Optional<Map<String, Object>> showing = ShownAgain.showFirst(call, context, records, build, SHOWN,
+                    detail(longest, fields), startedMs, "a short form asks the user whether to keep the long values "
+                                                        + "whole or cut them.");
+            if (showing.isPresent()) {
+                return showing;
+            }
+            choice = asked(call, context, consent, longest, fields, ShownAgain.canShowFirst(context, records, build))
+                    .orElse(null);
             how = "form";
         }
         if (choice == null) {
             // No form here: the agent asks, and records the answer with long_values.
             replaceNote(result, JsonStringValues.askNote(longest));
-            return;
+            return Optional.empty();
         }
         // The longest value seen, in this sample or one drafted before.
         final int recordedLength = recorded != null && recorded.get(LONGEST) instanceof final Number number
@@ -230,6 +248,7 @@ final class LongValues {
                 default -> JsonStringValues.cutNote(longest);
             });
         }
+        return Optional.empty();
     }
 
     // A choice that reads the values whole: kept whole, or binary values left out (their lengths written).
@@ -507,23 +526,28 @@ final class LongValues {
         return value;
     }
 
-    // The user's answer in a short form; empty when no form can be shown. Each long field says what cutting does to
-    // it (or that it is binary data), and the recommended answer is listed first: binary data left out, else kept
-    // whole where cutting leaves a held field unreadable that something reads inside, else cut (decided by the user
-    // 2026-12-03).
+    // The user's answer in a short form; empty when no form can be shown. The recommended answer is listed first
+    // and marked: binary data left out, else kept whole where cutting leaves a held field unreadable that something
+    // reads inside, else cut (decided by the user 2026-12-03). What cutting does to each long field (or that it is
+    // binary data) is shown before the form, its message short (decided by the user 2026-12-17); said in it only
+    // where nothing can be shown first.
     private static Optional<String> asked(final ToolCall call,
                                           final ToolCallContext context,
                                           final Consent consent,
                                           final List<Map<String, Object>> longest,
-                                          final List<LongField> fields) {
+                                          final List<LongField> fields,
+                                          final boolean shownFirst) {
         final Map<String, String> answers = answers(longest, fields);
         return consent.choose(call, context.formTitled("Long values"), DraftTranslationMappingTool.NAME,
-                question(longest, fields),
+                shownFirst
+                        ? shortQuestion(longest, fields)
+                        : question(longest, fields),
                         List.copyOf(answers.keySet()), "Values longer than the JSON parser keeps")
                 .map(answers::get);
     }
 
-    /// The form's answers, each to the choice it stands for, the recommended one first: leave binary data out where
+    /// The form's answers, each to the choice it stands for, the recommended one first and marked so (as the other
+    /// forms mark theirs, e.g. `All of it (recommended)`): leave binary data out where
     /// a long field's values are binary (only then offered), else keep them whole where cutting leaves a held field
     /// unreadable that something reads inside, else cut them. The limit offered is [JsonStringValues#wholeLimit] of
     /// the longest value.
@@ -542,8 +566,12 @@ final class LongValues {
         }
         final String recommended = recommended(fields);
         final Map<String, String> answers = new LinkedHashMap<>();
-        answers.put(byChoice.get(recommended), recommended);
-        byChoice.forEach((choice, answer) -> answers.putIfAbsent(answer, choice));
+        answers.put(byChoice.get(recommended) + RECOMMENDED, recommended);
+        byChoice.forEach((choice, answer) -> {
+            if (!choice.equals(recommended)) {
+                answers.put(answer, choice);
+            }
+        });
         return answers;
     }
 
@@ -570,6 +598,40 @@ final class LongValues {
                            + choices + ": their answer is kept for the build, and the draft follows it.");
     }
 
+    /// The form's short message, the long fields shown before it ([#detail]; decided by the user 2026-12-17: form
+    /// wording short, supporting detail in the chat before the form).
+    ///
+    /// @param longest The longest values, as [JsonStringValues#longStrings] gives them.
+    /// @param fields  What cutting does to each long field ([LongField#of]).
+    /// @return The message, e.g. `Some values are longer than Stroom's JSON parser keeps (10,000 characters; the
+    /// longest 52,113). Keep them whole or cut them? The fields are listed above.`
+    static String shortQuestion(final List<Map<String, Object>> longest, final List<LongField> fields) {
+        return "Some values are longer than Stroom's JSON parser keeps ("
+               + grouped(JsonStringValues.DEFAULT_TRUNCATE_LENGTH) + " characters; the longest "
+               + grouped(JsonStringValues.longestLength(longest)) + "). " + (fields.stream().anyMatch(
+                LongField::isBinary)
+                ? "Keep them whole, cut them, or leave the binary data out?"
+                : "Keep them whole or cut them?") + " The fields are listed above.";
+    }
+
+    /// What the form is about, shown before it: each long field, its sample records and what cutting does to it, as a
+    /// table, and why the recommended answer is recommended under it.
+    ///
+    /// @param longest The longest values, as [JsonStringValues#longStrings] gives them.
+    /// @param fields  What cutting does to each long field ([LongField#of]).
+    /// @return The detail, as Markdown.
+    static String detail(final List<Map<String, Object>> longest, final List<LongField> fields) {
+        final StringBuilder out = new StringBuilder("Values longer than Stroom's JSON parser keeps ("
+                                                    + grouped(JsonStringValues.DEFAULT_TRUNCATE_LENGTH)
+                                                    + " characters):\n\n| Field | Sample records | If cut |\n"
+                                                    + "|---|---|---|\n");
+        fields.forEach(field -> out.append("| ").append(CatalogueTables.cell(field.field())).append(" | ")
+                .append(field.records()).append(" | ").append(CatalogueTables.cell(field.cutEffect()))
+                .append(" |\n"));
+        out.append('\n').append(recommendation(fields));
+        return out.toString();
+    }
+
     /// The form's question: the long fields, what cutting does to each, and the recommendation.
     ///
     /// @param longest The longest values, as [JsonStringValues#longStrings] gives them.
@@ -585,11 +647,17 @@ final class LongValues {
                 ? "cut them, or leave the binary data out?"
                 : "or cut them?"));
         fields.forEach(field -> said.add(field.cutSaid()));
+        said.add(recommendation(fields));
+        return String.join("\n", said);
+    }
+
+    // Why the recommended answer is recommended.
+    private static String recommendation(final List<LongField> fields) {
         final List<String> read = fields.stream()
                 .filter(LongField::decisive)
                 .map(field -> "'" + field.field() + "'")
                 .toList();
-        said.add(LEAVE_OUT.equals(recommended(fields))
+        return LEAVE_OUT.equals(recommended(fields))
                 ? "Recommended: leave the binary data out: each value written as its media type and length, not the "
                   + "value, the rest read whole."
                 : WHOLE.equals(recommended(fields))
@@ -598,8 +666,7 @@ final class LongValues {
                 : fields.stream().anyMatch(LongField::hasDependants)
                         ? "Recommended: cut them, as no sampled record goes otherwise as cut; keep them whole if "
                           + "what may lie past the cut matters."
-                        : "Recommended: cut them, as nothing reads inside them or past the cut.");
-        return String.join("\n", said);
+                        : "Recommended: cut them, as nothing reads inside them or past the cut.";
     }
 
     // Leave out where a long field is binary data (the rest is read whole, so nothing read inside is lost); else
@@ -767,7 +834,7 @@ final class LongValues {
             return !dependants.isEmpty();
         }
 
-        /// @return What cutting does to the field, said for the form.
+        /// @return What cutting does to the field, said for the question asked in the chat (where no form can be).
         String cutSaid() {
             final String where = "'" + field + "' (" + records + " sample record" + (records == 1
                     ? ""
@@ -775,13 +842,24 @@ final class LongValues {
             if (binary != null) {
                 return where + " holds binary data (" + binary + "): leave out recommended.";
             }
+            return where + (heldAs == null
+                    ? " is "
+                    : " holds ") + cutEffect();
+        }
+
+        /// @return What cutting does to the field, for the table shown before the form, e.g. `free text: cut, only
+        /// its end is lost.`
+        String cutEffect() {
+            if (binary != null) {
+                return "binary data (" + binary + "): leave out recommended.";
+            }
             if (heldAs == null) {
-                return where + " is free text: cut, only its end is lost" + (dependants.isEmpty()
+                return "free text: cut, only its end is lost" + (dependants.isEmpty()
                         ? "."
                         : ", which these read: " + listed() + ".");
             }
-            return where + " holds " + heldAs + " read field by field: cut, it can't be read at all on those "
-                   + "records" + (dependants.isEmpty()
+            return heldAs + " read field by field: cut, it can't be read at all on those records"
+                   + (dependants.isEmpty()
                     ? ", though nothing here reads inside it."
                     : ", so these fail there: " + listed() + ".");
         }

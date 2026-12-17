@@ -1228,6 +1228,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             return refusedStatically(calling, proposals, leftOut, early);
         }
         final LongValuesAsked asked = readAsking(calling);
+        if (asked.showing() != null) {
+            return asked.showing();
+        }
         final CatalogueReading.Records read = asked.read();
         // Problems the proposals bring are refused, not those the catalogue had already.
         final Set<String> before = new LinkedHashSet<>();
@@ -1754,23 +1757,28 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private LongValuesAsked readAsking(final Calling calling) {
         final CatalogueReading.Records read = read(calling);
         if (!CatalogueLongValues.sourceTypeCut(calling.catalogue().scope().sourceTypeField(), read.sample())) {
-            return new LongValuesAsked(read, null);
+            return new LongValuesAsked(read, null, null);
         }
         final BuildRecords records = buildRecords.get();
         final boolean given = ToolArgs.raw(calling.call(), LongValues.ARG) != null;
         if (!given && LongValues.recorded(records, calling.build()).isPresent()) {
             // The user chose already (to cut them, as the source type is still cut): the refusal says why.
-            return new LongValuesAsked(read, null);
+            return new LongValuesAsked(read, null, null);
         }
         final Map<String, Object> draft = JsonValues.deepCopy(read.draft());
-        LongValues.apply(calling.call(), calling.context(), consent, records, calling.build(), draft,
-                calling.notesNow());
+        final Optional<Map<String, Object>> showing = LongValues.apply(calling.call(), calling.context(), consent,
+                records, calling.build(), draft, calling.notesNow(), calling.startedMs());
+        if (showing.isPresent()) {
+            // The long fields' table shown first, for a client over /mcp; the form follows on the next call
+            // (decided by the user 2026-12-17).
+            return new LongValuesAsked(read, null, showing.get());
+        }
         if (LongValues.recorded(records, calling.build()).isPresent()) {
-            return new LongValuesAsked(read(calling), null);
+            return new LongValuesAsked(read(calling), null, null);
         }
         return new LongValuesAsked(read, LongValues.askedInChat(draft, calling.notesNow(), NAME + " build="
                                                                                          + calling.build())
-                .orElse(null));
+                .orElse(null), null);
     }
 
     // The catalogue's check over the scope's records.
@@ -1887,6 +1895,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Catalogue given = catchAllForms.withCatchAllTranslation(calling);
         final Map<String, Object> confirming = confirming(calling.notesNow());
         final LongValuesAsked asked = readAsking(calling);
+        if (asked.showing() != null) {
+            return asked.showing();
+        }
         final CatalogueReading.Records read = asked.read();
         final CatalogueCheckResult check = check(calling, given, read);
         // Documented event types the sample has no record of, put to the user before the sets (decided by the user,
@@ -3407,7 +3418,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     ///
     /// @param read     The records.
     /// @param question The question, or null where none is to ask.
-    private record LongValuesAsked(CatalogueReading.Records read, String question) {
+    /// @param showing  The result showing the long fields' table before their form, for a client over /mcp (the
+    ///                 call stops there); null where none.
+    private record LongValuesAsked(CatalogueReading.Records read, String question, Map<String, Object> showing) {
 
     }
 

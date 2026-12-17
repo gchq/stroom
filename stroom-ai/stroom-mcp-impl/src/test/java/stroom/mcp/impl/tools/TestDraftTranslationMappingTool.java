@@ -1982,16 +1982,23 @@ class TestDraftTranslationMappingTool {
         // was refused for the JSON parser's Warning, so the build could not be processed.
         longValues(21L, 25_000);
         world.forms = true;
-        world.answers.put(LONG_VALUES_QUESTION, "Cut them at 10,000 characters");
+        world.showsTables = true;
+        world.answers.put(LONG_VALUES_QUESTION, "Cut them at 10,000 characters (recommended)");
 
         final Map<String, Object> cut = world.call(tool, Map.of("stream_ids", List.of(21), "build", "acme-v1"));
 
         assertThat(cut).doesNotContainKey("error");
+        // The form short, the long fields shown in the chat right above it (decided by the user 2026-12-17).
         assertThat(world.asked).filteredOn(asked -> asked.startsWith(LONG_VALUES_QUESTION)).singleElement()
-                .asString().contains("body", "25,000 characters");
+                .isEqualTo("Some values are longer than Stroom's JSON parser keeps (10,000 characters; the longest "
+                           + "25,000). Keep them whole or cut them? The fields are listed above.");
+        assertThat(world.chat).containsSubsequence(
+                "table: Values longer than Stroom's JSON parser keeps (10,000 characters):",
+                "form: Some values are longer than Stroom's JSON parser keeps (10,000 characters; the longest "
+                + "25,000). Keep them whole or cut them? The fields are listed above.");
         assertThat(String.valueOf(lastFormBeforeEventSource())).contains(
                 "Keep them whole (raise the JSON parser's limit to 50,000 characters)",
-                "Cut them at 10,000 characters");
+                "Cut them at 10,000 characters (recommended)");
         assertThat(world.world.records().longValues("acme-v1")).hasValueSatisfying(kept -> assertThat(kept)
                 .containsEntry("choice", "cut").containsEntry("longest", 25_000)
                 .containsEntry("fields", List.of("body")).containsEntry("how", "form"));
@@ -2030,14 +2037,22 @@ class TestDraftTranslationMappingTool {
                 Map.of("stream 24", lines), List.of()));
         world.forms = true;
         world.answers.put(LONG_VALUES_QUESTION, "Cut them at 10,000 characters");
+        final Map<String, Object> args = Map.of("stream_ids", List.of(24), "build", "acme-v1");
 
-        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(24), "build", "acme-v1"));
+        // A client over /mcp: what cutting loses and the recommendation shown first, the form on the next call.
+        final Map<String, Object> shown = world.call(tool, args);
+        assertThat(shown).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(shown.get("table"))).contains("| event | 1 | JSON read field by field: cut, it "
+                                                                + "can't be read at all on those records, so these "
+                                                                + "fail there: the mapped field event.",
+                "Recommended: keep them whole");
+        assertThat(world.asked).noneMatch(asked -> asked.startsWith(LONG_VALUES_QUESTION));
+        world.callId = "2";
+        final Map<String, Object> draft = world.call(tool, args);
 
         assertThat(draft).as("draft: %s", draft).doesNotContainKey("error");
         assertThat(world.asked).filteredOn(asked -> asked.startsWith(LONG_VALUES_QUESTION)).singleElement()
-                .asString().contains("'event' (1 sample record) holds JSON read field by field: cut, it can't be "
-                                     + "read at all on those records, so these fail there: the mapped field "
-                                     + "event.", "Recommended: keep them whole");
+                .asString().endsWith("The fields are listed above.").doesNotContain("Recommended", "'event' (");
         final String form = String.valueOf(lastFormBeforeEventSource());
         assertThat(form.indexOf("Keep them whole")).isLessThan(form.indexOf("Cut them at"));
         // Cut, as the user chose: what fails is kept for the documentation.
@@ -2059,15 +2074,15 @@ class TestDraftTranslationMappingTool {
         Mockito.when(world.sampleStreamTexts.read(List.of(25L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 25", lines), List.of()));
         world.forms = true;
-        world.answers.put(LONG_VALUES_QUESTION, "Leave the binary data out (write each value's media type and length)");
+        world.showsTables = true;
+        world.answers.put(LONG_VALUES_QUESTION, "Leave the binary data out (write each value's media type and length) "
+                                                + "(recommended)");
 
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(25), "build", "acme-v1"));
 
         assertThat(draft).as("draft: %s", draft).doesNotContainKey("error");
         assertThat(world.asked).filteredOn(asked -> asked.startsWith(LONG_VALUES_QUESTION)).singleElement()
-                .asString().contains("or leave the binary data out?", "'url' (1 sample record) holds binary data "
-                                                                      + "(image/png, 30.0 KB): leave out recommended.",
-                        "Recommended: leave the binary data out");
+                .asString().contains("or leave the binary data out? The fields are listed above.");
         final String form = String.valueOf(lastFormBeforeEventSource());
         assertThat(form.indexOf("Leave the binary data out")).isLessThan(form.indexOf("Keep them whole"));
         assertThat(world.world.records().longValues("acme-v1")).hasValueSatisfying(kept -> assertThat(kept)

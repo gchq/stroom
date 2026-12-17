@@ -444,7 +444,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             if (ToolArgs.raw(call, LongValues.ARG) == null) {
                 throw new ToolRefusal(existingStart.get());
             }
-            return longValuesOnly(call, context, build, given, streamIds);
+            return longValuesOnly(call, context, build, given, streamIds, startedMs);
         }
         if (given == null && streamIds.isEmpty()) {
             throw new ToolRefusal("Give the samples' text, or stream_ids of the uploaded sample streams");
@@ -613,9 +613,15 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         // Values longer than the JSON parser keeps: kept whole or cut, as the user chooses, recorded for the build
         // (seen in user test chat 182: "Cut them", said in the chat, kept nowhere).
         if ("json".equals(mapping.get("input")) || ToolArgs.raw(call, LongValues.ARG) != null) {
-            LongValues.apply(call, context, consent, buildRecords.get(), build, result, build == null
-                    ? Map.of()
-                    : builds.catalogueNotes(build));
+            final Optional<Map<String, Object>> longTable = LongValues.apply(call, context, consent,
+                    buildRecords.get(), build, result, build == null
+                            ? Map.of()
+                            : builds.catalogueNotes(build), startedMs);
+            if (longTable.isPresent()) {
+                // The long fields' table shown first, for a client over /mcp; the form follows on the next call
+                // (decided by the user 2026-12-17).
+                return JsonResults.of(longTable.get());
+            }
         }
         // Records with no time, or times with no date: where they come from is the user's to say.
         final List<Map<String, String>> headers = streamIds.stream().map(sampleStreamTexts::receiptHeaders).toList();
@@ -955,10 +961,15 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                       final ToolCallContext context,
                                       final String build,
                                       final Object given,
-                                      final List<Long> streamIds) {
+                                      final List<Long> streamIds,
+                                      final long startedMs) {
         final Map<String, Object> startFrom = existingStart(build).orElseThrow();
         final Map<String, Object> result = sampleLongStrings(given, streamIds);
-        LongValues.apply(call, context, consent, buildRecords.get(), build, result, builds.catalogueNotes(build));
+        final Optional<Map<String, Object>> longTable = LongValues.apply(call, context, consent, buildRecords.get(),
+                build, result, builds.catalogueNotes(build), startedMs);
+        if (longTable.isPresent()) {
+            return JsonResults.of(longTable.get());
+        }
         final String choice = String.valueOf(JsonValues.mapOrEmpty(result.get(LongValues.ARG)).get("choice"));
         final List<Object> notes = new ArrayList<>(JsonValues.listOrEmpty(result.get("notes")));
         final boolean readsWhole = LongValues.WHOLE.equals(choice) || LongValues.LEAVE_OUT.equals(choice);
