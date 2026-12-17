@@ -204,7 +204,11 @@ class PromotionRoleRoots {
         for (final String role : roles) {
             final String proposed = proposals.get(role);
             final Map<String, String> labels = new LinkedHashMap<>();
-            labels.put(optionLabel(proposedFolders.get(role), proposed, feedRoot, whys.get(role)), proposed);
+            final Map<String, Consent.OptionNote> notes = new LinkedHashMap<>();
+            final String proposedLabel = optionLabel(proposedFolders.get(role), proposed, feedRoot, whys.get(role));
+            labels.put(proposedLabel, proposed);
+            optionWhy(proposed, feedRoot, whys.get(role)).ifPresent(why -> notes.put(proposedLabel,
+                    new Consent.OptionNote(why, null, null)));
             final List<String> options = new ArrayList<>(List.of(proposedFolders.get(role)));
             if (!PromotionLayout.sameFolder(proposed, feedRoot)) {
                 labels.put(optionLabel(ownFolders.get(role), feedRoot, feedRoot, null), feedRoot);
@@ -245,7 +249,8 @@ class PromotionRoleRoots {
                                               + PromotionLayout.lastPart(feedFolder) + "/<version>, e.g. "
                                               + "System/Elastic Indices";
                     questions.put(role, new Consent.OpenQuestion("Where " + role + " goes",
-                            new ArrayList<>(labels.keySet()), OTHER_FOLDER, typedTitle));
+                            new ArrayList<>(labels.keySet()), OTHER_FOLDER, typedTitle, notes, List.of(), null,
+                            null));
                     rootByLabel.put(role, labels);
                 }
             }
@@ -358,22 +363,48 @@ class PromotionRoleRoots {
         }
     }
 
-    // An option of where a role goes, as the folder its pipeline goes in, saying what it is.
-    private static String optionLabel(final String folder,
-                                      final String root,
-                                      final String feedRoot,
-                                      final String why) {
-        final String reason = why == null || why.endsWith("the feed's own location")
-                ? null
-                : why.replace("proposed: ", "");
-        final String said = PromotionLayout.sameFolder(root, feedRoot)
-                ? "the feed's own folder" + (reason == null
-                        ? ""
-                        : ", " + reason)
-                : reason;
-        return folder + (said == null
+    /// An option of where a role goes: the folder its pipeline goes in, with a short tag saying what it is (decided
+    /// by the user 2026-12-17: option labels short, why it is proposed said under it, [#optionWhy]).
+    ///
+    /// @param folder   The folder the role's pipeline goes in.
+    /// @param root     The role's root it stands for.
+    /// @param feedRoot The feed's own location.
+    /// @param why      Why the root is proposed (`proposed: ...`), or null for none.
+    /// @return The label, e.g. `System/Feeds/Acme/Indexing/V1.0 (the feed's folder)`.
+    static String optionLabel(final String folder,
+                              final String root,
+                              final String feedRoot,
+                              final String why) {
+        final String tag;
+        if (PromotionLayout.sameFolder(root, feedRoot)) {
+            tag = "the feed's folder";
+        } else if (why != null && why.contains("earlier version")) {
+            tag = "its earlier version's folder";
+        } else if (why != null && why.contains("sibling feeds")) {
+            tag = "the sibling feeds' folder";
+        } else {
+            tag = null;
+        }
+        return folder + (tag == null
                 ? ""
-                : " (" + said + ")");
+                : " (" + tag + ")");
+    }
+
+    /// Why a role's root is proposed, said under its option, where its label's tag doesn't say it all.
+    ///
+    /// @param root     The role's root proposed.
+    /// @param feedRoot The feed's own location.
+    /// @param why      Why it is proposed (`proposed: ...`), or null.
+    /// @return One short sentence, e.g. `Where the sibling feeds' Indexing pipelines are.`; empty for the feed's
+    /// own location proposed for want of another.
+    static Optional<String> optionWhy(final String root, final String feedRoot, final String why) {
+        if (why == null || why.endsWith("the feed's own location")) {
+            return Optional.empty();
+        }
+        final String reason = why.replace("proposed: ", "");
+        return Optional.of(PromotionLayout.sameFolder(root, feedRoot)
+                ? "The feed's own folder, " + reason + "."
+                : Character.toUpperCase(reason.charAt(0)) + reason.substring(1) + ".");
     }
 
     // The folder each role's (first) pipeline goes in, its root as given: the layout tried on a copy of the plan.

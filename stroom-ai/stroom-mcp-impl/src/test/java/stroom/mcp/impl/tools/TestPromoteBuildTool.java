@@ -400,9 +400,13 @@ class TestPromoteBuildTool {
 
         assertThat(user.forms()).hasSize(1);
         assertThat(String.valueOf(user.schemas().getFirst())).contains(
-                "System/Feeds/Acme/Events/V1.0 (the feed's own folder, where the sibling feeds' Events pipelines are)",
-                "System/Elastic Indices/Acme/V1.0 (where the sibling feeds' Indexing pipelines are)",
-                "System/Feeds/Acme/Indexing/V1.0 (the feed's own folder)", OTHER);
+                "System/Feeds/Acme/Events/V1.0 (the feed's folder)",
+                "The feed's own folder, where the sibling feeds' Events pipelines are.",
+                "System/Elastic Indices/Acme/V1.0 (the sibling feeds' folder)",
+                "Where the sibling feeds' Indexing pipelines are.",
+                "System/Feeds/Acme/Indexing/V1.0 (the feed's folder)", OTHER);
+        // Decided by the user 2026-12-17: option labels short, the why said under the option.
+        assertThat(String.valueOf(user.schemas().getFirst())).doesNotContain("(the feed's own folder, ");
         assertThat(String.valueOf(shown.get("layout")))
                 .contains("Custom Indices/  (new)\n    └── Acme/  (new)\n        └── V1.0/  (new)\n"
                           + "            └── ACME-V1.0-Indexing  (Pipeline)")
@@ -522,8 +526,7 @@ class TestPromoteBuildTool {
         final Map<String, Object> first = asMap(asMap(user.schemas().getFirst().get("properties")).get("a1"));
         assertThat(((List<?>) first.get("oneOf")).stream().map(option -> String.valueOf(((Map<?, ?>) option)
                 .get("const"))).toList()).containsExactly(
-                "System/Feeds/Endpoint/Events/V1.0 (the feed's own folder, where the sibling feeds' Events pipelines "
-                + "are)", OTHER);
+                "System/Feeds/Endpoint/Events/V1.0 (the feed's folder)", OTHER);
         assertThat(String.valueOf(user.schemas().getFirst()) + user.intros().getFirst())
                 .doesNotContain("holding the feed's folder").doesNotContain("root");
         // Chat 232: the form said where documents go, never that it was for the promotion.
