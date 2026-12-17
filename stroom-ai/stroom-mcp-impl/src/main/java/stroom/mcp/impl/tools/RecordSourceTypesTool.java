@@ -88,6 +88,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
     static final String GROUP_ARG = "group";
     /// The result's field saying what the user chose for the scope, kept in an outline of a large result.
     static final String USER_CHOSE = "user_chose";
+    static final String NOT_DROPPED = "not_dropped";
     /// The scope's key for the name of the build's source type group.
     static final String SCOPE_GROUP = "group";
     static final String REASON_ARG = "reason";
@@ -421,9 +422,16 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         // The group's source types: those it translates already (an existing group named), and those chosen now.
         final List<String> groupTypes = new ArrayList<>(groupRows(registry, scope.get().group()));
         scope.get().chosen().stream().filter(name -> !groupTypes.contains(name)).forEach(groupTypes::add);
+        // A source type the user ticked in the scope form stays the group's, whatever the same call drops: the form's
+        // answer is the user's word, the call's drop the agent's (seen in eval case 112: the agent dropped CATALINA
+        // in the call that put the form, the user ticked it, and the registry dropped it).
+        final List<String> notDropped = keptByForm(scope.get(), stringListArg(call, DROPPED_ARG));
+        final List<String> dropped = stringListArg(call, DROPPED_ARG).stream()
+                .filter(name -> !notDropped.contains(name))
+                .toList();
         // A source type the call drops is no longer the group's (seen in an eval: a dropped source type still listed
         // in its group's scope).
-        final Set<String> dropping = lowerCased(stringListArg(call, DROPPED_ARG));
+        final Set<String> dropping = lowerCased(dropped);
         groupTypes.removeIf(name -> dropping.contains(name.toLowerCase(Locale.ROOT)));
         if (groupTypes.isEmpty()) {
             throw new ToolRefusal("No source type was chosen for group '" + scope.get().group() + "': a build makes "
@@ -433,7 +441,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         confirm(call, context, feed, edits);
         final String now = SurveyDoc.at(Instant.now());
         applyScope(registry, build, scope.get(), now);
-        applyDropped(call, registry, now);
+        applyDropped(call, dropped, registry, now);
         registry.put("scope", Entries.of("build", build, SCOPE_GROUP, scope.get().group(), "source_types",
                 groupTypes, "by", "user", "at", now));
         final SurveyRecord written = registries.writeRegistry(context.session(), build, feed, existing,
@@ -478,6 +486,12 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                            + "build_translation_xslt builds it (group and source_types default to these); a build "
                            + "makes one group, so another is a later build's, after this one is promoted. Carry on "
                            + "with the plan (next).");
+        if (!notDropped.isEmpty()) {
+            final String said = listed(notDropped) + " not dropped: the user ticked them for group '"
+                                + scope.get().group() + "' in the form, which stands over " + DROPPED_ARG + ".";
+            result.put(NOT_DROPPED, said);
+            result.put("hint", said + " " + result.get("hint"));
+        }
         if (result.get("warning") instanceof final String warning) {
             result.put("hint", warning + " " + result.get("hint"));
         }
@@ -548,6 +562,18 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         return "The user chose in the form: " + chosen + (differs.isEmpty()
                 ? ""
                 : " (you suggested " + String.join(" and ", differs) + ")") + ". Don't ask them again.";
+    }
+
+    // The source types the call drops that the user ticked in the scope form (any case): none where the scope came
+    // from the chat.
+    private static List<String> keptByForm(final Scope scope, final List<String> dropped) {
+        if (!scope.fromForm()) {
+            return List.of();
+        }
+        final Set<String> ticked = lowerCased(scope.chosen());
+        return dropped.stream()
+                .filter(name -> ticked.contains(name.strip().toLowerCase(Locale.ROOT)))
+                .toList();
     }
 
     private static String listed(final List<String> names) {
@@ -1435,9 +1461,12 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         }
     }
 
-    // Source types never to be translated, on the user's word only, with their reason.
-    private void applyDropped(final ToolCall call, final Map<String, Object> registry, final String now) {
-        final List<String> dropped = stringListArg(call, DROPPED_ARG);
+    // Source types never to be translated, on the user's word only, with their reason: those the call drops, less
+    // any the user ticked in the scope form.
+    private void applyDropped(final ToolCall call,
+                              final List<String> dropped,
+                              final Map<String, Object> registry,
+                              final String now) {
         if (dropped.isEmpty()) {
             return;
         }

@@ -5799,7 +5799,8 @@ was `needs_user`, "No form can be shown", over and over). A dropped source type 
 refused, as is a group named `common` or `helpers` (any case: its `<feed> <group> V1.0` would read as the feed's
 shared modules', `<feed> - Common` and `<feed> - Helpers`; also refused by build_translation_xslt). The scope's `source_types` are the group's: those it translates already, and those chosen. Every source type offered is then `parked` (the
 scope's saying so, naming its group; none is `translated` until its group is built; the rest with the user's reason,
-else "left for a later build"), `dropped` only by `dropped` with `drop_reason`; the scope (`build`, `group`,
+else "left for a later build"), `dropped` only by `dropped` with `drop_reason`, never one the user ticked in the scope form
+(its answer stands, said in `not_dropped`; seen in eval case 112, 2026-12-17); the scope (`build`, `group`,
 `source_types`, `by`, `at`) is kept in the registry and the survey state, the survey's with the
 rows it was chosen by (`SourceTypeScope`), and the build's tools then read the feed through it (survey_feed,
 catalogue_event_types, draft_translation_mapping, build_translation_xslt's sample check, review_coverage). A scope

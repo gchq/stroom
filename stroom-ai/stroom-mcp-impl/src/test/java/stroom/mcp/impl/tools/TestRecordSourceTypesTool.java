@@ -1256,6 +1256,39 @@ class TestRecordSourceTypesTool {
                 .containsEntry("scope", List.of("SECURITY", "AUDIT"));
     }
 
+    @Test
+    void aSourceTypeTheUserTicksInTheScopeFormIsNotDroppedByTheSameCall() {
+        // Regression (eval case 112, Haiku round 2): the agent dropped CATALINA itself in the call that put the
+        // scope form, the user ticked CATALINA for group 'Platform', and the registry dropped it, told "the user
+        // chose ... CATALINA" and "group 'Platform' holds" the other four in one result. The form's answer stands.
+        parked(3, "Appender ");
+        final GroupUser user = new GroupUser(List.of("Appender 1", "Appender 2", "Appender 3"), "");
+
+        final Map<String, Object> result = called(user.context(), Map.of("group", "Platform",
+                "dropped", List.of("appender 3"), "drop_reason", "Tomcat operational logging"));
+
+        assertThat(user.forms()).as("the scope form is shown").hasSize(1);
+        assertThat(result).as("%s", result).doesNotContainKey("error")
+                .containsEntry("scope", List.of("Appender 1", "Appender 2", "Appender 3"))
+                .containsEntry("group", "Platform");
+        assertThat(rowNamed("Appender 3")).containsEntry("status", SourceTypeRegistry.PARKED);
+        assertThat(String.valueOf(result.get("not_dropped"))).contains("[appender 3]", "ticked", "Platform");
+        assertThat(String.valueOf(result.get("hint"))).contains("[appender 3]", "not dropped");
+    }
+
+    @Test
+    void aSourceTypeTheUserLeavesUntickedInTheScopeFormIsDroppedAsTheCallSays() {
+        parked(3, "Appender ");
+        final GroupUser user = new GroupUser(List.of("Appender 1", "Appender 2"), "");
+
+        final Map<String, Object> result = called(user.context(), Map.of("group", "Platform",
+                "dropped", List.of("Appender 3"), "drop_reason", "Tomcat operational logging"));
+
+        assertThat(result).as("%s", result).doesNotContainKey("error").doesNotContainKey("not_dropped")
+                .containsEntry("scope", List.of("Appender 1", "Appender 2"));
+        assertThat(rowNamed("Appender 3")).containsEntry("status", SourceTypeRegistry.DROPPED);
+    }
+
     // The build's registry: these source types, every one translated by this group.
     private void translatedIn(final String group, final List<String> names) {
         final Map<String, Object> state = new LinkedHashMap<>();
