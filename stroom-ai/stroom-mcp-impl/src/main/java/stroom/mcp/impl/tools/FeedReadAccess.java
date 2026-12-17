@@ -127,6 +127,19 @@ class FeedReadAccess {
             return unknown.isEmpty() && new LinkedHashSet<>(readers.values()).size() <= 1;
         }
 
+        /// @return Each feed and who may read it, as a Markdown table shown in the chat before a form.
+        String table() {
+            final StringBuilder sb = new StringBuilder("Who may read each feed:\n\n| Feed | Who may read it |\n"
+                                                       + "|---|---|\n");
+            readers.forEach((feed, who) -> sb.append("| ").append(CatalogueTables.cell(feed)).append(" | ")
+                    .append(CatalogueTables.cell(who.isEmpty()
+                            ? "no one named on the feed"
+                            : String.join(", ", who))).append(" |\n"));
+            unknown.forEach(feed -> sb.append("| ").append(CatalogueTables.cell(feed))
+                    .append(" | not known (their permissions can't be seen as this user) |\n"));
+            return sb.toString().stripTrailing();
+        }
+
         /// @return It in words, for the user: each feed's readers, and those that couldn't be read.
         String said() {
             final List<String> each = new ArrayList<>();

@@ -175,8 +175,12 @@ class FeedIndexSplit {
         final List<String> options = access.same()
                 ? List.of(SHARED, PER_FEED)
                 : List.of(PER_FEED + " (recommended)", SHARED);
+        // Each feed's readers shown in Stroom AI's chat above the form, its message short (decided by the user
+        // 2026-12-17: form wording short, supporting detail in the chat before the form).
+        final String asked = ShownAgain.asking(call, context, null, null, null, access.table(), 0L, "",
+                shortWhy(access) + QUESTION, why + QUESTION).message();
         final Optional<String> answer = consent.choose(call, context.formTitled("Index for the group"),
-                CreateIndexDocTool.NAME, why + QUESTION,
+                CreateIndexDocTool.NAME, asked,
                 options, QUESTION);
         if (answer.isEmpty()) {
             throw new ToolRefusal("Not made yet: build '" + build + "' is for several feeds. " + why + "Ask the "
@@ -190,6 +194,15 @@ class FeedIndexSplit {
         return answer.get().startsWith(PER_FEED)
                 ? BuildRecords.INDEX_PER_FEED
                 : BuildRecords.INDEX_SHARED;
+    }
+
+    /// @param access Who may read the build's feeds.
+    /// @return Why the form asks, its readers left to the table shown before it.
+    static String shortWhy(final FeedReadAccess.Access access) {
+        return access.same()
+                ? "The feeds have the same readers (shown above). "
+                : "Who may read these feeds differs, or can't be told (shown above): one index per feed is "
+                  + "recommended. ";
     }
 
     // The feeds no index doc of the build is named for yet.

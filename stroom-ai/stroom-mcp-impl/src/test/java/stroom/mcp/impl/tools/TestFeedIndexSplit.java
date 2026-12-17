@@ -158,6 +158,24 @@ class TestFeedIndexSplit {
         assertThat(again.schemas()).isEmpty();
     }
 
+    @Test
+    void inTheChatEachFeedsReadersAreShownAboveAShortForm() {
+        // Decided by the user 2026-12-17: form wording short, each feed's readers in the chat before the form.
+        differentReaders();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", FeedIndexSplit.PER_FEED
+                                                                                  + " (recommended)")).showingTables();
+
+        split.settle(call(Map.of()), user.chatContext(), BUILD, "ACME-A-Index", null).orElseThrow();
+
+        final String question = "Who may read these feeds differs, or can't be told (shown above): one index per feed "
+                                + "is recommended. " + FeedIndexSplit.QUESTION;
+        assertThat(user.shown()).containsExactly(question);
+        assertThat(user.chat()).hasSize(2);
+        assertThat(user.chat().getFirst()).startsWith("table: Who may read each feed:\n\n| Feed | Who may read it |")
+                .contains("| ACME-A | Site A analysts |", "| ACME-B | Site B analysts |");
+        assertThat(user.chat().getLast()).isEqualTo("form: " + question);
+    }
+
     private void differentReaders() {
         Mockito.when(readAccess.access(List.of("ACME-A", "ACME-B"))).thenReturn(new FeedReadAccess.Access(
                 Map.of("ACME-A", Set.of("Site A analysts"), "ACME-B", Set.of("Site B analysts")), List.of()));
