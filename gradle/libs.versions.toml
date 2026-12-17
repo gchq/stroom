@@ -158,11 +158,13 @@ junit-jupiter-params = { module = "org.junit.jupiter:junit-jupiter-params" } # v
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" } # version controlled by junit-bom
 kafka-clients = { module = "org.apache.kafka:kafka-clients", version.ref = "kafka" } # version controlled by junit-bom
 kryo = { module = "com.esotericsoftware:kryo", version = "5.7.1" }
-# lmdbjava 0.8.3 causes FFI errors on centos7 due to glibc version
-# See https:#github.com/gchq/stroom/issues/3485 & https:#github.com/gchq/stroom/issues/4133
-# Potentially caused by https:#github.com/jnr/jffi/issues/138 and fixable with a jnr-ffi uplift in lmdbjava
-# lmdbjava 0.9.0 has a cursor bug though, https:#github.com/lmdbjava/lmdbjava/issues/228
-lmdbjava = { module = "org.lmdbjava:lmdbjava", version = "0.8.2" }
+# Experimental: lmdbjava master (0.10.0-SNAPSHOT) for its KeyRange builder, prefix ranges and iterators.
+# Resolved from mavenLocal (a local `mvn install` of lmdbjava master) until a snapshot with the
+# 17 Dec 2026 renames is published to the Central snapshots repository, when this becomes a pinned
+# timestamped version. We stayed on 0.8.2 because 0.8.3 caused FFI errors on centos7 (#3485, #4133) and
+# 0.9.0 had a cursor bug (lmdbjava #228); 0.10 uses jnr-ffi 2.3.7 and the org.lmdbjava:native libraries,
+# but neither problem has been re-checked against it.
+lmdbjava = { module = "org.lmdbjava:lmdbjava", version = "0.10.0-SNAPSHOT" }
 # These are the non-shaded lucene dependencies as used in stroom-index:stroom-index-lucene
 lucene-analysis-common = { module = "org.apache.lucene:lucene-analysis-common", version.ref = "lucene" }
 lucene-backward-codecs = { module = "org.apache.lucene:lucene-backward-codecs", version.ref = "lucene" }

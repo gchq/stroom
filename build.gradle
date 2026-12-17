@@ -313,6 +313,16 @@ subprojects {
     repositories {
         mavenLocal()
         mavenCentral()
+        // lmdbjava snapshots only (see the lmdbjava entry in gradle/libs.versions.toml)
+        maven {
+            url = 'https://central.sonatype.com/repository/maven-snapshots/'
+            content {
+                includeGroup 'org.lmdbjava'
+            }
+            mavenContent {
+                snapshotsOnly()
+            }
+        }
     }
 
     test {
