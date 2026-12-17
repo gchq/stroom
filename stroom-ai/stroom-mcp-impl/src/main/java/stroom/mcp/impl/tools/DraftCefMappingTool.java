@@ -129,6 +129,12 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
                                           + "custom slots (cs1-cs6, cn1-cn3 and the rest, each with a label) are "
                                           + "used either way; without keys outside the dictionary, values no key or "
                                           + "slot takes are not sent, and the documentation lists them.";
+    // What the custom keys form's answers mean, shown in the chat before it.
+    private static final String CUSTOM_DETAIL = "Keys outside ArcSight's CEF dictionary (e.g. myCustomField1) are "
+                                                + "usually not indexed by ArcSight. Its built-in custom slots (cs1-cs6, "
+                                                + "cn1-cn3 and the rest, each with a label) are used either way; "
+                                                + "without keys outside the dictionary, values no key or slot takes "
+                                                + "are not sent, and the documentation lists them.";
     /// The custom keys form's short prompt.
     static final String CUSTOM_PROMPT = "May the CEF output use keys outside ArcSight's CEF dictionary?";
     static final List<String> CUSTOM_OPTIONS = List.of("No: only keys in ArcSight's CEF dictionary",
@@ -676,9 +682,18 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
             return Shape.single(null, null);
         }
         final List<String> offered = new ArrayList<>(options.keySet());
-        final Optional<String> chosen = consent.choose(call, context.formTitled("CEF template"), NAME,
-                TEMPLATE_QUESTION, offered,
-                TEMPLATE_PROMPT);
+        // The templates and what each stage does shown in Stroom AI's chat above the form, its message and labels
+        // short (decided by the user 2026-12-17: form wording short, supporting detail in the chat before the form).
+        final Map<String, String> shortLabels = shortTemplateLabels(offered);
+        final String asked = ShownAgain.asking(call, context, null, null, null, templatesDetail(offered), 0L, "",
+                TEMPLATE_PROMPT + " Each is described above.", TEMPLATE_QUESTION).message();
+        final boolean shortForm = !asked.equals(TEMPLATE_QUESTION) && shortLabels.size() == offered.size();
+        final Optional<String> chosen = consent.choose(call, context.formTitled("CEF template"), NAME, shortForm
+                        ? asked
+                        : TEMPLATE_QUESTION, shortForm
+                        ? List.copyOf(shortLabels.keySet())
+                        : offered,
+                TEMPLATE_PROMPT).map(label -> shortLabels.getOrDefault(label, label));
         if (chosen.isPresent() && byOption.containsKey(chosen.get())) {
             return decided(byOption.get(chosen.get()), "the user chose '" + byOption.get(chosen.get()).getName()
                                                        + "'");
@@ -693,6 +708,30 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
         out.put("hint", "Ask the user exactly this, offering these options, then call again with template=<the "
                         + "uuid of the one they choose>. Don't choose for them.");
         return Shape.asking(out);
+    }
+
+    /// @param offered The templates offered, each as its long label: `'name' (two stages: ...)` or `'name' (one
+    ///                stage: ...)`.
+    /// @return Each template's short label (`'name' (two stages)`), by itself, to its long label; fewer than offered
+    /// where two would share a short label.
+    static Map<String, String> shortTemplateLabels(final List<String> offered) {
+        final Map<String, String> out = new LinkedHashMap<>();
+        for (final String label : offered) {
+            final int colon = label.indexOf(':', label.lastIndexOf("' ("));
+            out.putIfAbsent(colon < 0
+                    ? label
+                    : label.substring(0, colon) + ")", label);
+        }
+        return out;
+    }
+
+    /// @param offered The templates offered, each as its long label.
+    /// @return How the template decides the XSLT, and each template's stages, shown before the form.
+    static String templatesDetail(final List<String> offered) {
+        return "The template the CEF pipeline inherits from decides how its XSLT is written: with two stages, the "
+               + "pipeline's own XSLT hands each CEF line to the template's shared XSLT, which writes the Kafka records "
+               + "and sets the topic; with one, its own XSLT writes the Kafka records, the topic in it.\n\n- "
+               + String.join("\n- ", offered);
     }
 
     // The shape a named pipeline gives: a template of two stages, or a CEF pipeline of two (a predecessor, its own
@@ -1113,8 +1152,13 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
         if (earlier.isPresent()) {
             return earlier;
         }
+        // What each answer means shown in Stroom AI's chat above the form, its message short (decided by the user
+        // 2026-12-17: form wording short, supporting detail in the chat before the form).
         final Optional<Boolean> chosen = consent.choose(call, context.formTitled("CEF custom fields"), NAME,
-                CUSTOM_QUESTION, CUSTOM_OPTIONS,
+                ShownAgain.asking(call, context, null, null, null, CUSTOM_DETAIL, 0L, "", CUSTOM_PROMPT + " What "
+                                                                                          + "each answer means is "
+                                                                                          + "shown above.",
+                        CUSTOM_QUESTION).message(), CUSTOM_OPTIONS,
                         CUSTOM_PROMPT)
                 .map(CUSTOM_OPTIONS.get(1)::equals);
         chosen.ifPresent(allowed -> choices.chooseCustomKeys(request.build(), allowed));

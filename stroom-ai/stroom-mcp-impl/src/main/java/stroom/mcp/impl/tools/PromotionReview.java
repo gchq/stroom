@@ -40,6 +40,12 @@ class PromotionReview {
                                                                  + "after promotion",
             "Everything (backfill): existing streams too", "From a date: I'll give it");
 
+    // What reading everything does, shown in the chat before the form asking which streams a new version reads.
+    private static final String BACKFILL_DETAIL = "Enabled, a filter reading everything reprocesses the whole feed, so "
+                                                  + "both versions' Events exist for its old data. A feed no earlier "
+                                                  + "filter selects is read whole, its history too, whatever is "
+                                                  + "chosen.";
+
     /// The key of each new filter's feeds' streams in the review: how many, how large, from when to when. Left out
     /// of what the review is known by, as a live feed's change from one call to the next.
     static final String FEED_STREAMS = "feed_streams";
@@ -68,8 +74,13 @@ class PromotionReview {
                                 + "exist for its old data (a feed no earlier filter selects is read whole, its "
                                 + "history too, whatever is chosen). Which streams does the new version's filter "
                                 + "read?";
+        // What a backfill does shown in Stroom AI's chat above the form, its question short (decided by the user
+        // 2026-12-17: form wording short, supporting detail in the chat before the form).
+        final String asked = ShownAgain.asking(call, context, null, null, null, BACKFILL_DETAIL, 0L, "",
+                "Build '" + build + "' promotes a new version of a promoted pipeline. Which streams does the new "
+                + "version's filter read?", question).message();
         final Optional<String> chosen = consent.choose(call, context.formTitled("Streams to read"),
-                PromoteBuildTool.NAME, question,
+                PromoteBuildTool.NAME, asked,
                 BACKFILL_OPTIONS, "Which streams the new version's filter reads");
         if (chosen.isEmpty() || BACKFILL_OPTIONS.getFirst().equals(chosen.get())) {
             return new Backfill(false, null, "streams arriving from promotion on" + (chosen.isEmpty()

@@ -489,6 +489,24 @@ class TestDraftCefMappingTool {
     }
 
     @Test
+    void theTemplatesFormsLabelsAreShortTheirStagesShownBeforeIt() {
+        // Decided by the user 2026-12-17: form wording short, the detail in the chat before the form (the 2026-12-17
+        // audit: a 295-character question, its labels over 80).
+        final List<String> offered = List.of("'Kafka Forwarding' (two stages: its shared XSLT 'Shared Kafka output' "
+                                             + "writes the Kafka records and sets the topic)",
+                "'CEF Kafka' (one stage: the pipeline's own XSLT writes the records)");
+
+        assertThat(DraftCefMappingTool.shortTemplateLabels(offered)).containsExactly(
+                Map.entry("'Kafka Forwarding' (two stages)", offered.getFirst()),
+                Map.entry("'CEF Kafka' (one stage)", offered.getLast()));
+        assertThat(DraftCefMappingTool.templatesDetail(offered)).startsWith("The template the CEF pipeline inherits "
+                                                                            + "from decides how its XSLT is written")
+                .endsWith("\n\n- " + offered.getFirst() + "\n- " + offered.getLast());
+        // Two of one name and shape can't be told apart by their short labels: fewer, so the long ones are asked.
+        assertThat(DraftCefMappingTool.shortTemplateLabels(List.of(offered.getLast(), offered.getLast() + " "))).hasSize(1);
+    }
+
+    @Test
     void aBuildsCopyOfACefPipelineOfTwoStagesDecidesWithoutAsking() throws Exception {
         forwardingTemplates();
         world.pipeline("copy", "Vault CEF V1.1", "fwd", new PipelineDataBuilder()
