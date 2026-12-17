@@ -155,15 +155,15 @@ class TestShardAdds {
     }
 
     @Test
-    void testCorruptOnAdd_leavesAtFaultAndWriterClosed() {
+    void testCorruptOnAdd_busyAndWriterClosedForTheSecondLook() {
         Mockito.doThrow(new IllegalStateException("bad checksum")).when(writer).addDocument(document);
         Mockito.when(writer.isUnusable()).thenReturn(true);
         Mockito.when(writer.getCorruptReason()).thenReturn("bad checksum");
 
         final ShardAddResult result = add();
 
-        assertThat(result.outcome()).isEqualTo(AddOutcome.LEAVES);
-        assertThat(result.shardAtFault()).isTrue();
+        // The close takes a second look, which alone marks the shard corrupt (D3).
+        assertThat(result.outcome()).isEqualTo(AddOutcome.BUSY);
         assertThat(result.failure()).isInstanceOf(ShardCorruptException.class)
                 .hasMessageContaining("bad checksum");
         Mockito.verify(cache).closeIfCurrent(writer);
@@ -370,7 +370,7 @@ class TestShardAdds {
         Mockito.when(writer.getCorruptReason()).thenReturn("bad checksum");
         Mockito.lenient().when(writer.isLeaseLost()).thenReturn(true);
 
-        assertThat(add().outcome()).isEqualTo(AddOutcome.LEAVES);
+        assertThat(add().failure()).isInstanceOf(ShardCorruptException.class);
     }
 
     @Test

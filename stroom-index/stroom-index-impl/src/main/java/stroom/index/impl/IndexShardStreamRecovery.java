@@ -60,6 +60,9 @@ public class IndexShardStreamRecovery {
     // How long a task is held before the job looks at it. Longer than the shards' 10 minute flush, as the
     // commit completes almost every task, and the job only makes up for what was missed.
     private static final Duration HELD_GRACE = Duration.ofMinutes(15);
+    // The longest one sweep of purges goes on starting shards, as each busy shard may take busyShardWait and the
+    // sweep holds up the rest of the job.
+    private static final Duration SWEEP_BUDGET = Duration.ofMinutes(2);
     // How long tasks may be Committing, or purges waiting, before they are warned of.
     private static final Duration WARN_AFTER = Duration.ofHours(1);
 
@@ -69,6 +72,7 @@ public class IndexShardStreamRecovery {
     private final HeldProcessorTaskService heldProcessorTaskService;
     private final IndexShardTaskCompletion completion;
     private final IndexShardWriterCache indexShardWriterCache;
+    private final IndexShardPurger purger;
     private final IndexShardResponsibility indexShardResponsibility;
     private final SecurityContext securityContext;
     private final Provider<IndexWriterConfig> indexWriterConfigProvider;
@@ -82,6 +86,7 @@ public class IndexShardStreamRecovery {
     /// @param heldProcessorTaskService  Reads, completes and puts back the tasks.
     /// @param completion                Completes the tasks whose rows are all committed.
     /// @param indexShardWriterCache     Opens the shards that are swept.
+    /// @param purger                    Purges the shards that are swept.
     /// @param indexShardResponsibility  Says which shards this node sweeps.
     /// @param securityContext           Runs the job as the processing user.
     /// @param indexWriterConfigProvider Supplies the takeover grace period and replaced commit retention.
@@ -92,6 +97,7 @@ public class IndexShardStreamRecovery {
                              final HeldProcessorTaskService heldProcessorTaskService,
                              final IndexShardTaskCompletion completion,
                              final IndexShardWriterCache indexShardWriterCache,
+                             final IndexShardPurger purger,
                              final IndexShardResponsibility indexShardResponsibility,
                              final SecurityContext securityContext,
                              final Provider<IndexWriterConfig> indexWriterConfigProvider) {
@@ -101,6 +107,7 @@ public class IndexShardStreamRecovery {
         this.heldProcessorTaskService = heldProcessorTaskService;
         this.completion = completion;
         this.indexShardWriterCache = indexShardWriterCache;
+        this.purger = purger;
         this.indexShardResponsibility = indexShardResponsibility;
         this.securityContext = securityContext;
         this.indexWriterConfigProvider = indexWriterConfigProvider;
@@ -254,12 +261,20 @@ public class IndexShardStreamRecovery {
     }
 
     /// Purges the shards that have purges waiting and that nobody has open, of those this node looks after,
-    /// so that a shard that is no longer written to is still purged (rule 3). Each is opened and committed
-    /// once, which purges everything waiting in it.
+    /// so that a shard that is no longer written to is still purged (rule 3). Each is done in one run: opened,
+    /// purged, and offered a close, which commits. They are taken in an order hashed by node and shard, so that
+    /// nodes sweeping at the same time start on different shards (D3).
     void sweepPurges() {
         final Predicate<IndexShard> isResponsible = indexShardResponsibility.createTest();
-        for (final Long indexShardId : purgeDao.findShardsToSweep(BATCH_SIZE)) {
+        final long deadlineNanos = System.nanoTime() + SWEEP_BUDGET.toNanos();
+        for (final Long indexShardId : indexShardResponsibility.inNodeOrder(
+                purgeDao.findShardsToSweep(BATCH_SIZE))) {
             if (Thread.currentThread().isInterrupted()) {
+                break;
+            }
+            if (System.nanoTime() - deadlineNanos >= 0) {
+                // The rest wait for the next run.
+                LOGGER.debug("Stopped sweeping purges after {}", SWEEP_BUDGET);
                 break;
             }
             try {
@@ -275,12 +290,14 @@ public class IndexShardStreamRecovery {
         }
     }
 
-    // Commits the shard, which purges everything waiting in it first. A writer opened only for this is closed
-    // again, which gives up its lease, so that other nodes can write to the shard.
+    // Purges the shard in one run. The close offered afterwards commits the purge and gives up any lease, so
+    // that other nodes can write to the shard; if the shard is written to first, its next commit does.
     private void sweep(final long indexShardId) {
-        if (!indexShardWriterCache.commit(indexShardId)) {
-            // E.g. it is being opened, or its replaced commits are being pruned.
-            LOGGER.debug("Index shard {} was not committed for its purges, so they wait for the next sweep",
+        if (!indexShardWriterCache.purgeInOneRun(indexShardId,
+                writer -> purger.purgeWaitingInUse(indexShardId, writer),
+                ActiveShards.DEFAULT_BUSY_SHARD_WAIT)) {
+            // E.g. its replaced commits are being pruned, or it is closing.
+            LOGGER.debug("Index shard {} was not purged as it stayed busy, so its purges wait for the next sweep",
                     indexShardId);
         }
     }

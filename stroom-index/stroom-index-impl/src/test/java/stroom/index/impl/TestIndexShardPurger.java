@@ -182,6 +182,32 @@ class TestIndexShardPurger {
     }
 
     @Test
+    void testPurgeWaitingInUse_eachThroughTheSlot() {
+        final IndexShardPurge first = purge(101, null, 1);
+        final IndexShardPurge done = purge(102, WRITER, 2);
+        Mockito.when(purgeDao.findByShard(SHARD)).thenReturn(List.of(first, done));
+        Mockito.when(purgeDao.fetch(SHARD, 101)).thenReturn(Optional.of(first));
+
+        purger.purgeWaitingInUse(SHARD, writer);
+
+        // So that a commit waits for it.
+        Mockito.verify(writerCache).runPurge(Mockito.eq(SHARD), any());
+        Mockito.verify(writer).deleteTaskDocuments(STREAM, 101);
+        Mockito.verify(writer, Mockito.never()).deleteTaskDocuments(STREAM, 102);
+    }
+
+    @Test
+    void testPurgeWaitingInUse_commitHoldsTheWriter_busySoTheSweepTriesAgain() {
+        final IndexShardPurge first = purge(101, null, 1);
+        Mockito.when(purgeDao.findByShard(SHARD)).thenReturn(List.of(first));
+        Mockito.doThrow(new ShardBusyException("committing"))
+                .when(writerCache).runPurge(Mockito.eq(SHARD), any());
+
+        assertThatThrownBy(() -> purger.purgeWaitingInUse(SHARD, writer)).isInstanceOf(ShardBusyException.class);
+        Mockito.verify(writer, Mockito.never()).deleteTaskDocuments(anyLong(), anyLong());
+    }
+
+    @Test
     void testPurge_replacedRunOfTheTaskOnThisNodeIsStoppedFirst() {
         final TaskIndexRunTracker replacedRun = run(OWN_TASK, 1, true);
         final TaskIndexRunTracker liveRun = run(OWN_TASK, 2, true);

@@ -166,11 +166,13 @@ final class ShardAdds {
             toClose.set(indexShardWriter);
             final String corruptReason = indexShardWriter.getCorruptReason();
             if (corruptReason != null) {
-                // The shard itself is unusable. Closing the writer marks it as corrupt, and another shard
-                // takes its place.
-                final ShardCorruptException corrupt = new ShardCorruptException(
-                        "Index shard " + indexShardId + " is corrupt: " + corruptReason, e);
-                return ShardAddResult.leaves(corrupt, true);
+                // The slot is the judge (D3): its close takes a second look at the files, which marks the shard
+                // corrupt only if it finds the corruption too. Until then the shard is busy, so no other is made
+                // in its place unless the look hangs.
+                LOGGER.warn(() -> "Index shard " + indexShardId + " was found corrupt as it was written to, so "
+                                  + "its files are read again: " + corruptReason);
+                return ShardAddResult.of(AddOutcome.BUSY, new ShardCorruptException(
+                        "Index shard " + indexShardId + " was found corrupt: " + corruptReason, e));
             }
         }
         if (indexShardWriter.isLeaseLost()) {

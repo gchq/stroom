@@ -796,6 +796,195 @@ class TestShardSlot {
         assertThat(slot.getLastUsedMs()).isEqualTo(lastUsedMs);
     }
 
+    // Kinds of close.
+
+    @Test
+    void testRollback_takesThePlaceOfAWaitingCommit() throws Exception {
+        openSlot();
+        final Fault flush = lucene.shard(SHARD_ID).get(Op.FLUSH);
+        flush.hang();
+        slot.requestFlush();
+        flush.awaitInFlight(1);
+        final CompletableFuture<Boolean> close = slot.requestClose();
+
+        // E.g. the shard was deleted while its close waited.
+        final CompletableFuture<Boolean> rollback = slot.requestRollback();
+
+        assertThat(rollback).isSameAs(close);
+        flush.release();
+        assertThat(rollback.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
+        assertThat(operations.rollbacks).containsExactly(true);
+        assertThat(writer(0).isRolledBack()).isTrue();
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testRollback_waitingRollbackKeptWhenACommitIsAsked() throws Exception {
+        openSlot();
+        final Fault flush = lucene.shard(SHARD_ID).get(Op.FLUSH);
+        flush.hang();
+        slot.requestFlush();
+        flush.awaitInFlight(1);
+        final CompletableFuture<Boolean> rollback = slot.requestRollback();
+
+        final CompletableFuture<Boolean> close = slot.requestClose();
+
+        assertThat(close).isSameAs(rollback);
+        flush.release();
+        assertThat(close.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
+        assertThat(operations.rollbacks).containsExactly(true);
+    }
+
+    @Test
+    void testRollback_discardsWhatWasNotCommittedAndIsRecorded() throws Exception {
+        openSlot();
+        slot.use(writer -> {
+            writer.addDocument(ShardNodes.document());
+            return null;
+        });
+
+        assertThat(slot.requestRollback().get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
+
+        assertThat(writer(0).getDocumentCount()).isZero();
+        assertThat(operations.records).containsExactly("the close");
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testRollback_ofAClosedSlotHasNothingToDo() {
+        assertThat(slot.requestRollback()).isCompletedWithValue(true);
+        assertThat(operations.closes).isEmpty();
+    }
+
+    @Test
+    void testUntrustedLease_offerDroppedAndOtherClosesRollBack() throws Exception {
+        openSlot();
+        operations.leaseUntrusted.set(true);
+
+        // Its commit would be refused, so the writer is left as it is.
+        assertThat(slot.offerClose(null, slot.getLastUsedMs()).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
+        assertThat(slot.getState()).isEqualTo(State.OPEN);
+
+        assertThat(slot.requestClose().get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
+        assertThat(operations.rollbacks).containsExactly(true);
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testStopping_usesRefused() {
+        openSlot();
+        operations.stopping.set(true);
+
+        assertThatThrownBy(() -> slot.use(Function.identity())).isInstanceOf(NodeStoppingException.class);
+        assertThatThrownBy(() -> slot.useWithoutWriting(Function.identity()))
+                .isInstanceOf(NodeStoppingException.class);
+    }
+
+    @Test
+    void testStopping_closedSlotNotOpened() {
+        operations.stopping.set(true);
+
+        assertThatThrownBy(() -> slot.use(Function.identity())).isInstanceOf(NodeStoppingException.class);
+        assertThat(operations.opens.get()).isZero();
+    }
+
+    @Test
+    void testUseWithoutWriting_doesNotCountAsAWrite() throws Exception {
+        openSlot();
+        final long lastUsedMs = slot.getLastUsedMs();
+        nowMs.addAndGet(5_000);
+
+        slot.useWithoutWriting(Function.identity());
+
+        assertThat(slot.getLastUsedMs()).isEqualTo(lastUsedMs);
+        // So a close offered afterwards still finds it idle.
+        assertThat(slot.offerClose(null, lastUsedMs).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    // The second look.
+
+    @Test
+    void testCorruptFoundByTheWriter_secondLookFindsIt_marked() throws Exception {
+        final FaultyShardWriter corrupt = corruptOnAdd(false);
+
+        assertThat(slot.requestCloseIfCurrent(corrupt).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
+
+        assertThat(operations.corruptReasons).containsExactly("checksum failed");
+        assertThat(operations.records).containsExactly("the close, marking corrupt");
+    }
+
+    @Test
+    void testCorruptFoundByTheWriter_secondLookClears_notMarkedAndKeptForAnHour() throws Exception {
+        final FaultyShardWriter corrupt = corruptOnAdd(true);
+
+        slot.requestCloseIfCurrent(corrupt).get(WAIT.toSeconds(), TimeUnit.SECONDS);
+
+        assertThat(operations.corruptReasons).containsOnlyNulls();
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+        // Kept, so that a second clearance within the hour is seen.
+        assertThat(slot.retire()).isFalse();
+        nowMs.addAndGet(ShardSlot.CLEARANCE_KEPT.toMillis());
+        assertThat(slot.retire()).isTrue();
+    }
+
+    @Test
+    void testCorruptFoundByTheWriter_secondClearanceWithinTheHour_marked() throws Exception {
+        slot.requestCloseIfCurrent(corruptOnAdd(true)).get(WAIT.toSeconds(), TimeUnit.SECONDS);
+        nowMs.addAndGet(ShardSlot.CLEARANCE_KEPT.toMillis() - 1);
+
+        slot.requestCloseIfCurrent(corruptOnAdd(true)).get(WAIT.toSeconds(), TimeUnit.SECONDS);
+
+        assertThat(operations.corruptReasons).hasSize(2);
+        assertThat(operations.corruptReasons.get(0)).isNull();
+        assertThat(operations.corruptReasons.get(1)).contains("checksum failed");
+    }
+
+    @Test
+    void testCorruptFoundByTheWriter_clearancesMoreThanAnHourApart_notMarked() throws Exception {
+        slot.requestCloseIfCurrent(corruptOnAdd(true)).get(WAIT.toSeconds(), TimeUnit.SECONDS);
+        nowMs.addAndGet(ShardSlot.CLEARANCE_KEPT.toMillis());
+
+        slot.requestCloseIfCurrent(corruptOnAdd(true)).get(WAIT.toSeconds(), TimeUnit.SECONDS);
+
+        assertThat(operations.corruptReasons).containsOnlyNulls();
+    }
+
+    @Test
+    void testHung_fortySecondCommitIsNotHung() {
+        openSlot();
+        final Fault flush = lucene.shard(SHARD_ID).get(Op.FLUSH);
+        flush.hang();
+        slot.requestFlush();
+        flush.awaitInFlight(1);
+
+        // A flush alone, slow but within flushTimeout, is not hung, though longer than busyShardWait.
+        final long laterNanos = System.nanoTime() + Duration.ofSeconds(40).toNanos();
+        assertThat(slot.isHung(laterNanos, ActiveShards.DEFAULT_BUSY_SHARD_WAIT,
+                IndexWriterConfig.DEFAULT_FLUSH_TIMEOUT.getDuration())).isFalse();
+        assertThat(slot.isReplaceable(laterNanos, ActiveShards.DEFAULT_BUSY_SHARD_WAIT,
+                IndexWriterConfig.DEFAULT_FLUSH_TIMEOUT.getDuration())).isFalse();
+
+        flush.release();
+    }
+
+    // Opens the slot and has its writer find the shard corrupt as a document is added, as Lucene does.
+    private FaultyShardWriter corruptOnAdd(final boolean secondLookClears) {
+        openSlot();
+        final FaultyShardWriter corrupt = (FaultyShardWriter) slot.use(Function.identity());
+        corrupt.breakOnAddFailure(true);
+        if (secondLookClears) {
+            corrupt.secondLookClears();
+        }
+        lucene.shard(SHARD_ID).get(Op.ADD).failNext(1, () -> new IllegalStateException("checksum failed"));
+        assertThatThrownBy(() -> slot.use(writer -> {
+            writer.addDocument(ShardNodes.document());
+            return null;
+        })).hasMessage("checksum failed");
+        assertThat(corrupt.getCorruptReason()).isEqualTo("checksum failed");
+        return corrupt;
+    }
+
     private void openSlot() {
         if (slot.getState() == State.CLOSED) {
             startOpen();
@@ -867,6 +1056,9 @@ class TestShardSlot {
         private final AtomicInteger recordTries = new AtomicInteger();
         private final AtomicInteger runningThreads = new AtomicInteger();
         private final AtomicBoolean leaseUntrusted = new AtomicBoolean();
+        private final AtomicBoolean stopping = new AtomicBoolean();
+        private final List<Boolean> rollbacks = Collections.synchronizedList(new ArrayList<>());
+        private final List<String> corruptReasons = Collections.synchronizedList(new ArrayList<>());
         private volatile CountDownLatch openGate = new CountDownLatch(0);
         private volatile CountDownLatch recordGate = new CountDownLatch(0);
         private volatile Duration firstRecordWait = Duration.ofMillis(1);
@@ -918,14 +1110,27 @@ class TestShardSlot {
         }
 
         @Override
-        public void close(final IndexShardWriter writer, final boolean leased) {
+        public void close(final IndexShardWriter writer, final boolean leased, final boolean rollback) {
             closes.add(writer);
-            writer.close();
+            rollbacks.add(rollback);
+            if (rollback) {
+                writer.rollback();
+            } else {
+                writer.close();
+            }
         }
 
         @Override
-        public Record recordClose(final IndexShardWriter writer, final boolean leased) {
-            return record("the close");
+        public Record recordClose(final IndexShardWriter writer, final boolean leased, final String corruptReason) {
+            corruptReasons.add(corruptReason);
+            return record(corruptReason == null
+                    ? "the close"
+                    : "the close, marking corrupt");
+        }
+
+        @Override
+        public boolean isStopping() {
+            return stopping.get();
         }
 
         @Override

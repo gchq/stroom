@@ -80,6 +80,21 @@ public interface IndexShardWriter {
         return null;
     }
 
+    /// Says what corruption the writer found as it was written to, which a second look at the shard's files as
+    /// the writer closed then did not find, e.g. as a read of a network volume failed for a moment. Such a shard
+    /// is not marked as corrupt, unless it is found so again soon after.
+    ///
+    /// @return What was found, or null if nothing was found or the second look found it too.
+    default String getClearedCorruption() {
+        return null;
+    }
+
+    /// Closes the writer without a commit, discarding what has not been committed, e.g. as its shard has been
+    /// deleted. A writer that can't roll back closes as [#close()] does.
+    default void rollback() {
+        close();
+    }
+
     /// Gives the writer something to tell about each commit it makes while it is open.
     ///
     /// @param commitListener What to tell.

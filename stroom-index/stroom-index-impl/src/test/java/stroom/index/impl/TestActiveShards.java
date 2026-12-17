@@ -689,7 +689,7 @@ class TestActiveShards {
     }
 
     @Test
-    void testWriterFindsTheShardCorrupt_closedAndShardReplaced() {
+    void testWriterFindsTheShardCorrupt_closedForASecondLookAndKept() {
         Mockito.doThrow(new IllegalStateException("tragic")).when(myIndexShardWriter).addDocument(any());
         Mockito.when(myIndexShardWriter.isUnusable()).thenReturn(true);
         Mockito.when(myIndexShardWriter.getCorruptReason()).thenReturn("checksum failed");
@@ -700,10 +700,11 @@ class TestActiveShards {
 
         activeShards.addDocument(new IndexDocument());
 
-        // Closing it marks the shard as corrupt, and the document goes to a new shard.
+        // Busy while its close takes a second look (D3), which here clears it, so the document goes to the
+        // writer opened again, and no shard is made in its place.
         Mockito.verify(indexShardWriterCache).closeIfCurrent(myIndexShardWriter);
         Mockito.verify(anotherIndexShardWriter).addDocument(any());
-        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(1);
     }
 
     @Test

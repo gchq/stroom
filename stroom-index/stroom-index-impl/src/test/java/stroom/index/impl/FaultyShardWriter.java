@@ -41,7 +41,11 @@ import java.util.function.Consumer;
 /// - The shard's lock is let go when the writer closes or is broken, as Lucene's write lock is.
 /// - Its file work is timed as file calls, a flush or a close as a sync, from which its slot sees a hang.
 ///
-/// What it does not do: tell a commit listener of its commits, or look for corruption again once closed.
+/// - A writer that found its shard corrupt takes a second look as it closes, which finds the corruption again
+///   unless [#secondLookClears()] was called.
+/// - A rollback discards what was not committed.
+///
+/// What it does not do: tell a commit listener of its commits.
 final class FaultyShardWriter implements IndexShardWriter {
 
     private final long indexShardId;
@@ -68,6 +72,11 @@ final class FaultyShardWriter implements IndexShardWriter {
     // The exception that broke the writer, as Lucene's tragic exception, or null.
     private volatile Throwable tragic;
     private volatile String corruptReason;
+    // Set to make the second look as the writer closes find nothing wrong, as when a read failed for a moment.
+    private volatile boolean secondLookClears;
+    // The corruption the second look did not find, or null.
+    private volatile String clearedCorruption;
+    private volatile boolean rolledBack;
     // The file calls under way, each with when it was made.
     private final Map<Object, FileCall> fileCalls = new ConcurrentHashMap<>();
 
@@ -177,9 +186,53 @@ final class FaultyShardWriter implements IndexShardWriter {
             uncommitted.set(0);
         } finally {
             open = false;
+            secondLook();
             updateShardInfo(startMs);
             unlock.accept(this);
         }
+    }
+
+    @Override
+    public synchronized void rollback() {
+        if (!open) {
+            return;
+        }
+        final long startMs = System.currentTimeMillis();
+        try {
+            apply(Op.CLOSE);
+        } catch (final RuntimeException e) {
+            // A rollback still lets go of the shard.
+        } finally {
+            uncommitted.set(0);
+            rolledBack = true;
+            open = false;
+            secondLook();
+            updateShardInfo(startMs);
+            unlock.accept(this);
+        }
+    }
+
+    // Reads the shard again as Lucene's writer does once closed, if it found the shard corrupt.
+    private void secondLook() {
+        if (corruptReason != null && secondLookClears) {
+            clearedCorruption = corruptReason;
+            corruptReason = null;
+        }
+    }
+
+    /// Makes the second look as the writer closes find nothing wrong with a shard found corrupt.
+    void secondLookClears() {
+        secondLookClears = true;
+    }
+
+    /// @return True once the writer was rolled back.
+    boolean isRolledBack() {
+        return rolledBack;
+    }
+
+    @Override
+    public String getClearedCorruption() {
+        return clearedCorruption;
     }
 
     @Override

@@ -163,6 +163,83 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
+    void testPurgeInOneRun_closedShard_openedPurgedAndClosedAgain() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        final List<IndexShardWriter> purgedIn = new ArrayList<>();
+
+        assertThat(writerCache.purgeInOneRun(SHARD, purgedIn::add, HANG_LIMIT)).isTrue();
+
+        // The use retried once its open had ended, then the close offered after it committed the purge and gave
+        // up the lease.
+        assertThat(purgedIn).containsExactly(firstWriter);
+        Mockito.verify(firstWriter).close();
+        assertThat(writerCache.getState(SHARD)).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testPurgeInOneRun_writtenToMeanwhile_leftOpen() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+
+        assertThat(writerCache.purgeInOneRun(SHARD, writer -> {
+            clockMs.addAndGet(1_000);
+            writerCache.withWriter(SHARD, Function.identity());
+        }, HANG_LIMIT)).isTrue();
+
+        Mockito.verify(firstWriter, Mockito.never()).close();
+        assertThat(writerCache.getState(SHARD)).isEqualTo(State.OPEN);
+    }
+
+    @Test
+    void testPurgeInOneRun_purgeFails_writerOpenedForItIsStillOfferedAClose() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+
+        assertThatThrownBy(() -> writerCache.purgeInOneRun(SHARD, writer -> {
+            throw new RuntimeException("database unreachable");
+        }, HANG_LIMIT)).hasMessage("database unreachable");
+
+        // Not left holding the shard's lease until the idle close.
+        Mockito.verify(firstWriter).close();
+        assertThat(writerCache.getState(SHARD)).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testPurgeInOneRun_staysBusy_givesUp() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+                .thenThrow(new ShardBusyException("held by another node"));
+
+        assertThat(writerCache.purgeInOneRun(SHARD, writer -> {
+            throw new AssertionError("Not purged");
+        }, Duration.ofMillis(300))).isFalse();
+    }
+
+    @Test
+    void testCommit_flushFails_saysItWasNotCommitted() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        open(writerCache, SHARD);
+        Mockito.when(firstWriter.isLastFlushFailed()).thenReturn(true);
+
+        // So that the purges are known to be still waiting.
+        assertThat(writerCache.commit(SHARD)).isFalse();
+    }
+
+    @Test
+    void testSearch_writerOnlyWhileOpen_notAUse_soAnIdleCloseGoesAhead() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        assertThat(writerCache.getIfPresent(SHARD)).isEmpty();
+        open(writerCache, SHARD);
+        final long lastUsedMs = writerCache.getSlot(SHARD).getLastUsedMs();
+        clockMs.addAndGet(5_000);
+
+        assertThat(writerCache.getIfPresent(SHARD)).contains(firstWriter);
+
+        // The search holds no use, so an idle close doesn't wait for it, and the search keeps its reader.
+        assertThat(writerCache.getSlot(SHARD).getLastUsedMs()).isEqualTo(lastUsedMs);
+        assertThat(writerCache.getSlot(SHARD).offerClose(null, lastUsedMs)).succeedsWithin(HANG_LIMIT);
+        Mockito.verify(firstWriter).close();
+        assertThat(writerCache.getIfPresent(SHARD)).isEmpty();
+    }
+
+    @Test
     void testReopenFails_oldWriterIsOnlyClosedOnce() {
         Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
                 .thenReturn(firstWriter)
@@ -499,14 +576,16 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
-    void testDelete_closesThisNodesWriter() {
+    void testDelete_rollsBackThisNodesWriter() {
         Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
         open(writerCache, SHARD);
         Mockito.when(indexShardDao.logicalDelete(SHARD, INSTANCE_ID)).thenReturn(true);
 
         assertThat(writerCache.delete(SHARD)).isTrue();
 
-        Mockito.verify(firstWriter).close();
+        // Nothing more is committed to a deleted shard.
+        Mockito.verify(firstWriter, Mockito.timeout(HANG_LIMIT.toMillis())).rollback();
+        Mockito.verify(firstWriter, Mockito.never()).close();
     }
 
     // The first use of a closed shard asks for its open and answers busy, so it is used again once the open
@@ -1203,8 +1282,9 @@ class TestIndexShardWriterCacheImpl {
             assertThat(opener).succeedsWithin(HANG_LIMIT);
             // The close waited behind the open.
             runQueuedTask();
-            // Left open, it would take documents into the deleted shard.
-            Mockito.verify(writers.getFirst()).close();
+            // Left open, it would take documents into the deleted shard. Rolled back, not committed.
+            Mockito.verify(writers.getFirst()).rollback();
+            Mockito.verify(writers.getFirst(), Mockito.never()).close();
         }
 
         @Test

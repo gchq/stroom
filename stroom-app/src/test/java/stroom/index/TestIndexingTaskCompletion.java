@@ -177,6 +177,8 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
         // As when a task that wrote these shards has been aborted since.
         requestPurges(streamIdsByTask);
         indexShardStreamRecovery.exec();
+        // The sweep doesn't wait for the closes it offers, which commit the purges.
+        awaitNoOpenWriters();
 
         assertThat(countCommittedDocuments()).isZero();
         indexShardDao.find(FindIndexShardCriteria.matchAll()).forEach(indexShard ->
@@ -196,6 +198,7 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
         streamIdsByTask.forEach((taskId, streamId) -> otherTasks.put(taskId + 1_000_000, streamId));
         requestPurges(otherTasks);
         indexShardStreamRecovery.exec();
+        awaitNoOpenWriters();
 
         // Only what that task indexed goes, which is nothing here.
         assertThat(countCommittedDocuments()).isEqualTo(documentCount);

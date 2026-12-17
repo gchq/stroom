@@ -31,10 +31,14 @@ import org.mockito.Mockito;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -56,6 +60,7 @@ class TestIndexShardStreamRecovery {
     private IndexShardTaskCompletion completion;
     private IndexShardWriterCache indexShardWriterCache;
     private IndexShardResponsibility indexShardResponsibility;
+    private IndexShardPurger purger;
     private IndexWriterConfig config;
     private IndexShardStreamRecovery recovery;
 
@@ -68,6 +73,13 @@ class TestIndexShardStreamRecovery {
         completion = Mockito.mock(IndexShardTaskCompletion.class);
         indexShardWriterCache = Mockito.mock(IndexShardWriterCache.class);
         indexShardResponsibility = Mockito.mock(IndexShardResponsibility.class);
+        purger = Mockito.mock(IndexShardPurger.class);
+        // Reversed, to show the sweep takes this node's order.
+        Mockito.when(indexShardResponsibility.inNodeOrder(any())).thenAnswer(invocation -> {
+            final List<Long> ids = new ArrayList<>(invocation.<Collection<Long>>getArgument(0));
+            Collections.reverse(ids);
+            return ids;
+        });
         Mockito.when(indexShardResponsibility.createTest()).thenReturn(shard -> shard.getId() == 1L);
         Mockito.when(indexShardResponsibility.createHeldTaskTest()).thenReturn(taskId -> taskId == TASK);
         config = new IndexWriterConfig(
@@ -90,6 +102,7 @@ class TestIndexShardStreamRecovery {
                 heldProcessorTaskService,
                 completion,
                 indexShardWriterCache,
+                purger,
                 indexShardResponsibility,
                 MockSecurityContext.getInstance(),
                 () -> config);
@@ -244,10 +257,32 @@ class TestIndexShardStreamRecovery {
 
         recovery.sweepPurges();
 
-        // Committed once, without counting as a use, which closes again only a writer it opened itself.
-        Mockito.verify(indexShardWriterCache).commit(1L);
-        Mockito.verify(indexShardWriterCache, Mockito.never()).commit(2L);
+        // Purged in one run, which does not count as a write.
+        Mockito.verify(indexShardWriterCache).purgeInOneRun(eq(1L), any(), eq(ActiveShards.DEFAULT_BUSY_SHARD_WAIT));
+        Mockito.verify(indexShardWriterCache, Mockito.never()).purgeInOneRun(eq(2L), any(), any());
+        Mockito.verify(indexShardWriterCache, Mockito.never()).commit(anyLong());
         Mockito.verify(indexShardWriterCache, Mockito.never()).withWriter(anyLong(), any());
+    }
+
+    @Test
+    void testSweepPurges_inThisNodesOrder_purgingThroughTheUse() {
+        Mockito.when(indexShardResponsibility.createTest()).thenReturn(shard -> true);
+        Mockito.when(purgeDao.findShardsToSweep(anyInt())).thenReturn(List.of(1L, 2L, 3L));
+        Mockito.when(indexShardDao.fetch(anyLong())).thenAnswer(invocation -> Optional.of(
+                IndexShard.builder().id(invocation.getArgument(0)).build()));
+        final IndexShardWriter writer = Mockito.mock(IndexShardWriter.class);
+        Mockito.when(indexShardWriterCache.purgeInOneRun(anyLong(), any(), any())).thenAnswer(invocation -> {
+            invocation.<Consumer<IndexShardWriter>>getArgument(1).accept(writer);
+            return true;
+        });
+
+        recovery.sweepPurges();
+
+        final InOrder inOrder = Mockito.inOrder(indexShardWriterCache, purger);
+        for (final long id : new long[]{3L, 2L, 1L}) {
+            inOrder.verify(indexShardWriterCache).purgeInOneRun(eq(id), any(), any());
+            inOrder.verify(purger).purgeWaitingInUse(id, writer);
+        }
     }
 
     @Test

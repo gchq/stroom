@@ -133,6 +133,29 @@ public class IndexShardPurger {
         }
     }
 
+    /// Purges everything that is waiting to be purged from a shard within a use of its writer, for the sweep of
+    /// shards nobody has open (D3). Each purge goes through the shard's slot, so a commit waits for it. A purge
+    /// that can't be done stays waiting, for the next sweep or commit.
+    ///
+    /// @param indexShardId The id of the shard.
+    /// @param writer       The writer, held by the caller's use.
+    /// @throws ShardBusyException If a commit holds the writer, so the sweep tries again.
+    public void purgeWaitingInUse(final long indexShardId, final IndexShardWriter writer) {
+        for (final IndexShardPurge purge : purgeDao.findByShard(indexShardId)) {
+            if (purge.isWaiting()) {
+                try {
+                    purge(indexShardId, purge.taskId(), writer, true);
+                } catch (final ShardBusyException e) {
+                    throw e;
+                } catch (final RuntimeException e) {
+                    LOGGER.error(() -> LogUtil.message(
+                            "Unable to purge what processor task {} indexed from index shard {}: {}",
+                            purge.taskId(), indexShardId, LogUtil.exceptionMessage(e)), e);
+                }
+            }
+        }
+    }
+
     // Purges of one shard take turns on its writer, and each looks at the purge again before it deletes. A purge
     // through the slot answers busy while a commit holds the writer: it goes through the slot before it takes
     // the writer's lock, which a commit holds for as long as it syncs. Returns false if the purge was not done,

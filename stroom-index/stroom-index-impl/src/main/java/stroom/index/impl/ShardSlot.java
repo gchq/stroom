@@ -59,6 +59,9 @@ final class ShardSlot {
     static final int ANSWERED_ERRORS_TO_REPLACE = 10;
     // How long a record waits between tries once the slot is replaceable.
     private static final Duration REPLACEABLE_RECORD_WAIT = Duration.ofMinutes(1);
+    /// How long a second look that cleared the shard is remembered: a shard found corrupt again within it is
+    /// marked, as something keeps damaging it (D3).
+    static final Duration CLEARANCE_KEPT = Duration.ofHours(1);
 
     private final long indexShardId;
     private final Operations operations;
@@ -91,6 +94,8 @@ final class ShardSlot {
     private long lastOpenEndMs;
     // Set when the last open found the shard corrupt, which is opened once more before it is marked.
     private boolean corruptOnce;
+    // When a second look last found the shard sound after its writer found it corrupt, or null.
+    private Long lastClearedMs;
     // How many answered errors in a row the record under way has had.
     private int answeredErrors;
     // Set to make a record waiting between tries try again at once, e.g. at shutdown.
@@ -177,11 +182,29 @@ final class ShardSlot {
     /// @throws SlotRetiredException If the slot has been retired, so the caller must get a new one.
     /// @throws RuntimeException     The failure of an open that failed less than [#LAST_OPEN_KEPT] ago.
     <T> T use(final Function<IndexShardWriter, T> action) {
-        final IndexShardWriter inUse = startUse();
+        return use(action, true);
+    }
+
+    /// Runs an action with the shard's writer as [#use(Function)] does, but not counting as a write for the idle
+    /// timer, e.g. the sweep's purge, after which the writer may be closed at once (D3).
+    ///
+    /// @param action What to do with the writer.
+    /// @param <T>    What the action gives.
+    /// @return What the action gave.
+    /// @throws ShardBusyException   If the slot is busy, including when this use has asked for its open.
+    /// @throws IndexException       If this node's lease on the shard is too old to trust, as renewals fail.
+    /// @throws SlotRetiredException If the slot has been retired, so the caller must get a new one.
+    /// @throws RuntimeException     The failure of an open that failed less than [#LAST_OPEN_KEPT] ago.
+    <T> T useWithoutWriting(final Function<IndexShardWriter, T> action) {
+        return use(action, false);
+    }
+
+    private <T> T use(final Function<IndexShardWriter, T> action, final boolean write) {
+        final IndexShardWriter inUse = startUse(write);
         try {
             return action.apply(inUse);
         } finally {
-            endUse();
+            endUse(write);
         }
     }
 
@@ -293,7 +316,16 @@ final class ShardSlot {
     /// @return Completes with true once closed with a commit and recorded, false if not committed, and at once
     /// with true if there is nothing to close.
     CompletableFuture<Boolean> requestClose() {
-        return requestClose(new Close(null, null, null));
+        return requestClose(new Close(null, null, null, false));
+    }
+
+    /// Asks for the writer to be closed without a commit, e.g. as its shard has been deleted. A rollback takes
+    /// the place of any close waiting that would commit. Otherwise as [#requestClose()].
+    ///
+    /// @return Completes with false once rolled back and recorded, and at once with true if there is nothing
+    /// to close. Completes with the result of a close already running, which may commit.
+    CompletableFuture<Boolean> requestRollback() {
+        return requestClose(new Close(null, null, null, true));
     }
 
     /// Asks for the writer to be closed as [#requestClose()] does, but only if it is still the given one, e.g. a
@@ -302,7 +334,7 @@ final class ShardSlot {
     /// @param expected The writer to close.
     /// @return As [#requestClose()]. Completes with false if the writer is no longer the slot's.
     CompletableFuture<Boolean> requestCloseIfCurrent(final IndexShardWriter expected) {
-        return requestClose(new Close(expected, null, null));
+        return requestClose(new Close(expected, null, null, false));
     }
 
     /// Asks for the writer to be closed as [#requestClose()] does, unless the given test says to keep it once
@@ -311,7 +343,7 @@ final class ShardSlot {
     /// @param keep Says whether to keep the writer, checked holding the slot's lock, so it must be quick.
     /// @return As [#requestClose()]. Completes with false if the writer was kept.
     CompletableFuture<Boolean> requestCloseUnless(final BooleanSupplier keep) {
-        return requestClose(new Close(null, null, keep));
+        return requestClose(new Close(null, null, keep, false));
     }
 
     /// Offers a close of an idle writer: one not in use and not used since the given time, which the caller
@@ -323,7 +355,7 @@ final class ShardSlot {
     /// @return As [#requestClose()]. Completes with false if the offer was dropped as it came to run. One
     ///         dropped while waiting behind a flush is replaced by a flush, whose result it gives.
     CompletableFuture<Boolean> offerClose(final IndexShardWriter expected, final long lastUsedMs) {
-        return requestClose(new Close(expected, lastUsedMs, null));
+        return requestClose(new Close(expected, lastUsedMs, null, false));
     }
 
     private CompletableFuture<Boolean> requestClose(final Close close) {
@@ -335,10 +367,14 @@ final class ShardSlot {
             }
             if (waiting != null && waiting.operation() == Operation.CLOSE) {
                 if ((waiting.close().isOffer() && !close.isOffer())
-                    || (close.isUnconditional() && !waiting.close().isUnconditional())) {
+                    || (close.isUnconditional() && !waiting.close().isUnconditional())
+                    || (close.rollback() && !waiting.close().rollback())) {
                     // A close that must happen takes the place of one that may not, e.g. an offer, which may be
                     // dropped, or a close for a lost lease, which a writer that claims the lease again keeps.
-                    waiting = new Request(Operation.CLOSE, close, waiting.result());
+                    // A rollback takes the place of a close that would commit, e.g. into a deleted shard.
+                    waiting = new Request(Operation.CLOSE, close.rollback() || !waiting.close().rollback()
+                            ? close
+                            : close.withRollback(), waiting.result());
                 }
                 return waiting.result();
             }
@@ -403,13 +439,15 @@ final class ShardSlot {
 
     /// Takes the slot out of use for good if it is CLOSED with nothing running, waiting or in use, so that it
     /// can be dropped from the map. A slot whose shard was found corrupt at its last open is kept, as it is
-    /// opened once more before it is marked. A use that finds the slot retired gets a new one.
+    /// opened once more before it is marked, and so is one whose second look cleared its shard within
+    /// [#CLEARANCE_KEPT], so that a second clearance is seen. A use that finds the slot retired gets a new one.
     ///
     /// @return True if the slot is now retired.
     boolean retire() {
         lock.lock();
         try {
-            if (state == State.CLOSED && running == null && waiting == null && users == 0 && !corruptOnce) {
+            if (state == State.CLOSED && running == null && waiting == null && users == 0 && !corruptOnce
+                && !isClearanceKept()) {
                 retired = true;
             }
             return retired;
@@ -577,11 +615,16 @@ final class ShardSlot {
         }
     }
 
-    private IndexShardWriter startUse() {
+    private IndexShardWriter startUse(final boolean write) {
         lock.lock();
         try {
             if (retired) {
                 throw new SlotRetiredException();
+            }
+            if (operations.isStopping()) {
+                // Ends the run, as this node is closing every writer.
+                throw new NodeStoppingException("Unable to use index shard " + indexShardId
+                                                + " as this node is stopping");
             }
             if (state == State.OPEN && (running == null || running == Operation.FLUSH) && !isCloseWaiting()) {
                 if (leased && operations.isLeaseUntrusted(indexShardId)) {
@@ -594,7 +637,9 @@ final class ShardSlot {
                     dropWaitingOffer();
                 }
                 users++;
-                lastUsedMs = clock.getAsLong();
+                if (write) {
+                    lastUsedMs = clock.getAsLong();
+                }
                 return writer;
             }
             if (state == State.CLOSED && running == null && waiting == null) {
@@ -616,11 +661,13 @@ final class ShardSlot {
         }
     }
 
-    private void endUse() {
+    private void endUse(final boolean write) {
         lock.lock();
         try {
             users--;
-            lastUsedMs = clock.getAsLong();
+            if (write) {
+                lastUsedMs = clock.getAsLong();
+            }
             if (users == 0) {
                 changed.signalAll();
             }
@@ -740,13 +787,57 @@ final class ShardSlot {
 
     // The record of a close. If it can't be made, it is made on each try instead, so that the slot still goes on
     // to record the close.
-    private Record recordCloseQuietly(final IndexShardWriter closing, final boolean closingLeased) {
+    private Record recordCloseQuietly(final IndexShardWriter closing,
+                                      final boolean closingLeased,
+                                      final String corruptReason) {
         try {
-            return operations.recordClose(closing, closingLeased);
+            return operations.recordClose(closing, closingLeased, corruptReason);
         } catch (final RuntimeException | Error e) {
             LOGGER.error(() -> LogUtil.message("Error making the record of the close of index shard {}",
                     indexShardId), e);
-            return new Record("the close", () -> operations.recordClose(closing, closingLeased).action().run());
+            return new Record("the close", () -> operations.recordClose(closing, closingLeased, corruptReason)
+                    .action()
+                    .run());
+        }
+    }
+
+    // Called holding the lock, once the writer has closed. Says why the shard is to be marked corrupt, or null.
+    // A writer that found the shard corrupt took a second look at its files as it closed (D3). If that found
+    // the corruption, the shard is corrupt. If not, the shard may be chosen again, but a second clearance
+    // within the hour marks it, as something keeps damaging it.
+    private String judgeCorruption(final IndexShardWriter closing) {
+        final String corruptReason = getQuietly(closing::getCorruptReason);
+        if (corruptReason != null) {
+            return corruptReason;
+        }
+        final String cleared = getQuietly(closing::getClearedCorruption);
+        if (cleared == null) {
+            return null;
+        }
+        if (isClearanceKept()) {
+            LOGGER.error(() -> LogUtil.message("Index shard {} was found corrupt again within {} of a second look "
+                                               + "that did not find it, so it is marked as corrupt: {}",
+                    indexShardId, CLEARANCE_KEPT, cleared));
+            lastClearedMs = null;
+            return "Found corrupt twice within " + CLEARANCE_KEPT + ", though a second look did not find it: "
+                   + cleared;
+        }
+        lastClearedMs = clock.getAsLong();
+        return null;
+    }
+
+    // Called holding the lock.
+    private boolean isClearanceKept() {
+        return lastClearedMs != null && clock.getAsLong() - lastClearedMs < CLEARANCE_KEPT.toMillis();
+    }
+
+    private String getQuietly(final Supplier<String> supplier) {
+        try {
+            return supplier.get();
+        } catch (final RuntimeException e) {
+            LOGGER.error(() -> LogUtil.message("Error reading the state of the writer of index shard {}",
+                    indexShardId), e);
+            return null;
         }
     }
 
@@ -797,7 +888,7 @@ final class ShardSlot {
                 if (isUnusable(flushing) && !isCloseWaiting()) {
                     // E.g. a tragic error in the commit. It can take no more documents, so it is closed, in place
                     // of a flush or an offer waiting, whose caller gets the close's result.
-                    waiting = new Request(Operation.CLOSE, new Close(flushing, null, null), waiting == null
+                    waiting = new Request(Operation.CLOSE, new Close(flushing, null, null, false), waiting == null
                             ? new CompletableFuture<>()
                             : waiting.result());
                 }
@@ -811,7 +902,9 @@ final class ShardSlot {
 
     // Called holding the lock, with the slot OPEN.
     private CompletableFuture<Boolean> startClose(final Close close, final CompletableFuture<Boolean> result) {
-        if (!close.applies(writer, users, lastUsedMs)) {
+        // An offer is dropped while the lease is too old to trust, as its commit would be refused (D4).
+        if (!close.applies(writer, users, lastUsedMs)
+            || (close.isOffer() && leased && operations.isLeaseUntrusted(indexShardId))) {
             LOGGER.debug("Not closing index shard {} as the close no longer applies", indexShardId);
             result.complete(false);
             endOperation();
@@ -819,11 +912,11 @@ final class ShardSlot {
         }
         setRunning(Operation.CLOSE);
         closeResult = result;
-        start("Closing index shard " + indexShardId, () -> runClose(result));
+        start("Closing index shard " + indexShardId, () -> runClose(close, result));
         return result;
     }
 
-    private void runClose(final CompletableFuture<Boolean> result) {
+    private void runClose(final Close close, final CompletableFuture<Boolean> result) {
         final IndexShardWriter closing;
         final boolean closingLeased;
         lock.lock();
@@ -837,15 +930,19 @@ final class ShardSlot {
         } finally {
             lock.unlock();
         }
+        // Rolled back, not committed, while the lease is too old to trust, as another node may by now have the
+        // shard (D4).
+        final boolean rollback = close.rollback() || (closingLeased && operations.isLeaseUntrusted(indexShardId));
         try {
-            operations.close(closing, closingLeased);
+            operations.close(closing, closingLeased, rollback);
         } catch (final RuntimeException | Error e) {
             // A writer's close rolls back what it can't commit, so the slot goes on to record it.
             LOGGER.error(() -> LogUtil.message("Error closing the writer of index shard {}", indexShardId), e);
         } finally {
             lock.lock();
             try {
-                startRecord(recordCloseQuietly(closing, closingLeased), () -> {
+                final String corruptReason = judgeCorruption(closing);
+                startRecord(recordCloseQuietly(closing, closingLeased, corruptReason), () -> {
                     // Called holding the lock once the close is recorded.
                     writer = null;
                     leased = false;
@@ -1064,16 +1161,21 @@ final class ShardSlot {
 
         /// Closes the writer itself, which commits, or rolls back if it can't. Its close is recorded afterwards.
         ///
-        /// @param writer The writer to close.
-        /// @param leased True if the writer held the shard's lease.
-        void close(IndexShardWriter writer, boolean leased);
+        /// @param writer   The writer to close.
+        /// @param leased   True if the writer held the shard's lease.
+        /// @param rollback True to close without a commit, e.g. as the shard has been deleted.
+        void close(IndexShardWriter writer, boolean leased, boolean rollback);
 
         /// Makes the record of a writer's close, which gives up its lease if it held one.
         ///
-        /// @param writer The closed writer.
-        /// @param leased True if the writer held the shard's lease.
+        /// @param writer        The closed writer.
+        /// @param leased        True if the writer held the shard's lease.
+        /// @param corruptReason Why the shard is to be marked corrupt, or null if it is not.
         /// @return The record.
-        Record recordClose(IndexShardWriter writer, boolean leased);
+        Record recordClose(IndexShardWriter writer, boolean leased, String corruptReason);
+
+        /// @return True once this node is stopping, after which uses are refused.
+        boolean isStopping();
 
         /// Says whether this node's lease on the shard is too old to trust, as renewals have failed, as opposed
         /// to held, or known to be lost.
@@ -1146,7 +1248,12 @@ final class ShardSlot {
 
 
     // A close asked for, and what it depends on when it comes to run.
-    private record Close(IndexShardWriter expected, Long idleSinceMs, BooleanSupplier keep) {
+    private record Close(IndexShardWriter expected, Long idleSinceMs, BooleanSupplier keep, boolean rollback) {
+
+        /// @return The same close, without a commit.
+        Close withRollback() {
+            return new Close(expected, idleSinceMs, keep, true);
+        }
 
         /// @return True if the close may be dropped, as it is of an idle writer.
         boolean isOffer() {

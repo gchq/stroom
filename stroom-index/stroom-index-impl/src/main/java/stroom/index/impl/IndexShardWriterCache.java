@@ -16,7 +16,9 @@
 
 package stroom.index.impl;
 
+import java.time.Duration;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /// The writers of the shards this node writes to. Each shard's writer is owned by its slot, and is only ever
@@ -76,6 +78,24 @@ public interface IndexShardWriterCache {
     /// @return True if the shard was committed, false if it was left as it is.
     /// @throws ShardBusyException If the shard's lease is held elsewhere.
     boolean commit(long indexShardId);
+
+    /// Purges a shard in one run, for the sweep of shards nobody has open (D3). Its use of the writer retries
+    /// while the shard is busy for up to `busyWait`, asking for the open if the shard is closed. The purge does
+    /// not count as a write, and once it is done the writer is offered a close, which commits the purge and gives
+    /// up any lease, unless the shard is written to first.
+    ///
+    /// @param indexShardId The id of the shard.
+    /// @param purge        Deletes what is waiting to be purged, given the writer.
+    /// @param busyWait     How long to keep trying while the shard is busy.
+    /// @return True if the purge ran, false if the shard stayed busy.
+    default boolean purgeInOneRun(final long indexShardId,
+                                  final Consumer<IndexShardWriter> purge,
+                                  final Duration busyWait) {
+        return withWriter(indexShardId, writer -> {
+            purge.accept(writer);
+            return true;
+        });
+    }
 
     /// Commits a shard's writer now if it is open, and waits for the commit. Not a use, so it does not keep
     /// an idle writer open.

@@ -675,6 +675,17 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     }
 
     @Override
+    public String getClearedCorruption() {
+        final IndexWriter writer = indexWriter;
+        final Throwable corruption = writer == null || !corruptionNotFoundAgain
+                ? null
+                : findCorruption(writer.getTragicException());
+        return corruption == null
+                ? null
+                : corruption.getMessage();
+    }
+
+    @Override
     public boolean isBrokenBy(final Throwable e) {
         // Lucene throws the exception that broke its writer from the call that broke it. Later calls throw an
         // exception of their own that only has it as the cause.
@@ -761,6 +772,50 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                                ModelStringUtil.formatDurationString((System.currentTimeMillis() - startTime))
                                + ") "
                                + this);
+        }
+    }
+
+    @Override
+    public synchronized void rollback() {
+        if (open.get()) {
+            final long startTime = System.currentTimeMillis();
+            LOGGER.debug(() -> "Rolling back " + this);
+            // Any interrupt is cleared, as it would make the rollback fail and leave Lucene's lock held.
+            final boolean interrupted = Thread.interrupted();
+            try {
+                if (!leaseHeld.getAsBoolean()) {
+                    // The directory refuses the rollback's deletes once the lease isn't held, as a close does.
+                    discardUncommitted("roll back");
+                } else {
+                    final int documentCountBefore = documentCount.get();
+                    final int committedDocumentCount = rollBack(false);
+                    LOGGER.info(() -> LogUtil.message("Rolled back index shard {}, discarding about {} documents "
+                                                      + "that had not been committed",
+                            indexShardId, Math.max(0, documentCountBefore - committedDocumentCount)));
+                }
+            } catch (final IOException | RuntimeException e) {
+                LOGGER.error(buildErrorMessage("Error rolling back writer.", e), e);
+            } finally {
+                try {
+                    if (directory != null) {
+                        directory.close();
+                    }
+                } catch (final IOException | RuntimeException e) {
+                    LOGGER.error(buildErrorMessage("Error closing directory.", e), e);
+                } finally {
+                    open.set(false);
+                    // A writer that found the shard corrupt reads its files again, as at a close (D3).
+                    try {
+                        checkCorruptionAgain();
+                    } catch (final RuntimeException e) {
+                        LOGGER.error(buildErrorMessage("Error checking the shard for corruption.", e), e);
+                    }
+                    updateShardInfo(startTime);
+                    if (interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            }
         }
     }
 

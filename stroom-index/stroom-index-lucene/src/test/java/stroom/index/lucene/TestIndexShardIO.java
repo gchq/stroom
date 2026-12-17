@@ -49,6 +49,7 @@ import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
 import org.apache.lucene.index.IndexableField;
 import org.apache.lucene.search.IndexSearcher;
+import org.apache.lucene.search.MatchAllDocsQuery;
 import org.apache.lucene.search.SearcherManager;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.NIOFSDirectory;
@@ -352,6 +353,73 @@ class TestIndexShardIO extends StroomUnitTest {
         writer.close();
 
         assertThat(writer.isClosedCleanly()).isTrue();
+    }
+
+    @Test
+    void testRollback_discardsWhatWasNotCommitted() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.flush();
+        writer.addDocument(buildDocument(2));
+
+        writer.rollback();
+
+        assertThat(countCommittedDocuments(indexShard)).isOne();
+        assertThat(writer.getDocumentCount()).isOne();
+        assertThat(writer.isUnusable()).isTrue();
+        assertThat(writer.isClosedCleanly()).isFalse();
+        // Lucene's lock is let go, so the shard can be opened again.
+        final IndexShardWriter again = createWriter(indexShard);
+        again.close();
+    }
+
+    @Test
+    void testRollback_leaseNotHeld_discardsAsAtAClose() throws IOException {
+        final AtomicBoolean leaseHeld = new AtomicBoolean(true);
+        final IndexShard indexShard = createShardOn(VolumeType.SHARED);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.setLeaseCheck(INSTANCE, leaseHeld::get);
+        writer.addDocument(buildDocument(1));
+        writer.flush();
+        writer.addDocument(buildDocument(2));
+        leaseHeld.set(false);
+
+        writer.rollback();
+
+        assertThat(writer.isLeaseLost()).isTrue();
+        assertThat(writer.isUnusable()).isTrue();
+        assertThat(countCommittedDocuments(indexShard)).isOne();
+    }
+
+    @Test
+    void testRollback_ofAWriterThatFoundNoCorruption_clearsNothing() throws IOException {
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
+        writer.addDocument(buildDocument(1));
+
+        writer.rollback();
+
+        assertThat(writer.getCorruptReason()).isNull();
+        assertThat(writer.getClearedCorruption()).isNull();
+    }
+
+    @Test
+    void testSearchAcrossAnIdleClose_readerKeepsWorking() throws IOException {
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
+        writer.addDocument(buildDocument(1));
+        writer.flush();
+        // As a search does, from the writer while it is open.
+        final SearcherManager searcherManager = new SearcherManager(
+                ((LuceneIndexShardWriter) writer).getWriter(), false, false, null);
+        final IndexSearcher searcher = searcherManager.acquire();
+        try {
+            writer.close();
+
+            assertThat(searcher.count(new MatchAllDocsQuery())).isOne();
+        } finally {
+            searcherManager.release(searcher);
+            searcherManager.close();
+        }
     }
 
     @Test
