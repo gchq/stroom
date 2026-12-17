@@ -450,8 +450,8 @@ public final class LargeResults {
     /// keeps ([#keep]) never are (decided by the user 2026-12-17; seen in chat 236: a draft's note asked the agent to
     /// match each header of `meta_headers`, which the outline cut to 3 of 7). A part the tool outlines itself
     /// ([#outline]) is left to its outline, and one taking half the room or more is cut as before (kept whole, the
-    /// result couldn't fit: a build's whole `draft_mapping`, say). A key with no underscore (`fields`, `events`) is too common a word to
-    /// tell a part named from plain words.
+    /// result couldn't fit: a build's whole `draft_mapping`, say). A key with no underscore (`fields`, `events`) is
+    /// too common a word to tell a part named from plain words.
     ///
     /// @param result The result.
     /// @return The parts named, but those the tool outlines.
