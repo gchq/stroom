@@ -30,6 +30,14 @@ public record ShardAddResult(AddOutcome outcome, RuntimeException failure, boole
 
     private static final ShardAddResult ADDED = new ShardAddResult(AddOutcome.ADDED, null, false);
 
+    /// Checks that the result is whole: a document that was added has no failure, one that was not has one,
+    /// and only a shard that leaves can be at fault. [#added()], [#of] and [#leaves] are the usual way to make
+    /// one.
+    ///
+    /// @throws NullPointerException     If the outcome is null, or the failure is null for a document that was
+    ///                                  not added.
+    /// @throws IllegalArgumentException If a document that was added has a failure, or a shard is at fault for
+    ///                                  any outcome other than [AddOutcome#LEAVES].
     public ShardAddResult {
         Objects.requireNonNull(outcome);
         if (outcome == AddOutcome.ADDED) {

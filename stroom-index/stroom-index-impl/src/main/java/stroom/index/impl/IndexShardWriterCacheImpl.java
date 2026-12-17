@@ -440,8 +440,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
     }
 
-    // Only its own node can reach a shard on a local volume. Another node's is refused, as a failure of this
-    // node, so that the task fails rather than the shard be taken out of use or replaced.
+    // Only its own node can reach a shard on a local volume. Another node's is refused, so that the shard leaves
+    // this node's working set and is replaced without counting, as nothing is wrong with it.
     private void checkReachable(final IndexShard indexShard) {
         final String thisNodeName = nodeInfo.getThisNodeName();
         if (!isOnSharedVolume(indexShard) && !Objects.equals(thisNodeName, indexShard.getNodeName())) {
