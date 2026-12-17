@@ -933,11 +933,17 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                         .stopExclusive(endKeyBuffer)
                         .build();
 
+                final List<String> keysFoundAsBytes = new ArrayList<>();
+
                 basicLmdbDb.forEachEntryAsBytes(txn, keyRange, kvTuple -> {
                     LOGGER.info("{} - {}",
                             ByteBufferUtils.byteBufferInfo(kvTuple.key()),
                             ByteBufferUtils.byteBufferInfo(kvTuple.val()));
+                    keysFoundAsBytes.add(basicLmdbDb.deserializeKey(kvTuple.key()));
                 });
+
+                assertThat(keysFoundAsBytes)
+                        .containsExactly("key21", "key22", "key23");
 
                 final List<String> keysFound = new ArrayList<>();
 
