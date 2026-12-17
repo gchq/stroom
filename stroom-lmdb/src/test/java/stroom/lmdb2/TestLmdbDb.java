@@ -31,6 +31,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.lmdbjava.EnvFlags;
+import org.lmdbjava.PutFlagSet;
+import org.lmdbjava.PutFlags;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -80,6 +82,51 @@ public class TestLmdbDb {
             assertThat(getCount(lmdbEnv, db))
                     .isEqualTo(10);
         }
+    }
+
+    @Test
+    void testPutFlags(@TempDir final Path tempDir) {
+        Mockito.when(mockLmdbConfig.getMaxStoreSize())
+                .thenReturn(ByteSize.ofKibibytes(512));
+        Mockito.when(mockLmdbConfig.getMaxReaders())
+                .thenReturn(1);
+
+        try (final LmdbEnv lmdbEnv = createEnv(tempDir)) {
+            final LmdbDb db = lmdbEnv.openDb(DB_NAME);
+            final ByteBuffer keyB = directBuffer("b");
+
+            lmdbEnv.write(writeTxn -> {
+                // No flags: put, then overwrite
+                assertThat(db.put(writeTxn, keyB, directBuffer("1"))).isTrue();
+                assertThat(db.put(writeTxn, keyB, directBuffer("2"))).isTrue();
+                assertThat(getString(db.get(writeTxn, keyB))).isEqualTo("2");
+
+                // MDB_NOOVERWRITE on an existing key: not put, value kept
+                assertThat(db.put(writeTxn, keyB, directBuffer("3"), PutFlags.MDB_NOOVERWRITE)).isFalse();
+                assertThat(getString(db.get(writeTxn, keyB))).isEqualTo("2");
+
+                // MDB_APPEND with a key before the last key: not put
+                final PutFlagSet appendFlags = PutFlagSet.of(PutFlags.MDB_NOOVERWRITE, PutFlags.MDB_APPEND);
+                assertThat(db.put(writeTxn, directBuffer("a"), directBuffer("4"), appendFlags)).isFalse();
+                assertThat(db.get(writeTxn, directBuffer("a"))).isNull();
+
+                // MDB_APPEND with a key after the last key: put
+                assertThat(db.put(writeTxn, directBuffer("c"), directBuffer("5"), appendFlags)).isTrue();
+                assertThat(getString(db.get(writeTxn, directBuffer("c")))).isEqualTo("5");
+                writeTxn.commit();
+            });
+        }
+    }
+
+    private static ByteBuffer directBuffer(final String value) {
+        final byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        final ByteBuffer byteBuffer = ByteBuffer.allocateDirect(bytes.length);
+        byteBuffer.put(bytes);
+        return byteBuffer.flip();
+    }
+
+    private static String getString(final ByteBuffer byteBuffer) {
+        return StandardCharsets.UTF_8.decode(byteBuffer.duplicate()).toString();
     }
 
     private void putData(final LmdbEnv lmdbEnv, final LmdbDb db) {

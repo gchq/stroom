@@ -93,7 +93,9 @@ public class LmdbDb {
     /// @param key      The key.
     /// @param val      The value.
     /// @param flags    The put flags, e.g. a single [org.lmdbjava.PutFlags] value.
-    /// @return True if the entry was put, false if `MDB_NOOVERWRITE` found an existing key.
+    /// @return True if the entry was put. False if `MDB_NOOVERWRITE` found an existing key,
+    /// `MDB_NODUPDATA` found an existing key/value pair, or, with `MDB_APPEND`, the key was not
+    /// after the last key in the database.
     public boolean put(final WriteTxn writeTxn,
                        final ByteBuffer key,
                        final ByteBuffer val,

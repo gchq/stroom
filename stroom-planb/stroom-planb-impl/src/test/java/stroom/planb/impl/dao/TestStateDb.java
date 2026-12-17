@@ -220,6 +220,25 @@ class TestStateDb {
     }
 
     @Test
+    void testCompact(@TempDir final Path rootDir) throws IOException {
+        final Path dbPath = Files.createDirectory(rootDir.resolve("db"));
+        final Path compactedPath = Files.createDirectory(rootDir.resolve("compacted"));
+
+        final Function<Integer, KeyPrefix> keyFunction = i -> KeyPrefix.create("TEST_KEY" + i);
+        final Function<Integer, Val> valueFunction = i -> ValString.create("test" + i);
+        testWrite(dbPath, BASIC_SETTINGS, 100, keyFunction, valueFunction);
+
+        try (final StateDb db = StateDb.create(dbPath, BYTE_BUFFERS, DOC, false)) {
+            db.compact(compactedPath);
+        }
+
+        assertThat(compactedPath.resolve("data.mdb")).exists();
+        try (final StateDb db = StateDb.create(compactedPath, BYTE_BUFFERS, DOC, true)) {
+            assertThat(db.count()).isEqualTo(100);
+        }
+    }
+
+    @Test
     void testFullProcess(@TempDir final Path rootDir) {
         final PlanBPaths planBPaths = new PlanBPaths(rootDir);
         final PlanBDocStore planBDocStore = Mockito.mock(PlanBDocStore.class);
