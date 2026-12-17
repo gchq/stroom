@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools;
 
 import stroom.ai.impl.AiChatRunManager;
+import stroom.ai.impl.McpElicitations;
 import stroom.util.shared.NullSafe;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
@@ -97,6 +98,13 @@ public interface UserQuestions {
     /// here, so the tool's result is to carry it.
     default boolean show(final String toolName, final String callId, final String key, final String markdown) {
         return false;
+    }
+
+    /// @return The call a `needs_review` result earlier in the chat's current turn asks for next (the tool again,
+    /// with `reviewed=<its review_id>`), while it hasn't been made: its form asks the user, so nothing else asks
+    /// them first ([McpElicitations#reviewedCallPending]). Empty where none is pending, and outside Stroom AI's chat.
+    default Optional<McpElicitations.ReviewedCall> reviewedCallPending() {
+        return Optional.empty();
     }
 
     /// @return The stop [#ask] asked of the run, to wait for the user's answer, if it did: the run is to stop even if

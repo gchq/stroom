@@ -118,4 +118,9 @@ public final class ChatUserQuestions implements UserQuestions {
     public Optional<AiChatRunManager.WaitingForUserException> waitingForUser() {
         return Optional.ofNullable(waitingForUser);
     }
+
+    @Override
+    public Optional<McpElicitations.ReviewedCall> reviewedCallPending() {
+        return elicitationsProvider.get().reviewedCallPending(chatId);
+    }
 }

@@ -31,6 +31,7 @@ import org.mockito.Mockito;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -297,6 +298,22 @@ class TestAskUserTool {
         assertThat(AskUserTool.questions(overLong.replace(label, label.substring(1))).getFirst().label())
                 .hasSize(AskUserTool.MAX_QUESTION_LABEL_CHARS);
         Mockito.verifyNoInteractions(elicitations);
+    }
+
+    @Test
+    void whileATablesReviewedCallIsStillToMakeNothingIsAskedAndTheCallIsNamed() {
+        // Seen in chat 238: record_source_types gave its table to review (needs_review), whose reviewed call's form
+        // asks the user which source types go in the group; the agent asked them itself first, with buttons, and
+        // the form asked again. Decided by the user 2026-12-17: refused, no form shown.
+        Mockito.when(elicitations.reviewedCallPending(CHAT_ID)).thenReturn(Optional.of(
+                new McpElicitations.ReviewedCall("record_source_types", "5f2c9a1b7d3e")));
+
+        final String result = run(ARGUMENTS);
+
+        assertThat(result).isEqualTo("Not asked: first call record_source_types again with reviewed='5f2c9a1b7d3e', "
+                                     + "as its hint says: its form asks the user. Don't ask them yourself.");
+        Mockito.verify(elicitations, Mockito.never()).askUser(Mockito.anyInt(), Mockito.any(), Mockito.any(),
+                Mockito.any(), Mockito.any());
     }
 
     private String run(final String arguments) {

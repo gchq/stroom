@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -766,6 +767,51 @@ class TestMcpElicitations {
         final AiConfig config = new AiConfig(null, null, null, null, null, null, null, null, null, null, null, null,
                 timeout, maxPerNode, null, null, null, null);
         return new McpElicitations(aiDao, runDao, runManager, () -> config);
+    }
+
+    @Test
+    void aNeedsReviewResultsReviewedCallIsPendingUntilItIsMade() {
+        // Decided by the user 2026-12-17 (seen in chat 238): while it is pending, ask_user asks nothing.
+        final String review = "{\"status\": \"needs_review\", \"table\": \"| Source type |\", "
+                              + "\"review_id\": \"5f2c9a1b7d3e\", \"hint\": \"...\"}";
+        final List<AiChatMessage> turn = List.of(
+                turnMessage(AiMessageType.TOOL_CALL, new ToolCallRecord("c1", "record_source_types", "{}", null)),
+                turnMessage(AiMessageType.TOOL_RESULT, new ToolResultRecord("c1", "record_source_types", false,
+                        review, null, review.length(), 0, null)));
+
+        assertThat(McpElicitations.reviewedCallPending(turn))
+                .contains(new McpElicitations.ReviewedCall("record_source_types", "5f2c9a1b7d3e"));
+
+        // Made with another tool, or another id: still pending.
+        final List<AiChatMessage> otherCalls = new ArrayList<>(turn);
+        otherCalls.add(turnMessage(AiMessageType.TOOL_CALL, new ToolCallRecord("c2", "survey_feed",
+                "{\"reviewed\": \"5f2c9a1b7d3e\"}", null)));
+        otherCalls.add(turnMessage(AiMessageType.TOOL_CALL, new ToolCallRecord("c3", "record_source_types",
+                "{\"reviewed\": \"000000000000\"}", null)));
+        assertThat(McpElicitations.reviewedCallPending(otherCalls)).isPresent();
+
+        // The reviewed call made: nothing pending.
+        final List<AiChatMessage> made = new ArrayList<>(turn);
+        made.add(turnMessage(AiMessageType.TOOL_CALL, new ToolCallRecord("c4", "record_source_types",
+                "{\"rows\": [], \"reviewed\": \"5f2c9a1b7d3e\", \"group\": \"Messaging\"}", null)));
+        assertThat(McpElicitations.reviewedCallPending(made)).isEmpty();
+    }
+
+    @Test
+    void withNoNeedsReviewResultNothingIsPending() {
+        final String done = "{\"status\": \"recorded\", \"review_id\": \"5f2c9a1b7d3e\"}";
+        assertThat(McpElicitations.reviewedCallPending(List.of(
+                turnMessage(AiMessageType.TOOL_RESULT, new ToolResultRecord("c1", "record_source_types", false,
+                        done, null, done.length(), 0, null)),
+                turnMessage(AiMessageType.AI_RESPONSE, "Done.")))).isEmpty();
+        assertThat(McpElicitations.reviewedCallPending(List.of())).isEmpty();
+    }
+
+    // A message of the current turn, its record as JSON (or text as it is).
+    private static AiChatMessage turnMessage(final AiMessageType type, final Object record) {
+        return new AiChatMessage(1, 7, 0L, type, null, record instanceof final String text
+                ? text
+                : JsonUtil.writeValueAsString(record, false), 1, null);
     }
 
     private AiChatMessage waitForCard() throws InterruptedException {

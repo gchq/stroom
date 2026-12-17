@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /// Lets the agent ask the user the questions it needs answered to carry on, rather than listing them at the end of
 /// its answer and stopping: the chat shows them one at a time, each with answers to click (the recommended one
@@ -142,6 +143,14 @@ public class AskUserTool extends AbstractBuiltInTool {
         final String problem = ElicitationSchema.check(intro, form);
         if (problem != null) {
             return ToolResult.text("Error: " + tooLarge(problem));
+        }
+        final Optional<McpElicitations.ReviewedCall> pending = context.userQuestions().reviewedCallPending();
+        if (pending.isPresent()) {
+            // Its form asks the user (decided by the user 2026-12-17; seen in chat 238: asked first with ask_user,
+            // then again by record_source_types' own form).
+            return ToolResult.text("Not asked: first call " + pending.get().tool() + " again with reviewed='"
+                                   + pending.get().reviewId() + "', as its hint says: its form asks the user. "
+                                   + "Don't ask them yourself.");
         }
         // In a chat, the run stops until the user answers, and the call is made again then, with the answer.
         final ElicitResult result = context.userQuestions().ask(NAME, request.id(), intro, form);

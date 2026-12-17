@@ -47,6 +47,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /// Handles the forms MCP tools ask users to fill in while they run (MCP elicitation).
 ///
@@ -58,6 +60,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class McpElicitations {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(McpElicitations.class);
+    // A tool result asking for its reviewed call, and that call's review id and argument.
+    private static final Pattern NEEDS_REVIEW = Pattern.compile("\"status\"\\s*:\\s*\"needs_review\"");
+    private static final Pattern REVIEW_ID = Pattern.compile("\"review_id\"\\s*:\\s*\"([^\"]+)\"");
+    private static final String REVIEWED = "reviewed";
 
     private static final Duration CHECK_INTERVAL = Duration.ofMillis(500);
     /// The longest an answer to questions from Stroom AI's own agent waits for the run that asked them to stop for
@@ -187,6 +193,65 @@ public class McpElicitations {
                 new ElicitationRecord(ElicitationRecord.KIND, Status.PENDING, STROOM_AI, tool,
                         withLinks(chatId, message), schema, Long.MAX_VALUE, null, callId), false));
         throw waitForAnswers(chatId);
+    }
+
+    /// The call a `needs_review` tool result of the chat's current turn asks for next (the tool again, with
+    /// `reviewed=<its review_id>`), while it hasn't been made since: its form asks the user, so nothing else asks
+    /// them first (decided by the user 2026-12-17; seen in chat 238: told to call record_source_types again with
+    /// reviewed=, the agent asked the user itself with ask_user, then the tool's form asked again).
+    ///
+    /// @param chatId The chat.
+    /// @return The reviewed call still to make, or empty.
+    public Optional<ReviewedCall> reviewedCallPending(final int chatId) {
+        return reviewedCallPending(currentTurn(chatId));
+    }
+
+    /// As [#reviewedCallPending(int)], for the turn's messages given.
+    ///
+    /// @param turn The current turn's messages, oldest first.
+    /// @return The reviewed call still to make, or empty.
+    static Optional<ReviewedCall> reviewedCallPending(final List<AiChatMessage> turn) {
+        ReviewedCall pending = null;
+        for (final AiChatMessage message : turn) {
+            if (message.getMessageType() == AiMessageType.TOOL_RESULT) {
+                final ToolResultRecord result = readOrNull(message.getMessage(), ToolResultRecord.class);
+                final String text = result == null
+                        ? ""
+                        : NullSafe.string(result.text());
+                final Matcher reviewId = REVIEW_ID.matcher(text);
+                if (result != null && NEEDS_REVIEW.matcher(text).find() && reviewId.find()) {
+                    pending = new ReviewedCall(result.tool(), reviewId.group(1));
+                }
+            } else if (pending != null && message.getMessageType() == AiMessageType.TOOL_CALL) {
+                final ToolCallRecord call = readOrNull(message.getMessage(), ToolCallRecord.class);
+                if (call != null && Objects.equals(pending.tool(), call.tool())
+                    && pending.reviewId().equals(reviewedArgument(call.arguments()))) {
+                    pending = null;
+                }
+            }
+        }
+        return Optional.ofNullable(pending);
+    }
+
+    // The reviewed argument of a call's arguments, or null.
+    private static String reviewedArgument(final String arguments) {
+        try {
+            final Object reviewed = JsonUtil.readValue(NullSafe.string(arguments), Map.class).get(REVIEWED);
+            return reviewed == null
+                    ? null
+                    : String.valueOf(reviewed).strip();
+        } catch (final RuntimeException e) {
+            return null;
+        }
+    }
+
+    // A stored record, or null where it can't be read.
+    private static <T> T readOrNull(final String json, final Class<T> type) {
+        try {
+            return JsonUtil.readValue(json, type);
+        } catch (final RuntimeException e) {
+            return null;
+        }
     }
 
     /// Shows the user a table in the chat, as it is, right above the form the tool call asks next (a SHOWN_TABLE
@@ -661,5 +726,13 @@ public class McpElicitations {
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> "Unable to store a warning for chatId=" + chatId, e);
         }
+    }
+
+    /// A call a `needs_review` result asks for next.
+    ///
+    /// @param tool     The tool, as the model saw it.
+    /// @param reviewId The review id it is to be given as `reviewed`.
+    public record ReviewedCall(String tool, String reviewId) {
+
     }
 }

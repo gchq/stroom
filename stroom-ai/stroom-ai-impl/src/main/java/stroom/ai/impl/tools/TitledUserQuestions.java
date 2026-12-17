@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools;
 
 import stroom.ai.impl.AiChatRunManager;
+import stroom.ai.impl.McpElicitations;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 
@@ -67,6 +68,11 @@ final class TitledUserQuestions implements UserQuestions {
     @Override
     public Optional<AiChatRunManager.WaitingForUserException> waitingForUser() {
         return questions.waitingForUser();
+    }
+
+    @Override
+    public Optional<McpElicitations.ReviewedCall> reviewedCallPending() {
+        return questions.reviewedCallPending();
     }
 
     @Override
