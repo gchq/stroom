@@ -118,13 +118,13 @@ class TestSetShapeHandlingTool {
                 + "\"drop\", \"reason\": \"cluster housekeeping\"}"), tool::execute, user::context));
 
         assertThat(done).doesNotContainEntry("status", "needs_showing").containsEntry("handling", "drop");
-        // The table once, then its form's details (shown first since 2026-12-17), right above its form, though the
-        // call was made again with the answer.
-        assertThat(user.chat()).hasSize(3);
+        // The table once, its form's details under it (one message, decided by the user 2026-12-17), right above
+        // its form, though the call was made again with the answer.
+        assertThat(user.chat()).hasSize(2);
         assertThat(user.chat().get(0)).isEqualTo(
                 ChatTableUser.TABLE + "## Leave untranslated (no Events): kinds of event in 'ACME'");
-        assertThat(user.chat().get(1)).startsWith(ChatTableUser.TABLE + "- **Feed:** ACME");
-        assertThat(user.chat().get(2)).isEqualTo(ChatTableUser.FORM + user.forms().getFirst());
+        assertThat(user.tables().getFirst()).contains("- **Feed:** ACME");
+        assertThat(user.chat().get(1)).isEqualTo(ChatTableUser.FORM + user.forms().getFirst());
         assertThat(user.forms().getFirst()).startsWith("Leave untranslated (no Events): 1 kind(s) of event in "
                                                        + "feed 'ACME'");
         assertThat(user.tables().getFirst()).contains("| # | Kind of event | Records | Share |", "org.jgroups");

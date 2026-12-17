@@ -527,7 +527,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             // Stroom AI's chat: the plan's fields shown whole right above its form, both in this call (decided by the
             // user 2026-12-16: seen in chats 220 and 223, the agent given a table to show ended its turn before its
             // form).
-            ShownAgain.shownInChat(call, context, plans.showWhole(plan));
+            // The form's details under the plan, one message (decided by the user 2026-12-17).
+            ShownAgain.shownInChat(call, context, consent.withDetails(call, context, plans.showWhole(plan),
+                    planRequest(indexName, plan, context, table, accept)));
         } else if (!plans.inViewForForm(plan, call.id())) {
             // Shown long ago, or changed since: shown whole again, right before its form.
             final String confirm = NAME + " index_name=" + indexName + " " + CONFIRM_ARG + "=true";

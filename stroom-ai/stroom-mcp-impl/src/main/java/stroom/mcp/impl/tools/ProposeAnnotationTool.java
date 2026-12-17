@@ -272,7 +272,9 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
             throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), NAME, proposal.what()));
         }
         if (inChat) {
-            ShownAgain.shownInChat(call, context, shown);
+            // The form's details under the summary, one message (decided by the user 2026-12-17).
+            ShownAgain.shownInChat(call, context, consent.withDetails(call, context, shown,
+                    approval(proposal, binding)));
         } else if (!proposals.freshlyShown(context, digest, call.id(), startedMs)) {
             // Shown long ago, or not this one: shown again right before its form, marked as shown as late as can be.
             final String why = proposals.whyShownAgain(context, digest, call.id(), startedMs, CONFIRM_SAID)

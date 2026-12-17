@@ -166,11 +166,6 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         // form, both in this call (decided by the user 2026-12-16); elsewhere the first call gives it back.
         final Map<String, Object> shown = shown(verb, feed, signatures, counts, context.session().isChat());
         final String table = String.valueOf(shown.get("table"));
-        if (!ShownAgain.shownInChat(call, context, table) && !confirming(call)) {
-            // Marked as shown: confirm=true made next asks its form, the table in view.
-            ShownAgain.markShown(call, context, consent, table);
-            return plan.withNext(context, build, shown);
-        }
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("feed", feed);
         details.put("build", build);
@@ -180,6 +175,13 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
                                                                            + " kind(s) of event in feed '" + feed
                                                                            + "'", details)
                 .boundTo(table);
+        // In Stroom AI's chat the form's details under the table, one message (decided by the user 2026-12-17).
+        if (!ShownAgain.shownInChat(call, context, consent.withDetailsInChat(call, context, table, request))
+            && !confirming(call)) {
+            // Marked as shown: confirm=true made next asks its form, the table in view.
+            ShownAgain.markShown(call, context, consent, table);
+            return plan.withNext(context, build, shown);
+        }
         if (!context.userQuestions().canShow() && context.userQuestions().canAsk()
             && !ShownAgain.shownLately(call, context, consent, table)) {
             // confirm=true with the table not shown lately over /mcp (found in review 2026-12-17: the form said "in

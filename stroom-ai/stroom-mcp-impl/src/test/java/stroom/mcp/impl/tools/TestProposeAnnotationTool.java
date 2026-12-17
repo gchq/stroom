@@ -364,10 +364,10 @@ class TestProposeAnnotationTool {
                 arguments), tool::execute, () -> world.chat(user, new ChatTalk())));
 
         assertThat(done).containsEntry("status", ProposeAnnotationTool.DONE);
-        // The summary, its form's details (shown first since 2026-12-17), its form.
-        assertThat(user.chat()).hasSize(3);
+        // The summary, its form's details under it (one message, decided by the user 2026-12-17), its form.
+        assertThat(user.chat()).hasSize(2);
         assertThat(user.chat().getFirst()).startsWith(ChatTableUser.TABLE);
-        assertThat(user.tables()).hasSize(2).first().asString().contains("One thing.");
+        assertThat(user.tables()).singleElement().asString().contains("One thing.", "- **What is written:** ");
         assertThat(user.forms()).singleElement().asString().startsWith("Add 1 comment to annotation #3");
 
         // Called with confirm, as an agent used to the two calls may: the same, the summary shown with its form.
@@ -376,7 +376,7 @@ class TestProposeAnnotationTool {
         assertThat(json(again.run(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, confirmed(arguments)),
                 tool::execute, () -> world.chat(again, new ChatTalk())))).containsEntry("status",
                 ProposeAnnotationTool.DONE);
-        assertThat(again.chat()).hasSize(3);
+        assertThat(again.chat()).hasSize(2);
     }
 
     @Test
@@ -398,7 +398,7 @@ class TestProposeAnnotationTool {
                 () -> world.chat(user, talk)))).containsEntry("status", ProposeAnnotationTool.DONE);
         // The summary shown again with its fresh form, a call of its own.
         assertThat(user.chat()).extracting(said -> said.substring(0, said.indexOf(':')))
-                .containsExactly("table", "table", "form", "table", "table", "form");
+                .containsExactly("table", "form", "table", "form");
     }
 
     @Test

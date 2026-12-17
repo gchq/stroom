@@ -44,12 +44,14 @@ import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -133,6 +135,8 @@ public class Consent {
     public static final String DETAILS_ABOVE = "Details are in the chat above.";
     // What tells a confirmation's details shown in the chat apart from anything else its call shows.
     private static final String DETAILS_KEY = "details";
+    // The key part of a request's details joined to a tool's table in the chat, by the call's id.
+    private static final String JOINED_IN_CHAT = "joined in chat\n";
     private static final int HEADING_LIMIT = 150;
     /// The most lines of a list a form's message shows ([#firstLines]); the rest are in the chat.
     public static final int LINES_SHOWN = 5;
@@ -227,9 +231,10 @@ public class Consent {
             return message;
         }
         if (context.userQuestions().canShow()) {
-            final String key = DETAILS_KEY + "-" + digest(request.action(), request.details(), request.binding(),
-                    request.options(), request.questions()).substring(0, 16);
-            context.userQuestions().show(call.name(), call.id(), key, details);
+            final String key = detailsKey(request);
+            if (!joinedInChat(call, context, key)) {
+                context.userQuestions().show(call.name(), call.id(), key, details);
+            }
             return message;
         }
         final Optional<Map<String, Object>> showing = ShownAgain.showFirst(call, context, this, null, null, null,
@@ -259,15 +264,50 @@ public class Consent {
                        final ToolCallContext context,
                        final String table,
                        final Request request) {
-        if (context.userQuestions().canShow()) {
-            return table;
-        }
         final String details = chatDetails(request);
         if (details.isEmpty()) {
             return table;
         }
-        ShownAgain.markShown(call, context, this, details);
+        if (context.userQuestions().canShow()) {
+            // One message in the chat, not the table then the details in another (decided by the user 2026-12-17):
+            // the form asked under it shows nothing more, in this call or the chat making it again.
+            final String key = detailsKey(request);
+            state(context).joined.add(key);
+            shownMarks(context.session(), JOINED_IN_CHAT + call.id() + "\n" + key).keep(Map.of(ShownAgain.DIGEST, key,
+                    ShownAgain.AT, System.currentTimeMillis()));
+        } else {
+            ShownAgain.markShown(call, context, this, details);
+        }
         return table + "\n\n" + details;
+    }
+
+    /// As [#withDetails], in Stroom AI's chat only: the table the tool shows there, the details joined under it.
+    /// Elsewhere the table as it is, nothing marked.
+    ///
+    /// @param call    The call showing the table.
+    /// @param context Its context.
+    /// @param table   The table, as Markdown.
+    /// @param request The confirmation or approval the call asks next, as [#require] will be given it.
+    /// @return The table, the details under it in the chat.
+    String withDetailsInChat(final ToolCall call,
+                             final ToolCallContext context,
+                             final String table,
+                             final Request request) {
+        return context.userQuestions().canShow()
+                ? withDetails(call, context, table, request)
+                : table;
+    }
+
+    // The key the chat shows a request's details under, once for the call.
+    private String detailsKey(final Request request) {
+        return DETAILS_KEY + "-" + digest(request.action(), request.details(), request.binding(),
+                request.options(), request.questions()).substring(0, 16);
+    }
+
+    // Whether the request's details were joined to a table the tool showed in the chat in this call.
+    private boolean joinedInChat(final ToolCall call, final ToolCallContext context, final String key) {
+        return state(context).joined.contains(key)
+               || !shownMarks(context.session(), JOINED_IN_CHAT + call.id() + "\n" + key).read().isEmpty();
     }
 
     /// What Stroom AI's chat shows right above a confirmation's or approval's form, as Markdown: the summary's
@@ -2309,6 +2349,8 @@ public class Consent {
         private final Map<String, String> chosen = new LinkedHashMap<>();
         // Each form's answer, by where it is kept should the call stop ([#keepAnswers]).
         private final Map<String, ElicitResult> answered = new LinkedHashMap<>();
+        // The keys of the requests' details joined to a tool's table in the chat ([#withDetails]).
+        private final Set<String> joined = new HashSet<>();
     }
 
 

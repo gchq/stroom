@@ -2091,8 +2091,9 @@ class TestCatalogueEventTypesTool {
                 JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false));
         assertThatThrownBy(() -> ShownFirst.execute(tool, call, user.context()))
                 .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
-        // The set's table, its details (shown first since 2026-12-17), its form.
-        assertThat(user.chat()).hasSize(3);
+        // The set's table, its form's details under it (one message, decided by the user 2026-12-17), its form.
+        assertThat(user.chat()).hasSize(2);
+        assertThat(user.tables().getFirst()).contains("- **Event types:** the event type in the chat, as it is");
         now.addAndGet(5 * 60_000L);
 
         final Map<String, Object> answered = BuildToolCalls.json(user.run(call, tool::execute, user::context)
@@ -2101,9 +2102,9 @@ class TestCatalogueEventTypesTool {
         // The set confirmed, then the catch-all put in the same call, its own table above its form.
         assertThat(answered).containsEntry("status", "confirmed");
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").confirmed()).isTrue();
-        // Each table and its form's details (shown first since 2026-12-17), once.
-        assertThat(user.tables()).hasSize(4).doesNotHaveDuplicates();
-        assertThat(user.chat()).hasSize(6);
+        // Each table, its form's details under it (one message, decided by the user 2026-12-17), once.
+        assertThat(user.tables()).hasSize(2).doesNotHaveDuplicates();
+        assertThat(user.chat()).hasSize(4);
     }
 
     @Test

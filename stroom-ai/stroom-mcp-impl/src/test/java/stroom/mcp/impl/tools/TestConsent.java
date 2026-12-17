@@ -885,6 +885,31 @@ class TestConsent {
         assertThat(bound.intros).containsExactly("Promote build 'b1' as shown in the chat\n" + Consent.DETAILS_ABOVE);
     }
 
+    // Decided by the user 2026-12-17 (one table, seen in TestAskStroomAiTableThenForm: the catalogue's set table, then
+    // its form's details in a second message): where the tool shows its own table in the chat, the details are under
+    // it, one message, both when the call waits for the user's answer and when the chat makes it again with it.
+    @Test
+    void inTheChatDetailsJoinedToTheToolsTableAreNotShownAgainInAMessageOfTheirOwn() {
+        final ChatShowing chat = new ChatShowing(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value",
+                true)));
+        final String table = "| Kind | Records |\n| --- | --- |\n| logon | 8 |";
+
+        for (final ToolCallContext context : List.of(chat.context(), chat.context())) {
+            final String joined = consent.withDetails(CALL, context, table, boundApproval());
+            context.userQuestions().show(CALL.name(), CALL.id(), "table", joined);
+            try {
+                consent.require(CALL, context, boundApproval());
+            } catch (final AiChatRunManager.WaitingForUserException e) {
+                // The chat waits for the user's answer, then makes the call again.
+            }
+        }
+
+        assertThat(chat.shown).containsExactly(table + "\n\n- **Build:** b1\n- **Warnings:** changed in production "
+                                               + "since copied");
+        assertThat(chat.intros).hasSize(2).allSatisfy(intro -> assertThat(intro)
+                .isEqualTo("Promote build 'b1' as shown in the chat\n" + Consent.DETAILS_ABOVE));
+    }
+
     // The same over /mcp: needs_showing with its details, then the one-line form on the call made again.
     @Test
     void aRequestBoundToWhatWasShownShowsItsDetailsFirstOverMcp() {

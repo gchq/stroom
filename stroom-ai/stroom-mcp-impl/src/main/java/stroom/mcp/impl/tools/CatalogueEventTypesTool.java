@@ -2087,7 +2087,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     : afterConfirming(calling, catalogue.confirmedByUser(typeIds(set)), check,
                             typeIds(set).stream().toList(), withoutMarks(confirming));
         }
-        if (!shownInChat(calling, catalogue, check, confirming, SHOWN, digest, shown)) {
+        // In Stroom AI's chat the form's details under the set's table, one message (decided by the user 2026-12-17).
+        if (!shownInChat(calling, catalogue, check, confirming, SHOWN, digest, consent.withDetailsInChat(
+                calling.call(), calling.context(), shown, formRequest(calling, catalogue, check, set, shown,
+                        confirming)))) {
             if (!freshlyShown(JsonValues.map(confirming.get(SHOWN)), digest, calling)) {
                 // Shown long ago, or another set: shown again, right before its form (seen in chat 169: a set shown,
                 // the agent drafting for some forty calls, then the form asking about a table far up the chat).
