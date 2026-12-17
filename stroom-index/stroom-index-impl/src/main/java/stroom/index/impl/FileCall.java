@@ -18,9 +18,9 @@ package stroom.index.impl;
 
 import java.time.Duration;
 
-/// A call a writer has made to its shard's files and that has not yet returned, from which a slot sees that its
-/// work has hung (D2). Only file calls are timed, as the database work and waits around them can be slow while
-/// the volume is healthy.
+/// A call to a shard's files that has not yet returned, made by a writer, an open, a prune, a second look or a
+/// search through the slot's directory, from which the slot sees that its work has hung (D2). Only file calls
+/// are timed, as the database work and waits around them can be slow while the volume is healthy.
 ///
 /// @param sync       True for a sync, which may take up to `flushTimeout`, false for a read or a write, which
 ///                   may take up to `busyShardWait`.

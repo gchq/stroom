@@ -164,12 +164,4 @@ public interface IndexShardWriter {
     default void pruneReplacedCommits() {
         // Writers that keep no replaced commits have nothing to remove.
     }
-
-    /// Gives the call this writer has made to its shard's files that has been in flight the longest, from
-    /// which its slot sees that its work has hung.
-    ///
-    /// @return The call, or null if none is in flight or the writer does not time its file calls.
-    default FileCall getOldestFileCall() {
-        return null;
-    }
 }

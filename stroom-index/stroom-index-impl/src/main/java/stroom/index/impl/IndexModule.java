@@ -29,6 +29,7 @@ import stroom.searchable.api.Searchable;
 import stroom.util.RunnableWrapper;
 import stroom.util.entityevent.EntityEvent;
 import stroom.util.guice.GuiceUtil;
+import stroom.util.guice.HasHealthCheckBinder;
 import stroom.util.guice.HasSystemInfoBinder;
 import stroom.util.guice.RestResourcesBinder;
 import stroom.util.shared.Clearable;
@@ -61,6 +62,9 @@ public class IndexModule extends AbstractModule {
         GuiceUtil.buildMultiBinder(binder(), ProcessorTaskListener.class)
                 .addBinding(IndexShardTaskListener.class);
         bind(ActiveShardsCache.class).to(ActiveShardsCacheImpl.class);
+        // Lists the shards whose work has hung, and says if the sweep has stopped running.
+        HasHealthCheckBinder.create(binder())
+                .bind(IndexShardWriterCacheImpl.class);
 
         GuiceUtil.buildMultiBinder(binder(), Clearable.class)
                 .addBinding(LuceneIndexDocCacheImpl.class)

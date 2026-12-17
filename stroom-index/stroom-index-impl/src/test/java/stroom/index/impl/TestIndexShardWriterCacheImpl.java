@@ -36,6 +36,7 @@ import stroom.util.io.SimplePathCreator;
 import stroom.util.shared.ResultPage;
 import stroom.util.time.StroomDuration;
 
+import com.codahale.metrics.health.HealthCheck;
 import jakarta.inject.Provider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -167,7 +168,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testPurgeInOneRun_closedShard_openedPurgedAndClosedAgain() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         final List<IndexShardWriter> purgedIn = new ArrayList<>();
 
         assertThat(writerCache.purgeInOneRun(SHARD, purgedIn::add, HANG_LIMIT)).isTrue();
@@ -181,7 +182,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testPurgeInOneRun_writtenToMeanwhile_leftOpen() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
 
         assertThat(writerCache.purgeInOneRun(SHARD, writer -> {
             clockMs.addAndGet(1_000);
@@ -194,7 +195,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testPurgeInOneRun_purgeFails_writerOpenedForItIsStillOfferedAClose() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
 
         assertThatThrownBy(() -> writerCache.purgeInOneRun(SHARD, writer -> {
             throw new RuntimeException("database unreachable");
@@ -207,7 +208,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testPurgeInOneRun_staysBusy_givesUp() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
                 .thenThrow(new ShardBusyException("held by another node"));
 
         assertThat(writerCache.purgeInOneRun(SHARD, writer -> {
@@ -217,7 +218,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testCommit_flushFails_saysItWasNotCommitted() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         open(writerCache, SHARD);
         Mockito.when(firstWriter.isLastFlushFailed()).thenReturn(true);
 
@@ -227,7 +228,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testSearch_writerOnlyWhileOpen_notAUse_soAnIdleCloseGoesAhead() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         assertThat(writerCache.getIfPresent(SHARD)).isEmpty();
         open(writerCache, SHARD);
         final long lastUsedMs = writerCache.getSlot(SHARD).getLastUsedMs();
@@ -244,7 +245,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testReopenFails_oldWriterIsOnlyClosedOnce() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
                 .thenReturn(firstWriter)
                 .thenThrow(new RuntimeException("no volume"))
                 .thenReturn(secondWriter);
@@ -261,7 +262,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testReopenFails_shardCanStillBePruned() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
                 .thenReturn(firstWriter)
                 .thenThrow(new RuntimeException("no volume"))
                 .thenReturn(secondWriter);
@@ -280,7 +281,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testPrune_failureIsTriedAgainLater() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
                 .thenReturn(List.of(createShard(VolumeType.SHARED)));
         Mockito.doThrow(new RuntimeException("cannot delete")).when(firstWriter).pruneReplacedCommits();
@@ -294,7 +295,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testPrune_claimsALeaseThatLeavesTheShardClosed_notAnOpensLease() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
                 .thenReturn(List.of(createShard(VolumeType.SHARED)));
 
@@ -311,7 +312,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testPrune_queryFails_sweepGoesOn() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         open(writerCache, SHARD);
         clockMs.addAndGet(new IndexWriterConfig().getIdleClose().toMillis());
         Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
@@ -328,7 +329,7 @@ class TestIndexShardWriterCacheImpl {
             throw new RejectedExecutionException("full");
         });
         final IndexShardWriterCacheImpl cache = createWriterCache(IndexWriterConfig::new, clockMs::get);
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
                 .thenReturn(List.of(createShard(1, VolumeType.SHARED), createShard(2, VolumeType.SHARED)))
                 .thenReturn(List.of(createShard(2, VolumeType.SHARED)));
@@ -353,7 +354,7 @@ class TestIndexShardWriterCacheImpl {
             runnable.run();
         });
         final IndexShardWriterCacheImpl cache = createWriterCache(IndexWriterConfig::new, clockMs::get);
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
                 .thenReturn(List.of(createShard(1, VolumeType.SHARED)))
                 .thenReturn(List.of(createShard(2, VolumeType.SHARED)));
@@ -363,6 +364,30 @@ class TestIndexShardWriterCacheImpl {
 
         // The volume was not left marked as pruning.
         Mockito.verify(indexShardLeases).claimForPrune(2);
+    }
+
+    @Test
+    void testHealth_sweepNotRunForLongerThanMaxCommitAge_withAWriterOpen_isUnhealthyUntilItRuns() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
+        open(writerCache, 1);
+        assertThat(writerCache.getHealth().isHealthy()).isTrue();
+
+        // E.g. its job is disabled.
+        clockMs.addAndGet(new IndexWriterConfig().getMaxCommitAge().toMillis() + 1);
+
+        final HealthCheck.Result health = writerCache.getHealth();
+        assertThat(health.isHealthy()).isFalse();
+        assertThat(health.getMessage()).contains("Index Writer Cache Sweep");
+        writerCache.sweep();
+        assertThat(writerCache.getHealth().isHealthy()).isTrue();
+    }
+
+    @Test
+    void testHealth_sweepNotRun_withNoWriterOpen_isHealthy() {
+        // E.g. a node that doesn't index, with the job disabled.
+        clockMs.addAndGet(Duration.ofDays(1).toMillis());
+
+        assertThat(writerCache.getHealth().isHealthy()).isTrue();
     }
 
     @Test
@@ -386,13 +411,13 @@ class TestIndexShardWriterCacheImpl {
 
         writerCache.sweep();
 
-        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
+        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt(), any());
         Mockito.verify(indexShardLeases, Mockito.never()).release(anyLong(), any());
     }
 
     @Test
     void testPrune_shardOpenHere_isLeftToItsWriter() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         open(writerCache, SHARD);
         Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
                 .thenReturn(List.of(createShard(VolumeType.SHARED)));
@@ -401,7 +426,7 @@ class TestIndexShardWriterCacheImpl {
         writerCache.sweep();
 
         Mockito.verify(indexShardLeases, Mockito.never()).claimForPrune(anyLong());
-        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
+        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt(), any());
     }
 
     @Test
@@ -442,12 +467,12 @@ class TestIndexShardWriterCacheImpl {
 
         // Not claimed, opened or marked as opening.
         Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
-        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
+        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt(), any());
     }
 
     @Test
     void testOpen_corruptIndex_openedOnceMoreThenMarkedCorrupt() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
                 .thenThrow(new ShardCorruptException("checksum failed"));
         Mockito.when(indexShardDao.markCorrupt(anyLong(), any(), any())).thenReturn(true);
 
@@ -465,13 +490,13 @@ class TestIndexShardWriterCacheImpl {
         Mockito.verify(indexShardLeases, Mockito.times(1)).release(anyLong(), any());
         // Not tried again for every document.
         assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardCorruptException.class);
-        Mockito.verify(luceneProvider, Mockito.times(2)).createIndexShardWriter(any(), anyInt());
+        Mockito.verify(luceneProvider, Mockito.times(2)).createIndexShardWriter(any(), anyInt(), any());
     }
 
     @Test
     void testOpen_corruptOnlyAtTheFirstOpen_openedAndNotMarked() {
         // E.g. a read of a network volume that failed for a moment.
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
                 .thenThrow(new ShardCorruptException("checksum failed"))
                 .thenReturn(firstWriter);
 
@@ -499,7 +524,7 @@ class TestIndexShardWriterCacheImpl {
 
         Mockito.verify(indexShardDao, Mockito.never()).setStatus(anyLong(), any());
         Mockito.verify(indexShardDao, Mockito.never()).reset(anyLong());
-        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
+        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt(), any());
         assertThat(writerCache.getState(SHARD)).isEqualTo(State.CLOSED);
     }
 
@@ -509,7 +534,7 @@ class TestIndexShardWriterCacheImpl {
                 .copy()
                 .nodeName(new MockNodeInfo().getThisNodeName())
                 .build()));
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
 
         assertThat(open(writerCache, SHARD)).isSameAs(firstWriter);
     }
@@ -539,7 +564,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testOpen_failureOutsideTheShard_notMarkedCorrupt() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
                 .thenThrow(new UncheckedIOException(new IOException("disk failing")));
 
         assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(UncheckedIOException.class);
@@ -565,7 +590,7 @@ class TestIndexShardWriterCacheImpl {
 
         Mockito.verify(indexShardDao, Mockito.never()).markCorrupt(anyLong(), any(), any());
         Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
-        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
+        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt(), any());
     }
 
     @Test
@@ -585,7 +610,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testClose_writerFoundTheShardCorrupt_recordedAsCorrupt() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         Mockito.when(firstWriter.getWriterId()).thenReturn("writer");
         open(writerCache, SHARD);
         // E.g. Lucene found a segment corrupt as it merged.
@@ -610,7 +635,7 @@ class TestIndexShardWriterCacheImpl {
         writerCache.sweep();
 
         Mockito.verify(indexShardLeases, Mockito.never()).claimForPrune(anyLong());
-        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
+        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt(), any());
         Mockito.verify(indexShardDao).clearPruneCommitsTime(SHARD);
     }
 
@@ -620,7 +645,7 @@ class TestIndexShardWriterCacheImpl {
                 .copy()
                 .status(IndexShardStatus.NEW)
                 .build()));
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
                 .thenThrow(new ShardBrokenException("unreadable index"));
         Mockito.doThrow(new RuntimeException("no database"))
                 .doReturn(true)
@@ -640,7 +665,7 @@ class TestIndexShardWriterCacheImpl {
                 .copy()
                 .status(IndexShardStatus.NEW)
                 .build()));
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
                 .thenThrow(new IndexException("Unable to create directories for new index"));
 
         assertThatThrownBy(() -> open(writerCache, SHARD)).hasMessageContaining("Unable to create directories");
@@ -652,7 +677,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testDelete_shardAnotherNodeHoldsIsLeftOpenThere() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         open(writerCache, SHARD);
         Mockito.when(indexShardDao.logicalDelete(SHARD, INSTANCE_ID)).thenReturn(false);
         Mockito.when(indexShardDao.isLeased(SHARD)).thenReturn(true);
@@ -665,7 +690,7 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testDelete_rollsBackThisNodesWriter() {
-        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         open(writerCache, SHARD);
         Mockito.when(indexShardDao.logicalDelete(SHARD, INSTANCE_ID)).thenReturn(true);
 
@@ -773,7 +798,7 @@ class TestIndexShardWriterCacheImpl {
             volumeType = VolumeType.LOCAL;
             Mockito.when(indexShardDao.fetch(anyLong())).thenAnswer(invocation ->
                     Optional.of(createShard(invocation.getArgument(0), volumeType)));
-            Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenAnswer(invocation ->
+            Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenAnswer(invocation ->
                     createWriter(invocation.<IndexShard>getArgument(0).getId()));
             Mockito.when(executorProvider.get(any())).thenReturn(queuedTasks::add);
 
@@ -968,7 +993,7 @@ class TestIndexShardWriterCacheImpl {
                 opening.countDown();
                 assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
                 return createWriter(invocation.<IndexShard>getArgument(0).getId());
-            }).when(luceneProvider).createIndexShardWriter(any(), anyInt());
+            }).when(luceneProvider).createIndexShardWriter(any(), anyInt(), any());
             final AtomicBoolean held = new AtomicBoolean();
             Mockito.when(indexShardLeases.isHeld(SHARD)).thenAnswer(invocation -> held.get());
             final CompletableFuture<IndexShardWriter> opener = CompletableFuture.supplyAsync(() ->
@@ -1003,7 +1028,7 @@ class TestIndexShardWriterCacheImpl {
                 openings.get(id).countDown();
                 assertThat(releases.get(id).await(10, TimeUnit.SECONDS)).isTrue();
                 return createWriter(id);
-            }).when(luceneProvider).createIndexShardWriter(any(), anyInt());
+            }).when(luceneProvider).createIndexShardWriter(any(), anyInt(), any());
             nowMs.addAndGet(1_000);
             assertThatThrownBy(() -> queuedWriterCache.withWriter(2, Function.identity()))
                     .isInstanceOf(ShardBusyException.class);
@@ -1033,13 +1058,13 @@ class TestIndexShardWriterCacheImpl {
         @Test
         void testCommit_brokenShard_saysItWasNotCommitted() throws Exception {
             Mockito.doThrow(new ShardBrokenException("unreadable index"))
-                    .when(luceneProvider).createIndexShardWriter(any(), anyInt());
+                    .when(luceneProvider).createIndexShardWriter(any(), anyInt(), any());
 
             // So that the purges are known to be still waiting.
             assertThat(commit(SHARD, 1)).isFalse();
             // The last open's failure is given without opening it again.
             assertThat(commit(SHARD, 0)).isFalse();
-            Mockito.verify(luceneProvider, Mockito.times(1)).createIndexShardWriter(any(), anyInt());
+            Mockito.verify(luceneProvider, Mockito.times(1)).createIndexShardWriter(any(), anyInt(), any());
         }
 
         @Test
@@ -1339,7 +1364,7 @@ class TestIndexShardWriterCacheImpl {
                     return null;
                 }).when(writer).flush();
                 return writer;
-            }).when(luceneProvider).createIndexShardWriter(any(), anyInt());
+            }).when(luceneProvider).createIndexShardWriter(any(), anyInt(), any());
 
             assertThat(commit(SHARD, 2)).isTrue();
             // The close the commit offers is not made, as the writer has been used since.
@@ -1357,7 +1382,7 @@ class TestIndexShardWriterCacheImpl {
                 opening.countDown();
                 assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
                 return createWriter(invocation.<IndexShard>getArgument(0).getId());
-            }).when(luceneProvider).createIndexShardWriter(any(), anyInt());
+            }).when(luceneProvider).createIndexShardWriter(any(), anyInt(), any());
             assertThatThrownBy(() -> queuedWriterCache.withWriter(SHARD, Function.identity()))
                     .isInstanceOf(ShardBusyException.class);
             final CompletableFuture<Void> opener = CompletableFuture.runAsync(takeQueuedTask());
@@ -1661,7 +1686,7 @@ class TestIndexShardWriterCacheImpl {
             Mockito.when(executorProvider.get(any())).thenReturn(executorService);
             Mockito.when(indexShardDao.fetch(anyLong())).thenAnswer(invocation ->
                     Optional.of(createShard(invocation.<Long>getArgument(0), VolumeType.LOCAL)));
-            Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenAnswer(invocation -> {
+            Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenAnswer(invocation -> {
                 final long indexShardId = invocation.<IndexShard>getArgument(0).getId();
                 final CountingWriter writer = writerFactory.apply(indexShardId);
                 writers.put(indexShardId, writer);
@@ -2006,6 +2031,33 @@ class TestIndexShardWriterCacheImpl {
         @AfterEach
         void tearDown() {
             shardNodes.close();
+        }
+
+        @Test
+        void testHealth_hungFlushWithACloseQueuedBehindIt_isListedUntilItReturns() {
+            // So that the hung sync is seen within the test.
+            faultConfig.set(config(StroomDuration.ofMillis(200), null, null, null, null, null));
+            final IndexShard shard = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            assertThat(ShardNodes.add(nodeA, shard)).isEqualTo(AddOutcome.ADDED);
+            final IndexShardWriterCacheImpl writerCache = nodeA.writerCache();
+            final Fault flush = shardNodes.lucene().shard(shard.getId()).get(WriterFaults.Op.FLUSH);
+            flush.hang();
+            writerCache.flushInBackground(shard.getId());
+            flush.awaitInFlight(1);
+            writerCache.closeIfCurrent(writerCache.getIfPresent(shard.getId()).orElseThrow());
+
+            waitFor(() -> !writerCache.getHealth().isHealthy());
+            final HealthCheck.Result health = writerCache.getHealth();
+            assertThat(health.getMessage()).contains("has hung");
+            @SuppressWarnings("unchecked") final Map<Long, String> hungShards =
+                    (Map<Long, String>) health.getDetails().get("hungShards");
+            assertThat(hungShards).containsOnlyKeys(shard.getId());
+            assertThat(hungShards.get(shard.getId()))
+                    .contains("a sync of its files", "FLUSH has run", "CLOSE waiting");
+
+            flush.release();
+            waitFor(() -> writerCache.getSlot(shard.getId()).getState() == State.CLOSED);
+            assertThat(writerCache.getHealth().isHealthy()).isTrue();
         }
 
         @Test

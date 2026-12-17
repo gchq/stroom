@@ -16,6 +16,8 @@
 
 package stroom.index.lucene;
 
+import stroom.index.impl.FileCalls;
+
 import org.apache.lucene.analysis.standard.StandardAnalyzer;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field.Store;
@@ -31,12 +33,16 @@ import org.apache.lucene.store.NIOFSDirectory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.Mockito;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -220,8 +226,98 @@ class TestUninterruptibleFSDirectory {
         }
     }
 
+    @Test
+    void testCalls_eachRecordedWhileInFlight_syncsAsSyncs(@TempDir final Path dir) throws IOException {
+        final FileCalls fileCalls = Mockito.spy(new FileCalls());
+        try (final Directory directory = UninterruptibleFSDirectory.open(dir, LuceneLockFactory.get(), fileCalls)) {
+            writeBytes(directory, "file", 10);
+            Mockito.verify(fileCalls, Mockito.atLeastOnce()).begin(false);
+            Mockito.verify(fileCalls, Mockito.never()).begin(true);
+
+            directory.sync(List.of("file"));
+            Mockito.verify(fileCalls).begin(true);
+            directory.syncMetaData();
+            Mockito.verify(fileCalls, Mockito.times(2)).begin(true);
+
+            Mockito.clearInvocations(fileCalls);
+            try (final IndexInput input = directory.openInput("file", IOContext.DEFAULT)) {
+                input.readByte();
+            }
+            Mockito.verify(fileCalls, Mockito.atLeast(2)).begin(false);
+
+            Mockito.clearInvocations(fileCalls);
+            directory.rename("file", "renamed");
+            directory.fileLength("renamed");
+            directory.listAll();
+            directory.deleteFile("renamed");
+            Mockito.verify(fileCalls, Mockito.times(4)).begin(false);
+        }
+        // Every call has returned.
+        assertThat(fileCalls.getOldest()).isNull();
+    }
+
+    @Test
+    void testWriterAndReader_leaveNoCallInFlight(@TempDir final Path dir) throws IOException {
+        final FileCalls fileCalls = new FileCalls();
+        try (final Directory directory = UninterruptibleFSDirectory.open(dir, LuceneLockFactory.get(), fileCalls)) {
+            try (final IndexWriter writer = newWriter(directory, 3)) {
+                addDocs(writer, 0, 10);
+                writer.commit();
+                try (final DirectoryReader reader = DirectoryReader.open(writer)) {
+                    assertThat(reader.numDocs()).isEqualTo(10);
+                }
+            }
+            assertThat(fileCalls.getOldest()).isNull();
+        }
+    }
+
+    @Test
+    void testWriteThatHangs_isInFlightUntilItReturns() throws Exception {
+        final FileCalls fileCalls = new FileCalls();
+        final CountDownLatch writing = new CountDownLatch(1);
+        final CountDownLatch carryOn = new CountDownLatch(1);
+        final OutputStream hanging = new OutputStream() {
+            @Override
+            public void write(final int b) {
+                writing.countDown();
+                await(carryOn);
+            }
+
+            @Override
+            public void write(final byte[] b, final int off, final int len) {
+                writing.countDown();
+                await(carryOn);
+            }
+        };
+        final OutputStream out = new UninterruptibleFSDirectory.TimedOutputStream(hanging, fileCalls);
+
+        final CompletableFuture<Void> write = CompletableFuture.runAsync(() -> {
+            try {
+                out.write(new byte[10], 0, 10);
+            } catch (final IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        assertThat(writing.await(10, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(fileCalls.getOldest()).isNotNull();
+        assertThat(fileCalls.getOldest().sync()).isFalse();
+        carryOn.countDown();
+        write.get(10, TimeUnit.SECONDS);
+        assertThat(fileCalls.getOldest()).isNull();
+    }
+
+    private static void await(final CountDownLatch latch) {
+        try {
+            assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
+        }
+    }
+
     private static Directory newDirectory(final Path dir) throws IOException {
-        return new UninterruptibleFSDirectory(dir, LuceneLockFactory.get());
+        return UninterruptibleFSDirectory.open(dir, LuceneLockFactory.get(), new FileCalls());
     }
 
     private static IndexWriter newWriter(final Directory directory, final int maxBufferedDocs) throws IOException {

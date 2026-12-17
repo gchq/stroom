@@ -16,6 +16,7 @@
 
 package stroom.index.lucene;
 
+import stroom.index.impl.FileCalls;
 import stroom.index.impl.IndexConfig;
 import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardDao;
@@ -853,7 +854,8 @@ class TestIndexShardIO extends StroomUnitTest {
         writer.close();
 
         // E.g. Lucene found it corrupt as it wrote to it, but only as a read of the volume failed for a moment.
-        assertThat(LuceneIndexShardWriter.findCorruptionAgain(IndexShardUtil.getIndexPath(indexShard, pathCreator)))
+        assertThat(LuceneIndexShardWriter.findCorruptionAgain(
+                IndexShardUtil.getIndexPath(indexShard, pathCreator), new FileCalls()))
                 .isNull();
     }
 
@@ -875,7 +877,7 @@ class TestIndexShardIO extends StroomUnitTest {
         bytes[bytes.length / 2] ^= 0x5A;
         Files.write(largest, bytes);
 
-        assertThat(LuceneIndexShardWriter.findCorruptionAgain(dir)).isNotNull();
+        assertThat(LuceneIndexShardWriter.findCorruptionAgain(dir, new FileCalls())).isNotNull();
     }
 
     @Test

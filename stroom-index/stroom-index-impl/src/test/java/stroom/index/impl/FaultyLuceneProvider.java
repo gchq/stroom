@@ -94,7 +94,8 @@ final class FaultyLuceneProvider {
 
     private FaultyShardWriter createWriter(final String nodeName,
                                            final IndexShard indexShard,
-                                           final int maxDocumentCount) {
+                                           final int maxDocumentCount,
+                                           final FileCalls fileCalls) {
         final long indexShardId = indexShard.getId();
         final List<WriterFaults> faults = faultsOf(indexShard);
         final LockKey lockKey = new LockKey(nodeName, indexShardId);
@@ -105,13 +106,15 @@ final class FaultyLuceneProvider {
                 faults,
                 indexShardDao,
                 committed(indexShardId),
-                closed -> locks.remove(lockKey, closed));
+                closed -> locks.remove(lockKey, closed),
+                fileCalls);
         // Taken before the files are read, as Lucene's lock is.
         if (locks.putIfAbsent(lockKey, writer) != null) {
             throw new UncheckedLockObtainException(new IOException(
                     "Lock held by this process on index shard " + indexShardId));
         }
-        try {
+        // Timed as a read, as the open reads the shard's files.
+        try (final FileCalls.InFlight ignored = fileCalls.begin(false)) {
             for (final WriterFaults writerFaults : faults) {
                 writerFaults.get(Op.OPEN).apply();
             }
@@ -156,8 +159,10 @@ final class FaultyLuceneProvider {
         }
 
         @Override
-        public IndexShardWriter createIndexShardWriter(final IndexShard indexShard, final int maxDocumentCount) {
-            return createWriter(nodeName, indexShard, maxDocumentCount);
+        public IndexShardWriter createIndexShardWriter(final IndexShard indexShard,
+                                                       final int maxDocumentCount,
+                                                       final FileCalls fileCalls) {
+            return createWriter(nodeName, indexShard, maxDocumentCount, fileCalls);
         }
 
         @Override

@@ -77,8 +77,8 @@ final class FaultyShardWriter implements IndexShardWriter {
     // The corruption the second look did not find, or null.
     private volatile String clearedCorruption;
     private volatile boolean rolledBack;
-    // The file calls under way, each with when it was made.
-    private final Map<Object, FileCall> fileCalls = new ConcurrentHashMap<>();
+    // Where the file calls under way are recorded, each with when it was made.
+    private final FileCalls fileCalls;
 
     /// @param indexShardId     The shard.
     /// @param shared           Whether the shard is on a shared volume, where replaced commits are kept.
@@ -87,14 +87,17 @@ final class FaultyShardWriter implements IndexShardWriter {
     /// @param indexShardDao    Records the shard's document count as the writer commits.
     /// @param committed        The shard's committed documents.
     /// @param unlock           Lets go of the shard's lock held by the writer. May be told more than once.
+    /// @param fileCalls        Where each piece of work is recorded as a file call while it runs.
     FaultyShardWriter(final long indexShardId,
                       final boolean shared,
                       final int maxDocumentCount,
                       final List<WriterFaults> faults,
                       final IndexShardDao indexShardDao,
                       final AtomicInteger committed,
-                      final Consumer<FaultyShardWriter> unlock) {
+                      final Consumer<FaultyShardWriter> unlock,
+                      final FileCalls fileCalls) {
         this.indexShardId = indexShardId;
+        this.fileCalls = fileCalls;
         this.shared = shared;
         this.maxDocumentCount = maxDocumentCount;
         this.faults = faults;
@@ -333,14 +336,6 @@ final class FaultyShardWriter implements IndexShardWriter {
         return e != null && e == tragic;
     }
 
-    @Override
-    public FileCall getOldestFileCall() {
-        return fileCalls.values()
-                .stream()
-                .min(Comparator.comparingLong(FileCall::startNanos))
-                .orElse(null);
-    }
-
     private boolean isLeaseHeld() {
         return !leaseLost && leaseHeld.getAsBoolean();
     }
@@ -392,14 +387,10 @@ final class FaultyShardWriter implements IndexShardWriter {
     }
 
     private void apply(final Op op) {
-        final Object call = new Object();
-        fileCalls.put(call, new FileCall(op == Op.FLUSH || op == Op.CLOSE, System.nanoTime()));
-        try {
+        try (final FileCalls.InFlight ignored = fileCalls.begin(op == Op.FLUSH || op == Op.CLOSE)) {
             for (final WriterFaults writerFaults : faults) {
                 writerFaults.get(op).apply();
             }
-        } finally {
-            fileCalls.remove(call);
         }
     }
 }

@@ -1,0 +1,76 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.index.impl;
+
+import java.util.Comparator;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/// The calls made to a shard's files that have not yet returned, from which its slot sees that its work has hung
+/// (D2). One is kept by each slot and given to every writer the slot makes, whose directory records each read,
+/// write and sync in it while the call is in flight. A searcher reading through the writer is counted too, as
+/// it reads through the same directory.
+public final class FileCalls {
+
+    private final Set<InFlight> inFlight = ConcurrentHashMap.newKeySet();
+
+    /// Records that a call to the shard's files is starting. Close what is returned once the call returns.
+    ///
+    /// @param sync True for a sync, false for a read, a write or any other call.
+    /// @return The call in flight, to close once it returns.
+    public InFlight begin(final boolean sync) {
+        final InFlight call = new InFlight(this, new FileCall(sync, System.nanoTime()));
+        inFlight.add(call);
+        return call;
+    }
+
+    /// @return The call that has been in flight the longest, or null if none is in flight.
+    public FileCall getOldest() {
+        return inFlight.stream()
+                .map(InFlight::call)
+                .min(Comparator.comparingLong(FileCall::startNanos))
+                .orElse(null);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A call in flight, which ends when it is closed. Compared by identity, so that two calls that began at
+    /// the same moment are both kept.
+    public static final class InFlight implements AutoCloseable {
+
+        private final FileCalls fileCalls;
+        private final FileCall call;
+
+        private InFlight(final FileCalls fileCalls, final FileCall call) {
+            this.fileCalls = fileCalls;
+            this.call = call;
+        }
+
+        /// @return The call.
+        public FileCall call() {
+            return call;
+        }
+
+        /// Records that the call has returned.
+        @Override
+        public void close() {
+            fileCalls.inFlight.remove(this);
+        }
+    }
+}

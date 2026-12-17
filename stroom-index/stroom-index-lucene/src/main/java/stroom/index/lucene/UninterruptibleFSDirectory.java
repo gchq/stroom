@@ -16,6 +16,8 @@
 
 package stroom.index.lucene;
 
+import stroom.index.impl.FileCalls;
+import stroom.index.impl.FileCalls.InFlight;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
@@ -34,6 +36,7 @@ import java.io.EOFException;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
@@ -67,6 +70,9 @@ import java.util.concurrent.atomic.AtomicLong;
 ///   again, so a read of one fails as it would have before.
 ///
 /// Renames and deletes are already safe, as they don't use channels.
+///
+/// Every call to the shard's files is recorded in the slot's [FileCalls] while it is in flight, so that a call
+/// that hangs, e.g. on a volume that can no longer be reached, is seen (D2).
 class UninterruptibleFSDirectory extends FSDirectory {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(UninterruptibleFSDirectory.class);
@@ -74,12 +80,57 @@ class UninterruptibleFSDirectory extends FSDirectory {
     private static final int OUTPUT_BUFFER_SIZE = 8192;
 
     private final AtomicLong nextTempFileCounter = new AtomicLong();
+    private final FileCalls fileCalls;
 
+    private UninterruptibleFSDirectory(final Path path,
+                                       final LockFactory lockFactory,
+                                       final FileCalls fileCalls) throws IOException {
+        super(path, lockFactory);
+        this.fileCalls = fileCalls;
+    }
+
+    /// Opens a directory, recording the calls that resolve its path while they are in flight, as with every
+    /// later call to its files.
+    ///
     /// @param path        The directory's path.
     /// @param lockFactory Makes the directory's locks.
+    /// @param fileCalls   Where the calls to the directory's files are recorded while in flight.
+    /// @return The directory.
     /// @throws IOException If the path can't be resolved.
-    UninterruptibleFSDirectory(final Path path, final LockFactory lockFactory) throws IOException {
-        super(path, lockFactory);
+    static UninterruptibleFSDirectory open(final Path path,
+                                           final LockFactory lockFactory,
+                                           final FileCalls fileCalls) throws IOException {
+        try (final InFlight ignored = fileCalls.begin(false)) {
+            return new UninterruptibleFSDirectory(path, lockFactory, fileCalls);
+        }
+    }
+
+    @Override
+    public String[] listAll() throws IOException {
+        try (final InFlight ignored = fileCalls.begin(false)) {
+            return super.listAll();
+        }
+    }
+
+    @Override
+    public long fileLength(final String name) throws IOException {
+        try (final InFlight ignored = fileCalls.begin(false)) {
+            return super.fileLength(name);
+        }
+    }
+
+    @Override
+    public void deleteFile(final String name) throws IOException {
+        try (final InFlight ignored = fileCalls.begin(false)) {
+            super.deleteFile(name);
+        }
+    }
+
+    @Override
+    public void rename(final String source, final String dest) throws IOException {
+        try (final InFlight ignored = fileCalls.begin(false)) {
+            super.rename(source, dest);
+        }
     }
 
     @Override
@@ -87,7 +138,7 @@ class UninterruptibleFSDirectory extends FSDirectory {
         ensureOpen();
         ensureCanRead(name);
         final Path path = getDirectory().resolve(name);
-        final ReopeningChannel channel = new ReopeningChannel(path);
+        final ReopeningChannel channel = new ReopeningChannel(path, fileCalls);
         boolean success = false;
         try {
             final IndexInput indexInput = new ChannelIndexInput(
@@ -135,18 +186,20 @@ class UninterruptibleFSDirectory extends FSDirectory {
     @Override
     protected void fsync(final String name) throws IOException {
         final File file = getDirectory().resolve(name).toFile();
-        if (!file.exists()) {
-            // Opening the file to sync it would make it.
-            throw new NoSuchFileException(file.toString());
-        }
-        // Read only, so that a file deleted since the check is not made again. Windows can only sync a file
-        // opened for writing.
-        try (final RandomAccessFile randomAccessFile = new RandomAccessFile(file, Constants.WINDOWS
-                ? "rw"
-                : "r")) {
-            randomAccessFile.getFD().sync();
-        } catch (final FileNotFoundException e) {
-            throw new NoSuchFileException(file.toString());
+        try (final InFlight ignored = fileCalls.begin(true)) {
+            if (!file.exists()) {
+                // Opening the file to sync it would make it.
+                throw new NoSuchFileException(file.toString());
+            }
+            // Read only, so that a file deleted since the check is not made again. Windows can only sync a
+            // file opened for writing.
+            try (final RandomAccessFile randomAccessFile = new RandomAccessFile(file, Constants.WINDOWS
+                    ? "rw"
+                    : "r")) {
+                randomAccessFile.getFD().sync();
+            } catch (final FileNotFoundException e) {
+                throw new NoSuchFileException(file.toString());
+            }
         }
     }
 
@@ -155,7 +208,9 @@ class UninterruptibleFSDirectory extends FSDirectory {
         ensureOpen();
         if (!Constants.WINDOWS) {
             // Windows can't open a directory to sync it, and Lucene's own directories skip it there too.
-            syncDirectory(getDirectory());
+            try (final InFlight ignored = fileCalls.begin(true)) {
+                syncDirectory(getDirectory());
+            }
         }
         deletePendingFilesIfAny();
     }
@@ -163,11 +218,14 @@ class UninterruptibleFSDirectory extends FSDirectory {
     // Makes the file, failing if it exists, and returns an output that writes to it.
     private IndexOutput newOutput(final String name) throws IOException {
         final File file = getDirectory().resolve(name).toFile();
-        // File.createNewFile() makes the file atomically, as Lucene's CREATE_NEW does, without a channel.
-        if (!file.createNewFile()) {
-            throw new FileAlreadyExistsException(file.toString());
+        final OutputStream outputStream;
+        try (final InFlight ignored = fileCalls.begin(false)) {
+            // File.createNewFile() makes the file atomically, as Lucene's CREATE_NEW does, without a channel.
+            if (!file.createNewFile()) {
+                throw new FileAlreadyExistsException(file.toString());
+            }
+            outputStream = new TimedOutputStream(new FileOutputStream(file), fileCalls);
         }
-        final OutputStream outputStream = new FileOutputStream(file);
         return new OutputStreamIndexOutput(
                 "OutputStreamIndexOutput(path=\"" + file + "\")", name, outputStream, OUTPUT_BUFFER_SIZE);
     }
@@ -175,7 +233,9 @@ class UninterruptibleFSDirectory extends FSDirectory {
     private void deletePendingFilesIfAny() throws IOException {
         // Files are left pending when they can't be deleted, e.g. on Windows while they are open.
         if (!getPendingDeletions().isEmpty()) {
-            deletePendingFiles();
+            try (final InFlight ignored = fileCalls.begin(false)) {
+                deletePendingFiles();
+            }
         }
     }
 
@@ -210,18 +270,65 @@ class UninterruptibleFSDirectory extends FSDirectory {
         }
     }
 
+    /// A stream that records each write, flush and close in the slot's [FileCalls] while it is in flight.
+    static final class TimedOutputStream extends FilterOutputStream {
+
+        private final FileCalls fileCalls;
+
+        /// @param out       The stream to write to.
+        /// @param fileCalls Where the calls are recorded while in flight.
+        TimedOutputStream(final OutputStream out, final FileCalls fileCalls) {
+            super(out);
+            this.fileCalls = fileCalls;
+        }
+
+        @Override
+        public void write(final int b) throws IOException {
+            try (final InFlight ignored = fileCalls.begin(false)) {
+                out.write(b);
+            }
+        }
+
+        @Override
+        public void write(final byte[] b, final int off, final int len) throws IOException {
+            // Not FilterOutputStream's, which writes a byte at a time.
+            try (final InFlight ignored = fileCalls.begin(false)) {
+                out.write(b, off, len);
+            }
+        }
+
+        @Override
+        public void flush() throws IOException {
+            try (final InFlight ignored = fileCalls.begin(false)) {
+                out.flush();
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            try (final InFlight ignored = fileCalls.begin(false)) {
+                out.close();
+            }
+        }
+    }
+
     /// A read-only channel that opens itself again if an interrupt closes it.
     static final class ReopeningChannel implements Closeable {
 
         private final Path path;
+        private final FileCalls fileCalls;
         private volatile FileChannel channel;
         private volatile boolean closed;
 
-        /// @param path The file to read.
+        /// @param path      The file to read.
+        /// @param fileCalls Where the reads are recorded while in flight.
         /// @throws IOException If the file can't be opened.
-        ReopeningChannel(final Path path) throws IOException {
+        ReopeningChannel(final Path path, final FileCalls fileCalls) throws IOException {
             this.path = path;
-            this.channel = FileChannel.open(path, StandardOpenOption.READ);
+            this.fileCalls = fileCalls;
+            try (final InFlight ignored = fileCalls.begin(false)) {
+                this.channel = FileChannel.open(path, StandardOpenOption.READ);
+            }
         }
 
         /// @return The size of the file.
@@ -251,7 +358,7 @@ class UninterruptibleFSDirectory extends FSDirectory {
             // A pending interrupt would close the channel at once, failing every other reader of the file too,
             // so it is cleared first and given back afterwards.
             boolean interrupted = Thread.interrupted();
-            try {
+            try (final InFlight ignored = fileCalls.begin(false)) {
                 while (true) {
                     final FileChannel current = channel;
                     try {
@@ -288,7 +395,9 @@ class UninterruptibleFSDirectory extends FSDirectory {
         @Override
         public synchronized void close() throws IOException {
             closed = true;
-            channel.close();
+            try (final InFlight ignored = fileCalls.begin(false)) {
+                channel.close();
+            }
         }
     }
 

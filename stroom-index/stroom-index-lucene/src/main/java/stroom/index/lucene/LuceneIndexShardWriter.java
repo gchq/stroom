@@ -16,6 +16,8 @@
 
 package stroom.index.lucene;
 
+import stroom.index.impl.FileCalls;
+import stroom.index.impl.FileCalls.InFlight;
 import stroom.index.impl.IndexConfig;
 import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardCommitListener;
@@ -146,6 +148,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     // Set once the corruption Lucene found as it wrote to the shard was not found when the shard was read again.
     private volatile boolean corruptionNotFoundAgain;
     private final FieldFactory fieldFactory;
+    private final FileCalls fileCalls;
 
     /**
      * Convenience constructor used in tests.
@@ -159,10 +162,27 @@ class LuceneIndexShardWriter implements IndexShardWriter {
         this(indexShardDao,
                 indexConfig,
                 indexShard,
+                pathCreator,
+                maxDocumentCount,
+                fieldFactory,
+                new FileCalls());
+    }
+
+    LuceneIndexShardWriter(final IndexShardDao indexShardDao,
+                           final IndexConfig indexConfig,
+                           final IndexShard indexShard,
+                           final PathCreator pathCreator,
+                           final int maxDocumentCount,
+                           final FieldFactory fieldFactory,
+                           final FileCalls fileCalls) {
+        this(indexShardDao,
+                indexConfig,
+                indexShard,
                 DEFAULT_RAM_BUFFER_MB_SIZE,
                 pathCreator,
                 maxDocumentCount,
-                fieldFactory);
+                fieldFactory,
+                fileCalls);
     }
 
     LuceneIndexShardWriter(final IndexShardDao indexShardDao,
@@ -172,8 +192,29 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                            final PathCreator pathCreator,
                            final int maxDocumentCount,
                            final FieldFactory fieldFactory) {
+        this(indexShardDao,
+                indexConfig,
+                indexShard,
+                ramBufferSizeMB,
+                pathCreator,
+                maxDocumentCount,
+                fieldFactory,
+                new FileCalls());
+    }
+
+    // fileCalls: where every call to the shard's files is recorded while in flight, so that its slot sees one
+    // that hangs.
+    LuceneIndexShardWriter(final IndexShardDao indexShardDao,
+                           final IndexConfig indexConfig,
+                           final IndexShard indexShard,
+                           final int ramBufferSizeMB,
+                           final PathCreator pathCreator,
+                           final int maxDocumentCount,
+                           final FieldFactory fieldFactory,
+                           final FileCalls fileCalls) {
         try {
             this.indexShardDao = indexShardDao;
+            this.fileCalls = fileCalls;
             this.slowIndexWriteWarningThreshold = NullSafe.getOrElse(
                     indexConfig,
                     IndexConfig::getIndexWriterConfig,
@@ -192,36 +233,39 @@ class LuceneIndexShardWriter implements IndexShardWriter {
 
             // Open the index writer.
             // If we already have a directory then this is an existing index.
-            final String path = FileUtil.getCanonicalPath(dir);
-            if (Files.isDirectory(dir)) {
-                final long count = FileUtil.count(dir);
-                LOGGER.debug(() -> dir + " exists, file count: " + count + " " + this);
-                // The directory of a shard that nothing has been committed to can be empty, e.g. if its node
-                // died as it was being created, in which case there is nothing to find.
-                if (count == 0 && indexShard.getDocumentCount() > 0) {
-                    // Not marked as corrupt, as the volume may only be missing for a while, e.g. while it is
-                    // mounted again.
-                    throw new ShardBrokenException("Unable to find any index shard data in directory: " + path);
-                }
+            // The checks of the shard's directory, and its making, are timed like the directory's own calls.
+            try (final InFlight ignored = fileCalls.begin(false)) {
+                final String path = FileUtil.getCanonicalPath(dir);
+                if (Files.isDirectory(dir)) {
+                    final long count = FileUtil.count(dir);
+                    LOGGER.debug(() -> dir + " exists, file count: " + count + " " + this);
+                    // The directory of a shard that nothing has been committed to can be empty, e.g. if its node
+                    // died as it was being created, in which case there is nothing to find.
+                    if (count == 0 && indexShard.getDocumentCount() > 0) {
+                        // Not marked as corrupt, as the volume may only be missing for a while, e.g. while it is
+                        // mounted again.
+                        throw new ShardBrokenException("Unable to find any index shard data in directory: " + path);
+                    }
 
-            } else {
-                // Make sure the index hasn't been deleted.
-                LOGGER.debug(() ->
-                        dir + " doesn't exist, doc count: " + indexShard.getDocumentCount() + " " + this);
-                if (indexShard.getDocumentCount() > 0) {
-                    // Not marked as corrupt, as the volume may only be missing for a while, e.g. while it is
-                    // mounted again.
-                    throw new ShardBrokenException("Unable to find any index shard data in directory: " + path);
-                }
+                } else {
+                    // Make sure the index hasn't been deleted.
+                    LOGGER.debug(() ->
+                            dir + " doesn't exist, doc count: " + indexShard.getDocumentCount() + " " + this);
+                    if (indexShard.getDocumentCount() > 0) {
+                        // Not marked as corrupt, as the volume may only be missing for a while, e.g. while it is
+                        // mounted again.
+                        throw new ShardBrokenException("Unable to find any index shard data in directory: " + path);
+                    }
 
-                // Try and make all required directories.
-                try {
-                    Files.createDirectories(dir);
-                } catch (final IOException e) {
-                    LOGGER.error(() ->
-                                    buildErrorMessage("Error creating path " + dir, e),
-                            e);
-                    throw new IndexException("Unable to create directories for new index in \"" + path + "\"", e);
+                    // Try and make all required directories.
+                    try {
+                        Files.createDirectories(dir);
+                    } catch (final IOException e) {
+                        LOGGER.error(() ->
+                                        buildErrorMessage("Error creating path " + dir, e),
+                                e);
+                        throw new IndexException("Unable to create directories for new index in \"" + path + "\"", e);
+                    }
                 }
             }
 
@@ -265,7 +309,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             // Create lucene directory object.
             // Lucene will refuse to change any file of the shard once the lease on it is no longer held.
             directory = new LeaseCheckedDirectory(
-                    new UninterruptibleFSDirectory(dir, LuceneLockFactory.get()),
+                    UninterruptibleFSDirectory.open(dir, LuceneLockFactory.get(), fileCalls),
                     () -> !leaseLost && leaseHeld.getAsBoolean());
 
             // IndexWriter to use for adding data to the index.
@@ -333,7 +377,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     private void checkCorruptionAgain() {
         final Throwable corruption = findCorruption(indexWriter.getTragicException());
         if (corruption != null) {
-            final String reason = findCorruptionAgain(dir);
+            final String reason = findCorruptionAgain(dir, fileCalls);
             if (reason == null) {
                 corruptionNotFoundAgain = true;
                 LOGGER.warn(() -> LogUtil.message("Index shard {} was found to be corrupt as it was written to, "
@@ -346,11 +390,13 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     /// Reads every file of the index in a directory, checking their checksums, as one way of finding whether
     /// it is corrupt. The index must have no writer open.
     ///
-    /// @param dir The directory of the index.
+    /// @param dir       The directory of the index.
+    /// @param fileCalls Where each read is recorded while in flight, so that a read that hangs is seen.
     /// @return Why the index is corrupt, or null if it was not found to be, or if it could not be read for
     /// another reason, e.g. a failing disk, which is no fault of the index.
-    static String findCorruptionAgain(final Path dir) {
-        try (final Directory checkDirectory = new UninterruptibleFSDirectory(dir, LuceneLockFactory.get());
+    static String findCorruptionAgain(final Path dir, final FileCalls fileCalls) {
+        try (final Directory checkDirectory = UninterruptibleFSDirectory.open(
+                dir, LuceneLockFactory.get(), fileCalls);
                 final CheckIndex checkIndex = new CheckIndex(checkDirectory)) {
             checkIndex.setLevel(CheckIndex.Level.MIN_LEVEL_FOR_CHECKSUM_CHECKS);
             final CheckIndex.Status status = checkIndex.checkIndex();
@@ -943,7 +989,9 @@ class LuceneIndexShardWriter implements IndexShardWriter {
         try {
             if (dir != null) {
                 final AtomicLong totalSize = new AtomicLong();
-                try (final DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
+                // Timed like the directory's own calls, as it runs after each commit.
+                try (final InFlight ignored = fileCalls.begin(false);
+                        final DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
                     stream.forEach(file -> {
                         try {
                             totalSize.getAndAdd(Files.size(file));

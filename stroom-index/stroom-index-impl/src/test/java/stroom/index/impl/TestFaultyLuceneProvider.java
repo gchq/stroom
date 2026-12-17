@@ -43,32 +43,32 @@ class TestFaultyLuceneProvider {
     @Test
     void testOneWriterPerShardOnANode() {
         final LuceneProvider node = lucene.forNode("node");
-        final IndexShardWriter first = node.createIndexShardWriter(SHARD, 10);
+        final IndexShardWriter first = node.createIndexShardWriter(SHARD, 10, new FileCalls());
 
-        assertThatThrownBy(() -> node.createIndexShardWriter(SHARD, 10))
+        assertThatThrownBy(() -> node.createIndexShardWriter(SHARD, 10, new FileCalls()))
                 .isInstanceOf(UncheckedLockObtainException.class);
 
         first.close();
-        assertThat(node.createIndexShardWriter(SHARD, 10)).isNotSameAs(first);
+        assertThat(node.createIndexShardWriter(SHARD, 10, new FileCalls())).isNotSameAs(first);
     }
 
     @Test
     void testOtherNodesAreNotLockedOut() {
-        lucene.forNode("nodeA").createIndexShardWriter(SHARD, 10);
+        lucene.forNode("nodeA").createIndexShardWriter(SHARD, 10, new FileCalls());
 
-        assertThat(lucene.forNode("nodeB").createIndexShardWriter(SHARD, 10)).isNotNull();
+        assertThat(lucene.forNode("nodeB").createIndexShardWriter(SHARD, 10, new FileCalls())).isNotNull();
         assertThat(lucene.writers(SHARD.getId())).hasSize(2);
     }
 
     @Test
     void testBrokenWriterLetsGoOfLock() {
         final LuceneProvider node = lucene.forNode("node");
-        final FaultyShardWriter writer = (FaultyShardWriter) node.createIndexShardWriter(SHARD, 10);
+        final FaultyShardWriter writer = (FaultyShardWriter) node.createIndexShardWriter(SHARD, 10, new FileCalls());
         writer.breakOnAddFailure(false);
         lucene.shard(SHARD.getId()).get(Op.ADD).failNext(1, () -> new IllegalStateException("broken"));
         assertThatThrownBy(() -> writer.addDocument(ShardNodes.document())).hasMessage("broken");
 
-        assertThat(node.createIndexShardWriter(SHARD, 10)).isNotSameAs(writer);
+        assertThat(node.createIndexShardWriter(SHARD, 10, new FileCalls())).isNotSameAs(writer);
     }
 
     @Test
@@ -76,20 +76,20 @@ class TestFaultyLuceneProvider {
         final LuceneProvider node = lucene.forNode("node");
         lucene.shard(SHARD.getId()).get(Op.OPEN).failNext(1, () -> new IllegalStateException("no disk"));
 
-        assertThatThrownBy(() -> node.createIndexShardWriter(SHARD, 10)).hasMessage("no disk");
+        assertThatThrownBy(() -> node.createIndexShardWriter(SHARD, 10, new FileCalls())).hasMessage("no disk");
 
-        assertThat(node.createIndexShardWriter(SHARD, 10)).isNotNull();
+        assertThat(node.createIndexShardWriter(SHARD, 10, new FileCalls())).isNotNull();
         assertThat(lucene.writers(SHARD.getId())).hasSize(1);
     }
 
     @Test
     void testCommittedDocumentsOutliveWriter() {
         final LuceneProvider node = lucene.forNode("node");
-        final IndexShardWriter first = node.createIndexShardWriter(SHARD, 10);
+        final IndexShardWriter first = node.createIndexShardWriter(SHARD, 10, new FileCalls());
         first.addDocument(ShardNodes.document());
         first.close();
 
-        final IndexShardWriter second = node.createIndexShardWriter(SHARD, 10);
+        final IndexShardWriter second = node.createIndexShardWriter(SHARD, 10, new FileCalls());
 
         assertThat(second.getDocumentCount()).isOne();
         assertThat(lucene.committedCount(SHARD.getId())).isOne();

@@ -266,6 +266,7 @@ class TestFaultyShardWriter {
 
     private FaultyShardWriter open(final IndexVolume volume, final int maxDocumentCount) {
         final IndexShard shard = IndexShard.builder().id(SHARD).volume(volume).build();
-        return (FaultyShardWriter) lucene.forNode("node").createIndexShardWriter(shard, maxDocumentCount);
+        return (FaultyShardWriter) lucene.forNode("node")
+                .createIndexShardWriter(shard, maxDocumentCount, new FileCalls());
     }
 }

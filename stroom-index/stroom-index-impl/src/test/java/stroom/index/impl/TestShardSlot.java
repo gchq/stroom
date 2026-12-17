@@ -736,6 +736,39 @@ class TestShardSlot {
     }
 
     @Test
+    void testHung_anOpensFileCallsCount_beforeTheSlotHasAWriter() {
+        final Fault open = lucene.shard(SHARD_ID).get(Op.OPEN);
+        open.hang();
+        assertThatThrownBy(() -> slot.use(Function.identity())).isInstanceOf(ShardBusyException.class);
+        open.awaitInFlight(1);
+
+        final long laterNanos = System.nanoTime() + Duration.ofMinutes(2).toNanos();
+        assertThat(slot.isHung(laterNanos, Duration.ofMinutes(1), Duration.ofHours(1))).isTrue();
+
+        open.release();
+        awaitState(State.OPEN);
+        assertThat(slot.isHung(laterNanos, Duration.ofMinutes(1), Duration.ofHours(1))).isFalse();
+    }
+
+    @Test
+    void testHung_aCloseQueuedBehindAHungFlushIsPartOfTheHang() {
+        openSlot();
+        final Fault flush = lucene.shard(SHARD_ID).get(Op.FLUSH);
+        flush.hang();
+        slot.requestFlush();
+        flush.awaitInFlight(1);
+        final CompletableFuture<Boolean> close = slot.requestClose();
+
+        assertThat(slot.getWaiting()).isEqualTo(Operation.CLOSE);
+        final long laterNanos = System.nanoTime() + Duration.ofMinutes(2).toNanos();
+        assertThat(slot.isHung(laterNanos, Duration.ofMinutes(1), Duration.ofMinutes(1))).isTrue();
+        assertThat(slot.getOldestFileCall().sync()).isTrue();
+
+        flush.release();
+        assertThat(close).succeedsWithin(WAIT);
+    }
+
+    @Test
     void testHung_syncHasTheLongerLimit() {
         openSlot();
         final Fault flush = lucene.shard(SHARD_ID).get(Op.FLUSH);
@@ -1162,14 +1195,14 @@ class TestShardSlot {
         }
 
         @Override
-        public OpenResult open(final long indexShardId) {
+        public OpenResult open(final long indexShardId, final FileCalls fileCalls) {
             opens.incrementAndGet();
             TestShardSlot.await(openGate);
             final Supplier<OpenResult> result = openResults.poll();
             if (result != null) {
                 return result.get();
             }
-            return OpenResult.opened(lucene.forNode("node").createIndexShardWriter(SHARD, 100), true);
+            return OpenResult.opened(lucene.forNode("node").createIndexShardWriter(SHARD, 100, fileCalls), true);
         }
 
         @Override

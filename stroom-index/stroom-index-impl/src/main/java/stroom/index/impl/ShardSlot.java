@@ -68,6 +68,8 @@ final class ShardSlot {
     private final LongSupplier clock;
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition changed = lock.newCondition();
+    // The calls to the shard's files in flight, made by any writer the slot has made, from which a hang is seen.
+    private final FileCalls fileCalls = new FileCalls();
 
     // All guarded by lock.
     private State state = State.CLOSED;
@@ -124,6 +126,12 @@ final class ShardSlot {
     /// @return The id of the shard.
     long getIndexShardId() {
         return indexShardId;
+    }
+
+    /// @return Where the writers the slot makes record their calls to the shard's files while in flight, which
+    /// the work the slot runs gives to each writer it makes, e.g. a prune's.
+    FileCalls getFileCalls() {
+        return fileCalls;
     }
 
     /// @return The state of the shard on this node. A slot whose writer is closing is OPEN until its close is
@@ -446,17 +454,18 @@ final class ShardSlot {
         }
     }
 
-    /// Takes the slot out of use for good if it is CLOSED with nothing running, waiting or in use, so that it
-    /// can be dropped from the map. A slot whose shard was found corrupt at its last open is kept, as it is
-    /// opened once more before it is marked, and so is one whose second look cleared its shard within
-    /// [#CLEARANCE_KEPT], so that a second clearance is seen. A use that finds the slot retired gets a new one.
+    /// Takes the slot out of use for good if it is CLOSED with nothing running, waiting or in use, and no call
+    /// to its files in flight, e.g. a search's read that has hung, so that it can be dropped from the map. A
+    /// slot whose shard was found corrupt at its last open is kept, as it is opened once more before it is
+    /// marked, and so is one whose second look cleared its shard within [#CLEARANCE_KEPT], so that a second
+    /// clearance is seen. A use that finds the slot retired gets a new one.
     ///
     /// @return True if the slot is now retired.
     boolean retire() {
         lock.lock();
         try {
             if (state == State.CLOSED && running == null && waiting == null && users == 0 && !corruptOnce
-                && !isClearanceKept()) {
+                && !isClearanceKept() && fileCalls.getOldest() == null) {
                 retired = true;
             }
             return retired;
@@ -512,26 +521,22 @@ final class ShardSlot {
         }
     }
 
-    /// Says whether the slot's work has hung: one of its writer's file calls has been in flight for longer
-    /// than its limit.
+    /// Says whether the slot's work has hung: one of the calls to the shard's files made by a writer it made,
+    /// for an open, a use, a flush, a close, a second look, a prune or a search, has been in flight for longer
+    /// than its limit. Whatever waits behind it on this slot is part of the hang (D2).
     ///
     /// @param nowNanos       The time now, on [System#nanoTime()].
     /// @param readWriteLimit How long a read or a write may take, `busyShardWait`.
     /// @param syncLimit      How long a sync may take, `flushTimeout`.
     /// @return True if hung.
     boolean isHung(final long nowNanos, final Duration readWriteLimit, final Duration syncLimit) {
-        final IndexShardWriter current;
-        lock.lock();
-        try {
-            current = writer;
-        } finally {
-            lock.unlock();
-        }
-        if (current == null) {
-            return false;
-        }
-        final FileCall call = current.getOldestFileCall();
+        final FileCall call = fileCalls.getOldest();
         return call != null && call.isHung(nowNanos, readWriteLimit, syncLimit);
+    }
+
+    /// @return The call to the shard's files that has been in flight the longest, or null if none is.
+    FileCall getOldestFileCall() {
+        return fileCalls.getOldest();
     }
 
     /// Says whether the working set may drop the slot: its work has hung, or its record has failed with
@@ -852,7 +857,7 @@ final class ShardSlot {
 
     private OpenResult openQuietly() {
         try {
-            return operations.open(indexShardId);
+            return operations.open(indexShardId, fileCalls);
         } catch (final RuntimeException | Error e) {
             // The slot map gives its failures as results. Anything else leaves nothing to undo that it knows of.
             return OpenResult.failed(e, null, null);
@@ -1175,8 +1180,9 @@ final class ShardSlot {
         /// done, after rolling back any writer that was made.
         ///
         /// @param indexShardId The id of the shard.
+        /// @param fileCalls    Where the writer records its calls to the shard's files while in flight.
         /// @return The writer, or the failure.
-        OpenResult open(long indexShardId);
+        OpenResult open(long indexShardId, FileCalls fileCalls);
 
         /// Closes the writer itself, which commits, or rolls back if it can't. Its close is recorded afterwards.
         ///

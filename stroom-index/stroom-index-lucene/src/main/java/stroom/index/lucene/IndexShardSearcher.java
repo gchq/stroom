@@ -16,6 +16,7 @@
 
 package stroom.index.lucene;
 
+import stroom.index.impl.FileCalls;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShard.IndexShardStatus;
@@ -86,7 +87,8 @@ class IndexShardSearcher {
                             dir));
                 }
 
-                directory = new UninterruptibleFSDirectory(dir, LuceneLockFactory.get());
+                // A closed shard has no slot to see a call that hangs.
+                directory = UninterruptibleFSDirectory.open(dir, LuceneLockFactory.get(), new FileCalls());
 //                indexReader = DirectoryReader.open(directory);
                 searcherManager = new SearcherManager(directory, new SearcherFactory());
 
