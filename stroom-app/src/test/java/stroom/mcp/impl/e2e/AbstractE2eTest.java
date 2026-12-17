@@ -155,12 +155,6 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     // The tools whose call shows a table (needs_showing) before the form that follows on the call made again.
     private static final Set<String> SHOWS_BEFORE_ITS_FORM = Set.of(DRAFT_TRANSLATION_MAPPING, SURVEY_FEED,
             "build_translation_xslt");
-    // The starts of the catalogue's details shown before its short forms (2026-12-17).
-    private static final Pattern SHORT_FORM_DETAIL = Pattern.compile("^(An existing pipeline already translates|Its "
-                                                                     + "translation XSLT '|The catalogue's drop rules:"
-                                                                     + "|Not found by the last search step:)|event "
-                                                                     + "type\\(s\\) the build's sample has no "
-                                                                     + "record of:|not found in the feed \\(");
     private static final String UNCONFIRMED = "Not created: the user hasn't confirmed the index plan";
     private static final Pattern NEXT_CALL = Pattern.compile("next (\\{.*\\})\\. Once they accept it");
 
@@ -245,8 +239,6 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
 
     // False while [#agreedNotFollowed] makes its call.
     private boolean following = true;
-    // The tables shown before their forms ([#json]), in order.
-    private final List<String> tablesShown = new ArrayList<>();
 
     @BeforeEach
     void setUpClients() {
@@ -299,24 +291,14 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         // 2026-12-14; the source type field's, the long values' and the users' Ids carrying a domain, 2026-12-17); its
         // form follows on the call after, made with the same arguments as an agent following the hint makes it. One
         // table a call at most, each shown once.
-        // Any tool's short form whose detail is shown first (ShownAgain.showFirst, decided by the user 2026-12-17)
-        // follows the same way: its next says so; a call may ask more than one such form in turn.
+        // Any tool's short form whose detail is shown first (decided by the user 2026-12-17: every form's detail
+        // shown first, over /mcp too) is followed by the client itself (McpTestClient#call), its table kept as shown.
         for (int shown = 0; shown < 4 && "needs_showing".equals(answer.get("status"))
-                            && (SHOWS_BEFORE_ITS_FORM.contains(tool) || shortFormNext(tool, answer)); shown++) {
-            tablesShown.add(String.valueOf(answer.get("table")));
+                            && SHOWS_BEFORE_ITS_FORM.contains(tool); shown++) {
+            client.shown(String.valueOf(answer.get("table")));
             answer = client.json(tool, arguments);
         }
         return answer;
-    }
-
-    // Whether a needs_showing answer is the detail of one of the short forms of 2026-12-17 (compare_feeds', and the
-    // catalogue's start, in-place feeds, drop rules and documented types forms), shown first, the form following on
-    // the call made again with the same arguments; the catalogue's other tables are the tests' to read.
-    private static boolean shortFormNext(final String tool, final Map<String, Object> answer) {
-        return answer.get("next") instanceof final Map<?, ?> next
-               && "asks the user in a short form".equals(next.get("then"))
-               && ("compare_feeds".equals(tool) || SHORT_FORM_DETAIL.matcher(String.valueOf(answer.get("table")))
-                .find());
     }
 
     /// The index plan confirmed as an agent following create_index_doc's refusal does (decided by the user,
@@ -2110,10 +2092,10 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         };
     }
 
-    /// @return The tables the user has been shown before their forms ([#json]: a `needs_showing` answer's), in
-    /// order.
+    /// @return The tables the user has been shown before their forms (a `needs_showing` answer's, followed by the
+    /// client or by [#json]), in order.
     List<String> tablesShown() {
-        return tablesShown;
+        return client.tablesShown();
     }
 
     /// @return The messages of the forms the user has been shown, in order.

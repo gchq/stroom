@@ -205,6 +205,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         // the groups' fields (the security group's read from its XSLT through the registry, its pipeline not this
         // build's), the clashes put to the user in one form.
         final int clashFormsBefore = client.forms().size();
+        final int clashTablesBefore = tablesShown().size();
         client.answeringWith(resolving());
         final Map<String, Object> laterDraft = draft(backend, index, laterEvents, List.of(
                 Map.of("name", typeField, "type", "long", "source", "EventDetail/TypeId"),
@@ -214,8 +215,10 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 .filter(form -> form.message().contains("clash with index " + index))
                 .toList();
         assertThat(clashForms).hasSize(1);
-        assertThat(clashForms.getFirst().message()).contains("Field " + typeField, "Field " + hostField)
-                .doesNotContain("**", "|", "`");
+        // The form short and plain, each clash shown first (decided by the user 2026-12-17).
+        assertThat(clashForms.getFirst().message()).doesNotContain("**", "|", "`");
+        assertThat(String.join("\n", tablesShown().subList(clashTablesBefore, tablesShown().size())))
+                .contains("Field " + typeField, "Field " + hostField);
         assertThat(((Map<?, ?>) clashForms.getFirst().requestedSchema().get("properties"))).hasSize(2);
         final Map<String, Object> feedIndex = map(laterDraft, "feed_index");
         dump("draft_index_mapping later", feedIndex);

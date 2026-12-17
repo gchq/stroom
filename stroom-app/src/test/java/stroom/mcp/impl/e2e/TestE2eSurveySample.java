@@ -43,15 +43,18 @@ class TestE2eSurveySample extends AbstractE2eTest {
         }
         json("start_build", args("build", "smp", "feeds", List.of(FEED)));
         final int before = client.forms().size();
+        final int tablesBefore = tablesShown().size();
 
         // The client's user takes the recommended sample: a number of streams spread over the feed's life.
         final Map<String, Object> survey = json("survey_feed", args("feed", FEED, "build", "smp"));
 
+        // The form short, its options' streams and sizes shown first (decided by the user 2026-12-17).
         final List<ElicitFormRequest> asked = formsSince(before);
         assertThat(asked).extracting(ElicitFormRequest::message).anySatisfy(message -> assertThat(message)
-                .contains("Which streams of feed '" + FEED + "' should the build's survey read?",
-                        "(1) Streams spread over the feed's life (recommended): " + STREAMS + " of its " + STREAMS
-                        + " streams averaging", "(2) The latest 24 hours"));
+                .contains("Which streams of feed '" + FEED + "' should the build's survey read?"));
+        assertThat(tablesShown().subList(tablesBefore, tablesShown().size())).anySatisfy(table -> assertThat(table)
+                .contains("| Streams spread over the feed's life (recommended) | " + STREAMS + " of its " + STREAMS
+                          + " averaging", "| The latest 24 hours |"));
         assertThat(map(survey, "sample")).as("survey: %s", survey)
                 .containsEntry("reading", STREAMS)
                 .containsEntry("how", "chosen by the user in a form");

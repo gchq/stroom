@@ -344,12 +344,16 @@ class TestE2eElasticHandover extends AbstractE2eTest {
         // the user doesn't approve, so nothing runs in the background.
         client.answeringWith(McpTestClient::decline);
         before = client.forms().size();
+        final int tablesBefore = tablesShown().size();
         final String approval = McpTestClient.text(client.call("create_processor_filter", Map.of(
                 "pipeline_uuid", pipelineUuid, "stream_ids", events, "source_pipeline_uuid", csv.pipelineUuid())));
         final String approvalForms = formsText(formsSince(before));
         dump("create_processor_filter declined", Map.of("text", approval, "forms", approvalForms));
         client.answeringWith(McpTestClient::agree);
-        assertThat(approvalForms).as("approved in a form, once the template is committed")
+        assertThat(approvalForms).as("approved in a form").contains("Create processor filter and process the sample");
+        // Its details shown first, the form one line (decided by the user 2026-12-17).
+        assertThat(String.join("\n", tablesShown().subList(tablesBefore, tablesShown().size())))
+                .as("its details shown first, once the template is committed")
                 .contains("template is committed")
                 .contains("the agreed index template '" + index + "' for Elasticsearch index '" + index
                           + "' is committed to cluster " + FIXTURE_CLUSTER);
@@ -418,12 +422,16 @@ class TestE2eElasticHandover extends AbstractE2eTest {
         // The user is asked in forms, the question first, then per field, and overwrites.
         client.answeringWith(choosing("Overwrite the XSLT with the change"));
         int before = client.forms().size();
+        final int handEditTablesBefore = tablesShown().size();
         client.json("save_xslt", Map.of("build", csv.build(), "name", index + "-XSLT", "index_plan", outcome,
                 "uuid", xsltUuid, "change", "event.created from the outcome"));
         final String handEditForms = formsText(formsSince(before));
         client.answeringWith(McpTestClient::agree);
         assertThat(handEditForms).as("asked first whether to overwrite the XSLT or decide field by field")
-                .contains("Overwrite the XSLT with the change", "event.created");
+                .contains("Overwrite the XSLT with the change");
+        // The fields both changed shown first, the form short (decided by the user 2026-12-17).
+        assertThat(String.join("\n", tablesShown().subList(handEditTablesBefore, tablesShown().size())))
+                .contains("event.created");
         final String overwritten = readXslt(xsltUuid).getData();
         assertThat(overwritten).as("the user chose to overwrite: saved over their edit")
                 .doesNotContain("current-dateTime()")

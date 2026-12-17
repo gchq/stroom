@@ -99,7 +99,7 @@ class TestE2eSeveralFeedsBuild extends AbstractE2eTest {
         // The differences and where each AGENTS value is from shown first, the form short (decided by the user
         // 2026-12-17).
         assertThat(String.join("\n", tablesShown().subList(tablesBefore, tablesShown().size())))
-                .contains("Fields in some feeds only: site (" + feeds.b() + ")",
+                .contains("Fields in some feeds only:** site (" + feeds.b() + ")",
                         "| fields: user | user.name | /Feeds/MANYF/Site-A |",
                         "| fields: user | account | /Feeds/MANYF/Site-B |");
         final String shown = formsText(formsSince(before));

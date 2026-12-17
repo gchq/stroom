@@ -124,14 +124,17 @@ class TestE2eErrors extends AbstractE2eTest {
         assertThat(example).as("it has no HR record for svc-backup").contains("No HR record for user svc-backup");
         final String reason = "Service accounts have no HR record; expected for svc- accounts";
         final int formsBefore = client.forms().size();
+        final int tablesBefore = tablesShown().size();
         agreed("write_documentation", args("build", build, "pipeline_uuid", pipeline, "markdown", MARKDOWN,
                 "change", "Created", "stream_ids", List.of(raw), "accept_errors", List.of(Map.of(
                         "element", "decorationFilter", "example", example, "reason", reason,
                         "matches", "No HR record for user svc-*"))));
         final List<ElicitFormRequest> asked = client.forms().subList(formsBefore, client.forms().size());
         assertThat(asked).as("the user confirms what is recorded").extracting(ElicitFormRequest::message)
-                .anyMatch(message -> message.contains("benign"))
-                .anyMatch(message -> message.contains(reason));
+                .anyMatch(message -> message.contains("benign"));
+        // The reason in the details shown first, the form one line (decided by the user 2026-12-17).
+        assertThat(tablesShown().subList(tablesBefore, tablesShown().size())).as("the details shown first")
+                .anyMatch(table -> table.contains(reason));
         final Map<String, Object> third = stepSample(pipeline, List.of(raw));
         final List<Map<String, Object>> hr = list(third, "groups").stream()
                 .filter(group -> "decorationFilter".equals(group.get("element")))

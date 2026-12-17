@@ -49,7 +49,7 @@ class TestE2eModuleHandEdits extends AbstractE2eTest {
 
     private static final String SECURITY = "PEGA security";
     private static final String INTEGRATION = "PEGA integration";
-    private static final String MODULE_FORM = "The common module was edited by hand";
+    private static final String MODULE_FORM = "was edited by hand in Stroom";
     private static final Pattern GENERATOR = Pattern.compile("<Generator>([^<]*)</Generator>");
     private static final String LIBRARY = "E2E-Module-Edits-Meta";
     private static final String LIBRARY_CODE = """
@@ -87,14 +87,17 @@ class TestE2eModuleHandEdits extends AbstractE2eTest {
         mapping.put("shared", List.of(Map.of("href", "uuid='" + library + "', name='" + LIBRARY + "'", "template",
                 "eventMeta", "at", "Meta")));
         final int formsBefore = client.forms().size();
+        final int tablesBefore = tablesShown().size();
         final Map<String, Object> integration = group(build, feed, INTEGRATION, "PegaIntegration", mapping,
                 promoted.stream());
 
-        assertThat(formsSince(formsBefore)).filteredOn(form -> form.message().startsWith(MODULE_FORM))
-                .singleElement().satisfies(form -> assertThat(form.message()).contains("'" + feed + " - Common' was "
-                                                                                       + "changed in Stroom since "
-                                                                                       + "the tools saved it",
-                        "EventSource/Generator is now \"Pega by hand\"", "shared call(s)"));
+        // The form short, what changed shown first (decided by the user 2026-12-17).
+        assertThat(formsSince(formsBefore)).filteredOn(form -> form.message().startsWith("'" + feed + " - Common' "
+                                                                                         + MODULE_FORM))
+                .hasSize(1);
+        assertThat(tablesShown().subList(tablesBefore, tablesShown().size())).anySatisfy(table -> assertThat(table)
+                .contains("'" + feed + " - Common' (the common module) was changed in Stroom since the tools saved "
+                          + "it", "EventSource/Generator is now \"Pega by hand\"", "shared call(s)"));
         final String version = uuidOf(map(integration, "common"));
         assertThat(version).isNotEqualTo(promoted.common());
         assertThat(String.valueOf(map(integration, "common").get("name"))).isEqualTo(feed + " - Common V1.1");

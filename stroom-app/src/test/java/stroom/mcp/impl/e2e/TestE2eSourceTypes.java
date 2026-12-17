@@ -173,8 +173,9 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build));
         assertThat(map(surveyed, "source_types")).containsEntry("field", "LogFilePath");
         final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
-        // The patterns were put to the user, with the values each covers.
-        assertThat(formMessages()).anySatisfy(message -> assertThat(message).contains("^/var/log/mail/audit/",
+        // The patterns were put to the user, with the values each covers: shown first, the form short (decided by
+        // the user 2026-12-17).
+        assertThat(tablesShown()).anySatisfy(table -> assertThat(table).contains("^/var/log/mail/audit/",
                 "/var/log/mail/audit/mailaudit.log"));
         final int forms = client.forms().size();
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,

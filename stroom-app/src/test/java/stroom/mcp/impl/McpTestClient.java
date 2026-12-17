@@ -45,8 +45,10 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 /// An MCP client of Stroom's REAL tools, as a session of `/mcp` has them ([McpTools]): its calls are made as its
 /// user, under the user's real tool policies and permissions. Only the transport is left out: the client's
@@ -58,6 +60,21 @@ public final class McpTestClient {
     public static final String TYPED = "Unknown";
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(McpTestClient.class);
+    // What a needs_showing answer's next call does where it is a short form's, asked on the same call made again.
+    private static final String SHORT_FORM = "asks the user in a short form";
+    // The most short forms' details one call shows first in turn, each followed by the call made again.
+    private static final int MOST_SHOWN_FIRST = 4;
+    private static final String CATALOGUE = "catalogue_event_types";
+    // The starts of the catalogue's short forms' details (2026-12-17), shown before the form of the same call.
+    private static final Pattern CATALOGUE_SHORT_FORM_DETAIL = Pattern.compile("^(An existing pipeline already "
+                                                                               + "translates|Its translation XSLT '"
+                                                                               + "|The catalogue's drop rules:|Not "
+                                                                               + "found by the last search step:"
+                                                                               + "|Values longer than Stroom's JSON "
+                                                                               + "parser keeps)"
+                                                                               + "|event type\\(s\\) the build's "
+                                                                               + "sample has no record of:|not "
+                                                                               + "found in the feed \\(");
 
     private final McpTools mcpTools;
     private final SecurityContext securityContext;
@@ -66,6 +83,7 @@ public final class McpTestClient {
     private final List<ElicitFormRequest> forms = Collections.synchronizedList(new ArrayList<>());
     private final List<CreateMessageRequest> samplingRequests = Collections.synchronizedList(new ArrayList<>());
     private final List<Called> called = Collections.synchronizedList(new ArrayList<>());
+    private final List<String> tablesShown = Collections.synchronizedList(new ArrayList<>());
     private Function<ElicitFormRequest, ElicitResult> user = McpTestClient::agree;
 
     /// A client that doesn't offer sampling.
@@ -155,12 +173,89 @@ public final class McpTestClient {
                 .toList();
     }
 
-    /// Calls a tool (`tools/call`).
+    /// Calls a tool (`tools/call`) as an agent following its hint does: a short form's detail shown first
+    /// (`needs_showing`, its next call the same call, then asking the user in a short form; decided by the user
+    /// 2026-12-17, every form's detail shown first over /mcp too) is kept as shown ([#tablesShown]) and the call made
+    /// again with the same arguments, for its form. The catalogue's other tables, shown before a form of another call,
+    /// are the caller's to read.
+    ///
+    /// @param tool      The tool's name.
+    /// @param arguments Its arguments.
+    /// @return Its result, once no short form's detail is waiting to be shown.
+    public CallToolResult call(final String tool, final Map<String, Object> arguments) {
+        CallToolResult result = callOnce(tool, arguments);
+        for (int shown = 0; shown < MOST_SHOWN_FIRST; shown++) {
+            final Map<String, Object> showing = shortFormDetail(tool, arguments, result);
+            if (showing == null) {
+                break;
+            }
+            tablesShown.add(String.valueOf(showing.get("table")));
+            result = callOnce(tool, arguments);
+        }
+        return result;
+    }
+
+    /// @return Every table shown before its form ([#call]: a short form's detail; or kept by [#shown]), in order.
+    public List<String> tablesShown() {
+        synchronized (tablesShown) {
+            return List.copyOf(tablesShown);
+        }
+    }
+
+    /// Keeps a table as shown to the user, for a caller that followed a `needs_showing` answer itself.
+    ///
+    /// @param table The table.
+    public void shown(final String table) {
+        tablesShown.add(table);
+    }
+
+    // A needs_showing answer of a short form's detail, its form on the same call made again; else null.
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> shortFormDetail(final String tool,
+                                                       final Map<String, Object> arguments,
+                                                       final CallToolResult result) {
+        final String text = text(result);
+        if (Boolean.TRUE.equals(result.isError()) || !text.contains("\"needs_showing\"")) {
+            return null;
+        }
+        final Map<String, Object> answer;
+        try {
+            answer = JsonUtil.readValue(text, Map.class);
+        } catch (final RuntimeException e) {
+            return null;
+        }
+        if (!"needs_showing".equals(answer.get("status")) || !(answer.get("next") instanceof final Map<?, ?> next)
+            || !tool.equals(next.get("tool")) || !SHORT_FORM.equals(next.get("then"))
+            || !(next.get("arguments") instanceof final Map<?, ?> again) || !sameCall(asJson(arguments), again)) {
+            return null;
+        }
+        // The catalogue's sets and catch-all, shown before the form of confirm=true, are the caller's to read; its
+        // short forms' details are followed.
+        return !CATALOGUE.equals(tool) || CATALOGUE_SHORT_FORM_DETAIL.matcher(String.valueOf(answer.get("table")))
+                .find()
+                ? answer
+                : null;
+    }
+
+    // Whether the next call is the one made: every argument it names as given (an argument the tool doesn't take,
+    // e.g. verify_index's dashboard_name, isn't named in it).
+    private static boolean sameCall(final Map<String, Object> given, final Map<?, ?> next) {
+        return next.entrySet().stream()
+                .allMatch(entry -> Objects.equals(given.get(String.valueOf(entry.getKey())), entry.getValue()));
+    }
+
+    // The arguments as the tool reads them, back from JSON.
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asJson(final Map<String, Object> arguments) {
+        return JsonUtil.readValue(JsonUtil.writeValueAsString(NullSafe.map(arguments), false), Map.class);
+    }
+
+    /// Calls a tool (`tools/call`) once, its result as it is: a `needs_showing` answer not followed.
     ///
     /// @param tool      The tool's name.
     /// @param arguments Its arguments.
     /// @return Its result.
-    public CallToolResult call(final String tool, final Map<String, Object> arguments) {
+    public CallToolResult callOnce(final String tool, final Map<String, Object> arguments) {
         final CallToolRequest request = new CallToolRequest(tool, arguments);
         final CallToolResult result = securityContext.asUserResult(session.owner(),
                 () -> mcpTools.call(session, exchange, request));

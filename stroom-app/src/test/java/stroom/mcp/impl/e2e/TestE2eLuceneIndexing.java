@@ -331,10 +331,14 @@ class TestE2eLuceneIndexing extends AbstractE2eTest {
         // Reprocessing: Stroom keeps what a stream put in a Lucene index, so the build's own index, holding only
         // these streams, is emptied first; after it, the count is three again, not six.
         final int formsBeforeReprocess = client.forms().size();
+        final int tablesBeforeReprocess = tablesShown().size();
         final Map<String, Object> again = client.json("reprocess_streams", Map.of("pipeline_uuid", pipelineUuid,
                 "stream_ids", events, "source_pipeline_uuid", csv.pipelineUuid()));
         final String approval = formsText(client.forms().subList(formsBeforeReprocess, client.forms().size()));
-        assertThat(approval).as("the approval says the build's index is emptied first").contains("deleted first");
+        assertThat(approval).as("the approval").contains("Create processor filter and reprocess 1 stream(s)");
+        // Its details shown first, the form one line (decided by the user 2026-12-17).
+        assertThat(String.join("\n", tablesShown().subList(tablesBeforeReprocess, tablesShown().size())))
+                .as("the approval's details say the build's index is emptied first").contains("deleted first");
         processAll();
         flushIndexShards();
         final Map<String, Object> redone = client.json("wait_for_processing", Map.of("pipeline_uuid", pipelineUuid,

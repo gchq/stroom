@@ -69,6 +69,9 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
              {"path": "EventSource/Generator", "value": "Platform"},
              {"path": "EventSource/Device/HostName", "field": "host"}]""";
 
+    // The catalogue's answer showing the catch-all's table ([#confirmedUntilTheCatchAll]).
+    private String catchAllShown;
+
     // B, appender_ref recorded as the build's source type field (the survey offers it), in a group of four source
     // types: the drop rule's condition on it is recorded, said as worth a look (decided 2026-12-04, lane cat: a
     // condition on the source type field is allowed in a group of several source types, refused in a group of one);
@@ -138,8 +141,10 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
                 .noneSatisfy(round -> assertThat(round).contains("isn't put to the user yet"));
         // The 20 long records whose held event processing's cut leaves unreadable are uncatalogued too, as
         // processing writes them to the catch-all (found in review, 2026-11-27: they were left out of the count).
-        assertThat(rounds).anySatisfy(round -> assertThat(round).startsWith("FORM: ")
-                .contains("Uncatalogued records: 60", "Held values that don't parse: 20 of the uncatalogued records"));
+        // Shown in the catch-all's table, its form bound to it one line (decided by the user 2026-12-17).
+        assertThat(catchAllShown).contains("**Uncatalogued records**: 60 of the sample's records",
+                "20 of them have held JSON or XML that doesn't parse");
+        assertThat(rounds).anySatisfy(round -> assertThat(round).startsWith("FORM: Keep the uncatalogued records"));
         assertThat(rounds.getLast()).as("what the agent is told of the decline")
                 .contains("The user declined the catch-all", "Your latest proposals for them were not recorded",
                         "no record has the field " + MISSPELT_APPENDER, "Correct those proposals",
@@ -276,6 +281,7 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
         for (int round = 0; round < 8; round++) {
             final String text = McpTestClient.text(client.call(CATALOGUE, args("build", build, "confirm", true)));
             if (text.contains("**Uncatalogued records**")) {
+                catchAllShown = text;
                 return;
             }
         }

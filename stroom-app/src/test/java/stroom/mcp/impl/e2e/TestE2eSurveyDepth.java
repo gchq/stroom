@@ -50,8 +50,9 @@ class TestE2eSurveyDepth extends AbstractE2eTest {
         client.answeringWith(McpTestClient::agree);
         dump("survey_feed read to the end", survey);
 
+        // Short, how far each part was read shown first (decided by the user 2026-12-17).
         assertThat(client.forms().getLast().message()).startsWith("Survey of feed 'E2E-DEPTH-END': 1 part(s) read "
-                                                                 + "only in part.");
+                                                                 + "only in part (shown above).");
         assertThat(String.valueOf(survey.get("kinds"))).contains("csrf_block");
         assertThat((List<Map<String, Object>>) survey.get("depth")).singleElement().satisfies(part ->
                 assertThat(part).containsEntry("whole", true).containsEntry("records_read", (long) RECORDS));
