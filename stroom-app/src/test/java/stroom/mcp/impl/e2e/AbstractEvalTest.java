@@ -2347,7 +2347,13 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         } else if (CATALOGUES) {
             // The build's own samples, surveyed before they are catalogued, as the plan has it; a survey refused for
             // nothing readable (damaged lines) is kept in the build's record, and cataloguing goes on without it.
-            McpTestClient.text(client.call("survey_feed", args("feed", feed, "build", build, "stream_ids", raws)));
+            // Its source type field table shown first (needs_showing, 2026-12-17), the call made again, as an agent
+            // following the hint makes it.
+            final Map<String, Object> surveyArgs = args("feed", feed, "build", build, "stream_ids", raws);
+            String surveyed = McpTestClient.text(client.call("survey_feed", surveyArgs));
+            for (int shown = 0; shown < 2 && surveyed.contains("\"needs_showing\""); shown++) {
+                surveyed = McpTestClient.text(client.call("survey_feed", surveyArgs));
+            }
         }
         final Copied copied = newVersion
                 ? newVersionOf(score, build, setup)
