@@ -386,6 +386,18 @@ catalogue_event_types puts every set (and the roles, and the catch-all) to the u
 (and a chat the user is away from) keeps the two calls: the `needs_showing` table, then the form, shown again first
 past 90 seconds (`ShownAgain`).
 
+Every form is one short plain text, the same in Stroom AI's chat and for a client over /mcp, its detail always shown
+first and never inside it (decided by the user 2026-12-17): there is no longer form for a client that can't show a
+table. In the chat the detail is shown right above the form in the same call, as above. Over /mcp the call returns
+`status: needs_showing` with the detail as `table`, the shared hint and `next` (the same tool and arguments, `then:
+asks the user in a short form`), and the form follows on the call made again within 90 seconds (`ShownAgain`, the
+`asked_by` call id, the why-shown-again text past that). Where the call has no build to keep the mark in, it is kept
+in the MCP session's own state, by tool, arguments and detail, never seen from another session. A confirmation or
+approval (`Consent.require`) shows its details first the same way (`- **Label:** value` lines in Sentence case), its
+form the action's one line then `Details are in the chat above.`; one bound to what was already shown (`boundTo`:
+promote_build's layout, an index template, the catalogue's sets and catch-all, set_shape_handling's kinds) is its one
+line alone, as before. The EventSource required values' table is always shown before their forms over /mcp too.
+
 ## Choosing between tools that overlap
 
 Several tools cover neighbouring ground. Which does what:
