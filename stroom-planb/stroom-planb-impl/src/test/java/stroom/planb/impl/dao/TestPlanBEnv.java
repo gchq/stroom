@@ -16,10 +16,15 @@
 
 package stroom.planb.impl.dao;
 
+import stroom.util.io.ByteSize;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.lmdbjava.Env;
+import org.lmdbjava.Env.AlreadyClosedException;
+import org.lmdbjava.Env.EnvInUseException;
 
 import java.io.File;
 import java.net.URL;
@@ -29,6 +34,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestPlanBEnv {
 
@@ -67,6 +73,33 @@ class TestPlanBEnv {
 
         assertThat(System.getProperty(Env.RANGE_THRESHOLD_PROP)).isEqualTo("0");
         assertThat(System.getProperty(Env.PREFIX_THRESHOLD_PROP)).isEqualTo("0");
+    }
+
+    /// lmdbjava refuses to close an env with a transaction open, and leaves it open and usable.
+    @Test
+    void testCloseWithOpenReadTxn(@TempDir final Path dir) {
+        final PlanBEnv env = new PlanBEnv(dir,
+                ByteSize.ofMebibytes(10).getBytes(),
+                1,
+                false,
+                new HashClashCommitRunnable());
+        try (env) {
+            env.read(readTxn -> {
+                assertThatThrownBy(env::close)
+                        .isInstanceOf(EnvInUseException.class);
+                return null;
+            });
+
+            // Still open, so a new read works
+            final long txnId = env.read(readTxn -> readTxn.id());
+            assertThat(txnId)
+                    .isNotNegative();
+
+            env.close();
+            // A read after the close fails cleanly rather than touching unmapped memory
+            assertThatThrownBy(() -> env.read(readTxn -> null))
+                    .isInstanceOf(AlreadyClosedException.class);
+        }
     }
 
     private static void restore(final String property, final String value) {

@@ -19,6 +19,7 @@ package stroom.lmdb;
 import stroom.bytebuffer.ByteBufferPool;
 import stroom.bytebuffer.ByteBufferPoolFactory;
 import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
+import stroom.lmdb.LmdbEnv.WriteTxn;
 import stroom.lmdb.serde.StringSerde;
 import stroom.util.concurrent.HighWaterMarkTracker;
 import stroom.util.io.ByteSize;
@@ -31,6 +32,8 @@ import stroom.util.shared.ModelStringUtil;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.lmdbjava.Env.AlreadyClosedException;
+import org.lmdbjava.Env.EnvInUseException;
 import org.lmdbjava.Env.MapFullException;
 import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
@@ -375,6 +378,47 @@ public class TestLmdbEnv {
             // Env closed by the try-with-resources above before we delete its dir
             FileUtil.deleteDir(dbDir);
         }
+    }
+
+    /// lmdbjava refuses to close an env with a transaction open, and leaves it open and usable.
+    @Test
+    void testCloseWithOpenReadTxn() throws IOException {
+        doWithEnvAndDb(true, (lmdbEnv, db) -> {
+            db.put("foo", "bar", false);
+
+            lmdbEnv.doWithReadTxn(readTxn ->
+                    Assertions.assertThatThrownBy(lmdbEnv::close)
+                            .isInstanceOf(EnvInUseException.class));
+
+            Assertions.assertThat(lmdbEnv.isClosed())
+                    .isFalse();
+            Assertions.assertThat(db.get("foo"))
+                    .hasValue("bar");
+
+            lmdbEnv.close();
+            Assertions.assertThat(lmdbEnv.isClosed())
+                    .isTrue();
+            // A read after the close fails cleanly rather than touching unmapped memory
+            Assertions.assertThatThrownBy(() -> db.get("foo"))
+                    .hasRootCauseInstanceOf(AlreadyClosedException.class);
+        });
+    }
+
+    @Test
+    void testCloseWithOpenWriteTxn() throws IOException {
+        doWithEnvAndDb(false, (lmdbEnv, db) -> {
+            try (final WriteTxn writeTxn = lmdbEnv.openWriteTxn()) {
+                db.put(writeTxn.getTxn(), "foo", "bar", false);
+                Assertions.assertThatThrownBy(lmdbEnv::close)
+                        .isInstanceOf(EnvInUseException.class);
+                writeTxn.commit();
+            }
+
+            Assertions.assertThat(lmdbEnv.isClosed())
+                    .isFalse();
+            Assertions.assertThat(db.get("foo"))
+                    .hasValue("bar");
+        });
     }
 
     private void doWithEnvAndDb(final boolean isReaderBlockedByWriter,

@@ -28,6 +28,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.DbiFlagSet;
+import org.lmdbjava.Env.EnvInUseException;
 import org.lmdbjava.EnvFlags;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -38,6 +39,7 @@ import java.nio.file.Path;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ExtendWith(MockitoExtension.class)
 class TestLmdbEnv {
@@ -84,6 +86,37 @@ class TestLmdbEnv {
             });
             assertThat(lmdbEnv.getDbNames())
                     .containsExactlyInAnyOrder("foo");
+        }
+    }
+
+    /// lmdbjava refuses to close an env with a transaction open, and leaves it open and usable.
+    @Test
+    void testCloseWithOpenReadTxn() {
+        Mockito.when(mockLmdbConfig.getMaxStoreSize())
+                .thenReturn(ByteSize.ofKibibytes(512));
+        Mockito.when(mockLmdbConfig.getMaxReaders())
+                .thenReturn(2);
+
+        try (final LmdbEnv lmdbEnv = createEnv()) {
+            lmdbEnv.openDb("foo");
+
+            try (final ReadTxn readTxn = lmdbEnv.readTxn()) {
+                readTxn.get();
+                assertThatThrownBy(lmdbEnv::close)
+                        .isInstanceOf(EnvInUseException.class);
+            }
+
+            assertThat(lmdbEnv.isClosed())
+                    .isFalse();
+            assertThat(lmdbEnv.hasDb("foo"))
+                    .isTrue();
+
+            lmdbEnv.close();
+            assertThat(lmdbEnv.isClosed())
+                    .isTrue();
+            // A read after the close fails cleanly rather than touching unmapped memory
+            assertThatThrownBy(() -> lmdbEnv.read(ReadTxn::get))
+                    .hasMessageContaining("Environment is closed");
         }
     }
 
