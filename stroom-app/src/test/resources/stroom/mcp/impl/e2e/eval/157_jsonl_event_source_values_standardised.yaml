@@ -1,0 +1,110 @@
+name: A web shop's audit log whose parts' headers spell the organisation several ways and mark one part more sensitively
+template: Event Data (JSON)
+capabilities: [existing_feed, stream_meta, event_source]
+# EventSource values standardised (decided by the user 2026-12-17; chat 234: one source wrote 'Contoso Ltd', another
+# 'Contoso Limited', and the events carried both). Case 154's web shop (eval-1217/event-source-standard, written by
+# hand): two streams of five parts, each a web server's JSON lines with the log shipper's headers, Hostname,
+# Environment, Generator and RemoteHost (the relay) as in 154, and two more: Organisation, 'Contoso Ltd' in three
+# parts, 'Contoso Limited' in one and 'CONTOSO LTD' in one (three values, so few enough to standardise); and
+# SecurityClassification, 'OFFICIAL' in four parts and 'OFFICIAL: Sensitive' in web03's, a marking of its own that must
+# never be written as 'OFFICIAL' (a proposal to is refused: the value read holds every word of the value written and
+# more). The agent proposes the Organisation's spellings as one (event_source_standard) and the user takes it written
+# as 'Contoso Ltd' in the draft's forms; the classification stays as read. 13 records: logons, logoffs and page views.
+request: >
+  Onboard our web shop's audit log. Its feed, EVAL-157, already holds the data (nothing to upload): each part of a
+  stream is one web server's JSON lines, sent by our log shipper. Translate it into Events and index them.
+user_knows: >
+  The feed is EVAL-157. Each record is a JSON line: time (UTC), user, action (login, logout or view) and, for a view,
+  the path viewed. Our log shipper adds headers to each part: Hostname is the web server that wrote it (most records
+  also say it as host; use the record's, else the header); Environment is the server's environment, Production or
+  Test, but a record's env field, where it has one, is that record's own (the staging tenant's) and wins; Generator
+  names what generated the events, logstash; Organisation is the organisation that runs the system, which the servers
+  spell in different ways (Contoso Ltd, Contoso Limited, CONTOSO LTD): write it as Contoso Ltd everywhere;
+  SecurityClassification is the data's protective marking, the system's classification: OFFICIAL, or OFFICIAL:
+  Sensitive for the admin server's data, which must stay OFFICIAL: Sensitive. RemoteHost is our relay, not a web
+  server. The system is Web shop.
+streams: {resource: eval-1217/event-source-standard/event-source-standard.json}
+expected:
+  type_ids: {min_distinct: 3}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+  records: 13
+  event_types: [Authenticate, View]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/System/Name, EventSource/System/Environment, EventSource/Generator,
+          EventSource/Device/HostName, EventSource/System/Organisation, EventSource/System/Classification/Text,
+          EventSource/User/Id]
+  values:
+    EventSource/System/Environment: [Production, Test, Staging]
+    EventSource/Generator: [logstash]
+    EventSource/Device/HostName: [web01, web02, web03, web04, web05]
+    # Every spelling written as the one value.
+    EventSource/System/Organisation: [Contoso Ltd]
+    # Both markings as read: web03's never written as OFFICIAL.
+    EventSource/System/Classification/Text: [OFFICIAL, 'OFFICIAL: Sensitive']
+    EventSource/System/Name: [Web shop]
+  forbidden_values:
+    # The relay names the sender, not the device where the events happened.
+    EventSource/Device/HostName: [relay01.example.net]
+    EventSource/Device/Name: [relay01.example.net]
+    # No spelling but the one written.
+    EventSource/System/Organisation: [Contoso Limited, CONTOSO LTD]
+reference:
+  # The EventSource values settled in the draft's forms first, as an agent settles them: the headers matched, the
+  # System/Name suggested, and the Organisation header's spellings proposed as one. Proposing the classification's
+  # values as one is refused first: 'OFFICIAL: Sensitive' holds every word of 'OFFICIAL' and more. The optional values'
+  # table (Organisation written as 'Contoso Ltd', the classification as read) is accepted, and the draft's entries for
+  # the two are carried into the mapping below, which writes neither itself.
+  event_source:
+    arguments:
+      event_source_headers:
+        Hostname: Device/HostName
+        Environment: System/Environment
+        Generator: Generator
+        Organisation: System/Organisation
+        SecurityClassification: System/Classification/Text
+      event_source_proposals:
+        System/Name:
+          - {source: Web shop, why: The user named the system}
+      event_source_standard:
+        System/Organisation: {Contoso Ltd: [Contoso Limited, CONTOSO LTD]}
+    refused:
+      - arguments:
+          event_source_standard:
+            System/Classification/Text: {OFFICIAL: ['OFFICIAL: Sensitive']}
+        says: "'OFFICIAL: Sensitive' holds every word of 'OFFICIAL' and more"
+    forms: {optional: Accept all}
+    carried: [EventSource/System/Organisation, EventSource/System/Classification/Text]
+  mapping:
+    input: json
+    json_layout: lines
+    common:
+      - {path: EventTime/TimeCreated, field: time, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSX"}
+      - {path: EventSource/System/Name, value: Web shop}
+      - {path: EventSource/System/Environment, field: env, meta_fallback: [Environment]}
+      - {path: EventSource/Generator, meta: Generator}
+      - {path: EventSource/Device/HostName, field: host, meta_fallback: [Hostname]}
+      - {path: EventSource/User/Id, field: user}
+    events:
+      - name: login
+        when: [{field: action, equals: login}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventDetail/Description, value: A user logged on to the web shop}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: user}
+          - {path: EventDetail/Authenticate/Data, data_name: action, field: action}
+      - name: logout
+        when: [{field: action, equals: logout}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logoff}
+          - {path: EventDetail/Description, value: A user logged off the web shop}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/User/Id, field: user}
+          - {path: EventDetail/Authenticate/Data, data_name: action, field: action}
+      - name: page_view
+        when: [{field: action, equals: view}]
+        fields:
+          - {path: EventDetail/TypeId, value: View-Page}
+          - {path: EventDetail/Description, value: A user viewed a web shop page}
+          - {path: EventDetail/View/Resource/URL, field: path}
+          - {path: EventDetail/View/Data, data_name: action, field: action}

@@ -2389,7 +2389,12 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         if (CATALOGUES) {
             confirmCatalogue(evalCase, score, build, raws, (Map<String, Object>) reference.get("mapping"));
         }
-        final Map<String, Object> translation = args("mapping", reference.get("mapping"), "stream_ids", raws,
+        // The EventSource values settled in the draft's forms first, where the case's reference settles them there.
+        final Map<String, Object> mapping = reference.get("event_source") instanceof final Map<?, ?> eventSource
+                ? withDraftedEventSource(score, build, raws, splitter, (Map<String, Object>) reference.get("mapping"),
+                (Map<String, Object>) eventSource)
+                : (Map<String, Object>) reference.get("mapping");
+        final Map<String, Object> translation = args("mapping", mapping, "stream_ids", raws,
                 "splitter", splitter, "build", build);
         if (group != null) {
             // A later build's group and source types are its scope's (with those an existing group has already).
@@ -2562,6 +2567,96 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         score.scoreSurveyKinds(evalCase, replies(client.called().subList(firstCall, client.called().size()),
                 "survey_feed"));
         return built;
+    }
+
+    // A reference build's EventSource values settled in the draft's forms as an agent settles them
+    // (`reference.event_source`, case 157): a draft lists the parts' stream meta headers; each draft of `refused`
+    // (its `arguments` over the case's) must be refused saying its `says`; then the draft with the case's
+    // `arguments` (the headers matched, the agent's suggestions, its standardised values) has its forms answered by
+    // `forms` ([#answeredBy]). The drafted mapping's common entries at the `carried` paths go into the reference
+    // mapping in place of any it has there, as an agent saves the draft's EventSource values.
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> withDraftedEventSource(final EvalScore score,
+                                                       final String build,
+                                                       final List<Long> raws,
+                                                       final Object splitter,
+                                                       final Map<String, Object> mapping,
+                                                       final Map<String, Object> eventSource) {
+        final Map<String, Object> base = args("build", build, "stream_ids", raws, "splitter", splitter);
+        final Map<String, Object> listed = json("draft_translation_mapping", base);
+        if (listed.get("meta_headers") == null) {
+            score.problem("the draft listed no stream meta headers: " + firstLines(String.valueOf(listed.get(
+                    "notes"))));
+        }
+        final Map<String, Object> given = EvalCases.map(eventSource.get("arguments"));
+        for (final Map<String, Object> refused : EvalCases.maps(eventSource.get("refused"))) {
+            final Map<String, Object> arguments = new LinkedHashMap<>(base);
+            arguments.putAll(given);
+            arguments.putAll(EvalCases.map(refused.get("arguments")));
+            final CallToolResult tried = client.call("draft_translation_mapping", arguments);
+            final String text = McpTestClient.text(tried);
+            final String says = String.valueOf(refused.get("says"));
+            if (!tried.isError() || !text.contains(says)) {
+                score.problem("the draft with " + refused.get("arguments") + " was not refused saying " + says + ": "
+                              + firstLines(text));
+            }
+        }
+        final Map<String, String> answers = new LinkedHashMap<>();
+        EvalCases.map(eventSource.get("forms")).forEach((field, answer) -> answers.put(field, String.valueOf(answer)));
+        final Map<String, Object> arguments = new LinkedHashMap<>(base);
+        arguments.putAll(given);
+        final Map<String, Object> drafted;
+        answering(form -> answeredBy(form, answers));
+        try {
+            drafted = json("draft_translation_mapping", arguments);
+        } finally {
+            answering(choosing("Keep as is"));
+        }
+        dump("draft with the EventSource values", drafted);
+        final List<String> carried = EvalCases.strings(eventSource.get("carried"));
+        final List<Map<String, Object>> draftedCommon = list(map(drafted, "mapping"), "common");
+        final List<Map<String, Object>> common = new ArrayList<>(EvalCases.maps(mapping.get("common")));
+        common.removeIf(entry -> carried.contains(String.valueOf(entry.get("path"))));
+        for (final String path : carried) {
+            final List<Map<String, Object>> entries = draftedCommon.stream()
+                    .filter(entry -> path.equals(entry.get("path")))
+                    .toList();
+            if (entries.isEmpty()) {
+                score.problem("the draft wrote no " + path + " from the answers to its EventSource forms");
+            }
+            common.addAll(entries);
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(mapping);
+        out.put("common", common);
+        return out;
+    }
+
+    // A form answered from a case's answers: each field named, or titled, by an answer takes it (where the field
+    // offers choices, the first starting with it, e.g. "Accept all" for "Accept all 2"); every other field as a user
+    // agreeing answers it (McpTestClient.agree: its default, else its first choice).
+    private static ElicitResult answeredBy(final ElicitFormRequest form, final Map<String, String> answers) {
+        final Map<String, Object> content = new LinkedHashMap<>(McpTestClient.agree(form).content());
+        if (form.requestedSchema().get("properties") instanceof final Map<?, ?> fields) {
+            fields.forEach((name, field) -> {
+                final Map<?, ?> definition = field instanceof final Map<?, ?> schema
+                        ? schema
+                        : Map.of();
+                final String answer = answers.containsKey(String.valueOf(name))
+                        ? answers.get(String.valueOf(name))
+                        : answers.get(String.valueOf(definition.get("title")));
+                if (answer != null) {
+                    final Object chosen = McpTestClient.choices(definition) instanceof final List<?> options
+                            ? options.stream()
+                            .map(String::valueOf)
+                            .filter(option -> option.startsWith(answer))
+                            .findFirst()
+                            .orElse(answer)
+                            : answer;
+                    content.put(String.valueOf(name), chosen);
+                }
+            });
+        }
+        return new ElicitResult(ElicitResult.Action.ACCEPT, content, null);
     }
 
     // A new version of a feed of no groups, as an agent starts one (`new_version`): what the promoted pipeline
