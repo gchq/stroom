@@ -601,14 +601,15 @@ public final class FeedIndexes {
         /// @return Each answer as the user is offered it (plain text, short), by its label.
         public Map<String, String> options(final String suffix) {
             final Map<String, String> out = new LinkedHashMap<>();
-            final String rename = "rename this build's field to " + renamed(ours.name(), suffix);
+            // Short labels (decided by the user 2026-12-17: form wording short; the clash itself is said in the chat
+            // before the form).
+            final String rename = "rename it " + renamed(ours.name(), suffix);
             if (TYPE_CLASH.equals(kind)) {
                 out.put("Rename: " + rename, RENAME);
-                out.put("New index version: " + nextVersion(where.index()) + ", from now on", NEW_VERSION);
+                out.put("New index version " + nextVersion(where.index()), NEW_VERSION);
             } else if (VALUE_CLASH.equals(kind)) {
-                out.put("New index version: " + nextVersion(where.index()) + " with '" + ours.constant()
-                        + "', from now on", NEW_VERSION);
-                out.put("Keep '" + theirs.constant() + "' in " + where.index(), KEEP_VALUE);
+                out.put("New index version " + nextVersion(where.index()), NEW_VERSION);
+                out.put("Keep '" + theirs.constant() + "'", KEEP_VALUE);
             } else {
                 out.put("Same meaning: one field, read from both", SAME_MEANING);
                 out.put("Different: " + rename, RENAME);

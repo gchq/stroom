@@ -347,6 +347,40 @@ class TestFeedIndexDecisions {
     }
 
     @Test
+    void inTheChatTheClashesAreListedAboveAShortFormOfShortLabels() {
+        // Decided by the user 2026-12-17: form wording short, the clashes in the chat before the form (the
+        // 2026-12-17 audit: up to five clash lines, about 1,100 characters, and 90-character labels in the form).
+        final List<PlannedField> theirs = new ArrayList<>(List.of(PlannedField.of("StreamId", "id", "@StreamId")));
+        final List<PlannedField> ours = new ArrayList<>(theirs);
+        for (int i = 1; i <= 3; i++) {
+            theirs.add(PlannedField.of("Field" + i, "keyword", "EventDetail/F" + i));
+            ours.add(PlannedField.of("Field" + i, "long", "EventDetail/F" + i));
+        }
+        FeedIndexes.record(state, SECURITY, FEED, plan(SECURITY_INDEX, theirs.toArray(PlannedField[]::new)), null,
+                new FeedIndexes.Decided("user", "2026-11-14T10:00:00Z", "pega-1"));
+        decisions = new FeedIndexDecisions(groups, mock(SourceTypeRegistries.class), streamReader,
+                mock(BuildRecords.class), mock(WriteGuard.class), mock(DocumentAccess.class),
+                new Consent(() -> mock(AiAuditLog.class)), mock(IndexFields.class), () -> mock(BuildPlan.class));
+        final Renaming user = new Renaming();
+        user.showsTables = true;
+
+        final FeedIndexDecisions.ForPlan forPlan = decisions.forPlan(call("{\"share_index_with\": \"" + SECURITY
+                                                                           + "\"}"), user.context(), BUILD,
+                List.of(MAIL_EVENTS), plan(SECURITY_INDEX, ours.toArray(PlannedField[]::new)),
+                "draft_index_mapping");
+
+        assertThat(user.intros).containsExactly("3 field(s) of this build clash with index " + SECURITY_INDEX
+                                                + " (listed above). Choose for each.");
+        assertThat(user.tables).singleElement().asString().startsWith("Fields of this build clash with index "
+                                                                      + SECURITY_INDEX)
+                .contains("\n- Field Field1: long in this build's plan, keyword in index " + SECURITY_INDEX,
+                        "\n- Field Field3:");
+        assertThat(String.valueOf(user.forms.getFirst())).contains("Rename: rename it Field1_pega_mail")
+                .doesNotContain("rename this build's field");
+        assertThat((List<?>) forPlan.said().get("clashes_resolved")).hasSize(3);
+    }
+
+    @Test
     void aGroupsLaterBuildTellsAConstantByItsValue() {
         // The mail group's own index, built before with a constant Org: a later build of the same group.
         for (final String backend : List.of(FieldPlan.LUCENE, FieldPlan.ELASTICSEARCH)) {
@@ -452,6 +486,9 @@ class TestFeedIndexDecisions {
 
         private final List<String> intros = new ArrayList<>();
         private final List<Map<String, Object>> forms = new ArrayList<>();
+        // The tables Stroom AI's chat showed above the forms, where it shows them.
+        private final List<String> tables = new ArrayList<>();
+        private boolean showsTables;
 
         private ToolCallContext context() {
             return ToolCallContext.builder(BuildToolCalls.context().session()).userQuestions(this).build();
@@ -460,6 +497,17 @@ class TestFeedIndexDecisions {
         @Override
         public boolean canAsk() {
             return true;
+        }
+
+        @Override
+        public boolean canShow() {
+            return showsTables;
+        }
+
+        @Override
+        public boolean show(final String toolName, final String callId, final String key, final String markdown) {
+            tables.add(markdown);
+            return showsTables;
         }
 
         @Override

@@ -435,10 +435,17 @@ class FeedIndexDecisions {
                     List.copyOf(othersOptions(others).keySet())));
         }
         final List<String> lines = clashes.stream().map(Clash::said).toList();
-        final String intro = "Fields of this build clash with index " + JsonValues.text(entry.get(INDEX)) + ", which "
-                             + "holds the Events of group(s) " + String.join(", ", FeedIndexes.groupsOf(entry)) + ". "
-                             + clashes.size() + " clash(es): choose for each.\n"
-                             + Consent.firstLines(lines, "all are listed in the chat");
+        final String clashing = "Fields of this build clash with index " + JsonValues.text(entry.get(INDEX))
+                                + ", which holds the Events of group(s) " + String.join(", ",
+                FeedIndexes.groupsOf(entry)) + ".";
+        final String longIntro = clashing + " " + clashes.size() + " clash(es): choose for each.\n"
+                                 + Consent.firstLines(lines, "all are listed in the chat");
+        // The clashes listed in Stroom AI's chat before the form, its message short (decided by the user 2026-12-17:
+        // form wording short, supporting detail in the chat before the form); a client over /mcp is given them in
+        // the form, the call having no build to keep the mark of a needs_showing in.
+        final String intro = ShownAgain.asking(call, context, null, null, null, clashing + "\n\n- "
+                                                                               + String.join("\n- ", lines), 0L, "",
+                clashesShortIntro(JsonValues.text(entry.get(INDEX)), clashes.size()), longIntro).message();
         if (lines.size() > Consent.LINES_SHOWN) {
             said.put("index_clashes", lines);
         }
@@ -493,6 +500,13 @@ class FeedIndexDecisions {
     }
 
     // The question that covers the clashes not asked about one by one.
+    /// @param index   The index the fields clash with.
+    /// @param clashes How many clash.
+    /// @return The clashes form's short message, the clashes listed in the chat before it.
+    static String clashesShortIntro(final String index, final int clashes) {
+        return clashes + " field(s) of this build clash with index " + index + " (listed above). Choose for each.";
+    }
+
     private static String othersQuestion(final List<Clash> others) {
         return "The other " + others.size() + " clashes (" + String.join(", ", others.stream()
                 .limit(3)
@@ -507,8 +521,7 @@ class FeedIndexDecisions {
         final Map<String, String> out = new LinkedHashMap<>();
         out.put("Rename: each of this build's fields gets a name of its own", FeedIndexes.RENAME);
         if (others.stream().anyMatch(clash -> FeedIndexes.MEANING_CLASH.equals(clash.kind()))) {
-            out.put("Same meaning where only the meaning differs (one field, read from both); rename the others",
-                    FeedIndexes.SAME_MEANING);
+            out.put("Same meaning where only the meaning differs; rename the others", FeedIndexes.SAME_MEANING);
         }
         if (others.stream().anyMatch(clash -> !FeedIndexes.MEANING_CLASH.equals(clash.kind()))) {
             out.put("New index version, from now on", FeedIndexes.NEW_VERSION);

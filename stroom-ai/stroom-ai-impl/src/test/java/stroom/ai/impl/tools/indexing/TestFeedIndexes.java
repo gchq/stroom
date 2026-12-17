@@ -203,8 +203,8 @@ class TestFeedIndexes {
                                                    + "Which?");
             assertThat(clash.said()).contains("added by build pega-1", "Documents already indexed keep the old type");
             assertThat(clash.options("pega_integration")).containsValues(FeedIndexes.RENAME, FeedIndexes.NEW_VERSION)
-                    .containsKey("Rename: rename this build's field to TypeId_pega_integration")
-                    .containsKey("New index version: pega-events-v2, from now on");
+                    .containsKey("Rename: rename it TypeId_pega_integration")
+                    .containsKey("New index version pega-events-v2");
         });
     }
 
