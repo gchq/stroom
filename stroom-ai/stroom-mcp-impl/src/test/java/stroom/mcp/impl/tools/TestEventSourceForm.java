@@ -1186,6 +1186,45 @@ class TestEventSourceForm {
     }
 
     @Test
+    void anAgentSuggestedHeaderMissingFromSomePartsIsLabelledShownFirstAndItsTypedBoxIsItsFallback() {
+        // Chat 240 (2026-12-18): Generator's suggestion meta:Version, the header matched to System/Version and missing
+        // from 1 of 15 parts, was offered as "Header 'Version'" with no part count, no row in the table shown first,
+        // and its required fallback box titled "Type another generator", read as another value's.
+        final List<Map<String, String>> parts = new ArrayList<>();
+        for (int i = 0; i < 15; i++) {
+            parts.add(i == 7
+                    ? Map.of("Environment", "Production")
+                    : Map.of("Environment", "Production", "Version", "Office 365 Management Activity API v1.0"));
+        }
+        final EventSourceHeaders.Headers headers = EventSourceHeaders.of(parts);
+        final List<EventSourceForm.Required> required = EventSourceForm.required(SCHEMA);
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, headers,
+                Map.of("Environment", "System/Environment", "Version", "System/Version"),
+                Map.of("System/Name", "Shop"), Map.of(), Set.of(), List.of(), required,
+                EventSourceForm.SampleFill.NONE);
+        final EventSourceForm.Proposals proposals = EventSourceForm.proposals(Map.of("Generator", List.of(
+                Map.of("source", "meta:Version", "why", "names the software"))), required, CANDIDATES, headers,
+                EventSourceForm.SampleFill.NONE, null, true);
+
+        final EventSourceForm.Row generator = row(plan, "Generator").withProposals(proposals.of("Generator"));
+
+        final String label = "Header 'Version': Office 365 Management Activity API v1.0, in 14 of 15 parts";
+        assertThat(labels(generator)).contains(label);
+        assertThat(generator.fallbacksNeeded()).containsExactly(Map.entry(label, "leaves 1 part without a value"));
+        assertThat(generator.typedTitle()).isEqualTo("Type the generator for parts without the header, or another "
+                                                     + "generator");
+        assertThat(EventSourceForm.sourcesTable(List.of(generator))).hasValueSatisfying(table -> assertThat(table)
+                .contains("| Generator | Header 'Version' | Office 365 Management Activity API v1.0 (14 parts); "
+                          + "missing from 1 of 15 parts |"));
+        // The same source chosen by the agent before the form: the same option.
+        final EventSourceForm.Row chosen = row(plan, "Generator").withFirst(EventSourceForm.chosen("Generator",
+                new EventSourceForm.Answer(null, "Version", null), headers, EventSourceForm.SampleFill.NONE));
+        assertThat(chosen.options().getFirst().label()).isEqualTo(label);
+        assertThat(chosen.fallbacksNeeded()).containsOnlyKeys(label);
+        assertThat(chosen.typedTitle()).isEqualTo(generator.typedTitle());
+    }
+
+    @Test
     void aRequiredValuesRecordFieldEmptyInSomeRecordsNeedsItsFallbackTypedOneCarryingItsOwnDoesNot() {
         final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Device/HostName", "field", "host"));
         final Map<String, String> given = Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator",

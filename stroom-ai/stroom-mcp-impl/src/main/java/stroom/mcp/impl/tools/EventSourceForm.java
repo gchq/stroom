@@ -835,7 +835,8 @@ final class EventSourceForm {
                             : element;
                     byRow.computeIfAbsent(row, ignored -> new ArrayList<>()).add(new Proposal(at, answer,
                             joined(why, seen), answer.field() == null && answer.header() == null,
-                            lacking(answer, headers, fill)));
+                            lacking(answer, headers, fill), headerShown(answer, headers), shown(answer, headers,
+                            fill)));
                 } catch (final ToolRefusal e) {
                     if (checked) {
                         throw new ToolRefusal(PROPOSALS_ARG + " for " + element + ": " + e.getMessage());
@@ -950,6 +951,52 @@ final class EventSourceForm {
                 .filter(values -> values.contains(null))
                 .map(values -> recordsLacking((int) values.stream().filter(Objects::isNull).count(), values.size()))
                 .orElse(null);
+    }
+
+    /// The agent's choice of an element's source, given before its form was shown ([#CHOICES_ARG]), as a suggestion:
+    /// labelled, and said in the table shown before the form, as a suggestion of the same source is.
+    ///
+    /// @param element The element it fills.
+    /// @param answer  What it writes.
+    /// @param headers The sample's parts' headers.
+    /// @param fill    What the sample's records hold.
+    /// @return The suggestion, with what its source leaves without a value.
+    static Proposal chosen(final String element,
+                           final Answer answer,
+                           final EventSourceHeaders.Headers headers,
+                           final SampleFill fill) {
+        return new Proposal(element, answer, null, answer.field() == null && answer.header() == null,
+                lacking(answer, headers, fill), headerShown(answer, headers), shown(answer, headers, fill));
+    }
+
+    // A suggestion of a header alone labelled as the row's own header options are ([#headerLabel]: its values, and
+    // the parts carrying it where some lack it); null for any other (chat 240, 2026-12-18: meta:Version, missing from
+    // 1 of 15 parts, was offered as "Header 'Version'", unlike the Environment header's option beside it).
+    private static String headerShown(final Answer answer, final EventSourceHeaders.Headers headers) {
+        if (answer.header() == null || answer.field() != null || answer.value() != null) {
+            return null;
+        }
+        return headers.named(answer.header())
+                .map(header -> headerLabel(header, headers.parts()))
+                .orElse(null);
+    }
+
+    // What the sample shows of a suggestion's source, for the table shown before the form ([#sourcesTable]): a
+    // header's values and the parts lacking it, a record field's; null for a plain value, or where it can't be told.
+    private static String shown(final Answer answer,
+                                final EventSourceHeaders.Headers headers,
+                                final SampleFill fill) {
+        if (answer.field() != null) {
+            final List<String> fields = new ArrayList<>(List.of(answer.field()));
+            fields.addAll(answer.orFields());
+            return fieldShown(fill, fields);
+        }
+        if (answer.header() != null) {
+            return headers.named(answer.header())
+                    .map(header -> shown(header, headers.parts()))
+                    .orElse(null);
+        }
+        return null;
     }
 
     // What a header missing from some parts leaves without a value.
@@ -2733,9 +2780,9 @@ final class EventSourceForm {
                         ? chosen.element() + ": "
                         : "") + chosen.label(), chosen.answer(), child
                         ? chosen.element()
-                        : null, chosen.why(), chosen.suggested(), chosen.lacking()));
+                        : null, chosen.why(), chosen.suggested(), chosen.lacking(), chosen.detail()));
             }
-            return withOptions(distinct(out));
+            return withOptions(distinct(out)).fallbackTitled();
         }
 
         /// @param proposals The agent's suggestions for the row ([#PROPOSALS_ARG]), each with the element it fills.
@@ -2759,10 +2806,21 @@ final class EventSourceForm {
                         : option.element()))) {
                     out.add(at++, new Option(label, proposal.answer(), child
                             ? proposal.element()
-                            : null, proposal.why(), proposal.suggested(), proposal.lacking()));
+                            : null, proposal.why(), proposal.suggested(), proposal.lacking(),
+                            proposal.detail()));
                 }
             }
-            return withOptions(distinct(out));
+            return withOptions(distinct(out)).fallbackTitled();
+        }
+
+        // The row, its typed box titled as the fallback where an option it reveals needs one typed (a suggested header
+        // some parts lack; chat 240, 2026-12-18: titled "Type another generator", it read as another value's box).
+        private Row fallbackTitled() {
+            if (set != null || asksFallback() || fallbacksNeeded().isEmpty()) {
+                return this;
+            }
+            return new Row(element, options, EventSourceForm.typedTitle(element, false, true), fallbackWhy, typedAt,
+                    set, other, evidence, typedElements);
         }
     }
 
@@ -2874,7 +2932,32 @@ final class EventSourceForm {
     /// @param suggested True where it is a plain value (not from the data).
     /// @param lacking   What its source, some parts or sampled records lacking it, leaves without a value; else null
     ///                  ([Option#lacking]).
-    record Proposal(String element, Answer answer, String why, boolean suggested, String lacking) {
+    /// @param labelled  Its label where it is a header alone, as the row's own header options are labelled
+    ///                  ([#headerLabel]); null to say its answer.
+    /// @param detail    What the sample shows of its source, for the table shown before the form ([Option#detail]),
+    ///                  or null.
+    record Proposal(String element,
+                    Answer answer,
+                    String why,
+                    boolean suggested,
+                    String lacking,
+                    String labelled,
+                    String detail) {
+
+        /// A suggestion with its label made from its answer and nothing for the table shown before the form.
+        ///
+        /// @param element   The element it fills.
+        /// @param answer    What it writes.
+        /// @param why       The agent's short reason, with what the sample shows of it.
+        /// @param suggested True where it is a plain value (not from the data).
+        /// @param lacking   What its source leaves without a value; else null.
+        Proposal(final String element,
+                 final Answer answer,
+                 final String why,
+                 final boolean suggested,
+                 final String lacking) {
+            this(element, answer, why, suggested, lacking, null, null);
+        }
 
         /// A suggestion whose source lacks nothing, or can't be told to.
         ///
@@ -2888,6 +2971,9 @@ final class EventSourceForm {
 
         /// @return The option's label: where it comes from, a plain value marked as suggested.
         String label() {
+            if (labelled != null) {
+                return labelled;
+            }
             final String said = answer.said();
             final String text = Character.toUpperCase(said.charAt(0)) + said.substring(1);
             return suggested

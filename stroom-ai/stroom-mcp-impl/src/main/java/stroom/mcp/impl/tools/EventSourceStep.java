@@ -381,7 +381,7 @@ final class EventSourceStep {
         final Map<String, EventSourceForm.Answer> settled = new LinkedHashMap<>(plan.settled());
         final List<EventSourceForm.Row> rows = rows(plan, eachNamed, feed, proposals, required, candidates);
         final Map<String, EventSourceForm.Answer> placed = preselect(rows, preselected, forced, required,
-                candidates);
+                candidates, headers, fill);
         rows.removeIf(row -> EventSourceAnswers.LEFT_OUT.equals(decided.get(row.element())));
         // Declined before, and the user has said nothing since: not asked again.
         final Set<String> declined = answers.stillDeclined(build, context);
@@ -598,6 +598,29 @@ final class EventSourceStep {
                                                          final Set<String> forced,
                                                          final List<EventSourceForm.Required> required,
                                                          final List<String> candidates) {
+        return preselect(rows, chosen, forced, required, candidates, EventSourceHeaders.of(List.of()),
+                EventSourceForm.SampleFill.NONE);
+    }
+
+    /// Puts the agent's choices first in their rows, each labelled and said in the table shown before the form as a
+    /// suggestion of the same source is, with what its source leaves without a value (chat 240, 2026-12-18).
+    ///
+    /// @param rows       The rows asked, changed in place.
+    /// @param chosen     The agent's choices pre-selected, by element.
+    /// @param forced     The elements asked for their choice.
+    /// @param required   The required elements.
+    /// @param candidates The candidate elements.
+    /// @param headers    The sample's parts' headers.
+    /// @param fill       What the sample's records hold.
+    /// @return The choices put in a row, by element.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    static Map<String, EventSourceForm.Answer> preselect(final List<EventSourceForm.Row> rows,
+                                                         final Map<String, EventSourceForm.Answer> chosen,
+                                                         final Set<String> forced,
+                                                         final List<EventSourceForm.Required> required,
+                                                         final List<String> candidates,
+                                                         final EventSourceHeaders.Headers headers,
+                                                         final EventSourceForm.SampleFill fill) {
         final Map<String, EventSourceForm.Answer> placed = new LinkedHashMap<>();
         // The last first, so a row given several keeps them in the candidates' order.
         final List<String> elements = chosen.keySet().stream()
@@ -605,8 +628,7 @@ final class EventSourceStep {
                 .toList();
         for (final String element : elements) {
             final EventSourceForm.Answer answer = chosen.get(element);
-            final EventSourceForm.Proposal first = new EventSourceForm.Proposal(element, answer, null,
-                    answer.field() == null && answer.header() == null);
+            final EventSourceForm.Proposal first = EventSourceForm.chosen(element, answer, headers, fill);
             final EventSourceForm.Required set = required.stream()
                     .filter(one -> EventSourceForm.isChild(one, element))
                     .findFirst()

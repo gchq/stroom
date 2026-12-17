@@ -225,7 +225,7 @@ final class EventSourceCheck {
         }
         EventSourceStep.withSetQuestions(rows, suggested, EventSourceForm.required(schema), candidates);
         final Map<String, EventSourceForm.Answer> placed = EventSourceStep.preselect(rows, preselected, forced,
-                EventSourceForm.required(schema), candidates);
+                EventSourceForm.required(schema), candidates, headers, fill);
         // Declined before, and the user has said nothing since: not asked again.
         final Set<String> declined = answers.stillDeclined(build, context);
         final List<String> notAsked = new ArrayList<>(rows.stream()
