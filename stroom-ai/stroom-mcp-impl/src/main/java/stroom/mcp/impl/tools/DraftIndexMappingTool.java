@@ -536,27 +536,37 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                     .orElse("");
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put(STATUS, "needs_showing");
-            result.put("table", plans.showWhole(plan));
+            // The form's details shown with the plan: the call made again asks the form at once (one stop, decided
+            // by the user 2026-12-17).
+            result.put("table", consent.withDetails(call, context, plans.showWhole(plan),
+                    planRequest(indexName, plan, context, table, accept)));
             result.put("hint", why + "Show the user the plan's fields (table) in your reply, as it is, whole. Then, "
                                + "straight away, call " + confirm + " again: the form putting it to them follows "
                                + "the table.");
             return result;
         }
         plans.formAskedBy(plan, call.id());
-        final Map<String, Object> details = new LinkedHashMap<>();
-        details.put("index", indexName);
-        details.put("fields", CreateIndexDocTool.planShown(plan, context));
-        consent.require(call, context.formTitled("Index plan"), Consent.Request.confirmation(NAME,
-                "Index plan for '" + indexName + "'",
-                        details)
-                // The acceptance a button, the user's amendments typed under it, as the catalogue's set form.
-                .withSuggested(AMENDMENTS, "Your answer", accept)
-                .boundTo(table));
+        consent.require(call, context.formTitled("Index plan"), planRequest(indexName, plan, context, table, accept));
         final Consent.Change amended = consent.changes(context).get(AMENDMENTS);
         final String answer = amended == null || NullSafe.isBlankString(amended.theirs())
                 ? accept
                 : amended.theirs().strip();
         return answered(plan, build, answer, accept);
+    }
+
+    // The form putting the plan to the user, bound to its table as shown.
+    private static Consent.Request planRequest(final String indexName,
+                                               final FieldPlan plan,
+                                               final ToolCallContext context,
+                                               final String table,
+                                               final String accept) {
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put("index", indexName);
+        details.put("fields", CreateIndexDocTool.planShown(plan, context));
+        return Consent.Request.confirmation(NAME, "Index plan for '" + indexName + "'", details)
+                // The acceptance a button, the user's amendments typed under it, as the catalogue's set form.
+                .withSuggested(AMENDMENTS, "Your answer", accept)
+                .boundTo(table);
     }
 
     // The user's answer: the plan accepted (recorded with the build), or their amendments for the agent to make.

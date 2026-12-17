@@ -244,6 +244,32 @@ public class Consent {
         return message;
     }
 
+    /// A table a call stops to show over /mcp, with the details of the confirmation or approval the same call asks
+    /// next joined under it, marked as shown: the call made again asks the form at once, the call stopping once, not
+    /// once for the table and again for the details (decided by the user 2026-12-17: one stop; seen in eval case
+    /// 154, the catalogue's set stopping twice). In Stroom AI's chat, which shows the details right above the form
+    /// itself, or with no details, the table as it is.
+    ///
+    /// @param call    The call stopping to show the table.
+    /// @param context Its context.
+    /// @param table   The table, as Markdown.
+    /// @param request The confirmation or approval the call made again asks, as [#require] will be given it.
+    /// @return The table, the details under it where they are shown with it.
+    String withDetails(final ToolCall call,
+                       final ToolCallContext context,
+                       final String table,
+                       final Request request) {
+        if (context.userQuestions().canShow()) {
+            return table;
+        }
+        final String details = chatDetails(request);
+        if (details.isEmpty()) {
+            return table;
+        }
+        ShownAgain.markShown(call, context, this, details);
+        return table + "\n\n" + details;
+    }
+
     /// What Stroom AI's chat shows right above a confirmation's or approval's form, as Markdown: the summary's
     /// first line where the form's message cuts it, the summary's other lines, then each detail as a list line
     /// (`- **Label:** value`), a document named a link that opens it. Empty where the form's message says it all.

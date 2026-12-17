@@ -293,6 +293,29 @@ class TestProposeAnnotationTool {
     }
 
     @Test
+    void overMcpASummaryShownAgainStopsOnceItsFormsDetailsWithItThenAsksItsForm() {
+        // Decided by the user 2026-12-17 ("one stop"; seen in eval case 154, the catalogue's sets): the summary shown
+        // again with its form's details, the call made again asks the form, not stopping again for the details.
+        world.annotation(3L, "Case", AnnotationWorld.OPEN);
+        final String arguments = "{\"annotation\": 3, \"comment\": \"One thing.\"}";
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of());
+        final ToolCallContext context = world.mcp(user);
+        json(overMcp(arguments, context));
+        now.addAndGet(AnnotationProposals.SHOWN_FRESH_MS + 1);
+
+        final Map<String, Object> first = ShownFirst.once(tool, BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME,
+                confirmed(arguments)), context);
+        final Map<String, Object> again = ShownFirst.once(tool, BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME,
+                confirmed(arguments)), context);
+
+        assertThat(again).as("asked at once, not stopped again").containsEntry("status", ProposeAnnotationTool.DONE);
+        assertThat(first).containsEntry("status", ProposeAnnotationTool.NEEDS_SHOWING);
+        assertThat(String.valueOf(first.get("table"))).startsWith("## Annotation #3 'Case'")
+                .contains("- **What is written:** the rows, events and text summarised in the chat, as they are");
+        assertThat(user.shown()).hasSize(1);
+    }
+
+    @Test
     void aSummaryShownAgainForTakingTooLongSaysWhy() {
         // Seen in an external /mcp onboarding (2026-12-07): the same table shown again and again, taken by the agent
         // for forms not round-tripping in its client. Decided with the user: no fallback, the reason said.

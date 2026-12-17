@@ -277,18 +277,15 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
             // Shown long ago, or not this one: shown again right before its form, marked as shown as late as can be.
             final String why = proposals.whyShownAgain(context, digest, call.id(), startedMs, CONFIRM_SAID)
                     .orElse("The summary is shown again, as the one the form would ask about isn't in view. ");
-            final Map<String, Object> result = showing(context, shown, why);
+            // The form's details shown with the summary: the call made again asks the form at once (one stop,
+            // decided by the user 2026-12-17).
+            final Map<String, Object> result = showing(context, consent.withDetails(call, context, shown,
+                    approval(proposal, binding)), why);
             proposals.shown(context, digest);
             return result;
         }
         proposals.asked(context.session(), digest, call.id());
-        final String line = proposal.formLine();
-        final Map<String, Object> details = new LinkedHashMap<>();
-        details.put("what is written", "the rows, events and text summarised in the chat, as they are");
-        final Consent.Request request = Consent.Request.approval(NAME, line, details)
-                // Approve a button, the user's changes typed under it; declining discards.
-                .withSuggested(CHANGES, "Your answer", APPROVE)
-                .boundTo(binding);
+        final Consent.Request request = approval(proposal, binding);
         try {
             consent.require(call, context.formTitled("Annotation"), request);
         } catch (final Consent.SentInstead e) {
@@ -299,7 +296,7 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
                                   + "proposal as they ask, or answer their question, then call " + NAME + " again. "
                                   + "Only the form approves.");
         } catch (final ToolRefusal e) {
-            if (Consent.notAgreed(line, NAME, false).equals(e.getMessage())) {
+            if (Consent.notAgreed(request.summary(), NAME, false).equals(e.getMessage())) {
                 proposals.forget(context.session(), digest);
                 throw new ToolRefusal("The user discarded it: nothing was written to " + proposal.named() + ".");
             }
@@ -335,6 +332,16 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
                 : why + "Show the user this summary in your reply, as it is, whole, then, in the same turn and without "
                   + "waiting for a reply (the form is what asks the user), " + form);
         return result;
+    }
+
+    // The form approving the proposal, bound to its summary as shown.
+    private static Consent.Request approval(final AnnotationProposal proposal, final String binding) {
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put("what is written", "the rows, events and text summarised in the chat, as they are");
+        return Consent.Request.approval(NAME, proposal.formLine(), details)
+                // Approve a button, the user's changes typed under it; declining discards.
+                .withSuggested(CHANGES, "Your answer", APPROVE)
+                .boundTo(binding);
     }
 
     // The proposal the call makes, checked: everything it names found, the user allowed to make it.

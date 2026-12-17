@@ -80,6 +80,28 @@ final class ShownFirst {
         }
     }
 
+    /// Makes a tool's call once, as a client over /mcp is given its result: where the call stops to show a detail
+    /// first ([NeedsShowing]), that stop's `needs_showing` result; nothing is followed.
+    ///
+    /// @param tool    The tool.
+    /// @param call    The call.
+    /// @param context Its context.
+    /// @return The call's result, as JSON.
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> once(final StroomTool tool, final ToolCall call, final ToolCallContext context) {
+        final ToolResult result;
+        try {
+            result = tool.execute(call, context);
+        } catch (final NeedsShowing stop) {
+            return stop.result();
+        }
+        if (result.isError() && NullSafe.string(result.text()).contains(STOPPED)) {
+            // A stop a tool's own catch-all turned into an error.
+            return Map.of("status", "needs_showing", "stopped", result.text());
+        }
+        return JsonUtil.readValue(result.text(), Map.class);
+    }
+
     /// Runs what asks the user (a tool's part, called directly) as the call made again would: where it stops to show
     /// a detail first, it is run again, for its form.
     ///

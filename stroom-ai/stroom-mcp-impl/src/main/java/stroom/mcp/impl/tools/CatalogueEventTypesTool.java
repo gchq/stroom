@@ -2098,11 +2098,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         final Catalogue now;
         if (catchAll) {
-            final Consent.Request request = CatalogueCatchAll.catchAllRequest(check, catalogue,
-                    catchAllForms.catchAllReason(calling), untranslatedBy);
+            final Consent.Request request = formRequest(calling, catalogue, check, set, shown, confirming);
             try {
-                consent.require(calling.call(), calling.context().formTitled("Catch-all records"),
-                        request.boundTo(shown));
+                consent.require(calling.call(), calling.context().formTitled("Catch-all records"), request);
             } catch (final Consent.SentInstead e) {
                 throw new ToolRefusal(sentInstead(calling.build(), request.summary(), e.sent()));
             } catch (final ToolRefusal e) {
@@ -2125,30 +2123,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             final String accept = (one
                     ? "Accept the "
                     : "Accept all ") + CatalogueSummary.counted(set);
-            final Map<String, Object> details = new LinkedHashMap<>();
-            // Plainly the set in the chat, its confidence aside (decided by the user 2026-12-07: "the 5 medium-
-            // confidence ones summarised in the chat" was unclear).
-            details.put("event types", one
-                    ? "the " + (set.getFirst().drop()
-                    ? "drop rule"
-                    : "event type") + " in the chat, as it is"
-                    : "the " + CatalogueSummary.counted(set) + " in the chat, as they are");
-            final DocRef notesDoc = notes.notesDoc(calling.build());
-            details.put("every row", notesDoc.getName());
-            // The acceptance alone (decided by the user 2026-12-08: a question beside it made Stroom AI's chat show
-            // a plain form, the acceptance a bare text box); proposed timeline roles are asked in their own form once
-            // the set is accepted.
-            final Consent.Request request = Consent.Request.confirmation(NAME, formText(accept, one), details)
-                    // The acceptance a button, the user's amendments or question typed under it (asked for by the
-                    // user 2026-11-21: a prefilled box, as chat 182 showed, isn't a way to accept). The field's title
-                    // short, as the form's message, shown above it, asks the question.
-                    .withSuggested(AMENDMENTS, "Your answer", accept)
-                    .boundTo(binding(shown, set, check, catalogue, confirming));
-            // The form links the source notes, where every row is, once the doc is there.
+            final Consent.Request request = formRequest(calling, catalogue, check, set, shown, confirming);
             try {
-                consent.require(calling.call(), calling.context().formTitled("Event types"), notesDoc.getUuid() == null
-                        ? request
-                        : request.withDocuments(notesDoc));
+                consent.require(calling.call(), calling.context().formTitled("Event types"), request);
             } catch (final Consent.SentInstead e) {
                 throw new ToolRefusal(sentInstead(calling.build(), formText(accept, one), e.sent()));
             }
@@ -2612,6 +2589,47 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return Consent.reviewId(ToolJson.dumpsSortedKeys(kept));
     }
 
+    // The form putting the set (or, none left, the catch-all) to the user, bound to its table as shown: asked by
+    // putToUser, its details joined to the table where a call over /mcp stops to show it (one stop, 2026-12-17).
+    private Consent.Request formRequest(final Calling calling,
+                                        final Catalogue catalogue,
+                                        final CatalogueCheckResult check,
+                                        final List<EventType> set,
+                                        final String shown,
+                                        final Map<String, Object> confirming) {
+        if (set.isEmpty()) {
+            return CatalogueCatchAll.catchAllRequest(check, catalogue, catchAllForms.catchAllReason(calling),
+                    untranslatedBy(calling, catalogue)).boundTo(shown);
+        }
+        final boolean one = set.size() == 1;
+        final String accept = (one
+                ? "Accept the "
+                : "Accept all ") + CatalogueSummary.counted(set);
+        final Map<String, Object> details = new LinkedHashMap<>();
+        // Plainly the set in the chat, its confidence aside (decided by the user 2026-12-07: "the 5 medium-
+        // confidence ones summarised in the chat" was unclear).
+        details.put("event types", one
+                ? "the " + (set.getFirst().drop()
+                ? "drop rule"
+                : "event type") + " in the chat, as it is"
+                : "the " + CatalogueSummary.counted(set) + " in the chat, as they are");
+        final DocRef notesDoc = notes.notesDoc(calling.build());
+        details.put("every row", notesDoc.getName());
+        // The acceptance alone (decided by the user 2026-12-08: a question beside it made Stroom AI's chat show
+        // a plain form, the acceptance a bare text box); proposed timeline roles are asked in their own form once
+        // the set is accepted.
+        final Consent.Request request = Consent.Request.confirmation(NAME, formText(accept, one), details)
+                // The acceptance a button, the user's amendments or question typed under it (asked for by the
+                // user 2026-11-21: a prefilled box, as chat 182 showed, isn't a way to accept). The field's title
+                // short, as the form's message, shown above it, asks the question.
+                .withSuggested(AMENDMENTS, "Your answer", accept)
+                .boundTo(binding(shown, set, check, catalogue, confirming));
+        // The form links the source notes, where every row is, once the doc is there.
+        return notesDoc.getUuid() == null
+                ? request
+                : request.withDocuments(notesDoc);
+    }
+
     // The set's table for the chat to show, as it is, marked as shown now: the form follows on the next call.
     private Map<String, Object> presented(final Calling calling,
                                           final Catalogue catalogue,
@@ -2624,7 +2642,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         // Shown to the user as it is (seen in testing: a set's table saved to the workspace, then retyped by the
         // agent, shortened and restyled): in Stroom AI's chat, by the chat itself; elsewhere, by the agent.
         result.put(STATUS, NEEDS_SHOWING);
-        result.put(TABLE, shown);
+        // The form's details shown with the table: the call made again asks the form at once (one stop, decided by
+        // the user 2026-12-17).
+        result.put(TABLE, consent.withDetails(calling.call(), calling.context(), shown,
+                formRequest(calling, catalogue, check, set, shown, confirming)));
         result.put("catalogue", compact(catalogue));
         final String what = set.isEmpty()
                 ? "the catch-all for the uncatalogued records (the " + check.uncatalogued().records() + " records "

@@ -56,6 +56,8 @@ final class ShownAgain {
 
     /// How long a table shown stays in view for the form that follows it: past it, the table is shown again first.
     static final long SHOWN_FRESH_MS = 90_000;
+    // The key part of a detail's mark where it was shown joined to another table of the same call.
+    private static final String JOINED = "joined";
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ShownAgain.class);
 
@@ -173,8 +175,7 @@ final class ShownAgain {
         final boolean inBuild = records != null && NullSafe.isNonBlankString(build) && key != null;
         final Marks marks = inBuild
                 ? buildMarks(records, build, key)
-                : consent.shownMarks(context.session(), call.name() + "\n" + argumentsDigest(call) + "\n"
-                                                        + Consent.reviewId(shown));
+                : sessionMarks(call, context, consent, shown);
         final String digest = Consent.reviewId((inBuild
                 ? build
                 : "") + "\n" + shown);
@@ -189,6 +190,14 @@ final class ShownAgain {
                 marks.keep(asking);
             }
             return Optional.empty();
+        }
+        if (!inBuild && consent != null) {
+            final Map<String, Object> joined = joinedMarks(call, context, consent, shown).read();
+            if (digest.equals(joined.get(DIGEST)) && joined.get(AT) instanceof final Number at
+                && fresh(at.longValue(), startedMs)) {
+                // Shown joined to the table another stop of this call showed: the form is asked now (one stop).
+                return Optional.empty();
+            }
         }
         final String again = call.name() + " again with the same arguments";
         final String why = same
@@ -218,6 +227,45 @@ final class ShownAgain {
             consent.keepAnswers(call, context);
         }
         return Optional.of(showing);
+    }
+
+    /// Marks a detail as shown first now, over /mcp, in the MCP session, by the call's tool and the detail: for a
+    /// detail joined to the table another stop of the same call shows, so that the call made again within
+    /// [#SHOWN_FRESH_MS] asks its form at once ([#showFirst] finds the mark), the call stopping once (decided by the
+    /// user 2026-12-17: one stop).
+    ///
+    /// @param call    The call stopping to show the table the detail is joined to.
+    /// @param context Its context.
+    /// @param consent Keeps the mark in the session.
+    /// @param detail  The detail, as Markdown, as [#showFirst] would be given it.
+    static void markShown(final ToolCall call,
+                          final ToolCallContext context,
+                          final Consent consent,
+                          final String detail) {
+        final String shown = FormText.forChat(detail);
+        final Map<String, Object> marked = new LinkedHashMap<>();
+        marked.put(DIGEST, Consent.reviewId("\n" + shown));
+        marked.put(AT, System.currentTimeMillis());
+        joinedMarks(call, context, consent, shown).keep(marked);
+    }
+
+    // A detail's mark kept in the MCP session where it was shown joined to another table ([#markShown]): by the
+    // call's tool and the detail, not its arguments, as a call made again for its form may add to them (the
+    // catalogue's catch-all, its reason given) and the user has seen the detail all the same.
+    private static Marks joinedMarks(final ToolCall call,
+                                     final ToolCallContext context,
+                                     final Consent consent,
+                                     final String shown) {
+        return consent.shownMarks(context.session(), call.name() + "\n" + JOINED + "\n" + Consent.reviewId(shown));
+    }
+
+    // A detail's mark kept in the MCP session's own state, by the call's tool and arguments and the detail.
+    private static Marks sessionMarks(final ToolCall call,
+                                      final ToolCallContext context,
+                                      final Consent consent,
+                                      final String shown) {
+        return consent.shownMarks(context.session(), call.name() + "\n" + argumentsDigest(call) + "\n"
+                                                     + Consent.reviewId(shown));
     }
 
     /// A short form's one message, its detail shown before it ([#showFirst]). Where no form can be asked now, or

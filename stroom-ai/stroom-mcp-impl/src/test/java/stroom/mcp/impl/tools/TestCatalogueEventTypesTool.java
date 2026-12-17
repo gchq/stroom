@@ -2119,6 +2119,49 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void overMcpASetsConfirmStopsOnceItsFormsDetailsWithItsTableThenAsksItsForm() {
+        // Decided by the user 2026-12-17 ("one stop"; seen in eval case 154 on Haiku: confirm=true stopped for the
+        // set's table, then again, the same call made again, for its form's details; the agent changed its arguments
+        // and the form was never asked): the details shown with the table, the call made again asks the form.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        final String arguments = JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false);
+
+        final Map<String, Object> first = ShownFirst.once(tool, BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+                arguments), user.context());
+        final Map<String, Object> again = ShownFirst.once(tool, BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+                arguments), user.context());
+
+        assertThat(again).as("asked at once, not stopped again").containsEntry("confirmed_now",
+                List.of("Authenticate-Logon"));
+        assertThat(first).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(first.get("table"))).contains("`Authenticate-Logon`",
+                "- **Event types:** the event type in the chat, as it is");
+        assertThat(user.shown()).singleElement().asString().startsWith("Accept the 1 event type");
+    }
+
+    @Test
+    void overMcpTheCatchAllStopsOnceItsFormsDetailsWithItsTableThenAsksItsForm() {
+        // As a set's (one stop, decided by the user 2026-12-17), the call made again giving the reason it proposed.
+        withAnUncataloguedRecord();
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+        // The set accepted: the catch-all's table next, its form's details with it.
+        final Map<String, Object> catchAll = call(Map.of("build", BUILD, "confirm", true), user.context());
+        final int forms = user.shown().size();
+
+        final Map<String, Object> again = ShownFirst.once(tool, BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+                JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false)), user.context());
+
+        assertThat(again).as("asked at once, not stopped again").doesNotContainEntry("status", "needs_showing");
+        assertThat(String.valueOf(catchAll.get("table"))).contains("**Uncatalogued records**",
+                "- **Uncatalogued records:** ");
+        assertThat(user.shown()).hasSize(forms + 1);
+        assertThat(user.shown().getLast()).startsWith("Keep the uncatalogued records");
+    }
+
+    @Test
     void aTypedPlacementsDefaultChangedAgainShowsTheTableAgain() {
         // Decided by the user 2026-12-11: the form's binding is everything it accepts. A second change of the same
         // event type's typed fields left its "changed since shown" note as it was, so the table bound was too.

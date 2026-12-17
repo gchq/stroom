@@ -1073,6 +1073,29 @@ class TestDraftIndexMappingTool {
     }
 
     @Test
+    void overMcpAPlanShownAgainStopsOnceItsFormsDetailsWithItThenAsksItsForm() {
+        // Decided by the user 2026-12-17 ("one stop"; seen in eval case 154, the catalogue's sets): the plan shown
+        // again with its form's details, the call made again asks the form, not stopping again for the details.
+        draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        world.now.addAndGet(IndexPlans.SHOWN_FRESH_MS + 1_000L);
+        final int forms = world.asked.size();
+        final ToolCallContext context = agreeing();
+        final String arguments = ToolJson.dumps(ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1",
+                "confirm", true));
+
+        final Map<String, Object> first = ShownFirst.once(world.draftTool(),
+                BuildToolCalls.mcpCall(DraftIndexMappingTool.NAME, arguments), context);
+        final Map<String, Object> again = ShownFirst.once(world.draftTool(),
+                BuildToolCalls.mcpCall(DraftIndexMappingTool.NAME, arguments), context);
+
+        assertThat(again).as("asked at once, not stopped again").containsEntry("status", "confirmed");
+        assertThat(first).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(first.get("table"))).startsWith("## Index fields planned for 'firewall-edge-v1'")
+                .contains("- **Index:** firewall-edge-v1");
+        assertThat(world.asked).hasSize(forms + 1);
+    }
+
+    @Test
     void aPlanShownAgainForTakingTooLongSaysWhy() {
         // Seen in an external /mcp onboarding (2026-12-07): the same table shown again and again, taken by the agent
         // for forms not round-tripping in its client. Decided with the user: no fallback, the reason said.
