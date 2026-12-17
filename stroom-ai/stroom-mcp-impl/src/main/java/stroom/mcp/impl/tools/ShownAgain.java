@@ -249,6 +249,24 @@ final class ShownAgain {
         joinedMarks(call, context, consent, shown).keep(marked);
     }
 
+    /// Whether a detail was shown lately over /mcp ([#markShown]): within [#SHOWN_FRESH_MS] of the call's start, in
+    /// the same MCP session, by a call of the same tool.
+    ///
+    /// @param call    The call.
+    /// @param context Its context.
+    /// @param consent Keeps the marks in the session.
+    /// @param detail  The detail, as Markdown, as [#markShown] was given it.
+    /// @return Whether it was shown lately.
+    static boolean shownLately(final ToolCall call,
+                               final ToolCallContext context,
+                               final Consent consent,
+                               final String detail) {
+        final String shown = FormText.forChat(detail);
+        final Map<String, Object> mark = joinedMarks(call, context, consent, shown).read();
+        return Consent.reviewId("\n" + shown).equals(mark.get(DIGEST)) && mark.get(AT) instanceof final Number at
+               && fresh(at.longValue(), context.startedMs());
+    }
+
     // A detail's mark kept in the MCP session where it was shown joined to another table ([#markShown]): by the
     // call's tool and the detail, not its arguments, as a call made again for its form may add to them (the
     // catalogue's catch-all, its reason given) and the user has seen the detail all the same.

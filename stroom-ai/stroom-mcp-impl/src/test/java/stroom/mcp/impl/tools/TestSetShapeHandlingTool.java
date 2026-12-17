@@ -81,8 +81,9 @@ class TestSetShapeHandlingTool {
         final Map<String, Object> done = json(call(arguments, user.context()));
 
         assertThat(user.forms()).singleElement().satisfies(asked -> {
-            assertThat(asked.get("summary")).isEqualTo("Leave untranslated (no Events): 1 kind(s) of event in feed "
-                                                       + "'ACME'");
+            // The kinds table shown first above the details, read as the summary's other lines.
+            assertThat(String.valueOf(asked.get("summary"))).startsWith("Leave untranslated (no Events): 1 kind(s) of "
+                                                                        + "event in feed 'ACME'");
             // Short and plain: the kinds are in the table shown; the details shown first (decided by the user
             // 2026-12-17).
             assertThat(String.valueOf(((Map<?, ?>) asked.get("details")).get("kinds")))
@@ -179,6 +180,48 @@ class TestSetShapeHandlingTool {
 
         assertThat(String.valueOf(table.get("table"))).contains("loggerName=com.acme.auth")
                 .doesNotContain("org.jgroups");
+    }
+
+    @Test
+    void overMcpConfirmingFirstShowsTheKindsTableBeforeItsFormStoppingOnce() {
+        // Found in review (2026-12-17): confirm=true with no call without it first, the form said "1, in the table
+        // shown" of a table never shown over /mcp. The table and the form's details shown in one stop, the call made
+        // again asks the form (one stop, decided by the user 2026-12-17).
+        final String uuid = survey();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+        final ToolCallContext context = user.context();
+        final String arguments = "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], \"handling\": "
+                + "\"drop\", \"reason\": \"cluster housekeeping\", \"confirm\": true}";
+
+        final Map<String, Object> first = ShownFirst.once(tool, BuildToolCalls.mcpCall(SetShapeHandlingTool.NAME,
+                arguments), context);
+        final Map<String, Object> again = ShownFirst.once(tool, BuildToolCalls.mcpCall(SetShapeHandlingTool.NAME,
+                arguments), context);
+
+        assertThat(first).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(first.get("table"))).as("the kinds table shown before its form")
+                .startsWith("## Leave untranslated (no Events): kinds of event in 'ACME'")
+                .contains("| # | Kind of event | Records | Share |", "org.jgroups", "- **Kinds:** 1, in the table shown");
+        assertThat(again).as("asked at once, not stopped again").doesNotContainEntry("status", "needs_showing")
+                .containsEntry("handling", "drop");
+        assertThat(user.shown()).singleElement().asString().startsWith("Leave untranslated (no Events): 1 kind(s)");
+        assertThat(SurveyDoc.dropped(SurveyDoc.readState(world.body(uuid)))).containsKey("loggerName=org.jgroups.protocols");
+    }
+
+    @Test
+    void inStroomsChatConfirmingFirstShowsTheKindsTableRightAboveItsForm() {
+        // As over /mcp: the table shown though no call without confirm came first.
+        survey();
+        final ChatTableUser user = ChatTableUser.answering(Map.of("value", true));
+
+        final Map<String, Object> done = json(user.run(BuildToolCalls.call(SetShapeHandlingTool.NAME, "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], \"handling\": "
+                + "\"drop\", \"reason\": \"cluster housekeeping\", \"confirm\": true}"),
+                tool::execute, user::context));
+
+        assertThat(done).containsEntry("handling", "drop");
+        assertThat(user.chat().getFirst()).startsWith(ChatTableUser.TABLE
+                                                      + "## Leave untranslated (no Events): kinds of event in 'ACME'");
+        assertThat(user.chat().getLast()).startsWith(ChatTableUser.FORM);
     }
 
     @Test

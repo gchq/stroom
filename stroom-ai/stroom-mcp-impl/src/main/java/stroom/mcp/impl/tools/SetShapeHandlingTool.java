@@ -165,7 +165,10 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         // together in the form's message and cut short). Stroom AI's chat shows the table itself, right above the
         // form, both in this call (decided by the user 2026-12-16); elsewhere the first call gives it back.
         final Map<String, Object> shown = shown(verb, feed, signatures, counts, context.session().isChat());
-        if (!ShownAgain.shownInChat(call, context, String.valueOf(shown.get("table"))) && !confirming(call)) {
+        final String table = String.valueOf(shown.get("table"));
+        if (!ShownAgain.shownInChat(call, context, table) && !confirming(call)) {
+            // Marked as shown: confirm=true made next asks its form, the table in view.
+            ShownAgain.markShown(call, context, consent, table);
             return plan.withNext(context, build, shown);
         }
         final Map<String, Object> details = new LinkedHashMap<>();
@@ -173,11 +176,21 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         details.put("build", build);
         details.put("reason", reason);
         details.put("kinds", signatures.size() + ", in the table shown");
-        // Bound to the table shown: in Stroom AI's chat the form refers to it, its details not shown again under it
-        // (decided by the user 2026-12-17).
-        consent.require(call, context.formTitled("Kinds of event"), Consent.Request.confirmation(NAME,
-                verb + ": " + signatures.size() + " kind(s) of event in feed '" + feed + "'", details)
-                .boundTo(String.valueOf(shown.get("table"))));
+        final Consent.Request request = Consent.Request.confirmation(NAME, verb + ": " + signatures.size()
+                                                                           + " kind(s) of event in feed '" + feed
+                                                                           + "'", details)
+                .boundTo(table);
+        if (!context.userQuestions().canShow() && context.userQuestions().canAsk()
+            && !ShownAgain.shownLately(call, context, consent, table)) {
+            // confirm=true with the table not shown lately over /mcp (found in review 2026-12-17: the form said "in
+            // the table shown" of a table never shown): the table and the form's details shown first, in one stop.
+            ShownAgain.showFirst(call, context, consent, null, null, null, consent.withDetails(call, context, table,
+                    request), context.startedMs(), "a short form asks the user to confirm: " + request.summary())
+                    .ifPresent(showing -> {
+                        throw ShownAgain.stop(context, showing);
+                    });
+        }
+        consent.require(call, context.formTitled("Kinds of event"), request);
         SurveyDoc.setHandling(state, signatures, handling, reason.strip(), SurveyDoc.at(Instant.now()));
         surveyDocuments.write(context.session(), record.get(), SurveyDoc.render(state));
         final List<Map<String, Object>> left = new ArrayList<>();
