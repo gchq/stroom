@@ -401,7 +401,7 @@ user answered in a call that a later form's detail stopped are not asked again: 
 and session) made again within 90 seconds takes their answers, which are then forgotten (decided by the user
 2026-12-17). A call stops at most once: where a tool's own table stops it (the catalogue's sets and
 catch-all, draft_index_mapping's plan or propose_annotation's summary shown again), the details of the form the call
-made again asks are under that table, and that form is asked at once (decided by the user 2026-12-17: one stop). In Stroom AI's chat those details are likewise under the tool's own table, one message, never a second one. The EventSource required values' table is always shown before their forms over /mcp too.
+made again asks are under that table, and that form is asked at once (decided by the user 2026-12-17: one stop). In Stroom AI's chat those details are likewise under the tool's own table, one message, never a second one. Details that only point back at that table (`Consent.Request.withShownByTable`: the catalogue set's "event types" and "every row", an annotation's "what is written") are left out under it, in the chat and over /mcp (decided by the user 2026-12-17, seen in chat 238). The EventSource required values' table is always shown before their forms over /mcp too.
 
 ## Choosing between tools that overlap
 
@@ -1027,7 +1027,10 @@ timeout, with its run slot given back and its time limit paused while it waits.
   cut: a cut label read wrongly and no longer matched `recommended`; the model is told to give a short label and put
   the detail in the option's description); a form too large to show as one ("ask again shorter"); and,
   without asking, when the user can't be asked (an unattended chat run, or an MCP client that can't show forms):
-  "Not asked: ... Put the questions in your answer instead".
+  "Not asked: ... Put the questions in your answer instead"; and, without asking, in the chat while a `needs_review`
+  result earlier in the turn has its reviewed call (the tool again with `reviewed=<its review_id>`) still to make
+  (`McpElicitations.reviewedCallPending`): "Not asked: first call <tool> again with reviewed='<id>' ...: its form
+  asks the user" (decided by the user 2026-12-17; seen in chat 238: `record_source_types`' scope asked twice).
 * **Notes**: options given as objects (`{"label", "description"}`, as an MCP form's titled choices) are taken, the
   description shown under the option in the chat. Its result holds only the user's answers, so it doesn't count as
   untrusted content.
