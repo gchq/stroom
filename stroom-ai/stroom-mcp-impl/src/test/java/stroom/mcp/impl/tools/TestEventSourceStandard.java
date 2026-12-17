@@ -184,7 +184,9 @@ class TestEventSourceStandard {
         assertThat(written.proposed().written()).containsExactly(Map.entry("CONTOSO LTD", "Contoso Ltd"));
         final String table = EventSourceForm.table(offered.optional(), HEADERS, FILL);
         assertThat(table).contains("| Element | From | Sample values | Filled in | Written as |")
-                .contains("| 'CONTOSO LTD' written as 'Contoso Ltd' |");
+                .contains("| 'CONTOSO LTD' written as 'Contoso Ltd' |")
+                // Said once, in its own column, not again in From (the 2026-12-17 audit).
+                .contains("| record field 'org' |").containsOnlyOnce("written as 'Contoso Ltd'");
         // No value standardised: no column.
         assertThat(EventSourceForm.table(List.of(extra), HEADERS, FILL)).doesNotContain("Written as");
     }

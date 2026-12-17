@@ -2052,7 +2052,9 @@ final class EventSourceForm {
                 filled = "every record";
             }
             out.append("| ").append(CatalogueTables.cell(extra.element()))
-                    .append(" | ").append(CatalogueTables.cell(answer.said()))
+                    .append(" | ").append(CatalogueTables.cell(standardised
+                            ? answer.sourceSaid()
+                            : answer.said()))
                     .append(" | ").append(CatalogueTables.cell(samples))
                     .append(" | ").append(CatalogueTables.cell(filled)).append(" |");
             if (standardised) {
@@ -2342,6 +2344,14 @@ final class EventSourceForm {
 
         /// @return Where it comes from, in plain words, e.g. `record field 'host', else header 'Hostname'`.
         String said() {
+            final String said = sourceSaid();
+            return written.isEmpty()
+                    ? said
+                    : said + ", " + writtenSaid(written);
+        }
+
+        /// @return Where it reads its value from, in words, without what a standardised value writes.
+        String sourceSaid() {
             final List<String> parts = new ArrayList<>();
             if (field != null) {
                 parts.add("record field '" + field + "'");
@@ -2353,10 +2363,7 @@ final class EventSourceForm {
             if (value != null) {
                 parts.add("'" + value + "'");
             }
-            final String said = String.join(", else ", parts);
-            return written.isEmpty()
-                    ? said
-                    : said + ", " + writtenSaid(written);
+            return String.join(", else ", parts);
         }
 
         /// @return True where it reads a stream meta header.
