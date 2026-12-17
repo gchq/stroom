@@ -270,6 +270,43 @@ class AgentsConflicts {
             return labelled;
         }
 
+        /// The values to choose between, as [#options], each labelled by its value alone: where each is from is
+        /// shown in the chat before the form ([#detailRows]; decided by the user 2026-12-17: form wording short, the
+        /// detail in the chat before the form).
+        ///
+        /// @param feedOrder The feeds, in order.
+        /// @return Each value, by its label, in feed order.
+        Map<String, Ruled> shortOptions(final List<String> feedOrder) {
+            final Map<String, Ruled> out = new LinkedHashMap<>();
+            options(feedOrder).values().forEach(ruled -> out.putIfAbsent(ruled.value(), ruled));
+            return out;
+        }
+
+        /// @param feedOrder The feeds, in order.
+        /// @return A Markdown table row for each value: the rule, the value, the folder of the AGENTS doc it is from
+        /// and the feeds it is for.
+        List<String> detailRows(final List<String> feedOrder) {
+            final Map<String, List<String>> feedsOf = new LinkedHashMap<>();
+            final Map<String, Ruled> first = new LinkedHashMap<>();
+            for (final String feed : feedOrder) {
+                final Ruled ruled = byFeed.get(feed);
+                if (ruled != null) {
+                    feedsOf.computeIfAbsent(ruled.value(), k -> new ArrayList<>()).add(feed);
+                    first.putIfAbsent(ruled.value(), ruled);
+                }
+            }
+            final List<String> rows = new ArrayList<>();
+            first.forEach((value, ruled) -> rows.add("| " + cell(key) + " | " + cell(value) + " | "
+                                                     + cell(NullSafe.nonBlankStringElse(ruled.folder(), "/")) + " | "
+                                                     + cell(String.join(", ", feedsOf.get(value))) + " |"));
+            return rows;
+        }
+
+        // A table cell: its pipes escaped, on one line.
+        private static String cell(final String text) {
+            return NullSafe.string(text).replace("|", "\\|").replace('\n', ' ');
+        }
+
         /// @return The question asked of it, short (no Markdown in forms).
         String question() {
             return "The AGENTS docs of these feeds' folders differ on " + key + ": which applies to the documents "

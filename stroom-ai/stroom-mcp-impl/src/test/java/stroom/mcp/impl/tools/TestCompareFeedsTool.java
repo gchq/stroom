@@ -146,6 +146,52 @@ class TestCompareFeedsTool {
     }
 
     @Test
+    void theDifferencesAndTheAgentsConflictsAreShownInTheChatAboveAShortFormOfShortLabels() {
+        // Decided by the user 2026-12-17: form wording short, the detail in the chat before the form (the 2026-12-17
+        // audit: differences over 1,000 characters in the form's message, each AGENTS option over 80).
+        surveys(state("ACME-A", "Z"), state("ACME-B", "+10:00"));
+        conflict();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("q1", CompareFeedsTool.UNION, "q2",
+                "user.name")).showingTables();
+
+        final Map<String, Object> kept = call(Map.of("build", BUILD), user.chatContext());
+
+        assertThat(kept).doesNotContainKey("status");
+        assertThat(world.records().agentsChoices(BUILD)).isEqualTo(Map.of("fields: user", Map.of("value",
+                "user.name", "folder", "/Feeds/Acme/Site-B")));
+        assertThat(user.shown().getFirst()).isEqualTo("Build 'acme': how its feeds differ is shown above, and the "
+                                                      + "AGENTS rules their folders give differently.");
+        assertThat(String.valueOf(user.schemas().getFirst())).contains("enum=[Initiator.Id, user.name]")
+                .doesNotContain("the AGENTS doc in");
+        assertThat(user.chat().getFirst()).startsWith("table: How build 'acme''s feeds differ:")
+                .contains("| fields: user | Initiator.Id | /Feeds/Acme/Site-A | ACME-A |",
+                        "| fields: user | user.name | /Feeds/Acme/Site-B | ACME-B |");
+        assertThat(user.chat().get(1)).isEqualTo("form: " + user.shown().getFirst());
+    }
+
+    @Test
+    void aClientOverMcpIsShownTheDifferencesFirstAndTheShortFormFollowsOnTheNextCall() {
+        surveys(state("ACME-A", "Z"), state("ACME-B", "+10:00"));
+        conflict();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("q1", CompareFeedsTool.UNION, "q2",
+                "Initiator.Id"));
+
+        final Map<String, Object> shown = call(Map.of("build", BUILD), user.context());
+
+        assertThat(shown).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(shown.get("table"))).contains("| fields: user | Initiator.Id | /Feeds/Acme/Site-A |");
+        assertThat(user.shown()).isEmpty();
+
+        final Map<String, Object> kept = call(Map.of("build", BUILD), user.context());
+
+        assertThat(kept).doesNotContainKey("status");
+        assertThat(user.shown()).singleElement().asString().startsWith("Build 'acme': how its feeds differ is shown "
+                                                                       + "above");
+        assertThat(world.records().agentsChoices(BUILD)).isEqualTo(Map.of("fields: user", Map.of("value",
+                "Initiator.Id", "folder", "/Feeds/Acme/Site-A")));
+    }
+
+    @Test
     void theUserNotWantingOneTranslationIsAskedWhatToDoAndNothingIsKept() {
         surveys(state("ACME-A", "Z"), state("ACME-B", "Z"));
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("q1", CompareFeedsTool.NOT_UNION));

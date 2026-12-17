@@ -61,6 +61,8 @@ class CompareFeedsTool extends AbstractBuiltInTool {
     static final String TIME_ZONES_ARG = "time_zones";
     static final String AGENTS_ARG = "agents";
     // The union question's answers.
+    // The key of the mark of the form's detail shown before it ([ShownAgain#asking]).
+    private static final String SHOWN = "compare_feeds_shown";
     static final String UNION = "Yes: one translation for every feed's records (the union)";
     static final String NOT_UNION = "No: I'll say what to do";
     // The zone question's last option.
@@ -158,6 +160,7 @@ class CompareFeedsTool extends AbstractBuiltInTool {
     }
 
     private Map<String, Object> compare(final ToolCall call, final ToolCallContext context) {
+        final long startedMs = System.currentTimeMillis();
         final String build = stringArg(call, BUILD_ARG);
         if (build == null) {
             throw new ToolRefusal("Give build: the build's name, as start_build named it.");
@@ -200,7 +203,21 @@ class CompareFeedsTool extends AbstractBuiltInTool {
             result.put("kept", kept);
             return plan.withNext(context, build, result);
         }
-        final Answers answers = answers(call, context, build, feeds, comparison, conflicts);
+        // The differences and the AGENTS conflicts shown before the form, its message short (decided by the user
+        // 2026-12-17: form wording short, supporting detail in the chat before the form).
+        final String longIntro = "Build '" + build + "': " + String.join(" ", comparison.said().isEmpty()
+                ? List.of("its feeds' records look alike.")
+                : comparison.said());
+        final ShownAgain.Asking asking = ToolArgs.raw(call, CONFIRM_ARG) != null
+                ? new ShownAgain.Asking(null, longIntro)
+                : ShownAgain.asking(call, context, records, build, SHOWN, detail(build, feeds, comparison, conflicts),
+                        startedMs, "a short form asks the user to confirm one translation for the feeds.",
+                        shortIntro(build, comparison, conflicts), longIntro);
+        if (asking.showsFirst()) {
+            return asking.showing();
+        }
+        final Answers answers = answers(call, context, build, feeds, comparison, conflicts,
+                new Intro(asking.message(), !asking.message().equals(longIntro)));
         if (answers == null) {
             result.put("status", "needs_user");
             result.put("hint", "Show the user the feeds table and differences_said in the chat (a table: feed, "
@@ -244,6 +261,46 @@ class CompareFeedsTool extends AbstractBuiltInTool {
         return plan.withNext(context, build, result);
     }
 
+    /// @param build      The build.
+    /// @param comparison How its feeds differ.
+    /// @param conflicts  The rules their AGENTS docs give differently.
+    /// @return The form's short message, its detail shown before it ([#detail]).
+    static String shortIntro(final String build,
+                             final FeedShapeComparison.Comparison comparison,
+                             final List<AgentsConflicts.Conflict> conflicts) {
+        return "Build '" + build + "': " + (comparison.said().isEmpty()
+                ? "its feeds' records look alike"
+                : "how its feeds differ is shown above") + (conflicts.isEmpty()
+                ? "."
+                : ", and the AGENTS rules their folders give differently.");
+    }
+
+    /// @param build      The build.
+    /// @param feeds      Its feeds, in order.
+    /// @param comparison How they differ.
+    /// @param conflicts  The rules their AGENTS docs give differently.
+    /// @return What the form is about, shown before it: how the feeds differ, and each AGENTS conflict's values in a
+    /// table; blank where they look alike and their AGENTS docs agree.
+    static String detail(final String build,
+                         final List<String> feeds,
+                         final FeedShapeComparison.Comparison comparison,
+                         final List<AgentsConflicts.Conflict> conflicts) {
+        final StringBuilder sb = new StringBuilder();
+        if (!comparison.said().isEmpty()) {
+            sb.append("How build '").append(build).append("''s feeds differ:\n\n- ")
+                    .append(String.join("\n- ", comparison.said()));
+        }
+        if (!conflicts.isEmpty()) {
+            if (!sb.isEmpty()) {
+                sb.append("\n\n");
+            }
+            sb.append("The AGENTS rules their folders give differently:\n\n| Rule | Value | AGENTS doc in | For |\n"
+                      + "|---|---|---|---|\n");
+            conflicts.forEach(conflict -> conflict.detailRows(feeds).forEach(row -> sb.append(row).append('\n')));
+        }
+        return sb.toString().stripTrailing();
+    }
+
     // Each feed's survey state, by the feed's name as the build names it.
     private Map<String, Map<String, Object>> statesByFeed(final String build, final List<String> feeds) {
         final Map<String, Map<String, Object>> byLower = new LinkedHashMap<>();
@@ -277,7 +334,8 @@ class CompareFeedsTool extends AbstractBuiltInTool {
                             final String build,
                             final List<String> feeds,
                             final FeedShapeComparison.Comparison comparison,
-                            final List<AgentsConflicts.Conflict> conflicts) {
+                            final List<AgentsConflicts.Conflict> conflicts,
+                            final Intro intro) {
         final Object confirm = ToolArgs.raw(call, CONFIRM_ARG);
         if (confirm != null) {
             if (!JsonValues.truthy(confirm)) {
@@ -292,17 +350,15 @@ class CompareFeedsTool extends AbstractBuiltInTool {
                 : "These feeds' records look alike. One translation for them all?", List.of(UNION, NOT_UNION)));
         final Map<String, Map<String, AgentsConflicts.Ruled>> options = new LinkedHashMap<>();
         for (final AgentsConflicts.Conflict conflict : conflicts) {
-            final Map<String, AgentsConflicts.Ruled> each = conflict.options(feeds);
+            // Short labels where the detail (each value's AGENTS doc and feeds) is shown before the form.
+            final Map<String, AgentsConflicts.Ruled> each = intro.shortForm()
+                    ? conflict.shortOptions(feeds)
+                    : conflict.options(feeds);
             options.put(conflict.key(), each);
             questions.put(conflict.key(), new Consent.Question(conflict.question(), List.copyOf(each.keySet())));
         }
         final Optional<Map<String, String>> chosen = consent.chooseEach(call, context.formTitled("Compare feeds"), NAME,
-                "Build '" + build
-                                                                                              + "': "
-                                                                                              + String.join(" ",
-                comparison.said().isEmpty()
-                        ? List.of("its feeds' records look alike.")
-                        : comparison.said()), questions);
+                intro.message(), questions);
         if (chosen.isEmpty()) {
             return null;
         }
@@ -429,6 +485,11 @@ class CompareFeedsTool extends AbstractBuiltInTool {
 
     // The user's answers: each feed's zone (where asked) and each conflict's choice.
     private record Answers(Map<String, Object> zones, Map<String, Object> agents) {
+
+    }
+
+    // The form's message, and whether it is the short one (its detail shown before it).
+    private record Intro(String message, boolean shortForm) {
 
     }
 }
