@@ -18,7 +18,6 @@ package stroom.lmdb;
 
 
 import stroom.bytebuffer.ByteBufferUtils;
-import stroom.lmdb.stream.LmdbIterable;
 import stroom.util.io.ByteSize;
 
 import org.junit.jupiter.api.Test;
@@ -27,6 +26,7 @@ import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -56,7 +56,7 @@ class TestLmdbUtils {
 
             final AtomicInteger count = new AtomicInteger();
             try (final Txn<ByteBuffer> txn = env.txnRead()) {
-                LmdbIterable.iterate(txn, dbi, (key, val) -> {
+                LmdbIteration.forEach(txn, dbi, KeyRange.all(), (key, val) -> {
                     count.incrementAndGet();
                 });
             }

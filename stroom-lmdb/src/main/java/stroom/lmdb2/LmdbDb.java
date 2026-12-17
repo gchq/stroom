@@ -17,19 +17,19 @@
 package stroom.lmdb2;
 
 import stroom.bytebuffer.ByteBufferUtils;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbKeyRange;
-import stroom.lmdb.stream.LmdbStream;
+import stroom.lmdb.LmdbIteration;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.Txn;
 
@@ -150,11 +150,11 @@ public class LmdbDb {
     }
 
     public <R> R iterateResult(final AbstractTxn txn,
-                               final LmdbKeyRange keyRange,
-                               final Function<Iterator<LmdbEntry>, R> iteratorConsumer) {
-        try (final LmdbIterable iterable = LmdbIterable.create(txn.get(), dbi, keyRange)) {
+                               final KeyRange<ByteBuffer> keyRange,
+                               final Function<Iterator<KeyVal<ByteBuffer>>, R> iteratorConsumer) {
+        try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(txn.get(), keyRange)) {
             try {
-                final Iterator<LmdbEntry> iterator = iterable.iterator();
+                final Iterator<KeyVal<ByteBuffer>> iterator = LmdbIteration.iterator(iterable);
                 return iteratorConsumer.apply(iterator);
             } catch (final Throwable e) {
                 error(e);
@@ -166,16 +166,16 @@ public class LmdbDb {
     }
 
     public void iterate(final AbstractTxn txn,
-                        final Consumer<Iterator<LmdbEntry>> iteratorConsumer) {
-        iterate(txn, LmdbKeyRange.all(), iteratorConsumer);
+                        final Consumer<Iterator<KeyVal<ByteBuffer>>> iteratorConsumer) {
+        iterate(txn, KeyRange.all(), iteratorConsumer);
     }
 
     public void iterate(final AbstractTxn txn,
-                        final LmdbKeyRange keyRange,
-                        final Consumer<Iterator<LmdbEntry>> iteratorConsumer) {
-        try (final LmdbIterable iterable = LmdbIterable.create(txn.get(), dbi, keyRange)) {
+                        final KeyRange<ByteBuffer> keyRange,
+                        final Consumer<Iterator<KeyVal<ByteBuffer>>> iteratorConsumer) {
+        try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(txn.get(), keyRange)) {
             try {
-                final Iterator<LmdbEntry> iterator = iterable.iterator();
+                final Iterator<KeyVal<ByteBuffer>> iterator = LmdbIteration.iterator(iterable);
                 iteratorConsumer.accept(iterator);
             } catch (final Throwable e) {
                 error(e);
@@ -185,13 +185,26 @@ public class LmdbDb {
         }
     }
 
-    public Stream<LmdbEntry> stream(final AbstractTxn txn) {
-        return stream(txn, LmdbKeyRange.all());
+    /// Streams every entry, in key order. See [#stream(AbstractTxn, KeyRange)].
+    ///
+    /// @param txn The transaction to read in.
+    /// @return The entries; close the stream before the transaction ends.
+    public Stream<KeyVal<ByteBuffer>> stream(final AbstractTxn txn) {
+        return stream(txn, KeyRange.all());
     }
 
-    public Stream<LmdbEntry> stream(final AbstractTxn txn,
-                                    final LmdbKeyRange keyRange) {
-        return LmdbStream.stream(txn.get(), dbi, keyRange);
+    /// Streams the entries in a range, in range order, checking for thread interruption before each.
+    ///
+    /// The stream holds a cursor, so close it, e.g. with try-with-resources, before the transaction
+    /// ends: lmdbjava throws when a read-only cursor is closed after its transaction. Each [KeyVal]
+    /// is reused for the next entry.
+    ///
+    /// @param txn      The transaction to read in.
+    /// @param keyRange The range of keys to read.
+    /// @return The entries.
+    public Stream<KeyVal<ByteBuffer>> stream(final AbstractTxn txn,
+                                             final KeyRange<ByteBuffer> keyRange) {
+        return LmdbIteration.stream(txn.get(), dbi, keyRange);
     }
 
     public boolean delete(final WriteTxn txn, final ByteBuffer key) {

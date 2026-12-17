@@ -14,10 +14,9 @@
  * limitations under the License.
  */
 
-package stroom.lmdb.stream;
+package stroom.lmdb;
 
 import stroom.bytebuffer.ByteBufferUtils;
-import stroom.lmdb.LmdbIteration;
 import stroom.test.common.PerformanceTest;
 import stroom.test.common.TestUtil;
 import stroom.test.common.TestUtil.TimedCase;
@@ -41,18 +40,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Times Stroom's own range iteration ([LmdbIterable]) against lmdbjava's, with lmdbjava's ending by
-/// address off, at its default and after one entry, for the range shapes Stroom uses. It needs
+/// Times lmdbjava's range iteration, with its ending by address off, at its default and after one
+/// entry, and [LmdbIteration]'s interrupt checks, for the range shapes Stroom uses. It needs
 /// lmdbjava's default thresholds, so run it on its own:
-/// `./gradlew :stroom-lmdb:performanceTest --tests '*TestLmdbIterableBenchmark'`.
+/// `./gradlew :stroom-lmdb:performanceTest --tests '*TestLmdbIterationBenchmark'`.
 @PerformanceTest
-class TestLmdbIterableBenchmark {
+class TestLmdbIterationBenchmark {
 
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestLmdbIterableBenchmark.class);
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestLmdbIterationBenchmark.class);
 
     private static final int SIZE = 1000;
     private static final int LOOKUPS = 2000;
@@ -65,7 +64,7 @@ class TestLmdbIterableBenchmark {
     void testRanges(@TempDir final Path tempDir) {
         // Run on its own (see the class comment), as other tests in the same JVM can turn ending by
         // address off for every range.
-        LmdbJavaThresholds.assertDefaults(TestLmdbIterableBenchmark.class.getSimpleName());
+        LmdbJavaThresholds.assertDefaults(TestLmdbIterationBenchmark.class.getSimpleName());
         env = Env.builder()
                 .mapSize(ByteSize.ofGibibytes(1).getBytes())
                 .open(tempDir);
@@ -93,88 +92,59 @@ class TestLmdbIterableBenchmark {
 
         // Whole database, one scan.
         addShape(cases, "all", false, 1, (long) SIZE * SIZE,
-                i -> LmdbKeyRange.all(),
-                t -> KeyRange.all());
+                (i, t) -> KeyRange.all());
         addShape(cases, "all reverse", false, 1, (long) SIZE * SIZE,
-                i -> LmdbKeyRange.allReverse(),
-                t -> KeyRange.allBackward());
+                (i, t) -> KeyRange.allBackward());
 
         // A long bounded range, 800,000 entries.
         addShape(cases, "long range", true, 1, 800L * SIZE,
-                i -> LmdbKeyRange.builder().start(key(100, 0)).stop(key(899, SIZE - 1)).build(),
-                t -> threshold(KeyRange.builder()
+                (i, t) -> threshold(KeyRange.builder()
                         .startInclusive(key(100, 0))
                         .stopInclusive(key(899, SIZE - 1)), t).build());
         addShape(cases, "long range reverse", true, 1, 800L * SIZE,
-                i -> LmdbKeyRange.builder().start(key(899, SIZE - 1)).stop(key(100, 0)).reverse().build(),
-                t -> threshold(KeyRange.builder()
+                (i, t) -> threshold(KeyRange.builder()
                         .startInclusive(key(899, SIZE - 1))
                         .stopInclusive(key(100, 0))
                         .reverse(), t).build());
 
         // Short bounded ranges, 100 entries each.
         addShape(cases, "short range", true, LOOKUPS, LOOKUPS * 100L,
-                i -> LmdbKeyRange.builder().start(key(outer[i], 100)).stop(key(outer[i], 199)).build(),
-                t -> null);
+                (i, t) -> threshold(KeyRange.builder()
+                        .startInclusive(key(outer[i], 100))
+                        .stopInclusive(key(outer[i], 199)), t).build());
         addShape(cases, "short range reverse", true, LOOKUPS, LOOKUPS * 100L,
-                i -> LmdbKeyRange.builder().start(key(outer[i], 199)).stop(key(outer[i], 100)).reverse().build(),
-                t -> null);
+                (i, t) -> threshold(KeyRange.builder()
+                        .startInclusive(key(outer[i], 199))
+                        .stopInclusive(key(outer[i], 100))
+                        .reverse(), t).build());
 
         // Prefixes: 1,000 entries, and a whole key (1 entry).
         addShape(cases, "prefix 1000", true, LOOKUPS, LOOKUPS * (long) SIZE,
-                i -> LmdbKeyRange.builder().prefix(key(outer[i])).build(),
-                t -> null);
+                (i, t) -> prefixThreshold(KeyRange.builder().prefix(key(outer[i])), t).build());
         addShape(cases, "prefix 1", true, LOOKUPS * 10, LOOKUPS * 10L,
-                i -> LmdbKeyRange.builder().prefix(key(outer[i % LOOKUPS], i % SIZE)).build(),
-                t -> null);
+                (i, t) -> prefixThreshold(KeyRange.builder().prefix(key(outer[i % LOOKUPS], i % SIZE)), t).build());
 
         // The TemporalStateDb/SessionDb lookup: back from a seek key within a prefix, first entry only.
         addSeekFirst(cases, outer);
         return cases;
     }
 
-    /// Adds one case per implementation for a shape; lmdbjava is timed per threshold only if the
-    /// range has an end (`hasEnd`). `count` ranges are read per iteration, built by
-    /// `stroomRange` (Stroom) and the matching lmdbjava range. For lmdbjava the range is built from
-    /// the Stroom range's fields when `lmdbjavaRange` returns null.
+    /// Adds the cases for one shape: a plain loop over lmdbjava's iterator per threshold (only if
+    /// the range has an end, `hasEnd`), and lmdbjava's forEach and [LmdbIteration] at the default.
+    /// `count` ranges are read per iteration, built by `range` from the range's index and threshold.
     private void addShape(final List<TimedCase> cases,
                           final String name,
                           final boolean hasEnd,
                           final int count,
                           final long expectedEntries,
-                          final Function<Integer, LmdbKeyRange> stroomRange,
-                          final Function<Integer, KeyRange<ByteBuffer>> fixedLmdbjavaRange) {
-        final List<LmdbKeyRange> stroomRanges = new ArrayList<>();
-        for (int i = 0; i < count; i++) {
-            stroomRanges.add(stroomRange.apply(i));
-        }
-
-        cases.add(TimedCase.of("Stroom " + name, (round, iterations) -> {
-            for (int it = 0; it < iterations; it++) {
-                long entries = 0;
-                try (final Txn<ByteBuffer> txn = env.txnRead()) {
-                    for (final LmdbKeyRange range : stroomRanges) {
-                        try (final LmdbIterable iterable = LmdbIterable.create(txn, dbi, range)) {
-                            for (final LmdbEntry entry : iterable) {
-                                entries += entry.getKey().get(0) + 1 - entry.getKey().get(0);
-                            }
-                        }
-                    }
-                }
-                assertThat(entries).isEqualTo(expectedEntries);
-            }
-        }));
-
+                          final BiFunction<Integer, Integer, KeyRange<ByteBuffer>> range) {
         final int[] thresholds = hasEnd
                 ? new int[]{0, DEFAULT, 1}
                 : new int[]{DEFAULT};
         for (final int threshold : thresholds) {
             final List<KeyRange<ByteBuffer>> ranges = new ArrayList<>();
-            for (final LmdbKeyRange range : stroomRanges) {
-                final KeyRange<ByteBuffer> fixed = fixedLmdbjavaRange.apply(threshold);
-                ranges.add(fixed != null
-                        ? fixed
-                        : toLmdbjava(range, threshold));
+            for (int i = 0; i < count; i++) {
+                ranges.add(range.apply(i, threshold));
             }
             final String label = hasEnd
                     ? "lmdbjava " + name + " " + thresholdName(threshold)
@@ -183,8 +153,8 @@ class TestLmdbIterableBenchmark {
                 for (int it = 0; it < iterations; it++) {
                     long entries = 0;
                     try (final Txn<ByteBuffer> txn = env.txnRead()) {
-                        for (final KeyRange<ByteBuffer> range : ranges) {
-                            try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(txn, range)) {
+                        for (final KeyRange<ByteBuffer> keyRange : ranges) {
+                            try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(txn, keyRange)) {
                                 for (final KeyVal<ByteBuffer> keyVal : iterable) {
                                     entries += keyVal.key().get(0) + 1 - keyVal.key().get(0);
                                 }
@@ -200,8 +170,8 @@ class TestLmdbIterableBenchmark {
                     for (int it = 0; it < iterations; it++) {
                         final AtomicLong entries = new AtomicLong();
                         try (final Txn<ByteBuffer> txn = env.txnRead()) {
-                            for (final KeyRange<ByteBuffer> range : ranges) {
-                                dbi.forEach(txn, range, (k, v) -> entries.incrementAndGet());
+                            for (final KeyRange<ByteBuffer> keyRange : ranges) {
+                                dbi.forEach(txn, keyRange, (k, v) -> entries.incrementAndGet());
                             }
                         }
                         assertThat(entries.get()).isEqualTo(expectedEntries);
@@ -211,8 +181,8 @@ class TestLmdbIterableBenchmark {
                     for (int it = 0; it < iterations; it++) {
                         final AtomicLong entries = new AtomicLong();
                         try (final Txn<ByteBuffer> txn = env.txnRead()) {
-                            for (final KeyRange<ByteBuffer> range : ranges) {
-                                LmdbIteration.forEach(txn, dbi, range, (k, v) -> entries.incrementAndGet());
+                            for (final KeyRange<ByteBuffer> keyRange : ranges) {
+                                LmdbIteration.forEach(txn, dbi, keyRange, (k, v) -> entries.incrementAndGet());
                             }
                         }
                         assertThat(entries.get()).isEqualTo(expectedEntries);
@@ -232,26 +202,7 @@ class TestLmdbIterableBenchmark {
             prefixes.add(key(o));
         }
 
-        cases.add(TimedCase.of("Stroom seek first", (round, iterations) -> {
-            for (int it = 0; it < iterations; it++) {
-                long found = 0;
-                try (final Txn<ByteBuffer> txn = env.txnRead()) {
-                    for (int i = 0; i < lookups; i++) {
-                        try (final LmdbIterable iterable = LmdbIterable.create(txn, dbi,
-                                LmdbKeyRange.builder().start(seeks.get(i)).reverse().build())) {
-                            for (final LmdbEntry entry : iterable) {
-                                if (ByteBufferUtils.containsPrefix(entry.getKey(), prefixes.get(i))) {
-                                    found++;
-                                }
-                                break;
-                            }
-                        }
-                    }
-                }
-                assertThat(found).isEqualTo(lookups);
-            }
-        }));
-        // As Stroom does it: no stop key, test the prefix by hand.
+        // As Stroom did before lmdbjava 0.10: no stop key, test the prefix by hand.
         cases.add(TimedCase.of("lmdbjava seek first, prefix tested by hand", (round, iterations) -> {
             for (int it = 0; it < iterations; it++) {
                 long found = 0;
@@ -297,26 +248,16 @@ class TestLmdbIterableBenchmark {
         }
     }
 
-    private static KeyRange<ByteBuffer> toLmdbjava(final LmdbKeyRange range, final int threshold) {
-        return switch (range) {
-            case final LmdbKeyRange.Prefix prefix -> {
-                final KeyRange.PrefixBuilder<ByteBuffer> builder = KeyRange.builder()
-                        .prefix(prefix.prefix)
-                        .reverse(prefix.reverse);
-                yield (threshold == DEFAULT
-                        ? builder
-                        : builder.addressThreshold(threshold)).build();
-            }
-            case final LmdbKeyRange.Range r -> threshold(KeyRange.builder()
-                    .start(r.start, r.startInclusive)
-                    .stop(r.stop, r.stopInclusive)
-                    .reverse(r.reverse), threshold).build();
-            default -> throw new IllegalArgumentException(range.toString());
-        };
-    }
-
     private static KeyRange.RangeBuilder<ByteBuffer> threshold(final KeyRange.RangeBuilder<ByteBuffer> builder,
                                                                final int threshold) {
+        return threshold == DEFAULT
+                ? builder
+                : builder.addressThreshold(threshold);
+    }
+
+    private static KeyRange.PrefixBuilder<ByteBuffer> prefixThreshold(
+            final KeyRange.PrefixBuilder<ByteBuffer> builder,
+            final int threshold) {
         return threshold == DEFAULT
                 ? builder
                 : builder.addressThreshold(threshold);

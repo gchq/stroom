@@ -24,14 +24,32 @@ import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ref.StoredValues;
+import stroom.util.io.ByteSize;
 
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.Dbi;
+import org.lmdbjava.DbiFlags;
+import org.lmdbjava.Env;
+import org.lmdbjava.Txn;
+
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class TestLmdbRowKeyFactoryFactory {
+
+    private static final HexFormat HEX = HexFormat.of();
 
 //    @Test
 //    void testFlatGroupedLmdbRowKeyFactory() {
@@ -68,7 +86,7 @@ public class TestLmdbRowKeyFactoryFactory {
 
 //    @Test
 //    void testNestedGroupedLmdbRowKeyFactory() {
-//        final LmdbRowKeyFactory keyFactory = new NestedGroupedLmdbRowKeyFactory(
+//        final LmdbRowKeyFactory keyFactory = new LmdbRowKeyFactoryFactory.NestedGroupedLmdbRowKeyFactory(
 //                getByteBufferFactory(),
 //                getUniqueIdProvider(),
 //                getCompiledDepths(),
@@ -113,6 +131,81 @@ public class TestLmdbRowKeyFactoryFactory {
 //        keyFactory.makeUnique(lmdbKV);
 //        System.out.println(ByteBufferUtils.byteBufferToString(lmdbKV.key()));
 //    }
+
+    /// The child range of a group is every key that starts with the group's depth and hashes. It
+    /// was built as up to the last hash plus one, which wrapped round for a hash of -1 and gave a
+    /// backwards range.
+    @ParameterizedTest
+    @ValueSource(longs = {5L, -1L, Long.MAX_VALUE, Long.MIN_VALUE})
+    void testNestedGroupedChildKeyRange(final long groupHash, @TempDir final Path tempDir) {
+        final LmdbRowKeyFactory keyFactory = new LmdbRowKeyFactoryFactory.NestedGroupedLmdbRowKeyFactory(
+                getByteBufferFactory(),
+                getUniqueIdProvider(),
+                getCompiledDepths(),
+                getStoredValueKeyFactory(groupHash));
+        final Key parent = new Key(0, List.of(new GroupKeyPart(Val.of("one"))));
+        // Children are one deeper than the parent.
+        final byte childDepth = (byte) 1;
+        final List<String> children = List.of(
+                childKey(childDepth, groupHash),
+                childKey(childDepth, groupHash, 0L),
+                childKey(childDepth, groupHash, -1L));
+        final List<String> others = List.of(
+                childKey((byte) 0, groupHash, 7L),
+                childKey((byte) 2, groupHash, 7L),
+                childKey(childDepth, groupHash - 1, 7L),
+                childKey(childDepth, groupHash + 1, 7L));
+
+        try (final Env<ByteBuffer> env = Env.builder()
+                .mapSize(ByteSize.ofMebibytes(1).getBytes())
+                .open(tempDir)) {
+            final Dbi<ByteBuffer> dbi = env.dbiBuilder()
+                    .name("test")
+                    .defaultComparator()
+                    .flags(DbiFlags.MDB_CREATE)
+                    .open();
+            try (final Txn<ByteBuffer> txn = env.txnWrite()) {
+                for (final String key : concat(children, others)) {
+                    dbi.put(txn, direct(HEX.parseHex(key)), ByteBuffer.allocateDirect(0));
+                }
+                txn.commit();
+            }
+
+            final List<String> found = new ArrayList<>();
+            keyFactory.createChildKeyRange(parent, keyRange -> {
+                try (final Txn<ByteBuffer> txn = env.txnRead();
+                        final CursorIterable<ByteBuffer> iterable = dbi.iterate(txn, keyRange)) {
+                    for (final KeyVal<ByteBuffer> keyVal : iterable) {
+                        final byte[] bytes = new byte[keyVal.key().remaining()];
+                        keyVal.key().duplicate().get(bytes);
+                        found.add(HEX.formatHex(bytes));
+                    }
+                }
+            });
+            assertThat(found).containsExactlyInAnyOrderElementsOf(children);
+        }
+    }
+
+    private static String childKey(final byte depth, final long... longs) {
+        final ByteBuffer buffer = ByteBuffer.allocate(Byte.BYTES + longs.length * Long.BYTES);
+        buffer.put(depth);
+        for (final long value : longs) {
+            buffer.putLong(value);
+        }
+        return HEX.formatHex(buffer.array());
+    }
+
+    private static List<String> concat(final List<String> first, final List<String> second) {
+        final List<String> all = new ArrayList<>(first);
+        all.addAll(second);
+        return all;
+    }
+
+    private static ByteBuffer direct(final byte[] bytes) {
+        final ByteBuffer buffer = ByteBuffer.allocateDirect(bytes.length);
+        buffer.put(bytes);
+        return buffer.flip();
+    }
 
     private void testNonTimeGroupedChildKeyRange(final LmdbRowKeyFactory keyFactory) {
         keyFactory.createChildKeyRange(Key.ROOT_KEY, keyRange -> {
@@ -171,6 +264,10 @@ public class TestLmdbRowKeyFactoryFactory {
     }
 
     private StoredValueKeyFactory getStoredValueKeyFactory() {
+        return getStoredValueKeyFactory(0);
+    }
+
+    private StoredValueKeyFactory getStoredValueKeyFactory(final long groupHash) {
         return new StoredValueKeyFactory() {
             @Override
             public Val[] getGroupValues(final int depth, final StoredValues storedValues) {
@@ -184,7 +281,7 @@ public class TestLmdbRowKeyFactoryFactory {
 
             @Override
             public long hash(final Val[] groupValues) {
-                return 0;
+                return groupHash;
             }
 
             @Override

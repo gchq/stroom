@@ -18,16 +18,18 @@ package stroom.lmdb2;
 
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.LmdbIteration;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbKeyRange;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Dbi;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -68,16 +70,11 @@ public class LmdbKeySequence {
         // Iterate over all entries with the same hash. Will only be one unless
         // we get a hash clash. Have to use a cursor as entries can be deleted, thus leaving
         // gaps in the seq numbers.
-        final LmdbKeyRange keyRange = LmdbKeyRange.builder().start(rowKey).build();
-        try (final LmdbIterable iterable = LmdbIterable.create(writeTxn, dbi, keyRange)) {
-            for (final LmdbEntry entry : iterable) {
-                final ByteBuffer key = entry.getKey();
-                final ByteBuffer val = entry.getVal();
-
-                // Stop iterating if we go beyond the prefix.
-                if (!ByteBufferUtils.containsPrefix(key, rowKey)) {
-                    break;
-                }
+        try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(writeTxn, KeyRange.prefix(rowKey))) {
+            for (final KeyVal<ByteBuffer> entry : iterable) {
+                ThreadUtil.checkInterrupt();
+                final ByteBuffer key = entry.key();
+                final ByteBuffer val = entry.val();
 
                 // See if the value is the same as ours
                 if (val.equals(rowValue)) {
@@ -107,23 +104,16 @@ public class LmdbKeySequence {
                        final ByteBuffer rowKey,
                        final Predicate<ByteBuffer> valueMatchPredicate) {
         // Iterate forward from the key onwards until we find a match to delete.
-        final LmdbKeyRange keyRange = LmdbKeyRange.builder().start(rowKey).build();
-        try (final LmdbIterable iterable = LmdbIterable.create(writeTxn, dbi, keyRange)) {
+        try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(writeTxn, KeyRange.prefix(rowKey))) {
             // Iterate over all entries with the same hash. Will only be one unless
             // we get a hash clash. Have to use a cursor as entries can be deleted, thus leaving
             // gaps in the seq numbers.
-            final Iterator<LmdbEntry> iterator = iterable.iterator();
+            final Iterator<KeyVal<ByteBuffer>> iterator = LmdbIteration.iterator(iterable);
             while (iterator.hasNext()) {
-                final LmdbEntry cursorKeyVal = iterator.next();
-                final ByteBuffer key = cursorKeyVal.getKey();
-
-                // Stop iterating if we go beyond the prefix.
-                if (!ByteBufferUtils.containsPrefix(key, rowKey)) {
-                    break;
-                }
+                final KeyVal<ByteBuffer> cursorKeyVal = iterator.next();
 
                 // See if the value is the same as ours
-                if (valueMatchPredicate.test(cursorKeyVal.getVal())) {
+                if (valueMatchPredicate.test(cursorKeyVal.val())) {
                     // Found our value, delete it
                     LOGGER.debug("Deleted via iterator {}", cursorKeyVal);
                     iterator.remove();

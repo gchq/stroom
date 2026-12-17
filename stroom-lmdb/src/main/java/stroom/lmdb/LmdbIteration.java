@@ -18,6 +18,7 @@ package stroom.lmdb;
 
 import stroom.util.concurrent.ThreadUtil;
 
+import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.EntryConsumer;
@@ -25,6 +26,7 @@ import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
+import java.util.Iterator;
 import java.util.Objects;
 import java.util.stream.Stream;
 
@@ -77,5 +79,34 @@ public final class LmdbIteration {
                                                     final KeyRange<ByteBuffer> range) {
         return dbi.stream(txn, range)
                 .peek(keyVal -> ThreadUtil.checkInterrupt());
+    }
+
+    /// An iterator over a [CursorIterable] whose [Iterator#hasNext()] checks for thread
+    /// interruption first. For code that hands an iterator on rather than looping itself.
+    ///
+    /// [Iterator#remove()] deletes the entry [Iterator#next()] last returned, as lmdbjava's does.
+    ///
+    /// @param iterable The open iterable to read. Closing it is the caller's job.
+    /// @return The iterator. Its [Iterator#hasNext()] throws
+    /// [stroom.util.concurrent.UncheckedInterruptedException] if the thread has been interrupted.
+    public static Iterator<KeyVal<ByteBuffer>> iterator(final CursorIterable<ByteBuffer> iterable) {
+        final Iterator<KeyVal<ByteBuffer>> iterator = iterable.iterator();
+        return new Iterator<>() {
+            @Override
+            public boolean hasNext() {
+                ThreadUtil.checkInterrupt();
+                return iterator.hasNext();
+            }
+
+            @Override
+            public KeyVal<ByteBuffer> next() {
+                return iterator.next();
+            }
+
+            @Override
+            public void remove() {
+                iterator.remove();
+            }
+        };
     }
 }

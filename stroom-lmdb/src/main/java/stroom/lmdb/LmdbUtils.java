@@ -19,7 +19,6 @@ package stroom.lmdb;
 import stroom.bytebuffer.ByteBufferPool;
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.lmdb.serde.Serde;
-import stroom.lmdb.stream.LmdbIterable;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -27,6 +26,7 @@ import stroom.util.logging.LogUtil;
 import jakarta.xml.bind.DatatypeConverter;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.Env;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.BufferOverflowException;
@@ -259,7 +259,7 @@ public class LmdbUtils {
                 getEntryCount(env, txn, dbi), new String(dbi.name())));
 
         // loop over all DB entries
-        LmdbIterable.iterate(txn, dbi, (key, val) ->
+        LmdbIteration.forEach(txn, dbi, KeyRange.all(), (key, val) ->
                 stringBuilder.append(LogUtil.message("\n  key: [{}] - value [{}]",
                         keyToStringFunc.apply(key),
                         valueToStringFunc.apply(val))));

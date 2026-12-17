@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package stroom.lmdb.stream;
+package stroom.lmdb;
 
 import java.lang.reflect.Field;
 

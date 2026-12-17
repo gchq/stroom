@@ -16,9 +16,7 @@
 
 package stroom.query.common.v2;
 
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbKeyRange;
+import stroom.lmdb.LmdbIteration;
 import stroom.lmdb2.LmdbDb;
 import stroom.lmdb2.LmdbEnv;
 import stroom.lmdb2.ReadTxn;
@@ -34,7 +32,10 @@ import stroom.util.logging.LambdaLoggerFactory;
 import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.Output;
 import net.openhft.hashing.LongHashFunction;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.EnvFlags;
+import org.lmdbjava.KeyRange;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -255,14 +256,14 @@ public final class JoinTable implements AutoCloseable {
         prefix.clear();
         prefix.putLong(hash(key));
         prefix.flip();
-        final LmdbKeyRange keyRange = LmdbKeyRange.builder().prefix(prefix).build();
+        final KeyRange<ByteBuffer> keyRange = KeyRange.prefix(prefix);
         final int[] count = {0};
         read(keyRange, entry -> {
-            try (final KryoDataReader reader = new KryoDataReader(new ByteBufferInput(entry.getVal()))) {
+            try (final KryoDataReader reader = new KryoDataReader(new ByteBufferInput(entry.val()))) {
                 if (key.equals(reader.readString())) {
                     count[0]++;
                     if (noteMatched) {
-                        noteMatched(getRowNumber(entry.getKey()));
+                        noteMatched(getRowNumber(entry.key()));
                     }
                     if (consumer != null) {
                         consumer.accept(ValSerialiser.readArray(reader));
@@ -276,13 +277,13 @@ public final class JoinTable implements AutoCloseable {
 
     // Reads the entries in the key range, in key order, in one read transaction, passing each to the
     // reader until it returns false or there are no more. The table can't be closed while they are read.
-    private void read(final LmdbKeyRange keyRange, final Predicate<LmdbEntry> reader) {
+    private void read(final KeyRange<ByteBuffer> keyRange, final Predicate<KeyVal<ByteBuffer>> reader) {
         closeLock.readLock().lock();
         try {
             checkNotClosed();
             try (final ReadTxn readTxn = env.readTxn();
-                    final LmdbIterable iterable = LmdbIterable.create(readTxn.get(), db.getDbi(), keyRange)) {
-                final Iterator<LmdbEntry> iterator = iterable.iterator();
+                    final CursorIterable<ByteBuffer> iterable = db.getDbi().iterate(readTxn.get(), keyRange)) {
+                final Iterator<KeyVal<ByteBuffer>> iterator = LmdbIteration.iterator(iterable);
                 boolean more = true;
                 while (more && iterator.hasNext()) {
                     more = reader.test(iterator.next());
@@ -400,16 +401,16 @@ public final class JoinTable implements AutoCloseable {
 
     // Reads up to a batch of rows, in key order, after the given LMDB key, or from the start.
     private List<RowEntry> readBatch(final ByteBuffer after) {
-        final LmdbKeyRange keyRange = after == null
-                ? LmdbKeyRange.all()
-                : LmdbKeyRange.builder().start(after, false).build();
+        final KeyRange<ByteBuffer> keyRange = after == null
+                ? KeyRange.all()
+                : KeyRange.builder().startExclusive(after).build();
         final List<RowEntry> batch = new ArrayList<>(ROWS_PER_BATCH);
         read(keyRange, entry -> {
             // LMDB's buffers are only valid in the transaction, so the key is copied.
             final ByteBuffer lmdbKey = ByteBuffer.allocateDirect(KEY_LENGTH);
-            lmdbKey.put(entry.getKey().duplicate());
+            lmdbKey.put(entry.key().duplicate());
             lmdbKey.flip();
-            try (final KryoDataReader reader = new KryoDataReader(new ByteBufferInput(entry.getVal()))) {
+            try (final KryoDataReader reader = new KryoDataReader(new ByteBufferInput(entry.val()))) {
                 final String key = reader.readString();
                 batch.add(new RowEntry(lmdbKey, key, ValSerialiser.readArray(reader)));
             }

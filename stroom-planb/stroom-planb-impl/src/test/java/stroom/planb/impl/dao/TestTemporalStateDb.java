@@ -360,6 +360,72 @@ class TestTemporalStateDb {
         }
     }
 
+    /// getState reads back from the requested time to the start of the key's own entries. Entries of
+    /// the keys either side, and the key's own later entries, must never be returned.
+    @Test
+    void testGetStateStaysWithinItsKey(@TempDir final Path tempDir) {
+        final Instant t0 = Instant.parse("2000-01-01T00:00:00.000Z");
+        // Plain string keys, so keys sort by their text and "a" and "c" are next to "b".
+        final PlanBDoc doc = getDoc(new TemporalStateSettings.Builder()
+                .maxStoreSize(ByteSize.ofGibibytes(1).getBytes())
+                .keySchema(new TemporalStateKeySchema.Builder()
+                        .keyType(KeyType.TERMINATED_STRING)
+                        .build())
+                .build());
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc, false)) {
+            db.write(writer -> {
+                // "a" sorts just below "b" and has entries at every time; "c" just above it.
+                for (int hour = 0; hour <= 5; hour++) {
+                    insertState(db, writer, "a", t0, hour);
+                }
+                for (final int hour : new int[]{1, 2, 3}) {
+                    insertState(db, writer, "b", t0, hour);
+                }
+                for (final int hour : new int[]{0, 5}) {
+                    insertState(db, writer, "c", t0, hour);
+                }
+            });
+        }
+
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc, true)) {
+            // Before the key's first entry: nothing, not "a"'s entry just below.
+            assertThat(getStateValue(db, "b", t0)).isNull();
+            assertThat(getStateValue(db, "b", t0.plusSeconds(3599))).isNull();
+            // On and between entries: the newest at or before the time, never the later ones.
+            assertThat(getStateValue(db, "b", t0.plusSeconds(3600))).isEqualTo("b@1");
+            assertThat(getStateValue(db, "b", t0.plusSeconds(2 * 3600 + 1))).isEqualTo("b@2");
+            assertThat(getStateValue(db, "b", t0.plusSeconds(100 * 3600))).isEqualTo("b@3");
+            // The first and last keys in the store.
+            assertThat(getStateValue(db, "a", t0)).isEqualTo("a@0");
+            assertThat(getStateValue(db, "c", t0.plusSeconds(4 * 3600))).isEqualTo("c@0");
+            assertThat(getStateValue(db, "c", t0.plusSeconds(5 * 3600))).isEqualTo("c@5");
+            // Keys with no entries, between and beyond the stored ones.
+            assertThat(getStateValue(db, "bb", t0.plusSeconds(100 * 3600))).isNull();
+            assertThat(getStateValue(db, "d", t0.plusSeconds(100 * 3600))).isNull();
+        }
+    }
+
+    private static void insertState(final TemporalStateDb db,
+                                     final LmdbWriter writer,
+                                     final String key,
+                                     final Instant t0,
+                                     final int hour) {
+        final TemporalKey k = TemporalKey
+                .builder()
+                .prefix(KeyPrefix.create(key))
+                .time(t0.plusSeconds(hour * 3600L))
+                .build();
+        db.insert(writer, new TemporalState(k, ValString.create(key + "@" + hour)));
+    }
+
+    private static String getStateValue(final TemporalStateDb db, final String key, final Instant time) {
+        final TemporalState state = db.getState(
+                new TemporalStateRequest(new TemporalKey(KeyPrefix.create(key), time)));
+        return state == null
+                ? null
+                : state.val().toString();
+    }
+
     @TestFactory
     Collection<DynamicTest> testMultiWrite() {
         return createMultiKeyTest(1, false);

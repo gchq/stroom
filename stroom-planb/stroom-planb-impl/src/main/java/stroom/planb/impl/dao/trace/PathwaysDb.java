@@ -17,8 +17,7 @@
 package stroom.planb.impl.dao.trace;
 
 import stroom.bytebuffer.impl6.ByteBuffers;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbIterable.EntryConsumer;
+import stroom.lmdb.LmdbIteration;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.HashClashCommitRunnable;
 import stroom.planb.impl.dao.LmdbWriter;
@@ -30,6 +29,8 @@ import stroom.util.logging.LogUtil;
 
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.EntryConsumer;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.Txn;
 
@@ -130,7 +131,7 @@ public class PathwaysDb implements AutoCloseable {
             writer.tryCommit();
         }
 
-        public void iterate(final EntryConsumer consumer) {
+        public void iterate(final EntryConsumer<ByteBuffer> consumer) {
             env.read(txn -> {
                 iterate(txn, consumer);
                 return null;
@@ -138,8 +139,8 @@ public class PathwaysDb implements AutoCloseable {
         }
 
         public void iterate(final Txn<ByteBuffer> txn,
-                            final EntryConsumer consumer) {
-            LmdbIterable.iterate(txn, dbi, consumer);
+                            final EntryConsumer<ByteBuffer> consumer) {
+            LmdbIteration.forEach(txn, dbi, KeyRange.all(), consumer);
         }
 
         public <R> R get(final Txn<ByteBuffer> txn,

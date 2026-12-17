@@ -14,16 +14,13 @@
  * limitations under the License.
  */
 
-package stroom.lmdb.stream;
+package stroom.lmdb;
 
-import stroom.bytebuffer.ByteBufferUtils;
 import stroom.util.io.ByteSize;
 
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.io.TempDir;
 import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
@@ -42,18 +39,17 @@ import java.util.List;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// Checks that lmdbjava's [KeyRange] returns the right entries, in the right order, for every range
-/// shape Stroom uses, and that Stroom's own [LmdbKeyRange] agrees, before the Stroom classes are
-/// replaced. Both are checked against a model worked out from the sorted list of keys.
+/// shape Stroom uses, against a model worked out from the sorted list of keys. Stroom used its own
+/// range classes until lmdbjava 0.10; this test checked both before they were replaced.
 ///
 /// The keys are 1 to 3 bytes long and made from bytes either side of 0x80, so unsigned order,
 /// shorter-key-first order and prefixes ending in 0xFF are all covered. Each lmdbjava range is read
 /// with ending by address off, after one entry, after 32 entries, with no threshold of its own (so
 /// lmdbjava's default applies), and in a write transaction (where it never applies). It needs
 /// lmdbjava's default thresholds, so it runs in a JVM of its own: stroom-lmdb's lmdbjavaRangeTest task.
-class TestLmdbKeyRange {
+class TestKeyRange {
 
     private static final byte[] BYTES = {0x00, 0x01, 0x7F, (byte) 0x80, (byte) 0x81, (byte) 0xFE, (byte) 0xFF};
     private static final HexFormat HEX = HexFormat.of();
@@ -65,14 +61,12 @@ class TestLmdbKeyRange {
     private static List<byte[]> bounds;
     // Every key, in LMDB's default order (unsigned bytes, then shorter first).
     private static List<byte[]> sortedKeys;
-    // Ranges where Stroom's own classes disagree with the model.
-    private final List<String> stroomMismatches = new ArrayList<>();
 
     @BeforeAll
     static void setUp(@TempDir final Path tempDir) {
         // Runs in its own JVM (stroom-lmdb's lmdbjavaRangeTest task), as the test task turns ending
         // by address off for every range.
-        LmdbJavaThresholds.assertDefaults(TestLmdbKeyRange.class.getSimpleName());
+        LmdbJavaThresholds.assertDefaults(TestKeyRange.class.getSimpleName());
         env = Env.builder()
                 .mapSize(ByteSize.ofMebibytes(4).getBytes())
                 .open(tempDir);
@@ -127,12 +121,8 @@ class TestLmdbKeyRange {
     @Test
     void testAll() {
         for (final boolean reverse : new boolean[]{false, true}) {
-            final LmdbKeyRange stroomRange = reverse
-                    ? LmdbKeyRange.allReverse()
-                    : LmdbKeyRange.all();
             check("all reverse=" + reverse,
                     model(null, false, null, false, reverse),
-                    stroomRange,
                     // A range with no end has no address threshold to set.
                     threshold -> KeyRange.builder().reverse(reverse).build());
         }
@@ -145,10 +135,6 @@ class TestLmdbKeyRange {
                 for (final boolean reverse : new boolean[]{false, true}) {
                     check(describe(start, inclusive, null, false, reverse),
                             model(start, inclusive, null, false, reverse),
-                            LmdbKeyRange.builder()
-                                    .start(direct(start), inclusive)
-                                    .reverse(reverse)
-                                    .build(),
                             threshold -> withThreshold(KeyRange.builder()
                                     .start(direct(start), inclusive)
                                     .reverse(reverse), threshold).build());
@@ -164,10 +150,6 @@ class TestLmdbKeyRange {
                 for (final boolean reverse : new boolean[]{false, true}) {
                     check(describe(null, false, stop, inclusive, reverse),
                             model(null, false, stop, inclusive, reverse),
-                            LmdbKeyRange.builder()
-                                    .stop(direct(stop), inclusive)
-                                    .reverse(reverse)
-                                    .build(),
                             threshold -> withThreshold(KeyRange.builder()
                                     .stop(direct(stop), inclusive)
                                     .reverse(reverse), threshold).build());
@@ -196,15 +178,8 @@ class TestLmdbKeyRange {
                                             .stop(direct(stop), stopInclusive)
                                             .reverse(reverse), threshold).build();
                             if (isWrongWay) {
-                                // Stroom refuses a wrong-way range; lmdbjava returns nothing (decision 2).
+                                // A wrong-way range returns nothing (decision 2).
                                 wrongWay++;
-                                assertThatThrownBy(() -> LmdbKeyRange.builder()
-                                        .start(direct(start), startInclusive)
-                                        .stop(direct(stop), stopInclusive)
-                                        .reverse(reverse)
-                                        .build())
-                                        .as(description)
-                                        .isInstanceOf(IllegalStateException.class);
                                 for (final int threshold : thresholds()) {
                                     assertThat(readLmdbjava(lmdbjavaRange, threshold, false))
                                             .as(description)
@@ -213,11 +188,6 @@ class TestLmdbKeyRange {
                             } else {
                                 check(description,
                                         model(start, startInclusive, stop, stopInclusive, reverse),
-                                        LmdbKeyRange.builder()
-                                                .start(direct(start), startInclusive)
-                                                .stop(direct(stop), stopInclusive)
-                                                .reverse(reverse)
-                                                .build(),
                                         lmdbjavaRange);
                             }
                         }
@@ -226,7 +196,6 @@ class TestLmdbKeyRange {
             }
         }
         assertThat(wrongWay).isPositive();
-        assertThat(stroomMismatches).isEmpty();
     }
 
     @Test
@@ -237,30 +206,16 @@ class TestLmdbKeyRange {
             for (final boolean reverse : new boolean[]{false, true}) {
                 check("prefix " + HEX.formatHex(prefix) + " reverse=" + reverse,
                         prefixModel(prefix, reverse),
-                        LmdbKeyRange.builder()
-                                .prefix(direct(prefix))
-                                .reverse(reverse)
-                                .build(),
                         threshold -> withThreshold(KeyRange.builder()
                                 .prefix(direct(prefix))
                                 .reverse(reverse), threshold).build());
             }
         }
-        // Two faults in Stroom's own prefix iterators, neither reached by Stroom code; lmdbjava gets
-        // both right:
-        // - In reverse it seeks to the prefix plus one but leaves trailing 0xFF bytes in place
-        //   (00FF becomes 01FF, not 01), so it starts too high and can find nothing.
-        // - Forward, an empty prefix is passed to LMDB as a seek key, which LMDB rejects.
-        assertThat(stroomMismatches).containsExactlyInAnyOrder(
-                "prefix 00ff reverse=true",
-                "prefix 7fff reverse=true",
-                "prefix 80ff reverse=true",
-                "prefix feff reverse=true",
-                "prefix  reverse=false threw BadValueSizeException");
     }
 
-    /// The TemporalStateDb and SessionDb pattern: read backwards from a seek key and stop at the
-    /// first key without the prefix, which lmdbjava does as a bounded reverse range.
+    /// The TemporalStateDb and SessionDb pattern: read backwards from a seek key that starts with a
+    /// prefix as far as the prefix, as a bounded reverse range. It must return what their old code
+    /// did: read backwards from the seek key and stop at the first key without the prefix.
     @Test
     void testReverseSeekBoundedByPrefix() {
         int count = 0;
@@ -269,8 +224,8 @@ class TestLmdbKeyRange {
                 final byte[] seek = concat(prefix, suffix);
                 count++;
                 final List<String> expected = model(seek, true, prefix, true, true);
-                assertThat(readStroomUntilPrefixEnds(seek, prefix))
-                        .as("Stroom seek " + HEX.formatHex(seek) + " prefix " + HEX.formatHex(prefix))
+                assertThat(untilPrefixEndsModel(seek, prefix))
+                        .as("seek " + HEX.formatHex(seek) + " prefix " + HEX.formatHex(prefix))
                         .isEqualTo(expected);
                 for (final int threshold : thresholds()) {
                     for (final boolean write : new boolean[]{false, true}) {
@@ -290,25 +245,9 @@ class TestLmdbKeyRange {
         assertThat(count).isPositive();
     }
 
-    @AfterEach
-    void checkNoOtherMismatches(final TestInfo testInfo) {
-        // testPrefix checks its own known mismatches.
-        if (!testInfo.getDisplayName().startsWith("testPrefix")) {
-            assertThat(stroomMismatches).isEmpty();
-        }
-    }
-
     private void check(final String description,
                        final List<String> expected,
-                       final LmdbKeyRange stroomRange,
                        final Function<Integer, KeyRange<ByteBuffer>> lmdbjavaRange) {
-        try {
-            if (!readStroom(stroomRange).equals(expected)) {
-                stroomMismatches.add(description);
-            }
-        } catch (final RuntimeException e) {
-            stroomMismatches.add(description + " threw " + e.getClass().getSimpleName());
-        }
         for (final int threshold : thresholds()) {
             for (final boolean write : new boolean[]{false, true}) {
                 assertThat(readLmdbjava(lmdbjavaRange, threshold, write))
@@ -375,31 +314,19 @@ class TestLmdbKeyRange {
         return reverse ? keys.reversed() : keys;
     }
 
-    private static List<String> readStroom(final LmdbKeyRange range) {
+    /// The keys read backwards from `seek`, stopping at the first key that does not start with
+    /// `prefix`, worked out from the sorted key list.
+    private static List<String> untilPrefixEndsModel(final byte[] seek, final byte[] prefix) {
         final List<String> keys = new ArrayList<>();
-        try (final Txn<ByteBuffer> txn = env.txnRead();
-                final LmdbIterable iterable = LmdbIterable.create(txn, dbi, range)) {
-            for (final LmdbEntry entry : iterable) {
-                keys.add(hex(entry.getKey()));
+        for (final byte[] key : sortedKeys.reversed()) {
+            if (Arrays.compareUnsigned(key, seek) > 0) {
+                continue;
             }
-        }
-        return keys;
-    }
-
-    private static List<String> readStroomUntilPrefixEnds(final byte[] seek, final byte[] prefix) {
-        final ByteBuffer prefixBuffer = direct(prefix);
-        final List<String> keys = new ArrayList<>();
-        try (final Txn<ByteBuffer> txn = env.txnRead();
-                final LmdbIterable iterable = LmdbIterable.create(txn, dbi, LmdbKeyRange.builder()
-                        .start(direct(seek))
-                        .reverse()
-                        .build())) {
-            for (final LmdbEntry entry : iterable) {
-                if (!ByteBufferUtils.containsPrefix(entry.getKey(), prefixBuffer)) {
-                    break;
-                }
-                keys.add(hex(entry.getKey()));
+            if (key.length < prefix.length
+                || !Arrays.equals(key, 0, prefix.length, prefix, 0, prefix.length)) {
+                break;
             }
+            keys.add(HEX.formatHex(key));
         }
         return keys;
     }

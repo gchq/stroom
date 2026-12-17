@@ -18,8 +18,6 @@ package stroom.query.common.v2;
 
 import stroom.bytebuffer.impl6.ByteBufferFactory;
 import stroom.dictionary.api.WordListProvider;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbKeyRange;
 import stroom.lmdb2.LmdbDb;
 import stroom.lmdb2.LmdbEnv;
 import stroom.lmdb2.ReadTxn;
@@ -61,8 +59,10 @@ import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 import jakarta.inject.Provider;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Env.MapFullException;
 import org.lmdbjava.EnvFlags;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.LmdbException;
 import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
@@ -378,7 +378,7 @@ public class LmdbDataStore implements DataStore {
         lmdbRowKeyFactory.createChildKeyRange(Key.ROOT_KEY, keyRange ->
                 readContext.read(keyRange, iterator -> {
                     while (iterator.hasNext() && !Thread.currentThread().isInterrupted()) {
-                        final ByteBuffer valueBuffer = iterator.next().getVal();
+                        final ByteBuffer valueBuffer = iterator.next().val();
                         do {
                             final StoredValues storedValues = readValues(valueBuffer);
                             final Long windowKey = windowKeyGenerator.getWindowKey(storedValues);
@@ -763,9 +763,9 @@ public class LmdbDataStore implements DataStore {
                 deleteCommand.getParentKey(), deleteCommand.getTimeFilter(), keyRange -> {
                     final boolean[] rowsDeleted = new boolean[1];
                     storedWindowExtent.beginCommit();
-                    try (final Stream<LmdbEntry> stream = db.stream(writeTxn, keyRange)) {
+                    try (final Stream<KeyVal<ByteBuffer>> stream = db.stream(writeTxn, keyRange)) {
                         stream.forEach(entry -> {
-                            final ByteBuffer keyBuffer = entry.getKey();
+                            final ByteBuffer keyBuffer = entry.key();
                             if (keyBuffer.limit() > 1) {
                                 db.delete(writeTxn, keyBuffer);
                                 rowsDeleted[0] = true;
@@ -1328,9 +1328,9 @@ public class LmdbDataStore implements DataStore {
                            iterator.hasNext() &&
                            !Thread.currentThread().isInterrupted()) {
 
-                        final LmdbEntry keyVal = iterator.next();
-                        final ByteBuffer keyBuffer = keyVal.getKey();
-                        final ByteBuffer valueBuffer = keyVal.getVal();
+                        final KeyVal<ByteBuffer> keyVal = iterator.next();
+                        final ByteBuffer keyBuffer = keyVal.key();
+                        final ByteBuffer valueBuffer = keyVal.val();
 
                         // If we are just counting the total results from this point then we don't need to
                         // deserialise unless we are hiding rows.
@@ -1479,10 +1479,10 @@ public class LmdbDataStore implements DataStore {
                 final AtomicLong totalRowCount = new AtomicLong();
                 while (iterator.hasNext()
                        && !Thread.currentThread().isInterrupted()) {
-                    final LmdbEntry keyVal = iterator.next();
+                    final KeyVal<ByteBuffer> keyVal = iterator.next();
 
-                    final ByteBuffer keyBuffer = keyVal.getKey();
-                    final ByteBuffer valueBuffer = keyVal.getVal();
+                    final ByteBuffer keyBuffer = keyVal.key();
+                    final ByteBuffer valueBuffer = keyVal.val();
                     boolean isFirstValue = true;
                     // It is possible to have no actual values, e.g. if you have just one col of
                     // 'currentUser()' so we still need to create and add an empty storedValues
@@ -1581,13 +1581,13 @@ public class LmdbDataStore implements DataStore {
             this.timeFilter = timeFilter;
         }
 
-        public <R> R readResult(final LmdbKeyRange keyRange,
-                                final Function<Iterator<LmdbEntry>, R> iteratorConsumer) {
+        public <R> R readResult(final KeyRange<ByteBuffer> keyRange,
+                                final Function<Iterator<KeyVal<ByteBuffer>>, R> iteratorConsumer) {
             return db.iterateResult(readTxn, keyRange, iteratorConsumer);
         }
 
-        public void read(final LmdbKeyRange keyRange,
-                         final Consumer<Iterator<LmdbEntry>> iteratorConsumer) {
+        public void read(final KeyRange<ByteBuffer> keyRange,
+                         final Consumer<Iterator<KeyVal<ByteBuffer>>> iteratorConsumer) {
             db.iterate(readTxn, keyRange, iteratorConsumer);
         }
 

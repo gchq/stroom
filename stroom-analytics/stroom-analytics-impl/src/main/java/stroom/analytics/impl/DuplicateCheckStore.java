@@ -25,8 +25,6 @@ import stroom.bytebuffer.impl6.ByteBufferFactory;
 import stroom.bytebuffer.impl6.ByteBufferPoolOutput;
 import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.lmdb.LmdbConfig;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
 import stroom.lmdb2.AbstractTxn;
 import stroom.lmdb2.LmdbDb;
 import stroom.lmdb2.LmdbEnv;
@@ -37,6 +35,7 @@ import stroom.lmdb2.ReadTxn;
 import stroom.lmdb2.WriteTxn;
 import stroom.query.common.v2.DuplicateCheckStoreConfig;
 import stroom.query.common.v2.LmdbKV;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -48,6 +47,8 @@ import stroom.util.shared.ResultPage;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.unsafe.UnsafeByteBufferInput;
 import jakarta.inject.Provider;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.EnvFlags;
 import org.lmdbjava.PutFlags;
@@ -426,10 +427,11 @@ class DuplicateCheckStore {
             readColumnNames(txn, columnNames);
 
             long count = 0;
-            try (final LmdbIterable iterable = LmdbIterable.create(txn.get(), db.getDbi())) {
-                for (final LmdbEntry entry : iterable) {
+            try (final CursorIterable<ByteBuffer> iterable = db.getDbi().iterate(txn.get())) {
+                for (final KeyVal<ByteBuffer> entry : iterable) {
+                    ThreadUtil.checkInterrupt();
                     if (count >= pageRequest.getOffset()) {
-                        final ByteBuffer valBuffer = entry.getVal();
+                        final ByteBuffer valBuffer = entry.val();
                         results.add(duplicateCheckRowSerde.createDuplicateCheckRow(valBuffer));
                     }
                     count++;

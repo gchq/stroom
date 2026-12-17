@@ -16,13 +16,17 @@
 
 package stroom.lmdb;
 
+import stroom.bytebuffer.ByteBufferUtils;
 import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.io.ByteSize;
+import stroom.util.io.FileUtil;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
@@ -30,10 +34,17 @@ import org.lmdbjava.Env;
 import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -160,6 +171,71 @@ class TestLmdbIteration {
     }
 
     @Test
+    void testIteratorStopsWhenInterrupted() {
+        final List<String> seen = new ArrayList<>();
+        try (final Txn<ByteBuffer> txn = env.txnRead();
+                final CursorIterable<ByteBuffer> iterable = dbi.iterate(txn, KeyRange.all())) {
+            final Iterator<KeyVal<ByteBuffer>> iterator = LmdbIteration.iterator(iterable);
+            assertThatThrownBy(() -> {
+                while (iterator.hasNext()) {
+                    seen.add(toString(iterator.next().key()));
+                    if (seen.size() == 5) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            }).isInstanceOf(UncheckedInterruptedException.class);
+        }
+        assertThat(seen).hasSize(5);
+        Thread.interrupted();
+        assertThat(count(KeyRange.all())).isEqualTo(OUTER * INNER);
+    }
+
+    @Test
+    void testIteratorRemove() {
+        final ByteBuffer prefix = key(3);
+        try (final Txn<ByteBuffer> txn = env.txnWrite()) {
+            try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(txn, KeyRange.prefix(prefix))) {
+                final Iterator<KeyVal<ByteBuffer>> iterator = LmdbIteration.iterator(iterable);
+                int index = 0;
+                while (iterator.hasNext()) {
+                    iterator.next();
+                    // Remove every other entry.
+                    if (index++ % 2 == 0) {
+                        iterator.remove();
+                    }
+                }
+                assertThat(index).isEqualTo(INNER);
+            }
+            txn.commit();
+        }
+        assertThat(count(KeyRange.prefix(key(3)))).isEqualTo(INNER / 2);
+        assertThat(count(KeyRange.all())).isEqualTo(OUTER * INNER - (INNER + 1) / 2);
+    }
+
+    /// LmdbDataStore deletes rows by key, through the database, while it streams the same range in
+    /// the write transaction. LMDB moves the stream's cursor on past each deleted entry.
+    @Test
+    void testStreamWhileDeletingEachEntry() {
+        final List<String> seen = new ArrayList<>();
+        try (final Txn<ByteBuffer> txn = env.txnWrite()) {
+            try (final Stream<KeyVal<ByteBuffer>> stream = LmdbIteration.stream(txn, dbi, KeyRange.prefix(key(3)))) {
+                stream.forEach(kv -> {
+                    seen.add(toString(kv.key()));
+                    assertThat(dbi.delete(txn, kv.key())).isTrue();
+                });
+            }
+            txn.commit();
+        }
+        final List<String> expected = new ArrayList<>();
+        for (int inner = 0; inner < INNER; inner++) {
+            expected.add(toString(key(3, inner)));
+        }
+        assertThat(seen).isEqualTo(expected);
+        assertThat(count(KeyRange.prefix(key(3)))).isZero();
+        assertThat(count(KeyRange.all())).isEqualTo((OUTER - 1) * INNER);
+    }
+
+    @Test
     void testForEachConsumerThrows() {
         try (final Txn<ByteBuffer> txn = env.txnRead()) {
             assertThatThrownBy(() -> LmdbIteration.forEach(txn, dbi, KeyRange.all(), (k, v) -> {
@@ -209,5 +285,290 @@ class TestLmdbIteration {
             sb.append(duplicate.getInt()).append('/');
         }
         return sb.toString();
+    }
+
+    /// The entries each range shape returns, moved from the tests of Stroom's own range classes.
+    @Nested
+    class Ranges {
+        @Test
+        void testStream() {
+            final Result result = run((txn, dbi) -> LmdbIteration.stream(txn, dbi, KeyRange.all()));
+            assertThat(result.count).isEqualTo(10000);
+            assertThat(result.first).isEqualTo(createTestBuffer(0, 0));
+            assertThat(result.last).isEqualTo(createTestBuffer(99, 99));
+        }
+
+        @Test
+        void testStreamReversed() {
+            final Result result = run((txn, dbi) -> LmdbIteration.stream(txn, dbi, KeyRange.allBackward()));
+            assertThat(result.count).isEqualTo(10000);
+            assertThat(result.first).isEqualTo(createTestBuffer(99, 99));
+            assertThat(result.last).isEqualTo(createTestBuffer(0, 0));
+        }
+
+        @Test
+        void testStreamRangeStartInclusive() {
+            final ByteBuffer start = createTestBuffer(42, 42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().startInclusive(start).build()));
+            assertThat(result.count).isEqualTo(5758);
+            assertThat(result.first).isEqualTo(createTestBuffer(42, 42));
+            assertThat(result.last).isEqualTo(createTestBuffer(99, 99));
+        }
+
+        @Test
+        void testStreamRangeStartExclusive() {
+            final ByteBuffer start = createTestBuffer(42, 42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().startExclusive(start).build()));
+            assertThat(result.count).isEqualTo(5757);
+            assertThat(result.first).isEqualTo(createTestBuffer(42, 43));
+            assertThat(result.last).isEqualTo(createTestBuffer(99, 99));
+        }
+
+        @Test
+        void testStreamRangeStopInclusive() {
+            final ByteBuffer stop = createTestBuffer(42, 42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().stopInclusive(stop).build()));
+            assertThat(result.count).isEqualTo(4243);
+            assertThat(result.first).isEqualTo(createTestBuffer(0, 0));
+            assertThat(result.last).isEqualTo(createTestBuffer(42, 42));
+        }
+
+        @Test
+        void testStreamRangeStopExclusive() {
+            final ByteBuffer stop = createTestBuffer(42, 42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().stopExclusive(stop).build()));
+            assertThat(result.count).isEqualTo(4242);
+            assertThat(result.first).isEqualTo(createTestBuffer(0, 0));
+            assertThat(result.last).isEqualTo(createTestBuffer(42, 41));
+        }
+
+
+        @Test
+        void testStreamRangeStartInclusiveStopInclusive() {
+            final ByteBuffer start = createTestBuffer(40, 40);
+            final ByteBuffer stop = createTestBuffer(42, 42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().startInclusive(start).stopInclusive(stop).build()));
+            assertThat(result.count).isEqualTo(203);
+            assertThat(result.first).isEqualTo(createTestBuffer(40, 40));
+            assertThat(result.last).isEqualTo(createTestBuffer(42, 42));
+        }
+
+        @Test
+        void testStreamRangeStartInclusiveStopExclusive() {
+            final ByteBuffer start = createTestBuffer(40, 40);
+            final ByteBuffer stop = createTestBuffer(42, 42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().startInclusive(start).stopExclusive(stop).build()));
+            assertThat(result.count).isEqualTo(202);
+            assertThat(result.first).isEqualTo(createTestBuffer(40, 40));
+            assertThat(result.last).isEqualTo(createTestBuffer(42, 41));
+        }
+
+        @Test
+        void testStreamRangeStartExclusiveStopInclusive() {
+            final ByteBuffer start = createTestBuffer(40, 40);
+            final ByteBuffer stop = createTestBuffer(42, 42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().startExclusive(start).stopInclusive(stop).build()));
+            assertThat(result.count).isEqualTo(202);
+            assertThat(result.first).isEqualTo(createTestBuffer(40, 41));
+            assertThat(result.last).isEqualTo(createTestBuffer(42, 42));
+        }
+
+        @Test
+        void testStreamRangeStartExclusiveStopExclusive() {
+            final ByteBuffer start = createTestBuffer(40, 40);
+            final ByteBuffer stop = createTestBuffer(42, 42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().startExclusive(start).stopExclusive(stop).build()));
+            assertThat(result.count).isEqualTo(201);
+            assertThat(result.first).isEqualTo(createTestBuffer(40, 41));
+            assertThat(result.last).isEqualTo(createTestBuffer(42, 41));
+        }
+
+
+        @Test
+        void testStreamRangeStartInclusiveReversed() {
+            final ByteBuffer start = createTestBuffer(42, 42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().reverse().startInclusive(start).build()));
+            assertThat(result.count).isEqualTo(4243);
+            assertThat(result.first).isEqualTo(createTestBuffer(42, 42));
+            assertThat(result.last).isEqualTo(createTestBuffer(0, 0));
+        }
+
+        @Test
+        void testStreamRangeStartExclusiveReversed() {
+            final ByteBuffer start = createTestBuffer(42, 42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().reverse().startExclusive(start).build()));
+            assertThat(result.count).isEqualTo(4242);
+            assertThat(result.first).isEqualTo(createTestBuffer(42, 41));
+            assertThat(result.last).isEqualTo(createTestBuffer(0, 0));
+        }
+
+        @Test
+        void testStreamRangeStopInclusiveReversed() {
+            final ByteBuffer stop = createTestBuffer(42, 42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().reverse().stopInclusive(stop).build()));
+            assertThat(result.count).isEqualTo(5758);
+            assertThat(result.first).isEqualTo(createTestBuffer(99, 99));
+            assertThat(result.last).isEqualTo(createTestBuffer(42, 42));
+        }
+
+        @Test
+        void testStreamRangeStopExclusiveReversed() {
+            final ByteBuffer stop = createTestBuffer(42, 42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().reverse().stopExclusive(stop).build()));
+            assertThat(result.count).isEqualTo(5757);
+            assertThat(result.first).isEqualTo(createTestBuffer(99, 99));
+            assertThat(result.last).isEqualTo(createTestBuffer(42, 43));
+        }
+
+
+        @Test
+        void testStreamRangeStartInclusiveStopInclusiveReversed() {
+            final ByteBuffer start = createTestBuffer(42, 42);
+            final ByteBuffer stop = createTestBuffer(40, 40);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().reverse().startInclusive(start).stopInclusive(stop).build()));
+            assertThat(result.count).isEqualTo(203);
+            assertThat(result.first).isEqualTo(createTestBuffer(42, 42));
+            assertThat(result.last).isEqualTo(createTestBuffer(40, 40));
+        }
+
+        @Test
+        void testStreamRangeStartInclusiveStopExclusiveReversed() {
+            final ByteBuffer start = createTestBuffer(42, 42);
+            final ByteBuffer stop = createTestBuffer(40, 40);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().reverse().startInclusive(start).stopExclusive(stop).build()));
+            assertThat(result.count).isEqualTo(202);
+            assertThat(result.first).isEqualTo(createTestBuffer(42, 42));
+            assertThat(result.last).isEqualTo(createTestBuffer(40, 41));
+        }
+
+        @Test
+        void testStreamRangeStartExclusiveStopInclusiveReversed() {
+            final ByteBuffer start = createTestBuffer(42, 42);
+            final ByteBuffer stop = createTestBuffer(40, 40);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().reverse().startExclusive(start).stopInclusive(stop).build()));
+            assertThat(result.count).isEqualTo(202);
+            assertThat(result.first).isEqualTo(createTestBuffer(42, 41));
+            assertThat(result.last).isEqualTo(createTestBuffer(40, 40));
+        }
+
+        @Test
+        void testStreamRangeStartExclusiveStopExclusiveReversed() {
+            final ByteBuffer start = createTestBuffer(42, 42);
+            final ByteBuffer stop = createTestBuffer(40, 40);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.builder().reverse().startExclusive(start).stopExclusive(stop).build()));
+            assertThat(result.count).isEqualTo(201);
+            assertThat(result.first).isEqualTo(createTestBuffer(42, 41));
+            assertThat(result.last).isEqualTo(createTestBuffer(40, 41));
+        }
+
+        @Test
+        void testStreamPrefix() {
+            final ByteBuffer prefix = createTestBuffer(42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.prefix(prefix)));
+            assertThat(result.count).isEqualTo(100);
+            assertThat(result.first).isEqualTo(createTestBuffer(42, 0));
+            assertThat(result.last).isEqualTo(createTestBuffer(42, 99));
+        }
+
+        @Test
+        void testStreamPrefixReversed() {
+            final ByteBuffer prefix = createTestBuffer(42);
+            final Result result = run((txn, dbi) -> LmdbIteration
+                    .stream(txn, dbi, KeyRange.prefixBackward(prefix)));
+            assertThat(result.count).isEqualTo(100);
+            assertThat(result.first).isEqualTo(createTestBuffer(42, 99));
+            assertThat(result.last).isEqualTo(createTestBuffer(42, 0));
+        }
+
+        private Dbi<ByteBuffer> setupDb(final Env<ByteBuffer> env) {
+            final Dbi<ByteBuffer> dbi = env.dbiBuilder()
+                    .name("test")
+                    .defaultComparator()
+                    .flags(DbiFlags.MDB_CREATE)
+                    .open();
+            try (final Txn<ByteBuffer> txn = env.txnWrite()) {
+                final ByteBuffer key = ByteBuffer.allocateDirect(Integer.BYTES + Integer.BYTES);
+                final ByteBuffer value = ByteBuffer.allocateDirect(0);
+                for (int i = 0; i < 100; i++) {
+                    for (int j = 0; j < 100; j++) {
+                        key.putInt(i);
+                        key.putInt(j);
+                        key.flip();
+                        dbi.put(txn, key, value);
+                    }
+                }
+                txn.commit();
+            }
+            return dbi;
+        }
+
+        private ByteBuffer createTestBuffer(final int i1) {
+            final ByteBuffer byteBuffer = ByteBuffer.allocateDirect(Integer.BYTES);
+            byteBuffer.putInt(i1);
+            byteBuffer.flip();
+            return byteBuffer;
+        }
+
+        private ByteBuffer createTestBuffer(final int i1, final int i2) {
+            final ByteBuffer byteBuffer = ByteBuffer.allocateDirect(Integer.BYTES + Integer.BYTES);
+            byteBuffer.putInt(i1);
+            byteBuffer.putInt(i2);
+            byteBuffer.flip();
+            return byteBuffer;
+        }
+
+        private Result run(final BiFunction<Txn<ByteBuffer>, Dbi<ByteBuffer>, Stream<KeyVal<ByteBuffer>>> function) {
+            try {
+                final Path path = Files.createTempDirectory("stroom");
+                try {
+                    final AtomicReference<ByteBuffer> firstItem = new AtomicReference<>();
+                    final AtomicReference<ByteBuffer> lastItem = new AtomicReference<>();
+                    final AtomicInteger count = new AtomicInteger();
+                    try (final Env<ByteBuffer> env = Env.builder()
+                            .mapSize(ByteSize.ofMebibytes(1).getBytes())
+                            .open(path)) {
+                        final Dbi<ByteBuffer> dbi = setupDb(env);
+                        try (final Txn<ByteBuffer> txn = env.txnRead()) {
+                            try (final Stream<KeyVal<ByteBuffer>> stream = function.apply(txn, dbi)) {
+                                stream.forEach(entry -> {
+                                    if (firstItem.get() == null) {
+                                        firstItem.set(ByteBufferUtils.copyToDirectBuffer(entry.key()));
+                                    }
+                                    lastItem.set(ByteBufferUtils.copyToDirectBuffer(entry.key()));
+                                    count.incrementAndGet();
+                                });
+                            }
+                        }
+                    }
+                    return new Result(count.get(), firstItem.get(), lastItem.get());
+                } finally {
+                    // The env try-with-resources has closed by the time we get here
+                    FileUtil.deleteDir(path);
+                }
+            } catch (final IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        private record Result(int count, ByteBuffer first, ByteBuffer last) {
+
+        }
     }
 }

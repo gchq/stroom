@@ -18,8 +18,7 @@ package stroom.planb.impl.dao;
 
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.bytebuffer.impl6.ByteBuffers;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbIterable.EntryConsumer;
+import stroom.lmdb.LmdbIteration;
 import stroom.planb.impl.dao.PlanBEnv.EnvInf;
 import stroom.planb.impl.dao.PlanBEnv.Usage;
 import stroom.planb.shared.PlanBDoc;
@@ -33,6 +32,8 @@ import stroom.util.shared.HasPrimitiveValue;
 import org.lmdbjava.CopyFlags;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.EntryConsumer;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 import org.lmdbjava.Stat;
@@ -157,8 +158,8 @@ public abstract class AbstractDb<K, V> implements Db<K, V> {
     }
 
     protected final void iterate(final Txn<ByteBuffer> txn,
-                                 final EntryConsumer consumer) {
-        LmdbIterable.iterate(txn, dbi, consumer);
+                                 final EntryConsumer<ByteBuffer> consumer) {
+        LmdbIteration.forEach(txn, dbi, KeyRange.all(), consumer);
     }
 
     private Optional<SchemaInfo> readSchema(final Txn<ByteBuffer> txn) {

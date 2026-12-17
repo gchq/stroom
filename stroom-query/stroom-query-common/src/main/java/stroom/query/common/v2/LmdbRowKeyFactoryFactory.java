@@ -17,13 +17,13 @@
 package stroom.query.common.v2;
 
 import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.lmdb.stream.LmdbKeyRange;
 import stroom.query.api.TimeFilter;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ref.StoredValues;
 
 import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.Input;
+import org.lmdbjava.KeyRange;
 
 import java.nio.ByteBuffer;
 import java.util.List;
@@ -80,8 +80,8 @@ public class LmdbRowKeyFactoryFactory {
         }
     }
 
-    public static LmdbKeyRange all() {
-        return LmdbKeyRange.all();
+    public static KeyRange<ByteBuffer> all() {
+        return KeyRange.all();
     }
 
     /**
@@ -124,14 +124,14 @@ public class LmdbRowKeyFactoryFactory {
         }
 
         @Override
-        public void createChildKeyRange(final Key parentKey, final Consumer<LmdbKeyRange> consumer) {
+        public void createChildKeyRange(final Key parentKey, final Consumer<KeyRange<ByteBuffer>> consumer) {
             consumer.accept(all());
         }
 
         @Override
         public void createChildKeyRange(final Key parentKey,
                                         final TimeFilter timeFilter,
-                                        final Consumer<LmdbKeyRange> consumer) {
+                                        final Consumer<KeyRange<ByteBuffer>> consumer) {
             if (timeFilter != null) {
                 throw new RuntimeException("Time filtering is not supported by this key factory");
             }
@@ -192,14 +192,14 @@ public class LmdbRowKeyFactoryFactory {
         }
 
         @Override
-        public void createChildKeyRange(final Key parentKey, final Consumer<LmdbKeyRange> consumer) {
+        public void createChildKeyRange(final Key parentKey, final Consumer<KeyRange<ByteBuffer>> consumer) {
             consumer.accept(all());
         }
 
         @Override
         public void createChildKeyRange(final Key parentKey,
                                         final TimeFilter timeFilter,
-                                        final Consumer<LmdbKeyRange> consumer) {
+                                        final Consumer<KeyRange<ByteBuffer>> consumer) {
             if (timeFilter != null) {
                 throw new RuntimeException("Time filtering is not supported by this key factory");
             }
@@ -263,14 +263,14 @@ public class LmdbRowKeyFactoryFactory {
         }
 
         @Override
-        public void createChildKeyRange(final Key parentKey, final Consumer<LmdbKeyRange> consumer) {
+        public void createChildKeyRange(final Key parentKey, final Consumer<KeyRange<ByteBuffer>> consumer) {
             consumer.accept(all());
         }
 
         @Override
         public void createChildKeyRange(final Key parentKey,
                                         final TimeFilter timeFilter,
-                                        final Consumer<LmdbKeyRange> consumer) {
+                                        final Consumer<KeyRange<ByteBuffer>> consumer) {
             if (timeFilter == null) {
                 consumer.accept(all());
             } else {
@@ -281,7 +281,7 @@ public class LmdbRowKeyFactoryFactory {
                     start.flip();
                     stop.putLong(timeFilter.getTo() + 1);
                     stop.flip();
-                    consumer.accept(LmdbKeyRange.builder().start(start).stop(stop, false).build());
+                    consumer.accept(KeyRange.builder().startInclusive(start).stopExclusive(stop).build());
                 } finally {
                     byteBufferFactory.release(start);
                     byteBufferFactory.release(stop);
@@ -348,14 +348,14 @@ public class LmdbRowKeyFactoryFactory {
         }
 
         @Override
-        public void createChildKeyRange(final Key parentKey, final Consumer<LmdbKeyRange> consumer) {
+        public void createChildKeyRange(final Key parentKey, final Consumer<KeyRange<ByteBuffer>> consumer) {
             consumer.accept(all());
         }
 
         @Override
         public void createChildKeyRange(final Key parentKey,
                                         final TimeFilter timeFilter,
-                                        final Consumer<LmdbKeyRange> consumer) {
+                                        final Consumer<KeyRange<ByteBuffer>> consumer) {
             if (timeFilter == null) {
                 consumer.accept(all());
             } else {
@@ -366,7 +366,7 @@ public class LmdbRowKeyFactoryFactory {
                     start.flip();
                     stop.putLong(timeFilter.getTo() + 1);
                     stop.flip();
-                    consumer.accept(LmdbKeyRange.builder().start(start).stop(stop, false).build());
+                    consumer.accept(KeyRange.builder().startInclusive(start).stopExclusive(stop).build());
                 } finally {
                     byteBufferFactory.release(start);
                     byteBufferFactory.release(stop);
@@ -394,16 +394,14 @@ public class LmdbRowKeyFactoryFactory {
      */
     static class NestedGroupedLmdbRowKeyFactory implements LmdbRowKeyFactory {
 
-        private static final LmdbKeyRange ZERO_DEPTH_KEY_RANGE;
+        private static final KeyRange<ByteBuffer> ZERO_DEPTH_KEY_RANGE;
 
         static {
-            final ByteBuffer start = ByteBuffer.allocateDirect(Byte.BYTES);
-            start.put((byte) 0);
-            start.flip();
-            final ByteBuffer stop = ByteBuffer.allocateDirect(Byte.BYTES);
-            stop.put((byte) 1);
-            stop.flip();
-            ZERO_DEPTH_KEY_RANGE = LmdbKeyRange.builder().start(start).stop(stop, false).build();
+            // Every key at depth zero.
+            final ByteBuffer prefix = ByteBuffer.allocateDirect(Byte.BYTES);
+            prefix.put((byte) 0);
+            prefix.flip();
+            ZERO_DEPTH_KEY_RANGE = KeyRange.prefix(prefix);
         }
 
         private final ByteBufferFactory byteBufferFactory;
@@ -478,8 +476,8 @@ public class LmdbRowKeyFactoryFactory {
         }
 
         @Override
-        public void createChildKeyRange(final Key parentKey, final Consumer<LmdbKeyRange> consumer) {
-            LmdbKeyRange keyRange = ZERO_DEPTH_KEY_RANGE;
+        public void createChildKeyRange(final Key parentKey, final Consumer<KeyRange<ByteBuffer>> consumer) {
+            KeyRange<ByteBuffer> keyRange = ZERO_DEPTH_KEY_RANGE;
 
             // If this is a grouping key then we need to add the depth first.
             final int depth = parentKey.getDepth();
@@ -507,17 +505,8 @@ public class LmdbRowKeyFactoryFactory {
                     start.putLong(groupHash);
                 }
                 start.flip();
-                final ByteBuffer stop = byteBufferFactory.acquire(start.limit());
-                stop.put(childDepth);
-                if (groupHashes.length > 0) {
-                    for (i = 0; i < groupHashes.length - 1; i++) {
-                        stop.putLong(groupHashes[i]);
-                    }
-                    // Add final long that is one greater than the value we are looking to match.
-                    stop.putLong(groupHashes[groupHashes.length - 1] + 1);
-                }
-                stop.flip();
-                keyRange = LmdbKeyRange.builder().start(start).stop(stop, false).build();
+                // Every child key starts with the depth and the parent's group hashes.
+                keyRange = KeyRange.prefix(start);
             }
 
             consumer.accept(keyRange);
@@ -526,7 +515,7 @@ public class LmdbRowKeyFactoryFactory {
         @Override
         public void createChildKeyRange(final Key parentKey,
                                         final TimeFilter timeFilter,
-                                        final Consumer<LmdbKeyRange> consumer) {
+                                        final Consumer<KeyRange<ByteBuffer>> consumer) {
             if (timeFilter != null) {
                 throw new RuntimeException("Time filtering is not supported by this key factory");
             }
@@ -563,16 +552,14 @@ public class LmdbRowKeyFactoryFactory {
      */
     static class NestedTimeGroupedLmdbRowKeyFactory implements LmdbRowKeyFactory {
 
-        private static final LmdbKeyRange ZERO_DEPTH_KEY_RANGE;
+        private static final KeyRange<ByteBuffer> ZERO_DEPTH_KEY_RANGE;
 
         static {
-            final ByteBuffer start = ByteBuffer.allocateDirect(Byte.BYTES);
-            start.put((byte) 0);
-            start.flip();
-            final ByteBuffer stop = ByteBuffer.allocateDirect(Byte.BYTES);
-            stop.put((byte) 1);
-            stop.flip();
-            ZERO_DEPTH_KEY_RANGE = LmdbKeyRange.builder().start(start).stop(stop, false).build();
+            // Every key at depth zero.
+            final ByteBuffer prefix = ByteBuffer.allocateDirect(Byte.BYTES);
+            prefix.put((byte) 0);
+            prefix.flip();
+            ZERO_DEPTH_KEY_RANGE = KeyRange.prefix(prefix);
         }
 
         private final ByteBufferFactory byteBufferFactory;
@@ -651,9 +638,9 @@ public class LmdbRowKeyFactoryFactory {
         }
 
         @Override
-        public void createChildKeyRange(final Key parentKey, final Consumer<LmdbKeyRange> consumer) {
+        public void createChildKeyRange(final Key parentKey, final Consumer<KeyRange<ByteBuffer>> consumer) {
             // Create a first level child group key. <DEPTH = 0>
-            LmdbKeyRange keyRange = ZERO_DEPTH_KEY_RANGE;
+            KeyRange<ByteBuffer> keyRange = ZERO_DEPTH_KEY_RANGE;
 
             // If this is a grouping key then we need to add the depth first.
             final int depth = parentKey.getDepth();
@@ -682,18 +669,8 @@ public class LmdbRowKeyFactoryFactory {
                     start.putLong(groupHash);
                 }
                 start.flip();
-                final ByteBuffer stop = byteBufferFactory.acquire(start.limit());
-                stop.put(childDepth);
-                stop.putLong(parentKey.getTimeMs());
-                if (groupHashes.length > 0) {
-                    for (i = 0; i < groupHashes.length - 1; i++) {
-                        stop.putLong(groupHashes[i]);
-                    }
-                    // Add final long that is one greater than the value we are looking to match.
-                    stop.putLong(groupHashes[groupHashes.length - 1] + 1);
-                }
-                stop.flip();
-                keyRange = LmdbKeyRange.builder().start(start).stop(stop, false).build();
+                // Every child key starts with the depth, the time and the parent's group hashes.
+                keyRange = KeyRange.prefix(start);
             }
 
             consumer.accept(keyRange);
@@ -702,12 +679,12 @@ public class LmdbRowKeyFactoryFactory {
         @Override
         public void createChildKeyRange(final Key parentKey,
                                         final TimeFilter timeFilter,
-                                        final Consumer<LmdbKeyRange> consumer) {
+                                        final Consumer<KeyRange<ByteBuffer>> consumer) {
             if (timeFilter == null) {
                 createChildKeyRange(parentKey, consumer);
 
             } else {
-                final LmdbKeyRange keyRange;
+                final KeyRange<ByteBuffer> keyRange;
 
                 // If this is a grouping key then we need to add the depth first.
                 final int depth = parentKey.getDepth();
@@ -726,7 +703,7 @@ public class LmdbRowKeyFactoryFactory {
                     stop.put(childDepth);
                     stop.putLong(timeFilter.getTo() + 1);
                     stop.flip();
-                    keyRange = LmdbKeyRange.builder().start(start).stop(stop, false).build();
+                    keyRange = KeyRange.builder().startInclusive(start).stopExclusive(stop).build();
                 } else {
                     // Calculate all group hashes.
                     final long[] groupHashes = new long[parentKey.getKeyParts().size()];
@@ -757,7 +734,7 @@ public class LmdbRowKeyFactoryFactory {
                         stop.putLong(groupHashes[groupHashes.length - 1] + 1);
                     }
                     stop.flip();
-                    keyRange = LmdbKeyRange.builder().start(start).stop(stop, false).build();
+                    keyRange = KeyRange.builder().startInclusive(start).stopExclusive(stop).build();
                 }
 
                 consumer.accept(keyRange);

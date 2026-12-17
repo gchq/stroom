@@ -18,12 +18,12 @@ package stroom.planb.impl.dao;
 
 import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
 import stroom.bytebuffer.impl6.ByteBuffers;
-import stroom.lmdb.stream.LmdbIterable.EntryConsumer;
 import stroom.planb.impl.dao.MergeStatusDb.MergeTracker;
 import stroom.util.io.ByteSize;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lmdbjava.EntryConsumer;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -61,7 +61,7 @@ class TestMergeStatusDb {
             env.write(writer -> {
                 final MergeTracker tracker = mergeStatusDb.startMerge(writer, SOURCE_UUID);
                 assertThat(tracker.isAlreadyComplete()).isFalse();
-                final EntryConsumer consumer = tracker.wrap((key, val) -> {
+                final EntryConsumer<ByteBuffer> consumer = tracker.wrap((key, val) -> {
                 });
                 feedEntries(consumer, TOTAL_ENTRIES);
                 writer.abort();
@@ -72,7 +72,7 @@ class TestMergeStatusDb {
             env.write(writer -> {
                 final MergeTracker tracker = mergeStatusDb.startMerge(writer, SOURCE_UUID);
                 assertThat(tracker.isAlreadyComplete()).isFalse();
-                final EntryConsumer consumer = tracker.wrap((key, val) ->
+                final EntryConsumer<ByteBuffer> consumer = tracker.wrap((key, val) ->
                         merged.add(StandardCharsets.UTF_8.decode(key.duplicate()).toString()));
                 feedEntries(consumer, TOTAL_ENTRIES);
                 tracker.complete();
@@ -98,7 +98,7 @@ class TestMergeStatusDb {
             env.write(writer -> {
                 final MergeTracker tracker = mergeStatusDb.startMerge(writer, null);
                 assertThat(tracker.isAlreadyComplete()).isFalse();
-                final EntryConsumer consumer = tracker.wrap((key, val) ->
+                final EntryConsumer<ByteBuffer> consumer = tracker.wrap((key, val) ->
                         merged.add(StandardCharsets.UTF_8.decode(key.duplicate()).toString()));
                 feedEntries(consumer, 10);
                 tracker.complete();
@@ -185,7 +185,7 @@ class TestMergeStatusDb {
     /**
      * Feed synthetic source entries in the fixed order iteration over an immutable source would produce.
      */
-    private void feedEntries(final EntryConsumer consumer, final int count) {
+    private void feedEntries(final EntryConsumer<ByteBuffer> consumer, final int count) {
         final ByteBuffer val = ByteBuffer.allocate(1);
         for (int i = 1; i <= count; i++) {
             final ByteBuffer key = ByteBuffer.wrap(entryKey(i).getBytes(StandardCharsets.UTF_8));
