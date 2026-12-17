@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiSamplingConfig;
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -516,7 +517,9 @@ class SurveySamples {
                 context.formTitled("Survey streams"),
                 SurveyFeedTool.NAME, asked, Map.of("sample", new Consent.OpenQuestion("Which streams to survey?",
                         List.of(STREAMS_OPTION, PERIOD_OPTION), OTHER, "Your own: e.g. '800 streams', '48 hours' or "
-                                                                       + "'100 streams over 24 hours'")));
+                                                                       + "'100 streams over 24 hours'")
+                        .withPlaceholder(FormPlaceholders.of("100 streams over 24 hours", "streams, hours, or "
+                                                                                           + "both"))));
         if (answers.isEmpty()) {
             throw new ToolRefusal("Nothing was read yet: the user chooses the build's sample first. Ask them in the "
                                   + "chat, as this says, then call " + SurveyFeedTool.NAME + " again with "

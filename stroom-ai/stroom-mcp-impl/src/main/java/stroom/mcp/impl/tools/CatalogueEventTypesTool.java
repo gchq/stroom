@@ -208,6 +208,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static final List<String> CATCH_ALL_NAMES = List.of("unknown", "uncatalogued records",
             "uncatalogued");
     private static final String AMENDMENTS = "amendments";
+    // The amendments box's placeholder ([stroom.ai.impl.tools.FormPlaceholders]; the user's example, 2026-12-18).
+    private static final String AMENDMENTS_PLACEHOLDER = "Rename Send-Send to Send-Mail (your changes; leave empty to "
+                                                         + "accept)";
     static final String STATUS = "status";
     private static final String HINT = "hint";
     /// What a reply refusing every proposal adds where one was an add of a type recorded already (decided by the
@@ -2626,6 +2629,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 // user 2026-11-21: a prefilled box, as chat 182 showed, isn't a way to accept). The field's title
                 // short, as the form's message, shown above it, asks the question.
                 .withSuggested(AMENDMENTS, "Your answer", accept)
+                .withPlaceholder(AMENDMENTS, AMENDMENTS_PLACEHOLDER)
                 .boundTo(binding(shown, set, check, catalogue, confirming))
                 // Only pointers to the table, whose first line links the source notes: left out under it (decided
                 // by the user 2026-12-17, seen in chat 238).

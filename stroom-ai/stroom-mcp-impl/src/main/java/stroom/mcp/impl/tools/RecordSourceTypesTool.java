@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -1341,7 +1342,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         }
         final Optional<Consent.Picked> answers = consent.pick(call, context.formTitled("Source type group"), NAME,
                 scopeIntro(feed, groups),
-                SCOPE_QUESTION, options, GROUP_QUESTION, suggested);
+                SCOPE_QUESTION, options, GROUP_QUESTION, suggested, FormPlaceholders.of(NullSafe.nonBlankStringElse(
+                        suggested, "Messaging"), "the source type group's name"));
         if (answers.isEmpty()) {
             return Optional.empty();
         }

@@ -71,6 +71,8 @@ final class TimeSources {
     static final String OTHER_ZONE = "Another zone (type it)";
     /// The title of the zone form's box for another zone.
     static final String TYPED_ZONE = "The zone (an IANA name, e.g. Australia/Sydney, or an offset, e.g. +10:00)";
+    /// The typed zone's placeholder ([stroom.ai.impl.tools.FormPlaceholders]).
+    static final String ZONE_PLACEHOLDER = "Australia/Sydney (the zone the source writes its times in)";
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TimeSources.class);
     // How many times a zone typed that Stroom doesn't read is asked in one call.
     private static final int MAX_ZONE_ASKS = 3;
@@ -296,7 +298,8 @@ final class TimeSources {
                                     final ZoneRecord kept,
                                     final Map<String, String> answers) {
         final Map<String, Consent.OpenQuestion> questions = Map.of(TIME_ZONE_ARG, new Consent.OpenQuestion(
-                ZONE_QUESTION, List.copyOf(answers.keySet()), OTHER_ZONE, TYPED_ZONE));
+                ZONE_QUESTION, List.copyOf(answers.keySet()), OTHER_ZONE, TYPED_ZONE)
+                .withPlaceholder(ZONE_PLACEHOLDER));
         String intro = ZONE_QUESTION;
         for (int round = 1; round <= MAX_ZONE_ASKS; round++) {
             final Optional<Map<String, String>> answered;

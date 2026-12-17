@@ -165,7 +165,8 @@ class TestProposeTimelineDashboardTool {
 
         final Map<String, Object> field = (Map<String, Object>) ((Map<String, Object>) forms.getFirst()
                 .get("properties")).get("folder");
-        assertThat(field).containsEntry("default", FOLDER_PATH);
+        assertThat(field).containsEntry("default", FOLDER_PATH)
+                .containsEntry("x-stroom-placeholder", FOLDER_PATH + " (the folder the timeline goes in)");
         assertThat(result.userActions()).hasSize(1);
     }
 

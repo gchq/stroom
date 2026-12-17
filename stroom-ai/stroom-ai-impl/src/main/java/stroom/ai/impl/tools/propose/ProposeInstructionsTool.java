@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.propose;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.AbstractWorkspaceTool;
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
@@ -402,6 +403,7 @@ public class ProposeInstructionsTool extends AbstractWorkspaceTool {
             property.put("title", question.text());
             if (question.candidates().isEmpty()) {
                 property.put("maxLength", 200);
+                FormPlaceholders.put(property, FormPlaceholders.of(null, "your answer"));
             } else {
                 final List<String> options = new ArrayList<>(question.candidates().stream()
                         .map(InstructionDraft.Candidate::field).toList());

@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
@@ -119,7 +120,8 @@ final class FieldNameClashes {
             final String name = JsonValues.text(clash.get("read_as"));
             proposed.put(field, name);
             questions.put(field, new Consent.OpenQuestion(question(clash), List.of(renameOption(field, name), STOP),
-                    "Rename it to the name typed below", "New name for " + ToolText.repr(field)));
+                    "Rename it to the name typed below", "New name for " + ToolText.repr(field))
+                    .withPlaceholder(FormPlaceholders.of(name, "the new name for " + ToolText.repr(field))));
         }
         final Optional<Map<String, String>> answers = consent.chooseOrTypeEach(call,
                 context.formTitled("Field name clashes"), action, QUESTION

@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -250,7 +251,8 @@ class PromotionRoleRoots {
                                               + "System/Elastic Indices";
                     questions.put(role, new Consent.OpenQuestion("Where " + role + " goes",
                             new ArrayList<>(labels.keySet()), OTHER_FOLDER, typedTitle, notes, List.of(), null,
-                            null));
+                            null).withPlaceholder(FormPlaceholders.of("System/Elastic Indices", "the folder to "
+                                                                       + "hold " + role)));
                     rootByLabel.put(role, labels);
                 }
             }

@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.ElicitationSchema;
 import stroom.ai.impl.McpElicitations;
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.FormText;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -115,6 +116,10 @@ public class Consent {
     public static final String TARGET_SUFFIX = "_element";
     /// The key on an open question's option saying where it comes from: `records`, `header` or `suggested`.
     public static final String SOURCE = "x-stroom-source";
+    /// On a text box: what it shows while empty, an example then what it is for ([FormPlaceholders]).
+    public static final String PLACEHOLDER = FormPlaceholders.KEY;
+    // The placeholder of a box for the user's own answer beside answers suggested.
+    private static final String OWN_ANSWER = "Your own answer";
     /// The key on an open question's option holding its bare value, to show as a chip.
     public static final String VALUE = "x-stroom-value";
     /// The key on an open question's choice field naming the set it belongs to, at least one of whose questions must
@@ -806,6 +811,7 @@ public class Consent {
             final Map<String, Object> typed = new LinkedHashMap<>();
             typed.put("type", "string");
             typed.put("title", heading(question.typedTitle()));
+            FormPlaceholders.put(typed, placeholder(question));
             // The options that show the typed box: another answer, and those whose typed text adds to them.
             final List<String> revealing = new ArrayList<>(List.of(question.other()));
             question.revealing().stream().filter(option -> !revealing.contains(option)).forEach(revealing::add);
@@ -908,6 +914,21 @@ public class Consent {
                 : question.targets().labels().keySet().iterator().next();
     }
 
+    // An open question's typed box's placeholder: the question's own, else the first bare value of its options (a
+    // suggestion, say) as its example and the box's title as what it is for.
+    private static String placeholder(final OpenQuestion question) {
+        if (question.placeholder() != null) {
+            return question.placeholder();
+        }
+        final String example = question.options().stream()
+                .map(option -> question.notes().get(option))
+                .filter(note -> note != null && NullSafe.isNonBlankString(note.value()))
+                .map(OptionNote::value)
+                .findFirst()
+                .orElse(null);
+        return FormPlaceholders.of(example, FormPlaceholders.purposeOf(question.typedTitle()));
+    }
+
     // An open question's option as a titled choice, with what its note says.
     private static Map<String, Object> openChoice(final String option, final OptionNote note) {
         final Map<String, Object> out = new LinkedHashMap<>();
@@ -1001,6 +1022,7 @@ public class Consent {
         if (NullSafe.isNonBlankString(suggested)) {
             textField.put("default", suggested.strip());
         }
+        FormPlaceholders.put(textField, FormPlaceholders.of(suggested, FormPlaceholders.purposeOf(text)));
         properties.put("text", textField);
         final Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
@@ -1056,13 +1078,44 @@ public class Consent {
                                  final Map<String, String> options,
                                  final String text,
                                  final String suggested) {
+        return pick(call, context, action, intro, question, options, text, suggested, null);
+    }
+
+    /// As [#pick(ToolCall, ToolCallContext, String, String, String, Map, String, String)], the free-text field's
+    /// placeholder given ([FormPlaceholders]).
+    ///
+    /// @param call        The call asking.
+    /// @param context     The call's context.
+    /// @param action      The tool asking, e.g. `record_source_types`.
+    /// @param intro       What the form is about, its message.
+    /// @param question    The list's title.
+    /// @param options     The options by value, each with what it is (blank for nothing), in the order shown.
+    /// @param text        The free-text field's title.
+    /// @param suggested   The free-text field's suggested answer, or null for none.
+    /// @param placeholder The free-text field's placeholder, e.g. `Messaging (the source type group's name)`; null
+    ///                    for its suggested answer, then its title.
+    /// @return As [#pick(ToolCall, ToolCallContext, String, String, String, Map, String, String)].
+    /// @throws ToolRefusal if the user declined the form.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public Optional<Picked> pick(final ToolCall call,
+                                 final ToolCallContext context,
+                                 final String action,
+                                 final String intro,
+                                 final String question,
+                                 final Map<String, String> options,
+                                 final String text,
+                                 final String suggested,
+                                 final String placeholder) {
         if (NullSafe.isEmptyMap(options) || !context.userQuestions().canAsk()) {
             return Optional.empty();
         }
-        Map<String, Object> schema = pickSchema(question, options, text, suggested, true);
+        final String shown = placeholder != null
+                ? placeholder
+                : FormPlaceholders.of(suggested, FormPlaceholders.purposeOf(text));
+        Map<String, Object> schema = pickSchema(question, options, text, suggested, shown, true);
         if (ElicitationSchema.check(intro, schema) != null) {
             // Too large with what each option is: the options alone (the table in the chat says what each is).
-            schema = pickSchema(question, options, text, suggested, false);
+            schema = pickSchema(question, options, text, suggested, shown, false);
         }
         final String digest = formDigest(action, question, options.keySet(), text);
         final Optional<ElicitResult> asked = askShown(call, context, action, question, "pick-" + digest, intro,
@@ -1097,6 +1150,7 @@ public class Consent {
                                                   final Map<String, String> options,
                                                   final String text,
                                                   final String suggested,
+                                                  final String placeholder,
                                                   final boolean described) {
         final List<Map<String, Object>> choices = new ArrayList<>();
         options.keySet().forEach(value -> {
@@ -1123,6 +1177,7 @@ public class Consent {
         if (NullSafe.isNonBlankString(suggested)) {
             textField.put("default", suggested.strip());
         }
+        FormPlaceholders.put(textField, placeholder);
         final Map<String, Object> properties = new LinkedHashMap<>();
         properties.put(PICKED, list);
         properties.put("text", textField);
@@ -1233,6 +1288,7 @@ public class Consent {
         field.put("title", heading(question));
         // Shown as buttons, with a box for the user's own answer under them.
         field.put("examples", List.copyOf(suggested));
+        field.put(PLACEHOLDER, OWN_ANSWER);
         final Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
         schema.put("required", List.of("answer"));
@@ -1771,6 +1827,7 @@ public class Consent {
                 final Map<String, Object> field = new LinkedHashMap<>();
                 field.put("type", "string");
                 field.put("title", editable.title());
+                FormPlaceholders.put(field, editable.placeholderShown());
                 if (editable.isSuggested() && editable.proposed().isEmpty()) {
                     // Several answers as buttons, a box for the user's own words under them, none standing for an
                     // empty answer, so one they must give (decided by the user 2026-12-08: the catalogue's timeline
@@ -1966,14 +2023,25 @@ public class Consent {
     ///                  empty for none (several answers suggested, one of which, or their own, the user must give).
     /// @param suggested The answers offered to choose (buttons in Stroom AI's chat), with a box under them for the
     ///                  user's own words; empty if the proposal fills the field, to accept or change.
-    public record Editable(String title, String proposed, List<String> suggested) {
+    /// @param placeholder Its field's placeholder ([FormPlaceholders]); null for one made from its proposal and title.
+    public record Editable(String title, String proposed, List<String> suggested, String placeholder) {
 
-        /// @param title     Its field's title.
-        /// @param proposed  The tool's proposal, or empty for none.
-        /// @param suggested The answers offered to choose, or empty.
+        /// @param title       Its field's title.
+        /// @param proposed    The tool's proposal, or empty for none.
+        /// @param suggested   The answers offered to choose, or empty.
+        /// @param placeholder Its field's placeholder, or null.
         public Editable {
             proposed = NullSafe.string(proposed);
             suggested = List.copyOf(NullSafe.list(suggested));
+        }
+
+        /// A value whose field's placeholder is made from its proposal and title.
+        ///
+        /// @param title     Its field's title.
+        /// @param proposed  The tool's proposal, or empty for none.
+        /// @param suggested The answers offered to choose, or empty.
+        public Editable(final String title, final String proposed, final List<String> suggested) {
+            this(title, proposed, suggested, null);
         }
 
         /// A value whose proposal fills its field.
@@ -1982,6 +2050,17 @@ public class Consent {
         /// @param proposed The tool's proposal.
         public Editable(final String title, final String proposed) {
             this(title, proposed, List.of());
+        }
+
+        /// @return Its field's placeholder: as given, else the user's own answer beside answers suggested, else its
+        /// proposal as the example and its title as what it is for (e.g. `ACME-VPN-V1.0 (feed name)`).
+        public String placeholderShown() {
+            if (placeholder != null) {
+                return placeholder;
+            }
+            return isSuggested()
+                    ? OWN_ANSWER
+                    : FormPlaceholders.of(proposed, FormPlaceholders.purposeOf(title));
         }
 
         /// @return True if answers are offered to choose, with a box for the user's own words.
@@ -2059,6 +2138,8 @@ public class Consent {
     ///                    [Consent#LEAVE_OUT] (e.g. `Device`); null for none.
     /// @param targets     What a value typed for [#other] may be (e.g. which of Device's values), chosen beside the
     ///                    text field ([Consent#TARGET_SUFFIX]); null for none.
+    /// @param placeholder The text field's placeholder ([FormPlaceholders]): an example then what it is for; null for
+    ///                    the first bare value of its options' notes and its title.
     public record OpenQuestion(String text,
                                List<String> options,
                                String other,
@@ -2067,20 +2148,53 @@ public class Consent {
                                List<String> revealing,
                                String description,
                                String atLeastOne,
-                               Targets targets) {
+                               Targets targets,
+                               String placeholder) {
 
-        /// @param text       The question.
-        /// @param options    Its options, the proposal first.
-        /// @param other      The last option: to answer another way, typed.
-        /// @param typedTitle The text field's title.
-        /// @param notes      What the form says of an option, by its label, or null for none.
-        /// @param revealing  The options beside `other` that show the text field, or null for none.
+        /// @param text        The question.
+        /// @param options     Its options, the proposal first.
+        /// @param other       The last option: to answer another way, typed.
+        /// @param typedTitle  The text field's title.
+        /// @param notes       What the form says of an option, by its label, or null for none.
+        /// @param revealing   The options beside `other` that show the text field, or null for none.
         /// @param description The fuller question shown on its page, or null.
         /// @param atLeastOne  The set it belongs to, or null.
         /// @param targets     What a value typed for `other` may be, or null.
+        /// @param placeholder The text field's placeholder, or null.
         public OpenQuestion {
             notes = NullSafe.map(notes);
             revealing = NullSafe.list(revealing);
+        }
+
+        /// A question whose text field's placeholder is made from its notes and title.
+        ///
+        /// @param text        The question.
+        /// @param options     Its options, the proposal first.
+        /// @param other       The last option: to answer another way, typed.
+        /// @param typedTitle  The text field's title.
+        /// @param notes       What the form says of an option, by its label, or null for none.
+        /// @param revealing   The options beside `other` that show the text field, or null for none.
+        /// @param description The fuller question shown on its page, or null.
+        /// @param atLeastOne  The set it belongs to, or null.
+        /// @param targets     What a value typed for `other` may be, or null.
+        public OpenQuestion(final String text,
+                            final List<String> options,
+                            final String other,
+                            final String typedTitle,
+                            final Map<String, OptionNote> notes,
+                            final List<String> revealing,
+                            final String description,
+                            final String atLeastOne,
+                            final Targets targets) {
+            this(text, options, other, typedTitle, notes, revealing, description, atLeastOne, targets, null);
+        }
+
+        /// @param shown The text field's placeholder ([FormPlaceholders]), e.g. `Production (written where the
+        ///              Environment header is missing)`.
+        /// @return The question with it.
+        public OpenQuestion withPlaceholder(final String shown) {
+            return new OpenQuestion(text, options, other, typedTitle, notes, revealing, description, atLeastOne,
+                    targets, shown);
         }
 
         /// A question whose typed value has one target, its own.
@@ -2309,6 +2423,21 @@ public class Consent {
         public Request withSuggested(final String key, final String title, final List<String> suggested) {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
             more.put(key, new Editable(title, "", suggested));
+            return new Request(kind, action, summary, details, more, documents, binding, options, questions,
+                    shownByTable);
+        }
+
+        /// @param key         The value's key, as given to [#withEditable] or [#withSuggested].
+        /// @param placeholder Its field's placeholder ([FormPlaceholders]), e.g. `Rename Send-Send to Send-Mail (your
+        ///                    changes; leave empty to accept)`.
+        /// @return This request, the value's field showing it; as it was where it has no such value.
+        public Request withPlaceholder(final String key, final String placeholder) {
+            final Editable was = editable.get(key);
+            if (was == null) {
+                return this;
+            }
+            final Map<String, Editable> more = new LinkedHashMap<>(editable);
+            more.put(key, new Editable(was.title(), was.proposed(), was.suggested(), placeholder));
             return new Request(kind, action, summary, details, more, documents, binding, options, questions,
                     shownByTable);
         }

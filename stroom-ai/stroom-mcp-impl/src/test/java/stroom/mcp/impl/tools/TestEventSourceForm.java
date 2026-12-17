@@ -1225,6 +1225,45 @@ class TestEventSourceForm {
     }
 
     @Test
+    void aTypedBoxsPlaceholderIsAnExampleFromItsOptionsThenWhatItIsFor() {
+        // Decided by the user 2026-12-18 (chat 240): the example first, what the box is for in brackets after it.
+        final List<Map<String, String>> parts = new ArrayList<>();
+        for (int i = 0; i < 15; i++) {
+            parts.add(i == 7
+                    ? Map.of("Environment", "Production")
+                    : Map.of("Environment", "Production", "Version", "Office 365 Management Activity API v1.0"));
+        }
+        final EventSourceHeaders.Headers headers = EventSourceHeaders.of(parts);
+        final List<EventSourceForm.Required> required = EventSourceForm.required(SCHEMA);
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, headers,
+                Map.of("Environment", "System/Environment", "Version", "System/Version"),
+                Map.of("System/Name", "Shop"), Map.of(), Set.of(), List.of(), required,
+                EventSourceForm.SampleFill.NONE);
+        final EventSourceForm.Proposals proposals = EventSourceForm.proposals(Map.of("Generator", List.of(
+                Map.of("source", "meta:Version", "why", "names the software"))), required, CANDIDATES, headers,
+                EventSourceForm.SampleFill.NONE, null, true);
+
+        // A fallback: what it is written where.
+        assertThat(EventSourceForm.placeholder(row(plan, "Generator").withProposals(proposals.of("Generator"))))
+                .isEqualTo("Office 365 Management Activity API v1.0 (written where the Version header is missing)");
+        // A header's fallback, asked though no sampled part lacks it: the header's value its example.
+        assertThat(EventSourceForm.placeholder(row(plan, "System/Environment")))
+                .isEqualTo("Production (written where the Environment header is missing)");
+        // Another value: a value given its example.
+        assertThat(EventSourceForm.placeholder(new EventSourceForm.Row("Generator", List.of(new EventSourceForm.Option(
+                "'Exchange Online' (as given)", new EventSourceForm.Answer(null, null, "Exchange Online"))),
+                "Type another generator"))).isEqualTo("Exchange Online (another generator)");
+        // A record field empty in some records.
+        final EventSourceForm.Row host = plan(mapping(Map.of("path", "EventSource/Device/HostName", "field", "host")),
+                Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator", "app"),
+                fill(Map.of("host", Arrays.asList("web01", "web02", null)))).rows().getFirst();
+        assertThat(EventSourceForm.placeholder(host)).isEqualTo("web01 (written where record field 'host' is empty)");
+        // An optional value's fallback.
+        assertThat(EventSourceForm.fallbackPlaceholder("missing from 2 of 15 parts"))
+                .isEqualTo("Written where its header is missing; leave empty for none");
+    }
+
+    @Test
     void aRequiredValuesRecordFieldEmptyInSomeRecordsNeedsItsFallbackTypedOneCarryingItsOwnDoesNot() {
         final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Device/HostName", "field", "host"));
         final Map<String, String> given = Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator",

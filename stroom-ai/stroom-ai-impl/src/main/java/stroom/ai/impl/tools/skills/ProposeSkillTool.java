@@ -23,6 +23,7 @@ import stroom.ai.impl.ToolResultRecord;
 import stroom.ai.impl.UserActionRecord;
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.AbstractWorkspaceTool;
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
@@ -390,10 +391,11 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
             return null;
         }
         final Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put(FORM_NAME, Map.of("type", "string", "title", "The skill's name", "maxLength", 100));
+        properties.put(FORM_NAME, Map.of("type", "string", "title", "The skill's name", "maxLength", 100,
+                FormPlaceholders.KEY, "Logons by user (the skill's name)"));
         properties.put(FORM_WHEN, Map.of("type", "string", "title", "How people ask for it",
                 "description", "In their words, one way per line, e.g. 'build a timeline of jsmith's activity'",
-                "maxLength", 1_000));
+                "maxLength", 1_000, FormPlaceholders.KEY, "Build a timeline of jsmith's activity (one way per line)"));
         if (fromChat && !candidates.isEmpty()) {
             final List<String> options = candidates.stream().map(Candidate::label).toList();
             properties.put(FORM_PARAMETERS, Map.of("type", "array", "title", "Which of these vary from run to run "
@@ -402,7 +404,7 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
         } else {
             properties.put(FORM_PARAMETERS, Map.of("type", "string", "title", "What varies from run to run",
                     "description", "One parameter per line: its name, and what it is, e.g. 'user - the account'",
-                    "maxLength", 1_000));
+                    "maxLength", 1_000, FormPlaceholders.KEY, "user - the account (one parameter per line)"));
         }
         properties.put(FORM_OUTPUT, Map.of("type", "string", "title", "Where its results go", "enum", OUTPUTS,
                 "default", OUTPUTS.getFirst()));

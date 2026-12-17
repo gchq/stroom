@@ -259,6 +259,21 @@ class TestAskUserTool {
     }
 
     @Test
+    void aBoxForTheUsersOwnWordsHasAPlaceholder() {
+        // Decided by the user 2026-12-18: a placeholder on every text box, what it is for where there is no example.
+        final List<AskUserTool.Question> questions = AskUserTool.questions("""
+                {"questions": [{"label": "Free", "question": "Anything else?"},
+                  {"label": "Own", "question": "Which?", "options": ["a", "b"]},
+                  {"label": "Fixed", "question": "Which one?", "options": ["a", "b"], "allow_custom": false}]}""");
+
+        @SuppressWarnings("unchecked") final Map<String, Map<String, Object>> properties =
+                (Map<String, Map<String, Object>>) AskUserTool.form(questions).get("properties");
+        assertThat(properties.get("q1")).containsEntry("x-stroom-placeholder", "Your answer");
+        assertThat(properties.get("q2")).containsEntry("x-stroom-placeholder", "Your own answer");
+        assertThat(properties.get("q3")).doesNotContainKey("x-stroom-placeholder");
+    }
+
+    @Test
     void aSingleQuestionNeedsNoLabel() {
         final List<AskUserTool.Question> questions = AskUserTool.questions(
                 "{\"questions\": [{\"question\": \"Which environment is it?\", \"options\": [\"Production\"]}]}");

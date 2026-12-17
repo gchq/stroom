@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.chat;
 import stroom.ai.impl.ElicitationSchema;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
@@ -329,6 +330,12 @@ public class AskUserTool extends AbstractBuiltInTool {
                 field.put("description", question.text());
             } else {
                 field.put("title", question.text());
+            }
+            if (question.options().isEmpty() || question.allowCustom()) {
+                // The user's own words: beside suggested answers, their own.
+                FormPlaceholders.put(field, question.options().isEmpty()
+                        ? FormPlaceholders.of(null, "your answer")
+                        : FormPlaceholders.of(null, "your own answer"));
             }
             if (!question.options().isEmpty()) {
                 field.put(question.allowCustom()

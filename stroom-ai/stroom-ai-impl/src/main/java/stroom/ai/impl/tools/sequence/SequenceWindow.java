@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.sequence;
 
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.util.shared.NullSafe;
 
@@ -60,6 +61,7 @@ final class SequenceWindow {
         field.put("examples", List.copyOf(options.keySet()));
         field.put("default", options.keySet().iterator().next());
         field.put("maxLength", 60);
+        FormPlaceholders.put(field, FormPlaceholders.of(null, "your own interval"));
         final Map<String, Object> form = new LinkedHashMap<>();
         form.put("type", "object");
         form.put("properties", Map.of(SequenceQueryTool.MAXSPAN_FORM, field));

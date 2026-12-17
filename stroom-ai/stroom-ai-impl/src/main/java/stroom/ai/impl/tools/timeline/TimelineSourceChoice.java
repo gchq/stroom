@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.TabSnapshots;
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.UserQuestions;
@@ -256,7 +257,8 @@ class TimelineSourceChoice {
         properties.put(CHOICE, Map.of("type", "string", "title", "Which data sources?", "enum", choices,
                 "default", choices.getFirst()));
         properties.put(OTHER, Map.of("type", "string", "title", "Other: which, in your words",
-                "description", "e.g. web proxy logs and Windows events"));
+                "description", "e.g. web proxy logs and Windows events", FormPlaceholders.KEY,
+                "Web proxy logs and Windows events (the data sources, in your words)"));
         form.put("properties", properties);
         form.put("required", List.of(CHOICE));
         final ElicitResult answer = context.formTitled("Data sources").userQuestions().ask(toolName,

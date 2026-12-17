@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -286,7 +287,8 @@ class DocumentationSampling {
             final Optional<Map<String, String>> answers = sampling.consent.chooseOrTypeEach(call,
                     context.formTitled("Documentation sample"),
                     WriteDocumentationTool.NAME, shortfall.summary(), Map.of(QUESTION, new Consent.OpenQuestion(
-                            "Continue sampling?", List.of(STOP_OPTION, ALL_OPTION), OTHER, TYPED_TITLE)));
+                            "Continue sampling?", List.of(STOP_OPTION, ALL_OPTION), OTHER, TYPED_TITLE)
+                            .withPlaceholder(FormPlaceholders.of("3,000", "records in all"))));
             if (answers.isEmpty()) {
                 question = "Ask the user in the chat: \"" + shortfall.question() + "\" (" + STOP_OPTION + "; "
                            + ALL_OPTION + "; or a number of records in all), then call "

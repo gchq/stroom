@@ -170,6 +170,8 @@ class TestFindSkillsTool {
         assertThat(forms).singleElement().satisfies(form -> {
             assertThat(form).extractingByKey("required").isEqualTo(List.of("host"));
             assertThat(List.copyOf(((Map<?, ?>) form.get("properties")).keySet())).isEqualTo(List.of("host"));
+            assertThat(((Map<?, ?>) ((Map<?, ?>) form.get("properties")).get("host")).get("x-stroom-placeholder"))
+                    .isEqualTo("The value of host");
         });
         assertThat(result).contains("Run it with user=jsmith, days=7 (default), host=ws01",
                 "UserId = 'jsmith'", "now() - 7d");

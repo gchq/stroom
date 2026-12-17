@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.skills;
 
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
@@ -297,6 +298,7 @@ public class FindSkillsTool extends AbstractBuiltInTool {
                 field.put("description", parameter.description());
             }
             field.put("maxLength", SkillParameters.MAX_VALUE_CHARS);
+            FormPlaceholders.put(field, FormPlaceholders.of(null, "the value of " + parameter.name()));
             properties.put(parameter.name(), field);
         }
         final Map<String, Object> form = new LinkedHashMap<>();

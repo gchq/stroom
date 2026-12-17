@@ -115,6 +115,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     static final String CONFIRM_QUESTION = "Accept the index plan, or say what to change";
     // The confirmation form's field for the user's answer: the acceptance, or their amendments.
     private static final String AMENDMENTS = "amendments";
+    // The amendments box's placeholder ([stroom.ai.impl.tools.FormPlaceholders]).
+    private static final String CHANGES_PLACEHOLDER = "Map 'src_ip' as an IP field (your changes; leave empty to "
+                                                      + "accept)";
     // The inputs that shape a draft beyond its Events, backend and convention: given, a new index name is drafted
     // afresh, not carried over from the plan of another.
     private static final List<String> DRAFT_INPUTS = List.of(EXTRA_FIELDS_ARG, DROP_WHEN_ARG, LIKE_INDEX_ARG,
@@ -568,6 +571,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         return Consent.Request.confirmation(NAME, "Index plan for '" + indexName + "'", details)
                 // The acceptance a button, the user's amendments typed under it, as the catalogue's set form.
                 .withSuggested(AMENDMENTS, "Your answer", accept)
+                .withPlaceholder(AMENDMENTS, CHANGES_PLACEHOLDER)
                 .boundTo(table);
     }
 

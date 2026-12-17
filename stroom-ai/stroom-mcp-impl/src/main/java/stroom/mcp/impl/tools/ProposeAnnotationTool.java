@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
@@ -343,6 +344,7 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
         return Consent.Request.approval(NAME, proposal.formLine(), details)
                 // Approve a button, the user's changes typed under it; declining discards.
                 .withSuggested(CHANGES, "Your answer", APPROVE)
+                .withPlaceholder(CHANGES, FormPlaceholders.of(null, "your changes; leave empty to approve"))
                 .boundTo(binding)
                 // Only a pointer to the summary: left out under it (decided by the user 2026-12-17).
                 .withShownByTable("what is written");

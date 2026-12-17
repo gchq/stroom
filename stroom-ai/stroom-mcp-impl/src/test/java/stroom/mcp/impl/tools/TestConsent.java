@@ -1155,6 +1155,67 @@ class TestConsent {
 
     @Test
     @SuppressWarnings("unchecked")
+    void everyTextBoxCarriesAPlaceholderItsExampleFirstThenWhatItIsFor() {
+        // Decided by the user 2026-12-18 (chat 240): a placeholder on every text box of every form, a clear example
+        // first and what the box is for in brackets after it, else what it is for alone.
+        final Questions questions = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("a1",
+                "Header 'Version'")));
+        final Map<String, Consent.OpenQuestion> asked = new LinkedHashMap<>();
+        // Given by the caller.
+        asked.put("Generator", new Consent.OpenQuestion("Generator", List.of("Header 'Version'"), "Another value",
+                "Type the generator for parts without the header, or another generator")
+                .withPlaceholder("Office 365 API v1.0 (written where the Version header is missing)"));
+        // Not given: an option's bare value its example, the box's title its purpose.
+        asked.put("System/Environment", new Consent.OpenQuestion("Environment", List.of("'Prod' (suggested)"),
+                "Another value", "Type another environment", Map.of("'Prod' (suggested)",
+                        new Consent.OptionNote(null, "suggested", "Prod")), List.of(), null, null));
+        // No example: its purpose alone.
+        asked.put("Events", new Consent.OpenQuestion("Where Events goes", List.of("Here"), "Another folder",
+                "The folder"));
+
+        consent.chooseAndTypeEach(CALL, questions.context(), "a_tool", "Where each value comes from.", asked);
+
+        final Map<String, Object> properties = (Map<String, Object>) questions.forms.getFirst().get("properties");
+        assertThat((Map<String, Object>) properties.get("a1" + Consent.TYPED_SUFFIX)).containsEntry(
+                Consent.PLACEHOLDER, "Office 365 API v1.0 (written where the Version header is missing)");
+        assertThat((Map<String, Object>) properties.get("a2" + Consent.TYPED_SUFFIX)).containsEntry(
+                Consent.PLACEHOLDER, "Prod (another environment)");
+        assertThat((Map<String, Object>) properties.get("a3" + Consent.TYPED_SUFFIX)).containsEntry(
+                Consent.PLACEHOLDER, "The folder");
+        // A choice has none.
+        assertThat((Map<String, Object>) properties.get("a1")).doesNotContainKey(Consent.PLACEHOLDER);
+
+        // A value to correct: its proposal the example; a suggested answer's box: what the caller gives.
+        final Questions edited = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("name",
+                "ACME-FW-V1.0")));
+        required(CALL, edited.context(), Consent.Request.confirmation("create_feed", "Create feed", Map.of())
+                .withEditable("name", "Feed name", "ACME-FW-V1.0"));
+        assertThat((Map<String, Object>) ((Map<String, Object>) edited.forms.getFirst().get("properties"))
+                .get("name")).containsEntry(Consent.PLACEHOLDER, "ACME-FW-V1.0 (feed name)");
+        final Questions amended = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("amendments",
+                "Accept all 2 event types")));
+        required(CALL, amended.context(), Consent.Request.confirmation("catalogue_event_types", "Accept all 2",
+                Map.of()).withSuggested("amendments", "Your answer", "Accept all 2 event types")
+                .withPlaceholder("amendments", "Rename Send-Send to Send-Mail (your changes)"));
+        assertThat((Map<String, Object>) ((Map<String, Object>) amended.forms.getFirst().get("properties"))
+                .get("amendments")).containsEntry(Consent.PLACEHOLDER, "Rename Send-Send to Send-Mail (your changes)");
+
+        // A question answered with a suggestion or in the user's own words; a list's free-text box.
+        final Questions answered = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("answer",
+                "Accept")));
+        consent.answer(CALL, answered.context(), "a_tool", "Review them.", "Accept?", "Accept");
+        assertThat((Map<String, Object>) ((Map<String, Object>) answered.forms.getFirst().get("properties"))
+                .get("answer")).containsEntry(Consent.PLACEHOLDER, "Your own answer");
+        final Questions picking = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("picked",
+                List.of("a"), "text", "Messaging")));
+        consent.pick(CALL, picking.context(), "a_tool", "Pick", "Which?", Map.of("a", "A"), "Group name", null,
+                "Messaging (the source type group's name)");
+        assertThat((Map<String, Object>) ((Map<String, Object>) picking.forms.getFirst().get("properties"))
+                .get("text")).containsEntry(Consent.PLACEHOLDER, "Messaging (the source type group's name)");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void anOpenQuestionsTargetsAreAChoiceShownWithItsTypedBoxForItsOtherAnswer() {
         // Decided by the user 2026-12-14: one "Another value" for Device, with which of its values it is chosen
         // beside the typed box, in place of an option typing each.

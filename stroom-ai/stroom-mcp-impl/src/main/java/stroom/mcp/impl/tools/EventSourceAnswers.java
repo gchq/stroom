@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -257,9 +258,11 @@ final class EventSourceAnswers {
             final Map<String, Consent.OpenQuestion> questions = new LinkedHashMap<>();
             questions.put(OPTIONAL, new Consent.OpenQuestion("Optional values", EventSourceForm.optionalOptions(
                     optional), EventSourceForm.CHANGE_SOME, EventSourceForm.CHANGE_TITLE, Map.of(), List.of(),
-                    EventSourceForm.optionalDescription(optional), null));
+                    EventSourceForm.optionalDescription(optional), null).withPlaceholder(FormPlaceholders.of(null,
+                    "what to change in the table above")));
             // A source some parts or records lack: a fallback for it, or none (decided by the user 2026-12-17).
-            optionalGaps.keySet().forEach(element -> questions.put(FALLBACK_OF + element, fallbackQuestion(element)));
+            optionalGaps.forEach((element, gap) -> questions.put(FALLBACK_OF + element, fallbackQuestion(element)
+                    .withPlaceholder(EventSourceForm.fallbackPlaceholder(gap))));
             if (table != null) {
                 ShownAgain.shownInChat(call, context, table);
             }
@@ -612,7 +615,7 @@ final class EventSourceAnswers {
         return new Consent.OpenQuestion(EventSourceForm.title(row),
                 row.options().stream().map(EventSourceForm.Option::label).toList(), row.other(),
                 row.typedTitle(), notes, row.revealing(), EventSourceForm.description(row), row.set(),
-                EventSourceForm.targets(row));
+                EventSourceForm.targets(row)).withPlaceholder(EventSourceForm.placeholder(row));
     }
 
     // What the user said of the optional values, with the fallbacks typed; null where nothing.

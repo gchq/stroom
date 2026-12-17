@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
@@ -149,6 +150,8 @@ final class EventSourceForm {
     private static final int MOST_PER_SET = 3;
     // How a typed box's title says it takes the value for parts lacking a header.
     private static final String LACKING = " for parts without the header";
+    // A typed box's title's fallback, for where the source chosen is empty.
+    private static final String EMPTY_SOURCE = " for where the chosen source is empty";
     // What a value is called in a typed box's title where the element has no word of its own.
     private static final String VALUE = "value";
     // How an option the agent suggests, not from the data, ends.
@@ -1731,7 +1734,7 @@ final class EventSourceForm {
     private static String typedTitle(final String element, final boolean fallback, final boolean lacking) {
         final String noun = noun(element);
         if (fallback) {
-            return "Type the " + noun + " for where the chosen source is empty, or another " + noun;
+            return "Type the " + noun + EMPTY_SOURCE + ", or another " + noun;
         }
         if (lacking) {
             return "Type the " + noun + LACKING + ", or another " + noun;
@@ -1741,6 +1744,81 @@ final class EventSourceForm {
                 : "Type another " + noun + (VALUE.equals(noun)
                         ? " for " + element
                         : "");
+    }
+
+    /// The placeholder of a row's typed box ([FormPlaceholders]; decided by the user 2026-12-18, from chat 240): an
+    /// example from its options (a value given or suggested, else the first value its source shows), then what the
+    /// box is for: where it is a fallback, what it is written where (`Office 365 Management Activity API v1.0 (written
+    /// where the Version header is missing)`), else another value (`Exchange Online (another generator)`).
+    ///
+    /// @param row A row of the form.
+    /// @return The placeholder.
+    static String placeholder(final Row row) {
+        final String example = example(row);
+        // A fallback as its title says (the same purpose over /mcp, where a box has no placeholder).
+        final String title = NullSafe.string(row.typedTitle());
+        if (title.contains(LACKING) || title.contains(EMPTY_SOURCE)) {
+            return FormPlaceholders.of(example, "written where " + missingSaid(row, title.contains(LACKING)));
+        }
+        if (isPerType(row) || SYSTEM_NAME.equals(row.element())) {
+            return FormPlaceholders.of(example, "the system's name");
+        }
+        if (HOST_NAME.equals(row.element())) {
+            return FormPlaceholders.of(example, "the device's host name");
+        }
+        final String noun = noun(row.element());
+        return FormPlaceholders.of(example, "another " + (VALUE.equals(noun)
+                ? row.element() + " value"
+                : noun));
+    }
+
+    // An example of a row's value: the first value an option writes as it is, else the first value its options'
+    // sources show in the sample (the start of what the table shows of it, e.g. `Production (13 parts), ...`).
+    private static String example(final Row row) {
+        for (final Option option : row.options()) {
+            if (option.value() != null && !option.value().isBlank()) {
+                return option.value();
+            }
+        }
+        for (final Option option : row.options()) {
+            if (option.detail() != null && option.answer() != null && option.answer().value() == null) {
+                final int count = option.detail().indexOf(" (");
+                if (count > 0) {
+                    return option.detail().substring(0, count);
+                }
+            }
+        }
+        return null;
+    }
+
+    // Where a row's fallback is written: where the header its options read is missing (for parts without it), else
+    // where the record field is empty.
+    private static String missingSaid(final Row row, final boolean header) {
+        final Map<String, String> needed = row.fallbacksNeeded();
+        final List<String> revealing = row.revealing();
+        for (final Option option : row.options()) {
+            final Answer answer = option.answer();
+            if (answer != null && answer.value() == null && (needed.containsKey(option.label())
+                                                             || revealing.contains(option.label()))) {
+                if (answer.header() != null && (header || answer.field() == null)) {
+                    return "the " + answer.header() + " header is missing";
+                }
+                if (answer.field() != null) {
+                    return "record field '" + answer.field() + "' is empty";
+                }
+            }
+        }
+        return "its source is missing";
+    }
+
+    /// @param gap What an optional value's source lacks ([#optionalGaps]), e.g. `missing from 2 of 15 parts`.
+    /// @return The placeholder of its fallback's typed box, e.g. `Written where its header is missing; leave empty for
+    /// none`.
+    static String fallbackPlaceholder(final String gap) {
+        final String where = NullSafe.string(gap).startsWith("empty")
+                ? "its record field is empty"
+                : "its header is missing";
+        return FormPlaceholders.of(null, "written where " + where + "; leave empty for none");
     }
 
     /// @param row A row of the form.

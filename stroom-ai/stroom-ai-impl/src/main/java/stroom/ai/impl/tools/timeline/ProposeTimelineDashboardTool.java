@@ -21,6 +21,7 @@ import stroom.ai.impl.TabSnapshots;
 import stroom.ai.impl.TabSnapshots.StoredTabSnapshot;
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.AbstractWorkspaceTool;
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
@@ -509,6 +510,8 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
             if (suggested != null) {
                 field.put("default", suggested);
             }
+            FormPlaceholders.put(field, FormPlaceholders.of(NullSafe.nonBlankStringElse(suggested,
+                    "/Investigations/Case 12"), "the folder the timeline goes in"));
             properties.put(FOLDER_ARG, field);
         }
         if (askDetail) {

@@ -380,7 +380,8 @@ class CompareFeedsTool extends AbstractBuiltInTool {
                 }
                 asked.put(feed, new Consent.OpenQuestion("Feed " + feed + ": which zone does it write times with "
                                                          + "no zone in?", offered, OTHER_ZONE, "The zone (an IANA "
-                                                                                               + "name or offset)"));
+                                                                                               + "name or offset)")
+                        .withPlaceholder(TimeSources.ZONE_PLACEHOLDER));
             }
             final Optional<Map<String, String>> given = consent.chooseOrTypeEach(call,
                     context.formTitled("Feed time zones"), NAME,
