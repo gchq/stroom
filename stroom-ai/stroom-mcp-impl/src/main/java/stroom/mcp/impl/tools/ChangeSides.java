@@ -130,8 +130,14 @@ final class ChangeSides {
             final Map<String, String> answers = new LinkedHashMap<>();
             answers.put(first + " holds the value before, " + second + " the value after", first);
             answers.put(second + " holds the value before, " + first + " the value after", second);
+            // The example item shown in Stroom AI's chat above the form, its message short (decided by the user
+            // 2026-12-17: form wording short, supporting detail in the chat before the form).
+            final String asked = list.get("example") == null
+                    ? question(list)
+                    : ShownAgain.asking(call, context, null, null, null, detail(list), 0L, "", shortQuestion(list),
+                            question(list)).message();
             final Optional<String> chosen = consent.choose(call, context.formTitled("Before and after values"), action,
-                    question(list),
+                    asked,
                     List.copyOf(answers.keySet()), prompt(list)).map(answers::get);
             chosen.ifPresent(before -> answered.put(name, before));
         }
@@ -156,6 +162,20 @@ final class ChangeSides {
                + list.get(OLD_KEY) + " or " + list.get(NEW_KEY) + (example == null
                 ? ""
                 : "? E.g. " + ToolJson.dumps(example)) + ".";
+    }
+
+    /// @param list A list the draft found ([DraftMapping#CHANGE_LISTS]).
+    /// @return The question asked of it where its example item is shown before the form: the list and its two keys.
+    static String shortQuestion(final Map<String, Object> list) {
+        return QUESTION + " " + list.get(LIST) + ": " + list.get(OLD_KEY) + " or " + list.get(NEW_KEY) + "? An item "
+               + "is shown above.";
+    }
+
+    /// @param list A list the draft found ([DraftMapping#CHANGE_LISTS]), with an example item.
+    /// @return The example item, shown in the chat before the form.
+    static String detail(final Map<String, Object> list) {
+        return "An item of " + list.get(LIST) + " (its " + list.get("name_key") + " names the property):\n\n"
+               + "```json\n" + ToolJson.dumps(list.get("example")) + "\n```";
     }
 
     /// @param list A list the draft found ([DraftMapping#CHANGE_LISTS]).
