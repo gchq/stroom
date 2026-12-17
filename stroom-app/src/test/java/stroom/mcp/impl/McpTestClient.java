@@ -76,6 +76,10 @@ public final class McpTestClient {
                                                                                + "sample has no record of:|not "
                                                                                + "found in the feed \\(");
 
+    // A confirmation or approval's details, shown first even where it is bound to a table shown (decided by the
+    // user 2026-12-17).
+    private static final Pattern CONSENT_DETAIL = Pattern.compile("a short form asks the user to (confirm|approve): ");
+
     private final McpTools mcpTools;
     private final SecurityContext securityContext;
     private final McpSession session;
@@ -230,9 +234,10 @@ public final class McpTestClient {
             return null;
         }
         // The catalogue's sets and catch-all, shown before the form of confirm=true, are the caller's to read; its
-        // short forms' details are followed.
-        return !CATALOGUE.equals(tool) || CATALOGUE_SHORT_FORM_DETAIL.matcher(String.valueOf(answer.get("table")))
-                .find()
+        // short forms' details, and its confirmations' details, are followed.
+        return !CATALOGUE.equals(tool)
+               || CATALOGUE_SHORT_FORM_DETAIL.matcher(String.valueOf(answer.get("table"))).find()
+               || CONSENT_DETAIL.matcher(String.valueOf(answer.get("hint"))).find()
                 ? answer
                 : null;
     }

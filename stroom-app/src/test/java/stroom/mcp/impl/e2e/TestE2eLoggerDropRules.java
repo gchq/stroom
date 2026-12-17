@@ -141,7 +141,8 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
                 .noneSatisfy(round -> assertThat(round).contains("isn't put to the user yet"));
         // The 20 long records whose held event processing's cut leaves unreadable are uncatalogued too, as
         // processing writes them to the catch-all (found in review, 2026-11-27: they were left out of the count).
-        // Shown in the catch-all's table, its form bound to it one line (decided by the user 2026-12-17).
+        // Shown in the catch-all's table, its form bound to it, its details shown first (decided by the user
+        // 2026-12-17).
         assertThat(catchAllShown).contains("**Uncatalogued records**: 60 of the sample's records",
                 "20 of them have held JSON or XML that doesn't parse");
         assertThat(rounds).anySatisfy(round -> assertThat(round).startsWith("FORM: Keep the uncatalogued records"));
