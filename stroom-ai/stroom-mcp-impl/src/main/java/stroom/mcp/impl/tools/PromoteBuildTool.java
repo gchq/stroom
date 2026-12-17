@@ -1586,9 +1586,16 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final String intro = "Build '" + build + "' is for feeds in different folders (" + String.join("; ", where)
                              + "). Where do the documents they share go (the pipelines, XSLTs, index and "
                              + "documentation): the first feed's folder, or another folder you name?";
-        final Optional<String> answer = consent.answer(call, context.formTitled("Shared documents folder"), NAME, intro,
-                "Folder for the shared "
-                                                                                   + "documents", first);
+        // Each feed's folder shown in Stroom AI's chat above the form, its message short (decided by the user
+        // 2026-12-17: form wording short, supporting detail in the chat before the form).
+        final String asked = ShownAgain.asking(call, context, null, null, null, "The folders of build '" + build
+                                                                                 + "''s feeds:\n\n| Feed | Folder |"
+                                                                                 + "\n|---|---|\n" + folderRows(byFeed),
+                0L, "", "Build '" + build + "' is for feeds in different folders (shown above). Where do the "
+                        + "documents they share go: the first feed's folder, or another folder you name?", intro)
+                .message();
+        final Optional<String> answer = consent.answer(call, context.formTitled("Shared documents folder"), NAME, asked,
+                "Folder for the shared documents", first);
         if (answer.isEmpty()) {
             throw new ToolRefusal("Not promoted yet: " + intro + " Ask the user, then call again with destinations "
                                   + "{'Feed': '<the folder>'} (" + first + " for the first feed's). Nothing was "
@@ -1597,6 +1604,14 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final String chosen = SourceFolders.normalised(answer.get());
         UnsavedChoices.remember(context, PromotionReview.shownTarget(build), SHARED_FOLDER, Map.of(FOLDER, chosen));
         return Optional.of(new Source(name, chosen));
+    }
+
+    // Each feed and its folder, a Markdown table row each.
+    private static String folderRows(final Map<String, String> byFeed) {
+        final List<String> rows = new ArrayList<>();
+        byFeed.forEach((feed, folder) -> rows.add("| " + CatalogueTables.cell(feed) + " | "
+                                                  + CatalogueTables.cell(folder) + " |"));
+        return String.join("\n", rows);
     }
 
     // A verification dashboard: wherever the index it searches goes (seen in VS Code: promotion stopped for want

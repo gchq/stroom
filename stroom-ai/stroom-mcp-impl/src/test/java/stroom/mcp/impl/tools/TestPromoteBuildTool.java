@@ -1921,6 +1921,25 @@ class TestPromoteBuildTool {
                 .contains("Promote build 'bb' as shown in the chat").doesNotContain("different folders");
     }
 
+    @Test
+    void inTheChatTheFeedsFoldersAreShownAboveAShortForm() {
+        // Decided by the user 2026-12-17: form wording short, each feed's folder in the chat before the form.
+        twoFeeds("System/Feeds/Acme-A", "System/Feeds/Acme-B");
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "System/Feeds/Acme-B"))
+                .showingTables();
+
+        final Map<String, Object> shown = docs.call(tool, inChat(user.context().userQuestions(), memoryWorkspace()),
+                DocumentationWorld.args(args(Map.of(), null)));
+
+        assertThat(asMap(asList(shown.get("role_locations")).getFirst()).get("folder"))
+                .isEqualTo("System/Feeds/Acme-B/Events/V1.0");
+        final String question = "Build 'bb' is for feeds in different folders (shown above). Where do the documents "
+                                + "they share go: the first feed's folder, or another folder you name?";
+        assertThat(user.chat()).startsWith("table: The folders of build 'bb''s feeds:\n\n| Feed | Folder |\n|---|---|"
+                                           + "\n| ACME-A | System/Feeds/Acme-A |\n| ACME-B | System/Feeds/Acme-B |",
+                "form: " + question);
+    }
+
     // A build of two existing source feeds in the folders given, and a new events pipeline.
     private void twoFeeds(final String folderA, final String folderB) {
         world.add(FeedDoc.TYPE, "ACME-A", world.folder(folderA).uuid, "fa");
