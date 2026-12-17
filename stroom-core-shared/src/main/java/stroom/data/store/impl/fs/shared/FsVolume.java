@@ -108,7 +108,7 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
         this.s3ClientConfigData = s3ClientConfigData;
         this.awsIdentity = awsIdentity;
         // Can't non-null this as sometimes we create minimal objects with just an ID for logging
-        this.volumeGroup = volumeGroup;
+        this.volumeGroup = Objects.requireNonNull(volumeGroup);
     }
 
     /// Test use only
@@ -135,7 +135,7 @@ public class FsVolume implements HasAuditInfoGetters, HasIntegerId, HasCapacity 
                 null,
                 null,
                 null,
-                null);
+                "MyGroup");
     }
 
     public static FsVolume create(final FsVolumeGroup volumeGroup,

@@ -438,6 +438,11 @@ public class MockMetaService implements MetaService, Clearable {
     }
 
     @Override
+    public Set<SimpleMeta> getSimpleMetas(final Collection<Long> metaIds) {
+        return Set.of();
+    }
+
+    @Override
     public Set<Long> exists(final Set<Long> ids) {
         return Collections.emptySet();
     }

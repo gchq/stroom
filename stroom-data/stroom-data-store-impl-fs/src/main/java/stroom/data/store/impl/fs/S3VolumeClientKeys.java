@@ -26,6 +26,7 @@ import stroom.aws.s3.client.S3ClientKey;
 import stroom.aws.s3.impl.S3Manager;
 import stroom.aws.s3.impl.S3ManagerFactory;
 import stroom.aws.s3.shared.S3ClientConfig;
+import stroom.data.store.impl.fs.shared.DataVolume;
 import stroom.data.store.impl.fs.shared.FsVolume;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -74,6 +75,17 @@ public class S3VolumeClientKeys {
         final S3ClientConfig config = Objects.requireNonNull(volume.getS3ClientConfig(),
                 () -> "S3 volume " + volume.getId() + " has no S3 client settings");
         return s3ManagerFactory.createS3ManagerWithKeySource(config, () -> keyFor(volume));
+    }
+
+    /// Makes an S3 manager for a volume. The volume is checked and its identity resolved, as by
+    /// [#keyFor], once, at the manager's first AWS call, so deriving an object's location needs
+    /// neither.
+    ///
+    /// @param dataVolume An S3 volume.
+    /// @return The S3 manager.
+    public S3Manager managerFor(final DataVolume dataVolume) {
+        Objects.requireNonNull(dataVolume);
+        return managerFor(dataVolume.volume());
     }
 
     /// @param volume An S3 volume.

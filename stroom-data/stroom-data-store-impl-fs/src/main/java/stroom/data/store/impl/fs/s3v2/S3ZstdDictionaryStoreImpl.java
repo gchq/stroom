@@ -64,7 +64,7 @@ class S3ZstdDictionaryStoreImpl implements ZstdDictionaryStore {
                 FsVolume::getS3ClientConfig);
         Objects.requireNonNull(s3ClientConfig, "Expecting s3ClientConfig to be non null");
         // Checks the volume against the aws configuration and resolves its identity when used.
-        final S3Manager s3Manager = s3VolumeClientKeys.managerFor(dataVolume.volume());
+        final S3Manager s3Manager = s3VolumeClientKeys.managerFor(dataVolume);
         final Optional<ZstdDictionary> optDict = Optional.ofNullable(fetchByUuid(uuid, s3Manager, s3ClientConfig));
 
         LOGGER.debug("getZstdDictionary() - uuid: {}, dataVolume: {}, optDict: {}", uuid, dataVolume, optDict);

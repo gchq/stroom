@@ -26,6 +26,7 @@ import stroom.dispatch.client.RestErrorHandler;
 import stroom.dispatch.client.RestFactory;
 import stroom.svg.client.SvgPresets;
 import stroom.util.client.DelayedUpdate;
+import stroom.util.shared.NullSafe;
 import stroom.widget.button.client.ButtonView;
 import stroom.widget.popup.client.event.HidePopupRequestEvent;
 import stroom.widget.popup.client.event.ShowPopupEvent;
@@ -141,7 +142,7 @@ public class FsVolumeGroupEditPresenter
 
     private void delete() {
         final List<FsVolume> list = volumeStatusListPresenter.getSelectionModel().getSelectedItems();
-        if (list != null && list.size() > 0) {
+        if (NullSafe.hasItems(list)) {
             String message = "Are you sure you want to delete the selected volume?";
             if (list.size() > 1) {
                 message = "Are you sure you want to delete the selected volumes?";

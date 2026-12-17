@@ -89,7 +89,7 @@ class TestOrphanFileFinder extends AbstractCoreIntegrationTest {
     private PathCreator pathCreator;
     // Use provider so we can set up the config before this guice create this
     @Inject
-    private Provider<FsOrphanFileFinderExecutor> fsOrphanFileFinderExecutorProvider;
+    private Provider<OrphanFileFinderExecutor> fsOrphanFileFinderExecutorProvider;
 
     @BeforeEach
     void setup() {

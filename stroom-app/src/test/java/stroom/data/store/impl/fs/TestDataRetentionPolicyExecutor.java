@@ -70,7 +70,7 @@ class TestDataRetentionPolicyExecutor extends AbstractCoreIntegrationTest {
     @Inject
     private DataVolumeService dataVolumeService;
     @Inject
-    private FsOrphanFileFinderExecutor fileSystemCleanTaskExecutor;
+    private OrphanFileFinderExecutor fileSystemCleanTaskExecutor;
     @Inject
     private NodeInfo nodeInfo;
     @Inject
