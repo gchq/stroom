@@ -455,6 +455,26 @@ class TestEventVersions {
     }
 
     @Test
+    void inTheChatAForksVersionsAreShownAboveAFormOfShortOptions() {
+        final XmlSchemaDoc older = forkDoc("fork-0", "Test fork v1", FORK_XSD.replace("version=\"4.1.0\"",
+                "version=\"1.0.0\""));
+        final XmlSchemaDoc newer = forkDoc("fork-1", "Test fork", FORK_XSD);
+        holding("4.1.0", "3.5.2");
+        holdingForks(List.of(newer, older));
+        world.forms = true;
+        world.showsTables = true;
+        world.answers.put(EventVersions.forkVersionQuestion(FORK_NS), "Version 1.0.0");
+
+        assertThat(world.eventVersions.target(CALL, context, FORK_NS, "b1").version()).isEqualTo("1.0.0");
+
+        assertThat(world.eventVersions.chosenDocs(context, "b1")).isEqualTo(Map.of(FORK_SYSTEM_ID, "fork-0"));
+        assertThat(world.chat).containsExactly("table: The documents holding the environment's fork (namespace "
+                                               + FORK_NS + "):", "form: " + EventVersions.forkVersionQuestion(FORK_NS));
+        assertThat(String.valueOf(world.formsShown.getFirst())).contains("Version 4.1.0", "Version 1.0.0")
+                .doesNotContain("/XML Schemas");
+    }
+
+    @Test
     void aForksNamespaceGivenAgainAfterItsVersionWasPickedAsksNothing() {
         final XmlSchemaDoc older = forkDoc("fork-0", "Test fork v1", FORK_XSD.replace("version=\"4.1.0\"",
                 "version=\"1.0.0\""));
@@ -530,6 +550,42 @@ class TestEventVersions {
                                                           + " (versions 4.1.0)");
         assertThat(world.eventVersions.target(CALL, context, "4.1.0", "b1").version()).isEqualTo("4.1.0");
         assertThat(world.eventVersions.chosenDocs(context, "b1")).isEqualTo(Map.of(FORK_SYSTEM_ID, "fork-1"));
+    }
+
+    @Test
+    void inTheChatTheSchemasAreShownAboveAFormOfShortOptions() {
+        // Decided by the user 2026-12-17: form wording short, the detail in the chat before the form (the 2026-12-17
+        // audit: options naming every version, UUID and path).
+        holding("4.1.0", "3.5.2");
+        holdingFork();
+        world.forms = true;
+        world.showsTables = true;
+        world.answers.put(EventVersions.VARIANT_QUESTION, "This environment's fork");
+
+        assertThat(world.eventVersions.target(CALL, context, null, "b1").version()).isEqualTo("4.1.0");
+
+        assertThat(world.eventVersions.chosenDocs(context, "b1")).isEqualTo(Map.of(FORK_SYSTEM_ID, "fork-1"));
+        assertThat(world.chat).containsExactly("table: The Events schemas this Stroom holds:",
+                "form: " + EventVersions.VARIANT_QUESTION);
+        assertThat(String.valueOf(world.formsShown.getFirst())).contains("event-logging (the standard schema)",
+                "This environment's fork").doesNotContain("namespace", "versions");
+    }
+
+    @Test
+    void inTheChatTwoDocumentsOfAVersionAreShownAboveAFormOfShortOptions() {
+        holding("4.1.0", "3.5.2");
+        twoDocuments("EVENTS", "ACME", "<xs:schema/>", "<xs:schema><!-- edited --></xs:schema>");
+        world.forms = true;
+        world.showsTables = true;
+        world.answers.put(EventVersions.docQuestion("4.1.0", 2), "Document 2 (schema group ACME)");
+
+        assertThat(world.eventVersions.target(CALL, context, "4.1.0", "b1").version()).isEqualTo("4.1.0");
+
+        assertThat(world.eventVersions.chosenDoc(context, "b1", "4.1.0")).contains("doc-b");
+        assertThat(world.chat).containsExactly("table: The XML schema documents holding event-logging 4.1.0:",
+                "form: " + EventVersions.docQuestion("4.1.0", 2));
+        assertThat(String.valueOf(world.formsShown.getFirst())).contains("Document 1 (schema group EVENTS)")
+                .doesNotContain("UUID");
     }
 
     @Test

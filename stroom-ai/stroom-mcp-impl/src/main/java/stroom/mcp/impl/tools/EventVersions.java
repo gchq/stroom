@@ -758,9 +758,22 @@ public class EventVersions {
         final Map<String, String> labels = new LinkedHashMap<>();
         docs.forEach(doc -> labels.put(label(doc), doc.getUuid()));
         final String question = docQuestion(version, docs.size());
-        final Optional<String> picked = consent.choose(call, context.formTitled("Schema document"),
-                "event_logging_schema_document", question,
-                List.copyOf(labels.keySet()), null);
+        final Map<String, String> shortLabels = new LinkedHashMap<>();
+        final List<String> rows = new ArrayList<>();
+        for (int i = 0; i < docs.size(); i++) {
+            final XmlSchemaDoc doc = docs.get(i);
+            final String group = groupOf(doc);
+            shortLabels.put("Document " + (i + 1) + " (" + (group.isEmpty()
+                    ? "no schema group"
+                    : "schema group " + group) + ")", label(doc));
+            rows.add((i + 1) + " | " + heldSchemas.path(doc) + " | " + (group.isEmpty()
+                    ? "none"
+                    : group) + " | " + doc.getUuid());
+        }
+        final Optional<String> picked = chooseShown(call, context, "Schema document", "event_logging_schema_document",
+                question, List.copyOf(labels.keySet()), shortLabels, "The XML schema documents holding event-logging "
+                                                                     + version + ":\n\n" + table(List.of("#",
+                        "Path", "Schema group", "UUID"), rows) + "\n\n" + DUPLICATES);
         if (picked.isPresent()) {
             remember(context, build, version, how, labels.getOrDefault(picked.get(), picked.get()));
             return Target.of(version);
@@ -801,9 +814,25 @@ public class EventVersions {
                 .map(this::forkVersion)
                 .distinct()
                 .toList()) + ")", namespace));
-        final Optional<String> picked = consent.choose(call, context.formTitled("Schema variant"),
-                "events_schema_variant", VARIANT_QUESTION,
-                List.copyOf(labels.keySet()), null);
+        final Map<String, String> shortLabels = new LinkedHashMap<>();
+        final List<String> rows = new ArrayList<>();
+        final List<String> longLabels = List.copyOf(labels.keySet());
+        shortLabels.put("event-logging (the standard schema)", longLabels.getFirst());
+        rows.add("event-logging | " + EventsNamespaces.STANDARD + " | " + String.join(", ", eventVersions()));
+        final Map<String, List<XmlSchemaDoc>> forked = forkNamespaces();
+        int i = 1;
+        for (final Map.Entry<String, List<XmlSchemaDoc>> fork : forked.entrySet()) {
+            shortLabels.put("This environment's fork" + (forked.size() == 1
+                    ? ""
+                    : ", namespace " + fork.getKey()), longLabels.get(i++));
+            rows.add("This environment's fork | " + fork.getKey() + " | " + String.join(", ", fork.getValue().stream()
+                    .map(this::forkVersion)
+                    .distinct()
+                    .toList()));
+        }
+        final Optional<String> picked = chooseShown(call, context, "Schema variant", "events_schema_variant",
+                VARIANT_QUESTION, longLabels, shortLabels, "The Events schemas this Stroom holds:\n\n"
+                                                           + table(List.of("Schema", "Namespace", "Versions"), rows));
         if (picked.isPresent()) {
             final Variant variant = new Variant(labels.get(picked.get()), FORM);
             rememberVariant(context, build, variant);
@@ -868,9 +897,20 @@ public class EventVersions {
         final Map<String, XmlSchemaDoc> labels = new LinkedHashMap<>();
         forks.forEach(fork -> labels.put(forkVersion(fork) + ": " + heldSchemas.path(fork), fork));
         final String question = forkVersionQuestion(namespace);
-        final Optional<String> picked = consent.choose(call, context.formTitled("Schema fork version"),
-                "events_fork_version", question,
-                List.copyOf(labels.keySet()), null);
+        final Map<String, String> shortLabels = new LinkedHashMap<>();
+        final List<String> rows = new ArrayList<>();
+        final List<String> versions = forks.stream().map(this::forkVersion).toList();
+        for (int i = 0; i < forks.size(); i++) {
+            final String forkVersion = versions.get(i);
+            shortLabels.put("Version " + forkVersion + (versions.indexOf(forkVersion) == versions.lastIndexOf(forkVersion)
+                    ? ""
+                    : " (document " + (i + 1) + ")"), List.copyOf(labels.keySet()).get(i));
+            rows.add((i + 1) + " | " + forkVersion + " | " + heldSchemas.path(forks.get(i)));
+        }
+        final Optional<String> picked = chooseShown(call, context, "Schema fork version", "events_fork_version",
+                question, List.copyOf(labels.keySet()), shortLabels, "The documents holding the environment's fork "
+                                                                     + "(namespace " + namespace + "):\n\n"
+                                                                     + table(List.of("#", "Version", "Path"), rows));
         if (picked.isPresent()) {
             return forkTarget(context, build, labels.get(picked.get()), FORM);
         }
@@ -1028,6 +1068,33 @@ public class EventVersions {
     }
 
     // A document as the user is shown it: where it is, its UUID and its schema group.
+    // Asks the user to choose: in Stroom AI's chat, what tells the options apart shown right above the form and the
+    // options short (decided by the user 2026-12-17: form wording short, supporting detail in the chat before the
+    // form); elsewhere, or where two short labels would be the same, the long labels. A short label answered is
+    // given back as its long one.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    private Optional<String> chooseShown(final ToolCall call,
+                                         final ToolCallContext context,
+                                         final String title,
+                                         final String action,
+                                         final String question,
+                                         final List<String> longLabels,
+                                         final Map<String, String> shortLabels,
+                                         final String detail) {
+        final boolean shortForm = shortLabels.size() == longLabels.size()
+                                  && ShownAgain.shownInChat(call, context, detail);
+        return consent.choose(call, context.formTitled(title), action, question, shortForm
+                        ? List.copyOf(shortLabels.keySet())
+                        : longLabels, null)
+                .map(label -> shortLabels.getOrDefault(label, label));
+    }
+
+    // A Markdown table of these columns, each row's cells joined by " | ".
+    private static String table(final List<String> columns, final List<String> rows) {
+        return "| " + String.join(" | ", columns) + " |\n|" + "---|".repeat(columns.size()) + "\n"
+               + rows.stream().map(row -> "| " + row + " |").collect(Collectors.joining("\n"));
+    }
+
     private String label(final XmlSchemaDoc doc) {
         final String group = groupOf(doc);
         return heldSchemas.path(doc) + " (UUID " + doc.getUuid() + ", schema group " + (group.isEmpty()
