@@ -254,8 +254,11 @@ final class EventSourceCheck {
         final String table = askOptional
                 ? EventSourceForm.table(optional, headers, fill)
                 : null;
-        if (askOptional && asksAgent) {
-            final Optional<Map<String, Object>> showing = answers.showing(call, context, build, table, startedMs,
+        // For a client over /mcp, what a standardised option writes is shown with it (decided by the user
+        // 2026-12-17: the mapping in a table before the form, not its label).
+        final String shownFirst = EventSourceForm.shownFirst(rows, table);
+        if (shownFirst != null && asksAgent) {
+            final Optional<Map<String, Object>> showing = answers.showing(call, context, build, shownFirst, startedMs,
                     BuildTranslationXsltTool.NAME);
             if (showing.isPresent()) {
                 answers.keep(build, answered);

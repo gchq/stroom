@@ -88,7 +88,10 @@ class TestEventSourceFormsInChat {
         // No Device form: the records' host fills it.
         assertThat(formsShown()).containsExactly("EventSource System", "EventSource Generator",
                 "EventSource optional values");
-        assertThat(world.chat).filteredOn(said -> said.startsWith("table: ")).hasSize(1);
+        // The required values' sources above the System form, the optional values above theirs.
+        assertThat(world.chat).filteredOn(said -> said.startsWith("table: ")).containsExactly(
+                "table: What the sample shows of the required EventSource values:",
+                "table: Optional EventSource values found (the schema doesn't require them):");
         assertThat(common(drafted)).contains(Map.of("path", "EventSource/System/Name", "value", "Acme shop"),
                 Map.of("path", "EventSource/Generator", "value", "Acme agent"));
     }
@@ -120,7 +123,7 @@ class TestEventSourceFormsInChat {
     void theAgentsChoicePreselectedAndChangedByTheUserIsTheUsersOnTheCallsMadeAgain() {
         listHeaders();
         inChat();
-        world.answers.put("Environment", "Header 'Environment': Production (1 part), Test (1 part)");
+        world.answers.put("Environment", "Header 'Environment' (2 values, e.g. Production)");
 
         final Map<String, Object> drafted = called(draft, draftArgs(Map.of(EventSourceForm.CHOICES_ARG,
                 Map.of("System/Environment", "Prod"))));
@@ -137,7 +140,7 @@ class TestEventSourceFormsInChat {
     void theAgentsEnvironmentGivenAndAHeaderChosenByTheUserIsNotAskedAgain() {
         listHeaders();
         inChat();
-        world.answers.put("Environment", "Header 'Environment': Production (1 part), Test (1 part)");
+        world.answers.put("Environment", "Header 'Environment' (2 values, e.g. Production)");
 
         final Map<String, Object> drafted = called(draft, draftArgs(Map.of("environment", "Prod")));
 
@@ -206,8 +209,8 @@ class TestEventSourceFormsInChat {
     void eachOfTheSavesFormsFinishingTheDraftsStepIsShownOnce() {
         final Map<String, Object> mapping = headersAnswered();
         inChat();
-        world.answers.put("Environment", "Header 'Environment': Production (1 part), Test (1 part)");
-        world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
+        world.answers.put("Environment", "Header 'Environment' (2 values, e.g. Production)");
+        world.answers.put("Generator", "Header 'Generator': logstash");
 
         final Map<String, Object> saved = called(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
                 "sample", RECORDS));
@@ -227,14 +230,17 @@ class TestEventSourceFormsInChat {
         final Map<String, Object> drafted = world.call(draft, args);
         assertThat(drafted).as("%s", drafted).containsKey(EventSourceStep.WANTED_KEY);
         inChat();
-        world.answers.put("Environment", "Header 'Environment': Production (1 part), Test (1 part)");
+        world.answers.put("Environment", "Header 'Environment' (2 values, e.g. Production)");
 
         final Map<String, Object> saved = called(save, Map.of("mapping", drafted.get("mapping"), "build", BUILD,
                 "name", "W", "sample", RECORDS));
 
         assertThat(saved).as("%s", saved).containsKey("saved");
         assertThat(formsShown()).contains("EventSource optional values").doesNotHaveDuplicates();
-        assertThat(world.chat).filteredOn(said -> said.startsWith("table: ")).hasSize(1);
+        // The required values' sources above the System form, the optional values above theirs.
+        assertThat(world.chat).filteredOn(said -> said.startsWith("table: ")).containsExactly(
+                "table: What the sample shows of the required EventSource values:",
+                "table: Optional EventSource values found (the schema doesn't require them):");
     }
 
     @Test

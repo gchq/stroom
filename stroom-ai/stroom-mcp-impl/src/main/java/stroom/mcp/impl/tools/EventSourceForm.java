@@ -131,6 +131,8 @@ final class EventSourceForm {
     // The most of a value an option shows: whole for any real value, as the paged forms' options wrap (the user,
     // 2026-12-14: options must not truncate).
     private static final int VALUE_CHARS = 120;
+    // The most of a value an option's label shows.
+    private static final int LABEL_VALUE_CHARS = 40;
     // How an option the tool proposes ends.
     private static final String PROPOSED = " (proposed)";
     // More than this share of the sample filled makes a set's child a question of its own.
@@ -1630,12 +1632,38 @@ final class EventSourceForm {
                                        final String fallback,
                                        final boolean required) {
         final boolean lacks = header.parts() < parts;
-        return new Option("Header '" + header.name() + "': " + shown(header, parts) + elseValue(lacks, fallback),
+        return new Option(headerLabel(header, parts) + elseValue(lacks, fallback),
                 new Answer(null, header.name(), lacks
                         ? fallback
-                        : null)).lacks(required && lacks && fallback == null
-                ? partsLacking(parts - header.parts())
-                : null);
+                        : null), null, null, false, null, "Header '" + header.name() + "': " + shown(header, parts))
+                .lacks(required && lacks && fallback == null
+                        ? partsLacking(parts - header.parts())
+                        : null);
+    }
+
+    /// A header's option's label, short (decided by the user 2026-12-17: option labels about 80 characters at most,
+    /// each value's parts shown in the chat before the form, [#sourcesTable]): its one value, or how many and the
+    /// first, and the parts carrying it where some lack it.
+    ///
+    /// @param header The header.
+    /// @param parts  How many parts the sample has.
+    /// @return The label, e.g. `Header 'LoggingHostname' (3 values, e.g. azlog-col01.contoso.example)`.
+    static String headerLabel(final EventSourceHeaders.Header header, final int parts) {
+        final String first = header.values().keySet().stream().findFirst().map(EventSourceForm::inLabel).orElse("");
+        final String values = header.values().size() <= 1
+                ? ": " + first
+                : " (" + header.values().size() + " values, e.g. " + first + ")";
+        return "Header '" + header.name() + "'" + values + (header.parts() < parts
+                ? ", in " + header.parts() + " of " + parts + " parts"
+                : "");
+    }
+
+    // A value in an option's label, cut shorter than in a table.
+    private static String inLabel(final String value) {
+        final String text = value.strip();
+        return text.length() <= LABEL_VALUE_CHARS
+                ? text
+                : text.substring(0, LABEL_VALUE_CHARS) + "...";
     }
 
     // A row's typed box's title, in plain words (decided by the user 2026-12-14): what to type, the fallback beside a
@@ -1671,40 +1699,34 @@ final class EventSourceForm {
     /// @return The fuller question shown on its page, plain text: what the element is, where it is written, and what
     /// its options are based on.
     static String description(final Row row) {
+        // One or two short sentences (decided by the user 2026-12-17): what the sample shows (how well a source fills
+        // it, where it is empty) is said in the table shown before the form ([#sourcesTable]).
+        final String typedWith = "A value typed with a source fills it where the source is empty.";
         if (row.set() != null && !row.set().equals(row.element())) {
-            return "One of the " + row.set() + " values is needed (EventSource/" + row.set() + ")"
-                   + (row.evidence() == null
-                    ? ""
-                    : "; " + row.evidence()) + ". Choose how this one is filled, or leave it out." + (row.asksFallback()
-                    ? " A value typed with a source is used where it is empty (" + row.fallbackWhy() + ")."
+            return "One of the " + row.set() + " values is needed. Choose how this one is filled, or leave it out."
+                   + (row.asksFallback()
+                    ? " " + typedWith
                     : "");
         }
         final String what = switch (row.element()) {
-            case SYSTEM_NAME -> "The name of the system these events come from, written to EventSource/System/Name "
-                                + "in every event.";
-            case ENVIRONMENT -> "Which environment the source system runs in (e.g. production or test), written to "
-                                + "EventSource/System/Environment in every event.";
-            case GENERATOR -> "The software that wrote these records (e.g. an agent or a log forwarder), written to "
-                              + "EventSource/Generator in every event.";
-            case DEVICE_ROW -> "The device the events happen on (a host, or a named service with no host), written "
-                             + "to EventSource/Device; each option names the value it fills, and another value goes "
-                             + "to the one chosen beside it.";
+            case SYSTEM_NAME -> "The name of the system these events come from.";
+            case ENVIRONMENT -> "Which environment the source system runs in, e.g. production or test.";
+            case GENERATOR -> "The software that wrote these records, e.g. an agent or a log forwarder.";
+            case DEVICE_ROW -> "The device the events happen on: a host, or a named service with no host.";
             default -> "The value written to EventSource/" + row.element() + " in every event.";
         };
         if (isPerType(row)) {
-            return "The name of the system written to EventSource/System/Name in the events of the " + typeOf(row)
-                   + " source type.";
+            return "The system name for the events of the " + typeOf(row) + " source type.";
         }
         final String basis;
         if (row.hasOwnOption()) {
             basis = row.asksFallback()
-                    ? "Options come from the records or headers; a value typed with one is used where it is empty ("
-                      + row.fallbackWhy() + ")."
-                    : "The options come from the records, the headers or values given.";
+                    ? typedWith
+                    : "The options come from the records, headers or values given.";
         } else if (row.options().stream().anyMatch(Option::suggested)) {
-            basis = "Nothing in the records or headers says, so the options are suggestions.";
+            basis = "Nothing in the data says, so the options are suggestions.";
         } else {
-            basis = "Nothing in the records or headers says, so type it.";
+            basis = "Nothing in the data says, so type it.";
         }
         return what + " " + basis;
     }
@@ -1872,9 +1894,10 @@ final class EventSourceForm {
                     .toList()) + "\"");
         }
         for (final Row row : rows.stream().filter(row -> !isPerType(row)).toList()) {
+            // The agent asks in the chat: each source with what the sample shows of it, where known.
             final List<String> labels = row.options().stream()
                     .filter(option -> option.answer() != null)
-                    .map(Option::label)
+                    .map(option -> NullSafe.nonBlankStringElse(option.detail(), option.label()))
                     .toList();
             each.add(row.element() + ": " + (labels.isEmpty()
                     ? "nothing in the records or headers"
@@ -2040,6 +2063,73 @@ final class EventSourceForm {
             out.append("\n");
         }
         return out.toString().stripTrailing();
+    }
+
+    /// What the sample shows of the required values' sources, shown in the chat before their forms (decided by the
+    /// user 2026-12-17: form wording short, the evidence said before the form, never in it): how well a source fills
+    /// a value, where it is empty, each header's values with the parts carrying them, and what a standardised option
+    /// writes.
+    ///
+    /// @param rows The rows asked.
+    /// @return The table, Markdown, with a heading line; empty where there is nothing to show.
+    static Optional<String> sourcesTable(final List<Row> rows) {
+        final Set<String> lines = new LinkedHashSet<>();
+        for (final Row row : rows) {
+            final String value = isPerType(row)
+                    ? "System/Name (" + typeOf(row) + ")"
+                    : row.element();
+            if (row.evidence() != null) {
+                lines.add(line(value, capitalised(row.evidence())));
+            }
+            if (row.fallbackWhy() != null) {
+                lines.add(line(value, capitalised(row.fallbackWhy())));
+            }
+            row.options().stream()
+                    .filter(option -> option.detail() != null)
+                    .forEach(option -> lines.add(line(option.element() == null
+                            ? value
+                            : option.element(), option.detail())));
+        }
+        if (lines.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of("What the sample shows of the required EventSource values:\n\n| Value | In the sample |\n"
+                           + "|---|---|\n" + String.join("\n", lines));
+    }
+
+    /// @param rows The rows asked.
+    /// @return True where an option of theirs is standardised, so what it writes is shown before the forms.
+    static boolean standardises(final List<Row> rows) {
+        return rows.stream().flatMap(row -> row.options().stream())
+                .anyMatch(option -> option.label().endsWith(EventSourceStandard.STANDARDISED));
+    }
+
+    /// The table shown before the forms for a client over /mcp ([EventSourceAnswers#showing]): the required values'
+    /// sources where an option is standardised, and the optional values' table where their form is asked.
+    ///
+    /// @param rows     The rows asked.
+    /// @param optional The optional values' table, or null where their form isn't asked.
+    /// @return The table; null where nothing is to be shown first.
+    static String shownFirst(final List<Row> rows, final String optional) {
+        final String sources = standardises(rows)
+                ? sourcesTable(rows).orElse(null)
+                : null;
+        if (sources == null) {
+            return optional;
+        }
+        return optional == null
+                ? sources
+                : sources + "\n\n" + optional;
+    }
+
+    private static String line(final String value, final String fact) {
+        return "| " + CatalogueTables.cell(value) + " | " + CatalogueTables.cell(fact) + " |";
+    }
+
+    private static String capitalised(final String text) {
+        return text.isEmpty()
+                ? text
+                : Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 
     /// @param count How many optional values the table shows.
@@ -2565,7 +2655,32 @@ final class EventSourceForm {
     /// @param suggested True where it is the agent's suggested value, not from the data.
     /// @param lacking   For a required value's source some parts or sampled records lack, with no fallback of its own,
     ///                  what it leaves without a value (e.g. `leaves 1 part without a value`); else null.
-    record Option(String label, Answer answer, String element, String why, boolean suggested, String lacking) {
+    /// @param detail    What the sample shows of its source, or what it writes, for the table shown before the form,
+    ///                  not the form (e.g. `Header 'h': a (8 parts), b (6 parts)`); null for none.
+    record Option(String label,
+                  Answer answer,
+                  String element,
+                  String why,
+                  boolean suggested,
+                  String lacking,
+                  String detail) {
+
+        /// An option with nothing for the table shown before the form.
+        ///
+        /// @param label     As the form shows it.
+        /// @param answer    What it writes.
+        /// @param element   The element it fills, or null for its row's own.
+        /// @param why       A one-line reason, or null.
+        /// @param suggested True where it is the agent's suggested value.
+        /// @param lacking   What its source leaves without a value, or null.
+        Option(final String label,
+               final Answer answer,
+               final String element,
+               final String why,
+               final boolean suggested,
+               final String lacking) {
+            this(label, answer, element, why, suggested, lacking, null);
+        }
 
         /// An option lacking nothing.
         ///
@@ -2594,12 +2709,12 @@ final class EventSourceForm {
         Option at(final String child, final boolean prefixed) {
             return new Option(prefixed && !label.startsWith(child + ": ")
                     ? child + ": " + label
-                    : label, answer, child, why, suggested, lacking);
+                    : label, answer, child, why, suggested, lacking, detail);
         }
 
         // The option, its source lacking in some parts or records as said (null for none).
         Option lacks(final String said) {
-            return new Option(label, answer, element, why, suggested, said);
+            return new Option(label, answer, element, why, suggested, said, detail);
         }
 
         /// @return Where it comes from, as the form marks it: `records`, `header`, `suggested`, or null for a value

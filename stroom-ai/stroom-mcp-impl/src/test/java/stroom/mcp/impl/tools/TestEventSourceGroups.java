@@ -41,7 +41,7 @@ class TestEventSourceGroups {
 
     private static final String BUILD = "web-v1";
     // The Environment header's option where one of the two parts lacks it.
-    private static final String LACKING = "Header 'Environment': Production (1 part); 1 of 2 parts lack it";
+    private static final String LACKING = "Header 'Environment': Production, in 1 of 2 parts";
     private static final EventSchema SCHEMA = EventSchema.parse(TranslationWorld.resource(
             "event-logging-v4.1.0.xsd"));
     private static final String RECORDS = """

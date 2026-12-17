@@ -86,8 +86,8 @@ class TestEventSourceCheck {
         Mockito.when(world.sampleStreamTexts.partHeaders(List.of(7L))).thenReturn(List.of(uploaded));
         final Map<String, Object> mapping = headersAnswered();
         world.forms = true;
-        world.answers.put("Environment", "Header 'Environment': Production (1 part)");
-        world.answers.put("Generator", "Header 'Generator': logstash (1 part)");
+        world.answers.put("Environment", "Header 'Environment': Production");
+        world.answers.put("Generator", "Header 'Generator': logstash");
 
         final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
                 "sample", RECORDS));
@@ -95,7 +95,7 @@ class TestEventSourceCheck {
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
         assertThat(EventSourceForms.firsts(world)).hasSize(1);
         final String shown = EventSourceForms.shown(world);
-        assertThat(shown).contains("Header 'Environment': Production (1 part)", "Header 'Generator': logstash (1 part)")
+        assertThat(shown).contains("Header 'Environment': Production", "Header 'Generator': logstash")
                 .doesNotContain("UploadedBy");
     }
 
@@ -105,8 +105,8 @@ class TestEventSourceCheck {
         // headers answered (none fits), the save asks the draft's form with them offered.
         final Map<String, Object> mapping = headersAnswered();
         world.forms = true;
-        world.answers.put("Environment", "Header 'Environment': Production (1 part), Test (1 part)");
-        world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
+        world.answers.put("Environment", "Header 'Environment' (2 values, e.g. Production)");
+        world.answers.put("Generator", "Header 'Generator': logstash");
 
         final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
                 "sample", RECORDS));
@@ -117,7 +117,7 @@ class TestEventSourceCheck {
         // The draft's rows, each header no element was matched to offered on them; a row with no option of its own
         // proposes another value, typed, never a header.
         assertThat(shown).contains("title=Environment,", "title=Generator,",
-                "Header 'Environment': Production (1 part), Test (1 part)", "Header 'Generator': logstash (2 parts)",
+                "Header 'Environment' (2 values, e.g. Production)", "Header 'Generator': logstash",
                 "default=" + EventSourceForm.OTHER).doesNotContain("title=Device,", "No header");
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
         assertThat(world.xslt(uuid).getData()).contains("stroom:meta('Environment')", "stroom:meta('Generator')");
@@ -313,7 +313,7 @@ class TestEventSourceCheck {
         final Map<String, Object> mapping = headersAnswered("Prod");
         world.forms = true;
         world.answers.put(DEVICE_FALLBACK, "gw-unknown");
-        world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
+        world.answers.put("Generator", "Header 'Generator': logstash");
 
         final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
                 "sample", GAPS));
@@ -321,7 +321,8 @@ class TestEventSourceCheck {
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
         final String shown = EventSourceForms.shown(world);
         assertThat(shown).contains("title=" + DEVICE_FALLBACK + ", or another host name",
-                "('host' is empty in 1 of 3 sampled records)", "title=Device/HostName,", "Record field 'host'");
+                "title=Device/HostName,", "Record field 'host'")
+                .doesNotContain("sampled records");
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
         assertThat(world.xslt(uuid).getData()).contains("gw-unknown");
         assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
@@ -334,7 +335,7 @@ class TestEventSourceCheck {
         // draft.
         final Map<String, Object> mapping = headersAnswered("Prod");
         world.forms = true;
-        world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
+        world.answers.put("Generator", "Header 'Generator': logstash");
 
         final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
                 "sample", RECORDS));
@@ -679,7 +680,7 @@ class TestEventSourceCheck {
         // shown are pre-selected in it (its default), for the user to confirm or change.
         final Map<String, Object> mapping = headersAnswered();
         world.forms = true;
-        world.answers.put("Environment", "Header 'Environment': Production (1 part), Test (1 part)");
+        world.answers.put("Environment", "Header 'Environment' (2 values, e.g. Production)");
 
         final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
                 "sample", RECORDS, EventSourceForm.CHOICES_ARG, Map.of("System/Environment",

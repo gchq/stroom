@@ -35,8 +35,9 @@ import java.util.stream.Collectors;
 /// value in several ways (`Contoso Ltd`, `Contoso Limited`), the agent proposes the groups of variants and the value
 /// each group is written as ([#ARG]); each variant is checked against the values the sample's header or record field
 /// for the element holds, and refused where never seen. The user confirms in the same EventSource forms: a row's
-/// option reading such a source is offered standardised (`..., 'Contoso Limited' written as 'Contoso Ltd'`) and as
-/// read (`..., as read`); an optional value's table says what it is written as. Values the map doesn't list are
+/// option reading such a source is offered standardised (`..., standardised`, what it writes said in the table
+/// shown before the form: `'Contoso Limited' written as 'Contoso Ltd'`) and as read (`..., as read`); an optional
+/// value's table says what it is written as. Values the map doesn't list are
 /// written as read. Only a header or a few-valued record field is standardised ([#MOST_VALUES]), never one read with
 /// another (a field else a header).
 final class EventSourceStandard {
@@ -49,6 +50,9 @@ final class EventSourceStandard {
     static final int MOST_VALUES = 5;
     /// How the option reading a standardised source as it is written ends.
     static final String AS_READ = ", as read";
+    /// What a standardised option's label ends with, beside its [#AS_READ] twin; what it changes is said in the
+    /// table shown before the form ([EventSourceForm#sourcesTable]).
+    static final String STANDARDISED = ", standardised";
 
     private EventSourceStandard() {
         // Static only.
@@ -164,11 +168,14 @@ final class EventSourceStandard {
             if (written.isEmpty()) {
                 out.add(option);
             } else {
-                out.add(new EventSourceForm.Option(option.label() + ", " + EventSourceForm.writtenSaid(written),
+                // The label short, what it changes said in the table shown before the form (decided by the user
+                // 2026-12-17).
+                out.add(new EventSourceForm.Option(option.label() + STANDARDISED,
                         withWritten(option.answer(), written), option.element(), option.why(), option.suggested(),
-                        option.lacking()));
+                        option.lacking(), option.label() + STANDARDISED + ": "
+                                          + EventSourceForm.writtenSaid(written)));
                 out.add(new EventSourceForm.Option(option.label() + AS_READ, option.answer(), option.element(),
-                        option.why(), option.suggested(), option.lacking()));
+                        option.why(), option.suggested(), option.lacking(), option.detail()));
             }
         }
         return out;

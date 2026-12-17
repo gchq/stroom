@@ -109,7 +109,7 @@ class TestEventSourceStandard {
     @Test
     void aRowsOptionReadingAStandardisedSourceIsOfferedWrittenAsProposedThenAsRead() {
         final EventSourceForm.Row row = new EventSourceForm.Row(ORGANISATION, List.of(
-                new EventSourceForm.Option("Header 'Org': Contoso Ltd (3 parts), Contoso Limited (2 parts)",
+                new EventSourceForm.Option("Header 'Org' (2 values, e.g. Contoso Ltd)",
                         new EventSourceForm.Answer(null, "Org", null)),
                 new EventSourceForm.Option("'Contoso' (suggested)", new EventSourceForm.Answer(null, null, "Contoso"),
                         null, null, true)), "Type the organisation");
@@ -119,11 +119,21 @@ class TestEventSourceStandard {
 
         final List<EventSourceForm.Option> options = offered.rows().getFirst().options();
         assertThat(options).extracting(EventSourceForm.Option::label).containsExactly(
-                "Header 'Org': Contoso Ltd (3 parts), Contoso Limited (2 parts), 'Contoso Limited' written as "
-                + "'Contoso Ltd'",
-                "Header 'Org': Contoso Ltd (3 parts), Contoso Limited (2 parts)" + EventSourceStandard.AS_READ,
+                "Header 'Org' (2 values, e.g. Contoso Ltd)" + EventSourceStandard.STANDARDISED,
+                "Header 'Org' (2 values, e.g. Contoso Ltd)" + EventSourceStandard.AS_READ,
                 "'Contoso' (suggested)");
         assertThat(options.getFirst().answer().written()).containsExactly(Map.entry("Contoso Limited", "Contoso Ltd"));
+        // Decided by the user 2026-12-17: the label short, what it writes said in the table before the form.
+        assertThat(options.getFirst().detail()).isEqualTo("Header 'Org' (2 values, e.g. Contoso Ltd), standardised: "
+                                                          + "'Contoso Limited' written as 'Contoso Ltd'");
+        assertThat(EventSourceForm.sourcesTable(offered.rows())).hasValueSatisfying(table -> assertThat(table)
+                .contains("| System/Organisation | Header 'Org' (2 values, e.g. Contoso Ltd), standardised: "
+                          + "'Contoso Limited' written as 'Contoso Ltd' |"));
+        // Both read back to their answers.
+        assertThat(EventSourceForm.answered(offered.rows().getFirst(), options.getFirst().label(), ""))
+                .isEqualTo(options.getFirst().answer());
+        assertThat(EventSourceForm.answered(offered.rows().getFirst(), options.get(1).label(), ""))
+                .isEqualTo(options.get(1).answer());
         assertThat(options.get(1).answer().written()).isEmpty();
     }
 

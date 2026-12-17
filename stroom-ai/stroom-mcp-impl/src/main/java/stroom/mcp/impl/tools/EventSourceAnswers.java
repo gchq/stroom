@@ -69,6 +69,8 @@ final class EventSourceAnswers {
     static final String OPTIONAL = "optional";
     /// The build record's mark of the optional values' table shown: its digest, when, and the call asking its form.
     static final String SHOWN = "event_source_shown";
+    // The key the required values' sources table is shown under in the chat, once for the call.
+    private static final String SOURCES_SHOWN = "event-source-sources";
     private static final String DIGEST = "digest";
     private static final String ASKED_BY = "asked_by";
     /// The build record's optional values the user decided on: each element's `accepted` or `left out`.
@@ -177,6 +179,13 @@ final class EventSourceAnswers {
         rows.forEach(row -> groups.computeIfAbsent(EventSourceForm.group(row.element()), ignored -> new ArrayList<>())
                 .add(row));
         markCall(call, build);
+        if (context.userQuestions().canShow() && !groups.isEmpty()) {
+            // What the sample shows of the required values' sources, right above their first form (decided by the
+            // user 2026-12-17: form wording short, the evidence in the chat before the form).
+            // Once for the call, as its forms go by: the chat makes it again with each form's answer.
+            EventSourceForm.sourcesTable(rows).ifPresent(sources -> context.userQuestions().show(call.name(),
+                    call.id(), SOURCES_SHOWN, sources));
+        }
         final Asking asking = new Asking();
         for (final Map.Entry<String, List<EventSourceForm.Row>> group : groups.entrySet()) {
             if (!asking.shown || asking.cancelled) {

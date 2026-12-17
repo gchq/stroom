@@ -117,7 +117,9 @@ class TestSampleFills {
 
         assertThat(row.options()).extracting(EventSourceForm.Option::label)
                 .startsWith("Device/HostName: Record field '" + field + "'");
-        assertThat(EventSourceForm.description(row)).contains("('" + field + "' is empty in 1 of 2 sampled records)");
+        // The emptiness is shown in the chat's table above the form (decided by the user 2026-12-17), not in the row.
+        assertThat(EventSourceForm.sourcesTable(List.of(row))).hasValueSatisfying(table -> assertThat(table)
+                .contains("'" + field + "' is empty in 1 of 2 sampled records"));
         assertThat(EventSourceForm.answered(row, "Device/HostName: Record field '" + field + "'", "unknown"))
                 .isEqualTo(new EventSourceForm.Answer(field, null, "unknown"));
     }

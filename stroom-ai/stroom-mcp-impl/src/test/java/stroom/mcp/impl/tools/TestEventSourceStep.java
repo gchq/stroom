@@ -137,7 +137,11 @@ class TestEventSourceStep {
 
         assertThat(draft).isNotNull().doesNotContainEntry("status", "needs_showing");
         assertThat(world.chat).filteredOn(said -> said.startsWith("table: ")).containsExactly(
+                "table: What the sample shows of the required EventSource values:",
                 "table: Optional EventSource values found (the schema doesn't require them):");
+        // The required values' sources right above their first form (decided by the user 2026-12-17).
+        assertThat(world.chat.get(world.chat.indexOf("table: What the sample shows of the required EventSource "
+                                                     + "values:") + 1)).startsWith("form: Choose where each required");
         final int table = world.chat.indexOf("table: Optional EventSource values found (the schema doesn't require "
                                              + "them):");
         assertThat(world.chat.get(table + 1)).startsWith("form: " + EventSourceForm.OPTIONAL_INTRO);
@@ -176,10 +180,10 @@ class TestEventSourceStep {
                         "EventSource Device", "EventSource optional values");
         final String shown = EventSourceForms.shown(world);
         // The host field fills every record: Device/HostName's own question in the Device set.
-        assertThat(shown).contains("title=Environment", "Header 'Environment': Production (1 part), Test (1 "
-                                                         + "part)", "title=Device/HostName,",
+        assertThat(shown).contains("title=Environment", "Header 'Environment' (2 values, e.g. "
+                                                         + "Production)", "title=Device/HostName,",
                 "Record field 'host', else header 'Hostname'",
-                "Header 'Hostname': web01 (1 part); 1 of 2 parts lack it", "title=Generator",
+                "Header 'Hostname': web01, in 1 of 2 parts", "title=Generator",
                 "title=Optional values", "Accept all 1", EventSourceForm.LEAVE_ALL, EventSourceForm.CHANGE_SOME)
                 // Not a row of its own, and no Markdown in forms.
                 .doesNotContain("Header 'MySecurityClassification'", "**", "|---");
@@ -294,8 +298,9 @@ class TestEventSourceStep {
         world.answers.put("Environment", "Header 'Environment'");
         shownThenCalled(Map.of("stream_ids", List.of(7), "build", BUILD, EventSourceForm.HEADERS_ARG, matching(),
                 EventSourceForm.PROPOSALS_ARG, Map.of()));
-        assertThat(EventSourceForms.shown(world)).contains("Header 'Environment': Production (1 part), Test (1 part), "
-                                                           + "Staging (1 part)");
+        assertThat(EventSourceForms.shown(world)).contains("Header 'Environment' (3 values, e.g. Production)");
+        // Each value's parts are said in the table shown before the form (decided by the user 2026-12-17).
+        assertThat(EventSourceForm.sourcesTable(List.of())).isEmpty();
     }
 
     @Test
@@ -345,8 +350,13 @@ class TestEventSourceStep {
         final Map<String, Object> draft = world.call(tool, args);
 
         assertThat(EventSourceForms.shown(world)).contains(
-                "Header 'Environment': Production (1 part), Prod (1 part), 'Prod' written as 'Production'",
-                "Header 'Environment': Production (1 part), Prod (1 part)" + EventSourceStandard.AS_READ);
+                "Header 'Environment' (2 values, e.g. Production)" + EventSourceStandard.STANDARDISED,
+                "Header 'Environment' (2 values, e.g. Production)" + EventSourceStandard.AS_READ)
+                .doesNotContain("written as");
+        // What the standardised option writes is in the table shown before the form, for a client over /mcp too.
+        assertThat(String.valueOf(showing.get("table"))).contains("| System/Environment | Header 'Environment' (2 "
+                                                                  + "values, e.g. Production), standardised: 'Prod' "
+                                                                  + "written as 'Production' |");
         assertThat(JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"))).contains(
                 Map.of("path", "EventSource/System/Environment", "meta", "Environment",
                         "map", Map.of("Prod", "Production"), "keep_unmapped", true),
@@ -425,9 +435,9 @@ class TestEventSourceStep {
         // 2026-12-14), the fallback beside the field, needed as the field is empty in some records (decided by the
         // user 2026-12-16).
         assertThat(shown).contains("title=Device/HostName,", "Record field 'host'", "title=" + DEVICE_FALLBACK,
-                "('host' is empty in 1 of 3 sampled records)", Consent.AT_LEAST_ONE + "=Device",
+                Consent.AT_LEAST_ONE + "=Device",
                 Consent.LEAVE_OUT_KEY + "=" + Consent.LEAVE_OUT)
-                .doesNotContain("Record field 'host', else");
+                .doesNotContain("Record field 'host', else", "sampled records");
         // One row: the source and its fallback together, the typed box shown for the field too.
         assertThat(shown.split("title=Device/HostName", -1)).hasSize(2);
         assertThat(shown).contains("options=[" + EventSourceForm.OTHER + ", Record field 'host'], required_for=["
@@ -483,7 +493,7 @@ class TestEventSourceStep {
         final String shown = EventSourceForms.shown(world);
         // Every part carries Environment, yet a later part may not.
         assertThat(shown).contains("title=Type the environment for where the chosen source is empty, or another "
-                                   + "environment", "(a header can be missing from a part)",
+                                   + "environment",
                 // The same value in every part that carries it: proposed.
                 "Header 'Generator', else 'logstash' (proposed)");
     }
@@ -1156,7 +1166,7 @@ class TestEventSourceStep {
         world.labelled.clear();
         world.askedFor.clear();
         world.formsShown.clear();
-        world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
+        world.answers.put("Generator", "Header 'Generator': logstash");
         final Map<String, Object> again = shownThenCalled(args);
         assertThat(EventSourceForms.shown(world)).contains("default='Acme agent' (suggested)");
         assertThat(common(again)).anySatisfy(entry -> assertThat(entry)
