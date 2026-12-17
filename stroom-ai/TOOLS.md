@@ -5483,25 +5483,33 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
 
 **Aggregated feeds.** With a build, the heads of the first 5 streams picked (spread over the feed's life) are also
 read for a source type field, 4,000 records between them by default (`max_streams` and `max_records_per_stream`
-read more, as the user asks; the form, shown again over the wider reading, and `candidates_read_from` say what was
-read). In a build's sample (decided by the user, 2026-12-04) the heads are of as many of its streams as 5% of its
+read more, as the user asks; the table before the form, shown again over the wider reading, and
+`candidates_read_from` say what was read). In a build's sample (decided by the user, 2026-12-04) the heads are of as many of its streams as 5% of its
 reading budget (`ai.sampling.surveyBudgetMb`) holds at what a head costs (the first part's size up to the most read of
 a part, averaged over 3 streams), at least 3, spread over the sample (`SurveySamples.candidateStreams`), 4,000
-records still shared; the form says its values are an indication only, that the census will read the field in every
-record of the sample and find more, and that every value found is put to the user before the source types are
-recorded (no offer to read more first) (`SourceTypeFields`): one field (at any depth, e.g. `event.Workload`) whose values tell apart records that differ in
+records still shared; the table says its values are an indication only and that every value found is put to the user
+before the source types are recorded (no offer to read more first) (`SourceTypeFields`): one field (at any depth, e.g. `event.Workload`) whose values tell apart records that differ in
 their fields or their message's format or template, each value holding kinds of event of its own (a kind field's
 values are each one shape, so a kind field isn't taken); hosts, users, sessions and messages never, addresses and
 times by their values. Chosen by values and shapes alone, never by a product's names. A candidate is put to the user
-in a form (`Which field says which source a record came from?`, the candidates by label, and `Not an aggregated
-feed: one source`); without forms, `status: needs_source_type_field` with the candidates, nothing surveyed.
+in a table shown before a short form (`SourceFieldForm`, decided by the user 2026-12-17): the table has a row a
+candidate, `| Field | Values (share of N records) | Told apart by |` (the commonest 4 values with their shares and
+`+n more`; a held reading's formats and records with no value; a pair's pairs, why it is offered and its proposed
+source types), then `Read from <what was read> so far.` and an indication-only, read-more or what-follows line. In
+Stroom AI's chat the table is shown right above the form in the same call; over /mcp the call returns
+`status: needs_showing` with `table`, `hint` and `next` (nothing surveyed), and the same call made again within
+90 s asks the form (later, the table again with `Shown again: ...`). The form (title `Source type field`) says
+`Feed '<feed>' looks like it mixes several sources. Which field in the table above says which source each record came
+from?`, asks `Which field says which source a record came from?`, and offers `<field> (<n> values)` (a pair by its
+label) and `Not an aggregated feed: one source`. Without forms, `status: needs_source_type_field` with the
+candidates, nothing surveyed.
 `source_type_field` gives the user's answer (`none` for one source). Given before the user was asked (no answer kept,
 no registry, not a `meta:` attribute, and the form neither put aside nor, without forms, the agent told to ask in the
-chat), it is the agent's word: where the census finds a candidate the form is shown with it first and the line `The
-assistant suggests: <option>.`, and without forms the result is `needs_source_type_field`, its hint starting
-`source_type_field '<given>' wasn't taken`; where the census finds none it is taken. Under each candidate the form says
-what tells its values apart (`SourceTypeEvidence`): `Told apart by: <fields> only in <values>; <formats> messages only
-in <values>.` (a field a value's records have at least half the time, and another's never; a message format a tenth
+chat), it is the agent's word: where the census finds a candidate the form is shown with it as the first option,
+and without forms the result is `needs_source_type_field`, its hint starting
+`source_type_field '<given>' wasn't taken`; where the census finds none it is taken. The table's `Told apart by` cell says
+what tells each candidate's values apart (`SourceTypeEvidence`): `<fields> only in <values>; <formats> messages only
+in <values>` (a field a value's records have at least half the time, and another's never; a message format a tenth
 of the time); `needs_source_type_field` gives it in each candidate's `told_apart_by` (`fields_only_in`,
 `message_formats_only_in`, or `none: ...`). Where some single candidate's values differ so, a single candidate whose
 values differ in their messages' wording alone is not offered (a pair always is). `aggregated: true` says the user called the feed
