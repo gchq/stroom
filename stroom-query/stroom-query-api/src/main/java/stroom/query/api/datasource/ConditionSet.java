@@ -442,6 +442,8 @@ public enum ConditionSet {
             Condition.BETWEEN,
             Condition.IN,
             Condition.IN_DICTIONARY),
+    // JSON, which no index can search, so that a value is picked out of it in a filter instead.
+    JSON(),
     DOC_DOC_IS(Condition.IS_DOC_REF),
     DOC_DOC_OF(Condition.OF_DOC_REF),
     DOC_USER_IS(
@@ -502,6 +504,9 @@ public enum ConditionSet {
             case ANY: {
                 return ConditionSet.DEFAULT_TEXT;
             }
+            case JSON: {
+                return ConditionSet.JSON;
+            }
             case DENSE_VECTOR: {
                 return ConditionSet.DEFAULT_DENSE_VECTOR;
             }
@@ -556,6 +561,9 @@ public enum ConditionSet {
             case ANY: {
                 return ConditionSet.SOLR_TEXT;
             }
+            case JSON: {
+                return ConditionSet.JSON;
+            }
             case DOC_REF: {
                 return ConditionSet.DOC_REF_ALL;
             }
@@ -577,6 +585,8 @@ public enum ConditionSet {
             return ConditionSet.ELASTIC_NUMERIC;
         } else if (FieldType.DENSE_VECTOR.equals(elasticIndexFieldType)) {
             return ConditionSet.DEFAULT_DENSE_VECTOR;
+        } else if (FieldType.JSON.equals(elasticIndexFieldType)) {
+            return ConditionSet.JSON;
         } else if (FieldType.BOOLEAN.equals(elasticIndexFieldType)) {
             return ConditionSet.ELASTIC_BOOLEAN;
         } else {
@@ -616,7 +626,9 @@ public enum ConditionSet {
 
     ConditionSet(final Condition... arr) {
         conditionList = Arrays.asList(arr);
-        conditionSet = EnumSet.copyOf(conditionList);
+        conditionSet = conditionList.isEmpty()
+                ? EnumSet.noneOf(Condition.class)
+                : EnumSet.copyOf(conditionList);
     }
 
     public boolean supportsCondition(final Condition condition) {

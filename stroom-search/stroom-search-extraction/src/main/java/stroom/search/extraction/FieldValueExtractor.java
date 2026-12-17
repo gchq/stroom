@@ -23,8 +23,10 @@ import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
+import stroom.query.language.functions.ValJson;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.types.FieldValueReader;
@@ -108,6 +110,15 @@ public class FieldValueExtractor {
                 }
                 case IPV4_ADDRESS, DURATION, DECIMAL, DAY -> {
                     return FieldValueReader.read(indexField.getFldType(), value);
+                }
+                case JSON -> {
+                    // A pipeline gives an object as its JSON text; text that isn't JSON is an error of the value.
+                    try {
+                        return ValJson.parse(value);
+                    } catch (final IllegalArgumentException e) {
+                        return ValErr.create("The value of field '" + indexField.getFldName() + "' isn't JSON: "
+                                             + e.getMessage());
+                    }
                 }
                 default -> {
                     // A type that holds no value that can be extracted.

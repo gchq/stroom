@@ -418,7 +418,6 @@ class TestElasticSearchProvider {
         givenMapping("""
                 {
                   "Blob": { "type": "binary" },
-                  "Labels": { "type": "flattened" },
                   "Location": { "type": "geo_point" },
                   "Name": { "type": "keyword" },
                   "Range": { "type": "integer_range" }
@@ -629,8 +628,27 @@ class TestElasticSearchProvider {
                 .containsOnlyKeys("Attributes.Host", "Attributes.Port");
     }
 
+    // An object, or a flattened field, is JSON, which can be selected and picked from but not searched.
     @Test
-    void testGetDataSourceFields_objectDroppedNestedKeptNotQueryable() throws IOException {
+    void testGetDataSourceFields_objectsAndFlattenedFieldsAreJson() throws IOException {
+        givenMapping("""
+                {
+                  "Labels": { "type": "flattened" },
+                  "Payload": { "type": "object", "enabled": false },
+                  "Name": { "type": "keyword" }
+                }""");
+
+        assertThat(elasticSearchProvider.getDataSourceFields(createIndex()))
+                .extracting(QueryField::getFldName, QueryField::getFldType, QueryField::queryable,
+                        QueryField::getConditionSet, QueryField::manyValues)
+                .containsExactly(
+                        tuple("Labels", FieldType.JSON, false, ConditionSet.JSON, false),
+                        tuple("Name", FieldType.KEYWORD, true, ConditionSet.ELASTIC_TEXT, false),
+                        tuple("Payload", FieldType.JSON, false, ConditionSet.JSON, false));
+    }
+
+    @Test
+    void testGetDataSourceFields_objectIsJsonNestedKeptNotQueryable() throws IOException {
         givenMapping("""
                 {
                   "Host": {
@@ -655,6 +673,7 @@ class TestElasticSearchProvider {
         assertThat(elasticSearchProvider.getDataSourceFields(createIndex()))
                 .extracting(QueryField::getFldName, QueryField::getFldType, QueryField::queryable)
                 .containsExactly(
+                        tuple("Host", FieldType.JSON, false),
                         tuple("Host.Name", FieldType.KEYWORD, true),
                         tuple("User", FieldType.NESTED, false),
                         tuple("User.Address", FieldType.NESTED, false),
@@ -663,7 +682,7 @@ class TestElasticSearchProvider {
     }
 
     @Test
-    void testGetFieldsMap_objectDroppedNestedKept() throws IOException {
+    void testGetFieldsMap_objectIsJsonNestedKept() throws IOException {
         givenMapping("""
                 {
                   "Host": {
@@ -684,6 +703,7 @@ class TestElasticSearchProvider {
                 .extracting(ElasticIndexField::getFldName, ElasticIndexField::getFldType,
                         ElasticIndexField::getNativeType)
                 .containsExactlyInAnyOrder(
+                        tuple("Host", FieldType.JSON, "object"),
                         tuple("Host.Name", FieldType.KEYWORD, "keyword"),
                         tuple("User", FieldType.NESTED, "nested"),
                         tuple("User.Id", FieldType.KEYWORD, "keyword"));
@@ -1108,6 +1128,30 @@ class TestElasticSearchProvider {
                 .containsExactly(
                         tuple("Category", FieldType.KEYWORD, ConditionSet.ELASTIC_VIRTUAL),
                         tuple("Host", FieldType.KEYWORD, ConditionSet.ELASTIC_TEXT),
+                        tuple("Role", FieldType.KEYWORD, ConditionSet.ELASTIC_TEXT));
+    }
+
+    // Objects were once not fields, so a virtual field may have an object's name, and keeps it: the object's JSON
+    // is left out. Its leaves, and any other field named like a virtual field, are as before.
+    @Test
+    void testVirtualFieldKeepsAnObjectsName() throws IOException {
+        givenMapping("""
+                {
+                  "Host": { "properties": { "Name": { "type": "keyword" } } },
+                  "Role": { "type": "keyword" }
+                }""");
+        final ElasticIndexDoc index = createIndex().copy()
+                .fieldSettings(List.of(
+                        ElasticIndexFieldSettings.builder("Host").virtualGroups(List.of()).build(),
+                        ElasticIndexFieldSettings.builder("Role").virtualGroups(List.of()).build()))
+                .build();
+
+        assertThat(elasticSearchProvider.getFieldsMap(index)).containsOnlyKeys("Host.Name", "Role");
+        assertThat(elasticSearchProvider.getDataSourceFields(index))
+                .extracting(QueryField::getFldName, QueryField::getFldType, QueryField::getConditionSet)
+                .containsExactly(
+                        tuple("Host", FieldType.KEYWORD, ConditionSet.ELASTIC_VIRTUAL),
+                        tuple("Host.Name", FieldType.KEYWORD, ConditionSet.ELASTIC_TEXT),
                         tuple("Role", FieldType.KEYWORD, ConditionSet.ELASTIC_TEXT));
     }
 

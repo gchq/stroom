@@ -202,6 +202,19 @@ public enum FieldType implements HasDisplayValue, HasPrimitiveValue {
             "\n" +
             "Values of any type, which can differ from row to row.\n" +
             "A term matches the text of a value.",
+            false),
+    // JSON, as an object of Elasticsearch, whose values can be picked out but which the index can't search.
+    JSON(18,
+            CIKey.internStaticKey("Json"),
+            "json",
+            "JSON field type\n" +
+            "\n" +
+            "An object, or an array of them, held as JSON.\n" +
+            "It can't be used in a where clause, as the index can't search it.\n" +
+            "Pick a value out of it in a filter instead.\n" +
+            "\n" +
+            "Examples:\n" +
+            " * filter user['name'] = 'bob'",
             false);
 
     public static final List<FieldType> TYPES = Arrays.stream(values())

@@ -272,6 +272,19 @@ class TestElasticFieldListModel {
         assertThat(model.canSetManyValues("bytes")).isTrue();
     }
 
+    // A JSON field gives its JSON whole, so never has many values, whatever is stored.
+    @Test
+    void testManyValuesOfJsonFields() {
+        final ElasticFieldListModel jsonModel = new ElasticFieldListModel();
+        jsonModel.read(List.of(ElasticIndexField.builder()
+                        .fldName("user").fldType(FieldType.JSON).nativeType("object").build()),
+                List.of(ElasticIndexFieldSettings.builder("user").manyValues(true).build()));
+
+        final ElasticFieldRow user = jsonModel.findRow("user");
+        assertThat(user.isManyValues()).isFalse();
+        assertThat(user.isManyValuesEditable()).isFalse();
+    }
+
     // A multi-field has the values of the field it belongs to, so has its setting and no box of its own. A field
     // with a type conflict can't be searched, so shows none, whatever is stored.
     @Test

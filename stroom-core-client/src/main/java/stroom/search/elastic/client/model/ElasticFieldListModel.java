@@ -588,10 +588,12 @@ public class ElasticFieldListModel {
         final String parent = mappedWithOneType
                 ? field.getMultiFieldParent()
                 : null;
-        final boolean manyValues = denseVector || (mappedWithOneType && hasManyValuesSetting(parent == null
+        // A JSON field gives its JSON whole, so has no many values.
+        final boolean json = mappedWithOneType && field.getFldType() == FieldType.JSON;
+        final boolean manyValues = denseVector || (mappedWithOneType && !json && hasManyValuesSetting(parent == null
                 ? name
                 : parent));
-        final boolean manyValuesEditable = mappedWithOneType && !denseVector && parent == null
+        final boolean manyValuesEditable = mappedWithOneType && !denseVector && !json && parent == null
                                            && canSetManyValues(name);
 
         return new ElasticFieldRow(name,

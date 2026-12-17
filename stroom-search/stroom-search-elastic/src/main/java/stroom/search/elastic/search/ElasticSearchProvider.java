@@ -352,7 +352,10 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                 .fldName(fieldName)
                 .fldType(elasticIndexFieldType)
                 .conditionSet(conditionSet)
-                .queryable(isIndexed && !FieldType.NESTED.equals(elasticIndexFieldType))
+                // JSON is picked from in a filter, as the index can't search it
+                .queryable(isIndexed
+                           && !FieldType.NESTED.equals(elasticIndexFieldType)
+                           && !FieldType.JSON.equals(elasticIndexFieldType))
                 .queryOptionSet(ElasticQueryOptionSets.get(nativeType))
                 .supportsTopValues(supportsTopValues
                         ? Boolean.TRUE
@@ -365,7 +368,7 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
 
     /// A field gives a list of its values if its settings say a hit can have many, and a `dense_vector` field,
     /// whose value is an array of numbers, always does. A multi-field has the values of the field it belongs to,
-    /// so has its setting.
+    /// so has its setting. A JSON field gives its JSON whole, so never does.
     ///
     /// @param index the index doc holding the field settings
     /// @param field a field of the index
@@ -373,6 +376,8 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
     public static boolean isManyValues(final ElasticIndexDoc index, final ElasticIndexField field) {
         if (FieldType.DENSE_VECTOR.equals(field.getFldType())) {
             return true;
+        } else if (FieldType.JSON.equals(field.getFldType())) {
+            return false;
         }
         final String parent = field.getMultiFieldParent();
         return hasManyValuesSetting(index, parent == null
@@ -497,8 +502,26 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                 LOGGER.error(e::getMessage, e);
             }
         });
+        removeJsonHiddenByVirtualFields(index, fieldsMap);
 
         return withValuePickerAndOptions(fieldsMap);
+    }
+
+    /// Takes out each JSON field whose name a virtual field of the index holds. Objects were once not fields, so a
+    /// virtual field may have been given an object's name, and it keeps it.
+    ///
+    /// @param index     The index.
+    /// @param fieldsMap The fields of its mapping, by name.
+    static void removeJsonHiddenByVirtualFields(final ElasticIndexDoc index,
+                                                final Map<String, ElasticIndexField> fieldsMap) {
+        for (final ElasticIndexFieldSettings settings : NullSafe.list(index.getFieldSettings())) {
+            if (settings.isVirtual()) {
+                final ElasticIndexField field = fieldsMap.get(settings.getFieldName());
+                if (field != null && FieldType.JSON.equals(field.getFldType())) {
+                    fieldsMap.remove(settings.getFieldName());
+                }
+            }
+        }
     }
 
     /// Adds to each field the query options its terms may set, and whether the value picker can list its values,

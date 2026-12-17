@@ -26,7 +26,9 @@ import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDuration;
+import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValIp;
+import stroom.query.language.functions.ValJson;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValString;
 
@@ -172,6 +174,16 @@ class TestFieldValueExtractor {
         assertThat(fieldValues)
                 .extracting(FieldValue::value)
                 .containsExactly(ValString.create("jbloggs"));
+    }
+
+    // A pipeline gives an object as its JSON text, which is read as JSON, and text that isn't JSON is an error.
+    @Test
+    void testJson() {
+        assertThat(convert(FieldType.JSON, "{\"user\": {\"name\": \"bob\"}}"))
+                .isEqualTo(ValJson.parse("{\"user\":{\"name\":\"bob\"}}"));
+        final Val notJson = convert(FieldType.JSON, "not json");
+        assertThat(notJson).isInstanceOf(ValErr.class);
+        assertThat(notJson.toString()).contains("The value of field 'field' isn't JSON");
     }
 
     private Val convert(final FieldType fieldType, final String value) {

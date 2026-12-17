@@ -1915,6 +1915,35 @@ class TestSearchExpressionQueryBuilder {
                 .hasMessageContaining("Field 'port' has conflicting types");
     }
 
+    // JSON can't be searched by the index, so a where on it is refused, saying to pick from it in a filter.
+    @Test
+    void testJsonFieldIsRefusedInAWhere() {
+        indexFieldCache.put("user", ElasticIndexField.builder()
+                .fldName("user")
+                .fldType(FieldType.JSON)
+                .nativeType("object")
+                .build());
+
+        assertThatThrownBy(() -> buildSingleTerm("user", Condition.EQUALS, "bob"))
+                .isInstanceOf(SearchException.class)
+                .hasMessage("Field 'user' holds JSON, which the index can't search, so it can't be used in a "
+                            + "where or a query's expression. Pick a value out of it in a filter or a column "
+                            + "instead, as in: filter user['name'] = 'value'");
+        assertThatThrownBy(() -> buildSingleTerm(typed("user", Condition.EQUALS, "'bob'")))
+                .isInstanceOf(SearchException.class)
+                .hasMessageContaining("holds JSON");
+
+        // A name StroomQL can't write as it is gets no example to copy
+        indexFieldCache.put("event data", ElasticIndexField.builder()
+                .fldName("event data")
+                .fldType(FieldType.JSON)
+                .nativeType("object")
+                .build());
+        assertThatThrownBy(() -> buildSingleTerm("event data", Condition.EQUALS, "bob"))
+                .isInstanceOf(SearchException.class)
+                .hasMessageEndingWith("Pick a value out of it in a filter or a column instead");
+    }
+
     // --------------------------------------------------------------------------------
     // Typed terms, as StroomQL writes, and Stroom's check
     // --------------------------------------------------------------------------------

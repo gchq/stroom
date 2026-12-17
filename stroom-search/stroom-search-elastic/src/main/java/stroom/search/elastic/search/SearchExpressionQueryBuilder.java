@@ -169,6 +169,9 @@ public class SearchExpressionQueryBuilder {
         if (!(indexField instanceof final ElasticIndexField field)) {
             return null;
         }
+        if (FieldType.JSON.equals(field.getFldType())) {
+            throw new SearchException(jsonInWhereMessage(field.getFldName()));
+        }
         if (TypedTerms.isHas(term.getCondition())) {
             return hasKind(term, field);
         }
@@ -768,8 +771,12 @@ public class SearchExpressionQueryBuilder {
         return mappedFields;
     }
 
-    /// Throws if a field can't be used in a query, because it is disabled or its source indices disagree on its type.
+    /// Throws if a field can't be used in a query, because it is disabled, its source indices disagree on its type,
+    /// or it holds JSON, which the index can't search.
     private void checkFieldUsable(final ElasticIndexField field) {
+        if (FieldType.JSON.equals(field.getFldType())) {
+            throw new SearchException(jsonInWhereMessage(field.getFldName()));
+        }
         if (field.hasTypeConflict()) {
             throw new SearchException("Field '" + field.getFldName() + "' has conflicting types across the source " +
                                       "indices of " + indexDoc.getName() + ", so can't be queried");
@@ -778,6 +785,20 @@ public class SearchExpressionQueryBuilder {
         if (virtualGroupDepth == 0 && !ElasticSearchProvider.isFieldEnabled(indexDoc, field)) {
             throw new SearchException("Field '" + field.getFldName() + "' is disabled in " + indexDoc.getName());
         }
+    }
+
+    /// Says that a JSON field can't be searched by the index, and how to use it instead. The example is given only
+    /// for a name that StroomQL can write as it is.
+    ///
+    /// @param fieldName The name of the field.
+    /// @return The message.
+    static String jsonInWhereMessage(final String fieldName) {
+        final String message = "Field '" + fieldName + "' holds JSON, which the index can't search, so it can't be "
+                               + "used in a where or a query's expression. Pick a value out of it in a filter or a "
+                               + "column instead";
+        return fieldName.matches("[A-Za-z_][A-Za-z0-9_]*")
+                ? message + ", as in: filter " + fieldName + "['name'] = 'value'"
+                : message;
     }
 
     /// Creates a query matching any of several values of a `keyword` field. Exact values are matched by a single

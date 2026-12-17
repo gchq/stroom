@@ -16,6 +16,7 @@
 
 package stroom.query.api.datasource;
 
+import stroom.query.api.ExpressionTerm;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.Test;
@@ -59,6 +60,7 @@ class TestFieldType {
         assertThat(FieldType.fromTypeName("Decimal")).isEqualTo(FieldType.DECIMAL);
         assertThat(FieldType.fromTypeName("Day")).isEqualTo(FieldType.DAY);
         assertThat(FieldType.fromTypeName("Any")).isEqualTo(FieldType.ANY);
+        assertThat(FieldType.fromTypeName("Json")).isEqualTo(FieldType.JSON);
         assertThat(FieldType.fromTypeName("Nothing")).isNull();
     }
 
@@ -84,6 +86,19 @@ class TestFieldType {
         assertThat(FieldType.DURATION.isNumeric()).isFalse();
         assertThat(FieldType.DECIMAL.isNumeric()).isFalse();
         assertThat(FieldType.DAY.isNumeric()).isFalse();
+    }
+
+    // JSON can't be searched by any index, so has no conditions, which is a set with none in it.
+    @Test
+    void jsonHasNoConditions() {
+        assertThat(FieldType.JSON.isNumeric()).isFalse();
+        assertThat(ConditionSet.getDefault(FieldType.JSON)).isEqualTo(ConditionSet.JSON);
+        assertThat(ConditionSet.getSolr(FieldType.JSON)).isEqualTo(ConditionSet.JSON);
+        assertThat(ConditionSet.getElastic(FieldType.JSON)).isEqualTo(ConditionSet.JSON);
+        assertThat(ConditionSet.JSON.getConditionList()).isEmpty();
+        for (final ExpressionTerm.Condition condition : ExpressionTerm.Condition.values()) {
+            assertThat(ConditionSet.JSON.supportsCondition(condition)).isFalse();
+        }
     }
 
     @Test

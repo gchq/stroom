@@ -461,6 +461,18 @@ public class ElasticSearchTaskHandler {
             final ElasticHitValues hitValues = ElasticHitValues.of(elasticIndex, fieldIndex, queryParams,
                     errorConsumer);
             final Set<String> dateFieldNames = hitValues.getDateFieldNames();
+
+            // Elasticsearch's fields hold only the leaves of an object, so a JSON field comes from the source,
+            // which is cut to just those fields.
+            final List<String> jsonFieldNames = fieldNames.stream()
+                    .filter(hitValues::isJson)
+                    .sorted()
+                    .toList();
+            if (!jsonFieldNames.isEmpty()) {
+                fieldNames.removeAll(jsonFieldNames);
+                searchRequestBuilder.source(SourceConfig.of(sc -> sc
+                        .filter(f -> f.includes(jsonFieldNames))));
+            }
             searchRequestBuilder.fields(fieldNames.stream().toList().stream()
                     .map(fieldName -> dateFieldNames.contains(fieldName)
                             ? FieldAndFormat.of(f -> f.field(fieldName).format(EPOCH_MILLIS))
@@ -613,6 +625,8 @@ public class ElasticSearchTaskHandler {
                 }
 
                 final Map<String, JsonData> mapSearchHit = searchHit.fields();
+                // The source holds only the JSON fields the search asked for, if it asked for any
+                final ObjectNode source = searchHit.source();
                 Val[] values = null;
                 for (final String fieldName : fieldIndex.getFields()) {
                     final Integer insertAt = fieldIndex.getPos(fieldName);
@@ -625,6 +639,8 @@ public class ElasticSearchTaskHandler {
                         value = score == null
                                 ? null
                                 : Val.create(score);
+                    } else if (hitValues.isJson(fieldName)) {
+                        value = ElasticHitValues.jsonOf(source, fieldName);
                     } else {
                         // A field with many values, including those gathered from across nested objects, is a
                         // list if it can have many, and else its first value.

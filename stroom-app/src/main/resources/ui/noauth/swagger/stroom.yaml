@@ -14584,6 +14584,7 @@ components:
           - DECIMAL
           - DAY
           - ANY
+          - JSON
         fldName:
           type: string
         fldType:
@@ -14607,6 +14608,7 @@ components:
           - DECIMAL
           - DAY
           - ANY
+          - JSON
         indexed:
           type: boolean
         manyValues:
@@ -17284,6 +17286,7 @@ components:
           - DECIMAL
           - DAY
           - ANY
+          - JSON
         indexed:
           type: boolean
         manyValues:
@@ -18044,6 +18047,7 @@ components:
           - DECIMAL
           - DAY
           - ANY
+          - JSON
         indexed:
           type: boolean
         manyValues:
@@ -19929,6 +19933,7 @@ components:
             \ with (CS)', 'ends with', 'ends with (CS)', 'matches regex', 'matches\
             \ regex (CS)', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'"
           - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'"
+          - ""
           - '''is'''
           - '''of'''
           - "'has permissions', 'has owner permission', 'has delete permission', 'has\
@@ -19959,6 +19964,7 @@ components:
           - DECIMAL
           - DAY
           - ANY
+          - JSON
         manyValues:
           type: boolean
         name:
@@ -22327,6 +22333,7 @@ components:
           - DECIMAL
           - DAY
           - ANY
+          - JSON
         indexed:
           type: boolean
         manyValues:

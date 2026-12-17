@@ -47,7 +47,8 @@ class TestStaticTypes {
             "DAY|DATE",
             "DURATION|DURATION",
             "TEXT|STRING",
-            "KEYWORD|STRING"})
+            "KEYWORD|STRING",
+            "JSON|JSON"})
     void ofField(final FieldType fieldType, final Type type) {
         assertThat(StaticTypes.ofField(fieldType)).isEqualTo(type);
     }

@@ -109,6 +109,7 @@ final class StaticTypes {
             case DURATION -> Type.DURATION;
             case IPV4_ADDRESS -> Type.IP;
             case TEXT, KEYWORD -> Type.STRING;
+            case JSON -> Type.JSON;
             // A reference to a document or a user, a vector and nested values have no type of their own here.
             default -> null;
         };

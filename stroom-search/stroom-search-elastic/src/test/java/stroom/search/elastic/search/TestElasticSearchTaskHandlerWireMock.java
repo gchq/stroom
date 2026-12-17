@@ -17,10 +17,12 @@
 package stroom.search.elastic.search;
 
 import stroom.openai.shared.OpenAIModelDoc;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.Coprocessors;
 import stroom.query.common.v2.ResultStore;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValJson;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
@@ -28,6 +30,7 @@ import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.search.elastic.ElasticWireMock;
 import stroom.search.elastic.search.ElasticSearchTaskHandler.RerankTarget;
 import stroom.search.elastic.shared.ElasticIndexDoc;
+import stroom.search.elastic.shared.ElasticIndexField;
 import stroom.task.api.TaskContext;
 import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.time.StroomDuration;
@@ -149,6 +152,39 @@ class TestElasticSearchTaskHandlerWireMock {
                 .isTrue();
         assertThat(singleRequest(RequestMethod.POST, SEARCH_PATH).queryParameter("scroll").firstValue())
                 .isEqualTo("60s");
+        verify(errorConsumer, never()).add(any(Throwable.class));
+    }
+
+    // Elasticsearch's fields hold only the leaves of an object, so a JSON field is asked for from the source, cut to
+    // just the JSON fields, and given whole.
+    @Test
+    void testJsonFieldComesFromTheSource() throws IOException {
+        fieldIndex.create("payload");
+        stubSearch(ElasticWireMock.elasticResponse(200, searchResponse("""
+                {"_index": "test-index", "_id": "1",
+                 "_source": {"payload": {"a": 1, "b": ["x", "y"]}},
+                 "fields": {"host": ["web01"]}},
+                {"_index": "test-index", "_id": "2",
+                 "_source": {},
+                 "fields": {"host": ["web02"]}}""")));
+        stubScrollPages(searchResponse(""));
+        final ElasticIndexDoc index = index(1, 250).copy()
+                .fields(List.of(ElasticIndexField.builder()
+                        .fldName("payload")
+                        .fldType(FieldType.JSON)
+                        .nativeType("object")
+                        .build()))
+                .build();
+
+        searchSlice(index, 0);
+
+        final JsonNode body = singleRequestBody(RequestMethod.POST, SEARCH_PATH);
+        assertThat(body.at("/_source/includes/0").asText()).isEqualTo("payload");
+        assertThat(requestedFields(body)).containsExactlyInAnyOrder("host", "user.name", "count");
+        final List<Val[]> rows = captureRows(2);
+        assertThat(rows.get(0)[0]).isEqualTo(ValString.create("web01"));
+        assertThat(rows.get(0)[3]).isEqualTo(ValJson.parse("{\"a\":1,\"b\":[\"x\",\"y\"]}"));
+        assertThat(rows.get(1)[3]).isNull();
         verify(errorConsumer, never()).add(any(Throwable.class));
     }
 

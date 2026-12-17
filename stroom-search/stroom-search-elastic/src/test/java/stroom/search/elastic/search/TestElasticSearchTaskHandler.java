@@ -845,7 +845,7 @@ class TestElasticSearchTaskHandler {
                                        final Set<String> dateFieldNames,
                                        final Set<String> ipFieldNames,
                                        final Set<String> manyValuesFieldNames) {
-        return new ElasticHitValues(fieldIndex, dateFieldNames, ipFieldNames, manyValuesFieldNames,
+        return new ElasticHitValues(fieldIndex, dateFieldNames, ipFieldNames, manyValuesFieldNames, Set.of(),
                 new ElasticQueryParams()::firstWarningOf, errorConsumer);
     }
 

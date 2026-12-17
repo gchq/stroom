@@ -20,7 +20,9 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.ErrorConsumerImpl;
 import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValErr;
+import stroom.query.language.functions.ValJson;
 import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValString;
@@ -34,6 +36,8 @@ import co.elastic.clients.json.JsonData;
 import jakarta.json.Json;
 import jakarta.json.JsonReader;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.io.StringReader;
 import java.util.HashMap;
@@ -134,10 +138,103 @@ class TestElasticHitValues {
                 .containsExactlyInAnyOrder("tags", "tags.keyword", "vector");
     }
 
+    // An object of the source, or a name with dots held whole, gives its JSON whole.
+    @Test
+    void jsonOfFindsAFieldInTheSource() {
+        final ObjectNode source = source("""
+                {
+                  "user": {"name": "bob", "roles": ["a", "b"]},
+                  "host.meta": {"os": "linux"},
+                  "empty": null
+                }""");
+
+        assertThat(ElasticHitValues.jsonOf(source, "user"))
+                .isEqualTo(json("{'name':'bob','roles':['a','b']}"));
+        assertThat(ElasticHitValues.jsonOf(source, "user.roles"))
+                .isEqualTo(json("['a','b']"));
+        assertThat(ElasticHitValues.jsonOf(source, "host.meta"))
+                .isEqualTo(json("{'os':'linux'}"));
+        assertThat(ElasticHitValues.jsonOf(source, "host.meta.os"))
+                .isEqualTo(json("'linux'"));
+        assertThat(ElasticHitValues.jsonOf(source, "empty")).isNull();
+        assertThat(ElasticHitValues.jsonOf(source, "missing")).isNull();
+        assertThat(ElasticHitValues.jsonOf(null, "user")).isNull();
+    }
+
+    // Parts held as names with dots, as {"host.name": "a"}, are gathered into the object, with any it has whole.
+    @Test
+    void jsonOfGathersPartsHeldAsNamesWithDots() {
+        final ObjectNode source = source("""
+                {
+                  "host.name": "a",
+                  "host.geo.lat": 1,
+                  "host.geo.lon": 2,
+                  "user": {"id": 7},
+                  "user.name": "bob"
+                }""");
+
+        assertThat(ElasticHitValues.jsonOf(source, "host"))
+                .isEqualTo(json("{'name':'a','geo':{'lat':1,'lon':2}}"));
+        assertThat(ElasticHitValues.jsonOf(source, "host.geo"))
+                .isEqualTo(json("{'lat':1,'lon':2}"));
+        assertThat(ElasticHitValues.jsonOf(source, "user"))
+                .isEqualTo(json("{'id':7,'name':'bob'}"));
+    }
+
+    // Every split of a name with dots is tried, not only the longest that the source has.
+    @Test
+    void jsonOfTriesEverySplitOfAName() {
+        final ObjectNode source = source("""
+                {"a.b": {"x": 1}, "a": {"b": {"c": 2}}}""");
+
+        assertThat(ElasticHitValues.jsonOf(source, "a.b.c")).isEqualTo(json("2"));
+        assertThat(ElasticHitValues.jsonOf(source, "a.b.x")).isEqualTo(json("1"));
+    }
+
+    // Once the path crosses an array the value is always an array, of an element for each of its elements, null
+    // where one has none, so it has the same shape in every hit and its positions are those of the array.
+    @Test
+    void jsonAcrossAnArrayIsAlwaysAnArray() {
+        assertThat(ElasticHitValues.jsonOf(source("""
+                {"users": [{"addr": {"city": "X"}}]}"""), "users.addr"))
+                .isEqualTo(json("[{'city':'X'}]"));
+        assertThat(ElasticHitValues.jsonOf(source("""
+                {"users": [{"addr": {"city": "X"}}, {}, {"addr": {"city": "Y"}}]}"""), "users.addr"))
+                .isEqualTo(json("[{'city':'X'},null,{'city':'Y'}]"));
+        assertThat(ElasticHitValues.jsonOf(source("""
+                {"users": [{"addr": {"city": "X"}}, {"addr": null}]}"""), "users.addr.city"))
+                .isEqualTo(json("['X',null]"));
+        assertThat(ElasticHitValues.jsonOf(source("""
+                {"users": [{}, {}]}"""), "users.addr"))
+                .isNull();
+    }
+
+    @Test
+    void getJsonFieldNames() {
+        final ElasticIndexDoc index = ElasticIndexDoc.builder()
+                .uuid("uuid")
+                .name("index")
+                .fields(List.of(field("user", FieldType.JSON, null),
+                        field("user.name", FieldType.KEYWORD, null),
+                        field("labels", FieldType.JSON, null)))
+                .build();
+
+        assertThat(ElasticHitValues.getJsonFieldNames(index)).containsExactlyInAnyOrder("user", "labels");
+    }
+
+    private static ObjectNode source(final String json) {
+        return (ObjectNode) new ObjectMapper().readTree(json);
+    }
+
+    // JSON written with ' for " to keep it short.
+    private static Val json(final String json) {
+        return ValJson.parse(json.replace('\'', '"'));
+    }
+
     private ElasticHitValues hitValues(final FieldIndex fieldIndex,
                                        final Set<String> manyValuesFieldNames,
                                        final ElasticQueryParams queryParams) {
-        return new ElasticHitValues(fieldIndex, Set.of(), Set.of(), manyValuesFieldNames,
+        return new ElasticHitValues(fieldIndex, Set.of(), Set.of(), manyValuesFieldNames, Set.of(),
                 queryParams::firstWarningOf, errorConsumer);
     }
 

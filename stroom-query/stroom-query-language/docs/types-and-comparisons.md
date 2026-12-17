@@ -1973,6 +1973,24 @@ content can change its meaning, so the branch isn't run against real content unt
      to set it. A value no type can hold, as an `unsigned_long` above the largest long, is an error in its cell,
      where before it lost the rest of the batch. An error among a list's values is still given in place of the
      list, as for the index.
+   - **How 7d-3 was built**, 2026-12-17: the new field type `JSON` (`Json`), whose values are of the type JSON, has
+     no conditions, so no index can be searched by it; Lucene and Solr don't offer it. An Elasticsearch `object` or
+     `flattened` field is JSON; before, an object was left out and only its leaves listed, and a `flattened` field
+     was left out as unsupported. Elasticsearch's `fields` hold only an object's leaves, so a search asks for its
+     JSON fields from the hit's `_source`, cut to just those fields, and gives each whole; a name with dots is found
+     whether the source holds its parts as objects or as one name, and a field within an array of objects gives an
+     array of each one's value. A JSON field never has many values, since its JSON is whole. A `where` on a JSON
+     field is refused, saying to pick a value out of it in a `filter`, as `filter user['name'] = 'bob'`. Extraction
+     reads a JSON field's text as JSON, and text that isn't JSON is an error in its cell.
+     Review fixes: objects were once not fields, so a virtual field may have been given an object's name; it keeps
+     it, and the object's JSON is left out of the index's fields (decided 2026-12-17). A new virtual field still
+     can't take a mapped field's name. Once a JSON field's path crosses an array, its value is always an array,
+     with a null for each element without one, so it has the same shape in every hit and its positions are the
+     array's (decided 2026-12-17). Parts that the source holds as names with dots, as `{"host.name": "a"}`, are
+     gathered into the object, with any part it holds whole, and every split of a name with dots is tried. The
+     source is read as the client gives it, with no second parse, so one hit can't lose the rest of its batch. The
+     refusal names a filter or a column, as it is shown for dashboards too, and gives an example only for a name
+     StroomQL can write as it is.
 8. Sorting and grouping by these rules, and then sort tables.
 9. The checker that fixes what is saved, where the fix is certain.
 

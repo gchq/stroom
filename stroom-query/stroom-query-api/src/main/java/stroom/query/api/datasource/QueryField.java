@@ -129,6 +129,8 @@ public class QueryField implements Field, HasDisplayValue {
                         return FieldType.DAY;
                     case "Any":
                         return FieldType.ANY;
+                    case "Json":
+                        return FieldType.JSON;
                     case "DocRef":
                         return FieldType.DOC_REF;
                 }
