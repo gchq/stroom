@@ -476,15 +476,14 @@ public abstract class AbstractStoreShard implements Shard {
 
     /**
      * Must only be called while holding {@code exclusiveReadLock}.
-     * <p>
-     * The db is only forgotten once it has closed. lmdbjava refuses to close an env with a
-     * transaction open and leaves it open, so the shard keeps it: it stays usable, a later
-     * close can retry, and its files are not deleted while still mapped.
      */
     protected void closeDb() {
         if (db != null) {
-            db.close();
-            db = null;
+            try {
+                db.close();
+            } finally {
+                db = null;
+            }
         }
     }
 

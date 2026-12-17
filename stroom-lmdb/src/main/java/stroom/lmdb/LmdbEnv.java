@@ -414,8 +414,7 @@ public class LmdbEnv implements AutoCloseable {
      */
     public void delete() {
         if (!env.isClosed()) {
-            throw new RuntimeException(LogUtil.message("LMDB environment at {} is still open",
-                    localDir.toAbsolutePath().normalize()));
+            throw new RuntimeException(("LMDB environment at {} is still open"));
         }
 
         LOGGER.debug("Deleting LMDB environment {} and all its contents", localDir.toAbsolutePath().normalize());

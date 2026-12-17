@@ -21,8 +21,6 @@ import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
 import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.PlanBConfig;
 import stroom.planb.impl.PlanBPaths;
-import stroom.planb.impl.dao.Db;
-import stroom.planb.impl.dao.LmdbWriter;
 import stroom.planb.shared.PlanBDoc;
 import stroom.planb.shared.RetentionSettings;
 import stroom.planb.shared.SnapshotSettings;
@@ -35,7 +33,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.lmdbjava.Env.EnvInUseException;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -218,35 +215,6 @@ class TestStoreShard {
         // sized copy of the data behind that nothing reclaims.
         assertThat(statePaths.getShardDir().resolve(doc.getUuid()).resolve("compacted"))
                 .doesNotExist();
-    }
-
-    /// lmdbjava refuses to close an env while a transaction is open, and leaves it open. The
-    /// shard must then keep the open db, so it still works and a later close can succeed,
-    /// rather than forget an env that is still mapped.
-    @Test
-    void failedCloseKeepsTheDbOpen(@TempDir final Path tempDir) {
-        final PlanBPaths statePaths = new PlanBPaths(tempDir);
-        final RestStoreShard shard = createShard(statePaths, createDoc(new SnapshotSettings(false, false, false)));
-        try {
-            // A writer whose txn is still open stands in for a leaked transaction
-            final LmdbWriter writer = shard.get(Db::createWriter);
-            writer.getWriteTxn();
-            try {
-                assertThatThrownBy(shard::close)
-                        .isInstanceOf(EnvInUseException.class);
-
-                final long count = shard.get(Db::count);
-                assertThat(count)
-                        .isZero();
-            } finally {
-                writer.close();
-            }
-        } finally {
-            shard.close();
-        }
-
-        assertThatThrownBy(() -> shard.get(db -> null))
-                .isInstanceOf(ShardClosedException.class);
     }
 
     private PlanBDoc createDoc(final SnapshotSettings snapshotSettings) {
