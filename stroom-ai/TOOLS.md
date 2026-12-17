@@ -8972,7 +8972,9 @@ records hold no object of is left out.
     of its own needs it, since 2026-12-16, seen in chat 231; an
     option already carrying its fallback, `Header 'Environment', else 'Production' (proposed)`, doesn't, where the row
     offers its source alone to type another fallback beside, since 2026-12-16, seen in chat 229; chosen with nothing
-    typed, its own fallback is the answer);
+    typed, its own fallback is the answer); every text box has `x-stroom-placeholder`, an example then what it is
+    for, e.g. `Production (written where the Environment header is missing)` (since 2026-12-18; Stroom AI's chat shows
+    it, an MCP client may ignore it);
     a question whose other value may be one of several elements (a set's) also has `<key>_element`, a choice with
     the same `x-stroom-typed-for` (above). Typed titles are plain (`Type another name`, `Type the environment for where the chosen source is empty, or
     another environment`, `Type the device's host name`).
