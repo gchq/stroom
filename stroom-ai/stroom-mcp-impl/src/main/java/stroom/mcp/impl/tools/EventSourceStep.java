@@ -460,7 +460,7 @@ final class EventSourceStep {
                     build, rows, Map.of(), EventSourceCheck.both(validator(eachNamed), sourcesAsFallbacks),
                     askOptional && asksAgent
                             ? optional.size()
-                            : 0, table, EventSourceForm.optionalGaps(optional, headers, fill));
+                            : 0, table, EventSourceForm.optionalFallbacks(optional, headers, fill));
             asked.declined().forEach(row -> notAsked.add(row.element()));
             left.addAll(asked.left());
             if (asked.left().stream().anyMatch(row -> EventSourceForm.SYSTEM_NAME.equals(row.element()))) {

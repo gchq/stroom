@@ -528,6 +528,14 @@ class TestEventSourceForm {
                         Map.entry("System/Version", "empty in 1 of 3 sampled records"));
         assertThat(EventSourceForm.optionalGaps(optional, HEADERS, EventSourceForm.SampleFill.NONE))
                 .containsOnlyKeys("System/Classification/Text");
+        // Each fallback box's placeholder: the source's commonest value, then where it is written (decided by the user
+        // 2026-12-18: the placeholder had no example and named no source).
+        assertThat(EventSourceForm.optionalFallbacks(optional, HEADERS, fill(Map.of("ver", Arrays.asList("1.2", null,
+                "1.2", "1.3")))))
+                .containsExactly(Map.entry("System/Classification/Text",
+                                "web01 (written where the Hostname header is missing; leave empty for none)"),
+                        Map.entry("System/Version", "1.2 (written where record field 'ver' is empty; leave empty for "
+                                                    + "none)"));
     }
 
     @Test
@@ -1258,9 +1266,6 @@ class TestEventSourceForm {
                 Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator", "app"),
                 fill(Map.of("host", Arrays.asList("web01", "web02", null)))).rows().getFirst();
         assertThat(EventSourceForm.placeholder(host)).isEqualTo("web01 (written where record field 'host' is empty)");
-        // An optional value's fallback.
-        assertThat(EventSourceForm.fallbackPlaceholder("missing from 2 of 15 parts"))
-                .isEqualTo("Written where its header is missing; leave empty for none");
     }
 
     @Test

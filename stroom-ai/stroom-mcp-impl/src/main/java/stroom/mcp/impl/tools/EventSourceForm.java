@@ -1811,14 +1811,59 @@ final class EventSourceForm {
         return "its source is missing";
     }
 
-    /// @param gap What an optional value's source lacks ([#optionalGaps]), e.g. `missing from 2 of 15 parts`.
-    /// @return The placeholder of its fallback's typed box, e.g. `Written where its header is missing; leave empty for
-    /// none`.
-    static String fallbackPlaceholder(final String gap) {
-        final String where = NullSafe.string(gap).startsWith("empty")
-                ? "its record field is empty"
-                : "its header is missing";
-        return FormPlaceholders.of(null, "written where " + where + "; leave empty for none");
+    /// The placeholders of the optional values' fallback boxes, one for each value [#optionalGaps] gives.
+    ///
+    /// @param optional The optional values ([Plan#optional]).
+    /// @param headers  The sample parts' headers.
+    /// @param fill     What the sample's records hold in each record field.
+    /// @return Each fallback box's placeholder, by element.
+    static Map<String, String> optionalFallbacks(final List<Extra> optional,
+                                                 final EventSourceHeaders.Headers headers,
+                                                 final SampleFill fill) {
+        // An example from the source's own values (decided by the user 2026-12-18): its commonest, then where the
+        // fallback is written, e.g. `OFFICIAL (written where the SecurityClassification header is missing; leave empty
+        // for none)`.
+        final Map<String, String> out = new LinkedHashMap<>();
+        final Set<String> lacking = optionalGaps(optional, headers, fill).keySet();
+        for (final Extra extra : optional) {
+            if (!lacking.contains(extra.element())) {
+                continue;
+            }
+            final Answer answer = extra.proposed();
+            final String example;
+            final String where;
+            if (answer.field() != null) {
+                final List<String> fields = new ArrayList<>(List.of(answer.field()));
+                fields.addAll(answer.orFields());
+                example = commonest(valuesOf(fill, fields).orElse(List.of()).stream()
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.groupingBy(value -> value, LinkedHashMap::new, Collectors.counting())));
+                where = "record field '" + answer.field() + "' is empty";
+            } else {
+                example = headers.named(answer.header())
+                        .map(header -> commonest(header.values().entrySet().stream().collect(Collectors.toMap(
+                                Map.Entry::getKey, entry -> (long) entry.getValue(), (a, b) -> a,
+                                LinkedHashMap::new))))
+                        .orElse(null);
+                where = "the " + answer.header() + " header is missing";
+            }
+            out.put(extra.element(), FormPlaceholders.of(example, "written where " + where
+                                                                  + "; leave empty for none"));
+        }
+        return out;
+    }
+
+    // The value counted most, the first counted where several tie; null for none.
+    private static String commonest(final Map<String, Long> counts) {
+        String best = null;
+        long most = 0;
+        for (final Map.Entry<String, Long> entry : counts.entrySet()) {
+            if (entry.getValue() > most && entry.getKey() != null && !entry.getKey().isBlank()) {
+                best = entry.getKey();
+                most = entry.getValue();
+            }
+        }
+        return best;
     }
 
     /// @param row A row of the form.

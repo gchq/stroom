@@ -195,7 +195,8 @@ final class EventSourceAnswers {
     /// @param validator    Checks an answer.
     /// @param optional     How many optional values the table shows: 0 for no such form.
     /// @param table        The optional values' table, or null.
-    /// @param optionalGaps What each optional value's source lacks, by element ([EventSourceForm#optionalGaps]).
+    /// @param optionalFallbacks Each optional value whose source some parts or records lack, by element, with its
+    ///                          fallback box's placeholder ([EventSourceForm#optionalFallbacks]).
     /// @return As [#ask(ToolCall, ToolCallContext, String, String, List, Map, Validator, int, String)] does, with the
     /// fallbacks typed.
     @SuppressWarnings("checkstyle:ParameterNumber")
@@ -208,7 +209,7 @@ final class EventSourceAnswers {
               final Validator validator,
               final int optional,
               final String table,
-              final Map<String, String> optionalGaps) {
+              final Map<String, String> optionalFallbacks) {
         final Map<String, List<EventSourceForm.Row>> groups = new LinkedHashMap<>();
         rows.forEach(row -> groups.computeIfAbsent(EventSourceForm.group(row.element()), ignored -> new ArrayList<>())
                 .add(row));
@@ -261,8 +262,8 @@ final class EventSourceAnswers {
                     EventSourceForm.optionalDescription(optional), null).withPlaceholder(FormPlaceholders.of(null,
                     "what to change in the table above")));
             // A source some parts or records lack: a fallback for it, or none (decided by the user 2026-12-17).
-            optionalGaps.forEach((element, gap) -> questions.put(FALLBACK_OF + element, fallbackQuestion(element)
-                    .withPlaceholder(EventSourceForm.fallbackPlaceholder(gap))));
+            optionalFallbacks.forEach((element, placeholder) -> questions.put(FALLBACK_OF + element,
+                    fallbackQuestion(element).withPlaceholder(placeholder)));
             if (table != null) {
                 ShownAgain.shownInChat(call, context, table);
             }
