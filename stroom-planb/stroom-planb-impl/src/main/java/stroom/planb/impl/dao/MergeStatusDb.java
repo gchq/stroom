@@ -18,14 +18,15 @@ package stroom.planb.impl.dao;
 
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.bytebuffer.impl6.ByteBuffers;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbIterable.EntryConsumer;
+import stroom.lmdb.LmdbIteration;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.EntryConsumer;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -97,7 +98,7 @@ public class MergeStatusDb {
      */
     public long deleteOldStatus(final LmdbWriter writer, final Instant deleteBefore) {
         final List<byte[]> toDelete = new ArrayList<>();
-        LmdbIterable.iterate(writer.getWriteTxn(), dbi, (key, val) -> {
+        LmdbIteration.forEach(writer.getWriteTxn(), dbi, KeyRange.all(), (key, val) -> {
             final ByteBuffer duplicate = val.duplicate();
             // Skip the state.
             duplicate.get();
@@ -191,7 +192,7 @@ public class MergeStatusDb {
          * replay so the scan resumes exactly after the last committed entry. Each batch commit writes the
          * cursor in the same transaction, so target data and cursor can never disagree.
          */
-        public EntryConsumer wrap(final EntryConsumer delegate) {
+        public EntryConsumer<ByteBuffer> wrap(final EntryConsumer<ByteBuffer> delegate) {
             if (sourceUuid == null) {
                 // Source carries no instance UUID, so no progress tracking is possible. The merge remains
                 // a single transaction, aborted on failure, so it is still exact, just unbounded in size.

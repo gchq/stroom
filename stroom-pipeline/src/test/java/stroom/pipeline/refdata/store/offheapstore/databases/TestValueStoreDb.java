@@ -506,7 +506,7 @@ class TestValueStoreDb extends AbstractStoreDbTest {
             });
         });
 
-        final KeyRange<ValueStoreKey> keyRangeAll = KeyRange.all();
+        final KeyRange<ByteBuffer> keyRangeAll = KeyRange.all();
 
         final List<ValueStoreKey> output = lmdbEnv.getWithReadTxn(readTxn ->
                 valueStoreDb.streamEntries(readTxn, keyRangeAll, stream ->

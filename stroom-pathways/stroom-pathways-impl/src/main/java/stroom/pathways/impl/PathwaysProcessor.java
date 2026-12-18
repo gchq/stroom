@@ -160,6 +160,11 @@ public class PathwaysProcessor {
         useStore(docRef, true, pathwaysDb -> null);
     }
 
+    /// Only for tests that need to hold a txn open on a store's env.
+    PathwaysDb getDbForTesting(final DocRef docRef) {
+        return useStore(docRef, true, pathwaysDb -> pathwaysDb);
+    }
+
     private Path getPathwaysPath(final DocRef docRef) {
         return dbPath.resolve("pathways").resolve(PathSegmentUtil.requireSafeSegment(docRef.getUuid()));
     }
@@ -284,9 +289,8 @@ public class PathwaysProcessor {
         final Lock lock = creationLocks.getLockForKey(uuid);
         lock.lock();
         try {
-            // Single arg remove is safe here because creation takes the same stripe, so no
-            // replacement can have been published since we read it.
-            final Store store = pathwaysDbMap.remove(uuid);
+            // Creation takes the same stripe, so no replacement can be published while we hold it.
+            final Store store = pathwaysDbMap.get(uuid);
             boolean closed = true;
             if (store != null) {
                 // Waits for in-flight users, so the env is never closed under a live txn.
@@ -294,9 +298,13 @@ public class PathwaysProcessor {
                 // ignores interrupts and restores the flag once acquired.
                 store.lock.writeLock().lock();
                 try {
-                    store.closed = true;
-                    // Must close the env before deleting the dir it lives in.
+                    // Must close the env before deleting the dir it lives in. lmdbjava refuses
+                    // to close an env with a txn open and leaves it open, so the store is only
+                    // forgotten once it has closed; until then it stays usable and in the map,
+                    // and the next sweep retries.
                     store.db.close();
+                    store.closed = true;
+                    pathwaysDbMap.remove(uuid);
                 } catch (final RuntimeException e) {
                     closed = false;
                     LOGGER.error(() -> LogUtil.message("Error closing pathways store '{}': {}",

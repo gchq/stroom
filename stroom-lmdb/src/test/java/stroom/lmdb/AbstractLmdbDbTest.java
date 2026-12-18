@@ -26,6 +26,7 @@ import stroom.util.shared.ModelStringUtil;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,7 +34,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -59,14 +59,12 @@ public abstract class AbstractLmdbDbTest extends StroomUnitTest {
     @BeforeEach
     final void createEnv() throws IOException {
         dbDir = Files.createTempDirectory("stroom");
-        final EnvFlags[] envFlags = new EnvFlags[]{
-                EnvFlags.MDB_NOTLS
-        };
+        final EnvFlagSet envFlags = EnvFlagSet.of(EnvFlags.MDB_NOTLS);
 
         LOGGER.info("Creating LMDB environment with maxSize: {}, dbDir {}, envFlags {}",
                 getMaxSizeBytes(),
                 dbDir.toAbsolutePath(),
-                Arrays.toString(envFlags));
+                envFlags);
 
         lmdbEnv = new LmdbEnvFactory(pathCreator, new LmdbLibrary(pathCreator, tempDirProvider, LmdbLibraryConfig::new))
                 .builder(dbDir)

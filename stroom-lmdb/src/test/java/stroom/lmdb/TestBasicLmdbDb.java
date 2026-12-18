@@ -53,9 +53,12 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 import org.lmdbjava.KeyRange;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 import org.lmdbjava.Txn;
 
@@ -134,8 +137,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                 Serde.usingNativeOrder(new IntegerSerde()), // MDB_INTEGERKEY needs native byte order
                 new StringSerde(),
                 "MyBasicLmdb4",
-                DbiFlags.MDB_CREATE,
-                DbiFlags.MDB_INTEGERKEY);
+                DbiFlagSet.of(DbiFlags.MDB_CREATE, DbiFlags.MDB_INTEGERKEY));
 
         basicLmdbDb5 = new BasicLmdbDb<>(
                 lmdbEnv,
@@ -289,8 +291,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                 new StringSerde(),
                 new StringSerde(),
                 "dupDb",
-                DbiFlags.MDB_CREATE,
-                DbiFlags.MDB_DUPSORT);
+                DbiFlagSet.of(DbiFlags.MDB_CREATE, DbiFlags.MDB_DUPSORT));
 
         lmdbEnv.doWithWriteTxn(writeTxn -> {
             // Two entries with the same key
@@ -386,8 +387,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                 new StringSerde(),
                 new StringSerde(),
                 "dupDb",
-                DbiFlags.MDB_CREATE,
-                DbiFlags.MDB_DUPSORT);
+                DbiFlagSet.of(DbiFlags.MDB_CREATE, DbiFlags.MDB_DUPSORT));
 
         lmdbEnv.doWithWriteTxn(writeTxn -> {
             // Two entries with the same key
@@ -512,7 +512,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         });
 
         final TimedCase incrementLongInPlaceCase = TimedCase.of("Increment long in place", (round, iterations) -> {
-            if (lmdbEnv.getEnvFlags().contains(EnvFlags.MDB_WRITEMAP)) {
+            if (lmdbEnv.getEnvFlags().isSet(EnvFlags.MDB_WRITEMAP)) {
                 lmdbEnv.doWithWriteTxn(writeTxn -> {
                     entries
                             .forEach(entry -> {
@@ -535,7 +535,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         final TimedCase incUnsignedInPlaceCase = TimedCase.of(
                 "Increment unsigned long in place",
                 (round, iterations) -> {
-                    if (lmdbEnv.getEnvFlags().contains(EnvFlags.MDB_WRITEMAP)) {
+                    if (lmdbEnv.getEnvFlags().isSet(EnvFlags.MDB_WRITEMAP)) {
                         lmdbEnv.doWithWriteTxn(writeTxn -> {
                             entries.forEach(entry -> {
                                 try (final PooledByteBufferPair pooledBufferPair = lmdbDb.getPooledBufferPair()) {
@@ -633,8 +633,8 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                                         writeTxn,
                                         keyBuff,
                                         valBuff,
-                                        PutFlags.MDB_NOOVERWRITE,
-                                        PutFlags.MDB_APPEND);
+                                        PutFlagSet.of(PutFlags.MDB_NOOVERWRITE,
+                                        PutFlags.MDB_APPEND));
                             }
                         });
             }, "sorted puts");
@@ -826,7 +826,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                     basicLmdbDb.getLmdbDbi().put(writeTxn,
                             keyBuffer,
                             valueBuffer,
-                            PutFlags.MDB_NOOVERWRITE, PutFlags.MDB_APPEND);
+                            PutFlagSet.of(PutFlags.MDB_NOOVERWRITE, PutFlags.MDB_APPEND));
                 });
         final TimedCase case4 = buildPutPerfTestCase("AbstractLmdb noOverwrite noAppend",
                 (writeTxn, keyBuffer, valueBuffer) -> {
@@ -968,17 +968,26 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                         ByteBufferUtils.byteBufferInfo(startKeyBuffer),
                         ByteBufferUtils.byteBufferInfo(endKeyBuffer));
 
-                final KeyRange<ByteBuffer> keyRange = KeyRange.closedOpen(startKeyBuffer, endKeyBuffer);
+                final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                        .startInclusive(startKeyBuffer)
+                        .stopExclusive(endKeyBuffer)
+                        .build();
 
-                basicLmdbDb.forEachEntryAsBytes(txn, keyRange, kvTuple -> {
+                final List<String> keysFoundAsBytes = new ArrayList<>();
+
+                basicLmdbDb.forEachEntryAsBytes(txn, keyRange, (key, val) -> {
                     LOGGER.info("{} - {}",
-                            ByteBufferUtils.byteBufferInfo(kvTuple.key()),
-                            ByteBufferUtils.byteBufferInfo(kvTuple.val()));
+                            ByteBufferUtils.byteBufferInfo(key),
+                            ByteBufferUtils.byteBufferInfo(val));
+                    keysFoundAsBytes.add(basicLmdbDb.deserializeKey(key));
                 });
+
+                assertThat(keysFoundAsBytes)
+                        .containsExactly("key21", "key22", "key23");
 
                 final List<String> keysFound = new ArrayList<>();
 
-                basicLmdbDb.forEachEntry(txn, KeyRange.closedOpen(startKey, endKey), kvTuple -> {
+                basicLmdbDb.forEachEntry(txn, keyRange, kvTuple -> {
                     keysFound.add(kvTuple.getKey());
                 });
 
@@ -1058,13 +1067,22 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         final int count = 15;
         populateDb(count);
 
-        final KeyRange<String> keyRange = KeyRange.closed("06", "10");
-        final List<Entry<String, String>> entries = lmdbEnv.getWithReadTxn(txn ->
-                basicLmdbDb.streamEntries(txn, keyRange, stream ->
-                        stream
-                                .peek(entry -> LOGGER.info("key: '{}', value: '{}'",
-                                        entry.getKey(), entry.getValue()))
-                                .collect(Collectors.toList())));
+        final List<Entry<String, String>> entries;
+        try (final PooledByteBuffer pooledStartKeyBuffer = basicLmdbDb.getPooledKeyBuffer();
+                final PooledByteBuffer pooledStopKeyBuffer = basicLmdbDb.getPooledKeyBuffer()) {
+            basicLmdbDb.serializeKey(pooledStartKeyBuffer.getByteBuffer(), "06");
+            basicLmdbDb.serializeKey(pooledStopKeyBuffer.getByteBuffer(), "10");
+            final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                    .startInclusive(pooledStartKeyBuffer.getByteBuffer())
+                    .stopInclusive(pooledStopKeyBuffer.getByteBuffer())
+                    .build();
+            entries = lmdbEnv.getWithReadTxn(txn ->
+                    basicLmdbDb.streamEntries(txn, keyRange, stream ->
+                            stream
+                                    .peek(entry -> LOGGER.info("key: '{}', value: '{}'",
+                                            entry.getKey(), entry.getValue()))
+                                    .collect(Collectors.toList())));
+        }
 
         assertThat(entries)
                 .hasSize(5);
@@ -1178,7 +1196,10 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             basicLmdbDb.serializeKey(startKeyBuf, "key1");
 
             // Same start/end key
-            final KeyRange<ByteBuffer> keyRange = KeyRange.closed(startKeyBuf, startKeyBuf);
+            final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                    .startInclusive(startKeyBuf)
+                    .stopInclusive(startKeyBuf)
+                    .build();
 
             ByteBuffer foundKeyBuffer = null;
             try (final CursorIterable<ByteBuffer> cursorIterable = basicLmdbDb.iterate(txn, keyRange)) {
@@ -1225,7 +1246,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             });
         });
 
-        final KeyRange<Integer> keyRangeAll = KeyRange.all();
+        final KeyRange<ByteBuffer> keyRangeAll = KeyRange.all();
 
         final List<Integer> output = lmdbEnv.getWithReadTxn(readTxn ->
                 basicLmdbDb3.streamEntries(readTxn, keyRangeAll, stream ->
@@ -1451,9 +1472,10 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                             basicLmdbDb3.serializeKey(startKeyBuf.getByteBuffer(), key);
                             basicLmdbDb3.serializeKey(endKeyBuf.getByteBuffer(), key);
 
-                            final KeyRange<ByteBuffer> keyRange = KeyRange.closed(
-                                    startKeyBuf.getByteBuffer(),
-                                    endKeyBuf.getByteBuffer());
+                            final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                                    .startInclusive(startKeyBuf.getByteBuffer())
+                                    .stopInclusive(endKeyBuf.getByteBuffer())
+                                    .build();
 
                             try (final CursorIterable<ByteBuffer> cursorIterable = basicLmdbDb3.iterate(
                                     readTxn, keyRange)) {
@@ -1484,9 +1506,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     void testConcurrentEnvs() throws IOException, ExecutionException, InterruptedException {
 
         try (final TemporaryPathCreator temporaryPathCreator = new TemporaryPathCreator()) {
-            final EnvFlags[] envFlags = new EnvFlags[]{
-                    EnvFlags.MDB_NOTLS
-            };
+            final EnvFlagSet envFlags = EnvFlagSet.of(EnvFlags.MDB_NOTLS);
             LOGGER.info("baseDir: {}", temporaryPathCreator.getBaseTempDir().toAbsolutePath().normalize());
 
             // Dedicated two thread executor: on the common pool a small box (parallelism 1)
@@ -1607,11 +1627,17 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
                 LOGGER.info("monthNum: {}, shortForm: {}", monthNum, shortForm);
 
-                basicLmdbDb2.forEachEntry(readTxn, KeyRange.atLeast(shortForm), entry2 -> {
-                    final String shortForm2 = entry2.getKey();
-                    final String longForm = entry2.getValue();
-                    LOGGER.info("  shortForm2: {}, longForm: {}", shortForm2, longForm);
-                });
+                try (final PooledByteBuffer pooledStartKeyBuffer = basicLmdbDb2.getPooledKeyBuffer()) {
+                    basicLmdbDb2.serializeKey(pooledStartKeyBuffer.getByteBuffer(), shortForm);
+                    final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                            .startInclusive(pooledStartKeyBuffer.getByteBuffer())
+                            .build();
+                    basicLmdbDb2.forEachEntry(readTxn, keyRange, entry2 -> {
+                        final String shortForm2 = entry2.getKey();
+                        final String longForm = entry2.getValue();
+                        LOGGER.info("  shortForm2: {}, longForm: {}", shortForm2, longForm);
+                    });
+                }
             });
         });
     }
@@ -1624,7 +1650,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         try (final TemporaryPathCreator temporaryPathCreator = new TemporaryPathCreator()) {
             final BasicLmdbDb<String, String> basicLmdb1 = createEnvAndDb(
                     temporaryPathCreator,
-                    new EnvFlags[]{EnvFlags.MDB_NOTLS},
+                    EnvFlags.MDB_NOTLS,
                     false,
                     "1");
             final LmdbEnv lmdbEnv = basicLmdb1.getLmdbEnvironment();
@@ -1716,14 +1742,14 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     }
 
     private BasicLmdbDb<String, String> createEnvAndDb(final TemporaryPathCreator temporaryPathCreator,
-                                                       final EnvFlags[] envFlags,
+                                                       final EnvFlagSet envFlags,
                                                        final String id) {
         return createEnvAndDb(temporaryPathCreator, envFlags, true, id);
 
     }
 
     private BasicLmdbDb<String, String> createEnvAndDb(final TemporaryPathCreator temporaryPathCreator,
-                                                       final EnvFlags[] envFlags,
+                                                       final EnvFlagSet envFlags,
                                                        final boolean isReadBlockedByWrite,
                                                        final String id) {
         final LmdbEnv lmdbEnv = new LmdbEnvFactory(

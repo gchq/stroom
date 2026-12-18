@@ -17,7 +17,7 @@
 package stroom.planb.impl.dao;
 
 import stroom.bytebuffer.impl6.ByteBuffers;
-import stroom.lmdb.stream.LmdbIterable;
+import stroom.lmdb.LmdbIteration;
 import stroom.lmdb2.LmdbKeySequence;
 import stroom.planb.impl.serde.hash.Hash;
 import stroom.planb.impl.serde.hash.HashClashCount;
@@ -25,6 +25,7 @@ import stroom.planb.impl.serde.hash.HashFactory;
 
 import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.PutFlags;
 import org.lmdbjava.Txn;
 
@@ -203,7 +204,7 @@ public class HashLookupDb {
     }
 
     public void forEachHash(final Txn<ByteBuffer> readTxn, final Consumer<ByteBuffer> keyConsumer) {
-        LmdbIterable.iterate(readTxn, dbi, (key, val) -> keyConsumer.accept(key));
+        LmdbIteration.forEach(readTxn, dbi, KeyRange.all(), (key, val) -> keyConsumer.accept(key));
     }
 
     public void deleteByHash(final Txn<ByteBuffer> writeTxn, final ByteBuffer key) {

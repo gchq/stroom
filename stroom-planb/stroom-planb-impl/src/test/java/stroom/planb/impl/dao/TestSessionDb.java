@@ -26,6 +26,7 @@ import stroom.planb.impl.dao.session.SessionFields;
 import stroom.planb.impl.dao.session.SessionRequest;
 import stroom.planb.impl.data.value.Session;
 import stroom.planb.impl.serde.keyprefix.KeyPrefix;
+import stroom.planb.shared.KeyType;
 import stroom.planb.shared.PlanBDoc;
 import stroom.planb.shared.SessionKeySchema;
 import stroom.planb.shared.SessionSettings;
@@ -122,6 +123,78 @@ class TestSessionDb {
             assertThat(results.getFirst()[1]).isEqualTo(minTime);
             assertThat(results.getFirst()[2]).isEqualTo(maxTime);
         }
+    }
+
+    /// getState reads back from the requested time to the start of the key's own sessions. Sessions
+    /// of the keys either side must never be returned, nor the key's own later sessions.
+    @Test
+    void testGetStateStaysWithinItsKey(@TempDir final Path tempDir) {
+        final Instant t0 = Instant.parse("2000-01-01T00:00:00.000Z");
+        // Plain string keys, so keys sort by their text and "a" and "c" are next to "b".
+        final PlanBDoc doc = getDoc(new SessionSettings.Builder()
+                .maxStoreSize(ByteSize.ofGibibytes(1).getBytes())
+                .keySchema(new SessionKeySchema.Builder()
+                        .keyType(KeyType.STRING)
+                        .build())
+                .build());
+        try (final SessionDb db = SessionDb.create(tempDir, BYTE_BUFFERS, doc, false)) {
+            db.write(writer -> {
+                // "a" sorts just below "b" and "c" just above it, and both span every time used.
+                insertSession(db, writer, "a", t0, 0, 10);
+                insertSession(db, writer, "b", t0, 1, 2);
+                insertSession(db, writer, "b", t0, 3, 5);
+                insertSession(db, writer, "b", t0, 6, 7);
+                insertSession(db, writer, "c", t0, 0, 10);
+            });
+        }
+
+        try (final SessionDb db = SessionDb.create(tempDir, BYTE_BUFFERS, doc, true)) {
+            // Before, between and after the key's sessions: nothing, not a neighbour's session.
+            assertThat(getStateHours(db, "b", t0, 0.5)).isNull();
+            assertThat(getStateHours(db, "b", t0, 2.5)).isNull();
+            assertThat(getStateHours(db, "b", t0, 8)).isNull();
+            // In a session, including at its start and end, and never a later session.
+            assertThat(getStateHours(db, "b", t0, 1)).isEqualTo("b 1-2");
+            assertThat(getStateHours(db, "b", t0, 1.5)).isEqualTo("b 1-2");
+            assertThat(getStateHours(db, "b", t0, 2)).isEqualTo("b 1-2");
+            assertThat(getStateHours(db, "b", t0, 4)).isEqualTo("b 3-5");
+            assertThat(getStateHours(db, "b", t0, 6.5)).isEqualTo("b 6-7");
+            // The first and last keys in the store.
+            assertThat(getStateHours(db, "a", t0, 5)).isEqualTo("a 0-10");
+            assertThat(getStateHours(db, "c", t0, 5)).isEqualTo("c 0-10");
+            // Keys with no sessions, between and beyond the stored ones.
+            assertThat(getStateHours(db, "bb", t0, 5)).isNull();
+            assertThat(getStateHours(db, "d", t0, 5)).isNull();
+        }
+    }
+
+    private static void insertSession(final SessionDb db,
+                                      final LmdbWriter writer,
+                                      final String key,
+                                      final Instant t0,
+                                      final int startHour,
+                                      final int endHour) {
+        db.insert(writer, Session.builder()
+                .prefix(KeyPrefix.create(key))
+                .start(t0.plusSeconds(startHour * 3600L))
+                .end(t0.plusSeconds(endHour * 3600L))
+                .build());
+    }
+
+    /// The session getState finds, as "key startHour-endHour", or null.
+    private static String getStateHours(final SessionDb db,
+                                        final String key,
+                                        final Instant t0,
+                                        final double hour) {
+        final Session session = db.getState(new SessionRequest(
+                KeyPrefix.create(key),
+                t0.plusSeconds((long) (hour * 3600))));
+        if (session == null) {
+            return null;
+        }
+        return session.getPrefix().getVal()
+               + " " + (session.getStart().getEpochSecond() - t0.getEpochSecond()) / 3600
+               + "-" + (session.getEnd().getEpochSecond() - t0.getEpochSecond()) / 3600;
     }
 
     @Test

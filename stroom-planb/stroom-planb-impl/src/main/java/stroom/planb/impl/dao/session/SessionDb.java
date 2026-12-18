@@ -19,9 +19,6 @@ package stroom.planb.impl.dao.session;
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbKeyRange;
 import stroom.lmdb2.KV;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.Count;
@@ -79,16 +76,19 @@ import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ValuesConsumer;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.io.FileUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LogUtil;
 
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -329,11 +329,12 @@ public class SessionDb extends AbstractDb<Session, Session> {
             CurrentSession lastSession = null;
 
             // TODO : It would be faster if we limit the iteration to keys based on the criteria.
-            try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi)) {
-                for (final LmdbEntry entry : iterable) {
-                    final Values vals = valuesExtractor.apply(readTxn, entry.getKey(), entry.getVal());
+            try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(readTxn)) {
+                for (final KeyVal<ByteBuffer> entry : iterable) {
+                    ThreadUtil.checkInterrupt();
+                    final Values vals = valuesExtractor.apply(readTxn, entry.key(), entry.val());
                     if (predicate.test(vals)) {
-                        final Session session = keySerde.read(readTxn, entry.getKey());
+                        final Session session = keySerde.read(readTxn, entry.key());
 
                         if (lastSession != null &&
                             lastSession.prefix.equals(session.getPrefix()) &&
@@ -417,36 +418,25 @@ public class SessionDb extends AbstractDb<Session, Session> {
 
                                     Session result = null;
 
-                                    final LmdbKeyRange keyRange =
-                                            LmdbKeyRange.builder().start(keyByteBuffer).reverse().build();
-                                    try (final LmdbIterable iterable =
-                                            LmdbIterable.create(readTxn, dbi, keyRange)) {
-                                        final Iterator<LmdbEntry> iterator = iterable.iterator();
-
-                                        // Move to or beyond the key.
-                                        boolean isFound = iterator.hasNext();
-
-                                        // Move previous if not in prefix range.
-                                        if (isFound) {
-                                            final LmdbEntry entry = iterator.next();
-                                            if (!ByteBufferUtils.containsPrefix(entry.getKey(), keyPrefix)) {
-                                                isFound = iterator.hasNext();
-                                            }
-                                        }
-
-                                        while (isFound) {
-                                            final LmdbEntry entry = iterator.next();
-                                            if (!ByteBufferUtils.containsPrefix(entry.getKey(), keyPrefix)) {
-                                                return result;
-                                            }
-                                            final Session session = keySerde.read(readTxn, entry.getKey());
+                                    // Newest first, from the requested time down to the start of
+                                    // the key's prefix. The key starts with the prefix, so every key
+                                    // in the range does too.
+                                    final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                                            .reverse()
+                                            .startInclusive(keyByteBuffer)
+                                            .stopInclusive(keyPrefix)
+                                            .build();
+                                    try (final CursorIterable<ByteBuffer> iterable =
+                                            dbi.iterate(readTxn, keyRange)) {
+                                        for (final KeyVal<ByteBuffer> entry : iterable) {
+                                            ThreadUtil.checkInterrupt();
+                                            final Session session = keySerde.read(readTxn, entry.key());
                                             if (session.getEnd().isBefore(request.time())) {
                                                 return result;
                                             } else if ((session.getStart().isBefore(request.time()) ||
                                                         session.getStart().equals(request.time()))) {
                                                 result = session;
                                             }
-                                            isFound = iterator.hasNext();
                                         }
                                     }
                                     return result;
@@ -508,9 +498,10 @@ public class SessionDb extends AbstractDb<Session, Session> {
             Session lastSession = null;
             Session newSession = null;
 
-            try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi)) {
-                for (final LmdbEntry entry : iterable) {
-                    Session session = keySerde.read(writer.getWriteTxn(), entry.getKey().duplicate());
+            try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(readTxn)) {
+                for (final KeyVal<ByteBuffer> entry : iterable) {
+                    ThreadUtil.checkInterrupt();
+                    Session session = keySerde.read(writer.getWriteTxn(), entry.key().duplicate());
                     // The session so far: the one being built, or else the last one read. Compared with
                     // it rather than the last one read, so a session inside it but after a shorter one
                     // nested in it still joins it

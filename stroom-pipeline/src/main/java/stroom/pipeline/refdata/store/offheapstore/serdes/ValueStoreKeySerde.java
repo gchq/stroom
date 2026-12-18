@@ -16,13 +16,10 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.bytebuffer.ByteBufferUtils;
 import stroom.lmdb.serde.Serde;
 import stroom.pipeline.refdata.store.offheapstore.ValueStoreKey;
-import stroom.util.logging.LogUtil;
 
 import java.nio.ByteBuffer;
-import java.util.Objects;
 
 public class ValueStoreKeySerde implements Serde<ValueStoreKey> {
 
@@ -87,20 +84,12 @@ public class ValueStoreKeySerde implements Serde<ValueStoreKey> {
         return byteBuffer.getShort(ID_OFFSET);
     }
 
-    /**
-     * Check equality of valueHashCode part of both byte buffers
-     */
-    public static boolean valueHashCodeEquals(final ByteBuffer thisBuffer, final ByteBuffer thatBuffer) {
-        try {
-            return Objects.equals(getValueHashCodeSlice(thisBuffer), getValueHashCodeSlice(thatBuffer));
-        } catch (final Exception e) {
-            throw new RuntimeException(LogUtil.message("Error checking equality [{}] & [{}]",
-                    ByteBufferUtils.byteBufferInfo(thisBuffer),
-                    ByteBufferUtils.byteBufferInfo(thatBuffer)), e);
-        }
-    }
-
-    private static ByteBuffer getValueHashCodeSlice(final ByteBuffer byteBuffer) {
+    /// Gets the valueHashCode part of a serialised key, e.g. as the prefix of every key
+    /// with that valueHashCode.
+    ///
+    /// @param byteBuffer A serialised [ValueStoreKey].
+    /// @return A slice of `byteBuffer` sharing its content.
+    public static ByteBuffer getValueHashCodeSlice(final ByteBuffer byteBuffer) {
         return byteBuffer.slice(VALUE_HASH_CODE_OFFSET, VALUE_HASH_CODE_BYTES);
     }
 }

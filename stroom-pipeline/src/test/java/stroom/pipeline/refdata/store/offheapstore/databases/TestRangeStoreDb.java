@@ -19,6 +19,7 @@ package stroom.pipeline.refdata.store.offheapstore.databases;
 import stroom.bytebuffer.ByteBufferPool;
 import stroom.bytebuffer.ByteBufferPoolFactory;
 import stroom.bytebuffer.ByteBufferUtils;
+import stroom.bytebuffer.PooledByteBuffer;
 import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
 import stroom.pipeline.refdata.store.offheapstore.RangeStoreKey;
 import stroom.pipeline.refdata.store.offheapstore.UID;
@@ -300,10 +301,19 @@ class TestRangeStoreDb extends AbstractStoreDbTest {
                 final AtomicInteger count = new AtomicInteger();
 
                 LOGGER.debug("startKeyInc: {}, stopKeyExc: {}", startKeyInc, stopKeyExc);
-                rangeStoreDb.forEachEntry(readTxn, KeyRange.closedOpen(startKeyInc, stopKeyExc), entry -> {
-                    count.incrementAndGet();
-                    LOGGER.debug("Entry {}: {}", count.get(), entry.getKey().getKeyRange());
-                });
+                try (final PooledByteBuffer pooledStartKeyBuffer = rangeStoreDb.getPooledKeyBuffer();
+                        final PooledByteBuffer pooledStopKeyBuffer = rangeStoreDb.getPooledKeyBuffer()) {
+                    rangeStoreDb.serializeKey(pooledStartKeyBuffer.getByteBuffer(), startKeyInc);
+                    rangeStoreDb.serializeKey(pooledStopKeyBuffer.getByteBuffer(), stopKeyExc);
+                    final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                            .startInclusive(pooledStartKeyBuffer.getByteBuffer())
+                            .stopExclusive(pooledStopKeyBuffer.getByteBuffer())
+                            .build();
+                    rangeStoreDb.forEachEntry(readTxn, keyRange, entry -> {
+                        count.incrementAndGet();
+                        LOGGER.debug("Entry {}: {}", count.get(), entry.getKey().getKeyRange());
+                    });
+                }
 
                 if (i < putCount.get() - 2) {
                     Assertions.assertThat(count)

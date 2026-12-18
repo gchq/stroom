@@ -18,8 +18,6 @@ package stroom.query.common.v2;
 
 import stroom.bytebuffer.impl6.ByteBufferFactory;
 import stroom.dictionary.api.WordListProvider;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbKeyRange;
 import stroom.lmdb2.LmdbDb;
 import stroom.lmdb2.LmdbEnv;
 import stroom.lmdb2.ReadTxn;
@@ -62,9 +60,12 @@ import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 import jakarta.inject.Provider;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Env.MapFullException;
 import org.lmdbjava.EnvFlags;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.LmdbException;
+import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 
 import java.nio.ByteBuffer;
@@ -379,7 +380,7 @@ public class LmdbDataStore implements DataStore {
         lmdbRowKeyFactory.createChildKeyRange(Key.ROOT_KEY, keyRange ->
                 readContext.read(keyRange, iterator -> {
                     while (iterator.hasNext() && !Thread.currentThread().isInterrupted()) {
-                        final ByteBuffer valueBuffer = iterator.next().getVal();
+                        final ByteBuffer valueBuffer = iterator.next().val();
                         do {
                             final StoredValues storedValues = readValues(valueBuffer);
                             final Long windowKey = windowKeyGenerator.getWindowKey(storedValues);
@@ -764,9 +765,9 @@ public class LmdbDataStore implements DataStore {
                 deleteCommand.getParentKey(), deleteCommand.getTimeFilter(), keyRange -> {
                     final boolean[] rowsDeleted = new boolean[1];
                     storedWindowExtent.beginCommit();
-                    try (final Stream<LmdbEntry> stream = db.stream(writeTxn, keyRange)) {
+                    try (final Stream<KeyVal<ByteBuffer>> stream = db.stream(writeTxn, keyRange)) {
                         stream.forEach(entry -> {
-                            final ByteBuffer keyBuffer = entry.getKey();
+                            final ByteBuffer keyBuffer = entry.key();
                             if (keyBuffer.limit() > 1) {
                                 db.delete(writeTxn, keyBuffer);
                                 rowsDeleted[0] = true;
@@ -856,7 +857,7 @@ public class LmdbDataStore implements DataStore {
 
                         final boolean ok;
                         try {
-                            ok = put(writeTxn, db, lmdbKV.key(), newValueBuffer);
+                            ok = put(writeTxn, db, lmdbKV.key(), newValueBuffer, PutFlagSet.empty());
                         } finally {
                             bufferFactory.release(newValueBuffer);
                         }
@@ -904,7 +905,7 @@ public class LmdbDataStore implements DataStore {
                         final LmdbDb db,
                         final ByteBuffer key,
                         final ByteBuffer val,
-                        final PutFlags... flags) {
+                        final PutFlagSet flags) {
         SearchProgressLog.increment(queryKey, SearchPhase.LMDB_DATA_STORE_DBI_PUT);
         return db.put(writeTxn, key, val, flags);
     }
@@ -979,8 +980,6 @@ public class LmdbDataStore implements DataStore {
                         interrupted = true;
                     }
                 }
-
-                env.close();
             } finally {
                 if (interrupted) {
                     // Keep interrupting this thread.
@@ -988,6 +987,9 @@ public class LmdbDataStore implements DataStore {
                 }
             }
         }
+        // Outside the shutdown latch so a failed close can be retried: lmdbjava refuses to close
+        // an env while a txn is open and leaves it open. Closing a closed env does nothing.
+        env.close();
     }
 
     /**
@@ -1002,8 +1004,7 @@ public class LmdbDataStore implements DataStore {
             } catch (final RuntimeException e) {
                 // Log rather than propagate so the delete below is still attempted: if the
                 // env did close before the failure then bailing out here would leak the
-                // store dir on disk forever, and shutdown is already latched so a retried
-                // clear() would not close it either.
+                // store dir on disk forever. If it did not, a retried clear() closes it.
                 LOGGER.error(e::getMessage, e);
             }
             // Refuses to delete an env that is still open, so this can never delete under a
@@ -1091,7 +1092,8 @@ public class LmdbDataStore implements DataStore {
                     writeTxn,
                     stateDb,
                     LmdbRowKeyFactoryFactory.DB_STATE_KEY,
-                    valueBuffer);
+                    valueBuffer,
+                    PutFlagSet.empty());
             if (!success) {
                 LOGGER.error("Unable to store event ref");
             }
@@ -1152,6 +1154,11 @@ public class LmdbDataStore implements DataStore {
 
     private void putLong(final ByteBuffer valueBuffer, final Long l) {
         valueBuffer.putLong(Objects.requireNonNullElse(l, -1L));
+    }
+
+    /// Only for tests that need to hold a txn open on the store's env.
+    LmdbEnv getEnvForTesting() {
+        return env;
     }
 
     /// Waits until every item put so far has been committed to LMDB, then reads the current DB state.
@@ -1345,9 +1352,9 @@ public class LmdbDataStore implements DataStore {
                            iterator.hasNext() &&
                            !Thread.currentThread().isInterrupted()) {
 
-                        final LmdbEntry keyVal = iterator.next();
-                        final ByteBuffer keyBuffer = keyVal.getKey();
-                        final ByteBuffer valueBuffer = keyVal.getVal();
+                        final KeyVal<ByteBuffer> keyVal = iterator.next();
+                        final ByteBuffer keyBuffer = keyVal.key();
+                        final ByteBuffer valueBuffer = keyVal.val();
 
                         // If we are just counting the total results from this point then we don't need to
                         // deserialise unless we are hiding rows.
@@ -1496,10 +1503,10 @@ public class LmdbDataStore implements DataStore {
                 final AtomicLong totalRowCount = new AtomicLong();
                 while (iterator.hasNext()
                        && !Thread.currentThread().isInterrupted()) {
-                    final LmdbEntry keyVal = iterator.next();
+                    final KeyVal<ByteBuffer> keyVal = iterator.next();
 
-                    final ByteBuffer keyBuffer = keyVal.getKey();
-                    final ByteBuffer valueBuffer = keyVal.getVal();
+                    final ByteBuffer keyBuffer = keyVal.key();
+                    final ByteBuffer valueBuffer = keyVal.val();
                     boolean isFirstValue = true;
                     // It is possible to have no actual values, e.g. if you have just one col of
                     // 'currentUser()' so we still need to create and add an empty storedValues
@@ -1598,13 +1605,13 @@ public class LmdbDataStore implements DataStore {
             this.timeFilter = timeFilter;
         }
 
-        public <R> R readResult(final LmdbKeyRange keyRange,
-                                final Function<Iterator<LmdbEntry>, R> iteratorConsumer) {
+        public <R> R readResult(final KeyRange<ByteBuffer> keyRange,
+                                final Function<Iterator<KeyVal<ByteBuffer>>, R> iteratorConsumer) {
             return db.iterateResult(readTxn, keyRange, iteratorConsumer);
         }
 
-        public void read(final LmdbKeyRange keyRange,
-                         final Consumer<Iterator<LmdbEntry>> iteratorConsumer) {
+        public void read(final KeyRange<ByteBuffer> keyRange,
+                         final Consumer<Iterator<KeyVal<ByteBuffer>>> iteratorConsumer) {
             db.iterate(readTxn, keyRange, iteratorConsumer);
         }
 

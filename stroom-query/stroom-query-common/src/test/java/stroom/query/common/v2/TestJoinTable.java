@@ -24,6 +24,7 @@ import stroom.query.language.functions.ref.KryoDataWriter;
 import com.esotericsoftware.kryo.io.Output;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lmdbjava.Env.EnvInUseException;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -305,6 +306,23 @@ class TestJoinTable {
         final JoinTable table = createTable(JoinLimits.DEFAULT);
         table.add("a", JoinTestHelper.row("1"));
         table.complete();
+        assertThat(countFiles()).isPositive();
+
+        table.close();
+
+        assertThat(countFiles()).isZero();
+    }
+
+    // A write txn can only be closed on the thread that opened it, so a close from another thread mid-build fails.
+    // Its own error must be the one seen, and a later close on the building thread must still delete the table.
+    @Test
+    void closeThatFailsOnAnotherThreadCanBeRetried() throws IOException {
+        final JoinTable table = createTable(JoinLimits.DEFAULT);
+        table.add("a", JoinTestHelper.row("1"));
+
+        assertThatThrownBy(() -> CompletableFuture.runAsync(table::close).join())
+                .cause()
+                .isNotInstanceOf(EnvInUseException.class);
         assertThat(countFiles()).isPositive();
 
         table.close();

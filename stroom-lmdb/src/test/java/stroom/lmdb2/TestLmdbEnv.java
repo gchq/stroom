@@ -18,7 +18,6 @@ package stroom.lmdb2;
 
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.lmdb.LmdbConfig;
-import stroom.lmdb.stream.LmdbEntry;
 import stroom.util.io.ByteSize;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -27,7 +26,9 @@ import stroom.util.logging.LogUtil;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.lmdbjava.DbiFlags;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.DbiFlagSet;
+import org.lmdbjava.Env.EnvInUseException;
 import org.lmdbjava.EnvFlags;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -71,12 +72,12 @@ class TestLmdbEnv {
                     .isTrue();
 
             // Un-named DB exists by default
-            final LmdbDb unNamedDb = lmdbEnv.openDb(null, new DbiFlags[0]);
+            final LmdbDb unNamedDb = lmdbEnv.openDb(null, DbiFlagSet.empty());
             lmdbEnv.read(readTxn -> {
-                try (final Stream<LmdbEntry> stream = unNamedDb.stream(readTxn)) {
+                try (final Stream<KeyVal<ByteBuffer>> stream = unNamedDb.stream(readTxn)) {
                     stream.forEach(entry -> {
-                        final ByteBuffer key = entry.getKey();
-                        final ByteBuffer val = entry.getVal();
+                        final ByteBuffer key = entry.key();
+                        final ByteBuffer val = entry.val();
                         LOGGER.info("key: {}, val:{}",
                                 ByteBufferUtils.byteBufferInfo(key),
                                 ByteBufferUtils.byteBufferInfo(val));
@@ -85,6 +86,37 @@ class TestLmdbEnv {
             });
             assertThat(lmdbEnv.getDbNames())
                     .containsExactlyInAnyOrder("foo");
+        }
+    }
+
+    /// lmdbjava refuses to close an env with a transaction open, and leaves it open and usable.
+    @Test
+    void testCloseWithOpenReadTxn() {
+        Mockito.when(mockLmdbConfig.getMaxStoreSize())
+                .thenReturn(ByteSize.ofKibibytes(512));
+        Mockito.when(mockLmdbConfig.getMaxReaders())
+                .thenReturn(2);
+
+        try (final LmdbEnv lmdbEnv = createEnv()) {
+            lmdbEnv.openDb("foo");
+
+            try (final ReadTxn readTxn = lmdbEnv.readTxn()) {
+                readTxn.get();
+                assertThatThrownBy(lmdbEnv::close)
+                        .isInstanceOf(EnvInUseException.class);
+            }
+
+            assertThat(lmdbEnv.isClosed())
+                    .isFalse();
+            assertThat(lmdbEnv.hasDb("foo"))
+                    .isTrue();
+
+            lmdbEnv.close();
+            assertThat(lmdbEnv.isClosed())
+                    .isTrue();
+            // A read after the close fails cleanly rather than touching unmapped memory
+            assertThatThrownBy(() -> lmdbEnv.read(ReadTxn::get))
+                    .hasMessageContaining("Environment is closed");
         }
     }
 

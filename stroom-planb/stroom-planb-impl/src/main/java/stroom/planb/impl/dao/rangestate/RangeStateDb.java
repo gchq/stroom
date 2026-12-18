@@ -18,9 +18,6 @@ package stroom.planb.impl.dao.rangestate;
 
 import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
-import stroom.lmdb.stream.LmdbEntry;
-import stroom.lmdb.stream.LmdbIterable;
-import stroom.lmdb.stream.LmdbKeyRange;
 import stroom.lmdb2.KV;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.Count;
@@ -56,11 +53,15 @@ import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ValuesConsumer;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.io.FileUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -244,14 +245,15 @@ public class RangeStateDb extends AbstractDb<Key, Val> {
         return env.read(readTxn ->
                 keySerde.toKeyStart(request.key(), start -> {
                     RangeState result = null;
-                    final LmdbKeyRange keyRange = LmdbKeyRange.builder().start(start).reverse().build();
-                    try (final LmdbIterable iterable = LmdbIterable.create(readTxn, dbi, keyRange)) {
-                        for (final LmdbEntry entry : iterable) {
-                            final Key k = keySerde.read(readTxn, entry.getKey());
+                    final KeyRange<ByteBuffer> keyRange = KeyRange.builder().reverse().startInclusive(start).build();
+                    try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(readTxn, keyRange)) {
+                        for (final KeyVal<ByteBuffer> entry : iterable) {
+                            ThreadUtil.checkInterrupt();
+                            final Key k = keySerde.read(readTxn, entry.key());
                             if (k.getKeyEnd() < request.key()) {
                                 return result;
                             } else if (k.getKeyStart() <= request.key()) {
-                                final Val value = valueSerde.read(readTxn, entry.getVal()).val();
+                                final Val value = valueSerde.read(readTxn, entry.val()).val();
                                 result = new RangeState(k, value);
                             }
                         }

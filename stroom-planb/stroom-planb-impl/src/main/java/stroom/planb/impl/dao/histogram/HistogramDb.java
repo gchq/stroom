@@ -18,9 +18,9 @@ package stroom.planb.impl.dao.histogram;
 
 import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
+import stroom.lmdb.LmdbIteration;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
-import stroom.lmdb.stream.LmdbIterable;
 import stroom.lmdb2.KV;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.Count;
@@ -72,6 +72,7 @@ import stroom.util.io.FileUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LogUtil;
 
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -383,7 +384,7 @@ public class HistogramDb extends AbstractDb<TemporalKey, Long> {
                                final boolean useStateTime) {
         return env.read(readTxn -> {
             final Count count = new Count();
-            LmdbIterable.iterate(readTxn, dbi, (key, val) -> {
+            LmdbIteration.forEach(readTxn, dbi, KeyRange.all(), (key, val) -> {
                 final TemporalKey temporalKey = keySerde.read(readTxn, key.duplicate());
                 final Instant time;
                 if (useStateTime) {

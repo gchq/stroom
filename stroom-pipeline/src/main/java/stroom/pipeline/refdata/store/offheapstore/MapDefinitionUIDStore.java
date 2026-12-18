@@ -269,7 +269,7 @@ public class MapDefinitionUIDStore {
     }
 
     public <T> T streamEntries(final Txn<ByteBuffer> txn,
-                               final KeyRange<MapDefinition> keyRange,
+                               final KeyRange<ByteBuffer> keyRange,
                                final Function<Stream<Entry<MapDefinition, UID>>, T> streamFunction) {
         return mapUidForwardDb.streamEntries(txn, keyRange, streamFunction);
     }

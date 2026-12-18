@@ -20,6 +20,7 @@ import stroom.lmdb.PutOutcome;
 import stroom.pipeline.refdata.store.MapDefinition;
 import stroom.pipeline.refdata.store.NullValue;
 import stroom.pipeline.refdata.store.ProcessingState;
+import stroom.pipeline.refdata.store.RefDataStoreTestModule;
 import stroom.pipeline.refdata.store.RefDataValue;
 import stroom.pipeline.refdata.store.RefDataValueProxy;
 import stroom.pipeline.refdata.store.RefStoreEntry;
@@ -1255,6 +1256,43 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
                 .isEqualTo((long) postPurgeRefStreamCount * entriesPerRefStream);
         assertThat(refDataStore.getRangeValueEntryCount())
                 .isEqualTo((long) postPurgeRefStreamCount * entriesPerRefStream);
+    }
+
+    @Test
+    void testPurgeRefStreamWithManyDefinitions() {
+        // Keys sort by pipeline UUID first. Fixed UUIDs put the four definitions of stream 2
+        // between definitions of other streams, so the purge has to page past each one it finds,
+        // and past the others, to reach the next.
+        final long[] streamIds = {1, 2, 3, 2, 4, 2, 5, 2};
+        final List<RefStreamDefinition> refStreamDefinitions = IntStream.range(0, streamIds.length)
+                .mapToObj(i -> buildRefStreamDefinition(i + 1, streamIds[i]))
+                .toList();
+
+        bulkLoadAndAssert(refStreamDefinitions, false, 1000);
+
+        assertThat(refDataStore.listProcessingInfo(100))
+                .extracting(info -> info.getRefStreamDefinition().getStreamId())
+                .containsExactly(1L, 2L, 3L, 2L, 4L, 2L, 5L, 2L);
+
+        refDataStore.purge(2, 0);
+
+        final int entriesPerRefStream = MAPS_PER_REF_STREAM_DEF * ENTRIES_PER_MAP_DEF;
+        final int postPurgeRefStreamCount = refStreamDefinitions.size() - 4;
+
+        assertThat(refDataStore.listProcessingInfo(100))
+                .extracting(info -> info.getRefStreamDefinition().getStreamId())
+                .containsExactly(1L, 3L, 4L, 5L);
+        assertThat(refDataStore.getKeyValueEntryCount())
+                .isEqualTo((long) postPurgeRefStreamCount * entriesPerRefStream);
+        assertThat(refDataStore.getRangeValueEntryCount())
+                .isEqualTo((long) postPurgeRefStreamCount * entriesPerRefStream);
+    }
+
+    // A definition whose pipeline UUID starts with the digit `order`, so definitions sort by it.
+    private RefStreamDefinition buildRefStreamDefinition(final int order, final long streamId) {
+        refDataStoreTestModule.addMetaFeedAssociation(streamId, RefDataStoreTestModule.FEED_1_NAME);
+        final String uuid = order + "1111111-1111-1111-1111-111111111111";
+        return new RefStreamDefinition(uuid, uuid, streamId);
     }
 
     /**

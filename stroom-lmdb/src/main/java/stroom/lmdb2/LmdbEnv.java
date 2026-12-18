@@ -17,35 +17,40 @@
 package stroom.lmdb2;
 
 import stroom.lmdb.LmdbConfig;
+import stroom.lmdb.LmdbJavaDefaults;
 import stroom.util.io.ByteSize;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
+import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
+import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 
 import java.nio.ByteBuffer;
-import java.util.Arrays;
-import java.util.Collection;
 import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 public class LmdbEnv implements AutoCloseable {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LmdbEnv.class);
+
+    static {
+        // Before any range is read through this env.
+        LmdbJavaDefaults.apply();
+    }
 
     private final Env<ByteBuffer> env;
     private final LmdbEnvDir lmdbEnvDir;
     private final ByteSize maxStoreSize;
     private final int maxDbs;
     private final int maxReaders;
-    private final Set<EnvFlags> envFlags;
+    private final EnvFlagSet envFlags;
     private final LmdbErrorHandler errorHandler;
 
     private WriteTxn writeTxn;
@@ -54,7 +59,7 @@ public class LmdbEnv implements AutoCloseable {
             final ByteSize maxStoreSize,
             final int maxDbs,
             final int maxReaders,
-            final Set<EnvFlags> envFlags,
+            final EnvFlagSet envFlags,
             final LmdbErrorHandler errorHandler) {
         this.lmdbEnvDir = lmdbEnvDir;
         this.maxStoreSize = maxStoreSize;
@@ -64,10 +69,10 @@ public class LmdbEnv implements AutoCloseable {
         this.errorHandler = errorHandler;
 
         try {
-            final Env.Builder<ByteBuffer> builder = Env.create()
-                    .setMapSize(maxStoreSize.getBytes())
-                    .setMaxDbs(maxDbs)
-                    .setMaxReaders(maxReaders);
+            final Env.Builder<ByteBuffer> builder = Env.builder()
+                    .mapSize(maxStoreSize.getBytes())
+                    .maxDbs(maxDbs)
+                    .maxReaders(maxReaders);
 
             LOGGER.debug("Creating LMDB environment in dir {}, maxSize: {}, maxDbs {}, maxReaders {}, "
                          + "envFlags {}",
@@ -77,8 +82,8 @@ public class LmdbEnv implements AutoCloseable {
                     maxReaders,
                     envFlags);
 
-            final EnvFlags[] envFlagsArr = envFlags.toArray(new EnvFlags[0]);
-            env = builder.open(lmdbEnvDir.getEnvDir().toFile(), envFlagsArr);
+            env = builder.flags(envFlags)
+                    .open(lmdbEnvDir.getEnvDir());
         } catch (final Exception e) {
             throw new RuntimeException(LogUtil.message(
                     "Error creating LMDB env at {}: {}",
@@ -112,9 +117,10 @@ public class LmdbEnv implements AutoCloseable {
      * </p>
      *
      * @param dbName The name of the DB or null for the un-named DB.
+     * @param flags  The flags to open the DB with, e.g. [DbiFlags#MDB_CREATE].
      */
-    public LmdbDb openDb(final String dbName, final DbiFlags... flags) {
-        return new LmdbDb(env, dbName, Set.of(flags), errorHandler);
+    public LmdbDb openDb(final String dbName, final DbiFlagSet flags) {
+        return new LmdbDb(env, dbName, flags, errorHandler);
     }
 
     /**
@@ -123,10 +129,7 @@ public class LmdbEnv implements AutoCloseable {
      */
     public boolean hasDb(final String dbName) {
         Objects.requireNonNull(dbName);
-        final byte[] dbNameBytes = LmdbDb.convertDbName(dbName);
-        return env.getDbiNames()
-                .stream()
-                .anyMatch(bytes -> Arrays.equals(bytes, dbNameBytes));
+        return env.dbiNames(LmdbDb.DB_NAME_CHARSET).contains(dbName);
     }
 
     /**
@@ -134,10 +137,7 @@ public class LmdbEnv implements AutoCloseable {
      * Does not include the un-named DB.
      */
     public Set<String> getDbNames() {
-        return env.getDbiNames()
-                .stream()
-                .map(LmdbDb::convertDbName)
-                .collect(Collectors.toSet());
+        return Set.copyOf(env.dbiNames(LmdbDb.DB_NAME_CHARSET));
     }
 
     public synchronized WriteTxn writeTxn() {
@@ -292,13 +292,8 @@ public class LmdbEnv implements AutoCloseable {
             return this;
         }
 
-        public Builder envFlags(final EnvFlags... envFlags) {
-            this.envFlags.addAll(Arrays.asList(envFlags));
-            return this;
-        }
-
-        public Builder envFlags(final Collection<EnvFlags> envFlags) {
-            this.envFlags.addAll(envFlags);
+        public Builder envFlags(final EnvFlagSet envFlags) {
+            this.envFlags.addAll(envFlags.flags());
             return this;
         }
 
@@ -313,7 +308,7 @@ public class LmdbEnv implements AutoCloseable {
                     maxStoreSize,
                     maxDbs,
                     maxReaders,
-                    envFlags,
+                    EnvFlagSet.of(envFlags),
                     errorHandler);
         }
     }
