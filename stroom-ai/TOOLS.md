@@ -5782,7 +5782,9 @@ object, an XML document, XML fragments written over several lines: `envelope_mul
 envelopes, is written with a `warning` (also leading the hint): one pipeline can't parse them together, as a
 pipeline's parser is fixed; make them separate groups, and where a stream holds both kinds, split the feed first (by
 stream, a processor filter on stream metadata, or upstream into separate feeds). The first call returns
-`needs_review` with the table (shown by Stroom AI's chat itself; another client's agent shows it), its `review_id`
+`needs_review` with the table (shown by Stroom AI's chat itself; another client's agent shows it; since 2026-12-18 its
+Formats a record format first, e.g. `JSON lines; message: syslog`, said once above it where all alike, and its Status
+the registry's earlier decisions, left out on a feed's first build), its `review_id`
 and the rows as confirmed; called again with `reviewed`, those rows
 and `group` (the name the agent suggests), the user chooses in a form which source types go in the build's source type
 group and what it is called (decided 2026-11-13: one source type group a build, any number of source types). The form
