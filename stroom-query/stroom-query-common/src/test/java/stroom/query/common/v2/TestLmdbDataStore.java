@@ -158,6 +158,73 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
                 null);
     }
 
+    // Grouped rows are merged in memory until a commit, then with the row already stored. A small
+    // put limit commits often, so most groups are merged with a stored row; the default merges them
+    // all in memory. The results must be the same.
+    @ParameterizedTest
+    @CsvSource({"1", "3", "10000"})
+    void groupedRowsMergeTheSameWhateverTheCommitInterval(final int maxPutsBeforeCommit) {
+        final TableSettings tableSettings = TableSettings.builder()
+                .addColumns(Column.builder()
+                        .id("Group")
+                        .name("Group")
+                        .expression(ParamUtil.create("Group"))
+                        .group(0)
+                        .build())
+                .addColumns(Column.builder()
+                        .id("Count")
+                        .name("Count")
+                        .expression("count()")
+                        .build())
+                .addColumns(Column.builder()
+                        .id("Sum")
+                        .name("Sum")
+                        .expression("sum(" + ParamUtil.create("Value") + ")")
+                        .build())
+                .build();
+        final SearchResultStoreConfig config = new SearchResultStoreConfig(
+                maxPutsBeforeCommit,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                createResultStoreConfig().getLmdbConfig(),
+                null,
+                null,
+                null);
+        final DataStore dataStore = record(create(
+                SearchRequestSource.createBasic(),
+                new QueryKey(UUID.randomUUID().toString()),
+                "0",
+                tableSettings,
+                config,
+                DataStoreSettings.createBasicSearchResultStoreSettings()
+                        .copy()
+                        .maxResults(Sizes.unlimited())
+                        .build(),
+                UUID.randomUUID().toString()));
+
+        final int groups = 37;
+        final int rows = 5_000;
+        final long[] counts = new long[groups];
+        final long[] sums = new long[groups];
+        for (int i = 0; i < rows; i++) {
+            final int group = (i * 7) % groups;
+            counts[group]++;
+            sums[group] += i;
+            dataStore.accept(Val.of(ValString.create("group-" + group), ValLong.create(i)));
+        }
+
+        final List<List<String>> expected = new ArrayList<>();
+        for (int group = 0; group < groups; group++) {
+            expected.add(List.of("group-" + group, Long.toString(counts[group]), Long.toString(sums[group])));
+        }
+        assertThat(windowRows(dataStore, tableSettings, 3))
+                .containsExactlyInAnyOrderElementsOf(expected);
+    }
+
     @Test
     void windowGroupsRowsByTheWindowTheyAreIn() {
         final TableSettings tableSettings = windowTable("1d", null);

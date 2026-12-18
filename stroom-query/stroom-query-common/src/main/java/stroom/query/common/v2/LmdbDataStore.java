@@ -72,6 +72,7 @@ import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -94,6 +95,9 @@ public class LmdbDataStore implements DataStore {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LmdbDataStore.class);
 
     private static final long COMMIT_FREQUENCY_MS = 10000;
+    // Grouped rows wait in memory to be merged, so commit them at least this often for searches
+    // that never reach the put limit to show them.
+    private static final long PENDING_COMMIT_FREQUENCY_MS = 1000;
     private static final long WAIT_WARN_FREQUENCY_MS = 30_000;
     private static final long SYNC_CHECK_FREQUENCY_MS = 100;
     private static final int MAX_LIST_SIZE = 10_000;
@@ -155,6 +159,9 @@ public class LmdbDataStore implements DataStore {
     private final StoredValueMapper storedValueMapper;
 
     private final int maxPutsBeforeCommit;
+    // Grouped rows merged in memory, by row key, until the next commit writes each once. Only the
+    // transfer thread uses it.
+    private final Map<RowKey, PendingRow> pendingRows = new HashMap<>();
     private final CurrentDbStateFactory currentDbStateFactory;
 
     private final StoredValueKeyFactory storedValueKeyFactory;
@@ -643,9 +650,10 @@ public class LmdbDataStore implements DataStore {
                                 switch (queueItem) {
                                     case final LmdbKV lmdbKV -> {
                                         currentDbState = lmdbKV.getCurrentDbState();
-                                        insert(writeTxn, db, lmdbKV);
+                                        if (insert(writeTxn, db, lmdbKV)) {
+                                            uncommittedCount++;
+                                        }
                                         storedWindowExtent.add(lmdbKV);
-                                        uncommittedCount++;
                                     }
                                     case final CurrentDbStateLmdbQueueItem currentDbStateLmdbQueueItem -> {
                                         currentDbState = currentDbStateLmdbQueueItem.getCurrentDbState()
@@ -682,8 +690,10 @@ public class LmdbDataStore implements DataStore {
 
                             } else if (uncommittedCount > 0) {
                                 final long count = uncommittedCount;
+                                final long sinceCommitMs = System.currentTimeMillis() - lastCommitMs;
                                 if (count >= maxPutsBeforeCommit ||
-                                    lastCommitMs < System.currentTimeMillis() - COMMIT_FREQUENCY_MS) {
+                                    sinceCommitMs > COMMIT_FREQUENCY_MS ||
+                                    (!pendingRows.isEmpty() && sinceCommitMs > PENDING_COMMIT_FREQUENCY_MS)) {
 
                                     // Commit
                                     LOGGER.trace(() -> {
@@ -753,6 +763,8 @@ public class LmdbDataStore implements DataStore {
 
     private void delete(final WriteTxn writeTxn,
                         final DeleteCommand deleteCommand) {
+        // The rows to delete may be waiting in memory.
+        writePendingRows(writeTxn);
         lmdbRowKeyFactory.createChildKeyRange(
                 deleteCommand.getParentKey(), deleteCommand.getTimeFilter(), keyRange -> {
                     final boolean[] rowsDeleted = new boolean[1];
@@ -774,6 +786,7 @@ public class LmdbDataStore implements DataStore {
 
     private void commit(final WriteTxn writeTxn,
                         final CurrentDbState currentDbState) {
+        writePendingRows(writeTxn);
         putCurrentDbState(writeTxn, currentDbState);
         storedWindowExtent.beginCommit();
         writeTxn.commit();
@@ -781,98 +794,47 @@ public class LmdbDataStore implements DataStore {
     }
 
 
-    private void insert(final WriteTxn writeTxn,
-                        final LmdbDb db,
-                        final LmdbKV lmdbKV) {
+    /// Adds a row. A grouped row is merged in memory with any rows of its key since the last commit,
+    /// and written by [#writePendingRows], so a group that many rows add to is read and written
+    /// once a commit rather than once a row.
+    ///
+    /// @return True if the row adds a put to the transaction: a row put now, or the first row of
+    /// its key since the last commit.
+    private boolean insert(final WriteTxn writeTxn,
+                           final LmdbDb db,
+                           final LmdbKV lmdbKV) {
         SearchProgressLog.increment(queryKey, SearchPhase.LMDB_DATA_STORE_INSERT);
-        SimpleMetrics.measure("Insert", () -> {
+        return SimpleMetrics.measure("Insert", () -> {
             try {
                 LOGGER.trace(() -> "insert");
 
-                // Just try to put first.
+                final int depth = lmdbRowKeyFactory.getDepth(lmdbKV);
+                if (lmdbRowKeyFactory.isGroup(depth)) {
+                    return addPendingRow(lmdbKV, depth);
+                }
+
                 final boolean success = put(
                         writeTxn,
                         db,
                         lmdbKV.key(),
                         lmdbKV.val(),
                         PutFlags.MDB_NOOVERWRITE);
-                if (success) {
-                    resultCount.incrementAndGet();
-
-                } else {
-                    final int depth = lmdbRowKeyFactory.getDepth(lmdbKV);
-                    if (lmdbRowKeyFactory.isGroup(depth)) {
-                        final StoredValues newStoredValues = readValues(SegmentKryo.input(lmdbKV.val()));
-                        final Val[] newGroupValues
-                                = storedValueKeyFactory.getGroupValues(depth, newStoredValues);
-
-                        // Get the existing entry for this key.
-                        // LMDB's own memory, valid until the put below.
-                        final MemorySegment existingValue = db.get(writeTxn, lmdbKV.key());
-                        final int expectedSize = LmdbRowValueFactory.getMergedSize(
-                                Math.toIntExact(existingValue.byteSize()),
-                                Math.toIntExact(lmdbKV.val().byteSize()));
-                        final MemorySegment newValue = lmdbRowValueFactory.useOutput(expectedSize, output -> {
-                            boolean merged = false;
-                            final Input existingInput = SegmentKryo.input(existingValue);
-                            while (!merged && !existingInput.end()) {
-                                final int startPos = existingInput.position();
-                                final StoredValues existingStoredValues = readValues(existingInput);
-                                final int endPos = existingInput.position();
-                                final Val[] existingGroupValues
-                                        = storedValueKeyFactory.getGroupValues(depth, existingStoredValues);
-
-                                // If this is the same value then update it and reinsert.
-                                if (Arrays.equals(existingGroupValues, newGroupValues)) {
-                                    for (final CompiledColumn compiledColumn : compiledColumnArray) {
-                                        compiledColumn.getGenerator().merge(existingStoredValues, newStoredValues);
-                                    }
-
-                                    LOGGER.trace(() -> "Merging combined value to output");
-                                    try (final DataWriter writer = writerFactory.create(output)) {
-                                        valueReferenceIndex.write(existingStoredValues, writer);
-                                    }
-
-                                    // Copy any remaining values.
-                                    output.writeSegment(existingValue.asSlice(endPos));
-                                    merged = true;
-                                } else {
-                                    LOGGER.debug(() -> "Copying value to output");
-                                    output.writeSegment(existingValue.asSlice(startPos, endPos - startPos));
-                                }
-                            }
-
-                            // Append if we didn't merge.
-                            if (!merged) {
-                                LOGGER.debug(() -> "Appending value to output");
-                                output.writeSegment(lmdbKV.val());
-                                resultCount.incrementAndGet();
-                            }
-                        });
-
-                        final boolean ok = put(writeTxn, db, lmdbKV.key(), newValue, PutFlagSet.empty());
-
-                        if (!ok) {
-                            LOGGER.debug(() -> "Unable to update");
-                            throw new RuntimeException("Unable to update");
-                        }
-
-                    } else {
-                        // We do not expect a key collision here.
-                        final String message = "Unexpected collision (" +
-                                               "key factory=" +
-                                               keyFactory.getClass().getSimpleName() +
-                                               ", " +
-                                               "lmdbRowKeyFactory=" +
-                                               lmdbRowKeyFactory.getClass().getSimpleName() +
-                                               ")";
-                        LOGGER.debug(message);
-                        throw new RuntimeException(message);
-                    }
+                if (!success) {
+                    // We do not expect a key collision here.
+                    final String message = "Unexpected collision (" +
+                                           "key factory=" +
+                                           keyFactory.getClass().getSimpleName() +
+                                           ", " +
+                                           "lmdbRowKeyFactory=" +
+                                           lmdbRowKeyFactory.getClass().getSimpleName() +
+                                           ")";
+                    LOGGER.debug(message);
+                    throw new RuntimeException(message);
                 }
+                resultCount.incrementAndGet();
+                return true;
 
             } catch (final RuntimeException e) {
-                error(e);
                 if (LOGGER.isTraceEnabled()) {
                     // Only evaluate queue item value in trace as it can be expensive.
                     LOGGER.trace(() -> "Error putting " + lmdbKV + " (" + e.getMessage() + ")", e);
@@ -884,6 +846,127 @@ public class LmdbDataStore implements DataStore {
                 throw e;
             }
         });
+    }
+
+    /// Merges each group of a row into the groups waiting for its key, or adds it to them.
+    ///
+    /// @return True if this is the first row of its key since the last commit.
+    private boolean addPendingRow(final LmdbKV lmdbKV, final int depth) {
+        final byte[] keyBytes = Segments.toBytes(lmdbKV.key());
+        final RowKey rowKey = new RowKey(keyBytes);
+        PendingRow pendingRow = pendingRows.get(rowKey);
+        final boolean first = pendingRow == null;
+        if (first) {
+            pendingRow = new PendingRow(MemorySegment.ofArray(keyBytes), depth, new ArrayList<>(1));
+            pendingRows.put(rowKey, pendingRow);
+        }
+
+        // A row from another node holds every group whose key collided there.
+        final Input input = SegmentKryo.input(lmdbKV.val());
+        while (!input.end()) {
+            final StoredValues storedValues = readValues(input);
+            final Val[] groupValues = storedValueKeyFactory.getGroupValues(depth, storedValues);
+            final int index = indexOfGroup(pendingRow.groups(), groupValues);
+            if (index >= 0) {
+                merge(pendingRow.groups().get(index).storedValues(), storedValues);
+            } else {
+                pendingRow.groups().add(new PendingGroup(groupValues, storedValues));
+            }
+        }
+        return first;
+    }
+
+    private void merge(final StoredValues existing, final StoredValues added) {
+        for (final CompiledColumn compiledColumn : compiledColumnArray) {
+            compiledColumn.getGenerator().merge(existing, added);
+        }
+    }
+
+    /// Writes the grouped rows waiting in memory, in key order, each merged with the stored row of its
+    /// key. The stored row's groups keep their order, merged where they match, and new groups follow
+    /// them in the order they came, as when rows were merged one at a time.
+    private void writePendingRows(final WriteTxn writeTxn) {
+        if (pendingRows.isEmpty()) {
+            return;
+        }
+        final List<PendingRow> rows = new ArrayList<>(pendingRows.values());
+        pendingRows.clear();
+        rows.sort((a, b) -> Segments.compare(a.key(), b.key()));
+
+        try {
+            for (final PendingRow row : rows) {
+                SearchProgressLog.increment(queryKey, SearchPhase.LMDB_DATA_STORE_INSERT);
+                final MemorySegment newValue = mergeWithStored(writeTxn, row);
+                if (!put(writeTxn, db, row.key(), newValue, PutFlagSet.empty())) {
+                    LOGGER.debug(() -> "Unable to update");
+                    throw new RuntimeException("Unable to update");
+                }
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> "Error writing grouped rows (" + e.getMessage() + ")", e);
+            error(new RuntimeException("Error adding data into search result store", e));
+            throw e;
+        }
+    }
+
+    private MemorySegment mergeWithStored(final WriteTxn writeTxn, final PendingRow row) {
+        final List<PendingGroup> groups = row.groups();
+        // LMDB's own memory, valid until the put of this row.
+        final MemorySegment existingValue = db.get(writeTxn, row.key());
+        if (existingValue == null) {
+            resultCount.addAndGet(groups.size());
+            return lmdbRowValueFactory.useOutput(0, output -> {
+                for (final PendingGroup group : groups) {
+                    writeValues(group.storedValues(), output);
+                }
+            });
+        }
+
+        final boolean[] merged = new boolean[groups.size()];
+        return lmdbRowValueFactory.useOutput(
+                Math.multiplyExact(Math.toIntExact(existingValue.byteSize()), 2),
+                output -> {
+                    final Input existingInput = SegmentKryo.input(existingValue);
+                    while (!existingInput.end()) {
+                        final int startPos = existingInput.position();
+                        final StoredValues existingStoredValues = readValues(existingInput);
+                        final int endPos = existingInput.position();
+                        final Val[] existingGroupValues = storedValueKeyFactory.getGroupValues(
+                                row.depth(), existingStoredValues);
+
+                        final int index = indexOfGroup(groups, existingGroupValues);
+                        if (index >= 0 && !merged[index]) {
+                            merge(existingStoredValues, groups.get(index).storedValues());
+                            merged[index] = true;
+                            writeValues(existingStoredValues, output);
+                        } else {
+                            output.writeSegment(existingValue.asSlice(startPos, endPos - startPos));
+                        }
+                    }
+
+                    // Append the groups that are new to the store.
+                    for (int i = 0; i < groups.size(); i++) {
+                        if (!merged[i]) {
+                            writeValues(groups.get(i).storedValues(), output);
+                            resultCount.incrementAndGet();
+                        }
+                    }
+                });
+    }
+
+    private void writeValues(final StoredValues storedValues, final PayloadOutput output) {
+        try (final DataWriter writer = writerFactory.create(output)) {
+            valueReferenceIndex.write(storedValues, writer);
+        }
+    }
+
+    private static int indexOfGroup(final List<PendingGroup> groups, final Val[] groupValues) {
+        for (int i = 0; i < groups.size(); i++) {
+            if (Arrays.equals(groups.get(i).groupValues(), groupValues)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private boolean put(final WriteTxn writeTxn,
@@ -1958,5 +2041,46 @@ public class LmdbDataStore implements DataStore {
         public boolean awaitCompletion(final long timeout, final TimeUnit unit) throws InterruptedException {
             return complete.await(timeout, unit);
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A row key's bytes, compared by content.
+    private record RowKey(byte[] bytes) {
+
+        @Override
+        public boolean equals(final Object o) {
+            return o instanceof final RowKey other && Arrays.equals(bytes, other.bytes);
+        }
+
+        @Override
+        public int hashCode() {
+            return Arrays.hashCode(bytes);
+        }
+
+        @Override
+        public String toString() {
+            return "RowKey{" + Arrays.toString(bytes) + "}";
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The groups of one row key waiting to be written.
+    private record PendingRow(MemorySegment key, int depth, List<PendingGroup> groups) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// One group's values, merged with every row of the group since the last commit.
+    private record PendingGroup(Val[] groupValues, StoredValues storedValues) {
+
     }
 }
