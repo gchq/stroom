@@ -1220,8 +1220,8 @@ class TestSurveyFeedTool {
                 "message>eventType, message>outcome only in Security", "xml Envelope messages only in Integration");
         final Map<String, Object> answer = (Map<String, Object>) ((Map<String, Object>) user.schemas().getFirst()
                 .get("properties")).get("answer");
-        assertThat((List<String>) answer.get("examples")).first().isEqualTo(SourceTypeFields.NOT_AGGREGATED);
-        assertThat((List<String>) answer.get("examples")).anySatisfy(option -> assertThat(option)
+        assertThat(FormFields.offered(answer)).first().isEqualTo(SourceTypeFields.NOT_AGGREGATED);
+        assertThat(FormFields.offered(answer)).anySatisfy(option -> assertThat(option)
                 .startsWith("source ("));
         // The user's answer is taken, not the agent's.
         assertThat((Map<String, Object>) surveyed.get("source_types")).containsEntry("field", "source")
@@ -1242,9 +1242,9 @@ class TestSurveyFeedTool {
 
         final Map<String, Object> answer = (Map<String, Object>) ((Map<String, Object>) user.schemas().getFirst()
                 .get("properties")).get("answer");
-        assertThat((List<String>) answer.get("examples")).first().asString().startsWith("source (");
-        assertThat((List<String>) answer.get("examples")).last().isEqualTo(SourceTypeFields.NOT_AGGREGATED);
-        assertThat(answer.get("examples")).asList().first().isEqualTo("source (3 values)");
+        assertThat(FormFields.offered(answer)).first().asString().startsWith("source (");
+        assertThat(FormFields.offered(answer)).last().isEqualTo(SourceTypeFields.NOT_AGGREGATED);
+        assertThat(FormFields.offered(answer)).first().isEqualTo("source (3 values)");
         assertThat(user.shown().getFirst()).doesNotContain("Suggested");
         assertThat((Map<String, Object>) surveyed.get("source_types")).containsEntry("aggregated", false);
     }
@@ -2197,7 +2197,7 @@ class TestSurveyFeedTool {
                 .doesNotContain("Told apart by", "Read from");
         final Map<String, Object> answer = (Map<String, Object>) ((Map<String, Object>) user.schemas().getFirst()
                 .get("properties")).get("answer");
-        assertThat((List<String>) answer.get("examples")).containsExactly("source (3 values)",
+        assertThat(FormFields.offered(answer)).containsExactly("source (3 values)",
                 SourceTypeFields.NOT_AGGREGATED);
         assertThat((Map<String, Object>) chosen.get("source_types")).containsEntry("field", "source")
                 .containsEntry("by", "user");
@@ -2302,7 +2302,7 @@ class TestSurveyFeedTool {
         final ChatTableUser user = new ChatTableUser((message, form) -> {
             final Map<String, Object> answer = (Map<String, Object>) ((Map<String, Object>) form.get("properties"))
                     .get("answer");
-            offered.add((List<String>) answer.get("examples"));
+            offered.add(FormFields.offered(answer));
             return Map.of("answer", offered.getFirst().getFirst());
         });
 
@@ -2685,7 +2685,7 @@ class TestSurveyFeedTool {
             shown.add(intro);
             final Map<String, Object> field = (Map<String, Object>) ((Map<String, Object>) form.get("properties"))
                     .get("answer");
-            final List<String> offered = (List<String>) field.get("examples");
+            final List<String> offered = FormFields.offered(field);
             options.add(offered);
             final String option = offered.stream()
                     .filter(example -> example.startsWith(choose))

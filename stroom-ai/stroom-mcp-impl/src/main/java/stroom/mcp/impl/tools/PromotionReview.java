@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -96,8 +97,8 @@ class PromotionReview {
         final String dateQuestion = "From which date does the new version's filter read streams (yyyy-MM-dd, from "
                                     + "midnight in " + zone.label() + zone.source().said() + ")?" + noteSaid(zone);
         final String given = consent.answer(call, context.formTitled("Start date"), PromoteBuildTool.NAME, dateQuestion,
-                "From date",
-                        LocalDate.now(zone.zone()).toString())
+                        "From date", LocalDate.now(zone.zone()).toString(), new Consent.Another("Another date",
+                                FormPlaceholders.of("yyyy-MM-dd", "another date")))
                 .orElseThrow(() -> new ToolRefusal("Not promoted: ask the user from which date (yyyy-MM-dd, from "
                                                    + "midnight in " + zone.label() + ") the new version's filter "
                                                    + "reads, then call again"));

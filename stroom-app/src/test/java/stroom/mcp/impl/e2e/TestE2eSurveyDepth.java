@@ -85,7 +85,7 @@ class TestE2eSurveyDepth extends AbstractE2eTest {
         if (field == null) {
             return McpTestClient.agree(form);
         }
-        final String chosen = ((List<?>) field.get("examples")).stream()
+        final String chosen = McpTestClient.choices(field).stream()
                 .map(String::valueOf)
                 .filter(suggestion -> suggestion.startsWith(starting))
                 .findFirst()

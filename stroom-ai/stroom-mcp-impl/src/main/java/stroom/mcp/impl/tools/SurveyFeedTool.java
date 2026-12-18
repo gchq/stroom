@@ -2946,7 +2946,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     keyedBy);
         }
         final Optional<String> answer = consent.answer(call, context.formTitled(SourceFieldForm.TITLE), NAME,
-                SourceFieldForm.message(feed), SOURCE_FIELD_QUESTION, options, heads.readMore(), offered);
+                SourceFieldForm.message(feed), SOURCE_FIELD_QUESTION, options, heads.readMore(), offered,
+                new Consent.Another("Another field", "Another field"));
         if (answer.isEmpty()) {
             final String why = consent.whyInChat(context, NAME, SOURCE_FIELD_QUESTION);
             // Told to ask in the chat: the field the agent gives next is the user's answer.

@@ -210,7 +210,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             "uncatalogued");
     private static final String AMENDMENTS = "amendments";
     // What the amendments box is for, after its example ([stroom.ai.impl.tools.FormPlaceholders]).
-    private static final String AMENDMENTS_PURPOSE = "your changes; leave empty to accept";
+    private static final String AMENDMENTS_PURPOSE = "your changes";
     static final String STATUS = "status";
     private static final String HINT = "hint";
     /// What a reply refusing every proposal adds where one was an add of a type recorded already (decided by the

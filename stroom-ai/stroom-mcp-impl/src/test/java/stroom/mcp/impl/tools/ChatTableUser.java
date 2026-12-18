@@ -66,16 +66,24 @@ final class ChatTableUser implements UserQuestions {
         return new ChatTableUser((message, form) -> content);
     }
 
-    /// @return A user who accepts each form's suggestion: its fields' first example, else true.
+    /// @return A user who accepts each form's suggestion: its fields' first answer offered, else true; a box shown
+    /// by another answer left out.
     static ChatTableUser suggesting() {
         return new ChatTableUser((message, form) -> {
             final Map<String, Object> content = new LinkedHashMap<>();
             if (form.get("properties") instanceof final Map<?, ?> properties) {
-                properties.forEach((name, field) -> content.put(String.valueOf(name),
-                        field instanceof final Map<?, ?> map && map.get("examples") instanceof final List<?> examples
-                        && !examples.isEmpty()
-                                ? examples.getFirst()
-                                : Boolean.TRUE));
+                properties.forEach((name, field) -> {
+                    final Map<?, ?> map = (Map<?, ?>) field;
+                    final List<String> offered = FormFields.offered(map);
+                    if (map.containsKey(Consent.TYPED_FOR)) {
+                        return;
+                    }
+                    content.put(String.valueOf(name), offered != null && !offered.isEmpty()
+                            ? offered.getFirst()
+                            : map.get("examples") instanceof final List<?> examples && !examples.isEmpty()
+                                    ? examples.getFirst()
+                                    : Boolean.TRUE);
+                });
             }
             return content;
         });

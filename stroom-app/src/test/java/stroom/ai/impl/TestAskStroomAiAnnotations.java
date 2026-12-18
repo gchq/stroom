@@ -32,6 +32,7 @@ import stroom.annotation.shared.Annotation;
 import stroom.annotation.shared.AnnotationEntryType;
 import stroom.annotation.shared.FindAnnotationRequest;
 import stroom.docref.DocRef;
+import stroom.mcp.impl.McpTestClient;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.security.shared.DocumentPermission;
 import stroom.test.AbstractAiIntegrationTest;
@@ -186,7 +187,11 @@ class TestAskStroomAiAnnotations extends AbstractAiIntegrationTest {
     private static Map<String, String> suggested(final Map<String, Object> schema) {
         final Map<String, String> answers = new LinkedHashMap<>();
         ((Map<?, ?>) schema.get("properties")).forEach((name, field) -> {
-            if (((Map<?, ?>) field).get("examples") instanceof final List<?> examples && !examples.isEmpty()) {
+            // Its first option (the last showing a box for the user's own words), else its first example.
+            if (McpTestClient.choices((Map<?, ?>) field) instanceof final List<?> options && !options.isEmpty()) {
+                answers.put(String.valueOf(name), String.valueOf(options.getFirst()));
+            } else if (((Map<?, ?>) field).get("examples") instanceof final List<?> examples
+                       && !examples.isEmpty()) {
                 answers.put(String.valueOf(name), String.valueOf(examples.getFirst()));
             }
         });

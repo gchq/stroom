@@ -223,7 +223,7 @@ class TestSurveyFeedToolHeaders {
     private static List<String> options(final BuildToolCalls.FormUser user) {
         final Map<String, Object> answer = (Map<String, Object>) ((Map<String, Object>) user.schemas().getFirst()
                 .get("properties")).get("answer");
-        return (List<String>) answer.get("examples");
+        return FormFields.offered(answer);
     }
 
     // The call as an agent following its hint makes it: where the source type field's table comes back first (a

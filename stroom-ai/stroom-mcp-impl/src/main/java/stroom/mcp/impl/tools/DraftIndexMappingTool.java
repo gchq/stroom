@@ -117,7 +117,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     // The confirmation form's field for the user's answer: the acceptance, or their amendments.
     private static final String AMENDMENTS = "amendments";
     // What the amendments box is for, after its example ([stroom.ai.impl.tools.FormPlaceholders]).
-    private static final String CHANGES_PURPOSE = "your changes; leave empty to accept";
+    private static final String CHANGES_PURPOSE = "your changes";
     // The inputs that shape a draft beyond its Events, backend and convention: given, a new index name is drafted
     // afresh, not carried over from the plan of another.
     private static final List<String> DRAFT_INPUTS = List.of(EXTRA_FIELDS_ARG, DROP_WHEN_ARG, LIKE_INDEX_ARG,

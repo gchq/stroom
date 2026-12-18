@@ -342,14 +342,16 @@ class TestConsent {
         final ToolCallContext context = chosen.context();
         required(CALL, context, request);
         final Map<?, ?> properties = (Map<?, ?>) chosen.forms.getFirst().get("properties");
-        assertThat(new ArrayList<Object>(properties.keySet())).containsExactly("amendments");
+        assertThat(new ArrayList<Object>(properties.keySet())).containsExactly("amendments",
+                "amendments" + Consent.TYPED_SUFFIX);
         final Map<?, ?> field = (Map<?, ?>) properties.get("amendments");
         assertThat(field.get("type")).isEqualTo("string");
         assertThat(field.get("title")).isEqualTo("Your answer");
         assertThat(String.valueOf(field.get("description"))).doesNotContain("Accept all 2 event types", "Decline");
-        // Offered as an answer to choose (a button in Stroom AI's chat), not filling the box.
-        assertThat(field.get("examples")).isEqualTo(List.of("Accept all 2 event types"));
-        assertThat(field.containsKey("default")).isFalse();
+        // Offered as an answer to choose (a button in Stroom AI's chat), chosen to start, not filling the box; the
+        // box shown by the last option (2026-12-18).
+        assertThat(field.get("examples")).isNull();
+        assertThat(field.get("default")).isEqualTo("Accept all 2 event types");
         // Chosen, it is the proposal: nothing changed.
         assertThat(consent.edited(context, "amendments", "Accept all 2 event types"))
                 .isEqualTo("Accept all 2 event types");
@@ -379,6 +381,7 @@ class TestConsent {
     // Decided by the user 2026-12-08: the catalogue's timeline roles question as buttons with a box under them, as
     // Stroom AI's chat shows a form whose every field suggests its answers.
     @Test
+    @SuppressWarnings("unchecked")
     void severalSuggestedAnswersAreOfferedToChooseWithABoxAndNoneStandsForAnEmptyAnswer() {
         final List<String> answers = List.of("Accept the proposed roles", "Leave them for the timeline to decide",
                 "Change them");
@@ -392,14 +395,17 @@ class TestConsent {
         consent.require(CALL, context, request);
 
         final Map<String, Object> schema = chosen.forms.getFirst();
-        assertThat(asMap(schema.get("properties"))).containsOnlyKeys("roles");
+        assertThat(asMap(schema.get("properties"))).containsOnlyKeys("roles", "roles" + Consent.TYPED_SUFFIX);
         final Map<String, Object> field = asMap(asMap(schema.get("properties")).get("roles"));
-        // Buttons and a box: a string with its answers as examples, no drop-down (enum), nothing filled in.
+        // Options, the last showing a box (2026-12-18), no drop-down (enum), none chosen to start.
         assertThat(field).containsEntry("type", "string")
                 .containsEntry("title", "Timeline roles for the event types above?")
-                .containsEntry("examples", answers)
+                .doesNotContainKey("examples")
                 .doesNotContainKey("enum")
                 .doesNotContainKey("default");
+        assertThat((List<Map<String, Object>>) field.get("oneOf")).extracting(option -> option.get("const"))
+                .containsExactly("Accept the proposed roles", "Leave them for the timeline to decide", "Change them",
+                        Consent.ANOTHER_ANSWER);
         assertThat(String.valueOf(field.get("description"))).doesNotContain("stands");
         // None stands for an empty answer: the user must give one.
         assertThat(schema.get("required")).isEqualTo(List.of("roles"));
@@ -462,8 +468,9 @@ class TestConsent {
                                                                                               + "type amendments",
                 "Accept all 3")).contains("Accept all 3");
         final Map<?, ?> properties = (Map<?, ?>) accepted.forms.getFirst().get("properties");
-        assertThat(List.copyOf(properties.keySet())).isEqualTo(List.of("answer"));
-        assertThat(((Map<?, ?>) properties.get("answer")).get("examples")).isEqualTo(List.of("Accept all 3"));
+        // The suggestion an option, the user's own words in the box its last option shows (2026-12-18).
+        assertThat(List.copyOf(properties.keySet())).isEqualTo(List.of("answer", "answer" + Consent.TYPED_SUFFIX));
+        assertThat(((Map<?, ?>) properties.get("answer")).get("examples")).isNull();
         assertThat(accepted.forms.getFirst().get("required")).isEqualTo(List.of("answer"));
         // Declined, or sent empty: the call stops.
         assertThatThrownBy(() -> consent.answer(CALL, new Questions(new ElicitResult(ElicitResult.Action.DECLINE,
@@ -1155,6 +1162,63 @@ class TestConsent {
 
     @Test
     @SuppressWarnings("unchecked")
+    void theUsersOwnAnswerIsALastOptionRevealingItsTypedBox() {
+        // Decided by the user 2026-12-18 (chat 243): never a text box standing alone under the options; a last option
+        // shows it, as the EventSource forms' "Another value" does.
+        final Questions answered = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("answer",
+                Consent.ANOTHER_ANSWER, "answer" + Consent.TYPED_SUFFIX, " Drop A ")));
+        assertThat(consent.answer(CALL, answered.context(), "a_tool", "Review them.", "Accept all 3?",
+                List.of("Accept all 3"))).contains("Drop A");
+        final Map<String, Object> properties = (Map<String, Object>) answered.forms.getFirst().get("properties");
+        assertThat((Map<String, Object>) properties.get("answer")).doesNotContainKey("examples")
+                .containsEntry("default", "Accept all 3");
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) properties.get("answer")).get("oneOf"))
+                .extracting(option -> option.get("const")).containsExactly("Accept all 3", Consent.ANOTHER_ANSWER);
+        assertThat((Map<String, Object>) properties.get("answer" + Consent.TYPED_SUFFIX))
+                .containsEntry(Consent.TYPED_FOR, Map.of("field", "answer", "options", List.of(
+                        Consent.ANOTHER_ANSWER)));
+        assertThat((Map<String, Object>) properties.get("answer" + Consent.TYPED_SUFFIX))
+                .containsEntry(Consent.PLACEHOLDER, "Another answer");
+        // Its last option saying what the answer is.
+        final Questions dated = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("answer",
+                "Another date", "answer" + Consent.TYPED_SUFFIX, "2026-12-01")));
+        assertThat(consent.answer(CALL, dated.context(), "a_tool", "When?", "From date", "2026-12-18",
+                new Consent.Another("Another date", "yyyy-MM-dd (another date)"))).contains("2026-12-01");
+        assertThat((Map<String, Object>) ((Map<String, Object>) dated.forms.getFirst().get("properties"))
+                .get("answer" + Consent.TYPED_SUFFIX)).containsEntry(Consent.PLACEHOLDER, "yyyy-MM-dd (another date)")
+                .containsEntry(Consent.TYPED_FOR, Map.of("field", "answer", "options", List.of("Another date")));
+        // A suggested answer chosen, or a client sending the user's words in the choice itself.
+        assertThat(consent.answer(CALL, new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("answer",
+                "Accept all 3"))).context(), "a_tool", "Review them.", "Accept all 3?", List.of("Accept all 3")))
+                .contains("Accept all 3");
+        assertThat(consent.answer(CALL, new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("answer",
+                "Drop B"))).context(), "a_tool", "Review them.", "Accept all 3?", List.of("Accept all 3")))
+                .contains("Drop B");
+
+        // A request's suggested answer: the same shape, the typed text its value when the last option is chosen.
+        final Consent.Request request = Consent.Request.confirmation("catalogue_event_types", "Accept all 2",
+                Map.of()).withSuggested("amendments", "Your answer", "Accept all 2 event types");
+        final Questions typed = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("amendments",
+                Consent.ANOTHER_ANSWER, "amendments" + Consent.TYPED_SUFFIX, "Leave out A")));
+        final ToolCallContext typedContext = typed.context();
+        required(CALL, typedContext, request);
+        assertThat(consent.edited(typedContext, "amendments", "Accept all 2 event types")).isEqualTo("Leave out A");
+        final Map<String, Object> fields = (Map<String, Object>) typed.forms.getFirst().get("properties");
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) fields.get("amendments")).get("oneOf"))
+                .extracting(option -> option.get("const"))
+                .containsExactly("Accept all 2 event types", Consent.ANOTHER_ANSWER);
+        assertThat((Map<String, Object>) fields.get("amendments" + Consent.TYPED_SUFFIX))
+                .containsEntry(Consent.TYPED_FOR, Map.of("field", "amendments", "options", List.of(
+                        Consent.ANOTHER_ANSWER)));
+        final Questions accepted = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("amendments",
+                "Accept all 2 event types")));
+        final ToolCallContext acceptedContext = accepted.context();
+        required(CALL, acceptedContext, request);
+        assertThat(consent.edited(acceptedContext, "amendments", "x")).isEqualTo("Accept all 2 event types");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void everyTextBoxCarriesAPlaceholderItsExampleFirstThenWhatItIsFor() {
         // Decided by the user 2026-12-18 (chat 240): a placeholder on every text box of every form, a clear example
         // first and what the box is for in brackets after it, else what it is for alone.
@@ -1198,14 +1262,15 @@ class TestConsent {
                 Map.of()).withSuggested("amendments", "Your answer", "Accept all 2 event types")
                 .withPlaceholder("amendments", "Rename Send-Send to Send-Mail (your changes)"));
         assertThat((Map<String, Object>) ((Map<String, Object>) amended.forms.getFirst().get("properties"))
-                .get("amendments")).containsEntry(Consent.PLACEHOLDER, "Rename Send-Send to Send-Mail (your changes)");
+                .get("amendments" + Consent.TYPED_SUFFIX)).containsEntry(Consent.PLACEHOLDER,
+                "Rename Send-Send to Send-Mail (your changes)");
 
         // A question answered with a suggestion or in the user's own words; a list's free-text box.
         final Questions answered = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("answer",
                 "Accept")));
         consent.answer(CALL, answered.context(), "a_tool", "Review them.", "Accept?", "Accept");
         assertThat((Map<String, Object>) ((Map<String, Object>) answered.forms.getFirst().get("properties"))
-                .get("answer")).containsEntry(Consent.PLACEHOLDER, "Your own answer");
+                .get("answer" + Consent.TYPED_SUFFIX)).containsEntry(Consent.PLACEHOLDER, "Another answer");
         final Questions picking = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("picked",
                 List.of("a"), "text", "Messaging")));
         consent.pick(CALL, picking.context(), "a_tool", "Pick", "Which?", Map.of("a", "A"), "Group name", null,
@@ -1704,7 +1769,10 @@ class TestConsent {
                 final Map<?, ?> spec = (Map<?, ?>) field;
                 final Object options = spec.containsKey("enum")
                         ? spec.get("enum")
-                        : spec.get("examples");
+                        : spec.containsKey("oneOf")
+                                ? ((List<?>) spec.get("oneOf")).stream().map(one -> ((Map<?, ?>) one).get("const"))
+                                        .toList()
+                                : spec.get("examples");
                 if (options instanceof final List<?> list && !list.isEmpty()) {
                     answer.put(String.valueOf(key), list.getFirst());
                 }

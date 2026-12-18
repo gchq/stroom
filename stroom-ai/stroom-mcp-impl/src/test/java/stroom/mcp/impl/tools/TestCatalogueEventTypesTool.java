@@ -880,13 +880,14 @@ class TestCatalogueEventTypesTool {
 
         final Map<String, Object> roles = call(Map.of("build", BUILD, "confirm", true), user.context());
 
-        // The set's form: the suggested acceptance alone, a button in Stroom AI's chat.
-        assertThat(map(user.schemas().getFirst().get("properties"))).containsOnlyKeys("amendments");
+        // The set's form: the suggested acceptance, a button in Stroom AI's chat, and another answer showing a box for
+        // the user's own (2026-12-18).
+        assertThat(map(user.schemas().getFirst().get("properties"))).containsOnlyKeys("amendments",
+                "amendments" + Consent.TYPED_SUFFIX);
         // Its box's example names an event type of the set shown (seen in chat 241: "Rename Send-Send to Send-Mail",
         // an event type no table showed).
-        assertThat(map(map(user.schemas().getFirst().get("properties")).get("amendments")))
-                .containsEntry("x-stroom-placeholder", "Leave out Authenticate-Logon (your changes; leave empty to "
-                                                       + "accept)");
+        assertThat(map(map(user.schemas().getFirst().get("properties")).get("amendments" + Consent.TYPED_SUFFIX)))
+                .containsEntry("x-stroom-placeholder", "Leave out Authenticate-Logon (your changes)");
         assertThat(String.valueOf(shown.get("table"))).contains("Authenticate-Logon");
         // Accepted, the set waits for the roles' answer: the roles table to show, nothing confirmed yet.
         assertThat(roles).containsEntry("status", "needs_showing");
@@ -902,16 +903,17 @@ class TestCatalogueEventTypesTool {
 
         assertThat(user.schemas()).hasSize(2);
         final Map<String, Object> schema = user.schemas().get(1);
-        assertThat(map(schema.get("properties"))).containsOnlyKeys("timeline_roles");
+        assertThat(map(schema.get("properties"))).containsOnlyKeys("timeline_roles",
+                "timeline_roles" + Consent.TYPED_SUFFIX);
         final Map<String, Object> question = map(map(schema.get("properties")).get("timeline_roles"));
-        // Buttons with a box under them in Stroom AI's chat (decided by the user 2026-12-08): the answers suggested,
-        // no drop-down.
+        // Buttons in Stroom AI's chat (decided by the user 2026-12-08), the last showing a box (2026-12-18): the
+        // answers suggested, no drop-down.
         assertThat(question).containsEntry("title", "Timeline roles for the event types above?")
                 .containsEntry("type", "string")
-                .containsEntry("examples", List.of("Accept the proposed roles",
-                        "Leave them for the timeline to decide", "Change them"))
                 .doesNotContainKey("enum")
                 .doesNotContainKey("default");
+        assertThat(FormFields.offered(question)).containsExactly("Accept the proposed roles",
+                "Leave them for the timeline to decide", "Change them");
         // No default (decided by the user 2026-12-07): the user must pick.
         assertThat(JsonValues.strings(schema.get("required"))).containsExactly("timeline_roles");
         // Short plain text, the table in the chat.
@@ -984,7 +986,7 @@ class TestCatalogueEventTypesTool {
         assertThat(amended).containsEntry("status", "needs_confirmation")
                 .containsEntry("amendments", "The switch is not shown on the timeline");
         assertThat(user.schemas()).singleElement().satisfies(schema -> assertThat(map(schema.get("properties")))
-                .containsOnlyKeys("amendments"));
+                .containsOnlyKeys("amendments", "amendments" + Consent.TYPED_SUFFIX));
         // The agent turns their words into roles: told the names here.
         assertThat(String.valueOf(amended.get("hint"))).contains(TimelineRoles.roleNames());
         final Catalogue kept = SourceNotes.catalogue(notes());
@@ -1139,7 +1141,7 @@ class TestCatalogueEventTypesTool {
 
         // Only the roles form asked; the set recorded with its answer.
         assertThat(accepting.schemas()).singleElement().satisfies(schema -> assertThat(map(schema.get(
-                "properties"))).containsOnlyKeys("timeline_roles"));
+                "properties"))).containsOnlyKeys("timeline_roles", "timeline_roles" + Consent.TYPED_SUFFIX));
         assertThat(confirmedNow).containsEntry("confirmed_now", List.of("Authenticate-Logon", "Authenticate-Other"));
         final Catalogue confirmed = SourceNotes.catalogue(notes());
         assertThat(confirmed.eventType("Authenticate-Other").timelineRole()).isEqualTo("period_start");
@@ -1169,7 +1171,7 @@ class TestCatalogueEventTypesTool {
                 .doesNotContain("Proposed timeline role");
         // The set's own form asked again.
         assertThat(accepting.schemas()).singleElement().satisfies(schema -> assertThat(map(schema.get(
-                "properties"))).containsOnlyKeys("amendments"));
+                "properties"))).containsOnlyKeys("amendments", "amendments" + Consent.TYPED_SUFFIX));
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Other").confirmed()).isFalse();
     }
 
@@ -1183,7 +1185,7 @@ class TestCatalogueEventTypesTool {
 
         assertThat(String.valueOf(shown.get("table"))).doesNotContain("timeline role");
         assertThat(user.schemas()).singleElement().satisfies(schema -> assertThat(map(schema.get("properties")))
-                .containsOnlyKeys("amendments"));
+                .containsOnlyKeys("amendments", "amendments" + Consent.TYPED_SUFFIX));
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").confirmed()).isTrue();
     }
 
@@ -1640,9 +1642,10 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> chosen = call(Map.of("build", BUILD, "confirm", true), user.context());
 
         final Map<String, Object> field = map(map(user.schemas().getFirst().get("properties")).get("amendments"));
+        // The acceptance an option chosen to start, another answer showing a box (2026-12-18).
         assertThat(field).containsEntry("type", "string")
-                .containsEntry("examples", List.of("Accept all 2 event types"))
-                .doesNotContainKey("default");
+                .containsEntry("default", "Accept all 2 event types");
+        assertThat(FormFields.offered(field)).containsExactly("Accept all 2 event types");
         // Choosing it confirms the set, as accepting the form with the box left empty does.
         assertThat(chosen).containsEntry("confirmed_now", List.of("Authenticate-Logon", "Authenticate-Logoff"));
         assertThat(SourceNotes.catalogue(notes()).eventTypes()).allSatisfy(type -> assertThat(type.confirmed())

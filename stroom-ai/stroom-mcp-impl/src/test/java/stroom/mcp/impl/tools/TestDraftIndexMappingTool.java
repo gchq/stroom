@@ -980,8 +980,8 @@ class TestDraftIndexMappingTool {
         // The amendments box's example names a field of this plan (seen in chat 241: the catalogue's named an event
         // type no table showed).
         final String placeholder = String.valueOf(((Map<?, ?>) ((Map<?, ?>) world.forms.getLast().get("properties"))
-                .get("amendments")).get("x-stroom-placeholder"));
-        assertThat(placeholder).startsWith("Drop '").endsWith("' (your changes; leave empty to accept)");
+                .get("amendments" + Consent.TYPED_SUFFIX)).get("x-stroom-placeholder"));
+        assertThat(placeholder).startsWith("Drop '").endsWith("' (your changes)");
         assertThat(world.plans.drafted().get("firewall-edge-v1").fields()).extracting(PlannedField::name)
                 .contains(placeholder.substring("Drop '".length(), placeholder.indexOf("' (")));
         assertThat(String.valueOf(amended.get("hint"))).contains("changes=", "confirm=true");

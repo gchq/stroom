@@ -1596,7 +1596,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 "Build '" + build + "' is for feeds in different folders (shown above). Where do the documents they "
                 + "share go: the first feed's folder, or another folder you name?");
         final Optional<String> answer = consent.answer(call, context.formTitled("Shared documents folder"), NAME, asked,
-                "Folder for the shared documents", first);
+                "Folder for the shared documents", first, new Consent.Another("Another folder", "Another folder"));
         if (answer.isEmpty()) {
             throw new ToolRefusal("Not promoted yet: " + intro + " Ask the user, then call again with destinations "
                                   + "{'Feed': '<the folder>'} (" + first + " for the first feed's). Nothing was "

@@ -119,7 +119,9 @@ public class Consent {
     /// On a text box: what it shows while empty, an example then what it is for ([FormPlaceholders]).
     public static final String PLACEHOLDER = FormPlaceholders.KEY;
     // The placeholder of a box for the user's own answer beside answers suggested.
-    private static final String OWN_ANSWER = "Your own answer";
+    /// The last option of a question offering answers to choose, showing the box for the user's own (decided by the
+    /// user 2026-12-18: never a text box standing alone under the options).
+    public static final String ANOTHER_ANSWER = "Another answer";
     /// The key on an open question's option holding its bare value, to show as a chip.
     public static final String VALUE = "x-stroom-value";
     /// The key on an open question's choice field naming the set it belongs to, at least one of whose questions must
@@ -1280,19 +1282,68 @@ public class Consent {
                                    final List<String> suggested,
                                    final String instead,
                                    final List<String> keyedBy) {
+        return answer(call, context, action, intro, question, suggested, instead, keyedBy, Another.ANSWER);
+    }
+
+    /// As [#answer(ToolCall, ToolCallContext, String, String, String, String)], its last option, showing the box
+    /// for the user's own answer, saying what the answer is, e.g. `Another date`.
+    ///
+    /// @param call      The call asking.
+    /// @param context   The call's context.
+    /// @param action    The tool asking, e.g. `promote_build`.
+    /// @param intro     What the form is about, its message.
+    /// @param question  The question, its field's title.
+    /// @param suggested The answer suggested.
+    /// @param another   The last option and its box's placeholder.
+    /// @return The answer, trimmed: the suggested one, or the user's own words; empty when the session can't show a
+    /// form now, or the form would be too large to show (the agent then asks the user).
+    /// @throws ToolRefusal if the user declined the form or gave no answer.
+    public Optional<String> answer(final ToolCall call,
+                                   final ToolCallContext context,
+                                   final String action,
+                                   final String intro,
+                                   final String question,
+                                   final String suggested,
+                                   final Another another) {
+        return answer(call, context, action, intro, question, List.of(suggested), null, List.of(suggested), another);
+    }
+
+    /// As [#answer(ToolCall, ToolCallContext, String, String, String, List, String, List)], its last option, showing
+    /// the box for the user's own answer, saying what the answer is, e.g. `Another field`.
+    ///
+    /// @param call      The call asking.
+    /// @param context   The call's context.
+    /// @param action    The tool asking, e.g. `survey_feed`.
+    /// @param intro     What the form is about, its message.
+    /// @param question  The question, its field's title.
+    /// @param suggested The answers suggested, in the order shown.
+    /// @param instead   What else the agent may do once the user has replied, or null.
+    /// @param keyedBy   What the form is about, keying it in its call.
+    /// @param another   The last option and its box's placeholder.
+    /// @return The answer, trimmed: one suggested, or the user's own words; empty when the session can't show a
+    /// form now, or the form would be too large to show.
+    /// @throws ToolRefusal if the user declined the form or gave no answer.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public Optional<String> answer(final ToolCall call,
+                                   final ToolCallContext context,
+                                   final String action,
+                                   final String intro,
+                                   final String question,
+                                   final List<String> suggested,
+                                   final String instead,
+                                   final List<String> keyedBy,
+                                   final Another another) {
         if (!context.userQuestions().canAsk()) {
             return Optional.empty();
         }
-        final Map<String, Object> field = new LinkedHashMap<>();
-        field.put("type", "string");
-        field.put("title", heading(question));
-        // Shown as buttons, with a box for the user's own answer under them.
-        field.put("examples", List.copyOf(suggested));
-        field.put(PLACEHOLDER, OWN_ANSWER);
+        final Map<String, Object> properties = new LinkedHashMap<>();
+        // The answers suggested as options, the last showing a box for the user's own (decided by the user
+        // 2026-12-18, from chat 243: never a box standing alone under the options).
+        ownAnswerChoice(properties, "answer", heading(question), suggested, another, true);
         final Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
         schema.put("required", List.of("answer"));
-        schema.put("properties", Map.of("answer", field));
+        schema.put("properties", properties);
         final String digest = formDigest(action, question, keyedBy);
         final Optional<ElicitResult> asked = askShown(call, context, action, question, "answer-" + digest, intro,
                 schema, instead);
@@ -1301,7 +1352,7 @@ public class Consent {
         }
         final ElicitResult answer = asked.get();
         final String given = answer.action() == ElicitResult.Action.ACCEPT
-                ? NullSafe.trim(NullSafe.get(NullSafe.map(answer.content()).get("answer"), String::valueOf))
+                ? ownAnswer(NullSafe.map(answer.content()), "answer", another.option())
                 : null;
         auditLogProvider.get().processed(context.session(), null, "answer", action + ": " + heading(question),
                 NullSafe.isBlankString(given)
@@ -1824,27 +1875,22 @@ public class Consent {
             });
         } else if (!request.editable().isEmpty()) {
             request.editable().forEach((name, editable) -> {
+                if (editable.isSuggested()) {
+                    // The answers as options (buttons in Stroom AI's chat), the last showing a box for the user's own
+                    // words (decided by the user 2026-12-18, from chat 243: never a box standing alone under them;
+                    // before, 2026-12-08 and 2026-11-21, the answers were buttons over a box). One the user must give.
+                    ownAnswerChoice(properties, name, editable.title(), editable.suggested(),
+                            new Another(ANOTHER_ANSWER, editable.placeholderShown()), !editable.proposed().isEmpty());
+                    required.add(name);
+                    return;
+                }
                 final Map<String, Object> field = new LinkedHashMap<>();
                 field.put("type", "string");
                 field.put("title", editable.title());
                 FormPlaceholders.put(field, editable.placeholderShown());
-                if (editable.isSuggested() && editable.proposed().isEmpty()) {
-                    // Several answers as buttons, a box for the user's own words under them, none standing for an
-                    // empty answer, so one they must give (decided by the user 2026-12-08: the catalogue's timeline
-                    // roles question, a drop-down before).
-                    field.put("examples", editable.suggested());
-                    field.put("description", "Choose one, or type your own.");
-                    required.add(name);
-                } else if (editable.isSuggested()) {
-                    // Shown as a button, with a box for the user's own words under it (asked for by the user,
-                    // 2026-11-21: the catalogue's accept a button again, as classify_kinds' was, not a prefilled box).
-                    field.put("examples", editable.suggested());
-                    field.put("description", "Choose it, or type your own; left empty, it stands.");
-                } else {
-                    // Prefilled with the proposal, which the field's description doesn't repeat.
-                    field.put("default", editable.proposed());
-                    field.put("description", PROPOSAL_STANDS);
-                }
+                // Prefilled with the proposal, which the field's description doesn't repeat.
+                field.put("default", editable.proposed());
+                field.put("description", PROPOSAL_STANDS);
                 properties.put(name, field);
             });
         }
@@ -1876,11 +1922,55 @@ public class Consent {
     // Each editable value as answered, or the proposal where the answer is empty.
     private static Map<String, String> settled(final Map<String, Editable> editable, final Map<String, Object> answer) {
         final Map<String, String> settled = new LinkedHashMap<>();
-        editable.forEach((name, value) -> settled.put(name, NullSafe.nonBlankStringElse(
-                NullSafe.trim(answer.get(name) == null
+        editable.forEach((name, value) -> settled.put(name, NullSafe.nonBlankStringElse(value.isSuggested()
+                ? ownAnswer(answer, name, ANOTHER_ANSWER)
+                : NullSafe.trim(answer.get(name) == null
                         ? null
                         : String.valueOf(answer.get(name))), value.proposed())));
         return settled;
+    }
+
+    // A question offering answers to choose, put in a form's properties (decided by the user 2026-12-18): a choice of
+    // the answers and, last, [#ANOTHER_ANSWER], which shows the box for the user's own words under it
+    // ([#TYPED_FOR]), as the EventSource forms' "Another value" does; the first answer chosen to start, unless none
+    // is chosen for the user.
+    private static void ownAnswerChoice(final Map<String, Object> properties,
+                                        final String key,
+                                        final String title,
+                                        final List<String> answers,
+                                        final Another another,
+                                        final boolean firstChosen) {
+        final List<String> options = new ArrayList<>(answers);
+        options.remove(another.option());
+        options.add(another.option());
+        final Map<String, Object> choice = new LinkedHashMap<>();
+        choice.put("type", "string");
+        choice.put("title", title);
+        if (firstChosen) {
+            choice.put("default", options.getFirst());
+        }
+        choice.put("oneOf", options.stream().map(option -> openChoice(option, null)).toList());
+        properties.put(key, choice);
+        final Map<String, Object> typed = new LinkedHashMap<>();
+        typed.put("type", "string");
+        typed.put("title", another.option());
+        FormPlaceholders.put(typed, another.placeholder());
+        typed.put(TYPED_FOR, Map.of("field", key, "options", List.of(another.option())));
+        properties.put(key + TYPED_SUFFIX, typed);
+    }
+
+    // The answer to a question of [#ownAnswerChoice]: the user's own words where they chose its last option (or
+    // chose nothing and typed), else the answer chosen, which a client showing the choice as a text box may hold the
+    // user's own words in; null for none.
+    private static String ownAnswer(final Map<String, Object> content, final String key, final String another) {
+        final String chosen = NullSafe.trim(NullSafe.get(content.get(key), String::valueOf));
+        final String typed = NullSafe.trim(NullSafe.get(content.get(key + TYPED_SUFFIX), String::valueOf));
+        if (another.equals(chosen) || NullSafe.isBlankString(chosen)) {
+            return NullSafe.isBlankString(typed)
+                    ? null
+                    : typed;
+        }
+        return chosen;
     }
 
     /// What the agent is told when a form wasn't accepted. A form closed or run out without an answer (cancel) is
@@ -2059,7 +2149,7 @@ public class Consent {
                 return placeholder;
             }
             return isSuggested()
-                    ? OWN_ANSWER
+                    ? FormPlaceholders.of(null, "your answer")
                     : FormPlaceholders.of(proposed, FormPlaceholders.purposeOf(title));
         }
 
@@ -2075,6 +2165,17 @@ public class Consent {
     /// @param theirs   What the user settled on.
     public record Change(String proposed, String theirs) {
 
+    }
+
+    /// The last option of a question offering answers to choose, showing the box for the user's own answer (decided
+    /// by the user 2026-12-18, from chat 243: never a text box standing alone under the options).
+    ///
+    /// @param option      The option, saying what the user's own answer is, e.g. `Another date`.
+    /// @param placeholder Its box's placeholder ([FormPlaceholders]), e.g. `yyyy-MM-dd (another date)`.
+    public record Another(String option, String placeholder) {
+
+        /// Another answer, of any kind.
+        public static final Another ANSWER = new Another(ANOTHER_ANSWER, ANOTHER_ANSWER);
     }
 
     /// A choice the user makes in an approval or confirmation beside agreeing to it, e.g. whether promotion tidies
@@ -2429,7 +2530,7 @@ public class Consent {
 
         /// @param key         The value's key, as given to [#withEditable] or [#withSuggested].
         /// @param placeholder Its field's placeholder ([FormPlaceholders]), e.g. `Rename Send-Send to Send-Mail (your
-        ///                    changes; leave empty to accept)`.
+        ///                    changes)`.
         /// @return This request, the value's field showing it; as it was where it has no such value.
         public Request withPlaceholder(final String key, final String placeholder) {
             final Editable was = editable.get(key);
