@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -50,6 +51,33 @@ class TestUserActionsUi {
         assertThat(UserActionsUi.labelMarkdown("Open <it> & see", null)).isEqualTo("Open \\<it\\> \\& see");
         assertThat(UserActionsUi.labelMarkdown("Open something else", pipeline)).isEqualTo("Open something else");
         assertThat(UserActionsUi.labelMarkdown(null, pipeline)).isEmpty();
+    }
+
+    @Test
+    void aProcessorFiltersButtonAsksFirstWhileItsStepsToDoFirstAreNotDone() {
+        // Seen in testing: filters enabled before the index they write to was dropped, the card's "Do first" passed
+        // over.
+        final String request = "Elasticsearch request, for the cluster admin to copy";
+        final String otherButton = "Enable processor filter 167 on pipeline 'Azure-Audit-V1.0-EVENTS Messaging V1.0'";
+        final String condition = "filter 167 has processed what the build processed again";
+        final List<String> after = List.of(request, otherButton, condition);
+
+        assertThat(UserActionsUi.stepsNotDone(UserActionsUi.ENABLE_PROCESSOR_FILTER, after, Set.of()))
+                .containsExactly(request, otherButton, condition);
+        // Another button of the card, once used, is left out; a condition in words is always given.
+        assertThat(UserActionsUi.stepsNotDone(UserActionsUi.ENABLE_PROCESSOR_FILTER, after, Set.of(otherButton)))
+                .containsExactly(request, condition);
+        assertThat(UserActionsUi.stepsNotDone(UserActionsUi.DISABLE_PROCESSOR_FILTER, List.of(otherButton),
+                Set.of(otherButton))).isEmpty();
+        // Nothing to do first, or a button that isn't a processor filter's: nothing is asked.
+        assertThat(UserActionsUi.stepsNotDone(UserActionsUi.ENABLE_PROCESSOR_FILTER, List.of(), Set.of())).isEmpty();
+        assertThat(UserActionsUi.stepsNotDone(UserActionsUi.ENABLE_PROCESSOR_FILTER, null, null)).isEmpty();
+        assertThat(UserActionsUi.stepsNotDone(UserActionsUi.OPEN_DOCUMENT, after, Set.of())).isEmpty();
+
+        assertThat(UserActionsUi.doFirstQuestion(UserActionsUi.ENABLE_PROCESSOR_FILTER, List.of(request, "it ran.")))
+                .isEqualTo("Before enabling: " + request + "; it ran. Enable anyway?");
+        assertThat(UserActionsUi.doFirstQuestion(UserActionsUi.DISABLE_PROCESSOR_FILTER, List.of(condition)))
+                .isEqualTo("Before disabling: " + condition + ". Disable anyway?");
     }
 
     @Test

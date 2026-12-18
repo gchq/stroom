@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 /// The actions an MCP tool's result can offer the user as buttons, as the server sends them (see the server's
@@ -236,6 +237,47 @@ final class UserActionsUi {
             return "Apply to dashboard";
         }
         return "Do it";
+    }
+
+    /// The steps a processor filter's button says to do first that aren't done yet, which it asks the user about
+    /// before it does anything (decided by the user; seen in testing: filters enabled before the index they write to
+    /// was dropped, the card's "Do first" passed over). A step that is another button of the card is left
+    /// out once that button has been used; a condition in words is always given, as Stroom can't tell whether it
+    /// holds.
+    ///
+    /// @param action     The action.
+    /// @param after      What its card says to do first, in order: other buttons' labels, or conditions.
+    /// @param doneLabels The labels of the card's buttons that have been used.
+    /// @return The steps not done yet, in order: none if the action is not a processor filter's.
+    static List<String> stepsNotDone(final String action, final List<String> after, final Set<String> doneLabels) {
+        final List<String> notDone = new ArrayList<>();
+        if (!ENABLE_PROCESSOR_FILTER.equals(action) && !DISABLE_PROCESSOR_FILTER.equals(action)) {
+            return notDone;
+        }
+        for (final String step : NullSafe.list(after)) {
+            if (step != null && !step.isBlank() && !NullSafe.set(doneLabels).contains(step)) {
+                notDone.add(step.strip());
+            }
+        }
+        return notDone;
+    }
+
+    /// @param action A processor filter's action.
+    /// @param steps  The steps not done yet ([#stepsNotDone(String, List, Set)]), not empty.
+    /// @return The question asked before the button does it.
+    static String doFirstQuestion(final String action, final List<String> steps) {
+        final boolean disable = DISABLE_PROCESSOR_FILTER.equals(action);
+        final List<String> said = new ArrayList<>();
+        for (final String step : steps) {
+            said.add(step.endsWith(".")
+                    ? step.substring(0, step.length() - 1)
+                    : step);
+        }
+        return (disable
+                ? "Before disabling: "
+                : "Before enabling: ") + String.join("; ", said) + ". " + (disable
+                ? "Disable"
+                : "Enable") + " anyway?";
     }
 
     /// Quotes text as a StroomQL string, e.g. a Visualisation's name in a show clause.

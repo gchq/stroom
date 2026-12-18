@@ -3628,6 +3628,60 @@ public class AskStroomAiPresenter
             onReviewNewInstructions(messageId, actionId);
             return;
         }
+        // A processor filter's button whose steps to do first aren't all done asks before it does anything.
+        final List<String> notDone = UserActionsUi.stepsNotDone(action,
+                stringList(AiToolMessages.getArray(findUserAction(messageId, actionId), "after")),
+                doneUserActionLabels(messageId));
+        if (!notDone.isEmpty()) {
+            ConfirmEvent.fire(this, UserActionsUi.doFirstQuestion(action, notDone), ok -> {
+                if (ok && currentChat != null) {
+                    doUserAction(button, messageId, actionId);
+                }
+            });
+            return;
+        }
+        doUserAction(button, messageId, actionId);
+    }
+
+    // The labels of a card's buttons that have been used.
+    private Set<String> doneUserActionLabels(final int messageId) {
+        final Set<String> done = new HashSet<>();
+        final AiChatMessage msg = renderedMessages.get(messageId);
+        final JSONArray actions = msg == null
+                ? null
+                : AiToolMessages.getArray(msg.getMessage(), "userActions");
+        if (actions == null) {
+            return done;
+        }
+        for (int i = 0; i < actions.size(); i++) {
+            final JSONObject action = actions.get(i).isObject();
+            if (action != null && "DONE".equals(AiToolMessages.getString(action.toString(), "status"))) {
+                NullSafe.consume(AiToolMessages.getString(action.toString(), "label"), done::add);
+            }
+        }
+        return done;
+    }
+
+    // The strings of a JSON array, or none.
+    private static List<String> stringList(final JSONArray array) {
+        final List<String> strings = new ArrayList<>();
+        if (array == null) {
+            return strings;
+        }
+        for (int i = 0; i < array.size(); i++) {
+            final JSONString item = array.get(i).isString();
+            if (item != null) {
+                strings.add(item.stringValue());
+            }
+        }
+        return strings;
+    }
+
+    // Does what a user action's button does, on the server, and shows what came of it.
+    private void doUserAction(final Element button, final int messageId, final String actionId) {
+        if (currentChat == null) {
+            return;
+        }
         button.setAttribute("disabled", "disabled");
         askStroomAiClient.doUserAction(currentChat.getId(), messageId, actionId, result -> {
             if (result.isDone() && result.getCreateQueryText() != null) {
