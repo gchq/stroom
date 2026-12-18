@@ -146,6 +146,8 @@ public class TestTraceDb {
 
         try (final TraceDb db = TraceDb.create(dbPath1, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, DOC, false)) {
             db.merge(dbPath2);
+            // Both dbs hold the same spans, so the merged db has each once
+            assertThat(db.count()).isEqualTo(166);
         }
     }
 
@@ -446,9 +448,7 @@ public class TestTraceDb {
     private void testWrite(final Path dbDir,
                            final TraceSettings settings) {
         try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, getDoc(settings), false)) {
-            SpanDataLoaderTestUtil.load(span -> {
-                insertData(db);
-            });
+            insertData(db);
         }
     }
 
