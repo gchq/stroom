@@ -18,6 +18,7 @@ package stroom.index.impl;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -142,6 +143,15 @@ public interface IndexShardWriterCache {
     /// @return The facts, which are [SlotFacts#NONE] if it has no slot.
     default SlotFacts getSlotFacts(final long indexShardId) {
         return SlotFacts.NONE;
+    }
+
+    /// Says which volumes are suspect on this node: those on which a slot has a call to its shard's files that
+    /// has hung (D7). New shards keep off them, and their shards don't count towards a partition's cap. Worked
+    /// out from the slots each time, so a volume is no longer suspect once its hung calls return.
+    ///
+    /// @return The ids of the suspect volumes.
+    default Set<Integer> getSuspectVolumeIds() {
+        return Set.of();
     }
 
     /// Deletes documents from a shard from within a use of it, e.g. a task's purge before it writes (D3). The

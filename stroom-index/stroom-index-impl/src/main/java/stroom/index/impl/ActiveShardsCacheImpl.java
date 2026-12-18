@@ -24,17 +24,21 @@ import stroom.index.shared.IndexShardKey;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.node.api.NodeInfo;
 import stroom.security.api.SecurityContext;
+import stroom.util.HasHealthCheck;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
+import com.codahale.metrics.health.HealthCheck;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
+import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 
 @Singleton
-public class ActiveShardsCacheImpl implements ActiveShardsCache {
+public class ActiveShardsCacheImpl implements ActiveShardsCache, HasHealthCheck {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ActiveShardsCacheImpl.class);
 
@@ -101,6 +105,29 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
     @Override
     public void clear() {
         cache.clear();
+    }
+
+    /// The health of indexing into this node's partitions: unhealthy while any partition can't have a shard made
+    /// that it needs, as it is at its cap or past its allowance for field type clashes, so that its tasks fail
+    /// and are tried again until an operator fixes the cause, naming each with its CORRUPT shards to delete.
+    ///
+    /// @return The result.
+    @Override
+    public HealthCheck.Result getHealth() {
+        final Map<String, String> limited = new TreeMap<>();
+        cache.forEach((indexShardKey, activeShards) -> activeShards.describeLimitReached()
+                .ifPresent(reason -> limited.put(indexShardKey.toString(), reason)));
+        final HealthCheck.ResultBuilder builder = HealthCheck.Result.builder();
+        if (limited.isEmpty()) {
+            builder.healthy();
+        } else {
+            builder.unhealthy()
+                    .withMessage(limited.size() + " index partition(s) can't have the new shards they need made, so "
+                                 + "their tasks fail and are tried again until the cause is fixed");
+        }
+        return builder
+                .withDetail("partitions", limited)
+                .build();
     }
 
     private ActiveShards create(final IndexShardKey indexShardKey) {

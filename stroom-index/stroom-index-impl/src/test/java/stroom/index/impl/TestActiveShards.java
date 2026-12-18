@@ -28,12 +28,17 @@ import stroom.index.shared.IndexShardKey;
 import stroom.index.shared.IndexVolume;
 import stroom.index.shared.IndexVolume.VolumeType;
 import stroom.index.shared.IndexVolume.VolumeUseState;
+import stroom.index.shared.LuceneVersion;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.api.NodeInfo;
 import stroom.node.mock.MockNodeInfo;
 import stroom.task.api.TaskTerminatedException;
+import stroom.util.concurrent.ThreadUtil;
+import stroom.util.time.StroomDuration;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,6 +67,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -69,6 +76,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -504,6 +512,15 @@ class TestActiveShards {
                 .isInstanceOf(IndexException.class)
                 .hasMessageContaining("the most allowed");
         assertThat(countShards()).isEqualTo(2);
+        // Listed by the health check, naming the CORRUPT shards to delete once the cause is fixed, once the
+        // shards are next chosen from the database.
+        assertThat(activeShards.describeLimitReached()).hasValueSatisfying(reason -> assertThat(reason)
+                .contains("the most allowed"));
+        clockOffsetMs.addAndGet(ActiveShards.DEFAULT_SHARD_LIST_REFRESH.toMillis());
+        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument())).isInstanceOf(IndexException.class);
+        assertThat(activeShards.describeLimitReached()).hasValueSatisfying(reason -> assertThat(reason)
+                .contains("the most allowed", "its tasks fail", "CORRUPT shards", "[1, 2]"));
+        clockOffsetMs.addAndGet(-ActiveShards.DEFAULT_SHARD_LIST_REFRESH.toMillis());
 
         // Made again, e.g. as the index changed, it makes no more while they were marked within the day.
         clockOffsetMs.addAndGet(Duration.ofHours(23).toMillis());
@@ -644,6 +661,9 @@ class TestActiveShards {
                 .isNotInstanceOf(DocumentRefusedException.class)
                 .hasMessageContaining("most that field type clashes may make");
         assertThat(countShards()).isEqualTo(4);
+        // Listed by the health check, as its tasks fail until an operator changes the index.
+        assertThat(activeShards.describeLimitReached())
+                .hasValueSatisfying(reason -> assertThat(reason).contains("field type clashes"));
     }
 
     @Test
@@ -665,6 +685,8 @@ class TestActiveShards {
         // The types it had before still go to their shards.
         addTyped(activeShards, "a");
         assertThat(typedAdds(1)).isEqualTo(2);
+        // Its documents are refused, not its tasks failed, so the health check doesn't list it.
+        assertThat(activeShards.describeLimitReached()).isEmpty();
     }
 
     @Test
@@ -713,7 +735,7 @@ class TestActiveShards {
 
         // At most once, a second after the broken shards left, and still at the cap.
         Mockito.verify(dao, atMost(1)).findShardsToChoose(any(), any(), any());
-        Mockito.verify(creator, never()).createIndexShard(any(), any());
+        Mockito.verify(creator, never()).createIndexShard(any(), any(), any(), any());
         Mockito.verify(anotherIndexShardWriter, times(30)).addDocument(any());
     }
 
@@ -774,6 +796,112 @@ class TestActiveShards {
                 Duration.ofMillis(600), ActiveShards.DEFAULT_SHARD_LIST_REFRESH, this::now))
                 .isInstanceOf(IndexException.class)
                 .hasMessageContaining("fewer than one");
+    }
+
+    @Test
+    void testShardsOnASuspectVolume_notCountedSoAReplacementIsMadeElsewhere() {
+        // At the cap: a shard whose open has hung, and one marked corrupt today, both on volume 1.
+        final long hung = createShard(1, nodeInfo.getThisNodeName());
+        indexShardDao.markCorrupt(createShard(1, nodeInfo.getThisNodeName()), null, "checksum failed");
+        Mockito.when(indexShardWriterCache.getSlotFacts(anyLong())).thenAnswer(invocation ->
+                invocation.<Long>getArgument(0) == hung
+                        ? new SlotFacts(State.CLOSED, null, true)
+                        : SlotFacts.NONE);
+        Mockito.when(indexShardWriterCache.getSuspectVolumeIds()).thenReturn(Set.of(1));
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        final MockIndexShardCreator creator = Mockito.spy(new MockIndexShardCreator(() -> tempDir, indexShardDao));
+        final ActiveShards activeShards = createActiveShards(creator);
+
+        activeShards.addDocument(new IndexDocument());
+
+        // Neither counts, as the volume is suspect, so the replacement is made, on another volume.
+        assertThat(countShards()).isEqualTo(3);
+        Mockito.verify(creator).createIndexShard(any(), any(), eq(Set.of(1)), any());
+        Mockito.verify(anotherIndexShardWriter).addDocument(any());
+        assertThat(activeShards.describeLimitReached()).isEmpty();
+    }
+
+    @Test
+    void testCorruptShardsDeleted_partitionNoLongerListedWithoutAnotherDocument() {
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            indexShardDao.markCorrupt(invocation.<Long>getArgument(0), null, "checksum failed");
+            throw new ShardBrokenException("marked as corrupt");
+        });
+        final ActiveShards activeShards = createActiveShards();
+        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument())).isInstanceOf(IndexException.class);
+        assertThat(activeShards.describeLimitReached()).isPresent();
+
+        // An operator deletes them once the cause is fixed, and no document comes meanwhile.
+        indexShardDao.setStatus(1L, IndexShardStatus.DELETED);
+        indexShardDao.setStatus(2L, IndexShardStatus.DELETED);
+        clockOffsetMs.addAndGet(ActiveShards.DEFAULT_SHARD_LIST_REFRESH.toMillis());
+
+        assertThat(activeShards.describeLimitReached()).isEmpty();
+    }
+
+    @Test
+    void testShardOnASuspectVolumeHangs_noLongerCountedAsItLeaves() {
+        // At the cap: the chosen shard, and one marked corrupt today on the same volume.
+        final long chosen = createShard(1, nodeInfo.getThisNodeName());
+        indexShardDao.markCorrupt(createShard(1, nodeInfo.getThisNodeName()), null, "checksum failed");
+        final AtomicBoolean hungNow = new AtomicBoolean();
+        Mockito.when(indexShardWriterCache.getSlotFacts(anyLong())).thenAnswer(invocation ->
+                invocation.<Long>getArgument(0) == chosen && hungNow.get()
+                        ? new SlotFacts(State.OPEN, null, true)
+                        : SlotFacts.NONE);
+        Mockito.when(indexShardWriterCache.getSuspectVolumeIds()).thenAnswer(invocation -> hungNow.get()
+                ? Set.of(1)
+                : Set.of());
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            if (invocation.<Long>getArgument(0) == chosen && hungNow.get()) {
+                throw new ShardBusyException("a flush is running");
+            }
+            return anotherIndexShardWriter;
+        });
+        final MockIndexShardCreator creator = Mockito.spy(new MockIndexShardCreator(() -> tempDir, indexShardDao));
+        final ActiveShards activeShards = createActiveShards(creator);
+        activeShards.addDocument(new IndexDocument());
+        hungNow.set(true);
+
+        // At once, rather than refused at the cap until the shards are next chosen, which fails the document.
+        activeShards.addDocument(new IndexDocument());
+
+        Mockito.verify(creator).createIndexShard(any(), any(), eq(Set.of(1)), any());
+        Mockito.verify(anotherIndexShardWriter, times(2)).addDocument(any());
+    }
+
+    @Test
+    void testShardFoundCorrupt_itsReplacementAvoidsItsVolume() {
+        createShard(3, nodeInfo.getThisNodeName());
+        // Found corrupt as it opens, before the database says so.
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            if (invocation.<Long>getArgument(0) == 1L) {
+                throw new ShardBrokenException("unreadable index");
+            }
+            return anotherIndexShardWriter;
+        });
+        final MockIndexShardCreator creator = Mockito.spy(new MockIndexShardCreator(() -> tempDir, indexShardDao));
+        final ActiveShards activeShards = createActiveShards(creator);
+
+        activeShards.addDocument(new IndexDocument());
+
+        Mockito.verify(creator).createIndexShard(any(), any(), any(), eq(Set.of(3)));
+        Mockito.verify(anotherIndexShardWriter).addDocument(any());
+    }
+
+    @Test
+    void testShardsMarkedCorrupt_theirVolumesAvoidedForADay() {
+        indexShardDao.markCorrupt(createShard(4, nodeInfo.getThisNodeName()), null, "today");
+        indexShardDao.setClock(() -> now() - Duration.ofHours(25).toMillis());
+        indexShardDao.markCorrupt(createShard(5, nodeInfo.getThisNodeName()), null, "two days ago");
+        indexShardDao.setClock(this::now);
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        final MockIndexShardCreator creator = Mockito.spy(new MockIndexShardCreator(() -> tempDir, indexShardDao));
+        final ActiveShards activeShards = createActiveShards(creator);
+
+        activeShards.addDocument(new IndexDocument());
+
+        Mockito.verify(creator).createIndexShard(any(), any(), any(), eq(Set.of(4)));
     }
 
     @Test
@@ -1527,6 +1655,26 @@ class TestActiveShards {
         return createActiveShards(1);
     }
 
+    private ActiveShards createActiveShards(final IndexShardCreator creator) {
+        return new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao, creator, 1, 100, indexShardKey,
+                Duration.ofMillis(300), Duration.ofMillis(600), ActiveShards.DEFAULT_SHARD_LIST_REFRESH, this::now);
+    }
+
+    // A closed, empty shard on a local volume with an id, by which the volume choice knows it.
+    private long createShard(final int volumeId, final String nodeName) {
+        final IndexVolume volume = IndexVolume.builder()
+                .id(volumeId)
+                .bytesUsed(0L)
+                .bytesTotal(1000L)
+                .state(VolumeUseState.ACTIVE)
+                .volumeType(VolumeType.LOCAL)
+                .build();
+        final IndexShard indexShard = indexShardDao.create(indexShardKey, volume, nodeName,
+                LuceneVersionUtil.CURRENT_LUCENE_VERSION.getDisplayValue());
+        indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.CLOSED);
+        return indexShard.getId();
+    }
+
     void runTest(
             final IndexShardStatus status,
             final IndexVolume.Builder indexVolumeBuilder,
@@ -1566,5 +1714,123 @@ class TestActiveShards {
     interface WriterSource {
 
         IndexShardWriter getOrOpenWriter(long indexShardId);
+    }
+
+
+    @Nested
+    class OnNodes {
+
+        private final IndexShardKey partition = new IndexShardKey(ShardNodes.INDEX_UUID, AllPartition.INSTANCE);
+        private final AtomicReference<IndexWriterConfig> config = new AtomicReference<>(new IndexWriterConfig());
+        private ShardNodes shardNodes;
+
+        @BeforeEach
+        void setUpNodes() {
+            shardNodes = new ShardNodes(tempDir, config::get);
+        }
+
+        @AfterEach
+        void tearDownNodes() {
+            shardNodes.close();
+        }
+
+        @Test
+        void testHungSharedVolume_replacementGoesToAnotherVolume() {
+            // So that the hung sync is seen within the test.
+            config.set(withFlushTimeout(StroomDuration.ofMillis(200)));
+            final ShardNodes.Node node = shardNodes.addNode("nodeA");
+            // With the shard written to, the cap of 2 is reached while the shards of volume 1 count. On a volume
+            // of its own, as new shards avoid the volume of one marked corrupt today.
+            final IndexShard corrupt = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(3));
+            shardNodes.store().markCorrupt(corrupt.getId(), null, "checksum failed");
+            final ActiveShards activeShards = activeShardsOn(node, ShardNodes.sharedVolume(1),
+                    ShardNodes.sharedVolume(2));
+            activeShards.addDocument(ShardNodes.document());
+            final long first = activeShards.getChosenShardIds().getFirst();
+            assertThat(volumeOf(first)).isEqualTo(1);
+            final Fault flush = shardNodes.lucene().volume(1).get(WriterFaults.Op.FLUSH);
+            flush.hang();
+            try {
+                node.writerCache().flushInBackground(first);
+                flush.awaitInFlight(1);
+                awaitTrue(() -> node.writerCache().getSuspectVolumeIds().contains(1));
+                clockOffsetMs.addAndGet(ActiveShards.LEAST_CHOICE_INTERVAL.toMillis());
+
+                activeShards.addDocument(ShardNodes.document());
+
+                // The hung shard leaves, and its volume, being suspect, neither counts its shards nor gets the
+                // next shard.
+                final long replacement = activeShards.getChosenShardIds().getFirst();
+                assertThat(replacement).isNotEqualTo(first);
+                assertThat(volumeOf(replacement)).isEqualTo(2);
+                assertThat(countShards(shardNodes.store())).isEqualTo(3);
+            } finally {
+                flush.release();
+            }
+        }
+
+        @Test
+        void testThreeNodesOnOneSharedPartition_eachWritesAShardOfItsOwn() {
+            final IndexVolume volume = ShardNodes.sharedVolume(1);
+            final List<ActiveShards> nodes = Stream.of("nodeA", "nodeB", "nodeC")
+                    .map(name -> activeShardsOn(shardNodes.addNode(name), volume))
+                    .toList();
+
+            for (int round = 0; round < 5; round++) {
+                for (final ActiveShards activeShards : nodes) {
+                    activeShards.addDocument(ShardNodes.document());
+                }
+            }
+
+            // Each holds the lease on the shard it writes, which the others neither use nor count, so each made
+            // one of its own, and no more.
+            final Set<Long> written = new HashSet<>();
+            nodes.forEach(activeShards -> written.addAll(activeShards.getChosenShardIds()));
+            assertThat(written).hasSize(3);
+            assertThat(countShards(shardNodes.store())).isEqualTo(3);
+        }
+
+        // Makes new shards on the first of the volumes the volume choice leaves, as IndexVolumeServiceImpl does.
+        private ActiveShards activeShardsOn(final ShardNodes.Node node, final IndexVolume... volumes) {
+            final IndexShardCreator creator = new IndexShardCreator() {
+                @Override
+                public IndexShard createIndexShard(final IndexShardKey indexShardKey,
+                                                   final String ownerNodeName,
+                                                   final Set<Integer> suspectVolumeIds,
+                                                   final Set<Integer> avoidedVolumeIds) {
+                    final List<IndexVolume> left = IndexVolumeServiceImpl.keepOffSuspectAndAvoided(
+                            List.of(volumes), suspectVolumeIds, avoidedVolumeIds);
+                    if (left.isEmpty()) {
+                        throw new IndexException("Every volume is suspect");
+                    }
+                    return shardNodes.store().create(indexShardKey, left.getFirst(), ownerNodeName,
+                            LuceneVersionUtil.getCurrentVersion());
+                }
+
+                @Override
+                public void setIndexVersion(final LuceneVersion indexVersion) {
+                }
+            };
+            return new ActiveShards(node::name, node.writerCache(), shardNodes.dao().dao(), creator, 1, 1000,
+                    partition, Duration.ofMillis(300), Duration.ofMillis(600),
+                    ActiveShards.DEFAULT_SHARD_LIST_REFRESH, TestActiveShards.this::now);
+        }
+
+        private int volumeOf(final long indexShardId) {
+            return shardNodes.store().fetch(indexShardId).orElseThrow().getVolume().getId();
+        }
+
+        private IndexWriterConfig withFlushTimeout(final StroomDuration flushTimeout) {
+            return new IndexWriterConfig(null, StroomDuration.ZERO, null, null, null, null, flushTimeout, null, null,
+                    null, null, null);
+        }
+
+        private void awaitTrue(final BooleanSupplier condition) {
+            final long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (!condition.getAsBoolean()) {
+                assertThat(System.nanoTime()).as("Condition not met within 10s").isLessThan(deadline);
+                ThreadUtil.sleep(10);
+            }
+        }
     }
 }

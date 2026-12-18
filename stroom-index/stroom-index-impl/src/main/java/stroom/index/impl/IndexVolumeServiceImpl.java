@@ -721,6 +721,14 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
 
     @Override
     public IndexVolume selectVolume(final String groupName, final String nodeName) {
+        return selectVolume(groupName, nodeName, Set.of(), Set.of());
+    }
+
+    @Override
+    public IndexVolume selectVolume(final String groupName,
+                                    final String nodeName,
+                                    final Set<Integer> suspectVolumeIds,
+                                    final Set<Integer> avoidedVolumeIds) {
         List<IndexVolume> indexVolumes;
 
         // Make sure the default group and vols exist
@@ -736,6 +744,14 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
         }
 
         indexVolumes = preferSharedVolumes(removeIneligibleVolumes(indexVolumes));
+        if (!indexVolumes.isEmpty()) {
+            indexVolumes = keepOffSuspectAndAvoided(indexVolumes, suspectVolumeIds, avoidedVolumeIds);
+            if (indexVolumes.isEmpty()) {
+                throw new IndexException("Unable to make a new shard in index volume group '" + groupName
+                                         + "' for node " + nodeName + " as every volume that could take it is "
+                                         + "suspect, as work on it has hung");
+            }
+        }
 
         if (!indexVolumes.isEmpty()) {
             indexVolumes.sort(Comparator.nullsFirst(Comparator.comparing(IndexVolume::getPath)));
@@ -776,6 +792,22 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
                     .filter(indexVolume -> VolumeUseState.ACTIVE.equals(indexVolume.getState()))
                     .collect(Collectors.toList());
         }
+    }
+
+    // Of volumes of one kind, leaves out the suspect ones, and the ones to avoid while any other is left, e.g.
+    // those on which a shard of the partition was marked CORRUPT in the last day. Empty if every one is suspect.
+    static List<IndexVolume> keepOffSuspectAndAvoided(final List<IndexVolume> indexVolumes,
+                                                      final Set<Integer> suspectVolumeIds,
+                                                      final Set<Integer> avoidedVolumeIds) {
+        final List<IndexVolume> notSuspect = indexVolumes.stream()
+                .filter(indexVolume -> !suspectVolumeIds.contains(indexVolume.getId()))
+                .collect(Collectors.toList());
+        final List<IndexVolume> notAvoided = notSuspect.stream()
+                .filter(indexVolume -> !avoidedVolumeIds.contains(indexVolume.getId()))
+                .collect(Collectors.toList());
+        return notAvoided.isEmpty()
+                ? notSuspect
+                : notAvoided;
     }
 
     // A group may hold shared and local volumes. New shards go to its shared volumes when it has any that can

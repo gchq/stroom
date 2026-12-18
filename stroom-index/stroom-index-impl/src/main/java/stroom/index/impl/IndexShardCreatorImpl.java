@@ -34,6 +34,7 @@ import jakarta.inject.Inject;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 
 public class IndexShardCreatorImpl implements IndexShardCreator {
 
@@ -63,12 +64,15 @@ public class IndexShardCreatorImpl implements IndexShardCreator {
 
     @Override
     public IndexShard createIndexShard(final IndexShardKey indexShardKey,
-                                       final String ownerNodeName) {
+                                       final String ownerNodeName,
+                                       final Set<Integer> suspectVolumeIds,
+                                       final Set<Integer> avoidedVolumeIds) {
         return securityContext.asProcessingUserResult(() -> {
             final LuceneIndexDoc index = luceneIndexDocCache.get(
                     new DocRef(LuceneIndexDoc.TYPE, indexShardKey.getIndexUuid()));
             final String volGroupName = index.getVolumeGroupName();
-            final IndexVolume indexVolume = indexVolumeService.selectVolume(volGroupName, ownerNodeName);
+            final IndexVolume indexVolume = indexVolumeService.selectVolume(volGroupName, ownerNodeName,
+                    suspectVolumeIds, avoidedVolumeIds);
 
             // Test the validity of the volume path.
             final Path path = pathCreator.toAppPath(indexVolume.getPath());

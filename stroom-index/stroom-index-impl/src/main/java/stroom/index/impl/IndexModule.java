@@ -62,9 +62,11 @@ public class IndexModule extends AbstractModule {
         GuiceUtil.buildMultiBinder(binder(), ProcessorTaskListener.class)
                 .addBinding(IndexShardTaskListener.class);
         bind(ActiveShardsCache.class).to(ActiveShardsCacheImpl.class);
-        // Lists the shards whose work has hung, and says if the sweep has stopped running.
+        // Lists the shards whose work has hung, the volumes that are suspect, and says if the sweep has stopped
+        // running, and lists the partitions that can't have the new shards they need made.
         HasHealthCheckBinder.create(binder())
-                .bind(IndexShardWriterCacheImpl.class);
+                .bind(IndexShardWriterCacheImpl.class)
+                .bind(ActiveShardsCacheImpl.class);
 
         GuiceUtil.buildMultiBinder(binder(), Clearable.class)
                 .addBinding(LuceneIndexDocCacheImpl.class)

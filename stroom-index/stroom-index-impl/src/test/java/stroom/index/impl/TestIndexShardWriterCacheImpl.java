@@ -2134,6 +2134,64 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
+        void testHungFlush_makesItsVolumeSuspectUntilItReturns() {
+            // So that the hung sync is seen within the test.
+            faultConfig.set(config(StroomDuration.ofMillis(200), null, null, null, null, null));
+            final IndexShardWriterCacheImpl writerCache = nodeA.writerCache();
+            final IndexShard hung = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            final IndexShard other = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(2));
+            assertThat(ShardNodes.add(nodeA, hung)).isEqualTo(AddOutcome.ADDED);
+            assertThat(ShardNodes.add(nodeA, other)).isEqualTo(AddOutcome.ADDED);
+            final Fault flush = shardNodes.lucene().volume(1).get(WriterFaults.Op.FLUSH);
+            flush.hang();
+            writerCache.flushInBackground(hung.getId());
+            flush.awaitInFlight(1);
+
+            waitFor(() -> writerCache.getSuspectVolumeIds().equals(Set.of(1)));
+            assertThat(writerCache.getHealth().getDetails().get("suspectVolumes")).isEqualTo(Set.of(1));
+
+            flush.release();
+            waitFor(() -> writerCache.getSuspectVolumeIds().isEmpty());
+        }
+
+        @Test
+        void testSlowCloseWithinItsLimit_makesNoVolumeSuspect() {
+            // Well above the close's time, so that a pause of the test can't make it hung.
+            faultConfig.set(config(StroomDuration.ofSeconds(5), null, null, null, null, null));
+            final IndexShardWriterCacheImpl writerCache = nodeA.writerCache();
+            final IndexShard shard = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            assertThat(ShardNodes.add(nodeA, shard)).isEqualTo(AddOutcome.ADDED);
+            final Fault close = shardNodes.lucene().volume(1).get(WriterFaults.Op.CLOSE);
+            close.delay(Duration.ofMillis(200));
+
+            writerCache.closeIfCurrent(writerCache.getIfPresent(shard.getId()).orElseThrow());
+
+            close.awaitInFlight(1);
+            // Looked at until the close ends: slow, but never hung, so never suspect.
+            final long deadline = System.nanoTime() + HANG_LIMIT.toNanos();
+            while (writerCache.getSlot(shard.getId()).getState() != State.CLOSED) {
+                assertThat(writerCache.getSuspectVolumeIds()).isEmpty();
+                assertThat(System.nanoTime()).isLessThan(deadline);
+                ThreadUtil.sleep(10);
+            }
+        }
+
+        @Test
+        void testHungOpen_knowsItsVolume() {
+            final IndexShard shard = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(3));
+            final Fault open = shardNodes.lucene().volume(3).get(WriterFaults.Op.OPEN);
+            open.hang();
+
+            assertThat(nodeA.writerCache().addDocument(shard.getId(), ShardNodes.document(), IndexRunTracker.NONE)
+                    .outcome()).isEqualTo(AddOutcome.BUSY);
+
+            // Known before its first file call, so a hang there makes the volume suspect.
+            open.awaitInFlight(1);
+            assertThat(nodeA.writerCache().getSlot(shard.getId()).getFileCalls().getVolumeId()).isEqualTo(3);
+            open.release();
+        }
+
+        @Test
         void testCeilingClose_passesOverAWriterWhoseWorkHasHung() {
             // So that the hung sync is seen within the test.
             faultConfig.set(config(StroomDuration.ofMillis(200), null, null, null, null, 50));

@@ -27,6 +27,21 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class FileCalls {
 
     private final Set<InFlight> inFlight = ConcurrentHashMap.newKeySet();
+    // The volume of the shard whose files these are, once known, so that a hung call names its volume (D7).
+    private volatile Integer volumeId;
+
+    /// Says which volume the shard's files are on, before the first call to them, so that a call that hangs
+    /// makes its volume suspect. A shard never moves, so it is the same every time.
+    ///
+    /// @param volumeId The volume, or null if not known.
+    public void setVolumeId(final Integer volumeId) {
+        this.volumeId = volumeId;
+    }
+
+    /// @return The volume of the shard's files, or null if not yet known.
+    public Integer getVolumeId() {
+        return volumeId;
+    }
 
     /// Records that a call to the shard's files is starting. Close what is returned once the call returns.
     ///

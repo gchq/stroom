@@ -37,12 +37,16 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 
@@ -80,6 +84,9 @@ public class ActiveShards {
     // The least time between choices made as a chosen shard left, so that a shard that stays unusable can't
     // make every document choose again.
     static final Duration LEAST_CHOICE_INTERVAL = Duration.ofSeconds(1);
+    // How often a partition that can't have a shard made that it needs is warned of, and how long one that
+    // was past its clash allowance is reported as such.
+    static final Duration LIMIT_WARNING_INTERVAL = Duration.ofHours(1);
 
     // How long to wait between tries while every shard is busy.
     private static final Duration BUSY_RETRY_INTERVAL = Duration.ofMillis(100);
@@ -113,6 +120,16 @@ public class ActiveShards {
     private volatile String topUpRefusal;
     // When the chosen shards' slots were last checked for having become replaceable.
     private volatile long replaceableCheckedMs;
+    // When warnings last said the partition is at its cap, past its clash allowance, or going on with fewer
+    // shards than it writes to at once, each logged at most once an hour.
+    private final AtomicLong capWarnedMs = new AtomicLong(Long.MIN_VALUE);
+    private final AtomicLong clashWarnedMs = new AtomicLong(Long.MIN_VALUE);
+    private final AtomicLong shortfallWarnedMs = new AtomicLong(Long.MIN_VALUE);
+    // The volumes of shards that left at fault, e.g. corrupt, with when, so that new shards avoid them for a
+    // day, as they do volumes with a shard marked CORRUPT, even before the database says so. Guarded by this.
+    private final Map<Integer, Long> faultVolumesMs = new HashMap<>();
+    // When a document of a static index was last failed as the partition was past its clash allowance, or null.
+    private volatile Long clashAllowanceReachedMs;
     // The last choice. Replaced, never changed, under this object.
     private volatile Choice choice;
 
@@ -354,8 +371,8 @@ public class ActiveShards {
             case BUSY -> {
                 if (getSlotFacts(indexShard.getId()).replaceable()) {
                     // Its work has hung, or its record keeps failing, so another takes its place. It still
-                    // counts towards the cap.
-                    leave(indexShard, result.failure(), true);
+                    // counts towards the cap, unless its volume is suspect.
+                    leave(indexShard, result.failure(), !isOnSuspectVolume(indexShard), false);
                 } else {
                     // Nothing is wrong with the shard, so it is kept and waited for.
                     tries.anyBusy = true;
@@ -365,7 +382,7 @@ public class ActiveShards {
             }
             // The shard can take nothing more, e.g. it is full, deleted or another node's. Only a shard at
             // fault, e.g. broken, still counts towards the cap.
-            case LEAVES -> leave(indexShard, result.failure(), result.shardAtFault());
+            case LEAVES -> leave(indexShard, result.failure(), result.shardAtFault(), result.shardAtFault());
             // The type of a field has changed since the shard was made, which another shard may take.
             case FIELD_TYPE_CLASH -> tries.clashes.put(indexShard.getId(), result.failure());
             // The document can't be indexed, or broke the writer, or this node has failed: no other shard would
@@ -418,9 +435,14 @@ public class ActiveShards {
                 // Its fields' types come from the documents, so changes would make shards without end.
                 throw new DocumentRefusedException(message, tries.clashes.get(refuserId));
             }
+            // Fails the task, which is tried again until an operator changes the index or deletes shards.
+            clashAllowanceReachedMs = clock.getAsLong();
+            warnHourly(clashWarnedMs, message + ". Its tasks fail and are tried again until the index is changed "
+                                      + "or shards are deleted");
             throw new IndexException(message, tries.clashes.get(refuserId));
         }
         final IndexShard indexShard = createShard();
+        clashAllowanceReachedMs = null;
         madeSinceChoice.put(indexShard.getId(), indexShard);
         // It takes the place of the shard that refused, so the chosen set keeps its size.
         final List<IndexShard> chosen = new ArrayList<>(choice.chosen());
@@ -453,10 +475,12 @@ public class ActiveShards {
 
     // Takes a shard out of the chosen set at once, puts the next usable shard in its place, and chooses again
     // soon, from the facts. Until then the count for the cap leaves out a shard that no longer counts, e.g. as
-    // it is full or deleted, so that its replacement can be made at once.
+    // it is full or deleted, so that its replacement can be made at once, and the volume of a shard at fault,
+    // e.g. corrupt, is avoided by the next shard made, as the database may not yet say it is corrupt.
     private synchronized void leave(final IndexShard indexShard,
                                     final RuntimeException failure,
-                                    final boolean stillCounted) {
+                                    final boolean stillCounted,
+                                    final boolean atFault) {
         LOGGER.debug(() -> LogUtil.message("Index shard {} of {} leaves the chosen shards: {}",
                 indexShard.getId(), indexShardKey, failure.getMessage()));
         recordFailure(indexShard, failure);
@@ -474,9 +498,15 @@ public class ActiveShards {
                 chosen.add(candidate);
             }
         }
+        final Set<Integer> corruptVolumeIds = new HashSet<>(choice.corruptVolumeIds());
+        final Integer volumeId = NullSafe.get(indexShard.getVolume(), IndexVolume::getId);
+        if (atFault && volumeId != null) {
+            corruptVolumeIds.add(volumeId);
+            faultVolumesMs.put(volumeId, clock.getAsLong());
+        }
         choice = choice.next(candidates, chosen, stillCounted
                 ? choice.counted()
-                : Math.max(0, choice.counted() - 1));
+                : Math.max(0, choice.counted() - 1), corruptVolumeIds);
     }
 
     // Whether fewer than shardsPerPartition usable shards are left to write to, and a top up has not already
@@ -501,6 +531,14 @@ public class ActiveShards {
             topUpRefusal = LogUtil.message("No new shard is made for {} as it has {} shards, the most allowed.",
                     indexShardKey, choice.counted());
             topUpFailedNumber = choice.number();
+            warnHourly(capWarnedMs, LogUtil.message("{} has {} usable shards to write to of the {} it writes to "
+                                                    + "at once, and no new shard is made, as it has {} shards, the "
+                                                    + "most allowed. {} {}",
+                    indexShardKey, choice.chosen().size(), shardsPerPartition, choice.counted(),
+                    choice.chosen().isEmpty()
+                            ? "Its tasks fail and are tried again until shards are deleted."
+                            : "It goes on with fewer until shards are deleted.",
+                    describeRecentFailures()));
             return false;
         }
         final IndexShard indexShard;
@@ -514,9 +552,9 @@ public class ActiveShards {
             }
             // The chosen shards that are left go on taking documents.
             topUpRefusal = "Unable to make a new shard: " + e.getMessage();
-            // Once for each choice, as a top up is not tried again until the choice changes.
-            LOGGER.warn(() -> LogUtil.message("Going on with {} of the {} shards of {} written to at once, as a "
-                                              + "new shard could not be made: {}",
+            // At most once an hour, as e.g. a hung volume does this to every partition of its group.
+            warnHourly(shortfallWarnedMs, LogUtil.message("Going on with {} of the {} shards of {} written to at "
+                                                          + "once, as a new shard could not be made: {}",
                     choice.chosen().size(), shardsPerPartition, indexShardKey, LogUtil.exceptionMessage(e)));
             return false;
         }
@@ -569,10 +607,30 @@ public class ActiveShards {
     private void leaveIfReplaceable() {
         for (final IndexShard indexShard : choice.chosen()) {
             if (getSlotFacts(indexShard.getId()).replaceable()) {
-                // Still counted, until a hang makes its volume suspect.
+                // Still counted, unless its volume is suspect, as a hung call makes it.
                 leave(indexShard, new ShardBusyException("Index shard " + indexShard.getId() + " has hung, or its "
-                                                         + "record keeps failing"), true);
+                                                         + "record keeps failing"), !isOnSuspectVolume(indexShard),
+                        false);
             }
+        }
+    }
+
+    private Set<Integer> getSuspectVolumeIds() {
+        return Objects.requireNonNullElse(indexShardWriterCache.getSuspectVolumeIds(), Set.of());
+    }
+
+    private boolean isOnSuspectVolume(final IndexShard indexShard) {
+        final Integer volumeId = NullSafe.get(indexShard.getVolume(), IndexVolume::getId);
+        return volumeId != null && getSuspectVolumeIds().contains(volumeId);
+    }
+
+    // Logs at most once an hour for the partition, as each of its tasks would.
+    private void warnHourly(final AtomicLong warnedMs, final String message) {
+        final long nowMs = clock.getAsLong();
+        final long lastMs = warnedMs.get();
+        if ((lastMs == Long.MIN_VALUE || nowMs - lastMs >= LIMIT_WARNING_INTERVAL.toMillis())
+            && warnedMs.compareAndSet(lastMs, nowMs)) {
+            LOGGER.warn(message);
         }
     }
 
@@ -609,6 +667,21 @@ public class ActiveShards {
         final Map<Long, SlotFacts> facts = new HashMap<>();
         final Map<Long, Integer> documentCounts = new HashMap<>();
         final List<IndexShard> usable = new ArrayList<>();
+        final Set<Integer> suspectVolumeIds = getSuspectVolumeIds();
+        final Set<Integer> corruptVolumeIds = new HashSet<>();
+        final List<Long> corruptShardIds = new ArrayList<>();
+        for (final IndexShard indexShard : shards.values()) {
+            if (indexShard.getStatus() == IndexShardStatus.CORRUPT) {
+                corruptShardIds.add(indexShard.getId());
+                final Integer volumeId = NullSafe.get(indexShard.getVolume(), IndexVolume::getId);
+                if (isRecentlyCorrupt(indexShard, nowMs) && volumeId != null) {
+                    corruptVolumeIds.add(volumeId);
+                }
+            }
+        }
+        // And those of shards that left at fault, which the rows may not yet show as CORRUPT.
+        faultVolumesMs.values().removeIf(faultMs -> nowMs - faultMs >= CORRUPT_COUNTED_FOR.toMillis());
+        corruptVolumeIds.addAll(faultVolumesMs.keySet());
         int counted = 0;
         for (final IndexShard indexShard : shards.values()) {
             final SlotFacts slotFacts = getSlotFacts(indexShard.getId());
@@ -616,7 +689,7 @@ public class ActiveShards {
             final int documentCount = Math.max(indexShard.getDocumentCount(),
                     Objects.requireNonNullElse(slotFacts.documentCount(), 0));
             documentCounts.put(indexShard.getId(), documentCount);
-            if (isCounted(indexShard, documentCount, nowMs)) {
+            if (isCounted(indexShard, documentCount, nowMs, suspectVolumeIds)) {
                 counted++;
             }
             if (isUsable(indexShard, documentCount, slotFacts)) {
@@ -641,7 +714,8 @@ public class ActiveShards {
         final long number = previous == null
                 ? 0
                 : previous.number() + 1;
-        final Choice made = new Choice(number, List.copyOf(usable), chosen, counted);
+        final Choice made = new Choice(number, List.copyOf(usable), chosen, counted, Set.copyOf(corruptVolumeIds),
+                List.copyOf(corruptShardIds));
         LOGGER.debug(() -> LogUtil.message("Chose shards {} of {}, from {} usable, with {} counted",
                 idsOf(chosen), indexShardKey, usable.size(), made.counted()));
         return made;
@@ -660,13 +734,17 @@ public class ActiveShards {
                && !slotFacts.replaceable();
     }
 
-    // Whether a shard counts towards the cap: of the current Lucene version, on a volume in use with room, not
-    // full, and not corrupt or marked so less than a day ago. Shards of another version, on a volume that is
-    // full or not in use, or held by another node, don't count, so that e.g. volumes filling never stop a
-    // partition.
-    private boolean isCounted(final IndexShard indexShard, final int documentCount, final long nowMs) {
+    // Whether a shard counts towards the cap: of the current Lucene version, on a volume in use with room that
+    // is not suspect, not full, and not corrupt or marked so less than a day ago. Shards of another version, on
+    // a volume that is full, not in use or suspect, or held by another node, don't count, so that e.g. volumes
+    // filling or a hanging volume never stop a partition.
+    private boolean isCounted(final IndexShard indexShard,
+                              final int documentCount,
+                              final long nowMs,
+                              final Set<Integer> suspectVolumeIds) {
         return isCurrentVersion(indexShard)
                && isVolumeUsable(indexShard.getVolume())
+               && !suspectVolumeIds.contains(indexShard.getVolume().getId())
                && documentCount < maxDocsPerShard
                && (indexShard.getStatus() != IndexShardStatus.CORRUPT || isRecentlyCorrupt(indexShard, nowMs));
     }
@@ -686,7 +764,10 @@ public class ActiveShards {
     private IndexShard createShard() {
         final String thisNodeName = nodeInfo.getThisNodeName();
         LOGGER.debug("Creating shard for key {} on {}", indexShardKey, thisNodeName);
-        return indexShardCreator.createIndexShard(indexShardKey, thisNodeName);
+        // Not on a suspect volume, nor one on which a shard of the partition was lately found corrupt while
+        // another can take it.
+        return indexShardCreator.createIndexShard(indexShardKey, thisNodeName, getSuspectVolumeIds(),
+                choice.corruptVolumeIds());
     }
 
     // Kept for the message of a document that no shard would take, so that it says why.
@@ -724,6 +805,38 @@ public class ActiveShards {
     /// @return How many documents a shard of the partition can hold.
     Integer getMaxDocsPerShard() {
         return maxDocsPerShard;
+    }
+
+    /// Says why the partition can't have a shard made that it needs, so its tasks fail and are tried again,
+    /// for the health check: it is at its cap with too few usable shards, or a document of a static index was
+    /// lately past the allowance for field type clashes. Names the partition's CORRUPT shards, which an
+    /// operator deletes once the cause is fixed.
+    ///
+    /// @return Why, or empty if a shard can be made.
+    Optional<String> describeLimitReached() {
+        // Chosen again if due, as a partition that has stopped getting documents would otherwise keep the
+        // facts of its last document, e.g. after an operator deletes its shards.
+        final Choice seen = getChoice();
+        final List<String> reasons = new ArrayList<>();
+        if (seen.chosen().size() < shardsPerPartition && seen.counted() >= shardsPerPartition * CAP_MULTIPLE) {
+            reasons.add(LogUtil.message("has {} usable shards of the {} it writes to at once, and {} shards, the "
+                                        + "most allowed, so {}", seen.chosen().size(), shardsPerPartition,
+                    seen.counted(), seen.chosen().isEmpty()
+                            ? "its tasks fail"
+                            : "it goes on with fewer"));
+        }
+        final Long clashMs = clashAllowanceReachedMs;
+        if (clashMs != null && clock.getAsLong() - clashMs < LIMIT_WARNING_INTERVAL.toMillis()) {
+            reasons.add(LogUtil.message("has had more field type clashes than its {} shards allow",
+                    shardsPerPartition * CLASH_ALLOWANCE_MULTIPLE));
+        }
+        if (reasons.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(String.join(" and ", reasons)
+                           + (seen.corruptShardIds().isEmpty()
+                ? ""
+                : ". Its CORRUPT shards, to delete once the cause is fixed: " + seen.corruptShardIds()));
     }
 
     /// @return The ids of the shards chosen to write to, in the order they were ranked.
@@ -818,16 +931,31 @@ public class ActiveShards {
     // --------------------------------------------------------------------------------
 
 
-    // One choice of the partition's shards: the usable shards, ranked, the first of which are written to, and
-    // how many shards count towards the cap. Each change makes a new choice with the next number.
-    private record Choice(long number, List<IndexShard> candidates, List<IndexShard> chosen, int counted) {
+    // One choice of the partition's shards: the usable shards, ranked, the first of which are written to, how
+    // many shards count towards the cap, the volumes on which a shard of the partition was lately found
+    // corrupt, which new shards avoid, and the CORRUPT shards, for the health check. Each change makes a new
+    // choice with the next number.
+    private record Choice(long number,
+                          List<IndexShard> candidates,
+                          List<IndexShard> chosen,
+                          int counted,
+                          Set<Integer> corruptVolumeIds,
+                          List<Long> corruptShardIds) {
 
         private boolean isChosen(final long id) {
             return containsId(chosen, id);
         }
 
         private Choice next(final List<IndexShard> candidates, final List<IndexShard> chosen, final int counted) {
-            return new Choice(number + 1, List.copyOf(candidates), List.copyOf(chosen), counted);
+            return next(candidates, chosen, counted, corruptVolumeIds);
+        }
+
+        private Choice next(final List<IndexShard> candidates,
+                            final List<IndexShard> chosen,
+                            final int counted,
+                            final Set<Integer> corruptVolumeIds) {
+            return new Choice(number + 1, List.copyOf(candidates), List.copyOf(chosen), counted,
+                    Set.copyOf(corruptVolumeIds), corruptShardIds);
         }
     }
 }

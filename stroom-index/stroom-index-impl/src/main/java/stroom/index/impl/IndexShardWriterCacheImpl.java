@@ -67,6 +67,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -142,6 +143,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
     // The volumes with a prune running, of which there is at most one each, so that a volume that hangs holds up
     // only its own prunes (D5).
     private final Set<Integer> pruningVolumes = new HashSet<>();
+    // The volumes last found suspect, so that a warning is logged as each becomes so. Guarded by itself.
+    private final Set<Integer> suspectVolumeIds = new HashSet<>();
     // When the sweep last ran, so that a sweep that has stopped running is seen, e.g. as its job is disabled.
     private volatile long lastSweepMs;
     // When the sweep last warned that each shard's work has hung, so that it warns at most once a minute each.
@@ -638,6 +641,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                 }
 
                 final IndexShard indexShard = optional.get();
+                // Before any file is touched, so that a call that hangs makes the volume suspect.
+                fileCalls.setVolumeId(NullSafe.get(indexShard.getVolume(), IndexVolume::getId));
                 checkUsable(indexShard);
                 checkReachable(indexShard);
                 final LuceneIndexDoc luceneIndexDoc = luceneIndexDocCache.get(new DocRef(LuceneIndexDoc.TYPE,
@@ -955,6 +960,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                                         final Integer volumeId,
                                         final FileCalls fileCalls) {
         final long indexShardId = indexShard.getId();
+        fileCalls.setVolumeId(volumeId);
         if (stopping) {
             // Shutdown may already have stopped waiting for slots and renewing leases, so no lease is claimed.
             return null;
@@ -1114,6 +1120,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         // Asked again, in case none qualified when the opens began to wait, or the closes haven't started.
         closeForWaitingOpens(config);
         warnOfHungWork(config, nowMs);
+        // Also clears the volumes whose hung calls have returned, and says so.
+        getSuspectVolumeIds();
         warnOfLongPermitWaits(config, nowMs);
         startPrunes();
     }
@@ -1259,6 +1267,46 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         });
     }
 
+    /// Says which volumes are suspect on this node: those on which a slot has a call to its shard's files in
+    /// flight for longer than its limit, `busyShardWait` for a read or write and `flushTimeout` for a sync (D7).
+    /// Slow work made of short calls never makes a volume suspect. Warns as a volume becomes suspect, and logs
+    /// as it stops being so.
+    ///
+    /// @return The ids of the suspect volumes.
+    @Override
+    public Set<Integer> getSuspectVolumeIds() {
+        final Duration syncLimit = getSyncLimit(indexWriterConfigProvider.get());
+        final Map<Integer, Long> hungShardIds = new TreeMap<>();
+        // Looked at under the lock, so that a caller that looked earlier can't undo what a later one found.
+        synchronized (suspectVolumeIds) {
+            final long nowNanos = System.nanoTime();
+            slots.forEach((indexShardId, slot) -> {
+                final Integer volumeId = slot.getFileCalls().getVolumeId();
+                final FileCall call = slot.getOldestFileCall();
+                if (volumeId != null
+                    && call != null
+                    && call.isHung(nowNanos, ActiveShards.DEFAULT_BUSY_SHARD_WAIT, syncLimit)) {
+                    hungShardIds.putIfAbsent(volumeId, indexShardId);
+                }
+            });
+            hungShardIds.forEach((volumeId, indexShardId) -> {
+                if (suspectVolumeIds.add(volumeId)) {
+                    LOGGER.warn(() -> LogUtil.message("Index volume {} is suspect, as the work of index shard {} "
+                                                      + "on it has hung, so no new shards are made on it until "
+                                                      + "the work returns", volumeId, indexShardId));
+                }
+            });
+            suspectVolumeIds.removeIf(volumeId -> {
+                if (hungShardIds.containsKey(volumeId)) {
+                    return false;
+                }
+                LOGGER.info("Index volume {} is no longer suspect, as no work on it has hung", volumeId);
+                return true;
+            });
+        }
+        return Set.copyOf(hungShardIds.keySet());
+    }
+
     // Late if it is longer than maxCommitAge, or two runs of the job, while a writer is open, as only then do
     // commits wait on the sweep. A node with no writers open may have the job disabled.
     private boolean isSweepLate(final Duration sinceLastSweep, final IndexWriterConfig config) {
@@ -1333,6 +1381,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         });
         final Duration sinceLastSweep = Duration.ofMillis(Math.max(0, nowMs - lastSweepMs));
         final boolean sweepLate = isSweepLate(sinceLastSweep, config);
+        final Set<Integer> suspect = new TreeSet<>(getSuspectVolumeIds());
 
         final HealthCheck.ResultBuilder builder = HealthCheck.Result.builder();
         if (hung.isEmpty() && waitingLong.isEmpty() && !sweepLate) {
@@ -1341,8 +1390,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
             builder.unhealthy();
             final List<String> problems = new ArrayList<>();
             if (!hung.isEmpty()) {
-                problems.add("The work of " + hung.size() + " index shard(s) has hung. Restart this node if it "
-                             + "never ends");
+                problems.add("The work of " + hung.size() + " index shard(s) has hung, so no new shards are "
+                             + "made on index volume(s) " + suspect + ". Restart this node if it never ends");
             }
             if (!waitingLong.isEmpty()) {
                 problems.add("The work of " + waitingLong.size() + " index shard(s) has waited longer than "
@@ -1356,6 +1405,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         }
         return builder
                 .withDetail("hungShards", hung)
+                .withDetail("suspectVolumes", suspect)
                 .withDetail("shardsWaitingLongForPermits", waitingLong)
                 .withDetail("sinceLastSweep", sinceLastSweep.toString())
                 .build();

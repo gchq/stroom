@@ -17,20 +17,28 @@
 
 package stroom.index.impl;
 
+import stroom.cache.api.CacheManager;
+import stroom.cache.api.LoadingStroomCache;
 import stroom.index.mock.MockIndexShardCreator;
 import stroom.index.mock.MockIndexShardDao;
 import stroom.index.shared.AllPartition;
 import stroom.index.shared.IndexShardKey;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.node.mock.MockNodeInfo;
+import stroom.security.mock.MockSecurityContext;
 
+import com.codahale.metrics.health.HealthCheck;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.BiConsumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 
 class TestActiveShardsCacheImpl {
 
@@ -56,5 +64,50 @@ class TestActiveShardsCacheImpl {
                 unchanged.copy().shardsPerPartition(3).build())).isTrue();
         assertThat(ActiveShardsCacheImpl.isChanged(activeShards,
                 unchanged.copy().maxDocsPerShard(200).build())).isTrue();
+    }
+
+    @Test
+    void testHealth_listsThePartitionsThatCantHaveShardsMade() {
+        final ActiveShards limited = Mockito.mock(ActiveShards.class);
+        Mockito.when(limited.describeLimitReached()).thenReturn(Optional.of("has 4 shards, the most allowed"));
+        final ActiveShards fine = Mockito.mock(ActiveShards.class);
+        Mockito.when(fine.describeLimitReached()).thenReturn(Optional.empty());
+        final IndexShardKey limitedKey = new IndexShardKey("limited", AllPartition.INSTANCE);
+        final Map<IndexShardKey, ActiveShards> partitions = Map.of(
+                limitedKey, limited,
+                new IndexShardKey("fine", AllPartition.INSTANCE), fine);
+        final ActiveShardsCacheImpl cache = createCache(partitions);
+
+        final HealthCheck.Result health = cache.getHealth();
+
+        assertThat(health.isHealthy()).isFalse();
+        assertThat(health.getMessage()).contains("1 index partition(s)");
+        assertThat(health.getDetails().get("partitions"))
+                .isEqualTo(Map.of(limitedKey.toString(), "has 4 shards, the most allowed"));
+    }
+
+    @Test
+    void testHealth_healthyWhileEveryPartitionCanHaveShardsMade() {
+        final ActiveShards fine = Mockito.mock(ActiveShards.class);
+        Mockito.when(fine.describeLimitReached()).thenReturn(Optional.empty());
+
+        assertThat(createCache(Map.of(new IndexShardKey("fine", AllPartition.INSTANCE), fine)).getHealth()
+                .isHealthy()).isTrue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private ActiveShardsCacheImpl createCache(final Map<IndexShardKey, ActiveShards> partitions) {
+        final LoadingStroomCache<IndexShardKey, ActiveShards> loadingCache = Mockito.mock(LoadingStroomCache.class);
+        Mockito.doAnswer(invocation -> {
+            partitions.forEach(invocation.<BiConsumer<IndexShardKey, ActiveShards>>getArgument(0));
+            return null;
+        }).when(loadingCache).forEach(any());
+        final CacheManager cacheManager = Mockito.mock(CacheManager.class);
+        Mockito.when(cacheManager.<IndexShardKey, ActiveShards>createLoadingCache(any(), any(), any()))
+                .thenReturn(loadingCache);
+        return new ActiveShardsCacheImpl(Mockito.mock(IndexShardWriterCache.class), new MockNodeInfo(),
+                new MockIndexShardDao(), new MockIndexShardCreator(() -> tempDir, new MockIndexShardDao()),
+                Mockito.mock(LuceneIndexDocCache.class), cacheManager, IndexWriterConfig::new,
+                MockSecurityContext.getInstance());
     }
 }
