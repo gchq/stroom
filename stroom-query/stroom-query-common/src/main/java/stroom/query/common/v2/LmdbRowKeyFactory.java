@@ -16,12 +16,12 @@
 
 package stroom.query.common.v2;
 
-import stroom.lmdb.buffer.BufferKeyRange;
 import stroom.query.api.TimeFilter;
 import stroom.query.language.functions.ref.StoredValues;
 
+import org.lmdbjava.KeyRange;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.function.Consumer;
 
 public interface LmdbRowKeyFactory {
@@ -30,16 +30,16 @@ public interface LmdbRowKeyFactory {
      * Create an LMDB row key.
      *
      * @param depth        The nesting depth of the key.
-     * @param parentRowKey The buffer for the parent row key.
+     * @param parentRowKey The parent row key.
      * @param storedValues The stored values.
-     * @return A new LMDB row key.
+     * @return A new LMDB row key, on the heap.
      */
-    ByteBuffer create(int depth,
-                      ByteBuffer parentRowKey,
-                      StoredValues storedValues);
+    MemorySegment create(int depth,
+                         MemorySegment parentRowKey,
+                         StoredValues storedValues);
 
     /**
-     * Change a specific part of the supplied keys byte buffer to ensure it is unique if necessary.
+     * Change a specific part of the supplied key to ensure it is unique if necessary.
      *
      * @param lmdbKV The row to change.
      * @return A row key that has been altered to make it unique if necessary.
@@ -68,7 +68,7 @@ public interface LmdbRowKeyFactory {
      * @param parentKey The parent key to create the child key range for.
      * @param consumer  A consumer that will receive the child key.
      */
-    void createChildKeyRange(Key parentKey, Consumer<BufferKeyRange> consumer);
+    void createChildKeyRange(Key parentKey, Consumer<KeyRange> consumer);
 
     /**
      * Create a key range to filter rows to find the children of the supplied parent key that also filters by time.
@@ -77,7 +77,7 @@ public interface LmdbRowKeyFactory {
      * @param timeFilter The time filter to apply to the key range.
      * @param consumer   A consumer that will receive the child key.
      */
-    void createChildKeyRange(Key parentKey, TimeFilter timeFilter, Consumer<BufferKeyRange> consumer);
+    void createChildKeyRange(Key parentKey, TimeFilter timeFilter, Consumer<KeyRange> consumer);
 
-    Key createKey(Key parentKey, StoredValues storedValues, ByteBuffer keyBuffer);
+    Key createKey(Key parentKey, StoredValues storedValues, MemorySegment rowKey);
 }

@@ -352,7 +352,7 @@ class TestAnalyticDataStores {
                 .thenThrow(new RuntimeException("Cannot build a search request for this rule"));
         return new AnalyticDataStores(
                 null, pathCreator, ruleStore, helper, AnalyticResultStoreConfig::new,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     private AnalyticDataStores create(final Path tempDir, final AnalyticRuleStore ruleStore) {
@@ -368,7 +368,6 @@ class TestAnalyticDataStores {
                 ruleStore,
                 helper,
                 AnalyticResultStoreConfig::new,
-                null,
                 null,
                 null,
                 null,

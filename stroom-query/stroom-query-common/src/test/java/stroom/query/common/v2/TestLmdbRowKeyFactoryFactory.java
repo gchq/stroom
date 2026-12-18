@@ -16,11 +16,6 @@
 
 package stroom.query.common.v2;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.SimpleByteBufferFactory;
-import stroom.lmdb.buffer.BufferCursorIterable;
-import stroom.lmdb.buffer.BufferDbi;
-import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.query.api.Column;
 import stroom.query.api.TimeFilter;
 import stroom.query.language.functions.ExpressionContext;
@@ -29,13 +24,19 @@ import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ref.StoredValues;
 import stroom.util.io.ByteSize;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
 import org.lmdbjava.Txn;
 
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -139,7 +140,6 @@ public class TestLmdbRowKeyFactoryFactory {
     @ValueSource(longs = {5L, -1L, Long.MAX_VALUE, Long.MIN_VALUE})
     void testNestedGroupedChildKeyRange(final long groupHash, @TempDir final Path tempDir) {
         final LmdbRowKeyFactory keyFactory = new LmdbRowKeyFactoryFactory.NestedGroupedLmdbRowKeyFactory(
-                getByteBufferFactory(),
                 getUniqueIdProvider(),
                 getCompiledDepths(),
                 getStoredValueKeyFactory(groupHash));
@@ -159,14 +159,14 @@ public class TestLmdbRowKeyFactoryFactory {
         try (final Env env = Env.builder()
                 .mapSize(ByteSize.ofMebibytes(1).getBytes())
                 .open(tempDir)) {
-            final BufferDbi dbi = new BufferDbi(env.dbiBuilder()
+            final Dbi dbi = env.dbiBuilder()
                     .name("test")
                     .defaultComparator()
                     .flags(DbiFlags.MDB_CREATE)
-                    .open());
+                    .open();
             try (final Txn txn = env.txnWrite()) {
                 for (final String key : concat(children, others)) {
-                    dbi.put(txn, direct(HEX.parseHex(key)), ByteBuffer.allocateDirect(0));
+                    dbi.put(txn, MemorySegment.ofArray(HEX.parseHex(key)), MemorySegment.ofArray(new byte[0]));
                 }
                 txn.commit();
             }
@@ -174,16 +174,51 @@ public class TestLmdbRowKeyFactoryFactory {
             final List<String> found = new ArrayList<>();
             keyFactory.createChildKeyRange(parent, keyRange -> {
                 try (final Txn txn = env.txnRead();
-                        final BufferCursorIterable iterable = dbi.iterate(txn, keyRange)) {
-                    for (final BufferKeyVal keyVal : iterable) {
-                        final byte[] bytes = new byte[keyVal.key().remaining()];
-                        keyVal.key().duplicate().get(bytes);
-                        found.add(HEX.formatHex(bytes));
+                        final CursorIterable iterable = dbi.iterate(txn, keyRange)) {
+                    for (final KeyVal keyVal : iterable) {
+                        found.add(HEX.formatHex(keyVal.key().toArray(ValueLayout.JAVA_BYTE)));
                     }
                 }
             });
             assertThat(found).containsExactlyInAnyOrderElementsOf(children);
         }
+    }
+
+    /// Row keys are heap segments holding the same bytes as the pooled buffers they replace: the depth,
+    /// then big-endian longs. A detail row's unique id is read back as Kryo reads a long, little-endian.
+    @Test
+    void testNestedGroupedKeyLayout() {
+        final LmdbRowKeyFactory keyFactory = new LmdbRowKeyFactoryFactory.NestedGroupedLmdbRowKeyFactory(
+                getUniqueIdProvider(),
+                getCompiledDepths(),
+                getStoredValueKeyFactory(0));
+
+        final MemorySegment parent = keyFactory.create(0, null, null);
+        assertThat(parent.isNative()).isFalse();
+        assertThat(HEX.formatHex(parent.toArray(ValueLayout.JAVA_BYTE))).isEqualTo(childKey((byte) 0, 0L));
+
+        final MemorySegment child = keyFactory.create(1, parent, null);
+        assertThat(HEX.formatHex(child.toArray(ValueLayout.JAVA_BYTE))).isEqualTo(childKey((byte) 1, 0L, 0L));
+
+        final MemorySegment detailKey = MemorySegment.ofArray(HEX.parseHex(childKey((byte) 1, 0L, 0x0102L)));
+        final Key key = new LmdbRowKeyFactoryFactory.NestedGroupedLmdbRowKeyFactory(
+                getUniqueIdProvider(),
+                getDetailCompiledDepths(),
+                getStoredValueKeyFactory(0))
+                .createKey(new Key(0, List.of(new GroupKeyPart(Val.of("one")))), null, detailKey);
+        assertThat(key.getKeyParts().getLast()).isEqualTo(new UngroupedKeyPart(0x0201_0000_0000_0000L));
+    }
+
+    @Test
+    void testFlatUngroupedMakeUnique() {
+        final LmdbRowKeyFactory keyFactory = new LmdbRowKeyFactoryFactory.FlatUngroupedLmdbRowKeyFactory(
+                getUniqueIdProvider());
+        final MemorySegment rowKey = keyFactory.create(0, null, null);
+        assertThat(HEX.formatHex(rowKey.toArray(ValueLayout.JAVA_BYTE))).isEqualTo("0000000000000001");
+
+        // A row from another node is given a new id in place.
+        final LmdbKV lmdbKV = keyFactory.makeUnique(new LmdbKV(null, rowKey, MemorySegment.ofArray(new byte[0])));
+        assertThat(HEX.formatHex(lmdbKV.key().toArray(ValueLayout.JAVA_BYTE))).isEqualTo("0000000000000002");
     }
 
     private static String childKey(final byte depth, final long... longs) {
@@ -199,12 +234,6 @@ public class TestLmdbRowKeyFactoryFactory {
         final List<String> all = new ArrayList<>(first);
         all.addAll(second);
         return all;
-    }
-
-    private static ByteBuffer direct(final byte[] bytes) {
-        final ByteBuffer buffer = ByteBuffer.allocateDirect(bytes.length);
-        buffer.put(bytes);
-        return buffer.flip();
     }
 
     private void testNonTimeGroupedChildKeyRange(final LmdbRowKeyFactory keyFactory) {
@@ -243,6 +272,15 @@ public class TestLmdbRowKeyFactoryFactory {
     }
 
     private CompiledDepths getCompiledDepths() {
+        return getCompiledDepths(false);
+    }
+
+    // With detail rows below the one grouped depth.
+    private CompiledDepths getDetailCompiledDepths() {
+        return getCompiledDepths(true);
+    }
+
+    private CompiledDepths getCompiledDepths(final boolean showDetail) {
         final Column column = Column
                 .builder()
                 .id("test")
@@ -255,12 +293,7 @@ public class TestLmdbRowKeyFactoryFactory {
         final CompiledColumns compiledColumns = CompiledColumns.create(new ExpressionContext(),
                 columns, fieldIndex, Collections.emptyMap());
         final CompiledColumn[] compiledColumnArray = compiledColumns.getCompiledColumns();
-        return new CompiledDepths(compiledColumnArray, false);
-    }
-
-    private ByteBufferFactory getByteBufferFactory() {
-        return new SimpleByteBufferFactory() {
-        };
+        return new CompiledDepths(compiledColumnArray, showDetail);
     }
 
     private StoredValueKeyFactory getStoredValueKeyFactory() {

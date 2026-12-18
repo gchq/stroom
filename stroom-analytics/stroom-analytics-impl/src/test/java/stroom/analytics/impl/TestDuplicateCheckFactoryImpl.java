@@ -25,9 +25,6 @@ import stroom.analytics.shared.NotificationConfig;
 import stroom.analytics.shared.NotificationDestinationType;
 import stroom.analytics.shared.NotificationStreamDestination;
 import stroom.analytics.shared.QueryLanguageVersion;
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.docref.DocRef;
 import stroom.lmdb.LmdbLibrary;
 import stroom.lmdb.LmdbLibraryConfig;
@@ -174,8 +171,6 @@ class TestDuplicateCheckFactoryImpl {
         final LmdbLibraryConfig lmdbLibraryConfig = new LmdbLibraryConfig();
         final LmdbEnvDirFactory lmdbEnvDirFactory = new LmdbEnvDirFactory(
                 new LmdbLibrary(pathCreator, tempDirProvider, () -> lmdbLibraryConfig), pathCreator);
-        final ByteBufferFactory byteBufferFactory = new ByteBufferFactoryImpl();
-        final ByteBuffers byteBuffers = new ByteBuffers(byteBufferFactory);
         // The production default map size is 10GiB per store env; these tests write a few hundred
         // small rows.
         final DuplicateCheckStoreConfig duplicateCheckStoreConfig = new DuplicateCheckStoreConfig(
@@ -188,10 +183,8 @@ class TestDuplicateCheckFactoryImpl {
                 duplicateCheckStoreConfig);
         return new DuplicateCheckFactoryImpl(
                 duplicateCheckDirs,
-                byteBufferFactory,
-                byteBuffers,
                 duplicateCheckStoreConfig,
-                new DuplicateCheckRowSerde(byteBufferFactory),
+                new DuplicateCheckRowSerde(),
                 () -> executorService);
     }
 

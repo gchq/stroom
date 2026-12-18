@@ -16,20 +16,20 @@
 
 package stroom.query.common.v2;
 
-import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb2.KV;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
-public class LmdbKV extends KV<ByteBuffer, ByteBuffer> implements LmdbQueueItem {
+public class LmdbKV extends KV<MemorySegment, MemorySegment> implements LmdbQueueItem {
 
     private final CurrentDbState currentDbState;
     private final boolean windowKnown;
     private final Long realWindowKey;
 
     public LmdbKV(final CurrentDbState currentDbState,
-                  final ByteBuffer rowKey,
-                  final ByteBuffer rowValue) {
+                  final MemorySegment rowKey,
+                  final MemorySegment rowValue) {
         super(rowKey, rowValue);
         this.currentDbState = currentDbState;
         this.windowKnown = false;
@@ -46,8 +46,8 @@ public class LmdbKV extends KV<ByteBuffer, ByteBuffer> implements LmdbQueueItem 
     ///                       is a copy of a row from another window, is below the top level, or the
     ///                       table has no windows.
     public LmdbKV(final CurrentDbState currentDbState,
-                  final ByteBuffer rowKey,
-                  final ByteBuffer rowValue,
+                  final MemorySegment rowKey,
+                  final MemorySegment rowValue,
                   final Long realWindowKey) {
         super(rowKey, rowValue);
         this.currentDbState = currentDbState;
@@ -79,8 +79,8 @@ public class LmdbKV extends KV<ByteBuffer, ByteBuffer> implements LmdbQueueItem 
     public String toString() {
         return "LmdbKV{" +
                "currentDbState=" + currentDbState +
-               ", rowKey=" + ByteBufferUtils.byteBufferInfo(key()) +
-               ", rowValue=" + ByteBufferUtils.byteBufferInfo(val()) +
+               ", rowKey=" + Segments.info(key()) +
+               ", rowValue=" + Segments.info(val()) +
                '}';
     }
 }

@@ -23,8 +23,6 @@ import stroom.analytics.shared.DuplicateCheckRow;
 import stroom.analytics.shared.DuplicateCheckRows;
 import stroom.analytics.shared.DuplicateNotificationConfig;
 import stroom.analytics.shared.FindDuplicateCheckCriteria;
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.query.common.v2.CompiledColumns;
 import stroom.query.common.v2.DuplicateCheckStoreConfig;
 import stroom.query.language.functions.Values;
@@ -53,8 +51,6 @@ public class DuplicateCheckFactoryImpl implements DuplicateCheckFactory {
 
     @Inject
     public DuplicateCheckFactoryImpl(final DuplicateCheckDirs duplicateCheckDirs,
-                                     final ByteBufferFactory byteBufferFactory,
-                                     final ByteBuffers byteBuffers,
                                      final DuplicateCheckStoreConfig duplicateCheckStoreConfig,
                                      final DuplicateCheckRowSerde duplicateCheckRowSerde,
                                      final Provider<Executor> executorProvider) {
@@ -64,8 +60,6 @@ public class DuplicateCheckFactoryImpl implements DuplicateCheckFactory {
         pool = new DuplicateCheckStorePool<>(
                 k -> new DuplicateCheckStore(
                         duplicateCheckDirs,
-                        byteBufferFactory,
-                        byteBuffers,
                         analyticResultStoreConfig,
                         duplicateCheckRowSerde,
                         executorProvider,

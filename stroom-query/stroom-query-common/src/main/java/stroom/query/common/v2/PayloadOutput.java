@@ -19,20 +19,32 @@ package stroom.query.common.v2;
 import com.esotericsoftware.kryo.KryoException;
 import com.esotericsoftware.kryo.io.Output;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 
+/// A Kryo output to a growable heap array, which can also copy in the bytes of a [MemorySegment].
 public class PayloadOutput extends Output {
 
     public PayloadOutput(final int bufferSize) {
         super(bufferSize, -1);
     }
 
-    public void writeByteBuffer(final ByteBuffer byteBuffer) throws KryoException {
-        final int count = byteBuffer.remaining();
+    /// Writes all the bytes of a segment.
+    ///
+    /// @param segment The bytes to write, on the heap or in native memory.
+    /// @throws KryoException If the output cannot grow to hold them.
+    public void writeSegment(final MemorySegment segment) throws KryoException {
+        final int count = Math.toIntExact(segment.byteSize());
         require(count);
-        final int p = position;
+        MemorySegment.copy(segment, ValueLayout.JAVA_BYTE, 0, buffer, position, count);
         position += count;
-        final byte[] buffer = this.buffer;
-        byteBuffer.get(buffer, p, count);
+    }
+
+    /// Gets the bytes written so far, without copying them.
+    ///
+    /// @return A heap segment over the output's buffer, as long as what has been written. Writing more
+    /// may move or overwrite the buffer, so take this only once writing is done.
+    public MemorySegment toSegment() {
+        return MemorySegment.ofArray(buffer).asSlice(0, position);
     }
 }

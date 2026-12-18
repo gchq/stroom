@@ -16,52 +16,59 @@
 
 package stroom.lmdb2;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.lmdb.LmdbIteration;
-import stroom.lmdb.buffer.BufferCursorIterable;
-import stroom.lmdb.buffer.BufferDbi;
-import stroom.lmdb.buffer.BufferKeyRange;
-import stroom.lmdb.buffer.BufferKeyVal;
-import stroom.lmdb.serde.UnsignedBytes;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb.serde.UnsignedBytesInstances;
 import stroom.util.concurrent.ThreadUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.Dbi;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SegmentAllocator;
 import java.util.Iterator;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+/// Finds and deletes values stored under a hash key, where values whose hashes clash are stored under
+/// the hash followed by an unsigned big-endian sequence number of 1 to 8 bytes.
 public class LmdbKeySequence {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LmdbKeySequence.class);
 
-    private final ByteBuffers byteBuffers;
-
-    public LmdbKeySequence(final ByteBuffers byteBuffers) {
-        this.byteBuffers = byteBuffers;
-    }
-
-    public <R> R find(final BufferDbi dbi,
+    /// Looks for a value under a hash key and the keys that extend it with a sequence number.
+    ///
+    /// @param dbi            The database.
+    /// @param writeTxn       The write transaction to read in.
+    /// @param rowKey         The hash key.
+    /// @param rowValue       The value, for logging.
+    /// @param matchPredicate Tests whether a stored value is the one sought.
+    /// @param matchConsumer  Receives the key found, or the next free sequence number if there is
+    ///                       none. A found key may be LMDB's own memory, which is valid only until
+    ///                       the next put or delete.
+    /// @param <R>            The type of the result.
+    /// @return What the match consumer returns.
+    public <R> R find(final Dbi dbi,
                       final Txn writeTxn,
-                      final ByteBuffer rowKey,
-                      final ByteBuffer rowValue,
-                      final Predicate<ByteBuffer> matchPredicate,
+                      final MemorySegment rowKey,
+                      final MemorySegment rowValue,
+                      final Predicate<MemorySegment> matchPredicate,
                       final Function<Match, R> matchConsumer) {
         long nextNo = 0;
 
         // Just try to find without a cursor.
-        final ByteBuffer valueBuffer = dbi.get(writeTxn, rowKey);
-        if (valueBuffer != null) {
+        final MemorySegment value = dbi.get(writeTxn, rowKey);
+        if (value != null) {
             nextNo = 1;
-            if (valueBuffer.equals(rowValue)) {
+            if (matchPredicate.test(value)) {
                 // Found our value, job done
-                LOGGER.debug("Found row directly {}", rowValue);
+                LOGGER.debug(() -> LogUtil.message("Found row directly {}", Segments.info(rowValue)));
                 return matchConsumer.apply(new Match(rowKey, null));
             }
         }
@@ -70,24 +77,25 @@ public class LmdbKeySequence {
         // Iterate over all entries with the same hash. Will only be one unless
         // we get a hash clash. Have to use a cursor as entries can be deleted, thus leaving
         // gaps in the seq numbers.
-        try (final BufferCursorIterable iterable = dbi.iterate(writeTxn, BufferKeyRange.prefix(rowKey))) {
-            for (final BufferKeyVal entry : iterable) {
+        final int hashLength = Math.toIntExact(rowKey.byteSize());
+        try (final CursorIterable iterable = dbi.iterate(writeTxn, KeyRange.prefix(rowKey))) {
+            for (final KeyVal entry : iterable) {
                 ThreadUtil.checkInterrupt();
-                final ByteBuffer key = entry.key();
-                final ByteBuffer val = entry.val();
+                final MemorySegment key = entry.key();
+                final MemorySegment val = entry.val();
 
                 // See if the value is the same as ours
-                if (val.equals(rowValue)) {
+                if (matchPredicate.test(val)) {
                     // Found our value, job done
-                    LOGGER.debug("Found row with cursor {}", val);
+                    LOGGER.debug(() -> LogUtil.message("Found row with cursor {}", Segments.info(val)));
                     return matchConsumer.apply(new Match(key, null));
                 }
 
-                final long seqNo = extractSequenceNumber(key, rowKey.limit());
+                final long seqNo = extractSequenceNumber(key, hashLength);
                 LOGGER.debug(() -> LogUtil.message("Same hash different value, sequenceNo: {}, key {}, val {}",
                         seqNo,
-                        ByteBufferUtils.byteBufferInfo(key),
-                        ByteBufferUtils.byteBufferInfo(val)));
+                        Segments.info(key),
+                        Segments.info(val)));
 
                 // Figure out the next sequence number.
                 if (seqNo >= nextNo) {
@@ -99,23 +107,30 @@ public class LmdbKeySequence {
         }
     }
 
-    public void delete(final BufferDbi dbi,
+    /// Deletes the first entry under a hash key, or the keys that extend it, whose value matches.
+    ///
+    /// @param dbi                 The database.
+    /// @param writeTxn            The write transaction.
+    /// @param rowKey              The hash key.
+    /// @param valueMatchPredicate Tests whether a stored value is the one to delete.
+    public void delete(final Dbi dbi,
                        final Txn writeTxn,
-                       final ByteBuffer rowKey,
-                       final Predicate<ByteBuffer> valueMatchPredicate) {
+                       final MemorySegment rowKey,
+                       final Predicate<MemorySegment> valueMatchPredicate) {
         // Iterate forward from the key onwards until we find a match to delete.
-        try (final BufferCursorIterable iterable = dbi.iterate(writeTxn, BufferKeyRange.prefix(rowKey))) {
+        try (final CursorIterable iterable = dbi.iterate(writeTxn, KeyRange.prefix(rowKey))) {
             // Iterate over all entries with the same hash. Will only be one unless
             // we get a hash clash. Have to use a cursor as entries can be deleted, thus leaving
             // gaps in the seq numbers.
-            final Iterator<BufferKeyVal> iterator = LmdbIteration.iterator(iterable);
+            final Iterator<KeyVal> iterator = LmdbIteration.iterator(iterable);
             while (iterator.hasNext()) {
-                final BufferKeyVal cursorKeyVal = iterator.next();
+                final KeyVal cursorKeyVal = iterator.next();
 
                 // See if the value is the same as ours
                 if (valueMatchPredicate.test(cursorKeyVal.val())) {
                     // Found our value, delete it
-                    LOGGER.debug("Deleted via iterator {}", cursorKeyVal);
+                    LOGGER.debug(() -> LogUtil.message("Deleting via iterator {}",
+                            Segments.info(cursorKeyVal.key())));
                     iterator.remove();
                     return;
                 }
@@ -123,47 +138,43 @@ public class LmdbKeySequence {
         }
     }
 
-    /**
-     * Extracts the sequence number value from the keyBuffer.
-     * Absolute, no flip required
-     */
-    public long extractSequenceNumber(final ByteBuffer keyBuffer, final int offset) {
-        final int len = keyBuffer.limit() - offset;
+    /// Reads the sequence number that follows the hash in a key.
+    ///
+    /// @param key    The key.
+    /// @param offset The length of the hash, where the sequence number starts.
+    /// @return The sequence number, or 0 if the key has none.
+    public long extractSequenceNumber(final MemorySegment key, final int offset) {
+        final int len = Math.toIntExact(key.byteSize() - offset);
         if (len == 0) {
             return 0;
         }
-        final UnsignedBytes unsignedBytes = UnsignedBytesInstances.ofLength(len);
-        return unsignedBytes.get(keyBuffer, offset);
+        return Segments.getUnsigned(key, offset, len);
     }
 
-    /**
-     * Updates the keyBuffer with the provided sequence number value.
-     * Absolute, no flip required.
-     */
-    public <R> R addSequenceNumber(final ByteBuffer keyBuffer,
-                                   final int offset,
-                                   final long sequenceNumber,
-                                   final Function<ByteBuffer, R> keyBufferConsumer) {
-        final UnsignedBytes unsignedBytes = UnsignedBytesInstances.forValue(sequenceNumber);
-
-        // See if the key byte buffer is big enough to add the sequence number.
-        if (keyBuffer.capacity() - keyBuffer.limit() >= unsignedBytes.length()) {
-            keyBuffer.limit(offset + unsignedBytes.length());
-            unsignedBytes.put(keyBuffer, offset, sequenceNumber);
-            return keyBufferConsumer.apply(keyBuffer);
-
-        } else {
-            // We need to make a bigger buffer to store the sequence number.
-            return byteBuffers.use(offset + unsignedBytes.length(), newBuffer -> {
-                newBuffer.put(keyBuffer);
-                unsignedBytes.put(newBuffer, sequenceNumber);
-                newBuffer.flip();
-                return keyBufferConsumer.apply(newBuffer);
-            });
-        }
+    /// Makes a key from the hash at the start of a key and a sequence number, in as few bytes as
+    /// the number needs.
+    ///
+    /// @param key            The key whose first `offset` bytes are the hash.
+    /// @param offset         The length of the hash.
+    /// @param sequenceNumber The sequence number, not negative.
+    /// @param allocator      Where to put the new key.
+    /// @return The new key.
+    public MemorySegment addSequenceNumber(final MemorySegment key,
+                                           final int offset,
+                                           final long sequenceNumber,
+                                           final SegmentAllocator allocator) {
+        final int length = UnsignedBytesInstances.forValue(sequenceNumber).length();
+        final MemorySegment sequenceKey = allocator.allocate(offset + length);
+        MemorySegment.copy(key, 0, sequenceKey, 0, offset);
+        Segments.putUnsigned(sequenceKey, offset, length, sequenceNumber);
+        return sequenceKey;
     }
 
-    public record Match(ByteBuffer foundKey, Long nextSequenceNumber) {
+    /// The result of [#find].
+    ///
+    /// @param foundKey           The key of the matching value, or null if there is none.
+    /// @param nextSequenceNumber The next free sequence number, if no value matched.
+    public record Match(MemorySegment foundKey, Long nextSequenceNumber) {
 
     }
 }

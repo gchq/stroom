@@ -16,7 +16,6 @@
 
 package stroom.search.impl;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
 import stroom.docref.DocRef;
 import stroom.lmdb.LmdbLibrary;
 import stroom.lmdb.LmdbLibraryConfig;
@@ -150,7 +149,6 @@ class TestSearchResultCreation {
                 pathCreator,
                 executorProvider,
                 new MapDataStoreFactory(SearchResultStoreConfig::new),
-                new ByteBufferFactoryImpl(),
                 new ExpressionPredicateFactory(),
                 AnnotationMapperFactory.NO_OP,
                 null);

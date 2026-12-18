@@ -17,9 +17,8 @@
 package stroom.query.common.v2;
 
 import stroom.lmdb.LmdbIteration;
-import stroom.lmdb.buffer.BufferCursorIterable;
-import stroom.lmdb.buffer.BufferKeyRange;
-import stroom.lmdb.buffer.BufferKeyVal;
+import stroom.lmdb.segment.SegmentKryo;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb2.LmdbDb;
 import stroom.lmdb2.LmdbEnv;
 import stroom.lmdb2.ReadTxn;
@@ -32,12 +31,14 @@ import stroom.query.language.functions.ref.KryoDataWriter;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
-import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.Output;
 import net.openhft.hashing.LongHashFunction;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.EnvFlags;
+import org.lmdbjava.KeyRange;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -78,9 +79,6 @@ public final class JoinTable implements AutoCloseable {
     private static final int MAX_FIELDS = 255;
     // The rows read at a time when every row is read.
     private static final int ROWS_PER_BATCH = 1_000;
-    // A buffer for the hash a lookup reads under, one for each thread that looks rows up.
-    private static final ThreadLocal<ByteBuffer> PREFIX_BUFFER = ThreadLocal.withInitial(() ->
-            ByteBuffer.allocateDirect(Long.BYTES));
     // The key held with a row that has none. No row looking for matches has it, as a key made from
     // values is never empty, so these rows are only read by forEachRow.
     private static final String NO_KEY = "";
@@ -90,9 +88,9 @@ public final class JoinTable implements AutoCloseable {
     private final JoinLimits limits;
     private final LmdbEnv env;
     private final LmdbDb db;
-    private final ByteBuffer keyBuffer = ByteBuffer.allocateDirect(KEY_LENGTH);
+    // The key of the row being added, on the heap: lmdbjava copies it to native memory for the put.
+    private final MemorySegment rowKey = Segments.HEAP_ALLOCATOR.allocate(KEY_LENGTH);
     private final Output output = new Output(1024, -1);
-    private ByteBuffer valueBuffer = ByteBuffer.allocateDirect(1024);
     private WriteTxn writeTxn;
     private long rowCount;
     // The highest row number held. Rows copied from another node keep the numbers they had there.
@@ -180,21 +178,15 @@ public final class JoinTable implements AutoCloseable {
         maxRowNumber = Math.max(maxRowNumber, rowNumber);
         byteCount += KEY_LENGTH + valueLength;
 
-        keyBuffer.clear();
-        keyBuffer.putLong(hash(key));
-        keyBuffer.putLong(rowNumber);
-        keyBuffer.flip();
-        if (valueBuffer.capacity() < valueLength) {
-            valueBuffer = ByteBuffer.allocateDirect(Math.max(valueLength, valueBuffer.capacity() * 2));
-        }
-        valueBuffer.clear();
-        valueBuffer.put(output.getBuffer(), 0, valueLength);
-        valueBuffer.flip();
+        rowKey.set(Segments.BE_LONG, 0, hash(key));
+        rowKey.set(Segments.BE_LONG, Long.BYTES, rowNumber);
+        // The output's own array, which lmdbjava copies to native memory for the put.
+        final MemorySegment value = MemorySegment.ofArray(output.getBuffer()).asSlice(0, valueLength);
 
         if (writeTxn == null) {
             writeTxn = env.writeTxn();
         }
-        if (!db.put(writeTxn, keyBuffer, valueBuffer)) {
+        if (!db.put(writeTxn, rowKey, value)) {
             throw new IllegalStateException("Unable to add a row to the join table for '" + name + "'");
         }
         uncommittedRows++;
@@ -252,14 +244,12 @@ public final class JoinTable implements AutoCloseable {
         if (key == null || NO_KEY.equals(key) || limit <= 0) {
             return 0;
         }
-        final ByteBuffer prefix = PREFIX_BUFFER.get();
-        prefix.clear();
-        prefix.putLong(hash(key));
-        prefix.flip();
-        final BufferKeyRange keyRange = BufferKeyRange.prefix(prefix);
+        final MemorySegment prefix = Segments.HEAP_ALLOCATOR.allocate(Long.BYTES);
+        prefix.set(Segments.BE_LONG, 0, hash(key));
+        final KeyRange keyRange = KeyRange.prefix(prefix);
         final int[] count = {0};
         read(keyRange, entry -> {
-            try (final KryoDataReader reader = new KryoDataReader(new ByteBufferInput(entry.val()))) {
+            try (final KryoDataReader reader = new KryoDataReader(SegmentKryo.input(entry.val()))) {
                 if (key.equals(reader.readString())) {
                     count[0]++;
                     if (noteMatched) {
@@ -277,13 +267,13 @@ public final class JoinTable implements AutoCloseable {
 
     // Reads the entries in the key range, in key order, in one read transaction, passing each to the
     // reader until it returns false or there are no more. The table can't be closed while they are read.
-    private void read(final BufferKeyRange keyRange, final Predicate<BufferKeyVal> reader) {
+    private void read(final KeyRange keyRange, final Predicate<KeyVal> reader) {
         closeLock.readLock().lock();
         try {
             checkNotClosed();
             try (final ReadTxn readTxn = env.readTxn();
-                    final BufferCursorIterable iterable = db.getDbi().iterate(readTxn.get(), keyRange)) {
-                final Iterator<BufferKeyVal> iterator = LmdbIteration.iterator(iterable);
+                    final CursorIterable iterable = db.getDbi().iterate(readTxn.get(), keyRange)) {
+                final Iterator<KeyVal> iterator = LmdbIteration.iterator(iterable);
                 boolean more = true;
                 while (more && iterator.hasNext()) {
                     more = reader.test(iterator.next());
@@ -376,8 +366,8 @@ public final class JoinTable implements AutoCloseable {
     }
 
     // The row number held after the key's hash in an LMDB key.
-    private static long getRowNumber(final ByteBuffer lmdbKey) {
-        return lmdbKey.getLong(lmdbKey.position() + Long.BYTES);
+    private static long getRowNumber(final MemorySegment lmdbKey) {
+        return lmdbKey.get(Segments.BE_LONG, Long.BYTES);
     }
 
     /// Calls the consumer with every row held, its number and its key, as for copying the table to
@@ -388,7 +378,7 @@ public final class JoinTable implements AutoCloseable {
         checkComplete();
         // Read in batches, so the table is only held open while a batch is read, not while the
         // consumer, which may be writing to a slow node, takes the rows.
-        ByteBuffer after = null;
+        MemorySegment after = null;
         while (true) {
             final List<RowEntry> batch = readBatch(after);
             batch.forEach(entry -> consumer.accept(getRowNumber(entry.lmdbKey()), entry.key(), entry.row()));
@@ -400,17 +390,15 @@ public final class JoinTable implements AutoCloseable {
     }
 
     // Reads up to a batch of rows, in key order, after the given LMDB key, or from the start.
-    private List<RowEntry> readBatch(final ByteBuffer after) {
-        final BufferKeyRange keyRange = after == null
-                ? BufferKeyRange.all()
-                : BufferKeyRange.builder().startExclusive(after).build();
+    private List<RowEntry> readBatch(final MemorySegment after) {
+        final KeyRange keyRange = after == null
+                ? KeyRange.all()
+                : KeyRange.builder().startExclusive(after).build();
         final List<RowEntry> batch = new ArrayList<>(ROWS_PER_BATCH);
         read(keyRange, entry -> {
-            // LMDB's buffers are only valid in the transaction, so the key is copied.
-            final ByteBuffer lmdbKey = ByteBuffer.allocateDirect(KEY_LENGTH);
-            lmdbKey.put(entry.key().duplicate());
-            lmdbKey.flip();
-            try (final KryoDataReader reader = new KryoDataReader(new ByteBufferInput(entry.val()))) {
+            // LMDB's memory is only valid in the transaction, so the key is copied.
+            final MemorySegment lmdbKey = Segments.heapCopy(entry.key());
+            try (final KryoDataReader reader = new KryoDataReader(SegmentKryo.input(entry.val()))) {
                 final String key = reader.readString();
                 batch.add(new RowEntry(lmdbKey, key, ValSerialiser.readArray(reader)));
             }
@@ -506,7 +494,7 @@ public final class JoinTable implements AutoCloseable {
 
 
     // A row read from the table: its LMDB key, for reading on after it, its join key and its values.
-    private record RowEntry(ByteBuffer lmdbKey, String key, Val[] row) {
+    private record RowEntry(MemorySegment lmdbKey, String key, Val[] row) {
 
     }
 

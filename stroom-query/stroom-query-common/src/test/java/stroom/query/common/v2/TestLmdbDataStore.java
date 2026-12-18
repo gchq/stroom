@@ -16,8 +16,6 @@
 
 package stroom.query.common.v2;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
 import stroom.lmdb.LmdbLibrary;
 import stroom.lmdb.LmdbLibraryConfig;
 import stroom.lmdb2.LmdbEnv;
@@ -68,14 +66,12 @@ import org.lmdbjava.Env.EnvInUseException;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -95,7 +91,6 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestLmdbDataStore.class);
 
-    private ByteBufferFactory byteBufferFactory = new ByteBufferFactoryImpl();
 
     private Path tempDir;
     private ExecutorService executorService;
@@ -157,7 +152,6 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
                 dataStoreSettings,
                 () -> executorService,
                 errorConsumer,
-                byteBufferFactory,
                 new ExpressionPredicateFactory(),
                 AnnotationMapperFactory.NO_OP,
                 //TODO: DS
@@ -1181,27 +1175,9 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
         assertThat(env.isClosed()).isTrue();
     }
 
-    // The row that can't be stored must not keep its buffer.
+    // A row that can't be stored is reported, and the store still completes.
     @Test
-    void rowBufferIsReleasedWhenTheStoreIsFull() throws InterruptedException {
-        final Set<ByteBuffer> large = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
-        byteBufferFactory = new ByteBufferFactoryImpl() {
-            @Override
-            public ByteBuffer acquire(final int size) {
-                final ByteBuffer byteBuffer = super.acquire(size);
-                // Only merged rows are as large as this.
-                if (size > 10_000) {
-                    large.add(byteBuffer);
-                }
-                return byteBuffer;
-            }
-
-            @Override
-            public void release(final ByteBuffer byteBuffer) {
-                large.remove(byteBuffer);
-                super.release(byteBuffer);
-            }
-        };
+    void fullStoreIsReported() throws InterruptedException {
         final SearchResultStoreConfig config = new SearchResultStoreConfig(
                 null,
                 null,
@@ -1232,7 +1208,6 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
         dataStore.getCompletionState().awaitCompletion();
 
         assertThat(lastErrorConsumer.getErrorMessages().toString()).contains("max capacity");
-        assertThat(large).isEmpty();
     }
 
     @Test

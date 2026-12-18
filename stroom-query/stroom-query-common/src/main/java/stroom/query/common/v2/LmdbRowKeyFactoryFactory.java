@@ -16,35 +16,35 @@
 
 package stroom.query.common.v2;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.lmdb.buffer.BufferKeyRange;
+import stroom.lmdb.segment.Segments;
 import stroom.query.api.TimeFilter;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ref.StoredValues;
 
-import com.esotericsoftware.kryo.io.ByteBufferInput;
-import com.esotericsoftware.kryo.io.Input;
+import org.lmdbjava.KeyRange;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.ByteOrder;
 import java.util.List;
 import java.util.function.Consumer;
 
 public class LmdbRowKeyFactoryFactory {
 
-    private static final int DB_STATE_KEY_LENGTH = 1;
-    public static final ByteBuffer DB_STATE_KEY = ByteBuffer.allocateDirect(DB_STATE_KEY_LENGTH);
+    /// The key of the store's state, which sorts after every row key.
+    public static final MemorySegment DB_STATE_KEY = MemorySegment.ofArray(new byte[]{(byte) -1}).asReadOnly();
 
-    static {
-        DB_STATE_KEY.put((byte) -1);
-        DB_STATE_KEY.flip();
-    }
+    // Row keys are written big-endian, so they sort as LMDB compares bytes, but unique ids have always
+    // been read back from them as Kryo reads a long, little-endian. The id only identifies the row, so
+    // the same reading is kept.
+    private static final ValueLayout.OfLong UNIQUE_ID_READ_LAYOUT =
+            ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
     private LmdbRowKeyFactoryFactory() {
         // Non instantiable.
     }
 
-    public static LmdbRowKeyFactory create(final ByteBufferFactory byteBufferFactory,
-                                           final UniqueIdProvider uniqueIdProvider,
+    public static LmdbRowKeyFactory create(final UniqueIdProvider uniqueIdProvider,
                                            final KeyFactoryConfig keyFactoryConfig,
                                            final CompiledDepths compiledDepths,
                                            final StoredValueKeyFactory storedValueKeyFactory) {
@@ -54,34 +54,74 @@ public class LmdbRowKeyFactoryFactory {
             if (keyFactoryConfig.addTimeToKey()) {
                 if (compiledDepths.hasGroup()) {
                     return new FlatTimeGroupedLmdbRowKeyFactory(
-                            byteBufferFactory, storedValueKeyFactory);
+                            storedValueKeyFactory);
                 } else {
                     return new FlatTimeUngroupedLmdbRowKeyFactory(
-                            byteBufferFactory, uniqueIdProvider, storedValueKeyFactory);
+                            uniqueIdProvider, storedValueKeyFactory);
                 }
             } else {
                 if (compiledDepths.hasGroup()) {
                     return new FlatGroupedLmdbRowKeyFactory(
-                            byteBufferFactory, storedValueKeyFactory);
+                            storedValueKeyFactory);
                 } else {
                     return new FlatUngroupedLmdbRowKeyFactory(
-                            byteBufferFactory, uniqueIdProvider);
+                            uniqueIdProvider);
                 }
             }
         } else {
             if (keyFactoryConfig.addTimeToKey()) {
                 return new NestedTimeGroupedLmdbRowKeyFactory(
-                        byteBufferFactory, uniqueIdProvider, compiledDepths, storedValueKeyFactory);
+                        uniqueIdProvider, compiledDepths, storedValueKeyFactory);
 
             } else {
                 return new NestedGroupedLmdbRowKeyFactory(
-                        byteBufferFactory, uniqueIdProvider, compiledDepths, storedValueKeyFactory);
+                        uniqueIdProvider, compiledDepths, storedValueKeyFactory);
             }
         }
     }
 
-    public static BufferKeyRange all() {
-        return BufferKeyRange.all();
+    public static KeyRange all() {
+        return KeyRange.all();
+    }
+
+    private static MemorySegment allocate(final long byteSize) {
+        return Segments.HEAP_ALLOCATOR.allocate(byteSize);
+    }
+
+    private static MemorySegment longKey(final long value) {
+        final MemorySegment key = allocate(Long.BYTES);
+        key.set(Segments.BE_LONG, 0, value);
+        return key;
+    }
+
+    private static MemorySegment twoLongKey(final long first, final long second) {
+        final MemorySegment key = allocate(Long.BYTES + Long.BYTES);
+        key.set(Segments.BE_LONG, 0, first);
+        key.set(Segments.BE_LONG, Long.BYTES, second);
+        return key;
+    }
+
+    // Keys from the first to just before the time after the last time of the filter.
+    private static KeyRange timeRange(final TimeFilter timeFilter) {
+        return KeyRange.builder()
+                .startInclusive(longKey(timeFilter.getFrom()))
+                .stopExclusive(longKey(timeFilter.getTo() + 1))
+                .build();
+    }
+
+    // A one byte prefix that every key of a depth starts with.
+    private static KeyRange depthPrefixRange(final int depth) {
+        return KeyRange.prefix(MemorySegment.ofArray(new byte[]{(byte) depth}).asReadOnly());
+    }
+
+    private static long readUniqueId(final MemorySegment key, final long offset) {
+        return key.get(UNIQUE_ID_READ_LAYOUT, offset);
+    }
+
+    private static void putLongs(final MemorySegment segment, final long offset, final long[] values) {
+        for (int i = 0; i < values.length; i++) {
+            segment.set(Segments.BE_LONG, offset + ((long) i * Long.BYTES), values[i]);
+        }
     }
 
     /**
@@ -89,23 +129,18 @@ public class LmdbRowKeyFactoryFactory {
      */
     static class FlatGroupedLmdbRowKeyFactory implements LmdbRowKeyFactory {
 
-        private static final int KEY_LENGTH = Long.BYTES;
-
-        private final ByteBufferFactory byteBufferFactory;
         private final StoredValueKeyFactory storedValueKeyFactory;
 
-        public FlatGroupedLmdbRowKeyFactory(final ByteBufferFactory byteBufferFactory,
-                                            final StoredValueKeyFactory storedValueKeyFactory) {
-            this.byteBufferFactory = byteBufferFactory;
+        public FlatGroupedLmdbRowKeyFactory(final StoredValueKeyFactory storedValueKeyFactory) {
             this.storedValueKeyFactory = storedValueKeyFactory;
         }
 
         @Override
-        public ByteBuffer create(final int depth, final ByteBuffer parentRowKey, final StoredValues storedValues) {
+        public MemorySegment create(final int depth,
+                                    final MemorySegment parentRowKey,
+                                    final StoredValues storedValues) {
             final long groupHash = storedValueKeyFactory.getGroupHash(depth, storedValues);
-            final ByteBuffer byteBuffer = byteBufferFactory.acquire(KEY_LENGTH);
-            byteBuffer.putLong(groupHash);
-            return byteBuffer.flip();
+            return longKey(groupHash);
         }
 
         @Override
@@ -124,14 +159,14 @@ public class LmdbRowKeyFactoryFactory {
         }
 
         @Override
-        public void createChildKeyRange(final Key parentKey, final Consumer<BufferKeyRange> consumer) {
+        public void createChildKeyRange(final Key parentKey, final Consumer<KeyRange> consumer) {
             consumer.accept(all());
         }
 
         @Override
         public void createChildKeyRange(final Key parentKey,
                                         final TimeFilter timeFilter,
-                                        final Consumer<BufferKeyRange> consumer) {
+                                        final Consumer<KeyRange> consumer) {
             if (timeFilter != null) {
                 throw new RuntimeException("Time filtering is not supported by this key factory");
             }
@@ -141,7 +176,7 @@ public class LmdbRowKeyFactoryFactory {
         @Override
         public Key createKey(final Key parentKey,
                              final StoredValues storedValues,
-                             final ByteBuffer keyBuffer) {
+                             final MemorySegment rowKey) {
             final int parentDepth = parentKey.getDepth();
             if (parentDepth >= 0) {
                 throw new RuntimeException("Unexpected parent key");
@@ -157,27 +192,22 @@ public class LmdbRowKeyFactoryFactory {
      */
     static class FlatUngroupedLmdbRowKeyFactory implements LmdbRowKeyFactory {
 
-        private static final int KEY_LENGTH = Long.BYTES;
-
-        private final ByteBufferFactory byteBufferFactory;
         private final UniqueIdProvider uniqueIdProvider;
 
-        public FlatUngroupedLmdbRowKeyFactory(final ByteBufferFactory byteBufferFactory,
-                                              final UniqueIdProvider uniqueIdProvider) {
-            this.byteBufferFactory = byteBufferFactory;
+        public FlatUngroupedLmdbRowKeyFactory(final UniqueIdProvider uniqueIdProvider) {
             this.uniqueIdProvider = uniqueIdProvider;
         }
 
         @Override
-        public ByteBuffer create(final int depth, final ByteBuffer parentRowKey, final StoredValues storedValues) {
-            final ByteBuffer byteBuffer = byteBufferFactory.acquire(KEY_LENGTH);
-            byteBuffer.putLong(uniqueIdProvider.getUniqueId());
-            return byteBuffer.flip();
+        public MemorySegment create(final int depth,
+                                    final MemorySegment parentRowKey,
+                                    final StoredValues storedValues) {
+            return longKey(uniqueIdProvider.getUniqueId());
         }
 
         @Override
         public LmdbKV makeUnique(final LmdbKV lmdbKV) {
-            lmdbKV.key().putLong(0, uniqueIdProvider.getUniqueId());
+            lmdbKV.key().set(Segments.BE_LONG, 0, uniqueIdProvider.getUniqueId());
             return lmdbKV;
         }
 
@@ -192,14 +222,14 @@ public class LmdbRowKeyFactoryFactory {
         }
 
         @Override
-        public void createChildKeyRange(final Key parentKey, final Consumer<BufferKeyRange> consumer) {
+        public void createChildKeyRange(final Key parentKey, final Consumer<KeyRange> consumer) {
             consumer.accept(all());
         }
 
         @Override
         public void createChildKeyRange(final Key parentKey,
                                         final TimeFilter timeFilter,
-                                        final Consumer<BufferKeyRange> consumer) {
+                                        final Consumer<KeyRange> consumer) {
             if (timeFilter != null) {
                 throw new RuntimeException("Time filtering is not supported by this key factory");
             }
@@ -209,14 +239,12 @@ public class LmdbRowKeyFactoryFactory {
         @Override
         public Key createKey(final Key parentKey,
                              final StoredValues storedValues,
-                             final ByteBuffer keyBuffer) {
+                             final MemorySegment rowKey) {
             if (parentKey.getDepth() > 0) {
                 throw new RuntimeException("Unexpected parent key");
             }
-            try (final Input input = new ByteBufferInput(keyBuffer.duplicate())) {
-                final long uniqueId = input.readLong();
-                return new Key(0, List.of(new UngroupedKeyPart(uniqueId)));
-            }
+            final long uniqueId = readUniqueId(rowKey, 0);
+            return new Key(0, List.of(new UngroupedKeyPart(uniqueId)));
         }
     }
 
@@ -225,26 +253,20 @@ public class LmdbRowKeyFactoryFactory {
      */
     static class FlatTimeGroupedLmdbRowKeyFactory implements LmdbRowKeyFactory {
 
-        private static final int KEY_LENGTH = Long.BYTES + Long.BYTES;
-
-        private final ByteBufferFactory byteBufferFactory;
         private final StoredValueKeyFactory storedValueKeyFactory;
 
-        public FlatTimeGroupedLmdbRowKeyFactory(final ByteBufferFactory byteBufferFactory,
-                                                final StoredValueKeyFactory storedValueKeyFactory) {
-            this.byteBufferFactory = byteBufferFactory;
+        public FlatTimeGroupedLmdbRowKeyFactory(final StoredValueKeyFactory storedValueKeyFactory) {
             this.storedValueKeyFactory = storedValueKeyFactory;
         }
 
         @Override
-        public ByteBuffer create(final int depth, final ByteBuffer parentRowKey, final StoredValues storedValues) {
+        public MemorySegment create(final int depth,
+                                    final MemorySegment parentRowKey,
+                                    final StoredValues storedValues) {
             final long timeMs = storedValueKeyFactory.getTimeMs(storedValues);
             final long groupHash = storedValueKeyFactory.getGroupHash(depth, storedValues);
 
-            final ByteBuffer byteBuffer = byteBufferFactory.acquire(KEY_LENGTH);
-            byteBuffer.putLong(timeMs);
-            byteBuffer.putLong(groupHash);
-            return byteBuffer.flip();
+            return twoLongKey(timeMs, groupHash);
         }
 
         @Override
@@ -263,36 +285,25 @@ public class LmdbRowKeyFactoryFactory {
         }
 
         @Override
-        public void createChildKeyRange(final Key parentKey, final Consumer<BufferKeyRange> consumer) {
+        public void createChildKeyRange(final Key parentKey, final Consumer<KeyRange> consumer) {
             consumer.accept(all());
         }
 
         @Override
         public void createChildKeyRange(final Key parentKey,
                                         final TimeFilter timeFilter,
-                                        final Consumer<BufferKeyRange> consumer) {
+                                        final Consumer<KeyRange> consumer) {
             if (timeFilter == null) {
                 consumer.accept(all());
             } else {
-                final ByteBuffer start = byteBufferFactory.acquire(Long.BYTES);
-                final ByteBuffer stop = byteBufferFactory.acquire(Long.BYTES);
-                try {
-                    start.putLong(timeFilter.getFrom());
-                    start.flip();
-                    stop.putLong(timeFilter.getTo() + 1);
-                    stop.flip();
-                    consumer.accept(BufferKeyRange.builder().startInclusive(start).stopExclusive(stop).build());
-                } finally {
-                    byteBufferFactory.release(start);
-                    byteBufferFactory.release(stop);
-                }
+                consumer.accept(timeRange(timeFilter));
             }
         }
 
         @Override
         public Key createKey(final Key parentKey,
                              final StoredValues storedValues,
-                             final ByteBuffer keyBuffer) {
+                             final MemorySegment rowKey) {
             final int parentDepth = parentKey.getDepth();
             if (parentDepth >= 0) {
                 throw new RuntimeException("Unexpected parent key");
@@ -308,32 +319,26 @@ public class LmdbRowKeyFactoryFactory {
      */
     static class FlatTimeUngroupedLmdbRowKeyFactory implements LmdbRowKeyFactory {
 
-        private static final int KEY_LENGTH = Long.BYTES + Long.BYTES;
-
-        private final ByteBufferFactory byteBufferFactory;
         private final UniqueIdProvider uniqueIdProvider;
         private final StoredValueKeyFactory storedValueKeyFactory;
 
-        public FlatTimeUngroupedLmdbRowKeyFactory(final ByteBufferFactory byteBufferFactory,
-                                                  final UniqueIdProvider uniqueIdProvider,
+        public FlatTimeUngroupedLmdbRowKeyFactory(final UniqueIdProvider uniqueIdProvider,
                                                   final StoredValueKeyFactory storedValueKeyFactory) {
-            this.byteBufferFactory = byteBufferFactory;
             this.uniqueIdProvider = uniqueIdProvider;
             this.storedValueKeyFactory = storedValueKeyFactory;
         }
 
         @Override
-        public ByteBuffer create(final int depth, final ByteBuffer parentRowKey, final StoredValues storedValues) {
+        public MemorySegment create(final int depth,
+                                    final MemorySegment parentRowKey,
+                                    final StoredValues storedValues) {
             final long timeMs = storedValueKeyFactory.getTimeMs(storedValues);
-            final ByteBuffer byteBuffer = byteBufferFactory.acquire(KEY_LENGTH);
-            byteBuffer.putLong(timeMs);
-            byteBuffer.putLong(uniqueIdProvider.getUniqueId());
-            return byteBuffer.flip();
+            return twoLongKey(timeMs, uniqueIdProvider.getUniqueId());
         }
 
         @Override
         public LmdbKV makeUnique(final LmdbKV lmdbKV) {
-            lmdbKV.key().putLong(Long.BYTES, uniqueIdProvider.getUniqueId());
+            lmdbKV.key().set(Segments.BE_LONG, Long.BYTES, uniqueIdProvider.getUniqueId());
             return lmdbKV;
         }
 
@@ -348,44 +353,31 @@ public class LmdbRowKeyFactoryFactory {
         }
 
         @Override
-        public void createChildKeyRange(final Key parentKey, final Consumer<BufferKeyRange> consumer) {
+        public void createChildKeyRange(final Key parentKey, final Consumer<KeyRange> consumer) {
             consumer.accept(all());
         }
 
         @Override
         public void createChildKeyRange(final Key parentKey,
                                         final TimeFilter timeFilter,
-                                        final Consumer<BufferKeyRange> consumer) {
+                                        final Consumer<KeyRange> consumer) {
             if (timeFilter == null) {
                 consumer.accept(all());
             } else {
-                final ByteBuffer start = byteBufferFactory.acquire(Long.BYTES);
-                final ByteBuffer stop = byteBufferFactory.acquire(Long.BYTES);
-                try {
-                    start.putLong(timeFilter.getFrom());
-                    start.flip();
-                    stop.putLong(timeFilter.getTo() + 1);
-                    stop.flip();
-                    consumer.accept(BufferKeyRange.builder().startInclusive(start).stopExclusive(stop).build());
-                } finally {
-                    byteBufferFactory.release(start);
-                    byteBufferFactory.release(stop);
-                }
+                consumer.accept(timeRange(timeFilter));
             }
         }
 
         @Override
         public Key createKey(final Key parentKey,
                              final StoredValues storedValues,
-                             final ByteBuffer keyBuffer) {
+                             final MemorySegment rowKey) {
             if (parentKey.getDepth() > 0) {
                 throw new RuntimeException("Unexpected parent key");
             }
             final long timeMs = storedValueKeyFactory.getTimeMs(storedValues);
-            try (final Input input = new ByteBufferInput(keyBuffer.duplicate())) {
-                final long uniqueId = input.readLong();
-                return new Key(timeMs, List.of(new UngroupedKeyPart(uniqueId)));
-            }
+            final long uniqueId = readUniqueId(rowKey, 0);
+            return new Key(timeMs, List.of(new UngroupedKeyPart(uniqueId)));
         }
     }
 
@@ -394,73 +386,58 @@ public class LmdbRowKeyFactoryFactory {
      */
     static class NestedGroupedLmdbRowKeyFactory implements LmdbRowKeyFactory {
 
-        private static final BufferKeyRange ZERO_DEPTH_KEY_RANGE;
+        // Every key at depth zero.
+        private static final KeyRange ZERO_DEPTH_KEY_RANGE = depthPrefixRange(0);
 
-        static {
-            // Every key at depth zero.
-            final ByteBuffer prefix = ByteBuffer.allocateDirect(Byte.BYTES);
-            prefix.put((byte) 0);
-            prefix.flip();
-            ZERO_DEPTH_KEY_RANGE = BufferKeyRange.prefix(prefix);
-        }
-
-        private final ByteBufferFactory byteBufferFactory;
         private final UniqueIdProvider uniqueIdProvider;
         private final CompiledDepths compiledDepths;
         private final StoredValueKeyFactory storedValueKeyFactory;
 
-        public NestedGroupedLmdbRowKeyFactory(final ByteBufferFactory byteBufferFactory,
-                                              final UniqueIdProvider uniqueIdProvider,
+        public NestedGroupedLmdbRowKeyFactory(final UniqueIdProvider uniqueIdProvider,
                                               final CompiledDepths compiledDepths,
                                               final StoredValueKeyFactory storedValueKeyFactory) {
-            this.byteBufferFactory = byteBufferFactory;
             this.uniqueIdProvider = uniqueIdProvider;
             this.compiledDepths = compiledDepths;
             this.storedValueKeyFactory = storedValueKeyFactory;
         }
 
         @Override
-        public ByteBuffer create(final int depth, final ByteBuffer parentRowKey, final StoredValues storedValues) {
+        public MemorySegment create(final int depth,
+                                    final MemorySegment parentRowKey,
+                                    final StoredValues storedValues) {
             final long groupHash = storedValueKeyFactory.getGroupHash(depth, storedValues);
 
-            final ByteBuffer byteBuffer;
+            final MemorySegment key;
 
             // If this is a grouping key then we need to add the depth first.
             if (depth == 0) {
                 // Create a top level group key. <DEPTH><GROUP_HASH>
-                byteBuffer = byteBufferFactory.acquire(Byte.BYTES + Long.BYTES);
-                byteBuffer.put((byte) depth);
-                byteBuffer.putLong(groupHash);
-            } else if (isDetailLevel(depth)) {
-                // This is a detail level - non-grouped row.
-                // Create a child unique key. <DEPTH><PARENT_GROUP_HASHES...><UNIQUE_ID>
-                byteBuffer = byteBufferFactory.acquire(parentRowKey.limit() + Long.BYTES);
-                byteBuffer.put((byte) depth);
-                // Add parent group hashes.
-                for (int index = Byte.BYTES; index < parentRowKey.limit(); index += Long.BYTES) {
-                    byteBuffer.putLong(parentRowKey.getLong(index));
-                }
-                byteBuffer.putLong(uniqueIdProvider.getUniqueId());
+                key = allocate(Byte.BYTES + Long.BYTES);
+                key.set(ValueLayout.JAVA_BYTE, 0, (byte) depth);
+                key.set(Segments.BE_LONG, Byte.BYTES, groupHash);
             } else {
-                // Create a child group key. <DEPTH><PARENT_GROUP_HASHES...><GROUP_HASH>
-                byteBuffer = byteBufferFactory.acquire(parentRowKey.limit() + Long.BYTES);
-                byteBuffer.put((byte) depth);
+                // Create a child key. <DEPTH><PARENT_GROUP_HASHES...><UNIQUE_ID or GROUP_HASH>
+                final long parentLength = parentRowKey.byteSize();
+                key = allocate(parentLength + Long.BYTES);
+                key.set(ValueLayout.JAVA_BYTE, 0, (byte) depth);
                 // Add parent group hashes.
-                for (int index = Byte.BYTES; index < parentRowKey.limit(); index += Long.BYTES) {
-                    byteBuffer.putLong(parentRowKey.getLong(index));
-                }
-                byteBuffer.putLong(groupHash);
+                MemorySegment.copy(parentRowKey, Byte.BYTES, key, Byte.BYTES, parentLength - Byte.BYTES);
+                // A detail level, non-grouped, row is made unique.
+                key.set(Segments.BE_LONG, parentLength, isDetailLevel(depth)
+                        ? uniqueIdProvider.getUniqueId()
+                        : groupHash);
             }
 
-            return byteBuffer.flip();
+            return key;
         }
 
         @Override
         public LmdbKV makeUnique(final LmdbKV lmdbKV) {
             if (isDetailLevel(getDepth(lmdbKV))) {
                 // Create a child unique key. <DEPTH><PARENT_GROUP_HASHES...><UNIQUE_ID>
-                lmdbKV.key()
-                        .putLong(lmdbKV.key().limit() - Long.BYTES, uniqueIdProvider.getUniqueId());
+                lmdbKV.key().set(Segments.BE_LONG,
+                        lmdbKV.key().byteSize() - Long.BYTES,
+                        uniqueIdProvider.getUniqueId());
             }
             return lmdbKV;
         }
@@ -472,12 +449,12 @@ public class LmdbRowKeyFactoryFactory {
 
         @Override
         public int getDepth(final LmdbKV lmdbKV) {
-            return Byte.toUnsignedInt(lmdbKV.key().get(0));
+            return Byte.toUnsignedInt(lmdbKV.key().get(ValueLayout.JAVA_BYTE, 0));
         }
 
         @Override
-        public void createChildKeyRange(final Key parentKey, final Consumer<BufferKeyRange> consumer) {
-            BufferKeyRange keyRange = ZERO_DEPTH_KEY_RANGE;
+        public void createChildKeyRange(final Key parentKey, final Consumer<KeyRange> consumer) {
+            KeyRange keyRange = ZERO_DEPTH_KEY_RANGE;
 
             // If this is a grouping key then we need to add the depth first.
             final int depth = parentKey.getDepth();
@@ -498,15 +475,11 @@ public class LmdbRowKeyFactoryFactory {
                 }
 
                 // Create a child group key. <DEPTH><GROUP_HASHES...>
-                final ByteBuffer start = byteBufferFactory.acquire(
-                        Byte.BYTES + (groupHashes.length * Long.BYTES));
-                start.put(childDepth);
-                for (final long groupHash : groupHashes) {
-                    start.putLong(groupHash);
-                }
-                start.flip();
+                final MemorySegment prefix = allocate(Byte.BYTES + ((long) groupHashes.length * Long.BYTES));
+                prefix.set(ValueLayout.JAVA_BYTE, 0, childDepth);
+                putLongs(prefix, Byte.BYTES, groupHashes);
                 // Every child key starts with the depth and the parent's group hashes.
-                keyRange = BufferKeyRange.prefix(start);
+                keyRange = KeyRange.prefix(prefix);
             }
 
             consumer.accept(keyRange);
@@ -515,7 +488,7 @@ public class LmdbRowKeyFactoryFactory {
         @Override
         public void createChildKeyRange(final Key parentKey,
                                         final TimeFilter timeFilter,
-                                        final Consumer<BufferKeyRange> consumer) {
+                                        final Consumer<KeyRange> consumer) {
             if (timeFilter != null) {
                 throw new RuntimeException("Time filtering is not supported by this key factory");
             }
@@ -530,7 +503,7 @@ public class LmdbRowKeyFactoryFactory {
         @Override
         public Key createKey(final Key parentKey,
                              final StoredValues storedValues,
-                             final ByteBuffer keyBuffer) {
+                             final MemorySegment rowKey) {
             final int depth = parentKey.getDepth() + 1;
             final boolean grouped = depth <= compiledDepths.getMaxGroupDepth();
             if (grouped) {
@@ -538,11 +511,8 @@ public class LmdbRowKeyFactoryFactory {
                 return parentKey.resolve(0, groupValues);
 
             } else {
-                try (final Input input = new ByteBufferInput(keyBuffer.duplicate())) {
-                    input.skip(keyBuffer.limit() - Long.BYTES);
-                    final long uniqueId = input.readLong();
-                    return parentKey.resolve(0, uniqueId);
-                }
+                final long uniqueId = readUniqueId(rowKey, rowKey.byteSize() - Long.BYTES);
+                return parentKey.resolve(0, uniqueId);
             }
         }
     }
@@ -552,76 +522,62 @@ public class LmdbRowKeyFactoryFactory {
      */
     static class NestedTimeGroupedLmdbRowKeyFactory implements LmdbRowKeyFactory {
 
-        private static final BufferKeyRange ZERO_DEPTH_KEY_RANGE;
+        // Every key at depth zero.
+        private static final KeyRange ZERO_DEPTH_KEY_RANGE = depthPrefixRange(0);
 
-        static {
-            // Every key at depth zero.
-            final ByteBuffer prefix = ByteBuffer.allocateDirect(Byte.BYTES);
-            prefix.put((byte) 0);
-            prefix.flip();
-            ZERO_DEPTH_KEY_RANGE = BufferKeyRange.prefix(prefix);
-        }
-
-        private final ByteBufferFactory byteBufferFactory;
         private final UniqueIdProvider uniqueIdProvider;
         private final CompiledDepths compiledDepths;
         private final StoredValueKeyFactory storedValueKeyFactory;
 
-        public NestedTimeGroupedLmdbRowKeyFactory(final ByteBufferFactory byteBufferFactory,
-                                                  final UniqueIdProvider uniqueIdProvider,
+        public NestedTimeGroupedLmdbRowKeyFactory(final UniqueIdProvider uniqueIdProvider,
                                                   final CompiledDepths compiledDepths,
                                                   final StoredValueKeyFactory storedValueKeyFactory) {
-            this.byteBufferFactory = byteBufferFactory;
             this.uniqueIdProvider = uniqueIdProvider;
             this.compiledDepths = compiledDepths;
             this.storedValueKeyFactory = storedValueKeyFactory;
         }
 
         @Override
-        public ByteBuffer create(final int depth, final ByteBuffer parentRowKey, final StoredValues storedValues) {
+        public MemorySegment create(final int depth,
+                                    final MemorySegment parentRowKey,
+                                    final StoredValues storedValues) {
             final long timeMs = storedValueKeyFactory.getTimeMs(storedValues);
             final long groupHash = storedValueKeyFactory.getGroupHash(depth, storedValues);
 
-            final ByteBuffer byteBuffer;
+            final MemorySegment key;
 
             // If this is a grouping key then we need to add the depth first.
             if (depth == 0) {
                 // Create a time based top level group key. <DEPTH><TIME_MS><GROUP_HASH>
-                byteBuffer = byteBufferFactory.acquire(Byte.BYTES + Long.BYTES + Long.BYTES);
-                byteBuffer.put((byte) depth);
-                byteBuffer.putLong(timeMs);
-                byteBuffer.putLong(groupHash);
-            } else if (isDetailLevel(depth)) {
-                // This is a detail level - non-grouped row.
-                // Create a time based child unique key. <DEPTH><TIME_MS><PARENT_GROUP_HASHES...><UNIQUE_ID>
-                byteBuffer = byteBufferFactory.acquire(parentRowKey.limit() + Long.BYTES);
-                byteBuffer.put((byte) depth);
-                byteBuffer.putLong(timeMs);
-                // Add parent group hashes.
-                for (int index = Byte.BYTES + Long.BYTES; index < parentRowKey.limit(); index += Long.BYTES) {
-                    byteBuffer.putLong(parentRowKey.getLong(index));
-                }
-                byteBuffer.putLong(uniqueIdProvider.getUniqueId());
+                key = allocate(Byte.BYTES + Long.BYTES + Long.BYTES);
+                key.set(ValueLayout.JAVA_BYTE, 0, (byte) depth);
+                key.set(Segments.BE_LONG, Byte.BYTES, timeMs);
+                key.set(Segments.BE_LONG, Byte.BYTES + Long.BYTES, groupHash);
             } else {
-                // Create a time based child group key. <DEPTH><TIME_MS><PARENT_GROUP_HASHES...><GROUP_HASH>
-                byteBuffer = byteBufferFactory.acquire(parentRowKey.limit() + Long.BYTES);
-                byteBuffer.put((byte) depth);
-                byteBuffer.putLong(timeMs);
+                // Create a time based child key.
+                // <DEPTH><TIME_MS><PARENT_GROUP_HASHES...><UNIQUE_ID or GROUP_HASH>
+                final long hashesStart = Byte.BYTES + Long.BYTES;
+                final long parentLength = parentRowKey.byteSize();
+                key = allocate(parentLength + Long.BYTES);
+                key.set(ValueLayout.JAVA_BYTE, 0, (byte) depth);
+                key.set(Segments.BE_LONG, Byte.BYTES, timeMs);
                 // Add parent group hashes.
-                for (int index = Byte.BYTES + Long.BYTES; index < parentRowKey.limit(); index += Long.BYTES) {
-                    byteBuffer.putLong(parentRowKey.getLong(index));
-                }
-                byteBuffer.putLong(groupHash);
+                MemorySegment.copy(parentRowKey, hashesStart, key, hashesStart, parentLength - hashesStart);
+                // A detail level, non-grouped, row is made unique.
+                key.set(Segments.BE_LONG, parentLength, isDetailLevel(depth)
+                        ? uniqueIdProvider.getUniqueId()
+                        : groupHash);
             }
 
-            return byteBuffer.flip();
+            return key;
         }
 
         @Override
         public LmdbKV makeUnique(final LmdbKV lmdbKV) {
             // If this isn't a group key then make it unique.
             if (isDetailLevel(getDepth(lmdbKV))) {
-                lmdbKV.key().putLong(lmdbKV.key().limit() - Long.BYTES,
+                lmdbKV.key().set(Segments.BE_LONG,
+                        lmdbKV.key().byteSize() - Long.BYTES,
                         uniqueIdProvider.getUniqueId());
             }
             return lmdbKV;
@@ -634,13 +590,13 @@ public class LmdbRowKeyFactoryFactory {
 
         @Override
         public int getDepth(final LmdbKV lmdbKV) {
-            return Byte.toUnsignedInt(lmdbKV.key().get(0));
+            return Byte.toUnsignedInt(lmdbKV.key().get(ValueLayout.JAVA_BYTE, 0));
         }
 
         @Override
-        public void createChildKeyRange(final Key parentKey, final Consumer<BufferKeyRange> consumer) {
+        public void createChildKeyRange(final Key parentKey, final Consumer<KeyRange> consumer) {
             // Create a first level child group key. <DEPTH = 0>
-            BufferKeyRange keyRange = ZERO_DEPTH_KEY_RANGE;
+            KeyRange keyRange = ZERO_DEPTH_KEY_RANGE;
 
             // If this is a grouping key then we need to add the depth first.
             final int depth = parentKey.getDepth();
@@ -661,16 +617,13 @@ public class LmdbRowKeyFactoryFactory {
                 }
 
                 // Create a time based child group key. <DEPTH><TIME_MS><GROUP_HASHES...>
-                final ByteBuffer start = byteBufferFactory.acquire(
-                        Byte.BYTES + Long.BYTES + (groupHashes.length * Long.BYTES));
-                start.put(childDepth);
-                start.putLong(parentKey.getTimeMs());
-                for (final long groupHash : groupHashes) {
-                    start.putLong(groupHash);
-                }
-                start.flip();
+                final MemorySegment prefix = allocate(
+                        Byte.BYTES + Long.BYTES + ((long) groupHashes.length * Long.BYTES));
+                prefix.set(ValueLayout.JAVA_BYTE, 0, childDepth);
+                prefix.set(Segments.BE_LONG, Byte.BYTES, parentKey.getTimeMs());
+                putLongs(prefix, Byte.BYTES + Long.BYTES, groupHashes);
                 // Every child key starts with the depth, the time and the parent's group hashes.
-                keyRange = BufferKeyRange.prefix(start);
+                keyRange = KeyRange.prefix(prefix);
             }
 
             consumer.accept(keyRange);
@@ -679,12 +632,12 @@ public class LmdbRowKeyFactoryFactory {
         @Override
         public void createChildKeyRange(final Key parentKey,
                                         final TimeFilter timeFilter,
-                                        final Consumer<BufferKeyRange> consumer) {
+                                        final Consumer<KeyRange> consumer) {
             if (timeFilter == null) {
                 createChildKeyRange(parentKey, consumer);
 
             } else {
-                final BufferKeyRange keyRange;
+                final KeyRange keyRange;
 
                 // If this is a grouping key then we need to add the depth first.
                 final int depth = parentKey.getDepth();
@@ -695,15 +648,13 @@ public class LmdbRowKeyFactoryFactory {
                     throw new RuntimeException("Invalid parent as detail key");
 
                 } else if (depth == -1) {
-                    final ByteBuffer start = byteBufferFactory.acquire(Byte.BYTES + Long.BYTES);
-                    start.put(childDepth);
-                    start.putLong(timeFilter.getFrom());
-                    start.flip();
-                    final ByteBuffer stop = byteBufferFactory.acquire(start.limit());
-                    stop.put(childDepth);
-                    stop.putLong(timeFilter.getTo() + 1);
-                    stop.flip();
-                    keyRange = BufferKeyRange.builder().startInclusive(start).stopExclusive(stop).build();
+                    final MemorySegment start = allocate(Byte.BYTES + Long.BYTES);
+                    start.set(ValueLayout.JAVA_BYTE, 0, childDepth);
+                    start.set(Segments.BE_LONG, Byte.BYTES, timeFilter.getFrom());
+                    final MemorySegment stop = allocate(start.byteSize());
+                    stop.set(ValueLayout.JAVA_BYTE, 0, childDepth);
+                    stop.set(Segments.BE_LONG, Byte.BYTES, timeFilter.getTo() + 1);
+                    keyRange = KeyRange.builder().startInclusive(start).stopExclusive(stop).build();
                 } else {
                     // Calculate all group hashes.
                     final long[] groupHashes = new long[parentKey.getKeyParts().size()];
@@ -715,26 +666,21 @@ public class LmdbRowKeyFactoryFactory {
                     }
 
                     // Create a time based child group key. <DEPTH><TIME_MS><GROUP_HASHES...>
-                    final ByteBuffer start = byteBufferFactory.acquire(
-                            Byte.BYTES + Long.BYTES + (groupHashes.length * Long.BYTES));
-                    start.put(childDepth);
-                    start.putLong(timeFilter.getFrom());
-                    for (final long groupHash : groupHashes) {
-                        start.putLong(groupHash);
-                    }
-                    start.flip();
-                    final ByteBuffer stop = byteBufferFactory.acquire(start.limit());
-                    stop.put(childDepth);
-                    stop.putLong(timeFilter.getTo());
+                    final MemorySegment start = allocate(
+                            Byte.BYTES + Long.BYTES + ((long) groupHashes.length * Long.BYTES));
+                    start.set(ValueLayout.JAVA_BYTE, 0, childDepth);
+                    start.set(Segments.BE_LONG, Byte.BYTES, timeFilter.getFrom());
+                    putLongs(start, Byte.BYTES + Long.BYTES, groupHashes);
+                    final MemorySegment stop = allocate(start.byteSize());
+                    stop.set(ValueLayout.JAVA_BYTE, 0, childDepth);
+                    stop.set(Segments.BE_LONG, Byte.BYTES, timeFilter.getTo());
                     if (groupHashes.length > 0) {
-                        for (i = 0; i < groupHashes.length - 1; i++) {
-                            stop.putLong(groupHashes[i]);
-                        }
-                        // Add final long that is one greater than the value we are looking to match.
-                        stop.putLong(groupHashes[groupHashes.length - 1] + 1);
+                        putLongs(stop, Byte.BYTES + Long.BYTES, groupHashes);
+                        // Make the final long one greater than the value we are looking to match.
+                        final long lastOffset = stop.byteSize() - Long.BYTES;
+                        stop.set(Segments.BE_LONG, lastOffset, groupHashes[groupHashes.length - 1] + 1);
                     }
-                    stop.flip();
-                    keyRange = BufferKeyRange.builder().startInclusive(start).stopExclusive(stop).build();
+                    keyRange = KeyRange.builder().startInclusive(start).stopExclusive(stop).build();
                 }
 
                 consumer.accept(keyRange);
@@ -749,7 +695,7 @@ public class LmdbRowKeyFactoryFactory {
         @Override
         public Key createKey(final Key parentKey,
                              final StoredValues storedValues,
-                             final ByteBuffer keyBuffer) {
+                             final MemorySegment rowKey) {
             final int depth = parentKey.getDepth() + 1;
             final boolean grouped = depth <= compiledDepths.getMaxGroupDepth();
             final long timeMs = storedValueKeyFactory.getTimeMs(storedValues);
@@ -758,11 +704,8 @@ public class LmdbRowKeyFactoryFactory {
                 return parentKey.resolve(0, groupValues);
 
             } else {
-                try (final Input input = new ByteBufferInput(keyBuffer.duplicate())) {
-                    input.skip(keyBuffer.limit() - Long.BYTES);
-                    final long uniqueId = input.readLong();
-                    return parentKey.resolve(timeMs, uniqueId);
-                }
+                final long uniqueId = readUniqueId(rowKey, rowKey.byteSize() - Long.BYTES);
+                return parentKey.resolve(timeMs, uniqueId);
             }
         }
     }

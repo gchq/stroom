@@ -17,18 +17,18 @@
 package stroom.analytics.impl;
 
 import stroom.analytics.shared.DuplicateCheckRow;
-import stroom.bytebuffer.impl6.ByteBufferFactory;
+import stroom.lmdb.segment.SegmentKryo;
+import stroom.lmdb.segment.Segments;
 import stroom.query.common.v2.LmdbKV;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
-import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 import jakarta.inject.Inject;
 import net.openhft.hashing.LongHashFunction;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -42,13 +42,9 @@ public class DuplicateCheckRowSerde {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DuplicateCheckRowSerde.class);
 
     private static final int HASH_BYTES = Long.BYTES;
-    private static final int MAX_KEY_BYTES = HASH_BYTES + Long.BYTES;
-
-    private final ByteBufferFactory byteBufferFactory;
 
     @Inject
-    public DuplicateCheckRowSerde(final ByteBufferFactory byteBufferFactory) {
-        this.byteBufferFactory = byteBufferFactory;
+    public DuplicateCheckRowSerde() {
     }
 
     public LmdbKV createLmdbKV(final DuplicateCheckRow row) {
@@ -67,25 +63,25 @@ public class DuplicateCheckRowSerde {
     private LmdbKV createLmdbKV(final byte[] bytes) {
         // Hash the value.
         final long rowHash = createHash(bytes);
-        final ByteBuffer keyByteBuffer = byteBufferFactory.acquire(MAX_KEY_BYTES);
-        keyByteBuffer.putLong(rowHash);
-        keyByteBuffer.flip();
+        final MemorySegment key = Segments.HEAP_ALLOCATOR.allocate(HASH_BYTES);
+        key.set(Segments.BE_LONG, 0, rowHash);
 
         // TODO : Possibly trim bytes, although should have already happened.
-        final ByteBuffer valueByteBuffer = byteBufferFactory.acquire(bytes.length);
-        valueByteBuffer.put(bytes);
-        valueByteBuffer.flip();
+        final MemorySegment value = MemorySegment.ofArray(bytes);
 
         LOGGER.trace(() -> "Created row (" + rowHash + ", " + Arrays.toString(bytes) + ")");
-        return new LmdbKV(null, keyByteBuffer, valueByteBuffer);
+        return new LmdbKV(null, key, value);
     }
 
-    public DuplicateCheckRow createDuplicateCheckRow(final ByteBuffer valBuffer) {
+    /// Reads a row from a stored value.
+    ///
+    /// @param value The value, on the heap or in native memory.
+    /// @return The row.
+    public DuplicateCheckRow createDuplicateCheckRow(final MemorySegment value) {
         final List<String> values = new ArrayList<>();
-        try (final Input input = new ByteBufferInput(valBuffer)) {
+        try (final Input input = SegmentKryo.input(value)) {
             while (!input.end()) {
-                final String value = input.readString();
-                values.add(value);
+                values.add(input.readString());
             }
         }
         return new DuplicateCheckRow(values);

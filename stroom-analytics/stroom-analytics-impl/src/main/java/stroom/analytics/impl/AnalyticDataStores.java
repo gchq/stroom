@@ -21,7 +21,6 @@ import stroom.analytics.shared.AnalyticDataShard;
 import stroom.analytics.shared.AnalyticRuleDoc;
 import stroom.analytics.shared.FindAnalyticDataShardCriteria;
 import stroom.analytics.shared.GetAnalyticShardDataRequest;
-import stroom.bytebuffer.impl6.ByteBufferFactory;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentNotFoundException;
@@ -123,7 +122,6 @@ public class AnalyticDataStores implements HasResultStoreInfo {
     private final StripedLock storeCreationLocks = new StripedLock();
     private final NodeInfo nodeInfo;
     private final SecurityContext securityContext;
-    private final ByteBufferFactory bufferFactory;
     private final ExpressionPredicateFactory expressionPredicateFactory;
     private final AnnotationMapperFactory annotationMapperFactory;
     private final AnalyticRuleStore analyticRuleStore;
@@ -139,7 +137,6 @@ public class AnalyticDataStores implements HasResultStoreInfo {
                               final ExpressionContextFactory expressionContextFactory,
                               final NodeInfo nodeInfo,
                               final SecurityContext securityContext,
-                              final ByteBufferFactory bufferFactory,
                               final ExpressionPredicateFactory expressionPredicateFactory,
                               final AnnotationMapperFactory annotationMapperFactory,
                               final WordListProvider wordListProvider) {
@@ -151,7 +148,6 @@ public class AnalyticDataStores implements HasResultStoreInfo {
         this.expressionContextFactory = expressionContextFactory;
         this.nodeInfo = nodeInfo;
         this.securityContext = securityContext;
-        this.bufferFactory = bufferFactory;
         this.expressionPredicateFactory = expressionPredicateFactory;
         this.annotationMapperFactory = annotationMapperFactory;
         this.wordListProvider = wordListProvider;
@@ -508,7 +504,6 @@ public class AnalyticDataStores implements HasResultStoreInfo {
                 dataStoreSettings,
                 executorProvider,
                 errorConsumer,
-                bufferFactory,
                 expressionPredicateFactory,
                 annotationMapperFactory, wordListProvider);
     }
