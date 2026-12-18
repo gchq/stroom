@@ -55,6 +55,51 @@ import static org.mockito.ArgumentMatchers.eq;
 class TestRecordSourceTypesTool {
 
     @Test
+    void theTablesStatusIsLeftOutOnAFeedsFirstBuild() {
+        // Decided by the user 2026-12-18: the Status column was blank on a feed's first build.
+        final String table = RecordSourceTypesTool.table("F", "Workload", List.of(row("Exchange"), row("Teams")),
+                Map.of(), RecordSourceTypesTool.statuses(Map.of()));
+
+        assertThat(table).contains("| Source type | Match | Records | Formats | Top kinds | Signals | Suggested |\n")
+                .doesNotContain("Status");
+        assertThat(table.lines().filter(line -> line.startsWith("| Exchange"))).singleElement()
+                .satisfies(line -> assertThat(line.chars().filter(c -> c == '|').count()).isEqualTo(8));
+    }
+
+    @Test
+    void theTablesStatusSaysEachSourceTypesEarlierDecision() {
+        // Decided by the user 2026-12-18: where any source type has an earlier decision, every row says its own.
+        final Map<String, Object> before = new LinkedHashMap<>();
+        before.put("rows", List.of(
+                Map.of("name", "Exchange", "status", SourceTypeRegistry.TRANSLATED, "group", "Mail"),
+                Map.of("name", "Teams", "status", SourceTypeRegistry.PARKED, "decided", Map.of("reason",
+                        "in the scope of build 'b1'")),
+                Map.of("name", "Yammer", "status", SourceTypeRegistry.PARKED, "decided", Map.of("reason",
+                        "left for a later build")),
+                Map.of("name", "Test", "status", SourceTypeRegistry.DROPPED, "decided", Map.of("reason",
+                        "test traffic")),
+                Map.of("name", "Viva", "status", SourceTypeRegistry.NEW)));
+        before.put(SourceTypeProfiles.SCOPE, Map.of(SourceTypeScope.BUILD, "b1", RecordSourceTypesTool.SCOPE_GROUP,
+                "Messaging", SourceTypeScope.SOURCE_TYPES, List.of("Teams")));
+        final List<SourceTypeRows.Row> rows = List.of(row("Exchange"), row("Teams"), row("Yammer"), row("Test"),
+                row("Viva"), row("Planner"));
+
+        final String table = RecordSourceTypesTool.table("F", "Workload", rows, Map.of(),
+                RecordSourceTypesTool.statuses(before));
+
+        assertThat(table).contains("| Suggested | Status |");
+        assertThat(table.lines().filter(line -> line.startsWith("| ") && !line.startsWith("| Source type"))
+                .filter(line -> !line.startsWith("| ---"))
+                .map(line -> line.substring(line.lastIndexOf(" | ", line.length() - 3) + 3, line.length() - 2)))
+                .containsExactlyInAnyOrder("in group 'Mail'", "in group 'Messaging'", "parked",
+                        "dropped: test traffic", "new since the last build", "-");
+    }
+
+    private static SourceTypeRows.Row row(final String name) {
+        return new SourceTypeRows.Row(name, SourceTypeRows.VALUE, name);
+    }
+
+    @Test
     void aGroupOfSourceTypesInDifferentEnvelopeFormatsIsWarnedOf() {
         // Decided 2026-12-04: a format per source type; one pipeline parses one envelope.
         final Map<String, Map<String, Object>> profiles = Map.of(

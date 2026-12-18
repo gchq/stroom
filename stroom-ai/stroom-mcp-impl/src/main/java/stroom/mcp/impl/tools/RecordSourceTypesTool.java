@@ -46,6 +46,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -1497,26 +1498,83 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         row.put("decided", Entries.of("by", by, "at", at, "reason", reason));
     }
 
-    private static Map<String, String> statuses(final Map<String, Object> before) {
+    /// Each source type's earlier decision as the table's Status column says it (decided by the user 2026-12-18): in
+    /// the group that holds it (its own, else the registry's scope's), parked, dropped with the reason, or new since
+    /// the last build.
+    ///
+    /// @param before The registry as it was before this call.
+    /// @return Each source type's status by name; none for a source type with no decision.
+    static Map<String, String> statuses(final Map<String, Object> before) {
+        final Map<String, Object> scope = JsonValues.mapOrEmpty(before.get(SourceTypeProfiles.SCOPE));
+        final String scopeGroup = JsonValues.text(scope.get(SCOPE_GROUP));
+        final Set<String> inScope = new HashSet<>(JsonValues.listOrEmpty(scope.get(SourceTypeScope.SOURCE_TYPES))
+                .stream().map(String::valueOf).toList());
         final Map<String, String> out = new LinkedHashMap<>();
-        JsonValues.maps(before.get("rows")).forEach(row -> out.put(JsonValues.text(row.get("name")),
-                JsonValues.text(row.get("status"))));
+        for (final Map<String, Object> row : JsonValues.maps(before.get("rows"))) {
+            final String name = JsonValues.text(row.get("name"));
+            final String status = JsonValues.text(row.get("status"));
+            final String group = JsonValues.text(row.get("group"));
+            final String said;
+            if (!group.isBlank()) {
+                said = "in group '" + group + "'";
+            } else if (!scopeGroup.isBlank() && inScope.contains(name)
+                       && !SourceTypeRegistry.DROPPED.equals(status)) {
+                said = "in group '" + scopeGroup + "'";
+            } else if (SourceTypeRegistry.DROPPED.equals(status)) {
+                final String reason = JsonValues.text(JsonValues.mapOrEmpty(row.get("decided")).get("reason"));
+                said = reason.isBlank()
+                        ? status
+                        : status + ": " + reason;
+            } else if (SourceTypeRegistry.NEW.equals(status)) {
+                said = "new since the last build";
+            } else {
+                said = status;
+            }
+            if (!said.isBlank()) {
+                out.put(name, said);
+            }
+        }
         return out;
     }
 
-    // The profiles as a table for the chat: a row a source type, sorted by suggested category then size.
-    private static String table(final String feed,
-                                final String field,
-                                final List<SourceTypeRows.Row> rows,
-                                final Map<String, Map<String, Object>> profiles,
-                                final Map<String, String> statuses) {
+    /// The profiles as a table for the chat: a row a source type, sorted by suggested category then size. The Status
+    /// column is left out where no source type has an earlier decision (a feed's first build), and the Formats column
+    /// where every row's would say the same, said once under the heading instead (decided by the user 2026-12-18).
+    ///
+    /// @param feed     The feed.
+    /// @param field    The source type field.
+    /// @param rows     The registry's rows.
+    /// @param profiles Each source type's profile, by name.
+    /// @param statuses Each source type's earlier decision, by name ([#statuses]).
+    /// @return The table, in Markdown.
+    static String table(final String feed,
+                        final String field,
+                        final List<SourceTypeRows.Row> rows,
+                        final Map<String, Map<String, Object>> profiles,
+                        final Map<String, String> statuses) {
         final List<SourceTypeRows.Row> sorted = new ArrayList<>(rows);
         sorted.sort(Comparator.comparing((SourceTypeRows.Row row) -> JsonValues.text(profiles.getOrDefault(row.name(),
                         Map.of()).getOrDefault("suggested_category", "~")))
                 .thenComparing(row -> -number(profiles.getOrDefault(row.name(), Map.of()).get("records_read"))));
-        final List<String> lines = new ArrayList<>(List.of("## Source types of '" + feed + "' (by " + field + ")", "",
-                "| Source type | Match | Records | Formats | Top kinds | Signals | Suggested | Status |",
-                "| --- | --- | --- | --- | --- | --- | --- | --- |"));
+        final boolean withStatus = sorted.stream().anyMatch(row -> statuses.containsKey(row.name()));
+        final Set<String> formats = sorted.stream()
+                .map(row -> formatsSaid(profiles.getOrDefault(row.name(), Map.of())))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        final String sameFormat = null;
+        final List<String> heads = new ArrayList<>(List.of("Source type", "Match", "Records"));
+        if (sameFormat == null) {
+            heads.add("Formats");
+        }
+        heads.addAll(List.of("Top kinds", "Signals", "Suggested"));
+        if (withStatus) {
+            heads.add("Status");
+        }
+        final List<String> lines = new ArrayList<>(List.of("## Source types of '" + feed + "' (by " + field + ")", ""));
+        if (sameFormat != null) {
+            lines.addAll(List.of("Records: " + sameFormat + ".", ""));
+        }
+        lines.add("| " + String.join(" | ", heads) + " |");
+        lines.add("|" + " --- |".repeat(heads.size()));
         for (final SourceTypeRows.Row row : sorted) {
             final Map<String, Object> profile = profiles.getOrDefault(row.name(), Map.of());
             final long read = number(profile.get("records_read"));
@@ -1528,17 +1586,23 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     .map(signal -> JsonValues.text(signal.get("signal")) + " " + JsonValues.text(signal.get(
                             "share_percent")) + "%")
                     .toList();
-            lines.add("| " + cell(row.name()) + " | " + cell(row.said()) + " | " + cell(read == 0
+            final List<String> cells = new ArrayList<>(List.of(cell(row.name()), cell(row.said()), cell(read == 0
                     ? JsonValues.text(profile.getOrDefault("rests_on", "not seen"))
                     : Boolean.TRUE.equals(profile.get("census"))
                             ? censusSaid(profile, read)
                             : "about " + JsonValues.text(profile.get("share_percent")) + "% (" + read + " read"
                               + (read < SourceTypeProfiles.FEW_RECORDS
                             ? "; from only " + read + " records"
-                            : "") + ")") + " | " + cell(formatsSaid(profile)) + " | " + cell(String.join(", ", kinds))
-                      + " | " + cell(String.join(", ", signals))
-                      + " | " + cell(suggestedSaid(profile)) + " | "
-                      + cell(statuses.getOrDefault(row.name(), "-")) + " |");
+                            : "") + ")")));
+            if (sameFormat == null) {
+                cells.add(cell(formatsSaid(profile)));
+            }
+            cells.addAll(List.of(cell(String.join(", ", kinds)), cell(String.join(", ", signals)),
+                    cell(suggestedSaid(profile))));
+            if (withStatus) {
+                cells.add(cell(statuses.getOrDefault(row.name(), "-")));
+            }
+            lines.add("| " + String.join(" | ", cells) + " |");
         }
         return String.join("\n", lines);
     }
