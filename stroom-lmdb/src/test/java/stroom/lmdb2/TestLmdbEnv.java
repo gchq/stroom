@@ -120,6 +120,21 @@ class TestLmdbEnv {
         }
     }
 
+    @Test
+    void testDelete_stillOpen() {
+        Mockito.when(mockLmdbConfig.getMaxStoreSize())
+                .thenReturn(ByteSize.ofKibibytes(512));
+        Mockito.when(mockLmdbConfig.getMaxReaders())
+                .thenReturn(1);
+
+        try (final LmdbEnv lmdbEnv = createEnv()) {
+            final String expectedPath = tempDir.toAbsolutePath().normalize().toString();
+            assertThatThrownBy(lmdbEnv::delete)
+                    .isInstanceOf(RuntimeException.class)
+                    .hasMessage("LMDB environment at " + expectedPath + " is still open");
+        }
+    }
+
     private LmdbEnv createEnv() {
         final LmdbEnvDir lmdbEnvDir = new LmdbEnvDir(tempDir, true);
         try {

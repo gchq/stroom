@@ -688,33 +688,14 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
     @Test
     void testAppending_outOfOrder_NoOverwrite() {
 
-        basicLmdbDb.put("key2", "val2", false, true);
+        assertThat(basicLmdbDb.put("key2", "val2", false, true))
+                .isEqualTo(PutOutcome.newEntry());
         // dup
-        basicLmdbDb.put("key2", "val2", false, true);
-        basicLmdbDb.put("key1", "val1", false, true);
-
-        assertThat(basicLmdbDb.getEntryCount())
-                .isEqualTo(1);
-        lmdbEnv.doWithReadTxn(readTxn -> {
-            final List<Entry<String, String>> entries = basicLmdbDb.streamEntries(
-                    readTxn,
-                    KeyRange.all(), Stream::toList);
-
-            assertThat(entries)
-                    .extracting(Entry::getKey)
-                    .containsExactly("key2");
-            assertThat(entries)
-                    .extracting(Entry::getValue)
-                    .containsExactly("val2");
-        });
-    }
-
-    @Test
-    void testAppending_outOfOrder_Overwrite() {
-
-        basicLmdbDb.put("key2", "val2", true, true);
-        basicLmdbDb.put("key1", "val1", true, true);
-        basicLmdbDb.put("key2", "val2", true, true);
+        assertThat(basicLmdbDb.put("key2", "val2b", false, true))
+                .isEqualTo(PutOutcome.failed());
+        // Out of order, so LMDB refuses MDB_APPEND, but the key is new so must still be put
+        assertThat(basicLmdbDb.put("key1", "val1", false, true))
+                .isEqualTo(PutOutcome.newEntry());
 
         assertThat(basicLmdbDb.getEntryCount())
                 .isEqualTo(2);
@@ -729,6 +710,66 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             assertThat(entries)
                     .extracting(Entry::getValue)
                     .containsExactly("val1", "val2");
+        });
+    }
+
+    @Test
+    void testAppending_outOfOrder_Overwrite() {
+
+        assertThat(basicLmdbDb.put("key2", "val2", true, true))
+                .isEqualTo(PutOutcome.newEntry());
+        // Out of order, so LMDB refuses MDB_APPEND, but the key is new so is not a replacement
+        assertThat(basicLmdbDb.put("key1", "val1", true, true))
+                .isEqualTo(PutOutcome.newEntry());
+        assertThat(basicLmdbDb.put("key2", "val2b", true, true))
+                .isEqualTo(PutOutcome.replacedEntry());
+
+        assertThat(basicLmdbDb.getEntryCount())
+                .isEqualTo(2);
+        lmdbEnv.doWithReadTxn(readTxn -> {
+            final List<Entry<String, String>> entries = basicLmdbDb.streamEntries(
+                    readTxn,
+                    KeyRange.all(), Stream::toList);
+
+            assertThat(entries)
+                    .extracting(Entry::getKey)
+                    .containsExactly("key1", "key2");
+            assertThat(entries)
+                    .extracting(Entry::getValue)
+                    .containsExactly("val1", "val2b");
+        });
+    }
+
+    @Test
+    void testAppending_outOfOrder_inOneTxn() {
+
+        // Several out of order keys in one write txn, as the ref data loader does
+        final List<PutOutcome> outcomes = lmdbEnv.getWithWriteTxn(writeTxn -> List.of(
+                basicLmdbDb.put(writeTxn, "key3", "val3", false, true),
+                basicLmdbDb.put(writeTxn, "key1", "val1", false, true),
+                basicLmdbDb.put(writeTxn, "key4", "val4", false, true),
+                basicLmdbDb.put(writeTxn, "key2", "val2", false, true),
+                basicLmdbDb.put(writeTxn, "key1", "val1b", false, true)));
+
+        assertThat(outcomes)
+                .containsExactly(
+                        PutOutcome.newEntry(),
+                        PutOutcome.newEntry(),
+                        PutOutcome.newEntry(),
+                        PutOutcome.newEntry(),
+                        PutOutcome.failed());
+
+        lmdbEnv.doWithReadTxn(readTxn -> {
+            final List<Entry<String, String>> entries = basicLmdbDb.streamEntries(
+                    readTxn,
+                    KeyRange.all(), Stream::toList);
+
+            assertThat(entries)
+                    .extracting(Entry::getKey)
+                    .containsExactly("key1", "key2", "key3", "key4");
+            assertThat(entries)
+                    .extracting(Entry::getValue)
+                    .containsExactly("val1", "val2", "val3", "val4");
         });
     }
 

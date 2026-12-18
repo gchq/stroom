@@ -51,6 +51,7 @@ import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.io.FileUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.logging.SimpleMetrics;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.Severity;
@@ -94,7 +95,6 @@ public class LmdbDataStore implements DataStore {
 
     private static final long COMMIT_FREQUENCY_MS = 10000;
     private static final long WAIT_WARN_FREQUENCY_MS = 30_000;
-    // How often sync() checks whether the transfer thread has stopped without running its sync.
     private static final long SYNC_CHECK_FREQUENCY_MS = 100;
     private static final int MAX_LIST_SIZE = 10_000;
 
@@ -1161,20 +1161,28 @@ public class LmdbDataStore implements DataStore {
         return env;
     }
 
+    /// Waits until every item put so far has been committed to LMDB, then reads the current DB state.
+    ///
+    /// @return The current DB state once all items put before this call have been committed.
+    /// @throws IllegalStateException If the transfer to LMDB has stopped, e.g. because the store
+    ///                               has been closed, before the items could be committed.
     public CurrentDbState sync() {
         final CurrentDbState currentDbState;
         try {
             // Synchronise the puts so we know all current items have been added to LMDB.
+            // The sync item is not a result, so it bypasses the put filter, which would count it
+            // and could drop it once the result limit is reached.
             final CountDownLatch synced = new CountDownLatch(1);
-            put((Sync) synced::countDown);
-            // Only the transfer thread runs the sync. Once it has stopped (the store was closed,
-            // its search completed or the transfer failed) the queue drops new items and clears
-            // queued ones, so the sync would never run and waiting for it would never end.
+            doPut((Sync) synced::countDown);
+
+            // Once the transfer has stopped nothing will take the sync item off the queue, so
+            // wait in short steps and give up if the transfer stops before it gets to it.
             while (!synced.await(SYNC_CHECK_FREQUENCY_MS, TimeUnit.MILLISECONDS)) {
-                if (complete.getCount() == 0 && synced.getCount() != 0) {
-                    throw new IllegalStateException("Data store for queryKey=" + queryKey +
-                                                    ", componentId=" + componentId +
-                                                    " has stopped writing, so cannot sync");
+                if (complete.getCount() == 0 && synced.getCount() > 0) {
+                    throw new IllegalStateException(LogUtil.message(
+                            "Unable to sync as the transfer has stopped (queryKey={}, componentId={})",
+                            queryKey,
+                            componentId));
                 }
             }
 

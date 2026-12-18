@@ -61,7 +61,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -71,6 +70,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -80,6 +80,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -1028,6 +1029,59 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
     }
 
     @Test
+    void testSyncAfterClose() {
+        final TableSettings tableSettings = TableSettings.builder()
+                .addColumns(Column.builder()
+                        .id("StreamId")
+                        .name("StreamId")
+                        .expression(ParamUtil.create("StreamId"))
+                        .format(Format.NUMBER)
+                        .build())
+                .addColumns(Column.builder()
+                        .id("EventId")
+                        .name("EventId")
+                        .expression(ParamUtil.create("EventId"))
+                        .format(Format.NUMBER)
+                        .build())
+                .addColumns(Column.builder()
+                        .id("EventTime")
+                        .name("EventTime")
+                        .expression(ParamUtil.create("EventTime"))
+                        .format(Format.DATE_TIME)
+                        .build())
+                .build();
+        final SearchRequestSource searchRequestSource = SearchRequestSource
+                .builder()
+                .sourceType(SourceType.TABLE_BUILDER_ANALYTIC)
+                .build();
+        final LmdbDataStore dataStore = record((LmdbDataStore)
+                create(
+                        searchRequestSource,
+                        new QueryKey(UUID.randomUUID().toString()),
+                        "0",
+                        tableSettings,
+                        createResultStoreConfig(),
+                        DataStoreSettings.createAnalyticStoreSettings(),
+                        "syncAfterClose"));
+
+        dataStore.accept(Val.of(ValLong.create(1), ValLong.create(1), ValLong.create(System.currentTimeMillis())));
+        assertThat(dataStore.sync().getStreamId())
+                .isEqualTo(1);
+
+        dataStore.close();
+
+        // The transfer has stopped so nothing will process the sync, which must fail rather
+        // than wait for ever. Run it on its own thread so a regression fails the test rather
+        // than hanging it.
+        final CompletableFuture<CurrentDbState> future = CompletableFuture.supplyAsync(dataStore::sync);
+        assertThat(future)
+                .failsWithin(Duration.ofSeconds(30))
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(IllegalStateException.class)
+                .withMessageContaining("transfer has stopped");
+    }
+
+    @Test
     void basicTest() {
         super.basicTest();
     }
@@ -1107,21 +1161,6 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
                 .containsExactlyInAnyOrder(
                         List.of("a", "150", "150", "400"),
                         List.of("b", "1", "1", "200"));
-    }
-
-    // Once the store is closed its transfer thread drops the sync, so sync() must fail rather than wait for ever.
-    @Test
-    @Timeout(30)
-    void syncAfterCloseThrowsRatherThanHanging() {
-        final TableSettings tableSettings = ruleTable(countDistinctTable());
-        final LmdbDataStore store = createRuleStore(new QueryKey("syncAfterClose"), tableSettings);
-        addRuleRows(store, 0, 10);
-        store.sync();
-        store.close();
-
-        assertThatThrownBy(store::sync)
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("cannot sync");
     }
 
     // lmdbjava refuses to close an env while a txn is open and leaves it open, so a later close must retry.
