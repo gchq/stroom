@@ -63,15 +63,17 @@ final class SequenceWindow {
         final Map<String, Object> field = new LinkedHashMap<>();
         field.put("type", "string");
         field.put("title", SequenceQueryTool.MAXSPAN_QUESTION);
-        field.put("oneOf", options.keySet().stream().map(option -> Map.of("const", option, "title", option)).toList());
+        field.put("oneOf", options.keySet().stream().map(SequenceWindow::option).toList());
         field.put("default", options.keySet().iterator().next());
         final Map<String, Object> typed = new LinkedHashMap<>();
         typed.put("type", "string");
         typed.put("title", SequenceQueryTool.ANOTHER_INTERVAL);
         typed.put("maxLength", 60);
         FormPlaceholders.put(typed, FormPlaceholders.of("10m", "another interval"));
-        typed.put(TYPED_FOR, Map.of("field", SequenceQueryTool.MAXSPAN_FORM, "options",
-                List.of(SequenceQueryTool.ANOTHER_INTERVAL)));
+        final Map<String, Object> typedFor = new LinkedHashMap<>();
+        typedFor.put("field", SequenceQueryTool.MAXSPAN_FORM);
+        typedFor.put("options", List.of(SequenceQueryTool.ANOTHER_INTERVAL));
+        typed.put(TYPED_FOR, typedFor);
         final Map<String, Object> properties = new LinkedHashMap<>();
         properties.put(SequenceQueryTool.MAXSPAN_FORM, field);
         properties.put(TYPED, typed);
@@ -120,6 +122,14 @@ final class SequenceWindow {
                 .map(EqlQueryWriter::maxspanText)
                 .toList()) + ", or another interval. " + SequenceQueryTool.WIDER_NOTE
                + " Then call again with maxspan= their answer.";
+    }
+
+    // An option of the choice, its label its value.
+    private static Map<String, Object> option(final String label) {
+        final Map<String, Object> option = new LinkedHashMap<>();
+        option.put("const", label);
+        option.put("title", label);
+        return option;
     }
 
     private static String windowLabel(final Duration duration) {

@@ -363,7 +363,7 @@ public class AskUserTool extends AbstractBuiltInTool {
                 // 2026-12-18, from chat 243: never a box standing alone under the options).
                 final List<String> options = new ArrayList<>(question.options());
                 options.add(question.another());
-                field.put("oneOf", options.stream().map(option -> Map.of("const", option, "title", option)).toList());
+                field.put("oneOf", options.stream().map(AskUserTool::option).toList());
                 putDescriptions(field, question, true);
             } else {
                 field.put("enum", question.options());
@@ -409,8 +409,20 @@ public class AskUserTool extends AbstractBuiltInTool {
         FormPlaceholders.put(typed, FormPlaceholders.of(question.placeholder(),
                 FormPlaceholders.purposeOf(question.another())));
         typed.put("maxLength", MAX_ANSWER_CHARS);
-        typed.put(TYPED_FOR, Map.of("field", fieldName, "options", List.of(question.another())));
+        // In order, as the chat's golden runs show it.
+        final Map<String, Object> typedFor = new LinkedHashMap<>();
+        typedFor.put("field", fieldName);
+        typedFor.put("options", List.of(question.another()));
+        typed.put(TYPED_FOR, typedFor);
         return typed;
+    }
+
+    // An option of a question's choice, its label its value.
+    private static Map<String, Object> option(final String label) {
+        final Map<String, Object> option = new LinkedHashMap<>();
+        option.put("const", label);
+        option.put("title", label);
+        return option;
     }
 
     /// @return The answers, as the model is given them.

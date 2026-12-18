@@ -1955,7 +1955,10 @@ public class Consent {
         typed.put("type", "string");
         typed.put("title", another.option());
         FormPlaceholders.put(typed, another.placeholder());
-        typed.put(TYPED_FOR, Map.of("field", key, "options", List.of(another.option())));
+        final Map<String, Object> typedFor = new LinkedHashMap<>();
+        typedFor.put("field", key);
+        typedFor.put("options", List.of(another.option()));
+        typed.put(TYPED_FOR, typedFor);
         properties.put(key + TYPED_SUFFIX, typed);
     }
 

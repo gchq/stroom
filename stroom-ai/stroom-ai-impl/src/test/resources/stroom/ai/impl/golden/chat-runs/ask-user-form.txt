@@ -54,8 +54,8 @@ Run 2: answered: Searching Production for the last 3 days.
             "x-stroom-placeholder" : "Another environment",
             "maxLength" : 2000,
             "x-stroom-typed-for" : {
-              "options" : [ "Another environment" ],
-              "field" : "q1"
+              "field" : "q1",
+              "options" : [ "Another environment" ]
             }
           },
           "q2" : {
@@ -80,8 +80,8 @@ Run 2: answered: Searching Production for the last 3 days.
             "x-stroom-placeholder" : "Another period",
             "maxLength" : 2000,
             "x-stroom-typed-for" : {
-              "options" : [ "Another period" ],
-              "field" : "q2"
+              "field" : "q2",
+              "options" : [ "Another period" ]
             }
           }
         },
@@ -128,8 +128,8 @@ Run 2: answered: Searching Production for the last 3 days.
             "x-stroom-placeholder" : "Another environment",
             "maxLength" : 2000,
             "x-stroom-typed-for" : {
-              "options" : [ "Another environment" ],
-              "field" : "q1"
+              "field" : "q1",
+              "options" : [ "Another environment" ]
             }
           },
           "q2" : {
@@ -154,8 +154,8 @@ Run 2: answered: Searching Production for the last 3 days.
             "x-stroom-placeholder" : "Another period",
             "maxLength" : 2000,
             "x-stroom-typed-for" : {
-              "options" : [ "Another period" ],
-              "field" : "q2"
+              "field" : "q2",
+              "options" : [ "Another period" ]
             }
           }
         },
