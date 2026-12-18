@@ -55,6 +55,7 @@ import stroom.query.api.ExpressionTerm;
 import stroom.task.api.SimpleTaskContext;
 import stroom.test.CoreTestModule;
 import stroom.test.StroomIntegrationTest;
+import stroom.test.common.PerformanceTest;
 import stroom.test.common.util.db.DbTestModule;
 import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.logging.LambdaLogger;
@@ -86,6 +87,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ExtendWith(GuiceExtension.class)
 @IncludeModule(DbTestModule.class)
 @IncludeModule(CoreTestModule.class)
+@PerformanceTest
 public class TestTaskAssignmentPerformance extends StroomIntegrationTest {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestTaskAssignmentPerformance.class);
