@@ -459,6 +459,12 @@ public class TestTraceDb {
         try (final TraceDb db = TraceDb.create(tempDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, getDoc(settings), false)) {
             assertThat(db.count()).isEqualTo(166);
 
+            // The span the key names can be got, and is of the type the value function makes
+            final SpanValue value = db.get(keyFunction.apply(0));
+            assertThat(value)
+                    .isNotNull()
+                    .isInstanceOf(valueFunction.apply(0).getClass());
+
             // Test deleting data.
             db.runRetention(Instant.now(), false);
         }
