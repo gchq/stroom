@@ -95,6 +95,27 @@ class TestRecordSourceTypesTool {
                         "dropped: test traffic", "new since the last build", "-");
     }
 
+    @Test
+    void theTablesFormatsGiveTheRecordsOwnFormatWhereTheyHaveNoMessageField() {
+        // Decided by the user 2026-12-18: every row said "no message field" for JSON records with no message.
+        final Map<String, Map<String, Object>> profiles = Map.of(
+                "Exchange", Map.of("records_read", 5, "formats", Map.of("no message field", 5),
+                        "record_format", "json lines"),
+                "Syslog", Map.of("records_read", 3, "formats", Map.of("syslog", 3), "record_format", "json lines"));
+
+        final String table = RecordSourceTypesTool.table("F", "Workload", List.of(row("Exchange"), row("Syslog")),
+                profiles, Map.of());
+
+        assertThat(table).doesNotContain("no message field")
+                .contains(" | JSON lines | ")
+                .contains(" | JSON lines; message: syslog | ");
+
+        // Every row the same: the column left out, the format said once under the heading.
+        final String same = RecordSourceTypesTool.table("F", "Workload", List.of(row("Exchange")), profiles,
+                Map.of());
+        assertThat(same).doesNotContain("Formats |", "no message field").contains("Records: JSON lines.");
+    }
+
     private static SourceTypeRows.Row row(final String name) {
         return new SourceTypeRows.Row(name, SourceTypeRows.VALUE, name);
     }

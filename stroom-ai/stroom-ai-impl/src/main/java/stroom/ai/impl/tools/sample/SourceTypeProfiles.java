@@ -80,6 +80,9 @@ public final class SourceTypeProfiles {
     /// A source type's summary key, beside [#ENVELOPE]: true where most of its records span more than one line (XML
     /// fragments written over several lines, say), so its envelope is not one a Data Splitter reads a line at a time.
     public static final String ENVELOPE_MULTI_LINE = "envelope_multi_line";
+    /// A source type's summary key for its records' own format, the commonest envelope they were read in, said
+    /// whether or not the feed's source types' differ (e.g. `json lines`).
+    public static final String RECORD_FORMAT = "record_format";
     // A value's key for the records read in an envelope that span more than one line.
     private static final String MULTI_LINE_RECORDS = "multi_line_records";
     /// The suggested categories.
@@ -505,6 +508,9 @@ public final class SourceTypeProfiles {
             }
             final Map<String, Object> summary = summary(profile, total, totalBytes, scale, common);
             final String envelope = commonest(JsonValues.mapOrEmpty(profile.get(ENVELOPES)));
+            if (envelope != null) {
+                summary.put(RECORD_FORMAT, envelope);
+            }
             if (mixed && envelope != null) {
                 // The feed's records come in more than one envelope: each source type's said, as a group's pipeline
                 // parses one (decided 2026-12-04).

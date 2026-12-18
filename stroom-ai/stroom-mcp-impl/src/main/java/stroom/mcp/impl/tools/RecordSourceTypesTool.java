@@ -30,6 +30,7 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
 import stroom.ai.impl.tools.sample.FeedSampling.SurveyRecord;
 import stroom.ai.impl.tools.sample.SampleProfiler;
+import stroom.ai.impl.tools.sample.SourceTypeFields;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
 import stroom.ai.impl.tools.sample.SourceTypeReading;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
@@ -1560,7 +1561,9 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         final Set<String> formats = sorted.stream()
                 .map(row -> formatsSaid(profiles.getOrDefault(row.name(), Map.of())))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        final String sameFormat = null;
+        final String sameFormat = formats.size() == 1 && !formats.iterator().next().isBlank()
+                ? formats.iterator().next()
+                : null;
         final List<String> heads = new ArrayList<>(List.of("Source type", "Match", "Records"));
         if (sameFormat == null) {
             heads.add("Formats");
@@ -1652,15 +1655,39 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // A source type's formats as the table and the form say them: its envelope format first, where the feed's source
-    // types are written in more than one (decided 2026-12-04: a format per source type), then its messages'.
+    // A source type's formats as the table and the form say them: its records' own format (decided 2026-12-04: a
+    // format per source type), then its messages' where they have a message field, e.g. `JSON lines; message:
+    // syslog` (decided by the user 2026-12-18: "no message field" alone said nothing of the records' format).
     private static String formatsSaid(final Map<String, Object> profile) {
-        final String held = String.join(", ", JsonValues.mapOrEmpty(profile.get("formats")).keySet());
-        return profile.get(SourceTypeProfiles.ENVELOPE) instanceof final String envelope
-                ? envelope + " envelope" + (held.isEmpty()
+        final List<String> held = JsonValues.mapOrEmpty(profile.get("formats")).keySet().stream()
+                .map(String::valueOf)
+                .filter(format -> !SourceTypeFields.NO_MESSAGE.equals(format))
+                .toList();
+        final Object recordFormat = profile.get(SourceTypeProfiles.RECORD_FORMAT) != null
+                ? profile.get(SourceTypeProfiles.RECORD_FORMAT)
+                : profile.get(SourceTypeProfiles.ENVELOPE);
+        if (!(recordFormat instanceof final String format) || format.isBlank()) {
+            // A profile carried over from an older registry, with no record format: its messages' formats as read.
+            return String.join(", ", JsonValues.mapOrEmpty(profile.get("formats")).keySet());
+        }
+        return formatSaid(format) + (held.isEmpty()
                 ? ""
-                : "; " + held)
-                : held;
+                : "; message: " + String.join(", ", held));
+    }
+
+    // A record format as the user reads it, its acronyms in capitals, e.g. `JSON lines`, `syslog RFC5424`.
+    private static String formatSaid(final String format) {
+        final List<String> words = new ArrayList<>();
+        for (final String word : format.split(" ")) {
+            words.add(switch (word) {
+                case "json", "xml", "cef", "leef", "cri" -> word.toUpperCase(Locale.ROOT);
+                default -> word.startsWith("rfc")
+                        ? word.toUpperCase(Locale.ROOT)
+                        : word;
+            });
+        }
+        final String said = String.join(" ", words);
+        return Character.toUpperCase(said.charAt(0)) + said.substring(1);
     }
 
     /// @param groupTypes The source types of a group.
