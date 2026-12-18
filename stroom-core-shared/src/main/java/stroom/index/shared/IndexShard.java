@@ -125,6 +125,10 @@ public class IndexShard {
     // Why the shard was marked as corrupt, if it was found to be unusable. Null otherwise.
     @JsonProperty
     private final String corruptReason;
+    // When the shard was marked as corrupt, in epoch milliseconds, if it was found to be unusable. Null
+    // otherwise, or if it was marked so by hand.
+    @JsonProperty
+    private final Long corruptTimeMs;
 
     @JsonCreator
     public IndexShard(@JsonProperty("id") final Long id,
@@ -141,7 +145,8 @@ public class IndexShard {
                       @JsonProperty("volume") final IndexVolume volume,
                       @JsonProperty("nodeName") final String nodeName,
                       @JsonProperty("indexUuid") final String indexUuid,
-                      @JsonProperty("corruptReason") final String corruptReason) {
+                      @JsonProperty("corruptReason") final String corruptReason,
+                      @JsonProperty("corruptTimeMs") final Long corruptTimeMs) {
         this.id = id;
         this.partition = partition;
         this.partitionFromTime = partitionFromTime;
@@ -157,6 +162,7 @@ public class IndexShard {
         this.nodeName = nodeName;
         this.indexUuid = indexUuid;
         this.corruptReason = corruptReason;
+        this.corruptTimeMs = corruptTimeMs;
     }
 
     public Long getId() {
@@ -181,6 +187,13 @@ public class IndexShard {
     /// @return The reason, or null if the shard is not corrupt or was marked so by hand.
     public String getCorruptReason() {
         return corruptReason;
+    }
+
+    /// Gets when the shard was marked as corrupt, when it was found to be unusable.
+    ///
+    /// @return The time in epoch milliseconds, or null if the shard is not corrupt or was marked so by hand.
+    public Long getCorruptTimeMs() {
+        return corruptTimeMs;
     }
 
     public String getPartition() {
@@ -266,6 +279,7 @@ public class IndexShard {
         sb.append(", nodeName='").append(nodeName).append('\'');
         sb.append(", indexUuid='").append(indexUuid).append('\'');
         sb.append(", corruptReason='").append(corruptReason).append('\'');
+        sb.append(", corruptTimeMs=").append(corruptTimeMs);
         sb.append('}');
         return sb.toString();
     }
@@ -295,6 +309,7 @@ public class IndexShard {
         private String nodeName;
         private String indexUuid;
         private String corruptReason;
+        private Long corruptTimeMs;
 
         private Builder() {
         }
@@ -315,6 +330,7 @@ public class IndexShard {
             this.nodeName = indexShard.nodeName;
             this.indexUuid = indexShard.indexUuid;
             this.corruptReason = indexShard.corruptReason;
+            this.corruptTimeMs = indexShard.corruptTimeMs;
         }
 
         public Builder id(final Long id) {
@@ -396,6 +412,16 @@ public class IndexShard {
             return self();
         }
 
+        /// Sets when the shard was marked as corrupt.
+        ///
+        /// @param corruptTimeMs The time in epoch milliseconds, or null if the shard is not corrupt or was
+        ///                      marked so by hand.
+        /// @return This builder.
+        public Builder corruptTimeMs(final Long corruptTimeMs) {
+            this.corruptTimeMs = corruptTimeMs;
+            return self();
+        }
+
         @Override
         protected Builder self() {
             return this;
@@ -418,7 +444,8 @@ public class IndexShard {
                     volume,
                     nodeName,
                     indexUuid,
-                    corruptReason
+                    corruptReason,
+                    corruptTimeMs
             );
         }
     }

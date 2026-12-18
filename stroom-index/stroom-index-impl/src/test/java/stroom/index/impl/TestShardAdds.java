@@ -81,6 +81,18 @@ class TestShardAdds {
         openFails(new ShardBusyException("closing"));
 
         assertThat(add().outcome()).isEqualTo(AddOutcome.BUSY);
+        assertThat(add().awaitingPermit()).isFalse();
+    }
+
+    @Test
+    void testShardBusyAwaitingAPermit_busyAndSaysSo() {
+        openFails(new ShardBusyException("its open is waiting for a writer permit", true));
+
+        final ShardAddResult result = add();
+
+        // So that the document waits up to flushTimeout for it.
+        assertThat(result.outcome()).isEqualTo(AddOutcome.BUSY);
+        assertThat(result.awaitingPermit()).isTrue();
     }
 
     @Test
@@ -420,13 +432,20 @@ class TestShardAdds {
 
     @Test
     void testResult_addedHasNoFailure() {
-        assertThatThrownBy(() -> new ShardAddResult(AddOutcome.ADDED, new IllegalStateException(), false))
+        assertThatThrownBy(() -> new ShardAddResult(AddOutcome.ADDED, new IllegalStateException(), false, false))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void testResult_onlyLeavesCanBeAtFault() {
-        assertThatThrownBy(() -> new ShardAddResult(AddOutcome.BUSY, new IllegalStateException(), true))
+        assertThatThrownBy(() -> new ShardAddResult(AddOutcome.BUSY, new IllegalStateException(), true, false))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void testResult_onlyBusyCanAwaitAPermit() {
+        assertThatThrownBy(() -> new ShardAddResult(AddOutcome.NODE_ERROR, new IllegalStateException(), false,
+                true))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

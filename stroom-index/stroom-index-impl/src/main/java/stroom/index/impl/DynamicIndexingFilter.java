@@ -202,6 +202,7 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
     @Override
     protected void processFields(final List<FieldValue> fieldValues) {
         final IndexDocument document = new IndexDocument();
+        document.setDynamicFields(true);
         for (final FieldValue fieldValue : fieldValues) {
             final IndexField indexField = fieldValue.field();
             if (IndexConstants.isInternalFieldName(indexField.getFldName())) {

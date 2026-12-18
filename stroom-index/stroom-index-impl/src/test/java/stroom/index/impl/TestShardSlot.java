@@ -801,7 +801,8 @@ class TestShardSlot {
                 Duration.ofSeconds(1))).isFalse();
         assertThatThrownBy(() -> slot.use(Function.identity()))
                 .isInstanceOf(ShardBusyException.class)
-                .hasMessageContaining("writer permit");
+                .hasMessageContaining("writer permit")
+                .satisfies(e -> assertThat(((ShardBusyException) e).isAwaitingPermit()).isTrue());
 
         operations.writerPermits.release();
         awaitState(State.OPEN);
@@ -869,6 +870,38 @@ class TestShardSlot {
         operations.writerPermits.release();
         waitFor(() -> operations.writerPermits.getFree() == 1);
         assertThat(operations.opens).hasValue(0);
+    }
+
+    @Test
+    void testCloseWaitingForACommitPermit_useIsBusyAwaitingAPermit() {
+        openSlot();
+        operations.commitPermits = takenPermits(1);
+        final CompletableFuture<Boolean> close = slot.requestClose();
+
+        // So that a document waits up to flushTimeout for it, as other closes on its volume go first.
+        assertThatThrownBy(() -> slot.use(Function.identity()))
+                .isInstanceOf(ShardBusyException.class)
+                .satisfies(e -> assertThat(((ShardBusyException) e).isAwaitingPermit()).isTrue());
+
+        operations.commitPermits.release();
+        assertThat(close).succeedsWithin(WAIT).isEqualTo(true);
+    }
+
+    @Test
+    void testFacts_stateDocumentCountAndReplaceable() {
+        assertThat(slot.getFacts(System.nanoTime(), Duration.ofSeconds(1), Duration.ofSeconds(1)))
+                .isEqualTo(new SlotFacts(State.CLOSED, null, false));
+        openSlot();
+        slot.use(writer -> {
+            writer.addDocument(ShardNodes.document());
+            return null;
+        });
+
+        // The writer's own count, which the database only has once it commits.
+        final SlotFacts facts = slot.getFacts(System.nanoTime(), Duration.ofSeconds(1), Duration.ofSeconds(1));
+        assertThat(facts.state()).isEqualTo(State.OPEN);
+        assertThat(facts.documentCount()).isOne();
+        assertThat(facts.replaceable()).isFalse();
     }
 
     @Test

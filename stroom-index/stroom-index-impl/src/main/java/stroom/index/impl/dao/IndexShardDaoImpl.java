@@ -112,6 +112,7 @@ class IndexShardDaoImpl implements IndexShardDao {
             .nodeName(record.get(INDEX_SHARD.NODE_NAME))
             .indexUuid(record.get(INDEX_SHARD.INDEX_UUID))
             .corruptReason(record.get(INDEX_SHARD.CORRUPT_REASON))
+            .corruptTimeMs(record.get(INDEX_SHARD.CORRUPT_TIME_MS))
             .build();
 
     private static final BiFunction<IndexShard, IndexShardRecord, IndexShardRecord> INDEX_SHARD_TO_RECORD_MAPPER =
@@ -366,6 +367,7 @@ class IndexShardDaoImpl implements IndexShardDao {
                 .update(INDEX_SHARD)
                 .set(INDEX_SHARD.STATUS, IndexShardStatus.CORRUPT.getPrimitiveValue())
                 .set(INDEX_SHARD.CORRUPT_REASON, toCorruptReason(reason))
+                .set(INDEX_SHARD.CORRUPT_TIME_MS, DB_TIME_MS)
                 .setNull(INDEX_SHARD.WRITER_ID)
                 .setNull(INDEX_SHARD.LEASE_INSTANCE_ID)
                 .setNull(INDEX_SHARD.LEASE_EXPIRY_MS)
@@ -469,6 +471,9 @@ class IndexShardDaoImpl implements IndexShardDao {
                     .set(INDEX_SHARD.CORRUPT_REASON, corruptReason == null
                             ? INDEX_SHARD.CORRUPT_REASON
                             : DSL.val(toCorruptReason(corruptReason)))
+                    .set(INDEX_SHARD.CORRUPT_TIME_MS, corruptReason == null
+                            ? INDEX_SHARD.CORRUPT_TIME_MS
+                            : DB_TIME_MS)
                     .setNull(INDEX_SHARD.WRITER_ID)
                     .setNull(INDEX_SHARD.LEASE_INSTANCE_ID)
                     .setNull(INDEX_SHARD.LEASE_EXPIRY_MS)
@@ -628,12 +633,31 @@ class IndexShardDaoImpl implements IndexShardDao {
     }
 
     @Override
-    public List<IndexShard> findUnleasedShardsOnSharedVolumes(final String indexUuid,
-                                                              final String partitionLabel) {
-        return findUnleasedClosedShardsOnSharedVolumes(
-                INDEX_SHARD.INDEX_UUID.eq(indexUuid).and(INDEX_SHARD.PARTITION_NAME.eq(partitionLabel)),
-                INDEX_SHARD.ID,
-                Integer.MAX_VALUE);
+    public List<IndexShard> findShardsToChoose(final String indexUuid,
+                                               final String partitionLabel,
+                                               final String nodeName) {
+        final Condition shared = INDEX_VOLUME.VOLUME_TYPE.eq(VolumeType.SHARED.getPrimitiveValue());
+        // A shard on a shared volume that another node last held can be claimed once it is closed, or before
+        // it is first opened. A corrupt one is found too, as it counts towards the most there may be.
+        final Condition heldByNoNode = INDEX_SHARD.LEASE_INSTANCE_ID.isNull()
+                .and(INDEX_SHARD.STATUS.in(
+                        IndexShardStatus.CLOSED.getPrimitiveValue(),
+                        IndexShardStatus.NEW.getPrimitiveValue(),
+                        IndexShardStatus.CORRUPT.getPrimitiveValue()));
+        return JooqUtil.contextResult(indexDbConnProvider, context -> context
+                        .select()
+                        .from(INDEX_SHARD)
+                        .join(INDEX_VOLUME).on(INDEX_VOLUME.ID.eq(INDEX_SHARD.FK_VOLUME_ID))
+                        .where(INDEX_SHARD.INDEX_UUID.eq(indexUuid))
+                        .and(INDEX_SHARD.PARTITION_NAME.eq(partitionLabel))
+                        .and(INDEX_SHARD.STATUS.ne(IndexShardStatus.DELETED.getPrimitiveValue()))
+                        .and(INDEX_SHARD.NODE_NAME.eq(nodeName).or(shared.and(heldByNoNode)))
+                        .orderBy(INDEX_SHARD.ID)
+                        .fetch())
+                .map(r -> {
+                    final IndexVolume indexVolume = IndexVolumeDaoImpl.RECORD_TO_INDEX_VOLUME_MAPPER.apply(r);
+                    return RECORD_TO_INDEX_SHARD_MAPPER.apply(r).copy().volume(indexVolume).build();
+                });
     }
 
     @Override

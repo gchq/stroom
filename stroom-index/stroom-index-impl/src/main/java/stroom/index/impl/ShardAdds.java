@@ -71,8 +71,12 @@ final class ShardAdds {
             throw e;
         } catch (final DocumentRefusedException e) {
             return ShardAddResult.of(AddOutcome.REFUSED, e);
-        } catch (final ShardBusyException | UncheckedLockObtainException e) {
-            // Nothing is wrong with the shard, e.g. another node holds its lease, so it is kept and waited for.
+        } catch (final ShardBusyException e) {
+            // Nothing is wrong with the shard, e.g. another node holds its lease, so it is kept and waited for,
+            // for longer while it waits for a permit.
+            LOGGER.debug(e::getMessage, e);
+            return ShardAddResult.busy(e, e.isAwaitingPermit());
+        } catch (final UncheckedLockObtainException e) {
             LOGGER.debug(e::getMessage, e);
             return ShardAddResult.of(AddOutcome.BUSY, e);
         } catch (final ShardBrokenException | ShardFullException e) {
@@ -169,7 +173,7 @@ final class ShardAdds {
             if (corruptReason != null) {
                 // The slot is the judge (D3): its close takes a second look at the files, which marks the shard
                 // corrupt only if it finds the corruption too. Until then the shard is busy, so no other is made
-                // in its place unless the look hangs.
+                // in its place unless the look hangs, which makes the slot replaceable.
                 LOGGER.warn(() -> "Index shard " + indexShardId + " was found corrupt as it was written to, so "
                                   + "its files are read again: " + corruptReason);
                 return ShardAddResult.of(AddOutcome.BUSY, new ShardCorruptException(

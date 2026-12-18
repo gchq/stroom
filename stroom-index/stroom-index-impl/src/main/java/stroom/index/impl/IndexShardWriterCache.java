@@ -135,12 +135,13 @@ public interface IndexShardWriterCache {
     /// afterwards.
     void shutdown();
 
-    /// Says what state the shard's slot is in on this node, e.g. so that shards open here are chosen first.
+    /// Says what this node's slot for a shard says about it, for choosing the shards to write to (D6), e.g. so
+    /// that shards open here are chosen first, and a slot whose work has hung is replaced.
     ///
     /// @param indexShardId The shard.
-    /// @return The state of its slot, which is closed if it has none.
-    default ShardSlot.State getSlotState(final long indexShardId) {
-        return ShardSlot.State.CLOSED;
+    /// @return The facts, which are [SlotFacts#NONE] if it has no slot.
+    default SlotFacts getSlotFacts(final long indexShardId) {
+        return SlotFacts.NONE;
     }
 
     /// Deletes documents from a shard from within a use of it, e.g. a task's purge before it writes (D3). The

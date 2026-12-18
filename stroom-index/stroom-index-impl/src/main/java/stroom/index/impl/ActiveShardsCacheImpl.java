@@ -46,8 +46,7 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
     private final IndexShardCreator indexShardCreator;
     private final LuceneIndexDocCache luceneIndexDocCache;
     private final SecurityContext securityContext;
-    // Outlives the shards in use for each partition, which are made again whenever they are dropped.
-    private final NewShardHistory newShardHistory = new NewShardHistory();
+    private final Provider<IndexWriterConfig> indexWriterConfigProvider;
 
     private final LoadingStroomCache<IndexShardKey, ActiveShards> cache;
 
@@ -66,6 +65,7 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
         this.indexShardCreator = indexShardCreator;
         this.luceneIndexDocCache = luceneIndexDocCache;
         this.securityContext = securityContext;
+        this.indexWriterConfigProvider = indexWriterConfigProvider;
 
         cache = cacheManager.createLoadingCache(
                 CACHE_NAME,
@@ -122,9 +122,10 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
                     luceneIndexDoc.getMaxDocsPerShard(),
                     indexShardKey,
                     ActiveShards.DEFAULT_BUSY_SHARD_WAIT,
-                    ActiveShards.DEFAULT_NEW_SHARD_WINDOW,
+                    // A document waits up to this for a shard whose open or close waits for a permit.
+                    indexWriterConfigProvider.get().getFlushTimeout().getDuration(),
                     ActiveShards.DEFAULT_SHARD_LIST_REFRESH,
-                    newShardHistory);
+                    System::currentTimeMillis);
         });
     }
 }

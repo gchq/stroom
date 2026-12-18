@@ -151,6 +151,11 @@ public class IndexShard extends TableImpl<IndexShardRecord> {
      */
     public final TableField<IndexShardRecord, String> CORRUPT_REASON = createField(DSL.name("corrupt_reason"), SQLDataType.VARCHAR(1000), this, "");
 
+    /**
+     * The column <code>stroom.index_shard.corrupt_time_ms</code>.
+     */
+    public final TableField<IndexShardRecord, Long> CORRUPT_TIME_MS = createField(DSL.name("corrupt_time_ms"), SQLDataType.BIGINT, this, "");
+
     private IndexShard(Name alias, Table<IndexShardRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }

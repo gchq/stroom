@@ -192,13 +192,16 @@ public interface IndexShardDao {
     /// @return The number of shards taken.
     int releaseLapsedLeases(long graceMs, long replacedCommitRetentionMs);
 
-    /// Finds closed, unleased shards of an index partition that are on shared volumes, which any node may
-    /// claim and write to.
+    /// Finds the shards of an index partition that a node could write to, from which it chooses those to write
+    /// to and counts those towards the most the partition may have (D6). They are the shards that are not
+    /// deleted, on the node's local volumes, and on shared volumes either held by the node or held by no node
+    /// and closed, new or corrupt. Each comes with its volume.
     ///
     /// @param indexUuid      The UUID of the index.
     /// @param partitionLabel The label of the partition.
-    /// @return The shards.
-    List<IndexShard> findUnleasedShardsOnSharedVolumes(String indexUuid, String partitionLabel);
+    /// @param nodeName       The name of the node.
+    /// @return The shards, in order of id.
+    List<IndexShard> findShardsToChoose(String indexUuid, String partitionLabel, String nodeName);
 
     /// Finds closed, unleased shards on shared volumes whose replaced commits have been kept for long
     /// enough and can now be removed. They are ordered by a hash of the node's name and the shard's id, so

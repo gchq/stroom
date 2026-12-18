@@ -17,7 +17,6 @@
 package stroom.index.impl;
 
 import stroom.index.impl.ShardSlot.State;
-import stroom.index.shared.FindIndexShardCriteria;
 import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShard.IndexShardStatus;
@@ -31,55 +30,58 @@ import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
-import stroom.util.shared.ResultPage;
 
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
-import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 
+/// The shards of one index partition that this node writes to, chosen from facts (D6): the database's rows of
+/// the partition's shards, and this node's slots for them. Only the last choice is kept: the partition's
+/// usable shards, ranked, of which the first `shardsPerPartition` are written to. Nothing else is remembered,
+/// e.g. which shards left or were made for a field type clash, so making this object again loses nothing.
 public class ActiveShards {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ActiveShards.class);
 
-    // All shards are CLOSED on boot, but if this cache is cleared or items age off
-    // then we may shards in other states.
-    private static final EnumSet<IndexShardStatus> REQUIRED_SHARD_STATES = EnumSet.of(
-            IndexShardStatus.NEW,
-            IndexShardStatus.OPEN,
-            IndexShardStatus.OPENING,
-            IndexShardStatus.CLOSED,
-            IndexShardStatus.CLOSING);
-
-    private static final int MAX_ATTEMPTS = 10;
     // How many of the latest failures a document that no shard would take reports.
     private static final int MAX_RECENT_FAILURES = 5;
 
-    /// The window in which at most as many shards are made for a partition as are written to at once.
-    static final Duration DEFAULT_NEW_SHARD_WINDOW = Duration.ofMinutes(10);
-
-    /// How often the shards to write to are loaded again, e.g. to wind a partition with extra shards back
+    /// How often the shards to write to are chosen again, e.g. to wind a partition with extra shards back
     /// down.
     static final Duration DEFAULT_SHARD_LIST_REFRESH = Duration.ofMinutes(1);
 
-    /// How long a document waits for busy shards before they are replaced.
+    /// How long a use of a writer, or a read or write of a shard's files, may take before the slot has hung.
+    /// A document waits twice this for busy shards, so that a slot that has hung can still be replaced for it.
     static final Duration DEFAULT_BUSY_SHARD_WAIT = Duration.ofSeconds(30);
-    // How long a working set that could not be topped up is used as it is before another try.
-    private static final Duration TOP_UP_RETRY_INTERVAL = Duration.ofSeconds(10);
-    // How long to wait between tries while every shard is busy, and how long a busy shard is passed over.
+
+    /// The most counted shards a partition may have, as a multiple of `shardsPerPartition`, past which no new
+    /// shard is made for it, so that a fault that every new shard meets can't fill it with shards (D6).
+    static final int CAP_MULTIPLE = 2;
+
+    /// The most counted shards a partition may have, as a multiple of `shardsPerPartition`, past which no
+    /// shard is made for a field type clash.
+    static final int CLASH_ALLOWANCE_MULTIPLE = 4;
+
+    /// How long a shard marked as corrupt counts towards the cap, so that a fault that breaks every new shard
+    /// is held to the cap a day, and an old corruption never stops a partition.
+    static final Duration CORRUPT_COUNTED_FOR = Duration.ofDays(1);
+
+    // The least time between choices made as a chosen shard left, so that a shard that stays unusable can't
+    // make every document choose again.
+    static final Duration LEAST_CHOICE_INTERVAL = Duration.ofSeconds(1);
+
+    // How long to wait between tries while every shard is busy.
     private static final Duration BUSY_RETRY_INTERVAL = Duration.ofMillis(100);
 
     private final NodeInfo nodeInfo;
@@ -92,33 +94,38 @@ public class ActiveShards {
     private final Integer maxDocsPerShard;
     private final AtomicInteger sequence = new AtomicInteger();
     private final Duration busyShardWait;
-    // The shards found busy, and until when they are passed over, so that e.g. a lease another node holds is
-    // not tried for every document.
-    private final Map<Long, Long> busyUntilMs = new ConcurrentHashMap<>();
-    private final Duration newShardWindow;
-    // When each counted shard of the partition was made, in the window, kept by this node for every partition.
-    private final NewShardHistory newShardHistory;
-    // How many shards have left use for no fault, i.e. full or deleted, and have still to be replaced. Their
-    // replacements are not counted against the most that may be made. Guarded by this object.
-    private int uncountedReplacements;
+    private final Duration permitWait;
+    private final Duration shardListRefresh;
+    private final LongSupplier clock;
+    private final AtomicBoolean choosing = new AtomicBoolean();
     // The latest failures that took shards out of use, oldest first. Guarded by itself.
     private final Deque<String> recentFailures = new ArrayDeque<>();
-    private final Duration shardListRefresh;
-    // The shards taken out of the working set for good, e.g. as they are full or broken.
-    private final Set<Long> excludedShardIds = ConcurrentHashMap.newKeySet();
-    // The shards taken out of the working set as they were busy for too long, until the next reload.
-    private final Set<Long> busyShardIds = ConcurrentHashMap.newKeySet();
-    private final AtomicBoolean reloading = new AtomicBoolean();
-    // The shards made for documents with a field whose type has changed, kept in the working set beyond the
-    // number written to at once.
-    private final Set<Long> clashShardIds = ConcurrentHashMap.newKeySet();
-    // When the working set last failed to be topped up, or 0. Written under this object.
-    private volatile long topUpFailedMs;
-    private volatile long loadedMs;
-    // The working set: the shards written to, at most as many as are written to at once, but for a shard made
-    // for a document with a field whose type has changed.
-    private volatile List<IndexShard> indexShards;
+    // The shards made since the latest choice began, which its query may not have seen. Guarded by this object.
+    private final Map<Long, IndexShard> madeSinceChoice = new LinkedHashMap<>();
+    // When a choice was last tried, whether or not its query worked.
+    private volatile long choiceTriedMs;
+    // A chosen shard has left, so the shards are chosen again soon.
+    private volatile boolean choiceWanted;
+    // The number of the choice that could not be topped up, so that it is not tried again for every document.
+    private volatile long topUpFailedNumber = -1;
+    // Why the last top up made no shard, for the failure of a document that no shard took, while the choice
+    // it was made for, topUpFailedNumber, is still the last.
+    private volatile String topUpRefusal;
+    // When the chosen shards' slots were last checked for having become replaceable.
+    private volatile long replaceableCheckedMs;
+    // The last choice. Replaced, never changed, under this object.
+    private volatile Choice choice;
 
+    /// Chooses the shards of a partition to write to.
+    ///
+    /// @param nodeInfo              This node.
+    /// @param indexShardWriterCache The slots of the shards this node writes to.
+    /// @param indexShardDao         Finds the partition's shards.
+    /// @param indexShardCreator     Makes new shards.
+    /// @param shardsPerPartition    How many shards the partition is written to at once.
+    /// @param maxDocsPerShard       How many documents a shard can hold.
+    /// @param indexShardKey         The index and partition.
+    /// @throws RuntimeException If the partition's shards can't be found, e.g. as the database is down.
     public ActiveShards(final NodeInfo nodeInfo,
                         final IndexShardWriterCache indexShardWriterCache,
                         final IndexShardDao indexShardDao,
@@ -134,25 +141,26 @@ public class ActiveShards {
                 maxDocsPerShard,
                 indexShardKey,
                 DEFAULT_BUSY_SHARD_WAIT,
-                DEFAULT_NEW_SHARD_WINDOW,
+                DEFAULT_BUSY_SHARD_WAIT.multipliedBy(2),
                 DEFAULT_SHARD_LIST_REFRESH,
-                new NewShardHistory());
+                System::currentTimeMillis);
     }
 
-    /// Creates the shards in use for a partition, with the given wait for busy shards.
+    /// Chooses the shards of a partition to write to, with the given waits.
     ///
     /// @param nodeInfo              This node.
-    /// @param indexShardWriterCache Opens the shards' writers.
+    /// @param indexShardWriterCache The slots of the shards this node writes to.
     /// @param indexShardDao         Finds the partition's shards.
     /// @param indexShardCreator     Makes new shards.
     /// @param shardsPerPartition    How many shards the partition is written to at once.
     /// @param maxDocsPerShard       How many documents a shard can hold.
     /// @param indexShardKey         The index and partition.
-    /// @param busyShardWait         How long a document waits for busy shards before they are replaced.
-    /// @param newShardWindow        The window in which at most `shardsPerPartition` shards are made.
-    /// @param shardListRefresh      How often the shards to write to are loaded again.
-    /// @param newShardHistory       When this node made new shards of each partition, which outlives this
-    ///                              object.
+    /// @param busyShardWait         Half how long a document waits for busy shards before it fails.
+    /// @param permitWait            How long a document waits for busy shards while one of them waits for a
+    ///                              permit, `flushTimeout`, if longer than twice `busyShardWait`.
+    /// @param shardListRefresh      How often the shards to write to are chosen again.
+    /// @param clock                 The time now, in epoch milliseconds.
+    /// @throws RuntimeException If the partition's shards can't be found, e.g. as the database is down.
     ActiveShards(final NodeInfo nodeInfo,
                  final IndexShardWriterCache indexShardWriterCache,
                  final IndexShardDao indexShardDao,
@@ -161,12 +169,9 @@ public class ActiveShards {
                  final Integer maxDocsPerShard,
                  final IndexShardKey indexShardKey,
                  final Duration busyShardWait,
-                 final Duration newShardWindow,
+                 final Duration permitWait,
                  final Duration shardListRefresh,
-                 final NewShardHistory newShardHistory) {
-        this.busyShardWait = busyShardWait;
-        this.newShardHistory = newShardHistory;
-        this.newShardWindow = newShardWindow;
+                 final LongSupplier clock) {
         this.nodeInfo = nodeInfo;
         this.indexShardWriterCache = indexShardWriterCache;
         this.indexShardDao = indexShardDao;
@@ -174,88 +179,88 @@ public class ActiveShards {
         this.shardsPerPartition = shardsPerPartition;
         this.maxDocsPerShard = maxDocsPerShard;
         this.indexShardKey = indexShardKey;
-
+        this.busyShardWait = busyShardWait;
+        this.permitWait = permitWait;
         this.shardListRefresh = shardListRefresh;
+        this.clock = clock;
+        if (maxDocsPerShard == null || maxDocsPerShard < 1) {
+            // Every shard would be full at once, and full shards don't count towards the cap.
+            throw new IndexException(LogUtil.message("Unable to write to {} as its index allows {} documents per "
+                                                     + "shard, fewer than one", indexShardKey, maxDocsPerShard));
+        }
 
-        final List<IndexShard> found = findShards(Set.of());
-        indexShards = new ArrayList<>(found.subList(0, Math.min(shardsPerPartition, found.size())));
-        loadedMs = System.currentTimeMillis();
-        // The shards a partition starts with are not counted against the most that may be made, unless shards
-        // have been made for it in the window, e.g. as its shards keep breaking and this object is made again,
-        // so that making it again does not let more be made.
-        ensureShards(newShardHistory.count(indexShardKey, System.currentTimeMillis(), newShardWindow) > 0);
+        // With no earlier choice to keep, a failed query fails the document as a node error.
+        choiceTriedMs = clock.getAsLong();
+        final List<IndexShard> found = findShards();
+        synchronized (this) {
+            choice = choose(found, null);
+        }
     }
 
+    /// Adds a document to one of the shards, with no tracking of the run.
+    ///
+    /// @param document The document.
     public void addDocument(final IndexDocument document) {
         addDocument(document, IndexRunTracker.NONE);
     }
 
-    /// Adds a document to one of the shards.
+    /// Adds a document to one of the chosen shards, making a shard if too few are left and the cap allows.
     ///
     /// @param document The document.
     /// @param tracker  Told of the shard and writer the document goes to, before and after it is added.
     /// @throws DocumentRefusedException     If the document can't be indexed because of what is in it.
     /// @throws DocumentBrokeWriterException If adding the document broke the writer it was added to.
     /// @throws RunStoppedException          If the run adding it must add nothing more.
+    /// @throws IndexException               If no shard took it, e.g. as the partition is at its cap, which
+    ///                                      fails the task as a node error.
     public void addDocument(final IndexDocument document, final IndexRunTracker tracker) {
-        // Try and add the document silently without locking.
-        final Attempt outcome = addDocument(document, tracker, new HashMap<>());
-
-        // Attempt under lock if we failed to add.
-        if (outcome != Attempt.ADDED) {
+        Choice seen = getChoice();
+        if (isTopUpDue(seen)) {
+            // Too few usable shards are left to write to, so one is made, within the cap.
+            topUp(seen);
+            seen = choice;
+        }
+        // Tried first without the lock, as nearly every document goes to the first shard tried.
+        if (tryChosen(document, tracker, seen).outcome() != Attempt.ADDED) {
             LOGGER.debug("Trying again under lock");
-            // If we failed then try under lock to make sure we get a new writer.
             addDocumentUnderLock(document, tracker);
         }
     }
 
     private void addDocumentUnderLock(final IndexDocument document, final IndexRunTracker tracker) {
-        boolean success = false;
-        Long newShardId = null;
-        // The shards that refused the document while their writers stayed usable, in the latest attempt.
-        final Map<Long, RuntimeException> refusals = new HashMap<>();
+        // A shard made for this document's field type clash.
+        Long madeForClash = null;
         // Interruptible, so that a task waiting behind another thread's add, e.g. one opening a shard on a
         // volume that has stopped answering, can still be stopped.
         lockInterruptibly();
         try {
-            // Taken once the lock is held, so that time spent waiting for it, e.g. behind another thread
-            // opening a shard, is not taken from the wait for busy shards.
-            final long busyDeadlineMs = System.currentTimeMillis() + busyShardWait.toMillis();
-            int attempt = 0;
-            while (!success && attempt < MAX_ATTEMPTS) {
-                refusals.clear();
-                final Attempt outcome = addDocument(document, tracker, refusals);
-                success = outcome == Attempt.ADDED;
-                if (outcome == Attempt.BUSY && System.currentTimeMillis() < busyDeadlineMs) {
-                    // Every shard is busy, e.g. as its writer is closing or another node holds its lease. A new
-                    // shard would stay in the partition for good, so wait for one of them instead.
-                    waitForBusyShards();
-                } else if (outcome == Attempt.BUSY) {
-                    // Still busy after the wait. The busy shards are taken out of use, and new ones take their
-                    // places, so that a shard another node holds is not tried for ever.
-                    removeBusyShards();
-                    attempt++;
-                } else if (!success) {
-                    throwIfNewShardRefused(newShardId, refusals);
-                    // A shard was full or broken, and has left the shards in use, or refused the document as it
-                    // holds a field of a type that has since been changed. A new shard takes the document,
-                    // within the most that may be made for the partition.
-                    if (refusals.isEmpty()) {
-                        // A shard left the working set, which the next try tops up.
-                        newShardId = null;
-                    } else {
-                        // A shard made for a field type clash is not counted, as it is made at most once for
-                        // the document.
-                        newShardId = addActiveShard(indexShardKey, false);
-                    }
-                    attempt++;
+            // Taken once the lock is held, so that time spent waiting for it is not taken from the wait.
+            final long startMs = clock.getAsLong();
+            while (true) {
+                final Choice seen = getChoice();
+                final Tries tries = tryChosen(document, tracker, seen);
+                if (tries.outcome() == Attempt.ADDED) {
+                    return;
                 }
-            }
-
-            if (!success) {
-                throwIfNewShardRefused(newShardId, refusals);
-                throw new IndexException(LogUtil.message("Unable to add a document to any shard of {}. {}",
-                        indexShardKey, describeRecentFailures()));
+                throwIfMadeShardRefused(madeForClash, tries);
+                if (tries.outcome() == Attempt.CLASHED) {
+                    final ClashOutcome clash = resolveClash(document, tracker, seen, tries);
+                    if (clash.added()) {
+                        return;
+                    }
+                    if (clash.madeShardId() != null) {
+                        madeForClash = clash.madeShardId();
+                        continue;
+                    }
+                } else if (topUp(seen)) {
+                    // A shard was made, or the choice moved on: its shards are tried at once.
+                    continue;
+                }
+                if (seen != choice) {
+                    // E.g. a shard left: the shards chosen in its place are tried before waiting.
+                    continue;
+                }
+                waitOrFail(startMs, tries);
             }
         } finally {
             // Not held if the task was stopped while waiting to take it back.
@@ -275,8 +280,24 @@ public class ActiveShards {
         }
     }
 
-    // Waits without holding the lock, so that other documents of the partition can be added meanwhile.
-    private void waitForBusyShards() {
+    // While no shard took the document and none could be made, tries again every 100ms, for twice the busy
+    // wait in all, or for flushTimeout while a busy shard waits for a permit. Past that the document fails as
+    // a node error, so that its task is run again later.
+    private void waitOrFail(final long startMs, final Tries tries) {
+        final long waitMs = tries.anyAwaitingPermit
+                ? Math.max(permitWait.toMillis(), busyShardWait.toMillis() * 2)
+                : busyShardWait.toMillis() * 2;
+        if (clock.getAsLong() - startMs >= waitMs) {
+            throw new IndexException(LogUtil.message("Unable to add a document to any shard of {} within {}. {}{}{}",
+                    indexShardKey,
+                    Duration.ofMillis(waitMs),
+                    NullSafe.getOrElse(tries.lastBusy, busy -> "Last busy: " + busy.getMessage() + ". ", ""),
+                    topUpFailedNumber == choice.number() && topUpRefusal != null
+                            ? topUpRefusal + " "
+                            : "",
+                    describeRecentFailures()));
+        }
+        // Waits without holding the lock, so that other documents of the partition can be added meanwhile.
         lock.unlock();
         try {
             Thread.sleep(BUSY_RETRY_INTERVAL.toMillis());
@@ -290,86 +311,382 @@ public class ActiveShards {
 
     // A field type clash with a shard made for this document, e.g. as other documents of the old type have
     // gone into it meanwhile, is not tried in yet another shard.
-    private static void throwIfNewShardRefused(final Long newShardId, final Map<Long, RuntimeException> refusals) {
-        final RuntimeException refusal = newShardId == null
+    private static void throwIfMadeShardRefused(final Long madeForClash, final Tries tries) {
+        final RuntimeException refusal = madeForClash == null
                 ? null
-                : refusals.get(newShardId);
+                : tries.clashes.get(madeForClash);
         if (refusal != null) {
             // Even the new shard refused it, so no more shards are made for it.
             throw new DocumentRefusedException("Unable to index a document: " + refusal.getMessage(), refusal);
         }
     }
 
-    // Tries each shard in turn, starting from the next in rotation. Says BUSY if every shard was busy, or busy
-    // or refused the document for a field type clash, as only then is it worth waiting rather than making a
-    // new shard: a busy shard may be the one made for the clash. A shard whose writer refuses the document, while
-    // staying usable, is passed over and the refusal kept. A failure of this node rather than of a shard, e.g.
-    // a volume or the database, is thrown, so that the task fails and is run again, and no shard is made for
-    // it.
-    private Attempt addDocument(final IndexDocument document,
-                                final IndexRunTracker tracker,
-                                final Map<Long, RuntimeException> refusals) {
-        final List<IndexShard> indexShards = getIndexShards();
-        final int offset = sequence.getAndIncrement();
-        final int rem = Math.abs(offset % indexShards.size());
-
-        boolean anyBusy = false;
-        boolean anyFailed = false;
-        for (int n = 0; n < indexShards.size(); n++) {
-            final IndexShard indexShard = indexShards.get((rem + n) % indexShards.size());
-            final Attempt outcome = addDocument(document, tracker, refusals, indexShard);
-            switch (outcome) {
-                case ADDED -> {
-                    return Attempt.ADDED;
-                }
-                case BUSY -> anyBusy = true;
-                case FAILED -> anyFailed = true;
-                case REFUSED -> {
-                    // Kept in refusals.
-                }
+    // Tries each chosen shard in turn, starting from the next in rotation, and acts on each outcome as D3's
+    // table says. A failure of the document or of this node rather than of a shard is thrown, so that no
+    // shard is made for it.
+    private Tries tryChosen(final IndexDocument document, final IndexRunTracker tracker, final Choice seen) {
+        final Tries tries = new Tries();
+        final List<IndexShard> chosen = seen.chosen();
+        if (chosen.isEmpty()) {
+            return tries;
+        }
+        final int rem = Math.abs(sequence.getAndIncrement() % chosen.size());
+        for (int n = 0; n < chosen.size(); n++) {
+            final IndexShard indexShard = chosen.get((rem + n) % chosen.size());
+            if (tryShard(document, tracker, indexShard, tries)) {
+                tries.added = true;
+                return tries;
             }
         }
-        // A shard that left the working set is replaced at once, while a refusal waits for busy shards.
-        return anyBusy && !anyFailed
-                ? Attempt.BUSY
-                : Attempt.FAILED;
+        return tries;
     }
 
-    // Adds the document to one shard, and acts on how it went, as ShardAdds decided.
-    private Attempt addDocument(final IndexDocument document,
-                                final IndexRunTracker tracker,
-                                final Map<Long, RuntimeException> refusals,
-                                final IndexShard indexShard) {
-        if (isBusy(indexShard)) {
-            return Attempt.BUSY;
-        }
+    // Adds the document to one shard, and acts on how it went, as ShardAdds decided. True if it was added.
+    private boolean tryShard(final IndexDocument document,
+                             final IndexRunTracker tracker,
+                             final IndexShard indexShard,
+                             final Tries tries) {
         final ShardAddResult result = indexShardWriterCache.addDocument(indexShard.getId(), document, tracker);
-        return switch (result.outcome()) {
-            case ADDED -> Attempt.ADDED;
+        switch (result.outcome()) {
+            case ADDED -> {
+                return true;
+            }
             case BUSY -> {
-                // Nothing is wrong with the shard, so it is kept and waited for.
-                markBusy(indexShard);
-                yield Attempt.BUSY;
+                if (getSlotFacts(indexShard.getId()).replaceable()) {
+                    // Its work has hung, or its record keeps failing, so another takes its place. It still
+                    // counts towards the cap.
+                    leave(indexShard, result.failure(), true);
+                } else {
+                    // Nothing is wrong with the shard, so it is kept and waited for.
+                    tries.anyBusy = true;
+                    tries.lastBusy = result.failure();
+                    tries.anyAwaitingPermit |= result.awaitingPermit();
+                }
             }
-            case LEAVES -> {
-                // The shard can take nothing more, so another takes its place. A shard that left for no fault,
-                // e.g. full, deleted or another node's, is replaced without counting against the most that may
-                // be made.
-                LOGGER.debug(() -> LogUtil.message("Index shard {} of {} leaves the working set: {}",
-                        indexShard.getId(), indexShardKey, result.failure().getMessage()));
-                recordFailure(indexShard, result.failure());
-                removeActiveShard(indexShard, !result.shardAtFault(), false);
-                yield Attempt.FAILED;
-            }
-            case FIELD_TYPE_CLASH -> {
-                // The type of a field has changed since the shard was made, which another shard may take.
-                refusals.put(indexShard.getId(), result.failure());
-                yield Attempt.REFUSED;
-            }
+            // The shard can take nothing more, e.g. it is full, deleted or another node's. Only a shard at
+            // fault, e.g. broken, still counts towards the cap.
+            case LEAVES -> leave(indexShard, result.failure(), result.shardAtFault());
+            // The type of a field has changed since the shard was made, which another shard may take.
+            case FIELD_TYPE_CLASH -> tries.clashes.put(indexShard.getId(), result.failure());
             // The document can't be indexed, or broke the writer, or this node has failed: no other shard would
             // do better, so no shard is made for it, and the document fails.
             case REFUSED, BROKE_WRITER, NODE_ERROR -> throw result.failure();
-        };
+        }
+        return false;
+    }
+
+    // When every chosen shard refused the document for a field type clash, the other usable shards are tried,
+    // skipping busy ones. One that takes it swaps places with the chosen shard that refused it, so that later
+    // documents of the new type go to it first. If none takes it and none is busy, a shard is made for the
+    // clash, outside the cap, within the allowance. Past that, a document of a static index fails as a node
+    // error, while a dynamic index's is refused, as its documents could otherwise make shards without end.
+    private ClashOutcome resolveClash(final IndexDocument document,
+                                      final IndexRunTracker tracker,
+                                      final Choice seen,
+                                      final Tries tries) {
+        final long refuserId = tries.clashes.keySet().iterator().next();
+        for (final IndexShard candidate : seen.candidates()) {
+            if (!seen.isChosen(candidate.getId())) {
+                if (tryShard(document, tracker, candidate, tries)) {
+                    swap(refuserId, candidate);
+                    return ClashOutcome.ADDED;
+                }
+            }
+        }
+        if (tries.anyBusy) {
+            // The busy one may take it, so it is waited for.
+            return ClashOutcome.NONE;
+        }
+        return makeClashShard(seen, refuserId, document, tries);
+    }
+
+    private synchronized ClashOutcome makeClashShard(final Choice seen,
+                                                     final long refuserId,
+                                                     final IndexDocument document,
+                                                     final Tries tries) {
+        if (seen != choice) {
+            // The shards chosen since are tried first.
+            return ClashOutcome.NONE;
+        }
+        final int allowance = shardsPerPartition * CLASH_ALLOWANCE_MULTIPLE;
+        if (choice.counted() >= allowance) {
+            final String message = LogUtil.message("Unable to add a document to {} as the type of one of its "
+                                                   + "fields has changed, and the partition has {} shards, the "
+                                                   + "most that field type clashes may make: {}",
+                    indexShardKey, choice.counted(), tries.clashes.get(refuserId).getMessage());
+            if (document.hasDynamicFields()) {
+                // Its fields' types come from the documents, so changes would make shards without end.
+                throw new DocumentRefusedException(message, tries.clashes.get(refuserId));
+            }
+            throw new IndexException(message, tries.clashes.get(refuserId));
+        }
+        final IndexShard indexShard = createShard();
+        madeSinceChoice.put(indexShard.getId(), indexShard);
+        // It takes the place of the shard that refused, so the chosen set keeps its size.
+        final List<IndexShard> chosen = new ArrayList<>(choice.chosen());
+        chosen.replaceAll(shard -> shard.getId() == refuserId
+                ? indexShard
+                : shard);
+        if (!containsId(chosen, indexShard.getId())) {
+            chosen.add(indexShard);
+        }
+        choice = choice.next(append(choice.candidates(), indexShard), chosen, choice.counted() + 1);
+        return new ClashOutcome(false, indexShard.getId());
+    }
+
+    // A shard that took a document the chosen shard refused takes its place in the chosen set.
+    private synchronized void swap(final long refuserId, final IndexShard taker) {
+        if (!choice.isChosen(refuserId)
+            || choice.isChosen(taker.getId())
+            || !containsId(choice.candidates(), taker.getId())) {
+            // E.g. a choice made meanwhile found the shard unusable.
+            return;
+        }
+        final List<IndexShard> chosen = new ArrayList<>(choice.chosen());
+        chosen.replaceAll(shard -> shard.getId() == refuserId
+                ? taker
+                : shard);
+        LOGGER.debug(() -> LogUtil.message("Index shard {} of {} takes the place of {} for a field type clash",
+                taker.getId(), indexShardKey, refuserId));
+        choice = choice.next(choice.candidates(), chosen, choice.counted());
+    }
+
+    // Takes a shard out of the chosen set at once, puts the next usable shard in its place, and chooses again
+    // soon, from the facts. Until then the count for the cap leaves out a shard that no longer counts, e.g. as
+    // it is full or deleted, so that its replacement can be made at once.
+    private synchronized void leave(final IndexShard indexShard,
+                                    final RuntimeException failure,
+                                    final boolean stillCounted) {
+        LOGGER.debug(() -> LogUtil.message("Index shard {} of {} leaves the chosen shards: {}",
+                indexShard.getId(), indexShardKey, failure.getMessage()));
+        recordFailure(indexShard, failure);
+        choiceWanted = true;
+        final long id = indexShard.getId();
+        if (!containsId(choice.candidates(), id) && !choice.isChosen(id)) {
+            return;
+        }
+        final List<IndexShard> candidates = new ArrayList<>(choice.candidates());
+        candidates.removeIf(shard -> shard.getId() == id);
+        final List<IndexShard> chosen = new ArrayList<>(choice.chosen());
+        chosen.removeIf(shard -> shard.getId() == id);
+        for (final IndexShard candidate : candidates) {
+            if (chosen.size() < shardsPerPartition && !containsId(chosen, candidate.getId())) {
+                chosen.add(candidate);
+            }
+        }
+        choice = choice.next(candidates, chosen, stillCounted
+                ? choice.counted()
+                : Math.max(0, choice.counted() - 1));
+    }
+
+    // Whether fewer than shardsPerPartition usable shards are left to write to, and a top up has not already
+    // failed for this choice, unless none is left, when each document tries again, e.g. for a volume to have
+    // room.
+    private boolean isTopUpDue(final Choice seen) {
+        return seen.chosen().size() < shardsPerPartition
+               && (topUpFailedNumber != seen.number() || seen.chosen().isEmpty());
+    }
+
+    // Makes a shard when fewer than shardsPerPartition usable shards are left to choose, within the cap. True if
+    // a shard was made, or the choice has moved on since the caller saw it.
+    private synchronized boolean topUp(final Choice seen) {
+        if (seen != choice) {
+            return true;
+        }
+        if (!isTopUpDue(choice)) {
+            return false;
+        }
+        final int cap = shardsPerPartition * CAP_MULTIPLE;
+        if (choice.counted() >= cap) {
+            topUpRefusal = LogUtil.message("No new shard is made for {} as it has {} shards, the most allowed.",
+                    indexShardKey, choice.counted());
+            topUpFailedNumber = choice.number();
+            return false;
+        }
+        final IndexShard indexShard;
+        try {
+            indexShard = createShard();
+        } catch (final RuntimeException e) {
+            topUpFailedNumber = choice.number();
+            if (choice.chosen().isEmpty()) {
+                // E.g. no volume has room, which every shard would meet: a node error.
+                throw e;
+            }
+            // The chosen shards that are left go on taking documents.
+            topUpRefusal = "Unable to make a new shard: " + e.getMessage();
+            // Once for each choice, as a top up is not tried again until the choice changes.
+            LOGGER.warn(() -> LogUtil.message("Going on with {} of the {} shards of {} written to at once, as a "
+                                              + "new shard could not be made: {}",
+                    choice.chosen().size(), shardsPerPartition, indexShardKey, LogUtil.exceptionMessage(e)));
+            return false;
+        }
+        madeSinceChoice.put(indexShard.getId(), indexShard);
+        topUpRefusal = null;
+        choice = choice.next(
+                append(choice.candidates(), indexShard),
+                append(choice.chosen(), indexShard),
+                choice.counted() + 1);
+        return true;
+    }
+
+    // The last choice, chosen again first by one thread every shardListRefresh, or soon after a chosen shard
+    // left. Other threads carry on with the last choice meanwhile. A query that fails keeps the last choice.
+    private Choice getChoice() {
+        final long nowMs = clock.getAsLong();
+        if (nowMs - replaceableCheckedMs >= LEAST_CHOICE_INTERVAL.toMillis()) {
+            replaceableCheckedMs = nowMs;
+            leaveIfReplaceable();
+        }
+        final long sinceMs = nowMs - choiceTriedMs;
+        if ((sinceMs >= shardListRefresh.toMillis()
+             || (choiceWanted && sinceMs >= LEAST_CHOICE_INTERVAL.toMillis()))
+            && choosing.compareAndSet(false, true)) {
+            final boolean wanted = choiceWanted;
+            try {
+                choiceTriedMs = nowMs;
+                choiceWanted = false;
+                final List<IndexShard> found = findShards();
+                synchronized (this) {
+                    choice = choose(found, choice);
+                }
+            } catch (final RuntimeException e) {
+                // Tried again at the next refresh, not for every document, e.g. while the database is down, or
+                // in a second if a shard had left.
+                if (wanted) {
+                    choiceWanted = true;
+                }
+                LOGGER.error(() -> LogUtil.message("Unable to choose the shards of {} again, so the last choice "
+                                                   + "is kept: {}", indexShardKey, LogUtil.exceptionMessage(e)), e);
+            } finally {
+                choosing.set(false);
+            }
+        }
+        return choice;
+    }
+
+    // A chosen shard whose slot's work has hung, or whose record keeps failing, leaves at once, whether or not a
+    // document has found it busy, e.g. as a hung flush doesn't stop uses of its writer.
+    private void leaveIfReplaceable() {
+        for (final IndexShard indexShard : choice.chosen()) {
+            if (getSlotFacts(indexShard.getId()).replaceable()) {
+                // Still counted, until a hang makes its volume suspect.
+                leave(indexShard, new ShardBusyException("Index shard " + indexShard.getId() + " has hung, or its "
+                                                         + "record keeps failing"), true);
+            }
+        }
+    }
+
+    private SlotFacts getSlotFacts(final long indexShardId) {
+        return Objects.requireNonNullElse(indexShardWriterCache.getSlotFacts(indexShardId), SlotFacts.NONE);
+    }
+
+    private List<IndexShard> findShards() {
+        return NullSafe.list(indexShardDao.findShardsToChoose(
+                indexShardKey.getIndexUuid(),
+                indexShardKey.getPartition().getLabel(),
+                nodeInfo.getThisNodeName()));
+    }
+
+    // Called holding this object. Works out the usable shards, ranked, and how many count towards the cap,
+    // from the rows found and the slots. Shards made since the query began are kept, as it may not have seen
+    // them. Usable shards are ranked: those already chosen first, then those open on this node, then local
+    // shards with most room, and shared shards by a hash of node and shard, so nodes try different ones first.
+    private Choice choose(final List<IndexShard> found, final Choice previous) {
+        final long nowMs = clock.getAsLong();
+        final Map<Long, IndexShard> shards = new LinkedHashMap<>();
+        found.forEach(indexShard -> shards.put(indexShard.getId(), indexShard));
+        madeSinceChoice.values().forEach(indexShard -> shards.putIfAbsent(indexShard.getId(), indexShard));
+        madeSinceChoice.clear();
+
+        final Map<Long, Integer> previousRank = new HashMap<>();
+        if (previous != null) {
+            final List<IndexShard> previouslyChosen = previous.chosen();
+            for (int i = 0; i < previouslyChosen.size(); i++) {
+                previousRank.put(previouslyChosen.get(i).getId(), i);
+            }
+        }
+
+        final Map<Long, SlotFacts> facts = new HashMap<>();
+        final Map<Long, Integer> documentCounts = new HashMap<>();
+        final List<IndexShard> usable = new ArrayList<>();
+        int counted = 0;
+        for (final IndexShard indexShard : shards.values()) {
+            final SlotFacts slotFacts = getSlotFacts(indexShard.getId());
+            facts.put(indexShard.getId(), slotFacts);
+            final int documentCount = Math.max(indexShard.getDocumentCount(),
+                    Objects.requireNonNullElse(slotFacts.documentCount(), 0));
+            documentCounts.put(indexShard.getId(), documentCount);
+            if (isCounted(indexShard, documentCount, nowMs)) {
+                counted++;
+            }
+            if (isUsable(indexShard, documentCount, slotFacts)) {
+                usable.add(indexShard);
+            } else {
+                LOGGER.debug(() -> LogUtil.message("Index shard {} of {} is not usable, with status: {}, "
+                                                   + "documents: {}, slot: {}",
+                        indexShard.getId(), indexShardKey, indexShard.getStatus(), documentCount, slotFacts));
+            }
+        }
+
+        final String thisNodeName = nodeInfo.getThisNodeName();
+        usable.sort(Comparator
+                .comparingInt((IndexShard indexShard) ->
+                        previousRank.getOrDefault(indexShard.getId(), Integer.MAX_VALUE))
+                .thenComparing(indexShard -> facts.get(indexShard.getId()).state() != State.OPEN)
+                .thenComparing(ActiveShards::isOnSharedVolume)
+                .thenComparingLong(indexShard -> isOnSharedVolume(indexShard)
+                        ? shuffleKey(thisNodeName, indexShard.getId())
+                        : documentCounts.get(indexShard.getId())));
+        final List<IndexShard> chosen = List.copyOf(usable.subList(0, Math.min(shardsPerPartition, usable.size())));
+        final long number = previous == null
+                ? 0
+                : previous.number() + 1;
+        final Choice made = new Choice(number, List.copyOf(usable), chosen, counted);
+        LOGGER.debug(() -> LogUtil.message("Chose shards {} of {}, from {} usable, with {} counted",
+                idsOf(chosen), indexShardKey, usable.size(), made.counted()));
+        return made;
+    }
+
+    // Whether a shard can take documents: of the current Lucene version, on a volume in use with room, not
+    // full, not corrupt or deleted, and its slot not replaceable. One with an operation running is usable, so
+    // that a document waits for it rather than make another. The query found only shards this node could write.
+    private boolean isUsable(final IndexShard indexShard, final int documentCount, final SlotFacts slotFacts) {
+        final IndexShardStatus status = indexShard.getStatus();
+        return status != IndexShardStatus.CORRUPT
+               && status != IndexShardStatus.DELETED
+               && isCurrentVersion(indexShard)
+               && isVolumeUsable(indexShard.getVolume())
+               && documentCount < maxDocsPerShard
+               && !slotFacts.replaceable();
+    }
+
+    // Whether a shard counts towards the cap: of the current Lucene version, on a volume in use with room, not
+    // full, and not corrupt or marked so less than a day ago. Shards of another version, on a volume that is
+    // full or not in use, or held by another node, don't count, so that e.g. volumes filling never stop a
+    // partition.
+    private boolean isCounted(final IndexShard indexShard, final int documentCount, final long nowMs) {
+        return isCurrentVersion(indexShard)
+               && isVolumeUsable(indexShard.getVolume())
+               && documentCount < maxDocsPerShard
+               && (indexShard.getStatus() != IndexShardStatus.CORRUPT || isRecentlyCorrupt(indexShard, nowMs));
+    }
+
+    // A shard marked by hand has no time, so counts as marked long ago.
+    private static boolean isRecentlyCorrupt(final IndexShard indexShard, final long nowMs) {
+        final Long corruptTimeMs = indexShard.getCorruptTimeMs();
+        return corruptTimeMs != null && nowMs - corruptTimeMs < CORRUPT_COUNTED_FOR.toMillis();
+    }
+
+    private static boolean isVolumeUsable(final IndexVolume volume) {
+        return volume != null
+               && VolumeUseState.ACTIVE.equals(volume.getState())
+               && !volume.getCapacityInfo().isFull();
+    }
+
+    private IndexShard createShard() {
+        final String thisNodeName = nodeInfo.getThisNodeName();
+        LOGGER.debug("Creating shard for key {} on {}", indexShardKey, thisNodeName);
+        return indexShardCreator.createIndexShard(indexShardKey, thisNodeName);
     }
 
     // Kept for the message of a document that no shard would take, so that it says why.
@@ -388,255 +705,6 @@ public class ActiveShards {
                     ? "No shard failed."
                     : "Recent failures: " + String.join("; ", recentFailures);
         }
-    }
-
-    private boolean isBusy(final IndexShard indexShard) {
-        final Long untilMs = busyUntilMs.get(indexShard.getId());
-        if (untilMs == null) {
-            return false;
-        }
-        if (System.currentTimeMillis() >= untilMs) {
-            busyUntilMs.remove(indexShard.getId(), untilMs);
-            return false;
-        }
-        return true;
-    }
-
-    private void markBusy(final IndexShard indexShard) {
-        busyUntilMs.put(indexShard.getId(), System.currentTimeMillis() + BUSY_RETRY_INTERVAL.toMillis());
-    }
-
-    // The working set, reloaded once it is older than the refresh, and topped up if short.
-    private List<IndexShard> getIndexShards() {
-        if (System.currentTimeMillis() - loadedMs >= shardListRefresh.toMillis()
-            && reloading.compareAndSet(false, true)) {
-            // One thread reloads, while the others go on with the working set as it is.
-            try {
-                reload();
-            } catch (final RuntimeException e) {
-                // Tried again at the next refresh, not for every document, e.g. while the database is down.
-                loadedMs = System.currentTimeMillis();
-                LOGGER.error(() -> LogUtil.message("Unable to reload the shards of {}: {}",
-                        indexShardKey, LogUtil.exceptionMessage(e)), e);
-            } finally {
-                reloading.set(false);
-            }
-        }
-        final List<IndexShard> list = indexShards;
-        if (list.size() >= shardsPerPartition
-            || (!list.isEmpty() && System.currentTimeMillis() - topUpFailedMs < TOP_UP_RETRY_INTERVAL.toMillis())) {
-            // A top up that failed, e.g. as the most shards that may be made have been, is not tried again for
-            // every document while there are shards to write to.
-            return list;
-        }
-        return ensureShards(true);
-    }
-
-    // Loads the working set again from the database, e.g. to take in shards that other nodes have left on a
-    // shared volume, or to wind a partition with extra shards back down. The shards found busy may be tried
-    // again.
-    private void reload() {
-        // Queried outside the lock, so that adds go on meanwhile, and then merged with what changed since.
-        final Set<Long> queried = idsOf(indexShards);
-        final List<IndexShard> found = findShards(queried);
-        synchronized (this) {
-            busyShardIds.clear();
-            final Set<Long> foundIds = idsOf(found);
-            final List<IndexShard> list = new ArrayList<>();
-            int counted = 0;
-            for (final IndexShard indexShard : indexShards) {
-                final long id = indexShard.getId();
-                // Added since the query, which could not have seen it.
-                final boolean addedSince = !queried.contains(id) && !foundIds.contains(id);
-                if (clashShardIds.contains(id)) {
-                    // Kept beyond the number written to at once, as documents with the field's new type need
-                    // it, and dropping it would only have another made for them.
-                    list.add(indexShard);
-                } else if (addedSince) {
-                    list.add(indexShard);
-                    counted++;
-                }
-            }
-            final Set<Long> kept = idsOf(list);
-            for (final IndexShard indexShard : found) {
-                final long id = indexShard.getId();
-                // Not one taken out of the working set since the query.
-                if (counted < shardsPerPartition
-                    && !kept.contains(id)
-                    && !excludedShardIds.contains(id)
-                    && !clashShardIds.contains(id)) {
-                    list.add(indexShard);
-                    counted++;
-                    if (!queried.contains(id) && uncountedReplacements > 0) {
-                        // It takes the place of a shard that left for no fault.
-                        uncountedReplacements--;
-                    }
-                }
-            }
-            LOGGER.debug(() -> LogUtil.message("Reloaded the shards of {}: {}", indexShardKey, idsOf(list)));
-            indexShards = list;
-            loadedMs = System.currentTimeMillis();
-        }
-    }
-
-    private static Set<Long> idsOf(final List<IndexShard> indexShards) {
-        final Set<Long> ids = new HashSet<>();
-        indexShards.forEach(indexShard -> ids.add(indexShard.getId()));
-        return ids;
-    }
-
-    // Tops the working set up to the number written to at once, first with shards that exist, then with new
-    // ones, within the most that may be made. A failure with shards left goes on with them.
-    private synchronized List<IndexShard> ensureShards(final boolean counted) {
-        final List<IndexShard> list = new ArrayList<>(indexShards);
-        try {
-            if (list.size() < shardsPerPartition) {
-                final Set<Long> inUse = idsOf(list);
-                for (final IndexShard indexShard : findShards(Set.of())) {
-                    if (list.size() < shardsPerPartition && !inUse.contains(indexShard.getId())) {
-                        list.add(indexShard);
-                        if (uncountedReplacements > 0) {
-                            // It takes the place of a shard that left for no fault.
-                            uncountedReplacements--;
-                        }
-                    }
-                }
-            }
-            while (list.size() < shardsPerPartition) {
-                list.add(createNewShard(indexShardKey, counted));
-            }
-            topUpFailedMs = 0;
-        } catch (final RuntimeException e) {
-            if (list.isEmpty()) {
-                throw e;
-            }
-            // E.g. the most shards that may be made have been, while there are shards that can still take
-            // documents.
-            topUpFailedMs = System.currentTimeMillis();
-            LOGGER.debug(() -> LogUtil.message("Going on with {} shards of {}: {}",
-                    list.size(), indexShardKey, LogUtil.exceptionMessage(e)));
-        } finally {
-            // Including those made before a failure, which would otherwise never be used.
-            indexShards = list;
-        }
-        return list;
-    }
-
-    // Makes a shard beyond the working set, for a document that the shards in it refused as the type of one
-    // of its fields has changed.
-    private synchronized long addActiveShard(final IndexShardKey indexShardKey, final boolean counted) {
-        LOGGER.debug("Adding shard for key {}", indexShardKey);
-        final IndexShard indexShard = createNewShard(indexShardKey, counted);
-        final List<IndexShard> list = new ArrayList<>(indexShards);
-        list.add(indexShard);
-        indexShards = list;
-        clashShardIds.add(indexShard.getId());
-        return indexShard.getId();
-    }
-
-    // Takes a shard out of the working set, and keeps it out: for good, e.g. if it is full or broken, or until
-    // the next reload if it was only busy. A shard that left for no fault is replaced without counting against
-    // the most that may be made, once only however many threads find it so.
-    private synchronized void removeActiveShard(final IndexShard indexShard,
-                                                final boolean uncounted,
-                                                final boolean untilReload) {
-        final List<IndexShard> list = new ArrayList<>(indexShards);
-        // By id, as a reload may have replaced the object since the caller took it.
-        final boolean removed = list.removeIf(shard -> shard.getId().equals(indexShard.getId()));
-        indexShards = list;
-        busyUntilMs.remove(indexShard.getId());
-        final boolean clash = clashShardIds.remove(indexShard.getId());
-        // A shard has left, so the working set is topped up at once.
-        topUpFailedMs = 0;
-        if (untilReload) {
-            busyShardIds.add(indexShard.getId());
-        } else {
-            excludedShardIds.add(indexShard.getId());
-        }
-        // Not a shard made for a field type clash, which leaves no place in the working set to fill, and whose
-        // replacement is made uncounted anyway. Left unused, its credit would let a later shard past the cap.
-        if (removed && uncounted && !clash) {
-            uncountedReplacements++;
-        }
-    }
-
-    private synchronized void removeBusyShards() {
-        for (final IndexShard indexShard : indexShards) {
-            if (busyUntilMs.containsKey(indexShard.getId())) {
-                LOGGER.info(() -> LogUtil.message("Index shard {} of {} has been busy for longer than {}, so it "
-                                                  + "is no longer used", indexShard.getId(), indexShardKey,
-                        busyShardWait));
-                removeActiveShard(indexShard, false, true);
-            }
-        }
-    }
-
-    // Finds the shards of the partition that can take documents, best first. They are this node's shards, and
-    // closed shards that no node holds on shared volumes, as a closed shard on a shared volume belongs to no
-    // node. Using those before making more stops every restart and scale-up adding shards. Shards in the
-    // working set, and those already open, come first, then this node's local shards with most room. Shared
-    // shards are ordered by a hash of this node and the shard, so that nodes try different ones first, and do
-    // not all try to claim the same one.
-    private List<IndexShard> findShards(final Set<Long> inWorkingSet) {
-        final FindIndexShardCriteria criteria = FindIndexShardCriteria.matchAll();
-        criteria.getNodeNameSet().add(nodeInfo.getThisNodeName());
-        criteria.getIndexUuidSet().add(indexShardKey.getIndexUuid());
-        criteria.getPartition().setString(indexShardKey.getPartition().getLabel());
-
-        final Map<Long, IndexShard> candidates = new LinkedHashMap<>();
-        NullSafe.list(NullSafe.get(indexShardDao.find(criteria), ResultPage::getValues))
-                .forEach(indexShard -> candidates.put(indexShard.getId(), indexShard));
-        NullSafe.list(indexShardDao.findUnleasedShardsOnSharedVolumes(
-                        indexShardKey.getIndexUuid(),
-                        indexShardKey.getPartition().getLabel()))
-                .forEach(indexShard -> candidates.putIfAbsent(indexShard.getId(), indexShard));
-
-        final List<IndexShard> usable = new ArrayList<>();
-        for (final IndexShard indexShard : candidates.values()) {
-            if (isUsable(indexShard)) {
-                usable.add(indexShard);
-            }
-        }
-        final String thisNodeName = nodeInfo.getThisNodeName();
-        usable.sort(Comparator
-                .comparing((IndexShard indexShard) -> !inWorkingSet.contains(indexShard.getId())
-                                                      && getSlotState(indexShard) != State.OPEN)
-                .thenComparing(ActiveShards::isOnSharedVolume)
-                .thenComparingLong(indexShard -> isOnSharedVolume(indexShard)
-                        ? shuffleKey(thisNodeName, indexShard.getId())
-                        : NullSafe.getOrElse(indexShard, IndexShard::getDocumentCount, 0)));
-        LOGGER.debug(() -> LogUtil.message("Found {} usable shards of {} out of {}",
-                usable.size(), indexShardKey, candidates.size()));
-        return usable;
-    }
-
-    // Whether the shard can take documents: not deleted, full or corrupt, nor taken out of the working set, on
-    // a volume in use with room, and of the current version. A shard found broken here has left the working
-    // set. One being opened or closed here is usable: an add waits for it, as for any busy shard, rather than
-    // make another.
-    private boolean isUsable(final IndexShard indexShard) {
-        final IndexShardStatus status = indexShard.getStatus();
-        final IndexVolume volume = indexShard.getVolume();
-        final State state = getSlotState(indexShard);
-        final boolean usable = status != null
-                               && REQUIRED_SHARD_STATES.contains(status)
-                               && NullSafe.getOrElse(indexShard, IndexShard::getDocumentCount, 0)
-                                  < maxDocsPerShard
-                               && volume != null
-                               && !volume.getCapacityInfo().isFull()
-                               && VolumeUseState.ACTIVE.equals(volume.getState())
-                               && isCurrentVersion(indexShard)
-                               && !excludedShardIds.contains(indexShard.getId())
-                               && !busyShardIds.contains(indexShard.getId());
-        if (!usable) {
-            LOGGER.debug(() -> LogUtil.message("Ignoring shard {} with status: {}, docCount: {}, slot: {}",
-                    indexShard.getId(), status, indexShard.getDocumentCount(), state));
-        }
-        return usable;
-    }
-
-    private State getSlotState(final IndexShard indexShard) {
-        return Objects.requireNonNullElse(indexShardWriterCache.getSlotState(indexShard.getId()), State.CLOSED);
     }
 
     // The same for a node and shard every time, but in a different order of shards for each node. The bits
@@ -658,6 +726,11 @@ public class ActiveShards {
         return maxDocsPerShard;
     }
 
+    /// @return The ids of the shards chosen to write to, in the order they were ranked.
+    List<Long> getChosenShardIds() {
+        return idsOf(choice.chosen());
+    }
+
     private static boolean isOnSharedVolume(final IndexShard indexShard) {
         return NullSafe.test(indexShard.getVolume(), IndexVolume::isShared);
     }
@@ -672,48 +745,89 @@ public class ActiveShards {
         }
     }
 
-    // The only place a shard is made. Other than the shards the partition starts with, those made for a field
-    // type clash, and those that take the places of full or deleted shards, at most as many shards as are
-    // written to at once are made for the partition in each window, so that a fault that every new shard meets,
-    // or one that keeps recurring, can't fill the partition with shards that stay for good. Past that the
-    // document fails, with the reasons.
-    private synchronized IndexShard createNewShard(final IndexShardKey indexShardKey, final boolean counted) {
-        if (!counted) {
-            return createShard(indexShardKey);
-        }
-        if (uncountedReplacements > 0) {
-            uncountedReplacements--;
-            return createShard(indexShardKey);
-        }
-        if (!newShardHistory.tryRecord(indexShardKey, System.currentTimeMillis(), newShardWindow,
-                shardsPerPartition)) {
-            throw new IndexException(LogUtil.message(
-                    "Unable to add a document to {} as {} new shards have been made for it in the last {}, the "
-                    + "most allowed. {}",
-                    indexShardKey, shardsPerPartition, newShardWindow,
-                    describeRecentFailures()));
-        }
-        // Counted before it is made, as a shard whose making fails part way may still be left.
-        return createShard(indexShardKey);
+    private static List<Long> idsOf(final List<IndexShard> indexShards) {
+        return indexShards.stream().map(IndexShard::getId).toList();
     }
 
-    private IndexShard createShard(final IndexShardKey indexShardKey) {
-        final String thisNodeName = nodeInfo.getThisNodeName();
-        LOGGER.debug("Creating shard for key {} on {}", indexShardKey, thisNodeName);
-        return indexShardCreator.createIndexShard(indexShardKey, thisNodeName);
+    private static boolean containsId(final List<IndexShard> indexShards, final long id) {
+        return indexShards.stream().anyMatch(indexShard -> indexShard.getId() == id);
+    }
+
+    private static List<IndexShard> append(final List<IndexShard> indexShards, final IndexShard indexShard) {
+        final List<IndexShard> list = new ArrayList<>(indexShards);
+        list.add(indexShard);
+        return List.copyOf(list);
     }
 
 
     // --------------------------------------------------------------------------------
 
 
-    // How an attempt to add a document to a shard, or to any of the shards, went.
+    // How trying the chosen shards went.
     private enum Attempt {
         ADDED,
-        // Nothing is wrong with the shard, which is worth waiting for.
+        // Every shard that took part refused the document for a field type clash.
+        CLASHED,
+        // A shard is busy, and worth waiting for.
         BUSY,
-        // The shard refused the document as the type of a field has changed since it was made.
-        REFUSED,
-        FAILED
+        // No chosen shard is left, or none took part.
+        NONE
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // What came of trying the chosen shards with a document, gathered as each is tried.
+    private static final class Tries {
+
+        private boolean added;
+        private boolean anyBusy;
+        private boolean anyAwaitingPermit;
+        private RuntimeException lastBusy;
+        // The shards that refused the document for a field type clash, in the order they were tried.
+        private final Map<Long, RuntimeException> clashes = new LinkedHashMap<>();
+
+        private Attempt outcome() {
+            if (added) {
+                return Attempt.ADDED;
+            }
+            if (anyBusy) {
+                // A busy shard may be the one that would take it, so it is waited for.
+                return Attempt.BUSY;
+            }
+            return clashes.isEmpty()
+                    ? Attempt.NONE
+                    : Attempt.CLASHED;
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // What came of a field type clash: the document was added, or a shard was made for it, or neither, e.g. as
+    // a shard that might take it is busy.
+    private record ClashOutcome(boolean added, Long madeShardId) {
+
+        private static final ClashOutcome ADDED = new ClashOutcome(true, null);
+        private static final ClashOutcome NONE = new ClashOutcome(false, null);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // One choice of the partition's shards: the usable shards, ranked, the first of which are written to, and
+    // how many shards count towards the cap. Each change makes a new choice with the next number.
+    private record Choice(long number, List<IndexShard> candidates, List<IndexShard> chosen, int counted) {
+
+        private boolean isChosen(final long id) {
+            return containsId(chosen, id);
+        }
+
+        private Choice next(final List<IndexShard> candidates, final List<IndexShard> chosen, final int counted) {
+            return new Choice(number + 1, List.copyOf(candidates), List.copyOf(chosen), counted);
+        }
     }
 }

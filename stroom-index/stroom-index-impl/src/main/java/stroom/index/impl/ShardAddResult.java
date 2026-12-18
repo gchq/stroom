@@ -26,9 +26,15 @@ import java.util.Objects;
 ///                     fails with.
 /// @param shardAtFault For [AddOutcome#LEAVES], whether the shard itself is at fault, e.g. broken, rather than
 ///                     full, deleted or another node's. False for every other outcome.
-public record ShardAddResult(AddOutcome outcome, RuntimeException failure, boolean shardAtFault) {
+/// @param awaitingPermit For [AddOutcome#BUSY], whether the shard is busy as its open or close waits for a
+///                       permit, so that the document waits up to `flushTimeout` for it rather than
+///                       `busyShardWait` (D6). False for every other outcome.
+public record ShardAddResult(AddOutcome outcome,
+                             RuntimeException failure,
+                             boolean shardAtFault,
+                             boolean awaitingPermit) {
 
-    private static final ShardAddResult ADDED = new ShardAddResult(AddOutcome.ADDED, null, false);
+    private static final ShardAddResult ADDED = new ShardAddResult(AddOutcome.ADDED, null, false, false);
 
     /// Checks that the result is whole: a document that was added has no failure, one that was not has one,
     /// and only a shard that leaves can be at fault. [#added()], [#of] and [#leaves] are the usual way to make
@@ -36,8 +42,9 @@ public record ShardAddResult(AddOutcome outcome, RuntimeException failure, boole
     ///
     /// @throws NullPointerException     If the outcome is null, or the failure is null for a document that was
     ///                                  not added.
-    /// @throws IllegalArgumentException If a document that was added has a failure, or a shard is at fault for
-    ///                                  any outcome other than [AddOutcome#LEAVES].
+    /// @throws IllegalArgumentException If a document that was added has a failure, a shard is at fault for
+    ///                                  any outcome other than [AddOutcome#LEAVES], or awaits a permit for any
+    ///                                  outcome other than [AddOutcome#BUSY].
     public ShardAddResult {
         Objects.requireNonNull(outcome);
         if (outcome == AddOutcome.ADDED) {
@@ -49,6 +56,9 @@ public record ShardAddResult(AddOutcome outcome, RuntimeException failure, boole
         }
         if (shardAtFault && outcome != AddOutcome.LEAVES) {
             throw new IllegalArgumentException("Only a shard that leaves can be at fault");
+        }
+        if (awaitingPermit && outcome != AddOutcome.BUSY) {
+            throw new IllegalArgumentException("Only a busy shard can await a permit");
         }
     }
 
@@ -64,7 +74,14 @@ public record ShardAddResult(AddOutcome outcome, RuntimeException failure, boole
         if (outcome == AddOutcome.ADDED || outcome == AddOutcome.LEAVES) {
             throw new IllegalArgumentException("Use added() or leaves() for " + outcome);
         }
-        return new ShardAddResult(outcome, failure, false);
+        return new ShardAddResult(outcome, failure, false, false);
+    }
+
+    /// @param failure        Why the shard is busy.
+    /// @param awaitingPermit Whether it is busy as its open or close waits for a permit.
+    /// @return The result of a busy shard.
+    public static ShardAddResult busy(final RuntimeException failure, final boolean awaitingPermit) {
+        return new ShardAddResult(AddOutcome.BUSY, failure, false, awaitingPermit);
     }
 
     /// @param failure      Why the shard can take nothing more.
@@ -72,6 +89,6 @@ public record ShardAddResult(AddOutcome outcome, RuntimeException failure, boole
     ///                     another node's.
     /// @return The result of a shard that leaves the chosen shards.
     public static ShardAddResult leaves(final RuntimeException failure, final boolean shardAtFault) {
-        return new ShardAddResult(AddOutcome.LEAVES, failure, shardAtFault);
+        return new ShardAddResult(AddOutcome.LEAVES, failure, shardAtFault, false);
     }
 }

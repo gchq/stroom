@@ -312,8 +312,8 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
         assertThat(getStatus(shardId)).isEqualTo(IndexShardStatus.CLOSED);
         assertThat(indexShardDao.fetch(shardId).orElseThrow().getDocumentCount()).isEqualTo(2);
         // Another node cannot reach its files, so it is not offered to one.
-        assertThat(indexShardDao.findUnleasedShardsOnSharedVolumes(
-                indexShardKey.getIndexUuid(), indexShardKey.getPartition().getLabel())).isEmpty();
+        assertThat(indexShardDao.findShardsToChoose(
+                indexShardKey.getIndexUuid(), indexShardKey.getPartition().getLabel(), "anotherNode")).isEmpty();
     }
 
     // Creates an index and marks every index volume as shared, so that its shards are created on one.

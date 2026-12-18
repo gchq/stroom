@@ -464,11 +464,15 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         return slots.containsKey(indexShardId);
     }
 
-    /// @param indexShardId The id of the shard.
-    /// @return The state of the shard on this node, CLOSED if it has no slot.
     @Override
-    public State getSlotState(final long indexShardId) {
-        return getState(indexShardId);
+    public SlotFacts getSlotFacts(final long indexShardId) {
+        final ShardSlot slot = slots.get(indexShardId);
+        if (slot == null) {
+            return SlotFacts.NONE;
+        }
+        return slot.getFacts(System.nanoTime(),
+                ActiveShards.DEFAULT_BUSY_SHARD_WAIT,
+                getSyncLimit(indexWriterConfigProvider.get()));
     }
 
     /// @param indexShardId The shard.

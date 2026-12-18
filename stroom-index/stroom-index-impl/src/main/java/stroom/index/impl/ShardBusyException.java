@@ -23,10 +23,27 @@ import stroom.index.shared.IndexException;
 /// waiting for, so it is not a reason to make a new shard.
 public class ShardBusyException extends IndexException {
 
+    private final boolean awaitingPermit;
+
     /// Creates the exception.
     ///
     /// @param message What happened.
     public ShardBusyException(final String message) {
+        this(message, false);
+    }
+
+    /// Creates the exception.
+    ///
+    /// @param message        What happened.
+    /// @param awaitingPermit Whether the shard is busy as its open or close waits for a permit, which may take
+    ///                       up to `flushTimeout` while other writers close (D4).
+    public ShardBusyException(final String message, final boolean awaitingPermit) {
         super(message);
+        this.awaitingPermit = awaitingPermit;
+    }
+
+    /// @return True if the shard is busy as its open or close waits for a permit.
+    public boolean isAwaitingPermit() {
+        return awaitingPermit;
     }
 }

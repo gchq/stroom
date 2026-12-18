@@ -162,6 +162,29 @@ final class ShardSlot {
         return fileCalls;
     }
 
+    /// Gives what the slot says about the shard, for choosing the shards to write to (D6).
+    ///
+    /// @param nowNanos       The time now, on [System#nanoTime()].
+    /// @param readWriteLimit How long a read or a write may take, `busyShardWait`.
+    /// @param syncLimit      How long a sync may take, `flushTimeout`.
+    /// @return The facts.
+    SlotFacts getFacts(final long nowNanos, final Duration readWriteLimit, final Duration syncLimit) {
+        final State currentState;
+        final IndexShardWriter currentWriter;
+        lock.lock();
+        try {
+            currentState = state;
+            currentWriter = writer;
+        } finally {
+            unlock();
+        }
+        // Kept until the close is recorded, so a full writer that is closing still says it is full.
+        final Integer documentCount = currentWriter == null
+                ? null
+                : currentWriter.getDocumentCount();
+        return new SlotFacts(currentState, documentCount, isReplaceable(nowNanos, readWriteLimit, syncLimit));
+    }
+
     /// @return The state of the shard on this node. A slot whose writer is closing is OPEN until its close is
     /// recorded.
     State getState() {
@@ -802,9 +825,11 @@ final class ShardSlot {
             if (running == Operation.OPEN && awaitingPermit) {
                 openWantedMs = clock.getAsLong();
                 throw new ShardBusyException("Unable to use index shard " + indexShardId + " as its open is "
-                                             + "waiting for a writer permit, as the most writers are open");
+                                             + "waiting for a writer permit, as the most writers are open", true);
             }
-            throw new ShardBusyException("Unable to use index shard " + indexShardId + " as it is busy: " + this);
+            // E.g. a close waiting for a commit permit, as other closes on its volume are under way.
+            throw new ShardBusyException("Unable to use index shard " + indexShardId + " as it is busy: " + this,
+                    running != null && awaitingPermit);
         } finally {
             unlock();
         }

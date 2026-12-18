@@ -30,6 +30,7 @@ import stroom.util.shared.ResultPage;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +38,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 public class MockIndexShardDao implements IndexShardDao {
@@ -47,6 +49,15 @@ public class MockIndexShardDao implements IndexShardDao {
     private final Map<Long, String> leases = new HashMap<>();
     // The writer that has each open shard open.
     private final Map<Long, String> writers = new HashMap<>();
+    // The database's clock, for the times it records.
+    private volatile LongSupplier clock = System::currentTimeMillis;
+
+    /// Sets the clock that the times recorded, e.g. when a shard was marked as corrupt, are taken from.
+    ///
+    /// @param clock The time now, in epoch milliseconds.
+    public void setClock(final LongSupplier clock) {
+        this.clock = clock;
+    }
 
     @Override
     public synchronized Optional<IndexShard> fetch(final long id) {
@@ -167,7 +178,11 @@ public class MockIndexShardDao implements IndexShardDao {
                 || IndexShardStatus.CLOSING.equals(indexShard.getStatus()))) {
             map.put(id, corruptReason == null
                     ? indexShard.copy().status(IndexShardStatus.CLOSED).build()
-                    : indexShard.copy().status(IndexShardStatus.CORRUPT).corruptReason(corruptReason).build());
+                    : indexShard.copy()
+                            .status(IndexShardStatus.CORRUPT)
+                            .corruptReason(corruptReason)
+                            .corruptTimeMs(clock.getAsLong())
+                            .build());
         }
         // No record is kept of what tasks have written.
         return Optional.of(Set.of());
@@ -184,7 +199,11 @@ public class MockIndexShardDao implements IndexShardDao {
         }
         writers.remove(id);
         leases.remove(id);
-        map.put(id, indexShard.copy().status(IndexShardStatus.CORRUPT).corruptReason(reason).build());
+        map.put(id, indexShard.copy()
+                .status(IndexShardStatus.CORRUPT)
+                .corruptReason(reason)
+                .corruptTimeMs(clock.getAsLong())
+                .build());
         return true;
     }
 
@@ -262,16 +281,28 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public synchronized List<IndexShard> findUnleasedShardsOnSharedVolumes(final String indexUuid,
-                                                                           final String partitionLabel) {
+    public synchronized List<IndexShard> findShardsToChoose(final String indexUuid,
+                                                            final String partitionLabel,
+                                                            final String nodeName) {
         return map.values()
                 .stream()
-                .filter(indexShard -> indexShard.getVolume() != null && indexShard.getVolume().isShared())
-                .filter(indexShard -> IndexShardStatus.CLOSED.equals(indexShard.getStatus()))
-                .filter(indexShard -> !leases.containsKey(indexShard.getId()))
                 .filter(indexShard -> Objects.equals(indexShard.getIndexUuid(), indexUuid))
                 .filter(indexShard -> Objects.equals(indexShard.getPartition(), partitionLabel))
+                .filter(indexShard -> !IndexShardStatus.DELETED.equals(indexShard.getStatus()))
+                .filter(indexShard -> Objects.equals(indexShard.getNodeName(), nodeName)
+                                      || isHeldByNoNodeOnASharedVolume(indexShard))
+                .sorted(Comparator.comparing(IndexShard::getId))
                 .toList();
+    }
+
+    // Closed, new or corrupt, as a shard that another node last held can only be claimed then.
+    private boolean isHeldByNoNodeOnASharedVolume(final IndexShard indexShard) {
+        return indexShard.getVolume() != null
+               && indexShard.getVolume().isShared()
+               && !leases.containsKey(indexShard.getId())
+               && (IndexShardStatus.CLOSED.equals(indexShard.getStatus())
+                   || IndexShardStatus.NEW.equals(indexShard.getStatus())
+                   || IndexShardStatus.CORRUPT.equals(indexShard.getStatus()));
     }
 
     @Override

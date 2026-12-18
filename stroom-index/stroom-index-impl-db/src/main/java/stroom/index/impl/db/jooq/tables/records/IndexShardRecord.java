@@ -284,6 +284,20 @@ public class IndexShardRecord extends UpdatableRecordImpl<IndexShardRecord> {
         return (String) get(18);
     }
 
+    /**
+     * Setter for <code>stroom.index_shard.corrupt_time_ms</code>.
+     */
+    public void setCorruptTimeMs(Long value) {
+        set(19, value);
+    }
+
+    /**
+     * Getter for <code>stroom.index_shard.corrupt_time_ms</code>.
+     */
+    public Long getCorruptTimeMs() {
+        return (Long) get(19);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -307,7 +321,7 @@ public class IndexShardRecord extends UpdatableRecordImpl<IndexShardRecord> {
     /**
      * Create a detached, initialised IndexShardRecord
      */
-    public IndexShardRecord(Long id, String nodeName, Integer fkVolumeId, String indexUuid, Integer commitDocumentCount, Long commitDurationMs, Long commitMs, Integer documentCount, Long fileSize, Byte status, String indexVersion, String partitionName, Long partitionFromMs, Long partitionToMs, String leaseInstanceId, Long leaseExpiryMs, Long pruneCommitsAfterMs, String writerId, String corruptReason) {
+    public IndexShardRecord(Long id, String nodeName, Integer fkVolumeId, String indexUuid, Integer commitDocumentCount, Long commitDurationMs, Long commitMs, Integer documentCount, Long fileSize, Byte status, String indexVersion, String partitionName, Long partitionFromMs, Long partitionToMs, String leaseInstanceId, Long leaseExpiryMs, Long pruneCommitsAfterMs, String writerId, String corruptReason, Long corruptTimeMs) {
         super(IndexShard.INDEX_SHARD);
 
         setId(id);
@@ -329,6 +343,7 @@ public class IndexShardRecord extends UpdatableRecordImpl<IndexShardRecord> {
         setPruneCommitsAfterMs(pruneCommitsAfterMs);
         setWriterId(writerId);
         setCorruptReason(corruptReason);
+        setCorruptTimeMs(corruptTimeMs);
         resetTouchedOnNotNull();
     }
 }
