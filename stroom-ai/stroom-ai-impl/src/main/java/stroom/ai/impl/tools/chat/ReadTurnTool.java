@@ -72,8 +72,8 @@ public class ReadTurnTool extends AbstractBuiltInTool {
                 .name(NAME)
                 .description("Reads a whole turn of this conversation again: the question, every tool call and "
                              + "its result, and the answer. Use it when you need exact detail from an earlier turn "
-                             + "that you only see as a digest or summary, or a tool result of this turn that has "
-                             + "been removed to save space. Leave out the turn id to read the current turn.")
+                             + "that you only see as a digest or summary. Leave out the turn id to read the current "
+                             + "turn.")
                 .parameters(ObjectSchema.builder()
                         .addIntegerProperty(TURN_ID_ARG, "The turn's id, as shown in its digest (\"Turn 123\").")
                         .build())

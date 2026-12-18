@@ -1081,8 +1081,8 @@ Core · read-only · chat only · Classes: `ReadTurnTool`
 Reads a whole turn of the chat again, from the stored messages: the question, anything the user added while the
 agent worked, attached tables, each tool call with its arguments, each result (or that it failed, and the
 workspace file holding the full result), and the answer. It is for exact detail from a turn the model only sees as
-a digest since the chat was compacted, or a result of this turn removed to save space. Only the chat the call is
-made in can be read.
+a digest since the chat was compacted. A result of the current turn removed to save space isn't read back this way:
+its placeholder names the workspace file that holds it. Only the chat the call is made in can be read.
 
 * **Arguments**: `turn_id` (as shown in its digest, "Turn 123"); leave out for the current turn.
 * **Refuses**: outside a chat; a turn the chat doesn't have.

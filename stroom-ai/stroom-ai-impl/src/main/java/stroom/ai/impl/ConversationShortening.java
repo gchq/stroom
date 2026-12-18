@@ -37,7 +37,8 @@ import java.util.Set;
 /// Makes a run's conversation smaller when it is getting too large for the model's context window: earlier tool
 /// results and call arguments shortened, earlier steps put briefly in a note, or put in a note holding a summary
 /// of them (the summary itself is written by the model, in [McpAgentChat]). Each changes the conversation in
-/// place; every call and result stays stored, for read_turn.
+/// place; every call and result stays stored, for read_turn. A removed tool result's placeholder names the
+/// workspace file that holds it (see [#shortenToolResults]).
 final class ConversationShortening {
 
     /// How many of the latest tool results are kept as they are when the conversation is getting too large.
@@ -70,10 +71,15 @@ final class ConversationShortening {
                                             + "what they or the summary show is done. Every call and result is "
                                             + "stored: call read_turn (with no turn id, for this turn) to read "
                                             + "one again exactly if you need it.]";
-    /// Put in place of a tool result that has been shortened.
-    static final String SHORTENED_RESULT = "[This result has been removed to save space in the context window. "
-                                           + "It is stored: call read_turn (with no turn id, for this turn) to "
-                                           + "read it again if you need it.]";
+    /// How the placeholder put in place of a removed tool result starts.
+    static final String REMOVED_RESULT_START = "[This result has been removed to save space in the context window.";
+    /// Put in place of a removed tool result that no workspace file holds.
+    static final String SHORTENED_RESULT = REMOVED_RESULT_START + "]";
+    // Seen in chat 243: the placeholder pointed at read_turn, which gave the whole turn (300k to 1.2M characters)
+    // to search, 14 times; and a third of the turn's 326 calls were exact repeats of calls whose results had been
+    // removed.
+    private static final String REMOVED_RESULT_FILE = " It is in the workspace file %s: read or search that file "
+                                                      + "for it rather than making the call again.]";
 
     private ConversationShortening() {
         // Static only.
@@ -207,9 +213,10 @@ final class ConversationShortening {
     /// The latest step, and its latest result, are always kept, so the model can carry on from it.
     ///
     /// @param conversation The conversation, changed in place.
+    /// @param removed      Saves a removed result that no workspace file holds yet.
     /// @return How many parts were shortened, or 0 if there was nothing more to shorten.
-    static int shrink(final List<ChatMessage> conversation) {
-        final int shortened = shrinkKeepingSteps(conversation);
+    static int shrink(final List<ChatMessage> conversation, final RemovedResults removed) {
+        final int shortened = shrinkKeepingSteps(conversation, removed);
         return shortened > 0
                 ? shortened
                 : collapseEarlierSteps(conversation, 1);
@@ -218,17 +225,18 @@ final class ConversationShortening {
     /// As [#shrink], without its last step: the earlier steps are kept, with their results shortened.
     ///
     /// @param conversation The conversation, changed in place.
+    /// @param removed      Saves a removed result that no workspace file holds yet.
     /// @return How many parts were shortened, or 0 if there was nothing more to shorten that way.
-    static int shrinkKeepingSteps(final List<ChatMessage> conversation) {
-        int shortened = shortenToolResults(conversation, RECENT_RESULTS_KEPT, true);
+    static int shrinkKeepingSteps(final List<ChatMessage> conversation, final RemovedResults removed) {
+        int shortened = shortenToolResults(conversation, RECENT_RESULTS_KEPT, true, removed);
         if (shortened == 0) {
             shortened = shortenToolCallArguments(conversation, 1);
         }
         if (shortened == 0) {
-            shortened = shortenToolResults(conversation, 1, true);
+            shortened = shortenToolResults(conversation, 1, true, removed);
         }
         if (shortened == 0) {
-            shortened = shortenToolResults(conversation, 1, false);
+            shortened = shortenToolResults(conversation, 1, false, removed);
         }
         return shortened;
     }
@@ -345,17 +353,21 @@ final class ConversationShortening {
         return truncate(NullSafe.string(text).replaceAll("\\s+", " ").strip(), maxChars);
     }
 
-    /// Replaces the text of the tool results in the conversation, except the latest ones, with a note saying
-    /// how to read them again. Short results are left as they are.
+    /// Replaces the text of the tool results in the conversation, except the latest ones, with a placeholder
+    /// naming the workspace file that holds the result ([#removedResult(String)]): the file a large result was
+    /// saved to when it was made ([ToolOutputs#savedPath(String)]), or else one it is saved to now. Short results
+    /// are left as they are.
     ///
     /// @param conversation   The conversation, changed in place.
     /// @param keep           How many of the latest tool results to leave as they are.
     /// @param spareReference True to leave the results read for reference as they are (see
     ///                       [ReferenceResults#isReference]).
+    /// @param removed        Saves a removed result that no workspace file holds yet.
     /// @return How many results were shortened.
     static int shortenToolResults(final List<ChatMessage> conversation,
                                   final int keep,
-                                  final boolean spareReference) {
+                                  final boolean spareReference,
+                                  final RemovedResults removed) {
         final List<Integer> resultIndexes = new ArrayList<>();
         for (int i = 0; i < conversation.size(); i++) {
             if (conversation.get(i) instanceof ToolExecutionResultMessage) {
@@ -366,15 +378,33 @@ final class ConversationShortening {
         for (int i = 0; i < resultIndexes.size() - keep; i++) {
             final int index = resultIndexes.get(i);
             final ToolExecutionResultMessage result = (ToolExecutionResultMessage) conversation.get(index);
-            if (NullSafe.string(result.text()).length() > SHORTENED_MIN_CHARS
+            final String text = NullSafe.string(result.text());
+            if (text.length() > SHORTENED_MIN_CHARS
+                && !isRemoved(text)
                 && !ReferenceResults.isAnswer(result)
                 && !(spareReference && ReferenceResults.isReference(result))) {
+                final String path = ToolOutputs.savedPath(text)
+                        .orElseGet(() -> removed.save(result));
                 conversation.set(index, ToolExecutionResultMessage.from(result.id(), result.toolName(),
-                        SHORTENED_RESULT));
+                        removedResult(path)));
                 shortened++;
             }
         }
         return shortened;
+    }
+
+    /// @param path The workspace file that holds the removed result, or null if none does.
+    /// @return The placeholder put in place of a removed tool result.
+    static String removedResult(final String path) {
+        return path == null
+                ? SHORTENED_RESULT
+                : REMOVED_RESULT_START + REMOVED_RESULT_FILE.formatted(path);
+    }
+
+    /// @param text A tool result's text, or null.
+    /// @return True if it is the placeholder of a removed result ([#removedResult(String)]).
+    static boolean isRemoved(final String text) {
+        return text != null && text.startsWith(REMOVED_RESULT_START);
     }
 
     private static String truncate(final String text, final int limit) {
@@ -382,5 +412,22 @@ final class ConversationShortening {
             return text;
         }
         return text.substring(0, Math.max(0, limit - 1)).strip() + "…";
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Saves a tool result that is being removed to save space, and no workspace file holds, to a workspace file,
+    /// so the placeholder put in its place can name it.
+    @FunctionalInterface
+    interface RemovedResults {
+
+        /// Saves nothing: the placeholder names no file.
+        RemovedResults NONE = result -> null;
+
+        /// @param result The result being removed.
+        /// @return The workspace path it has been saved at, or null if it couldn't be saved.
+        String save(ToolExecutionResultMessage result);
     }
 }

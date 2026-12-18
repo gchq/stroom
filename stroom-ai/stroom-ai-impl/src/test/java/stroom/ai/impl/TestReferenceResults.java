@@ -30,6 +30,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TestReferenceResults {
 
+    // Removed results saved nowhere.
+    private static final ConversationShortening.RemovedResults NO_FILES = ConversationShortening.RemovedResults.NONE;
+
     @Test
     void resultsReadForReferenceAreShortenedOnlyOnceOtherResultsHaveBeen() {
         // Seen: an event type's elements, read with read_document, shortened a few steps later, so the agent
@@ -45,13 +48,13 @@ class TestReferenceResults {
         }
 
         // Other results first, keeping the latest two.
-        assertThat(ConversationShortening.shrink(conversation)).isEqualTo(1);
+        assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isEqualTo(1);
         assertThat(resultTexts(conversation)).containsExactly("read_document", "shortened", "kept", "kept");
         // Then the latest but one; the schema read still kept.
-        assertThat(ConversationShortening.shrink(conversation)).isEqualTo(1);
+        assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isEqualTo(1);
         assertThat(resultTexts(conversation)).containsExactly("read_document", "shortened", "shortened", "kept");
         // Then results read for reference.
-        assertThat(ConversationShortening.shrink(conversation)).isEqualTo(1);
+        assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isEqualTo(1);
         assertThat(resultTexts(conversation)).containsExactly("shortened", "shortened", "shortened", "kept");
 
         // A large result isn't kept for reference, nor is one from another tool.
@@ -76,7 +79,7 @@ class TestReferenceResults {
             conversation.add(ToolExecutionResultMessage.from(String.valueOf(n), "search", "r" + "x".repeat(1_000)));
         }
 
-        while (ConversationShortening.shrinkKeepingSteps(conversation) > 0) {
+        while (ConversationShortening.shrinkKeepingSteps(conversation, NO_FILES) > 0) {
             // Shortened as far as results go.
         }
 
@@ -127,7 +130,7 @@ class TestReferenceResults {
         return conversation.stream()
                 .filter(ToolExecutionResultMessage.class::isInstance)
                 .map(m -> (ToolExecutionResultMessage) m)
-                .map(r -> ConversationShortening.SHORTENED_RESULT.equals(r.text())
+                .map(r -> ConversationShortening.isRemoved(r.text())
                         ? "shortened"
                         : r.toolName().equals("read_document")
                                 ? "read_document"

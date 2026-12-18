@@ -31,7 +31,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /// Decides when a tool's output is too large to give the model in full, and what to give it instead: a short stub
 /// saying how large the output is, where it has been saved in the chat's workspace, and how it starts. The whole
@@ -118,6 +121,9 @@ public final class ToolOutputs {
     // Less room than this left for the parts to act on, the rest are only named.
     private static final int FEWEST_ACT_ON_CHARS = 200;
     // Numbers are kept as they were written.
+    // How a stub ([#stub(String, String, Map)]) says where the result was saved.
+    private static final String STUB_START = "The result was too large to show in full (";
+    private static final Pattern STUB_PATH = Pattern.compile("so it has been saved to the workspace file (\\S+)\\. ");
     private static final ObjectMapper MAPPER = JsonMapper.builder()
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .enable(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN)
@@ -237,6 +243,19 @@ public final class ToolOutputs {
                + "\n\n" + jsonShape(json)
                + "If you need more of it, read it from the workspace file with the workspace tools, if you "
                + "have them.";
+    }
+
+    /// @param text What the model was given for a tool's output.
+    /// @return The workspace file the whole output was saved to, if the text is a stub
+    /// ([#stub(String, String, Map)]).
+    static Optional<String> savedPath(final String text) {
+        if (text == null || !text.startsWith(STUB_START)) {
+            return Optional.empty();
+        }
+        final Matcher matcher = STUB_PATH.matcher(text);
+        return matcher.find()
+                ? Optional.of(matcher.group(1))
+                : Optional.empty();
     }
 
     // The parts of the result that say what to act on, each in full but capped, so that they need not be read

@@ -33,6 +33,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TestConversationShortening {
 
+    // Removed results saved nowhere.
+    private static final ConversationShortening.RemovedResults NO_FILES = ConversationShortening.RemovedResults.NONE;
+
     @Test
     void shortenToolResultsKeepsTheLatestAndShortOnes() {
         final List<ChatMessage> conversation = new ArrayList<>(List.of(
@@ -42,7 +45,7 @@ class TestConversationShortening {
                 ToolExecutionResultMessage.from("3", "t", "y".repeat(1_000)),
                 ToolExecutionResultMessage.from("4", "t", "z".repeat(1_000))));
 
-        assertThat(ConversationShortening.shortenToolResults(conversation, 2, true)).isEqualTo(1);
+        assertThat(ConversationShortening.shortenToolResults(conversation, 2, true, NO_FILES)).isEqualTo(1);
         assertThat(((ToolExecutionResultMessage) conversation.get(1)).text())
                 .isEqualTo(ConversationShortening.SHORTENED_RESULT);
         assertThat(((ToolExecutionResultMessage) conversation.get(1)).id())
@@ -52,8 +55,52 @@ class TestConversationShortening {
         assertThat(((ToolExecutionResultMessage) conversation.get(3)).text())
                 .startsWith("y");
 
-        assertThat(ConversationShortening.shortenToolResults(conversation, 0, true)).isEqualTo(2);
-        assertThat(ConversationShortening.shortenToolResults(conversation, 0, true)).isZero();
+        assertThat(ConversationShortening.shortenToolResults(conversation, 0, true, NO_FILES)).isEqualTo(2);
+        assertThat(ConversationShortening.shortenToolResults(conversation, 0, true, NO_FILES)).isZero();
+    }
+
+    @Test
+    void aRemovedResultsPlaceholderNamesTheWorkspaceFileThatHoldsIt() {
+        // Seen in chat 243: the placeholder pointed at read_turn, which gave the whole turn to search, and a large
+        // result's saved file was no longer named once its stub was removed.
+        final String stub = ToolOutputs.stub("line\n".repeat(2_000), "/outputs/turn-5/call-9.txt");
+        final List<ChatMessage> conversation = new ArrayList<>(List.of(
+                UserMessage.from("q"),
+                ToolExecutionResultMessage.from("1", "search", stub),
+                ToolExecutionResultMessage.from("2", "grep", "g".repeat(1_000)),
+                ToolExecutionResultMessage.from("3", "grep", "h".repeat(1_000)),
+                ToolExecutionResultMessage.from("4", "t", "y".repeat(1_000)),
+                ToolExecutionResultMessage.from("5", "t", "z".repeat(1_000))));
+        final List<String> saved = new ArrayList<>();
+        final ConversationShortening.RemovedResults removed = result -> {
+            saved.add(result.id());
+            return "2".equals(result.id())
+                    ? "/outputs/turn-5/call-11.txt"
+                    : null;
+        };
+
+        assertThat(ConversationShortening.shortenToolResults(conversation, 2, true, removed)).isEqualTo(3);
+
+        // The large result's own file, not saved again.
+        assertThat(((ToolExecutionResultMessage) conversation.get(1)).text())
+                .startsWith(ConversationShortening.REMOVED_RESULT_START)
+                .contains("/outputs/turn-5/call-9.txt")
+                .contains("rather than making the call again")
+                .doesNotContain("read_turn");
+        assertThat(saved).containsExactly("2", "3");
+        // A result given whole, saved as it is removed.
+        assertThat(((ToolExecutionResultMessage) conversation.get(2)).text())
+                .isEqualTo(ConversationShortening.removedResult("/outputs/turn-5/call-11.txt"))
+                .hasSizeLessThan(ConversationShortening.SHORTENED_MIN_CHARS);
+        // One that couldn't be saved names no file.
+        assertThat(((ToolExecutionResultMessage) conversation.get(3)).text())
+                .isEqualTo(ConversationShortening.SHORTENED_RESULT)
+                .doesNotContain("read_turn");
+        assertThat(ConversationShortening.isRemoved(((ToolExecutionResultMessage) conversation.get(2)).text()))
+                .isTrue();
+        // A placeholder isn't removed, or saved, again.
+        assertThat(ConversationShortening.shortenToolResults(conversation, 2, true, removed)).isZero();
+        assertThat(saved).hasSize(2);
     }
 
     @Test
@@ -149,18 +196,18 @@ class TestConversationShortening {
                 ToolExecutionResultMessage.from("3", "t", "z".repeat(1_000))));
 
         // 1: results but the latest two.
-        assertThat(ConversationShortening.shrink(conversation)).isEqualTo(1);
+        assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isEqualTo(1);
         // 2: the arguments of all but the latest step, still as JSON.
-        assertThat(ConversationShortening.shrink(conversation)).isEqualTo(1);
+        assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isEqualTo(1);
         final String arguments = ((AiMessage) conversation.get(1)).toolExecutionRequests().getFirst().arguments();
         assertThat(JsonUtil.readValue(arguments, Map.class))
                 .containsKey(ConversationShortening.SHORTENED_ARGUMENTS_KEY);
         assertThat(((AiMessage) conversation.get(6)).toolExecutionRequests().getFirst().arguments())
                 .hasSizeGreaterThan(1_000);
         // 3: results but the latest.
-        assertThat(ConversationShortening.shrink(conversation)).isEqualTo(1);
+        assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isEqualTo(1);
         // 4: the earlier steps, next to each other, put in one note, before what the user said.
-        assertThat(ConversationShortening.shrink(conversation)).isEqualTo(2);
+        assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isEqualTo(2);
         assertThat(conversation).hasSize(5);
         assertThat(((UserMessage) conversation.get(1)).singleText())
                 .startsWith(ConversationShortening.COLLAPSED_STEPS_NOTE)
@@ -170,7 +217,7 @@ class TestConversationShortening {
         assertThat(conversation.get(3)).isInstanceOf(AiMessage.class);
         assertThat(((ToolExecutionResultMessage) conversation.get(4)).text()).isEqualTo("z".repeat(1_000));
         // Nothing more to shorten.
-        assertThat(ConversationShortening.shrink(conversation)).isZero();
+        assertThat(ConversationShortening.shrink(conversation, NO_FILES)).isZero();
     }
 
     private static ToolExecutionRequest request(final String id, final String arguments) {

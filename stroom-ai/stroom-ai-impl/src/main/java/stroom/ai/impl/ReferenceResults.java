@@ -70,7 +70,7 @@ final class ReferenceResults {
         final String text = NullSafe.string(result.text());
         return (TOOLS.contains(result.toolName()) || ANSWER_TOOLS.contains(result.toolName()))
                && text.length() <= MAX_CHARS
-               && !text.equals(ConversationShortening.SHORTENED_RESULT);
+               && !ConversationShortening.isRemoved(text);
     }
 
     /// @param result A tool's result.

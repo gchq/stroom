@@ -165,9 +165,9 @@ public class AskStroomAIService {
     static final String RESUMED_AFTER_OVERFLOW_NOTE = "[The context window filled up while you worked, so the chat "
                                                       + "has been compacted and you are carrying on. The tool calls "
                                                       + "above are the steps you have taken on this question so "
-                                                      + "far; their results may be shortened (read_turn, with no "
-                                                      + "turn id, reads them in full). Carry on with the task from "
-                                                      + "where you were: don't start again, and don't stop to sum "
+                                                      + "far; their results may be shortened (a removed one names "
+                                                      + "the workspace file that holds it). Carry on with the task "
+                                                      + "from where you were: don't start again, and don't stop to sum "
                                                       + "up what you have done.]";
     // The messages the client may watch, as the server changes them in place: forms, which are cancelled if the run
     // stops, and what the user sent to steer a run, which becomes sent once the run picks it up (or a question of its

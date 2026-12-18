@@ -46,6 +46,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /// The files in "Ask Stroom AI" chat workspaces. File content is stored in the database as zstd-compressed chunks
 /// of whole lines (so any node can read any chat's files), and a node keeps a local copy of the files it uses in
@@ -152,6 +153,13 @@ public class WorkspaceStore {
         LOGGER.info(() -> "Removing the content of workspace file " + fileId + " as " + reason);
         workspaceDao.makeUnavailable(fileId, reason);
         fileStore.deleteAttachmentFile(fileId);
+    }
+
+    /// @param chatId The chat.
+    /// @param path   A path in the chat's workspace.
+    /// @return The id of the chat's file at that path, if there is one.
+    public Optional<Integer> findFile(final int chatId, final String path) {
+        return workspaceDao.findFile(chatId, path);
     }
 
     /// Creates a workspace file with the given content.

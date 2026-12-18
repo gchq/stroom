@@ -1934,7 +1934,7 @@ class TestMcpAgentChat {
         Mockito.when(usageTracker.estimateCautiously(Mockito.anyInt(), Mockito.anyList(), Mockito.any()))
                 .thenAnswer(invocation -> ((List<?>) invocation.getArgument(1)).stream()
                         .mapToLong(m -> m instanceof final ToolExecutionResultMessage r
-                                        && !ConversationShortening.SHORTENED_RESULT.equals(r.text())
+                                        && !ConversationShortening.isRemoved(r.text())
                                 ? 100
                                 : m instanceof final AiMessage ai && ai.hasToolExecutionRequests()
                                         ? 20
@@ -1959,7 +1959,7 @@ class TestMcpAgentChat {
         final List<ChatMessage> last = requests.getLast().messages();
         assertThat(last).filteredOn(ToolExecutionResultMessage.class::isInstance)
                 .extracting(m -> ((ToolExecutionResultMessage) m).text())
-                .contains(ConversationShortening.SHORTENED_RESULT);
+                .anyMatch(ConversationShortening::isRemoved);
         // The steps are still there, not put as a line or two each.
         assertThat(last).filteredOn(UserMessage.class::isInstance)
                 .extracting(m -> ((UserMessage) m).singleText())
@@ -2001,7 +2001,11 @@ class TestMcpAgentChat {
                 .filter(m -> m instanceof ToolExecutionResultMessage)
                 .map(m -> ((ToolExecutionResultMessage) m).text())
                 .toList())
-                .containsExactly(ConversationShortening.SHORTENED_RESULT, "r".repeat(1_000));
+                .containsExactly(ConversationShortening.removedResult(ToolOutputs.outputPath(500, 1000)),
+                        "r".repeat(1_000));
+        // The removed result, which was given whole, is saved to the workspace file its placeholder names.
+        Mockito.verify(workspaceStore).createFile(7, AiAttachmentType.TOOL_OUTPUT, ToolOutputs.outputPath(500, 1000),
+                1000, "r".repeat(1_000));
     }
 
     @Test
@@ -2101,7 +2105,7 @@ class TestMcpAgentChat {
         assertThat(last).filteredOn(ToolExecutionResultMessage.class::isInstance)
                 .extracting(m -> ((ToolExecutionResultMessage) m).text())
                 .hasSize(9)
-                .doesNotContain(ConversationShortening.SHORTENED_RESULT);
+                .noneMatch(ConversationShortening::isRemoved);
         // The user sees what the run is doing while the summary is written.
         Mockito.verify(aiService).updateMessageText(Mockito.anyInt(),
                 Mockito.eq(McpAgentChat.SUMMARISING_PROGRESS + "…"));

@@ -369,7 +369,7 @@ class McpAgentChat {
         noteStepLimit(chatId, maxIterations);
         if (response != null && response.aiMessage().hasToolExecutionRequests()) {
             return call(chatModel, run.conversation, null, chatId, modelDoc, budget, workingMessageId,
-                    run.debugLog);
+                    run.debugLog, removedResults(run));
         }
         return response;
     }
@@ -481,12 +481,12 @@ class McpAgentChat {
     // A call with no tools offered, for a run that has none.
     private ChatResponse plainCall(final Run run) {
         ChatResponse response = call(run.chatModel, run.conversation, null, run.chatId, run.modelDoc, run.budget,
-                run.workingMessageId, run.debugLog);
+                run.workingMessageId, run.debugLog, removedResults(run));
         // If the user added something while the model worked, answer again with it.
         for (int i = 0; i < MAX_STEER_FOLLOW_UPS && run.steerFeed.addTo(run.conversation, response.aiMessage());
              i++) {
             response = call(run.chatModel, run.conversation, null, run.chatId, run.modelDoc, run.budget,
-                    run.workingMessageId, run.debugLog);
+                    run.workingMessageId, run.debugLog, removedResults(run));
         }
         return response;
     }
@@ -535,7 +535,7 @@ class McpAgentChat {
 
         return LOGGER.logDurationIfDebugEnabled(
                 () -> call(run.chatModel, run.conversation, offered, chatId, run.modelDoc, run.budget,
-                        run.workingMessageId, run.debugLog),
+                        run.workingMessageId, run.debugLog, removedResults(run)),
                 r -> "chat chatId=" + chatId + " iteration=" + iteration
                      + " toolCalls=" + r.aiMessage().toolExecutionRequests().size());
     }
@@ -561,7 +561,8 @@ class McpAgentChat {
                 LOGGER.info(() -> "The model's reply for chatId=" + chatId + " was cut off at the length limit; "
                                   + "making room and carrying on");
                 run.conversation.add(UserMessage.from(CUT_OFF_NOTE));
-                usageTracker.recordShortened(chatId, ConversationShortening.shrink(run.conversation));
+                usageTracker.recordShortened(chatId, ConversationShortening.shrink(run.conversation,
+                        removedResults(run)));
             }
             return true;
         }
@@ -676,6 +677,7 @@ class McpAgentChat {
         final AiChatMessage callMessage = aiService.storeMessage(chatId, AiMessageType.TOOL_CALL,
                 JsonUtil.writeValueAsString(new ToolCallRecord(toolRequest.id(), toolRequest.name(),
                         toolRequest.arguments(), aiMessage.text(), responseId), false));
+        run.callMessages.put(toolRequest.id(), callMessage);
         final boolean unattended = consentGate.isUserAway(ToolSession.chat(chatId));
         final String notRun = notRunBeforeConsent(run, toolRequest, unattended);
         if (notRun != null) {
@@ -1161,6 +1163,7 @@ class McpAgentChat {
      *
      * @param tools            The tools to offer, or null for none.
      * @param workingMessageId The message showing what the run is doing.
+     * @param removed          Saves a tool result removed to make room that no workspace file holds yet.
      * @throws RuntimeException What the model threw, if the conversation can't be made small enough.
      */
     private ChatResponse call(final ChatModel chatModel,
@@ -1170,8 +1173,9 @@ class McpAgentChat {
                               final OpenAIModelDoc modelDoc,
                               final ContextBudget budget,
                               final int workingMessageId,
-                              final StringBuilder debugLog) {
-        fitToBudget(chatModel, modelDoc, conversation, tools, chatId, budget, workingMessageId, debugLog);
+                              final StringBuilder debugLog,
+                              final ConversationShortening.RemovedResults removed) {
+        fitToBudget(chatModel, modelDoc, conversation, tools, chatId, budget, workingMessageId, debugLog, removed);
         // A stop asked for while the conversation was made smaller (e.g. while a summary was written) is seen
         // before the model is asked again.
         if (isCancelled()) {
@@ -1187,12 +1191,13 @@ class McpAgentChat {
                 final OptionalLong size = usageTracker.recordOverflow(chatId, conversation, tools, e,
                         NullSafe.getOrElse(modelDoc, OpenAIModelDoc::getMaxContextWindowTokens, 0));
                 // At least one more step, as the estimate was wrong, then as many as the corrected estimate needs.
-                final int shortened = ConversationShortening.shrink(conversation);
+                final int shortened = ConversationShortening.shrink(conversation, removed);
                 if (shortened == 0) {
                     throw e;
                 }
                 usageTracker.recordShortened(chatId, shortened);
-                fitToBudget(chatModel, modelDoc, conversation, tools, chatId, budget, workingMessageId, debugLog);
+                fitToBudget(chatModel, modelDoc, conversation, tools, chatId, budget, workingMessageId, debugLog,
+                        removed);
                 LOGGER.info(() -> "The request for chatId=" + chatId + " was too large for the context window ("
                                   + (size.isPresent()
                         ? size.getAsLong() + " tokens"
@@ -1212,7 +1217,8 @@ class McpAgentChat {
                              final int chatId,
                              final ContextBudget budget,
                              final int workingMessageId,
-                             final StringBuilder debugLog) {
+                             final StringBuilder debugLog,
+                             final ConversationShortening.RemovedResults removed) {
         boolean summaryTried = false;
         if (budget.isOver(usageTracker.estimateCautiously(chatId, conversation, tools))) {
             summaryTried = summariseEarlierSteps(chatModel, modelDoc, conversation, chatId, workingMessageId, false,
@@ -1220,7 +1226,7 @@ class McpAgentChat {
         }
         int shortened = 0;
         while (budget.isOver(usageTracker.estimateCautiously(chatId, conversation, tools))) {
-            int step = ConversationShortening.shrinkKeepingSteps(conversation);
+            int step = ConversationShortening.shrinkKeepingSteps(conversation, removed);
             // A summary loses less than putting each earlier step as a line or two. It is tried once at most, so a
             // model that can't write one isn't asked again and again.
             if (step == 0 && !summaryTried) {
@@ -1367,6 +1373,52 @@ class McpAgentChat {
         } catch (final RuntimeException e) {
             LOGGER.warn(() -> "Unable to store the model's reasoning for chatId=" + chatId, e);
         }
+    }
+
+    // Saves the run's tool results removed to make room, that no workspace file holds yet.
+    private ConversationShortening.RemovedResults removedResults(final Run run) {
+        return result -> saveRemovedResult(run, result);
+    }
+
+    /// Saves a tool result removed to make room to the workspace file a large result of its call would have been
+    /// saved to (see [ToolOutputs#outputPath]), so the placeholder in its place can name it: reading the file back is
+    /// cheaper than making the call again. If a file is there already (an earlier run of the question removed the
+    /// result too), it is named as it is.
+    ///
+    /// @return The workspace path, or null if its call isn't stored or the file couldn't be saved.
+    private String saveRemovedResult(final Run run, final ToolExecutionResultMessage result) {
+        final AiChatMessage callMessage = callMessage(run, result.id());
+        if (callMessage == null) {
+            return null;
+        }
+        final String path = ToolOutputs.outputPath(callMessage.getTurnId(), callMessage.getId());
+        try {
+            if (workspaceStore.findFile(run.chatId, path).isPresent()) {
+                return path;
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.warn(() -> "Unable to look for workspace file " + path + ": " + e.getMessage(), e);
+            return null;
+        }
+        return saveOutput(run.chatId, callMessage, ToolOutputs.forSaving(NullSafe.string(result.text())));
+    }
+
+    // The stored message of a tool call, by its call id: one this run made, or else one the chat stored earlier
+    // (e.g. a step a run carrying on the question was given from the store), the latest of that id.
+    private AiChatMessage callMessage(final Run run, final String callId) {
+        if (callId == null) {
+            return null;
+        }
+        if (!run.callMessages.containsKey(callId) && !run.storedCallsRead) {
+            run.storedCallsRead = true;
+            for (final AiChatMessage message : aiDao.getMessagesOfTypes(run.chatId, Set.of(AiMessageType.TOOL_CALL))) {
+                final ToolCallRecord record = read(message, ToolCallRecord.class);
+                if (record != null && record.callId() != null) {
+                    run.storedCalls.put(record.callId(), message);
+                }
+            }
+        }
+        return run.callMessages.getOrDefault(callId, run.storedCalls.get(callId));
     }
 
     /**
@@ -2041,6 +2093,11 @@ class McpAgentChat {
         private List<ChatMessage> conversation;
         private Map<ToolSpecification, ToolExecutor> tools;
         private BuildInstructions buildInstructions;
+        // The stored messages of the tool calls this run made, by call id.
+        private final Map<String, AiChatMessage> callMessages = new HashMap<>();
+        // The stored messages of the chat's earlier tool calls, by call id, read when first needed.
+        private final Map<String, AiChatMessage> storedCalls = new HashMap<>();
+        private boolean storedCallsRead;
         // Replies cut off at the length limit, and replies only saying what comes next, carried on from in a row.
         private int cutOffs;
         private int announced;
