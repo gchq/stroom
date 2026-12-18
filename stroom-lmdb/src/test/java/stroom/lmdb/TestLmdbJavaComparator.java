@@ -18,6 +18,7 @@ package stroom.lmdb;
 
 import stroom.bytebuffer.ByteBufferPoolFactory;
 import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.buffer.BufferKeyRange;
 import stroom.lmdb.serde.Serde;
 import stroom.lmdb.serde.StringSerde;
 import stroom.test.common.PerformanceTest;
@@ -29,7 +30,6 @@ import stroom.util.logging.LogUtil;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import org.lmdbjava.KeyRange;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -110,7 +110,7 @@ public class TestLmdbJavaComparator extends AbstractLmdbDbTest {
                         ByteBufferUtils.byteBufferInfo(key),
                         ByteBufferUtils.byteBufferInfo(val));
             });
-            final SequencedMap<ByteBuffer, String> data = db.asSequencedMap(writeTxn, KeyRange.all());
+            final SequencedMap<ByteBuffer, String> data = db.asSequencedMap(writeTxn, BufferKeyRange.all());
             assertThat(data.firstEntry().getValue())
                     .isEqualTo("A");
             assertThat(data.lastEntry().getValue())

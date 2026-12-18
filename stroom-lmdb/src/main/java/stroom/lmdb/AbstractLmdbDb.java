@@ -20,6 +20,11 @@ import stroom.bytebuffer.ByteBufferPool;
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.bytebuffer.PooledByteBuffer;
 import stroom.bytebuffer.PooledByteBufferPair;
+import stroom.lmdb.buffer.BufferCursorIterable;
+import stroom.lmdb.buffer.BufferDbi;
+import stroom.lmdb.buffer.BufferKeyRange;
+import stroom.lmdb.buffer.BufferKeyVal;
+import stroom.lmdb.buffer.LmdbBuffers;
 import stroom.lmdb.serde.Serde;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -27,15 +32,10 @@ import stroom.util.logging.LogUtil;
 
 import com.google.common.base.Preconditions;
 import org.lmdbjava.Cursor;
-import org.lmdbjava.CursorIterable;
-import org.lmdbjava.CursorIterable.KeyVal;
-import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
-import org.lmdbjava.EntryConsumer;
 import org.lmdbjava.Env;
 import org.lmdbjava.GetOp;
-import org.lmdbjava.KeyRange;
 import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 import org.lmdbjava.Txn;
@@ -48,6 +48,7 @@ import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedMap;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -106,7 +107,7 @@ public abstract class AbstractLmdbDb<K, V>
     private final Serde<K> keySerde;
     private final Serde<V> valueSerde;
     private final String dbName;
-    private final Dbi<ByteBuffer> lmdbDbi;
+    private final BufferDbi lmdbDbi;
     private final LmdbEnv lmdbEnvironment;
     private final ByteBufferPool byteBufferPool;
 
@@ -166,7 +167,7 @@ public abstract class AbstractLmdbDb<K, V>
         return dbName;
     }
 
-    public Dbi<ByteBuffer> getLmdbDbi() {
+    public BufferDbi getLmdbDbi() {
         return lmdbDbi;
     }
 
@@ -236,7 +237,7 @@ public abstract class AbstractLmdbDb<K, V>
     /**
      * Gets the de-serialised value (if found) for the passed key
      */
-    public Optional<V> get(final Txn<ByteBuffer> txn, final K key) {
+    public Optional<V> get(final Txn txn, final K key) {
         try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer()) {
             final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
             serializeKey(keyBuffer, key);
@@ -263,7 +264,7 @@ public abstract class AbstractLmdbDb<K, V>
                 get(txn, key));
     }
 
-    public Optional<ByteBuffer> getAsBytes(final Txn<ByteBuffer> txn, final K key) {
+    public Optional<ByteBuffer> getAsBytes(final Txn txn, final K key) {
         try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer()) {
             final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
             serializeKey(keyBuffer, key);
@@ -276,7 +277,7 @@ public abstract class AbstractLmdbDb<K, V>
      * by used while still inside the passed {@link Txn}, so if you need its contents outside of the
      * txn you MUST copy it.
      */
-    public Optional<ByteBuffer> getAsBytes(final Txn<ByteBuffer> txn, final ByteBuffer keyBuffer) {
+    public Optional<ByteBuffer> getAsBytes(final Txn txn, final ByteBuffer keyBuffer) {
         try {
             final ByteBuffer valueBuffer = lmdbDbi.get(txn, keyBuffer);
             if (LOGGER.isTraceEnabled()) {
@@ -298,8 +299,8 @@ public abstract class AbstractLmdbDb<K, V>
      * @param streamFunction A function to map a {@link Stream} to a return value T
      * @return The result of the stream mapping function.
      */
-    public <T> T streamEntries(final Txn<ByteBuffer> txn,
-                               final KeyRange<ByteBuffer> keyRange,
+    public <T> T streamEntries(final Txn txn,
+                               final BufferKeyRange keyRange,
                                final Function<Stream<Entry<K, V>>, T> streamFunction) {
 
         return streamEntriesAsBytes(txn, keyRange, entryStream -> {
@@ -318,8 +319,8 @@ public abstract class AbstractLmdbDb<K, V>
      *
      * @return The result of the stream mapping function.
      */
-    public SequencedMap<K, V> asSequencedMap(final Txn<ByteBuffer> txn,
-                                             final KeyRange<ByteBuffer> keyRange) {
+    public SequencedMap<K, V> asSequencedMap(final Txn txn,
+                                             final BufferKeyRange keyRange) {
         return streamEntries(txn, keyRange, stream -> stream
                 .collect(Collectors.toMap(
                         Entry::getKey,
@@ -334,8 +335,8 @@ public abstract class AbstractLmdbDb<K, V>
      * each key as it goes) till it finds a match. Values only de-serialised if the keyPredicate
      * is matched.
      */
-    public Optional<Entry<K, V>> findFirstMatchingKey(final Txn<ByteBuffer> txn,
-                                                      final KeyRange<ByteBuffer> keyRange,
+    public Optional<Entry<K, V>> findFirstMatchingKey(final Txn txn,
+                                                      final BufferKeyRange keyRange,
                                                       final Predicate<K> keyPredicate) {
 
         return streamEntriesAsBytes(txn, keyRange, entryStream ->
@@ -353,8 +354,8 @@ public abstract class AbstractLmdbDb<K, V>
      * Find the first entry matching the supplied key buffer predicate in the supplied key range.
      * Only de-serialises matched entries.
      */
-    public Optional<Entry<K, V>> findFirstMatchingKeyBytes(final Txn<ByteBuffer> txn,
-                                                           final KeyRange<ByteBuffer> keyRange,
+    public Optional<Entry<K, V>> findFirstMatchingKeyBytes(final Txn txn,
+                                                           final BufferKeyRange keyRange,
                                                            final Predicate<ByteBuffer> keyPredicate) {
 
         return streamEntriesAsBytes(txn, keyRange, entryStream ->
@@ -365,11 +366,11 @@ public abstract class AbstractLmdbDb<K, V>
                         .findFirst());
     }
 
-    public <T> T streamEntriesAsBytes(final Txn<ByteBuffer> txn,
-                                      final KeyRange<ByteBuffer> keyRange,
-                                      final Function<Stream<CursorIterable.KeyVal<ByteBuffer>>, T> streamFunction) {
+    public <T> T streamEntriesAsBytes(final Txn txn,
+                                      final BufferKeyRange keyRange,
+                                      final Function<Stream<BufferKeyVal>, T> streamFunction) {
 
-        try (final Stream<CursorIterable.KeyVal<ByteBuffer>> stream = getLmdbDbi().stream(txn, keyRange)) {
+        try (final Stream<BufferKeyVal> stream = getLmdbDbi().stream(txn, keyRange)) {
             return streamFunction.apply(stream);
         }
     }
@@ -377,8 +378,8 @@ public abstract class AbstractLmdbDb<K, V>
     /**
      * Apply the passes entryConsumer for each entry found in the keyRange.
      */
-    public void forEachEntry(final Txn<ByteBuffer> txn,
-                             final KeyRange<ByteBuffer> keyRange,
+    public void forEachEntry(final Txn txn,
+                             final BufferKeyRange keyRange,
                              final Consumer<Entry<K, V>> keyValueTupleConsumer) {
 
         forEachEntryAsBytes(txn, keyRange, (key, val) ->
@@ -388,7 +389,7 @@ public abstract class AbstractLmdbDb<K, V>
     /**
      * Apply the passes entryConsumer for all entries in key order
      */
-    public void forEachEntry(final Txn<ByteBuffer> txn,
+    public void forEachEntry(final Txn txn,
                              final Consumer<Entry<K, V>> keyValueTupleConsumer) {
 
         forEachEntryAsBytes(txn, (key, val) ->
@@ -399,21 +400,21 @@ public abstract class AbstractLmdbDb<K, V>
     ///
     /// @param txn           The transaction to read in.
     /// @param keyRange      The keys to visit.
-    /// @param entryConsumer Receives each key and value. The buffers are reused for every entry
-    ///                      and only valid during the call, so copy them to keep them.
-    public void forEachEntryAsBytes(final Txn<ByteBuffer> txn,
-                                    final KeyRange<ByteBuffer> keyRange,
-                                    final EntryConsumer<ByteBuffer> entryConsumer) {
+    /// @param entryConsumer Receives each key and value. The buffers are read-only and only valid
+    ///                      during the call, so copy them to keep them.
+    public void forEachEntryAsBytes(final Txn txn,
+                                    final BufferKeyRange keyRange,
+                                    final BiConsumer<ByteBuffer, ByteBuffer> entryConsumer) {
         getLmdbDbi().forEach(txn, keyRange, entryConsumer);
     }
 
     /// Passes the raw bytes of every entry, in key order, to the consumer.
     ///
     /// @param txn           The transaction to read in.
-    /// @param entryConsumer Receives each key and value. The buffers are reused for every entry
-    ///                      and only valid during the call, so copy them to keep them.
-    public void forEachEntryAsBytes(final Txn<ByteBuffer> txn,
-                                    final EntryConsumer<ByteBuffer> entryConsumer) {
+    /// @param entryConsumer Receives each key and value. The buffers are read-only and only valid
+    ///                      during the call, so copy them to keep them.
+    public void forEachEntryAsBytes(final Txn txn,
+                                    final BiConsumer<ByteBuffer, ByteBuffer> entryConsumer) {
         getLmdbDbi().forEach(txn, entryConsumer);
     }
 
@@ -428,7 +429,7 @@ public abstract class AbstractLmdbDb<K, V>
     /**
      * @return True if any entry exists with a key matching the passed key
      */
-    public boolean exists(final Txn<ByteBuffer> txn, final K key) {
+    public boolean exists(final Txn txn, final K key) {
         try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer()) {
             final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
             serializeKey(keyBuffer, key);
@@ -444,11 +445,11 @@ public abstract class AbstractLmdbDb<K, V>
      *
      * @return True if any entry exists that matches keyPredicate.
      */
-    public boolean exists(final Txn<ByteBuffer> txn, final Predicate<K> keyPredicate) {
+    public boolean exists(final Txn txn, final Predicate<K> keyPredicate) {
         Objects.requireNonNull(keyPredicate);
         boolean wasMatchFound = false;
-        try (final CursorIterable<ByteBuffer> iterable = getLmdbDbi().iterate(txn, KeyRange.allBackward())) {
-            for (final KeyVal<ByteBuffer> keyValBuffer : iterable) {
+        try (final BufferCursorIterable iterable = getLmdbDbi().iterate(txn, BufferKeyRange.allBackward())) {
+            for (final BufferKeyVal keyValBuffer : iterable) {
                 final K key = deserializeKey(keyValBuffer.key());
                 if (keyPredicate.test(key)) {
                     wasMatchFound = true;
@@ -462,7 +463,7 @@ public abstract class AbstractLmdbDb<K, V>
     /**
      * @return True if any entry exists with a key matching the passed keyBuffer
      */
-    public boolean exists(final Txn<ByteBuffer> txn, final ByteBuffer keyBuffer) {
+    public boolean exists(final Txn txn, final ByteBuffer keyBuffer) {
         // It is debatable whether it is cheaper to use a cursor to see if
         // the key exists or a get like this.
         return lmdbDbi.get(txn, keyBuffer) != null;
@@ -507,7 +508,7 @@ public abstract class AbstractLmdbDb<K, V>
      *                          to put multiple values for the same key.
      * @return
      */
-    public PutOutcome put(final Txn<ByteBuffer> writeTxn,
+    public PutOutcome put(final Txn writeTxn,
                           final K key,
                           final V value,
                           final boolean overwriteExisting) {
@@ -527,7 +528,7 @@ public abstract class AbstractLmdbDb<K, V>
      *                          it is treated as a normal put, just without the speed up.
      * @return
      */
-    public PutOutcome put(final Txn<ByteBuffer> writeTxn,
+    public PutOutcome put(final Txn writeTxn,
                           final K key,
                           final V value,
                           final boolean overwriteExisting,
@@ -582,14 +583,14 @@ public abstract class AbstractLmdbDb<K, V>
         });
     }
 
-    public PutOutcome put(final Txn<ByteBuffer> writeTxn,
+    public PutOutcome put(final Txn writeTxn,
                           final ByteBuffer keyBuffer,
                           final ByteBuffer valueBuffer,
                           final boolean overwriteExisting) {
         return put(writeTxn, keyBuffer, valueBuffer, overwriteExisting, false);
     }
 
-    public PutOutcome put(final Txn<ByteBuffer> writeTxn,
+    public PutOutcome put(final Txn writeTxn,
                           final ByteBuffer keyBuffer,
                           final ByteBuffer valueBuffer,
                           final boolean overwriteExisting,
@@ -679,7 +680,7 @@ public abstract class AbstractLmdbDb<K, V>
      * This method is intended for cases where you want to modify the value based on its current value, or
      * you only want to modify part of it without (de)serialising the whole.
      */
-    public void updateValue(final Txn<ByteBuffer> writeTxn,
+    public void updateValue(final Txn writeTxn,
                             final K key,
                             final Consumer<ByteBuffer> valueBufferConsumer) {
 
@@ -697,19 +698,19 @@ public abstract class AbstractLmdbDb<K, V>
      * This method is intended for cases where you want to modify the value based on its current value, or
      * you only want to modify part of it without (de)serialising the whole.
      */
-    public void updateValue(final Txn<ByteBuffer> writeTxn,
+    public void updateValue(final Txn writeTxn,
                             final ByteBuffer keyBuffer,
                             final Consumer<ByteBuffer> valueBufferConsumer) {
         Preconditions.checkArgument(!writeTxn.isReadOnly());
 
-        try (final Cursor<ByteBuffer> cursor = lmdbDbi.openCursor(writeTxn)) {
+        try (final Cursor cursor = lmdbDbi.openCursor(writeTxn)) {
 
-            final boolean isFound = cursor.get(keyBuffer, GetOp.MDB_SET_KEY);
+            final boolean isFound = cursor.get(LmdbBuffers.segment(keyBuffer), GetOp.MDB_SET_KEY);
             if (!isFound) {
                 throw new RuntimeException(LogUtil.message(
                         "Expecting to find entry for {}", ByteBufferUtils.byteBufferInfo(keyBuffer)));
             }
-            final ByteBuffer valueBuf = cursor.val();
+            final ByteBuffer valueBuf = LmdbBuffers.buffer(cursor.val());
 
             // We run LMDB in its default mode of read only mmaps so we cannot mutate the key/value
             // bytebuffers.  Instead we must copy the content and put the replacement entry.
@@ -726,7 +727,7 @@ public abstract class AbstractLmdbDb<K, V>
 
                 // Only put if the buffer is different
                 if (!valueBuf.equals(newValueBuf)) {
-                    cursor.put(cursor.key(), newValueBuf, PutFlags.MDB_CURRENT);
+                    cursor.put(cursor.key(), LmdbBuffers.segment(newValueBuf), PutFlags.MDB_CURRENT);
                 } else {
                     LOGGER.trace("put call skipped as buffers are the same");
                 }
@@ -758,7 +759,7 @@ public abstract class AbstractLmdbDb<K, V>
         });
     }
 
-    public boolean delete(final Txn<ByteBuffer> writeTxn, final K key) {
+    public boolean delete(final Txn writeTxn, final K key) {
         try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer()) {
             final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
             serializeKey(keyBuffer, key);
@@ -795,7 +796,7 @@ public abstract class AbstractLmdbDb<K, V>
      *
      * @return True if the entry was found and deleted.
      */
-    public boolean delete(final Txn<ByteBuffer> writeTxn, final ByteBuffer keyBuffer) {
+    public boolean delete(final Txn writeTxn, final ByteBuffer keyBuffer) {
         try {
             final boolean result = lmdbDbi.delete(writeTxn, keyBuffer);
             if (LOGGER.isTraceEnabled()) {
@@ -820,7 +821,7 @@ public abstract class AbstractLmdbDb<K, V>
      *
      * @param writeTxn
      */
-    public void drop(final Txn<ByteBuffer> writeTxn) {
+    public void drop(final Txn writeTxn) {
         LOGGER.debug("Dropping all data in database {}", dbName);
         lmdbDbi.drop(writeTxn);
     }
@@ -852,8 +853,8 @@ public abstract class AbstractLmdbDb<K, V>
     }
 
     @Override
-    public long getEntryCount(final Txn<ByteBuffer> txn) {
-        return lmdbDbi.stat(txn).entries;
+    public long getEntryCount(final Txn txn) {
+        return lmdbDbi.stat(txn).entries();
     }
 
     @Override
@@ -866,7 +867,7 @@ public abstract class AbstractLmdbDb<K, V>
      * serdes to de-serialise the data. Only for use at SMALL scale in tests.
      */
     @Override
-    public void logDatabaseContents(final Txn<ByteBuffer> txn, final Consumer<String> logEntryConsumer) {
+    public void logDatabaseContents(final Txn txn, final Consumer<String> logEntryConsumer) {
         LmdbUtils.logDatabaseContents(
                 lmdbEnvironment,
                 lmdbDbi,
@@ -877,7 +878,7 @@ public abstract class AbstractLmdbDb<K, V>
     }
 
     @Override
-    public void logDatabaseContents(final Txn<ByteBuffer> txn) {
+    public void logDatabaseContents(final Txn txn) {
         logRawDatabaseContents(txn, LOGGER::debug);
     }
 
@@ -904,7 +905,7 @@ public abstract class AbstractLmdbDb<K, V>
     }
 
     @Override
-    public void logRawDatabaseContents(final Txn<ByteBuffer> txn, final Consumer<String> logEntryConsumer) {
+    public void logRawDatabaseContents(final Txn txn, final Consumer<String> logEntryConsumer) {
         LmdbUtils.logRawDatabaseContents(
                 lmdbEnvironment,
                 lmdbDbi,
@@ -913,7 +914,7 @@ public abstract class AbstractLmdbDb<K, V>
     }
 
     @Override
-    public void logRawDatabaseContents(final Txn<ByteBuffer> txn) {
+    public void logRawDatabaseContents(final Txn txn) {
         logRawDatabaseContents(txn, LOGGER::info);
     }
 
@@ -955,7 +956,7 @@ public abstract class AbstractLmdbDb<K, V>
         }
     }
 
-    public Entry<K, V> deserializeKeyVal(final CursorIterable.KeyVal<ByteBuffer> keyVal) {
+    public Entry<K, V> deserializeKeyVal(final BufferKeyVal keyVal) {
         return Map.entry(deserializeKey(keyVal.key()), deserializeValue(keyVal.val()));
     }
 
@@ -977,11 +978,11 @@ public abstract class AbstractLmdbDb<K, V>
         }
     }
 
-    public CursorIterable<ByteBuffer> iterate(final Txn<ByteBuffer> txn) {
+    public BufferCursorIterable iterate(final Txn txn) {
         return lmdbDbi.iterate(txn);
     }
 
-    public CursorIterable<ByteBuffer> iterate(final Txn<ByteBuffer> txn, final KeyRange<ByteBuffer> range) {
+    public BufferCursorIterable iterate(final Txn txn, final BufferKeyRange range) {
         return lmdbDbi.iterate(txn, range);
     }
 }

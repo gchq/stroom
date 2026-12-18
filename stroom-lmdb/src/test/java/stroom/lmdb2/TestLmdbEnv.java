@@ -18,6 +18,7 @@ package stroom.lmdb2;
 
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.lmdb.LmdbConfig;
+import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.util.io.ByteSize;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -26,7 +27,6 @@ import stroom.util.logging.LogUtil;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.Env.EnvInUseException;
 import org.lmdbjava.EnvFlags;
@@ -74,7 +74,7 @@ class TestLmdbEnv {
             // Un-named DB exists by default
             final LmdbDb unNamedDb = lmdbEnv.openDb(null, DbiFlagSet.empty());
             lmdbEnv.read(readTxn -> {
-                try (final Stream<KeyVal<ByteBuffer>> stream = unNamedDb.stream(readTxn)) {
+                try (final Stream<BufferKeyVal> stream = unNamedDb.stream(readTxn)) {
                     stream.forEach(entry -> {
                         final ByteBuffer key = entry.key();
                         final ByteBuffer val = entry.val();

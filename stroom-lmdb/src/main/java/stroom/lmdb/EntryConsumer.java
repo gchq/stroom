@@ -32,7 +32,7 @@ public interface EntryConsumer {
      *
      * @param txn The current transaction
      */
-    void accept(final Txn<ByteBuffer> txn, final ByteBuffer keyBuffer, final ByteBuffer valueBuffer);
+    void accept(final Txn txn, final ByteBuffer keyBuffer, final ByteBuffer valueBuffer);
 
     static EntryConsumer doNothingConsumer() {
         return (txn, keyBuffer, valueBuffer) -> {

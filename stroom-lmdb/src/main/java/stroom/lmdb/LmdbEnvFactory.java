@@ -188,9 +188,9 @@ public class LmdbEnvFactory {
                 isDedicatedDir = false;
             }
 
-            final Env<ByteBuffer> env;
+            final Env env;
             try {
-                final Builder<ByteBuffer> builder = Env.builder()
+                final Builder builder = Env.builder()
                         .mapSize(maxStoreSize.getBytes())
                         .maxDbs(maxDbs)
                         .maxReaders(maxReaders);

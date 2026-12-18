@@ -32,7 +32,7 @@ public interface KeyConsumer {
      *
      * @param txn The current transaction
      */
-    void accept(final Txn<ByteBuffer> txn, final ByteBuffer keyBuffer);
+    void accept(final Txn txn, final ByteBuffer keyBuffer);
 
     static KeyConsumer doNothingConsumer() {
         return (txn, keyBuffer) -> {

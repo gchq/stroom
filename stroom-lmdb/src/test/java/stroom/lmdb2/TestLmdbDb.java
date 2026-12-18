@@ -20,6 +20,7 @@ import stroom.bytebuffer.ByteBufferPool;
 import stroom.bytebuffer.ByteBufferPoolFactory;
 import stroom.bytebuffer.PooledByteBufferPair;
 import stroom.lmdb.LmdbConfig;
+import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.util.io.ByteSize;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -28,7 +29,6 @@ import stroom.util.logging.LogUtil;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.EnvFlags;
 import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
@@ -152,7 +152,7 @@ public class TestLmdbDb {
     private static int getCount(final LmdbEnv lmdbEnv, final LmdbDb db) {
         final AtomicInteger counter = new AtomicInteger();
         lmdbEnv.read(readTxn -> {
-            try (final Stream<KeyVal<ByteBuffer>> stream  = db.stream(readTxn)) {
+            try (final Stream<BufferKeyVal> stream  = db.stream(readTxn)) {
                 counter.set((int) stream.count());
             }
         });

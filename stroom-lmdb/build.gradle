@@ -26,6 +26,8 @@ dependencies {
     implementation libs.jaxb.api
     implementation libs.kryo
     implementation libs.lmdbjava
+    // LMDB 0.9, which every module using LMDB gets at runtime through this one
+    runtimeOnly libs.lmdbjava.native
     implementation libs.slf4j.api
     implementation libs.vavr
 
@@ -55,6 +57,7 @@ def lmdbjavaRangeTest = tasks.register('lmdbjavaRangeTest', Test) {
     systemProperty 'stroom.lmdbjavaRangeTest', 'true'
     // Same as the test task, needed by LMDB
     jvmArgs '--add-opens', 'java.base/java.nio=ALL-UNNAMED',
+            '--enable-native-access=ALL-UNNAMED',
             '--add-opens', 'java.base/sun.nio.ch=ALL-UNNAMED'
 }
 

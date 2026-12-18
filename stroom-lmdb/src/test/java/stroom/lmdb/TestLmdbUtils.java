@@ -18,15 +18,15 @@ package stroom.lmdb;
 
 
 import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.buffer.BufferDbi;
+import stroom.lmdb.buffer.BufferKeyRange;
+import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.util.io.ByteSize;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lmdbjava.CursorIterable.KeyVal;
-import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
-import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -49,14 +49,14 @@ class TestLmdbUtils {
     @Test
     void testIterator(@TempDir final Path path) {
         final int iterations = 100;
-        try (final Env<ByteBuffer> env = Env.builder()
+        try (final Env env = Env.builder()
                 .mapSize(ByteSize.ofMebibytes(1).getBytes())
                 .open(path)) {
-            final Dbi<ByteBuffer> dbi = setupDb(env, iterations);
+            final BufferDbi dbi = setupDb(env, iterations);
 
             final AtomicInteger count = new AtomicInteger();
-            try (final Txn<ByteBuffer> txn = env.txnRead()) {
-                LmdbIteration.forEach(txn, dbi, KeyRange.all(), (key, val) -> {
+            try (final Txn txn = env.txnRead()) {
+                LmdbIteration.forEach(txn, dbi, BufferKeyRange.all(), (key, val) -> {
                     count.incrementAndGet();
                 });
             }
@@ -68,14 +68,14 @@ class TestLmdbUtils {
     @Test
     void testNativeIterator(@TempDir final Path path) {
         final int iterations = 100;
-        try (final Env<ByteBuffer> env = Env.builder()
+        try (final Env env = Env.builder()
                 .mapSize(ByteSize.ofMebibytes(1).getBytes())
                 .open(path)) {
-            final Dbi<ByteBuffer> dbi = setupDb(env, iterations);
+            final BufferDbi dbi = setupDb(env, iterations);
 
             final AtomicInteger count = new AtomicInteger();
-            try (final Txn<ByteBuffer> txn = env.txnRead()) {
-                for (final KeyVal<ByteBuffer> kv : dbi.iterate(txn)) {
+            try (final Txn txn = env.txnRead()) {
+                for (final BufferKeyVal kv : dbi.iterate(txn)) {
                     count.incrementAndGet();
                 }
             }
@@ -87,10 +87,10 @@ class TestLmdbUtils {
 //    @Test
 //    void testPrefixIterator(@TempDir final Path path) {
 //        final int iterations = 100;
-//        try (final Env<ByteBuffer> env = Env.builder()
+//        try (final Env env = Env.builder()
 //                .mapSize(ByteSize.ofMebibytes(1).getBytes())
 //                .open(path)) {
-//            final Dbi<ByteBuffer> dbi = setupDb(env, iterations);
+//            final BufferDbi dbi = setupDb(env, iterations);
 //
 //            final AtomicInteger count = new AtomicInteger();
 //            final ByteBuffer prefix = ByteBuffer.allocateDirect(Integer.BYTES);
@@ -99,7 +99,7 @@ class TestLmdbUtils {
 //                prefix.flip();
 //            }
 //
-//            try (final Txn<ByteBuffer> txn = env.txnRead()) {
+//            try (final Txn txn = env.txnRead()) {
 //                LmdbIterableSupport.iteratePrefix(txn, dbi, prefix, (key, val) -> {
 //                    count.incrementAndGet();
 //                });
@@ -109,14 +109,14 @@ class TestLmdbUtils {
 //        }
 //    }
 
-    private Dbi<ByteBuffer> setupDb(final Env<ByteBuffer> env,
-                                    final int iterations) {
-        final Dbi<ByteBuffer> dbi = env.dbiBuilder()
+    private BufferDbi setupDb(final Env env,
+                              final int iterations) {
+        final BufferDbi dbi = new BufferDbi(env.dbiBuilder()
                 .name("test")
                 .defaultComparator()
                 .flags(DbiFlags.MDB_CREATE)
-                .open();
-        try (final Txn<ByteBuffer> txn = env.txnWrite()) {
+                .open());
+        try (final Txn txn = env.txnWrite()) {
             final ByteBuffer key = ByteBuffer.allocateDirect(Integer.BYTES + Integer.BYTES);
             final ByteBuffer value = ByteBuffer.allocateDirect(0);
             for (int i = 0; i < iterations; i++) {

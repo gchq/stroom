@@ -18,15 +18,17 @@ package stroom.lmdb;
 
 import stroom.bytebuffer.ByteBufferPool;
 import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.buffer.BufferCursorIterable;
+import stroom.lmdb.buffer.BufferDbi;
+import stroom.lmdb.buffer.BufferKeyRange;
+import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.lmdb.serde.Serde;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
 import jakarta.xml.bind.DatatypeConverter;
-import org.lmdbjava.Dbi;
 import org.lmdbjava.Env;
-import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.BufferOverflowException;
@@ -50,8 +52,8 @@ public class LmdbUtils {
 //     * Do work inside a read txn, returning a result of the work
 //     */
 //    public static <T> T getWithReadTxn(final Environment env,
-//                                       final Function<Txn<ByteBuffer>, T> work) {
-//        try (final Txn<ByteBuffer> txn = env.txnRead()) {
+//                                       final Function<Txn, T> work) {
+//        try (final Txn txn = env.txnRead()) {
 //            return work.apply(txn);
 //        } catch (RuntimeException e) {
 //            throw new RuntimeException(LogUtil.message("Error performing work in read transaction: {}",
@@ -66,7 +68,7 @@ public class LmdbUtils {
     public static <T> T getWithReadTxn(final LmdbEnv env,
                                        final ByteBufferPool byteBufferPool,
                                        final int requiredBufferCapacity,
-                                       final BiFunction<Txn<ByteBuffer>, ByteBuffer, T> work) {
+                                       final BiFunction<Txn, ByteBuffer, T> work) {
         return env.getWithReadTxn(txn ->
                 byteBufferPool.getWithBuffer(requiredBufferCapacity, keyBuffer ->
                         work.apply(txn, keyBuffer)));
@@ -75,9 +77,9 @@ public class LmdbUtils {
 //    /**
 //     * Do work inside a read txn then commit
 //     */
-//    public static void doWithReadTxn(final Environment env, Consumer<Txn<ByteBuffer>> work) {
+//    public static void doWithReadTxn(final Environment env, Consumer<Txn> work) {
 //        env.do
-//        try (final Txn<ByteBuffer> txn = env.txnRead()) {
+//        try (final Txn txn = env.txnRead()) {
 //            work.accept(txn);
 //        } catch (RuntimeException e) {
 //            throw new RuntimeException(LogUtil.message("Error performing work in read transaction: {}",
@@ -88,8 +90,8 @@ public class LmdbUtils {
 //    /**
 //     * Do work inside a write txn then commit, return a result of the work
 //     */
-//    public static <T> T getWithWriteTxn(final Environment env, Function<Txn<ByteBuffer>, T> work) {
-//        try (final Txn<ByteBuffer> txn = env.txnWrite()) {
+//    public static <T> T getWithWriteTxn(final Environment env, Function<Txn, T> work) {
+//        try (final Txn txn = env.txnWrite()) {
 //            T result = work.apply(txn);
 //            txn.commit();
 //            return result;
@@ -103,8 +105,8 @@ public class LmdbUtils {
 //     * Do work inside a write txn then commit. work should be as short lived as possible
 //     * to avoid tying up the single write txn for too long
 //     */
-//    public static void doWithWriteTxn(final Environment env, Consumer<Txn<ByteBuffer>> work) {
-//        try (final Txn<ByteBuffer> txn = env.txnWrite()) {
+//    public static void doWithWriteTxn(final Environment env, Consumer<Txn> work) {
+//        try (final Txn txn = env.txnWrite()) {
 //            work.accept(txn);
 //            txn.commit();
 //        } catch (RuntimeException e) {
@@ -114,7 +116,7 @@ public class LmdbUtils {
 //    }
 
 //    public static Map<String, String> getDbInfo(final Environment env,
-//                                                final Dbi<ByteBuffer> db) {
+//                                                final BufferDbi db) {
 //        return env.getWithReadTxn(txn -> {
 //            final Stat stat = db.stat(txn);
 //            return convertStatToMap(stat);
@@ -139,32 +141,32 @@ public class LmdbUtils {
 //
 //    public static ImmutableMap<String, String> convertStatToMap(final Stat stat) {
 //        return ImmutableMap.<String, String>builder()
-//                .put("pageSize", Integer.toString(stat.pageSize))
-//                .put("branchPages", Long.toString(stat.branchPages))
-//                .put("depth", Integer.toString(stat.depth))
-//                .put("entries", Long.toString(stat.entries))
-//                .put("leafPages", Long.toString(stat.leafPages))
-//                .put("overFlowPages", Long.toString(stat.overflowPages))
+//                .put("pageSize", Integer.toString(stat.pageSize()))
+//                .put("branchPages", Long.toString(stat.branchPages()))
+//                .put("depth", Integer.toString(stat.depth()))
+//                .put("entries", Long.toString(stat.entries()))
+//                .put("leafPages", Long.toString(stat.leafPages()))
+//                .put("overFlowPages", Long.toString(stat.overflowPages()))
 //                .build();
 //    }
 //
 //    public static ImmutableMap<String, String> convertEnvInfoToMap(final EnvInfo envInfo) {
 //        return ImmutableMap.<String, String>builder()
-//                .put("maxReaders", Integer.toString(envInfo.maxReaders))
-//                .put("numReaders", Integer.toString(envInfo.numReaders))
-//                .put("lastPageNumber", Long.toString(envInfo.lastPageNumber))
-//                .put("lastTransactionId", Long.toString(envInfo.lastTransactionId))
-//                .put("mapAddress", Long.toString(envInfo.mapAddress))
-//                .put("mapSize", Long.toString(envInfo.mapSize))
+//                .put("maxReaders", Integer.toString(envInfo.maxReaders()))
+//                .put("numReaders", Integer.toString(envInfo.numReaders()))
+//                .put("lastPageNumber", Long.toString(envInfo.lastPageNumber()))
+//                .put("lastTransactionId", Long.toString(envInfo.lastTransactionId()))
+//                .put("mapAddress", Long.toString(envInfo.mapAddress()))
+//                .put("mapSize", Long.toString(envInfo.mapSize()))
 //                .build();
 //    }
 
-    public static long getEntryCount(final LmdbEnv env, final Txn<ByteBuffer> txn, final Dbi<ByteBuffer> dbi) {
+    public static long getEntryCount(final LmdbEnv env, final Txn txn, final BufferDbi dbi) {
 
-        return dbi.stat(txn).entries;
+        return dbi.stat(txn).entries();
     }
 
-    public static long getEntryCount(final LmdbEnv env, final Dbi<ByteBuffer> dbi) {
+    public static long getEntryCount(final LmdbEnv env, final BufferDbi dbi) {
 
         return env.getWithReadTxn(txn ->
                 getEntryCount(env, txn, dbi));
@@ -223,7 +225,7 @@ public class LmdbUtils {
      *
      * @return The newly allocated {@link ByteBuffer}
      */
-    public static <T> ByteBuffer buildDbKeyBuffer(final Env<ByteBuffer> lmdbEnv,
+    public static <T> ByteBuffer buildDbKeyBuffer(final Env lmdbEnv,
                                                   final T keyObject,
                                                   final Serde<T> keySerde) {
         try {
@@ -248,8 +250,8 @@ public class LmdbUtils {
     }
 
     public static void logDatabaseContents(final LmdbEnv env,
-                                           final Dbi<ByteBuffer> dbi,
-                                           final Txn<ByteBuffer> txn,
+                                           final BufferDbi dbi,
+                                           final Txn txn,
                                            final Function<ByteBuffer, String> keyToStringFunc,
                                            final Function<ByteBuffer, String> valueToStringFunc,
                                            final Consumer<String> logEntryConsumer) {
@@ -259,7 +261,7 @@ public class LmdbUtils {
                 getEntryCount(env, txn, dbi), new String(dbi.name())));
 
         // loop over all DB entries
-        LmdbIteration.forEach(txn, dbi, KeyRange.all(), (key, val) ->
+        LmdbIteration.forEach(txn, dbi, BufferKeyRange.all(), (key, val) ->
                 stringBuilder.append(LogUtil.message("\n  key: [{}] - value [{}]",
                         keyToStringFunc.apply(key),
                         valueToStringFunc.apply(val))));
@@ -275,7 +277,7 @@ public class LmdbUtils {
      * used to convert the keys/values into string form for output to the logger.
      */
     public static void logDatabaseContents(final LmdbEnv env,
-                                           final Dbi<ByteBuffer> dbi,
+                                           final BufferDbi dbi,
                                            final Function<ByteBuffer, String> keyToStringFunc,
                                            final Function<ByteBuffer, String> valueToStringFunc,
                                            final Consumer<String> logEntryConsumer) {
@@ -292,7 +294,7 @@ public class LmdbUtils {
      * byte values.
      */
     public static void logRawDatabaseContents(final LmdbEnv env,
-                                              final Dbi<ByteBuffer> dbi,
+                                              final BufferDbi dbi,
                                               final Consumer<String> logEntryConsumer) {
         logDatabaseContents(env,
                 dbi,
@@ -302,8 +304,8 @@ public class LmdbUtils {
     }
 
     public static void logRawDatabaseContents(final LmdbEnv env,
-                                              final Dbi<ByteBuffer> dbi,
-                                              final Txn<ByteBuffer> txn,
+                                              final BufferDbi dbi,
+                                              final Txn txn,
                                               final Consumer<String> logEntryConsumer) {
         logDatabaseContents(env,
                 dbi,
@@ -317,9 +319,9 @@ public class LmdbUtils {
 //     * Only intended for use in tests as the DB could be massive and thus produce a LOT of logging
 //     */
 //    public static void logContentsInRange(final LmdbEnv env,
-//                                          final Dbi<ByteBuffer> dbi,
-//                                          final Txn<ByteBuffer> txn,
-//                                          final KeyRange<ByteBuffer> keyRange,
+//                                          final BufferDbi dbi,
+//                                          final Txn txn,
+//                                          final BufferKeyRange keyRange,
 //                                          final Function<ByteBuffer, String> keyToStringFunc,
 //                                          final Function<ByteBuffer, String> valueToStringFunc,
 //                                          final Consumer<String> logEntryConsumer) {
@@ -331,8 +333,8 @@ public class LmdbUtils {
 //                ByteBufferUtils.byteBufferToHex(keyRange.getStop()),
 //                new String(dbi.name())));
 //
-//        try (final CursorIterable<ByteBuffer> cursorIterable = dbi.iterate(txn, keyRange)) {
-//            for (final CursorIterable.KeyVal<ByteBuffer> keyVal : cursorIterable) {
+//        try (final BufferCursorIterable cursorIterable = dbi.iterate(txn, keyRange)) {
+//            for (final BufferKeyVal keyVal : cursorIterable) {
 //                stringBuilder.append(LogUtil.message("\n  key: [{}] - value [{}]",
 //                        keyToStringFunc.apply(keyVal.key()),
 //                        valueToStringFunc.apply(keyVal.val())));
@@ -342,8 +344,8 @@ public class LmdbUtils {
 //    }
 //
 //    public static void logContentsInRange(final LmdbEnv env,
-//                                          final Dbi<ByteBuffer> dbi,
-//                                          final KeyRange<ByteBuffer> keyRange,
+//                                          final BufferDbi dbi,
+//                                          final BufferKeyRange keyRange,
 //                                          final Function<ByteBuffer, String> keyToStringFunc,
 //                                          final Function<ByteBuffer, String> valueToStringFunc,
 //                                          final Consumer<String> logEntryConsumer) {
@@ -353,17 +355,17 @@ public class LmdbUtils {
 //    }
 //
 //    public static void logRawContentsInRange(final LmdbEnv env,
-//                                             final Dbi<ByteBuffer> dbi,
-//                                             final Txn<ByteBuffer> txn,
-//                                             final KeyRange<ByteBuffer> keyRange,
+//                                             final BufferDbi dbi,
+//                                             final Txn txn,
+//                                             final BufferKeyRange keyRange,
 //                                             final Consumer<String> logEntryConsumer) {
 //        logContentsInRange(env, dbi, txn, keyRange, ByteBufferUtils::byteBufferToHex,
 //                ByteBufferUtils::byteBufferToHex, logEntryConsumer);
 //    }
 //
 //    public static void logRawContentsInRange(final LmdbEnv env,
-//                                             final Dbi<ByteBuffer> dbi,
-//                                             final KeyRange<ByteBuffer> keyRange,
+//                                             final BufferDbi dbi,
+//                                             final BufferKeyRange keyRange,
 //                                             final Consumer<String> logEntryConsumer) {
 //        env.doWithReadTxn(txn ->
 //                logContentsInRange(env, dbi, txn, keyRange, ByteBufferUtils::byteBufferToHex,

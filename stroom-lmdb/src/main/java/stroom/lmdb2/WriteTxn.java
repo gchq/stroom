@@ -23,14 +23,14 @@ import java.nio.ByteBuffer;
 
 public class WriteTxn extends AbstractTxn {
 
-    private Txn<ByteBuffer> txn;
+    private Txn txn;
 
-    WriteTxn(final Env<ByteBuffer> env, final LmdbErrorHandler lmdbErrorHandler) {
+    WriteTxn(final Env env, final LmdbErrorHandler lmdbErrorHandler) {
         super(env, lmdbErrorHandler);
     }
 
     @Override
-    public synchronized Txn<ByteBuffer> get() {
+    public synchronized Txn get() {
         check();
         try {
             if (txn == null) {

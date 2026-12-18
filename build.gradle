@@ -442,6 +442,7 @@ subprojects {
         maxHeapSize = "4G"
         // Same as the test task, needed by LMDB
         jvmArgs '--add-opens', 'java.base/java.nio=ALL-UNNAMED',
+                '--enable-native-access=ALL-UNNAMED',
                 '--add-opens', 'java.base/sun.nio.ch=ALL-UNNAMED'
         // Performance tests are run to see their timings, so always run them
         outputs.upToDateWhen { false }

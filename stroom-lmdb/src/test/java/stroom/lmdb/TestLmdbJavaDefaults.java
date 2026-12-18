@@ -21,7 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.lmdbjava.Env;
+import org.lmdbjava.SystemProperties;
 
 import java.io.File;
 import java.net.MalformedURLException;
@@ -40,14 +40,14 @@ class TestLmdbJavaDefaults {
 
     @BeforeEach
     void saveProperties() {
-        originalRange = System.getProperty(Env.RANGE_THRESHOLD_PROP);
-        originalPrefix = System.getProperty(Env.PREFIX_THRESHOLD_PROP);
+        originalRange = System.getProperty(SystemProperties.RANGE_THRESHOLD);
+        originalPrefix = System.getProperty(SystemProperties.PREFIX_THRESHOLD);
     }
 
     @AfterEach
     void restoreProperties() {
-        restore(Env.RANGE_THRESHOLD_PROP, originalRange);
-        restore(Env.PREFIX_THRESHOLD_PROP, originalPrefix);
+        restore(SystemProperties.RANGE_THRESHOLD, originalRange);
+        restore(SystemProperties.PREFIX_THRESHOLD, originalPrefix);
     }
 
     /// Loading an env wrapper must apply the defaults, so they are in place before any range is read.
@@ -56,16 +56,16 @@ class TestLmdbJavaDefaults {
     @ParameterizedTest
     @ValueSource(strings = {"stroom.lmdb.LmdbEnvFactory", "stroom.lmdb2.LmdbEnv"})
     void testEnvWrapperAppliesDefaults(final String className) throws Exception {
-        System.clearProperty(Env.RANGE_THRESHOLD_PROP);
-        System.clearProperty(Env.PREFIX_THRESHOLD_PROP);
+        System.clearProperty(SystemProperties.RANGE_THRESHOLD);
+        System.clearProperty(SystemProperties.PREFIX_THRESHOLD);
 
         try (final URLClassLoader classLoader = isolatedClassLoader()) {
             final Class<?> wrapper = Class.forName(className, true, classLoader);
             assertThat(wrapper.getClassLoader()).isSameAs(classLoader);
         }
 
-        assertThat(System.getProperty(Env.RANGE_THRESHOLD_PROP)).isEqualTo("0");
-        assertThat(System.getProperty(Env.PREFIX_THRESHOLD_PROP)).isEqualTo("0");
+        assertThat(System.getProperty(SystemProperties.RANGE_THRESHOLD)).isEqualTo("0");
+        assertThat(System.getProperty(SystemProperties.PREFIX_THRESHOLD)).isEqualTo("0");
     }
 
     /// A class loader over this JVM's class path that shares no classes with the test's own.
@@ -80,24 +80,24 @@ class TestLmdbJavaDefaults {
 
     @Test
     void testTurnsAddressEndingOff() {
-        System.clearProperty(Env.RANGE_THRESHOLD_PROP);
-        System.clearProperty(Env.PREFIX_THRESHOLD_PROP);
+        System.clearProperty(SystemProperties.RANGE_THRESHOLD);
+        System.clearProperty(SystemProperties.PREFIX_THRESHOLD);
 
         LmdbJavaDefaults.applyAgain();
 
-        assertThat(System.getProperty(Env.RANGE_THRESHOLD_PROP)).isEqualTo("0");
-        assertThat(System.getProperty(Env.PREFIX_THRESHOLD_PROP)).isEqualTo("0");
+        assertThat(System.getProperty(SystemProperties.RANGE_THRESHOLD)).isEqualTo("0");
+        assertThat(System.getProperty(SystemProperties.PREFIX_THRESHOLD)).isEqualTo("0");
     }
 
     @Test
     void testLeavesValuesAlreadySet() {
-        System.setProperty(Env.RANGE_THRESHOLD_PROP, "16");
-        System.setProperty(Env.PREFIX_THRESHOLD_PROP, "64");
+        System.setProperty(SystemProperties.RANGE_THRESHOLD, "16");
+        System.setProperty(SystemProperties.PREFIX_THRESHOLD, "64");
 
         LmdbJavaDefaults.applyAgain();
 
-        assertThat(System.getProperty(Env.RANGE_THRESHOLD_PROP)).isEqualTo("16");
-        assertThat(System.getProperty(Env.PREFIX_THRESHOLD_PROP)).isEqualTo("64");
+        assertThat(System.getProperty(SystemProperties.RANGE_THRESHOLD)).isEqualTo("16");
+        assertThat(System.getProperty(SystemProperties.PREFIX_THRESHOLD)).isEqualTo("64");
     }
 
     private static void restore(final String property, final String value) {

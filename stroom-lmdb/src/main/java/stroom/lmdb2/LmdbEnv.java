@@ -45,7 +45,7 @@ public class LmdbEnv implements AutoCloseable {
         LmdbJavaDefaults.apply();
     }
 
-    private final Env<ByteBuffer> env;
+    private final Env env;
     private final LmdbEnvDir lmdbEnvDir;
     private final ByteSize maxStoreSize;
     private final int maxDbs;
@@ -69,7 +69,7 @@ public class LmdbEnv implements AutoCloseable {
         this.errorHandler = errorHandler;
 
         try {
-            final Env.Builder<ByteBuffer> builder = Env.builder()
+            final Env.Builder builder = Env.builder()
                     .mapSize(maxStoreSize.getBytes())
                     .maxDbs(maxDbs)
                     .maxReaders(maxReaders);

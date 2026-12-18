@@ -481,13 +481,13 @@ public class TestLmdbEnv {
         final HighWaterMarkTracker readersHighWaterMarkTracker = new HighWaterMarkTracker();
         final HighWaterMarkTracker writersHighWaterMarkTracker = new HighWaterMarkTracker();
 
-        Assertions.assertThat(lmdbEnv.info().numReaders)
+        Assertions.assertThat(lmdbEnv.info().numReaders())
                 .isEqualTo(0);
 
 
         database.logDatabaseContents(LOGGER::info);
 
-        Assertions.assertThat(lmdbEnv.info().numReaders)
+        Assertions.assertThat(lmdbEnv.info().numReaders())
                 .isEqualTo(1);
 
         final int threadCount = 50;
@@ -549,7 +549,7 @@ public class TestLmdbEnv {
 
 //            do {
 //                LOGGER.info("numReaders: {}, threadsFinishedLatch: {}, threads: {}",
-//                        lmdbEnv.info().numReaders,
+//                        lmdbEnv.info().numReaders(),
 //                        threadsFinishedLatch.getCount(),
 //                        String.join(", ", threads));
 //
@@ -570,9 +570,9 @@ public class TestLmdbEnv {
             // are working concurrently as this will be run by github actions
             // which only has one core. Useful for manually checking locally though
 
-            LOGGER.info("numReaders: {}", lmdbEnv.info().numReaders);
+            LOGGER.info("numReaders: {}", lmdbEnv.info().numReaders());
             // numreaders is a high water mark of max concurrent readers
-            Assertions.assertThat(lmdbEnv.info().numReaders)
+            Assertions.assertThat(lmdbEnv.info().numReaders())
                     .isLessThanOrEqualTo(expectedNumReadersHighWaterMark);
 
             LOGGER.info("readersHighWaterMarkTracker: {}", readersHighWaterMarkTracker);

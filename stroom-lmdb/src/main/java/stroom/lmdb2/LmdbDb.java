@@ -18,14 +18,16 @@ package stroom.lmdb2;
 
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.lmdb.LmdbIteration;
+import stroom.lmdb.buffer.BufferCursorIterable;
+import stroom.lmdb.buffer.BufferDbi;
+import stroom.lmdb.buffer.BufferKeyRange;
+import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
-import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
-import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.Env;
 import org.lmdbjava.KeyRange;
@@ -46,13 +48,13 @@ public class LmdbDb {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LmdbDb.class);
     static final Charset DB_NAME_CHARSET = StandardCharsets.UTF_8;
 
-    private final Env<ByteBuffer> env;
-    private final Dbi<ByteBuffer> dbi;
+    private final Env env;
+    private final BufferDbi dbi;
     private final String name;
     private final DbiFlagSet dbiFlags;
     private final LmdbErrorHandler errorHandler;
 
-    public LmdbDb(final Env<ByteBuffer> env,
+    public LmdbDb(final Env env,
                   final String name,
                   final DbiFlagSet dbiFlags,
                   final LmdbErrorHandler errorHandler) {
@@ -62,11 +64,11 @@ public class LmdbDb {
         this.errorHandler = errorHandler;
 
         try {
-            dbi = env.dbiBuilder()
+            dbi = new BufferDbi(env.dbiBuilder()
                     .name(convertDbName(name))
                     .defaultComparator()
                     .flags(dbiFlags)
-                    .open();
+                    .open());
         } catch (final RuntimeException e) {
             errorHandler.error(e);
             throw e;
@@ -129,7 +131,7 @@ public class LmdbDb {
         }
     }
 
-    private void read(final Consumer<Txn<ByteBuffer>> consumer) {
+    private void read(final Consumer<Txn> consumer) {
         try {
             env.read(consumer);
         } catch (final RuntimeException e) {
@@ -138,7 +140,7 @@ public class LmdbDb {
         }
     }
 
-    private <R> R readResult(final Function<Txn<ByteBuffer>, R> function) {
+    private <R> R readResult(final Function<Txn, R> function) {
         try {
             return env.readValue(function);
         } catch (final RuntimeException e) {
@@ -148,11 +150,11 @@ public class LmdbDb {
     }
 
     public <R> R iterateResult(final AbstractTxn txn,
-                               final KeyRange<ByteBuffer> keyRange,
-                               final Function<Iterator<KeyVal<ByteBuffer>>, R> iteratorConsumer) {
-        try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(txn.get(), keyRange)) {
+                               final BufferKeyRange keyRange,
+                               final Function<Iterator<BufferKeyVal>, R> iteratorConsumer) {
+        try (final BufferCursorIterable iterable = dbi.iterate(txn.get(), keyRange)) {
             try {
-                final Iterator<KeyVal<ByteBuffer>> iterator = LmdbIteration.iterator(iterable);
+                final Iterator<BufferKeyVal> iterator = LmdbIteration.iterator(iterable);
                 return iteratorConsumer.apply(iterator);
             } catch (final Throwable e) {
                 error(e);
@@ -164,16 +166,16 @@ public class LmdbDb {
     }
 
     public void iterate(final AbstractTxn txn,
-                        final Consumer<Iterator<KeyVal<ByteBuffer>>> iteratorConsumer) {
-        iterate(txn, KeyRange.all(), iteratorConsumer);
+                        final Consumer<Iterator<BufferKeyVal>> iteratorConsumer) {
+        iterate(txn, BufferKeyRange.all(), iteratorConsumer);
     }
 
     public void iterate(final AbstractTxn txn,
-                        final KeyRange<ByteBuffer> keyRange,
-                        final Consumer<Iterator<KeyVal<ByteBuffer>>> iteratorConsumer) {
-        try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(txn.get(), keyRange)) {
+                        final BufferKeyRange keyRange,
+                        final Consumer<Iterator<BufferKeyVal>> iteratorConsumer) {
+        try (final BufferCursorIterable iterable = dbi.iterate(txn.get(), keyRange)) {
             try {
-                final Iterator<KeyVal<ByteBuffer>> iterator = LmdbIteration.iterator(iterable);
+                final Iterator<BufferKeyVal> iterator = LmdbIteration.iterator(iterable);
                 iteratorConsumer.accept(iterator);
             } catch (final Throwable e) {
                 error(e);
@@ -187,8 +189,8 @@ public class LmdbDb {
     ///
     /// @param txn The transaction to read in.
     /// @return The entries; close the stream before the transaction ends.
-    public Stream<KeyVal<ByteBuffer>> stream(final AbstractTxn txn) {
-        return stream(txn, KeyRange.all());
+    public Stream<BufferKeyVal> stream(final AbstractTxn txn) {
+        return stream(txn, BufferKeyRange.all());
     }
 
     /// Streams the entries in a range, in range order, checking for thread interruption before each.
@@ -200,8 +202,8 @@ public class LmdbDb {
     /// @param txn      The transaction to read in.
     /// @param keyRange The range of keys to read.
     /// @return The entries.
-    public Stream<KeyVal<ByteBuffer>> stream(final AbstractTxn txn,
-                                             final KeyRange<ByteBuffer> keyRange) {
+    public Stream<BufferKeyVal> stream(final AbstractTxn txn,
+                                       final BufferKeyRange keyRange) {
         return LmdbIteration.stream(txn.get(), dbi, keyRange);
     }
 
@@ -238,11 +240,11 @@ public class LmdbDb {
     }
 
     public long count(final ReadTxn txn) {
-        return dbi.stat(txn.get()).entries;
+        return dbi.stat(txn.get()).entries();
     }
 
     public long count() {
-        return readResult(txn -> dbi.stat(txn).entries);
+        return readResult(txn -> dbi.stat(txn).entries());
     }
 
     public void drop(final WriteTxn writeTxn) {
@@ -264,7 +266,7 @@ public class LmdbDb {
         errorHandler.error(e);
     }
 
-    public Dbi<ByteBuffer> getDbi() {
+    public BufferDbi getDbi() {
         return dbi;
     }
 

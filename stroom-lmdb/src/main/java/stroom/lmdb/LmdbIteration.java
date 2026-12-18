@@ -16,6 +16,10 @@
 
 package stroom.lmdb;
 
+import stroom.lmdb.buffer.BufferCursorIterable;
+import stroom.lmdb.buffer.BufferDbi;
+import stroom.lmdb.buffer.BufferKeyRange;
+import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.util.concurrent.ThreadUtil;
 
 import org.lmdbjava.CursorIterable;
@@ -28,6 +32,7 @@ import org.lmdbjava.Txn;
 import java.nio.ByteBuffer;
 import java.util.Iterator;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 
 /// Iterates over a range of an LMDB database as lmdbjava's [Dbi#forEach(Txn, KeyRange, EntryConsumer)]
@@ -52,10 +57,10 @@ public final class LmdbIteration {
     /// @param consumer Receives each key and value.
     /// @throws stroom.util.concurrent.UncheckedInterruptedException If the thread is interrupted
     ///                                                              before an entry. The cursor is closed.
-    public static void forEach(final Txn<ByteBuffer> txn,
-                               final Dbi<ByteBuffer> dbi,
-                               final KeyRange<ByteBuffer> range,
-                               final EntryConsumer<ByteBuffer> consumer) {
+    public static void forEach(final Txn txn,
+                               final BufferDbi dbi,
+                               final BufferKeyRange range,
+                               final BiConsumer<ByteBuffer, ByteBuffer> consumer) {
         Objects.requireNonNull(consumer);
         dbi.forEach(txn, range, (key, val) -> {
             ThreadUtil.checkInterrupt();
@@ -74,9 +79,9 @@ public final class LmdbIteration {
     /// @param range The range of keys to read, e.g. [KeyRange#all()].
     /// @return The entries. Reading an entry throws
     /// [stroom.util.concurrent.UncheckedInterruptedException] if the thread has been interrupted.
-    public static Stream<KeyVal<ByteBuffer>> stream(final Txn<ByteBuffer> txn,
-                                                    final Dbi<ByteBuffer> dbi,
-                                                    final KeyRange<ByteBuffer> range) {
+    public static Stream<BufferKeyVal> stream(final Txn txn,
+                                              final BufferDbi dbi,
+                                              final BufferKeyRange range) {
         return dbi.stream(txn, range)
                 .peek(keyVal -> ThreadUtil.checkInterrupt());
     }
@@ -89,8 +94,8 @@ public final class LmdbIteration {
     /// @param iterable The open iterable to read. Closing it is the caller's job.
     /// @return The iterator. Its [Iterator#hasNext()] throws
     /// [stroom.util.concurrent.UncheckedInterruptedException] if the thread has been interrupted.
-    public static Iterator<KeyVal<ByteBuffer>> iterator(final CursorIterable<ByteBuffer> iterable) {
-        final Iterator<KeyVal<ByteBuffer>> iterator = iterable.iterator();
+    public static Iterator<BufferKeyVal> iterator(final BufferCursorIterable iterable) {
+        final Iterator<BufferKeyVal> iterator = iterable.iterator();
         return new Iterator<>() {
             @Override
             public boolean hasNext() {
@@ -99,7 +104,7 @@ public final class LmdbIteration {
             }
 
             @Override
-            public KeyVal<ByteBuffer> next() {
+            public BufferKeyVal next() {
                 return iterator.next();
             }
 

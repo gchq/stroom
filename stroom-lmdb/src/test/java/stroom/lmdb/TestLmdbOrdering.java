@@ -18,6 +18,7 @@ package stroom.lmdb;
 
 import stroom.bytebuffer.ByteBufferPool;
 import stroom.bytebuffer.ByteBufferPoolFactory;
+import stroom.lmdb.buffer.BufferKeyRange;
 import stroom.lmdb.serde.Serde;
 import stroom.lmdb.serde.StringSerde;
 import stroom.lmdb.serde.UnsignedBytes;
@@ -30,7 +31,6 @@ import com.google.common.base.Strings;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.lmdbjava.KeyRange;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -81,7 +81,7 @@ public class TestLmdbOrdering extends AbstractLmdbDbTest {
         db.logRawDatabaseContents(LOGGER::info);
 
         lmdbEnv.doWithReadTxn(txn -> {
-            final List<Long> part1Values = db.streamEntries(txn, KeyRange.all(), stream ->
+            final List<Long> part1Values = db.streamEntries(txn, BufferKeyRange.all(), stream ->
                     stream.map(entry -> entry.getKey().part1)
                             .distinct()
                             .collect(Collectors.toList()));
@@ -92,7 +92,7 @@ public class TestLmdbOrdering extends AbstractLmdbDbTest {
                             1L,
                             part1Max);
 
-            final List<Long> part2Values = db.streamEntries(txn, KeyRange.all(), stream ->
+            final List<Long> part2Values = db.streamEntries(txn, BufferKeyRange.all(), stream ->
                     stream.map(entry -> entry.getKey().part2)
                             .distinct()
                             .collect(Collectors.toList()));
@@ -127,7 +127,7 @@ public class TestLmdbOrdering extends AbstractLmdbDbTest {
         db.logRawDatabaseContents(LOGGER::info);
 
         lmdbEnv.doWithReadTxn(txn -> {
-            final List<Long> keys = db.streamEntries(txn, KeyRange.all(), stream ->
+            final List<Long> keys = db.streamEntries(txn, BufferKeyRange.all(), stream ->
                     stream.map(Entry::getKey)
                             .collect(Collectors.toList()));
             Assertions.assertThat(keys)

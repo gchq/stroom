@@ -19,7 +19,7 @@ package stroom.lmdb;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
-import org.lmdbjava.Env;
+import org.lmdbjava.SystemProperties;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -47,8 +47,8 @@ public final class LmdbJavaDefaults {
     /// a JVM does anything, as lmdbjava reads the properties only once.
     public static void apply() {
         if (APPLIED.compareAndSet(false, true)) {
-            setIfAbsent(Env.RANGE_THRESHOLD_PROP, ADDRESS_THRESHOLD_OFF);
-            setIfAbsent(Env.PREFIX_THRESHOLD_PROP, ADDRESS_THRESHOLD_OFF);
+            setIfAbsent(SystemProperties.RANGE_THRESHOLD, ADDRESS_THRESHOLD_OFF);
+            setIfAbsent(SystemProperties.PREFIX_THRESHOLD, ADDRESS_THRESHOLD_OFF);
         }
     }
 
@@ -56,8 +56,8 @@ public final class LmdbJavaDefaults {
     /// has already run. For tests.
     static void applyAgain() {
         APPLIED.set(true);
-        setIfAbsent(Env.RANGE_THRESHOLD_PROP, ADDRESS_THRESHOLD_OFF);
-        setIfAbsent(Env.PREFIX_THRESHOLD_PROP, ADDRESS_THRESHOLD_OFF);
+        setIfAbsent(SystemProperties.RANGE_THRESHOLD, ADDRESS_THRESHOLD_OFF);
+        setIfAbsent(SystemProperties.PREFIX_THRESHOLD, ADDRESS_THRESHOLD_OFF);
     }
 
     private static void setIfAbsent(final String property, final String value) {

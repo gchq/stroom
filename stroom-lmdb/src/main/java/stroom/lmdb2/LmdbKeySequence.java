@@ -19,6 +19,10 @@ package stroom.lmdb2;
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.lmdb.LmdbIteration;
+import stroom.lmdb.buffer.BufferCursorIterable;
+import stroom.lmdb.buffer.BufferDbi;
+import stroom.lmdb.buffer.BufferKeyRange;
+import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
 import stroom.util.concurrent.ThreadUtil;
@@ -26,10 +30,6 @@ import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
-import org.lmdbjava.CursorIterable;
-import org.lmdbjava.CursorIterable.KeyVal;
-import org.lmdbjava.Dbi;
-import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
 import java.nio.ByteBuffer;
@@ -47,8 +47,8 @@ public class LmdbKeySequence {
         this.byteBuffers = byteBuffers;
     }
 
-    public <R> R find(final Dbi<ByteBuffer> dbi,
-                      final Txn<ByteBuffer> writeTxn,
+    public <R> R find(final BufferDbi dbi,
+                      final Txn writeTxn,
                       final ByteBuffer rowKey,
                       final ByteBuffer rowValue,
                       final Predicate<ByteBuffer> matchPredicate,
@@ -70,8 +70,8 @@ public class LmdbKeySequence {
         // Iterate over all entries with the same hash. Will only be one unless
         // we get a hash clash. Have to use a cursor as entries can be deleted, thus leaving
         // gaps in the seq numbers.
-        try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(writeTxn, KeyRange.prefix(rowKey))) {
-            for (final KeyVal<ByteBuffer> entry : iterable) {
+        try (final BufferCursorIterable iterable = dbi.iterate(writeTxn, BufferKeyRange.prefix(rowKey))) {
+            for (final BufferKeyVal entry : iterable) {
                 ThreadUtil.checkInterrupt();
                 final ByteBuffer key = entry.key();
                 final ByteBuffer val = entry.val();
@@ -99,18 +99,18 @@ public class LmdbKeySequence {
         }
     }
 
-    public void delete(final Dbi<ByteBuffer> dbi,
-                       final Txn<ByteBuffer> writeTxn,
+    public void delete(final BufferDbi dbi,
+                       final Txn writeTxn,
                        final ByteBuffer rowKey,
                        final Predicate<ByteBuffer> valueMatchPredicate) {
         // Iterate forward from the key onwards until we find a match to delete.
-        try (final CursorIterable<ByteBuffer> iterable = dbi.iterate(writeTxn, KeyRange.prefix(rowKey))) {
+        try (final BufferCursorIterable iterable = dbi.iterate(writeTxn, BufferKeyRange.prefix(rowKey))) {
             // Iterate over all entries with the same hash. Will only be one unless
             // we get a hash clash. Have to use a cursor as entries can be deleted, thus leaving
             // gaps in the seq numbers.
-            final Iterator<KeyVal<ByteBuffer>> iterator = LmdbIteration.iterator(iterable);
+            final Iterator<BufferKeyVal> iterator = LmdbIteration.iterator(iterable);
             while (iterator.hasNext()) {
-                final KeyVal<ByteBuffer> cursorKeyVal = iterator.next();
+                final BufferKeyVal cursorKeyVal = iterator.next();
 
                 // See if the value is the same as ours
                 if (valueMatchPredicate.test(cursorKeyVal.val())) {

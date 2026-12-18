@@ -22,6 +22,9 @@ import stroom.bytebuffer.ByteBufferUtils;
 import stroom.bytebuffer.PooledByteBuffer;
 import stroom.bytebuffer.PooledByteBufferPair;
 import stroom.lmdb.UnSortedDupKey.UnsortedDupKeyFactory;
+import stroom.lmdb.buffer.BufferCursorIterable;
+import stroom.lmdb.buffer.BufferKeyRange;
+import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.lmdb.serde.IntegerSerde;
 import stroom.lmdb.serde.Serde;
 import stroom.lmdb.serde.StringSerde;
@@ -51,13 +54,10 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import org.lmdbjava.CursorIterable;
-import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
-import org.lmdbjava.KeyRange;
 import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
 import org.lmdbjava.Txn;
@@ -305,7 +305,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         db.logDatabaseContents();
 
         final List<Entry<String, String>> entries = lmdbEnv.getWithReadTxn(readTxn ->
-                db.streamEntries(readTxn, KeyRange.all(), stream -> stream
+                db.streamEntries(readTxn, BufferKeyRange.all(), stream -> stream
                         .collect(Collectors.toList())));
 
         LOGGER.info("Entries:\n{}", AsciiTable.builder(entries)
@@ -352,7 +352,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         db.logDatabaseContents();
 
         final List<Entry<UnSortedDupKey<String>, String>> entries = lmdbEnv.getWithReadTxn(readTxn ->
-                db.streamEntries(readTxn, KeyRange.all(), stream -> stream
+                db.streamEntries(readTxn, BufferKeyRange.all(), stream -> stream
                         .collect(Collectors.toList())));
 
         LOGGER.info("Entries:\n{}", AsciiTable.builder(entries)
@@ -421,7 +421,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         db.logDatabaseContents();
 
         final List<Entry<String, String>> entries = lmdbEnv.getWithReadTxn(readTxn ->
-                db.streamEntries(readTxn, KeyRange.all(), stream -> stream
+                db.streamEntries(readTxn, BufferKeyRange.all(), stream -> stream
                         .collect(Collectors.toList())));
 
         LOGGER.info("Entries:\n{}", AsciiTable.builder(entries)
@@ -616,7 +616,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
         // Read all entries back out in lmdb sort order
         final List<Entry<String, String>> sortedEntries = lmdbEnv.getWithReadTxn(readTxn ->
-                basicLmdbDb.streamEntries(readTxn, KeyRange.all(), stream ->
+                basicLmdbDb.streamEntries(readTxn, BufferKeyRange.all(), stream ->
                         stream.collect(Collectors.toList())));
 
         // Now load them into the other db in order using MDB_APPEND to tell LMDB they are in order
@@ -674,7 +674,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         lmdbEnv.doWithReadTxn(readTxn -> {
             final List<Entry<String, String>> entries = basicLmdbDb.streamEntries(
                     readTxn,
-                    KeyRange.all(), Stream::toList);
+                    BufferKeyRange.all(), Stream::toList);
 
             assertThat(entries)
                     .extracting(Entry::getKey)
@@ -702,7 +702,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         lmdbEnv.doWithReadTxn(readTxn -> {
             final List<Entry<String, String>> entries = basicLmdbDb.streamEntries(
                     readTxn,
-                    KeyRange.all(), Stream::toList);
+                    BufferKeyRange.all(), Stream::toList);
 
             assertThat(entries)
                     .extracting(Entry::getKey)
@@ -729,7 +729,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         lmdbEnv.doWithReadTxn(readTxn -> {
             final List<Entry<String, String>> entries = basicLmdbDb.streamEntries(
                     readTxn,
-                    KeyRange.all(), Stream::toList);
+                    BufferKeyRange.all(), Stream::toList);
 
             assertThat(entries)
                     .extracting(Entry::getKey)
@@ -762,7 +762,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         lmdbEnv.doWithReadTxn(readTxn -> {
             final List<Entry<String, String>> entries = basicLmdbDb.streamEntries(
                     readTxn,
-                    KeyRange.all(), Stream::toList);
+                    BufferKeyRange.all(), Stream::toList);
 
             assertThat(entries)
                     .extracting(Entry::getKey)
@@ -775,7 +775,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
     private TimedCase buildPutPerfTestCase(
             final String testName,
-            final TriConsumer<Txn<ByteBuffer>, ByteBuffer, ByteBuffer> putFunc) {
+            final TriConsumer<Txn, ByteBuffer, ByteBuffer> putFunc) {
 
         return TimedCase.of(testName, (round, iterations) -> {
             final int roundIdx = round - 1;
@@ -968,7 +968,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                         ByteBufferUtils.byteBufferInfo(startKeyBuffer),
                         ByteBufferUtils.byteBufferInfo(endKeyBuffer));
 
-                final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                final BufferKeyRange keyRange = BufferKeyRange.builder()
                         .startInclusive(startKeyBuffer)
                         .stopExclusive(endKeyBuffer)
                         .build();
@@ -1017,7 +1017,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         populateDb(count);
 
         final List<Entry<String, String>> entries = lmdbEnv.getWithReadTxn(txn ->
-                basicLmdbDb.streamEntries(txn, KeyRange.all(), stream ->
+                basicLmdbDb.streamEntries(txn, BufferKeyRange.all(), stream ->
                         stream
                                 .peek(entry -> LOGGER.info("key: '{}', value: '{}'",
                                         entry.getKey(), entry.getValue()))
@@ -1041,7 +1041,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         populateDb(count);
 
         final List<Entry<String, String>> entries = lmdbEnv.getWithReadTxn(txn ->
-                basicLmdbDb.streamEntries(txn, KeyRange.all(), stream ->
+                basicLmdbDb.streamEntries(txn, BufferKeyRange.all(), stream ->
                         stream
                                 .filter(entry -> {
                                     final int i = Integer.parseInt(entry.getKey());
@@ -1072,7 +1072,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                 final PooledByteBuffer pooledStopKeyBuffer = basicLmdbDb.getPooledKeyBuffer()) {
             basicLmdbDb.serializeKey(pooledStartKeyBuffer.getByteBuffer(), "06");
             basicLmdbDb.serializeKey(pooledStopKeyBuffer.getByteBuffer(), "10");
-            final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+            final BufferKeyRange keyRange = BufferKeyRange.builder()
                     .startInclusive(pooledStartKeyBuffer.getByteBuffer())
                     .stopInclusive(pooledStopKeyBuffer.getByteBuffer())
                     .build();
@@ -1128,19 +1128,15 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
             assertThat(value2).isEqualTo("value2");
 
-            // The second get() has overwritten our original valueBuffer with the value
-            // of the second get(). This is because the txn essentially holds a cursor
-            // whose position is updated by the get and that cursor is bound to the value
-            // buffer returned by the get. The value from the get() can be used as a key
-            // in another get() once, but that second get() will mutate it prevent it from
-            // being used as a key in another get().
-            assertThat(valueBufferDeserialised).isEqualTo("value2");
-            assertThat(valueBuffer).isEqualTo(valueBuffer2);
-            assertThat(valueBuffer).isNotEqualTo(valueBufferCopy);
-            assertThat(keyBuffer2).isNotEqualTo(valueBuffer);
+            // Each get() returns its own buffer over LMDB's memory map, so the second get() leaves
+            // the first one's buffer as it was, and it can be used as a key again. (lmdbjava 0.x
+            // reused one buffer per txn, so a second get() overwrote the first one's value.)
+            assertThat(valueBufferDeserialised).isEqualTo("key2");
+            assertThat(valueBuffer).isEqualTo(valueBufferCopy);
+            assertThat(valueBuffer).isNotEqualTo(valueBuffer2);
+            assertThat(keyBuffer2).isEqualTo(valueBuffer);
 
-            // We can't use valueBuffer for our key here is it now points to "value2"
-            final ByteBuffer valueBuffer3 = basicLmdbDb2.getAsBytes(txn, keyBuffer2).get();
+            final ByteBuffer valueBuffer3 = basicLmdbDb2.getAsBytes(txn, valueBuffer).get();
 
             final String value3 = basicLmdbDb2.deserializeValue(valueBuffer3);
 
@@ -1174,11 +1170,11 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             final String value2 = basicLmdbDb.deserializeValue(valueBuffer2);
             assertThat(value2).isEqualTo("value2");
 
-            // The valueBuffer1 is tied to the txn's cursor which has now moved to key2 => value2,
-            // thus valueBuffer1 now contains "value2".
+            // Each get() returns its own buffer, so valueBuffer1 still holds "value1". (lmdbjava 0.x
+            // reused one buffer per txn, so it would now hold "value2".)
             value1 = basicLmdbDb.deserializeValue(valueBuffer1);
-            assertThat(value1).isEqualTo("value2");
-            assertThat(valueBuffer1Copy).isNotEqualTo(valueBuffer1);
+            assertThat(value1).isEqualTo("value1");
+            assertThat(valueBuffer1Copy).isEqualTo(valueBuffer1);
         });
     }
 
@@ -1196,14 +1192,14 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             basicLmdbDb.serializeKey(startKeyBuf, "key1");
 
             // Same start/end key
-            final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+            final BufferKeyRange keyRange = BufferKeyRange.builder()
                     .startInclusive(startKeyBuf)
                     .stopInclusive(startKeyBuf)
                     .build();
 
             ByteBuffer foundKeyBuffer = null;
-            try (final CursorIterable<ByteBuffer> cursorIterable = basicLmdbDb.iterate(txn, keyRange)) {
-                final Iterator<KeyVal<ByteBuffer>> iterator = cursorIterable.iterator();
+            try (final BufferCursorIterable cursorIterable = basicLmdbDb.iterate(txn, keyRange)) {
+                final Iterator<BufferKeyVal> iterator = cursorIterable.iterator();
                 if (iterator.hasNext()) {
                     foundKeyBuffer = iterator.next().key();
                 }
@@ -1246,7 +1242,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             });
         });
 
-        final KeyRange<ByteBuffer> keyRangeAll = KeyRange.all();
+        final BufferKeyRange keyRangeAll = BufferKeyRange.all();
 
         final List<Integer> output = lmdbEnv.getWithReadTxn(readTxn ->
                 basicLmdbDb3.streamEntries(readTxn, keyRangeAll, stream ->
@@ -1348,11 +1344,11 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         LOGGER.logDurationIfInfoEnabled(() -> {
             lmdbEnv.doWithReadTxn(readTxn -> {
                 for (int i = 0; i < iterationRounds; i++) {
-                    try (final CursorIterable<ByteBuffer> cursorIterable = basicLmdbDb3.iterate(readTxn)) {
-                        final Iterator<KeyVal<ByteBuffer>> iterator = cursorIterable.iterator();
+                    try (final BufferCursorIterable cursorIterable = basicLmdbDb3.iterate(readTxn)) {
+                        final Iterator<BufferKeyVal> iterator = cursorIterable.iterator();
                         long sum = 0;
                         while (iterator.hasNext()) {
-                            final KeyVal<ByteBuffer> keyVal = iterator.next();
+                            final BufferKeyVal keyVal = iterator.next();
                             final int key = basicLmdbDb3.deserializeKey(keyVal.key());
                             sum += key;
                         }
@@ -1364,11 +1360,11 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
         LOGGER.logDurationIfInfoEnabled(() -> {
             lmdbEnv.doWithReadTxn(readTxn -> {
                 for (int i = 0; i < iterationRounds; i++) {
-                    try (final CursorIterable<ByteBuffer> cursorIterable = basicLmdbDb4.iterate(readTxn)) {
-                        final Iterator<KeyVal<ByteBuffer>> iterator = cursorIterable.iterator();
+                    try (final BufferCursorIterable cursorIterable = basicLmdbDb4.iterate(readTxn)) {
+                        final Iterator<BufferKeyVal> iterator = cursorIterable.iterator();
                         long sum = 0;
                         while (iterator.hasNext()) {
-                            final KeyVal<ByteBuffer> keyVal = iterator.next();
+                            final BufferKeyVal keyVal = iterator.next();
                             final int key = basicLmdbDb4.deserializeKey(keyVal.key());
                             sum += key;
                         }
@@ -1389,19 +1385,19 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
     @Test
     void testMaxReaders() {
-        assertThat(lmdbEnv.info().numReaders)
+        assertThat(lmdbEnv.info().numReaders())
                 .isEqualTo(0);
         IntStream.rangeClosed(1, 20).forEach(i -> {
             basicLmdbDb.put(buildKey(i), buildValue(i), false);
 
         });
         // Show that writes to the db do not effect the num readers high water mark
-        assertThat(lmdbEnv.info().numReaders)
+        assertThat(lmdbEnv.info().numReaders())
                 .isEqualTo(0);
 
         basicLmdbDb.get(buildKey(1));
 
-        assertThat(lmdbEnv.info().numReaders)
+        assertThat(lmdbEnv.info().numReaders())
                 .isEqualTo(1);
     }
 
@@ -1472,15 +1468,15 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
                             basicLmdbDb3.serializeKey(startKeyBuf.getByteBuffer(), key);
                             basicLmdbDb3.serializeKey(endKeyBuf.getByteBuffer(), key);
 
-                            final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                            final BufferKeyRange keyRange = BufferKeyRange.builder()
                                     .startInclusive(startKeyBuf.getByteBuffer())
                                     .stopInclusive(endKeyBuf.getByteBuffer())
                                     .build();
 
-                            try (final CursorIterable<ByteBuffer> cursorIterable = basicLmdbDb3.iterate(
+                            try (final BufferCursorIterable cursorIterable = basicLmdbDb3.iterate(
                                     readTxn, keyRange)) {
 
-                                final Iterator<KeyVal<ByteBuffer>> iterator = cursorIterable.iterator();
+                                final Iterator<BufferKeyVal> iterator = cursorIterable.iterator();
                                 String val = null;
                                 if (iterator.hasNext()) {
                                     val = basicLmdbDb3.deserializeValue(iterator.next().val());
@@ -1629,7 +1625,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
 
                 try (final PooledByteBuffer pooledStartKeyBuffer = basicLmdbDb2.getPooledKeyBuffer()) {
                     basicLmdbDb2.serializeKey(pooledStartKeyBuffer.getByteBuffer(), shortForm);
-                    final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
+                    final BufferKeyRange keyRange = BufferKeyRange.builder()
                             .startInclusive(pooledStartKeyBuffer.getByteBuffer())
                             .build();
                     basicLmdbDb2.forEachEntry(readTxn, keyRange, entry2 -> {
@@ -1658,7 +1654,7 @@ class TestBasicLmdbDb extends AbstractLmdbDbTest {
             try {
                 final AtomicInteger runNo = new AtomicInteger(1);
 
-                final Consumer<Txn<ByteBuffer>> putConsumer = writeTxn -> {
+                final Consumer<Txn> putConsumer = writeTxn -> {
                     final int run = runNo.getAndIncrement();
 //                LOGGER.info("Putting for run: {}", run);
                     for (int i = 1; i <= 1_000; i++) {

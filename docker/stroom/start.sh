@@ -39,6 +39,8 @@ main() {
   java_opts="${java_opts} --add-opens java.base/java.nio=ALL-UNNAMED"
   java_opts="${java_opts} --add-opens java.base/sun.nio.ch=ALL-UNNAMED"
   java_opts="${java_opts} --add-opens java.base/java.lang=ALL-UNNAMED"
+  # lmdbjava calls LMDB through the Foreign Function and Memory API
+  java_opts="${java_opts} --enable-native-access=ALL-UNNAMED"
 
   echo "Starting stroom"
   echo "Commands:    [$*]"
