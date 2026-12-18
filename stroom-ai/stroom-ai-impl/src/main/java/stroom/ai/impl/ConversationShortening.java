@@ -210,7 +210,8 @@ final class ConversationShortening {
     ///    ask_user's, are never shortened this way: see [ReferenceResults#ANSWER_TOOLS]);
     /// 5. earlier steps, each put as a line or two in a note.
     ///
-    /// The latest step, and its latest result, are always kept, so the model can carry on from it.
+    /// The latest step, and all its results, are always kept, so the model can carry on from it: it hasn't read
+    /// them yet.
     ///
     /// @param conversation The conversation, changed in place.
     /// @param removed      Saves a removed result that no workspace file holds yet.
@@ -356,7 +357,8 @@ final class ConversationShortening {
     /// Replaces the text of the tool results in the conversation, except the latest ones, with a placeholder
     /// naming the workspace file that holds the result ([#removedResult(String)]): the file a large result was
     /// saved to when it was made ([ToolOutputs#savedPath(String)]), or else one it is saved to now. Short results
-    /// are left as they are.
+    /// are left as they are, and so are the results of the latest step, which the model hasn't read yet (seen in
+    /// chat 243: a parallel step's results, but its last, removed before the model read them, and read again).
     ///
     /// @param conversation   The conversation, changed in place.
     /// @param keep           How many of the latest tool results to leave as they are.
@@ -368,6 +370,11 @@ final class ConversationShortening {
                                   final int keep,
                                   final boolean spareReference,
                                   final RemovedResults removed) {
+        final List<Integer> steps = stepIndexes(conversation);
+        // The results after the latest step are its own.
+        final int latestStepResultsFrom = steps.isEmpty()
+                ? conversation.size()
+                : steps.getLast() + 1;
         final List<Integer> resultIndexes = new ArrayList<>();
         for (int i = 0; i < conversation.size(); i++) {
             if (conversation.get(i) instanceof ToolExecutionResultMessage) {
@@ -379,7 +386,8 @@ final class ConversationShortening {
             final int index = resultIndexes.get(i);
             final ToolExecutionResultMessage result = (ToolExecutionResultMessage) conversation.get(index);
             final String text = NullSafe.string(result.text());
-            if (text.length() > SHORTENED_MIN_CHARS
+            if (index < latestStepResultsFrom
+                && text.length() > SHORTENED_MIN_CHARS
                 && !isRemoved(text)
                 && !ReferenceResults.isAnswer(result)
                 && !(spareReference && ReferenceResults.isReference(result))) {

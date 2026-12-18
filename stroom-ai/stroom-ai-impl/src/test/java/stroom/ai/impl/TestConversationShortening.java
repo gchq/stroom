@@ -104,6 +104,33 @@ class TestConversationShortening {
     }
 
     @Test
+    void theLatestStepsResultsAreNeverRemoved() {
+        // Seen in chat 243: a parallel step's results, but its last, removed before the model had read them, and
+        // the calls made again.
+        final List<ChatMessage> conversation = new ArrayList<>(List.of(
+                UserMessage.from("q"),
+                AiMessage.from("Looking", List.of(request("1", "{}"))),
+                ToolExecutionResultMessage.from("1", "t", "w".repeat(1_000)),
+                AiMessage.from("Reading three", List.of(request("2", "{}"), request("3", "{}"),
+                        request("4", "{}"))),
+                ToolExecutionResultMessage.from("2", "t", "x".repeat(1_000)),
+                ToolExecutionResultMessage.from("3", "read_document", "y".repeat(1_000)),
+                ToolExecutionResultMessage.from("4", "t", "z".repeat(1_000))));
+
+        // Down to what is never removed this way.
+        int shortened = 1;
+        while (shortened > 0) {
+            shortened = ConversationShortening.shrinkKeepingSteps(conversation, NO_FILES);
+        }
+
+        assertThat(((ToolExecutionResultMessage) conversation.get(2)).text())
+                .isEqualTo(ConversationShortening.SHORTENED_RESULT);
+        assertThat(conversation.subList(4, 7))
+                .extracting(m -> ((ToolExecutionResultMessage) m).text())
+                .containsExactly("x".repeat(1_000), "y".repeat(1_000), "z".repeat(1_000));
+    }
+
+    @Test
     void whatIsGivenToBeSummarisedIsLimitedToTheLatestStepsThatFit() {
         final List<ChatMessage> conversation = new ArrayList<>(List.of(UserMessage.from("q")));
         for (int n = 1; n <= 100; n++) {
