@@ -70,7 +70,6 @@ import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -85,12 +84,12 @@ import java.util.SortedMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-@Singleton // Because of currentVolumeMap
-// We hold a cache of volumes by volGroup so we have to handle both
+@Singleton // Because of the volume selectors, most of which keep state, e.g. for round-robin.
+// The selectors are kept by volume group, so changes to volumes and groups are handled.
 @EntityEventHandler(type = IndexVolumeServiceImpl.ENTITY_TYPE, action = {
         EntityAction.UPDATE,
         EntityAction.CREATE,
@@ -125,8 +124,11 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
     private final Provider<TargetNodeSetFactory> targetNodeSetFactoryProvider;
     private final SharedVolumeChecker sharedVolumeChecker = new SharedVolumeChecker();
 
-    // Holds map of groupName|nodeName => index vols but only entries for this node
-    private final AtomicReference<VolumeMap> currentVolumeMap = new AtomicReference<>();
+    // One rescan at a time. Another caller skips rather than waits, as a scan can be held up for good by a volume
+    // that has hung. Volume selection reads the database, so is never held up by a scan.
+    private final ReentrantLock rescanLock = new ReentrantLock();
+    // Not this object's monitor, so that a selector is replaced without waiting for anything else.
+    private final Object selectorLock = new Object();
 
     @Inject
     IndexVolumeServiceImpl(final IndexVolumeDao indexVolumeDao,
@@ -535,10 +537,21 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
 
     @Override
     public void rescan() {
-        internalRescan();
+        if (!rescanLock.tryLock()) {
+            LOGGER.info("Not rescanning the index volumes of node {} as a rescan is already running, e.g. one "
+                        + "held up by a volume that has hung", nodeInfo.getThisNodeName());
+            return;
+        }
+        try {
+            internalRescan();
+        } finally {
+            rescanLock.unlock();
+        }
     }
 
-    private synchronized VolumeMap internalRescan() {
+    // Stores the size of each volume this node uses, as seen from this node. Volume selection reads the stored
+    // state, and never waits for this file IO (D6).
+    private void internalRescan() {
         final TaskContext taskContext = taskContextFactory.current();
         // Update the index stats for all indexes belonging to this node so all
         // nodes can pile in and do this at the same time
@@ -561,19 +574,6 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
             recordStats(volume);
         }
         checkSharedVolumes(volumes, nodeName);
-
-        taskContext.info(() -> "Caching index volumes for node " + nodeName);
-        // Now cache the index vols for THIS node only, grouped by vol group name
-        final VolumeMap newMap = new VolumeMap(
-                System.currentTimeMillis(),
-                nodeName,
-                indexVolumeDao.getVolumesOnNodeGrouped(nodeName));
-
-        final VolumeMap currentList = currentVolumeMap.get();
-        if (currentList == null || currentList.createTime < newMap.createTime) {
-            currentVolumeMap.set(newMap);
-        }
-        return newMap;
     }
 
     // Look for signs that a volume marked as shared is in fact a disk that only this node can see.
@@ -716,7 +716,6 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
                     LOGGER.info("Clearing index volume {}", volume.getPath());
                     FileUtil.deleteContents(Paths.get(getAbsVolumePath(volume)));
                 });
-        clearCurrentVolumeMap();
     }
 
     @Override
@@ -734,14 +733,9 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
         // Make sure the default group and vols exist
         indexVolumeGroupService.ensureDefaultVolumes();
 
-        if (nodeInfo.getThisNodeName().equals(nodeName)) {
-            // we can check local vol map
-            indexVolumes = getCurrentVolumeMap().getVolumes(groupName, nodeName)
-                    .orElseGet(() -> indexVolumeDao.getVolumesInGroupOnNode(groupName, nodeName));
-        } else {
-            // Not this node so have to read the DB
-            indexVolumes = indexVolumeDao.getVolumesInGroupOnNode(groupName, nodeName);
-        }
+        // Read from the database each time, as a shard's row is written there next anyway, so that a volume the
+        // operator has made inactive, moved or deleted is never chosen, and no rescan's file IO is waited for.
+        indexVolumes = indexVolumeDao.getVolumesInGroupOnNode(groupName, nodeName);
 
         indexVolumes = preferSharedVolumes(removeIneligibleVolumes(indexVolumes));
         if (!indexVolumes.isEmpty()) {
@@ -821,28 +815,10 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
                 : sharedVolumes;
     }
 
-    private VolumeMap getCurrentVolumeMap() {
-        VolumeMap volumeMap = currentVolumeMap.get();
-        if (volumeMap == null) {
-            synchronized (this) {
-                volumeMap = currentVolumeMap.get();
-                if (volumeMap == null) {
-                    volumeMap = internalRescan();
-                    currentVolumeMap.set(volumeMap);
-                }
-            }
-        }
-        return volumeMap;
-    }
-
     @Override
     public void onChange(final EntityEvent event) {
         LOGGER.debug("onChange() - event: {}", event);
         if (event != null) {
-            // Simpler to just clear it all out and reload.
-            // Index volume changes are pretty rare.
-            // This map needs to be cleared for index or group changes.
-            clearCurrentVolumeMap();
             final String type = NullSafe.get(event, EntityEvent::getDocRef, DocRef::getType);
 
             final EntityAction action = event.getAction();
@@ -865,13 +841,7 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
         }
     }
 
-    private synchronized void clearCurrentVolumeMap() {
-        LOGGER.debug("Clearing currentVolumeMap");
-        currentVolumeMap.set(null);
-    }
-
     private void fireChange(final EntityAction action) {
-        clearCurrentVolumeMap();
         if (entityEventBusProvider != null) {
             try {
                 final EntityEventBus entityEventBus = entityEventBusProvider.get();
@@ -898,7 +868,7 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
         }
 
         if (!currentSelector.getName().equals(requiredSelectorName)) {
-            synchronized (this) {
+            synchronized (selectorLock) {
                 currentSelector = volGroupNodeToVolSelectorCache.get(volGroupNode);
                 // Retest under lock
                 if (!currentSelector.getName().equals(requiredSelectorName)) {
@@ -913,9 +883,10 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
 
     @Override
     public SystemInfoResult getSystemInfo() {
-        final VolumeMap volumeMap = securityContext.asProcessingUserResult(this::getCurrentVolumeMap);
+        final Map<String, List<IndexVolume>> volumesByGroup = securityContext.asProcessingUserResult(
+                () -> indexVolumeDao.getVolumesOnNodeGrouped(nodeInfo.getThisNodeName()));
 
-        final Map<VolGroupNode, List<Map<String, Object>>> volInfoMap = volumeMap.getGroupNameToVolumesMap()
+        final Map<String, List<Map<String, Object>>> volInfoMap = volumesByGroup
                 .entrySet()
                 .stream()
                 .collect(Collectors.toMap(
@@ -942,50 +913,12 @@ public class IndexVolumeServiceImpl implements IndexVolumeService, Clearable, En
 
         return SystemInfoResult.builder(this)
                 .addDetail("volumeSelector", volumeConfigProvider.get().getVolumeSelector())
-                .addDetail("volumeListCreateTime", DateUtil.createNormalDateTimeString(volumeMap.getCreateTime()))
                 .addDetail("volumeGroups", volInfoMap)
                 .addDetail("sharedVolumesNotSeenByNodes", sharedVolumeChecker.getProblems())
                 .build();
     }
 
     // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-    private static class VolumeMap {
-
-        private final long createTime;
-        private final Map<VolGroupNode, List<IndexVolume>> groupNameToVolumesMap;
-
-        VolumeMap(final long createTime,
-                  final String nodeName,
-                  final Map<String, List<IndexVolume>> groupNameToVolumesMap) {
-            this.createTime = createTime;
-            this.groupNameToVolumesMap = groupNameToVolumesMap.entrySet()
-                    .stream()
-                    .collect(Collectors.toMap(
-                            entry -> new VolGroupNode(entry.getKey(), nodeName),
-                            Entry::getValue));
-        }
-
-        public Map<VolGroupNode, List<IndexVolume>> getGroupNameToVolumesMap() {
-            return groupNameToVolumesMap;
-        }
-
-        public Optional<List<IndexVolume>> getVolumes(final String groupName, final String nodeName) {
-            return Optional.ofNullable(groupNameToVolumesMap.get(new VolGroupNode(groupName, nodeName)));
-        }
-
-        public long getCreateTime() {
-            return createTime;
-        }
-
-        @Override
-        public String toString() {
-            return "VolumeMap{" +
-                   "createTime=" + Instant.ofEpochMilli(createTime) +
-                   "groupNameToVolumesMap(size)=" + groupNameToVolumesMap.size() +
-                   '}';
-        }
-    }
 
     // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
