@@ -149,6 +149,8 @@ class ProcessingStatusTool extends AbstractBuiltInTool {
         final Map<Integer, Map<String, Integer>> byFilter = new HashMap<>();
         String tasksUnreadable = null;
         final Map<String, Boolean> feedViews = new HashMap<>();
+        final Map<String, Boolean> feedsMissing = new HashMap<>();
+        final Map<Integer, Integer> ofDeletedFeeds = new HashMap<>();
         for (final ProcessorFilter filter : filters) {
             // Each filter's own tasks: on a busy instance a page of every task in the system may not include them.
             final ExpressionOperator expression = ExpressionOperator.builder().op(Op.AND)
@@ -156,12 +158,18 @@ class ProcessingStatusTool extends AbstractBuiltInTool {
                     .build();
             final Map<String, Integer> counts = new LinkedHashMap<>();
             try {
+                // A task of a feed since deleted (by a build's tidy-up, say) still counts: no one can view that
+                // feed, but the filter's own progress is the user's to see, and left out it reads as never run.
                 final List<ProcessorTask> tasks = ProcessorTaskFinder.find(processorTaskServiceProvider.get(),
                         expression, MAX_TASKS_PER_FILTER, Integer.MAX_VALUE,
                         task -> feedViews.computeIfAbsent(NullSafe.string(task.getFeedName()),
-                                feedAccess::canView)).visible();
-                tasks.forEach(task -> counts.merge(NullSafe.getOrElse(task.getStatus(), TaskStatus::name, "null"),
-                        1, Integer::sum));
+                                feedAccess::canView) || isMissing(feedsMissing, task)).visible();
+                for (final ProcessorTask task : tasks) {
+                    counts.merge(NullSafe.getOrElse(task.getStatus(), TaskStatus::name, "null"), 1, Integer::sum);
+                    if (isMissing(feedsMissing, task)) {
+                        ofDeletedFeeds.merge(filter.getId(), 1, Integer::sum);
+                    }
+                }
             } catch (final RuntimeException e) {
                 // The filters are still worth having without their tasks.
                 tasksUnreadable = StreamSummaries.reason(e);
@@ -189,6 +197,7 @@ class ProcessingStatusTool extends AbstractBuiltInTool {
             entry.put("tracker", trackerMap);
             entry.put("tasks", counts);
             entry.put("finished", !counts.isEmpty() && outstanding == 0);
+            NullSafe.consume(ofDeletedFeeds.get(filter.getId()), count -> entry.put("tasks_of_deleted_feeds", count));
             result.add(entry);
         }
         final Map<String, Object> read = pipelineFeeds.pipelineFeeds(pipelineUuid, 0, filters);
@@ -219,5 +228,10 @@ class ProcessingStatusTool extends AbstractBuiltInTool {
                           + "each filter's tracker and profile, where its tasks wait, and the filters ahead of it)."
                         : null);
         return out;
+    }
+
+    // Whether the task's feed no longer exists, read once per feed.
+    private boolean isMissing(final Map<String, Boolean> feedsMissing, final ProcessorTask task) {
+        return feedsMissing.computeIfAbsent(NullSafe.string(task.getFeedName()), feedAccess::isMissing);
     }
 }

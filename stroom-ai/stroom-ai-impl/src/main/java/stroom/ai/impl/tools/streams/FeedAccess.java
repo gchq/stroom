@@ -58,4 +58,22 @@ public class FeedAccess {
             return false;
         }
     }
+
+    /// Whether no feed of this name exists any more, as for one deleted (by a build's tidy-up, say) after its
+    /// streams were processed. A feed the user can't view still exists, so this says nothing of what they can't see.
+    ///
+    /// @param name A feed's name.
+    /// @return True if no feed of this name can be found. False if one can, if the name is blank, or if the search
+    /// fails (failing closed).
+    public boolean isMissing(final String name) {
+        if (name == null || name.isBlank()) {
+            return false;
+        }
+        try {
+            return docFinderProvider.get().findByName(FeedDoc.TYPE, name).isEmpty();
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> "Unable to find the feed " + name, e);
+            return false;
+        }
+    }
 }

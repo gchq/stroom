@@ -111,6 +111,26 @@ class TestProcessingStatusTool {
     }
 
     @Test
+    void tasksOfAFeedSinceDeletedStillCount() {
+        // Chat 243: a promotion's tidy-up deleted the test feed after its build filter had finished; the filter
+        // then read as never run, and the agent offered to enable it again.
+        Mockito.when(feedAccess.isMissing("TEST")).thenReturn(true);
+        Mockito.when(taskService.find(Mockito.any(ExpressionCriteria.class))).thenAnswer(invocation -> {
+            final ExpressionCriteria criteria = invocation.getArgument(0);
+            return criteria.getPageRequest().getOffset() > 0
+                    ? ResultPage.empty()
+                    : new ResultPage<>(List.of(task(TaskStatus.COMPLETE, "TEST"), task(TaskStatus.COMPLETE, "TEST"),
+                            task(TaskStatus.QUEUED, "SECRET")));
+        });
+
+        final Map<?, ?> filter = (Map<?, ?>) ((List<?>) tool.status("p", List.of(done)).get("filters")).getFirst();
+
+        assertThat(filter.get("tasks")).isEqualTo(Map.of("COMPLETE", 2));
+        assertThat(filter.get("finished")).isEqualTo(true);
+        assertThat(filter.get("tasks_of_deleted_feeds")).isEqualTo(2);
+    }
+
+    @Test
     void tasksThatCantBeReadLeaveTheFiltersWorthHaving() {
         Mockito.doThrow(new IllegalStateException("no tasks")).when(taskService)
                 .find(Mockito.any(ExpressionCriteria.class));

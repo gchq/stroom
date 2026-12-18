@@ -7154,14 +7154,16 @@ pipelines each waited out two timeouts with every task complete).
 
 ### `processing_status`
 
-Processing · read-only · requires Manage Processors; checks View on the pipeline; only tasks of feeds the user may view
-are counted · chat group processing · Classes: `ProcessingStatusTool`, `ProcessorFilterAccess`, `ProcessorTaskFinder`,
+Processing · read-only · requires Manage Processors; checks View on the pipeline; only tasks of feeds the user may view,
+or of feeds since deleted, are counted · chat group processing · Classes: `ProcessingStatusTool`, `ProcessorFilterAccess`, `ProcessorTaskFinder`,
 `PipelineFeeds`
 
 A pipeline's processor filters and their progress, without judging them: each filter's `id`, `enabled`, `priority`,
 `selects` (its terms), `feeds` (through dictionaries and stream ids too: `feeds_from_dictionaries`, `output_of`),
 `tracker` (`status`, `streams_matched`, `events`, `message`), `tasks` counted by status, and `finished` (tasks exist and
-none is outstanding). Each filter's own tasks are read by its id with the paged reader `processor_tasks` uses (up to
+none is outstanding), with `tasks_of_deleted_feeds` when some of the counted tasks are of a feed since deleted (as a
+promotion's tidy-up deletes its test feed, after the build filters finished): left out, such a filter read as never run.
+Each filter's own tasks are read by its id with the paged reader `processor_tasks` uses (up to
 1,000 a filter), because on a busy instance a page of every task in the system may not include them. It is the build
 plan's quick progress check, and `wait_for_processing` reads it each poll; `explain_processing` diagnoses why.
 
