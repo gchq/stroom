@@ -18,6 +18,8 @@ package stroom.query.common.v2;
 
 import stroom.bytebuffer.impl6.ByteBufferFactory;
 import stroom.dictionary.api.WordListProvider;
+import stroom.lmdb.buffer.BufferKeyRange;
+import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.lmdb2.LmdbDb;
 import stroom.lmdb2.LmdbEnv;
 import stroom.lmdb2.ReadTxn;
@@ -60,10 +62,8 @@ import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 import jakarta.inject.Provider;
-import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Env.MapFullException;
 import org.lmdbjava.EnvFlags;
-import org.lmdbjava.KeyRange;
 import org.lmdbjava.LmdbException;
 import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
@@ -765,7 +765,7 @@ public class LmdbDataStore implements DataStore {
                 deleteCommand.getParentKey(), deleteCommand.getTimeFilter(), keyRange -> {
                     final boolean[] rowsDeleted = new boolean[1];
                     storedWindowExtent.beginCommit();
-                    try (final Stream<KeyVal<ByteBuffer>> stream = db.stream(writeTxn, keyRange)) {
+                    try (final Stream<BufferKeyVal> stream = db.stream(writeTxn, keyRange)) {
                         stream.forEach(entry -> {
                             final ByteBuffer keyBuffer = entry.key();
                             if (keyBuffer.limit() > 1) {
@@ -1352,7 +1352,7 @@ public class LmdbDataStore implements DataStore {
                            iterator.hasNext() &&
                            !Thread.currentThread().isInterrupted()) {
 
-                        final KeyVal<ByteBuffer> keyVal = iterator.next();
+                        final BufferKeyVal keyVal = iterator.next();
                         final ByteBuffer keyBuffer = keyVal.key();
                         final ByteBuffer valueBuffer = keyVal.val();
 
@@ -1503,7 +1503,7 @@ public class LmdbDataStore implements DataStore {
                 final AtomicLong totalRowCount = new AtomicLong();
                 while (iterator.hasNext()
                        && !Thread.currentThread().isInterrupted()) {
-                    final KeyVal<ByteBuffer> keyVal = iterator.next();
+                    final BufferKeyVal keyVal = iterator.next();
 
                     final ByteBuffer keyBuffer = keyVal.key();
                     final ByteBuffer valueBuffer = keyVal.val();
@@ -1605,13 +1605,13 @@ public class LmdbDataStore implements DataStore {
             this.timeFilter = timeFilter;
         }
 
-        public <R> R readResult(final KeyRange<ByteBuffer> keyRange,
-                                final Function<Iterator<KeyVal<ByteBuffer>>, R> iteratorConsumer) {
+        public <R> R readResult(final BufferKeyRange keyRange,
+                                final Function<Iterator<BufferKeyVal>, R> iteratorConsumer) {
             return db.iterateResult(readTxn, keyRange, iteratorConsumer);
         }
 
-        public void read(final KeyRange<ByteBuffer> keyRange,
-                         final Consumer<Iterator<KeyVal<ByteBuffer>>> iteratorConsumer) {
+        public void read(final BufferKeyRange keyRange,
+                         final Consumer<Iterator<BufferKeyVal>> iteratorConsumer) {
             db.iterate(readTxn, keyRange, iteratorConsumer);
         }
 

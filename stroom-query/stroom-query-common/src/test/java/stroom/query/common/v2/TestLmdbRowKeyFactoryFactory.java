@@ -18,6 +18,9 @@ package stroom.query.common.v2;
 
 import stroom.bytebuffer.impl6.ByteBufferFactory;
 import stroom.bytebuffer.impl6.SimpleByteBufferFactory;
+import stroom.lmdb.buffer.BufferCursorIterable;
+import stroom.lmdb.buffer.BufferDbi;
+import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.query.api.Column;
 import stroom.query.api.TimeFilter;
 import stroom.query.language.functions.ExpressionContext;
@@ -29,9 +32,6 @@ import stroom.util.io.ByteSize;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.lmdbjava.CursorIterable;
-import org.lmdbjava.CursorIterable.KeyVal;
-import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
 import org.lmdbjava.Txn;
@@ -156,15 +156,15 @@ public class TestLmdbRowKeyFactoryFactory {
                 childKey(childDepth, groupHash - 1, 7L),
                 childKey(childDepth, groupHash + 1, 7L));
 
-        try (final Env<ByteBuffer> env = Env.builder()
+        try (final Env env = Env.builder()
                 .mapSize(ByteSize.ofMebibytes(1).getBytes())
                 .open(tempDir)) {
-            final Dbi<ByteBuffer> dbi = env.dbiBuilder()
+            final BufferDbi dbi = new BufferDbi(env.dbiBuilder()
                     .name("test")
                     .defaultComparator()
                     .flags(DbiFlags.MDB_CREATE)
-                    .open();
-            try (final Txn<ByteBuffer> txn = env.txnWrite()) {
+                    .open());
+            try (final Txn txn = env.txnWrite()) {
                 for (final String key : concat(children, others)) {
                     dbi.put(txn, direct(HEX.parseHex(key)), ByteBuffer.allocateDirect(0));
                 }
@@ -173,9 +173,9 @@ public class TestLmdbRowKeyFactoryFactory {
 
             final List<String> found = new ArrayList<>();
             keyFactory.createChildKeyRange(parent, keyRange -> {
-                try (final Txn<ByteBuffer> txn = env.txnRead();
-                        final CursorIterable<ByteBuffer> iterable = dbi.iterate(txn, keyRange)) {
-                    for (final KeyVal<ByteBuffer> keyVal : iterable) {
+                try (final Txn txn = env.txnRead();
+                        final BufferCursorIterable iterable = dbi.iterate(txn, keyRange)) {
+                    for (final BufferKeyVal keyVal : iterable) {
                         final byte[] bytes = new byte[keyVal.key().remaining()];
                         keyVal.key().duplicate().get(bytes);
                         found.add(HEX.formatHex(bytes));

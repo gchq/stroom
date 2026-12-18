@@ -17,6 +17,8 @@
 package stroom.query.common.v2;
 
 import stroom.bytebuffer.impl6.ByteBufferFactory;
+import stroom.lmdb.buffer.BufferCursorIterable;
+import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.lmdb2.LmdbDb;
 import stroom.lmdb2.WriteTxn;
 import stroom.query.api.QueryKey;
@@ -29,8 +31,6 @@ import stroom.util.logging.SimpleMetrics;
 import com.esotericsoftware.kryo.KryoException;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
-import org.lmdbjava.CursorIterable;
-import org.lmdbjava.CursorIterable.KeyVal;
 
 import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
@@ -200,10 +200,10 @@ public class LmdbPayloadCreator {
                 long size = 0;
                 long count = 0;
 
-                try (final CursorIterable<ByteBuffer> entries = db.getDbi().iterate(writeTxn.get())) {
-                    final Iterator<KeyVal<ByteBuffer>> iterator = entries.iterator();
+                try (final BufferCursorIterable entries = db.getDbi().iterate(writeTxn.get())) {
+                    final Iterator<BufferKeyVal> iterator = entries.iterator();
                     while (iterator.hasNext()) {
-                        final KeyVal<ByteBuffer> entry = iterator.next();
+                        final BufferKeyVal entry = iterator.next();
                         final ByteBuffer keyBuffer = entry.key();
                         final ByteBuffer valBuffer = entry.val();
 
@@ -240,8 +240,8 @@ public class LmdbPayloadCreator {
                 final PayloadOutput payloadOutput = new PayloadOutput(minPayloadSize);
                 writeSpan(payloadOutput, span);
                 long count = 0;
-                try (final CursorIterable<ByteBuffer> entries = db.getDbi().iterate(writeTxn.get())) {
-                    for (final KeyVal<ByteBuffer> entry : entries) {
+                try (final BufferCursorIterable entries = db.getDbi().iterate(writeTxn.get())) {
+                    for (final BufferKeyVal entry : entries) {
                         final ByteBuffer keyBuffer = entry.key();
                         final ByteBuffer valBuffer = entry.val();
                         count++;

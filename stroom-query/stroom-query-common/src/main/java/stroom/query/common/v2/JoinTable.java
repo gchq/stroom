@@ -17,6 +17,9 @@
 package stroom.query.common.v2;
 
 import stroom.lmdb.LmdbIteration;
+import stroom.lmdb.buffer.BufferCursorIterable;
+import stroom.lmdb.buffer.BufferKeyRange;
+import stroom.lmdb.buffer.BufferKeyVal;
 import stroom.lmdb2.LmdbDb;
 import stroom.lmdb2.LmdbEnv;
 import stroom.lmdb2.ReadTxn;
@@ -32,10 +35,7 @@ import stroom.util.logging.LambdaLoggerFactory;
 import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.Output;
 import net.openhft.hashing.LongHashFunction;
-import org.lmdbjava.CursorIterable;
-import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.EnvFlags;
-import org.lmdbjava.KeyRange;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -256,7 +256,7 @@ public final class JoinTable implements AutoCloseable {
         prefix.clear();
         prefix.putLong(hash(key));
         prefix.flip();
-        final KeyRange<ByteBuffer> keyRange = KeyRange.prefix(prefix);
+        final BufferKeyRange keyRange = BufferKeyRange.prefix(prefix);
         final int[] count = {0};
         read(keyRange, entry -> {
             try (final KryoDataReader reader = new KryoDataReader(new ByteBufferInput(entry.val()))) {
@@ -277,13 +277,13 @@ public final class JoinTable implements AutoCloseable {
 
     // Reads the entries in the key range, in key order, in one read transaction, passing each to the
     // reader until it returns false or there are no more. The table can't be closed while they are read.
-    private void read(final KeyRange<ByteBuffer> keyRange, final Predicate<KeyVal<ByteBuffer>> reader) {
+    private void read(final BufferKeyRange keyRange, final Predicate<BufferKeyVal> reader) {
         closeLock.readLock().lock();
         try {
             checkNotClosed();
             try (final ReadTxn readTxn = env.readTxn();
-                    final CursorIterable<ByteBuffer> iterable = db.getDbi().iterate(readTxn.get(), keyRange)) {
-                final Iterator<KeyVal<ByteBuffer>> iterator = LmdbIteration.iterator(iterable);
+                    final BufferCursorIterable iterable = db.getDbi().iterate(readTxn.get(), keyRange)) {
+                final Iterator<BufferKeyVal> iterator = LmdbIteration.iterator(iterable);
                 boolean more = true;
                 while (more && iterator.hasNext()) {
                     more = reader.test(iterator.next());
@@ -401,9 +401,9 @@ public final class JoinTable implements AutoCloseable {
 
     // Reads up to a batch of rows, in key order, after the given LMDB key, or from the start.
     private List<RowEntry> readBatch(final ByteBuffer after) {
-        final KeyRange<ByteBuffer> keyRange = after == null
-                ? KeyRange.all()
-                : KeyRange.builder().startExclusive(after).build();
+        final BufferKeyRange keyRange = after == null
+                ? BufferKeyRange.all()
+                : BufferKeyRange.builder().startExclusive(after).build();
         final List<RowEntry> batch = new ArrayList<>(ROWS_PER_BATCH);
         read(keyRange, entry -> {
             // LMDB's buffers are only valid in the transaction, so the key is copied.
