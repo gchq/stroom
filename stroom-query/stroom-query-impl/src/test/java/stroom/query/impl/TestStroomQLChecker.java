@@ -498,6 +498,34 @@ class TestStroomQLChecker {
         assertThat(fixes).containsExactly(new Fix(DOC, "time range", "from 'day() - 1w'", "from day() - 1w"));
     }
 
+    /// A query and an expression have their text fixed, and are found to be right as fixed.
+    @Test
+    void testFixText() {
+        final SavedQueryContent query = SavedQueryContent.query(DOC, null,
+                "from Events where UserId = 'a' and UserId = 'b' or UserId = 'c' "
+                + "eval Hour = floorTime(EventTime, 'PT1H') select Hour");
+        final SavedQueryContent expression = SavedQueryContent.expression(DOC, "column 'Missing'",
+                "if(${UserId} = null(), 'none', ${UserId})");
+        final List<SavedQueryContent> given = new ArrayList<>();
+        final SavedQueryContentProvider provider = rewriter -> {
+            given.add(rewriter.apply(query));
+            given.add(rewriter.apply(expression));
+        };
+
+        final Report report = checker(Set.of(provider), criteria -> ResultPage.empty()).fix(true);
+
+        assertThat(given).extracting(SavedQueryContent::text).containsExactly(
+                "from Events where (UserId = 'a' and UserId = 'b') or UserId = 'c' "
+                + "eval Hour = floorTime(EventTime, toDuration('PT1H')) select Hour",
+                "if(${UserId} is null, 'none', ${UserId})");
+        assertThat(report.fixes()).extracting(Fix::now).containsExactly(
+                "(UserId = 'a' and UserId = 'b') or UserId = 'c'",
+                "floorTime(EventTime, toDuration('PT1H'))",
+                "${UserId} is null");
+        assertThat(report.findings()).isEmpty();
+        assertThat(report.complete()).isTrue();
+    }
+
     /// Fixes are listed, and the parts given back fixed, only when they are to be saved. What is found is of the
     /// parts as fixed.
     @Test

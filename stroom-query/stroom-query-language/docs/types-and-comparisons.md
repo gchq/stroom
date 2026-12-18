@@ -2167,6 +2167,28 @@ content can change its meaning, so the branch isn't run against real content unt
      started, so that other nodes hear of what is saved, and before the scheduled jobs. As the table is only a name, `UpgradeTasksImpl` names it rather
      than its jOOQ classes being generated, which would have rewritten the other generated tables of the module
      in a newer style.
+   - **How 9b was built**, 2026-12-18: `StroomQLTextFixes` fixes the text of a query or an expression by its parse
+     tree, replacing only the text that a fix changes, so that the rest, its spaces and comments, is kept, and fixes
+     inside one another are all made; text that doesn't read is left, as its check says why. `a and b or c` is given
+     the brackets that say how it is read, at each level. The text multiple of `floorTime()`, `ceilingTime()` or
+     `roundTime()` was read by `Duration.parse`, had to be at least a whole millisecond, and was counted in the time
+     zone from 1970, as a duration's multiples are now, whether it is less than a day or more, so each is cast with
+     `toDuration()`, keeping the author's text where the cast reads it as the same duration; `toPeriod()` isn't
+     used, as the text could only give days, and a period of whole weeks is counted from a Monday. Where the clocks
+     change, the function rounds as it now does a duration, which can differ from the old rounding on those days,
+     as `roundTime()` now goes to the nearer multiple by the real time between them. A multiple that wasn't a
+     literal, was given with a third argument, which the function didn't take, or is now too long for a duration is
+     left, and listed by the check. `x = null()` and `x == null()` become `x is null`, and `x != null()`
+     `x is not null`, with `null()` on either side, the operator and `null()` being all that is replaced when
+     `null()` is second; a bare `null`, which a `where` read as text, a chain such as `x = y = null()`, and
+     `null() = null()` are left. The fixes are made to the queries and expressions that
+     `SavedQueryContentProvider` gives, so to those of query documents, rules, reports, dashboards and views.
+     Decided in review, 2026-12-18: a select item with no name, which is named by its text, with its column's ID
+     made from the name, is given its old text as its name, as `floorTime(t, toDuration('PT1H')) as
+     'floorTime(t, \'PT1H\')'`, when it is fixed, so that the table settings, rules, selection filter and
+     duplicate check columns saved with the query still find its column; and a comparison with `null()` in `where`,
+     `having` or `filter` is left, as the old reader refused a function there, so it never ran and has no meaning to
+     keep.
 
 Left for later, in no stage yet:
 

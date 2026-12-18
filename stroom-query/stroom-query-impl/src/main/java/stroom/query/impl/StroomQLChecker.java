@@ -245,13 +245,21 @@ public class StroomQLChecker {
                             ? content
                             : content.withTimeRange(timeRange);
                 }
-                case QUERY, EXPRESSION, UNREADABLE, UNSAVED -> content;
+                case QUERY -> fixedText(content, StroomQLTextFixes.fixQuery(content.text(), listener));
+                case EXPRESSION -> fixedText(content, StroomQLTextFixes.fixExpression(content.text(), listener));
+                case UNREADABLE, UNSAVED -> content;
             };
         } catch (final RuntimeException e) {
             // What can't be fixed is left as it is, and the check of it says why.
             LOGGER.debug(e::getMessage, e);
             return content;
         }
+    }
+
+    private static SavedQueryContent fixedText(final SavedQueryContent content, final String text) {
+        return Objects.equals(text, content.text())
+                ? content
+                : content.withText(text);
     }
 
     /// Checks one part of something saved.
