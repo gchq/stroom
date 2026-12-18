@@ -136,9 +136,10 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
                 .satisfies(form -> {
                     // A set of one read as one (seen in chat 222).
                     assertThat(form.message()).startsWith("Accept the 1 event type,");
-                    assertThat(map(map(form.requestedSchema(), "properties"), "amendments"))
-                            .containsEntry("examples", List.of("Accept the 1 event type"))
-                            .doesNotContainKey("default");
+                    // The acceptance chosen to start, another answer showing the box for the user's own
+                    // (2026-12-18).
+                    assertThat(McpTestClient.choices(map(map(form.requestedSchema(), "properties"), "amendments")))
+                            .containsExactly("Accept the 1 event type", "Another answer");
                 });
         assertThat(String.valueOf(confirmed.get("hint"))).contains("No sampled record is uncatalogued");
         assertThat(map(catalogueOf(build), "catch_all")).containsEntry("status", "confirmed");

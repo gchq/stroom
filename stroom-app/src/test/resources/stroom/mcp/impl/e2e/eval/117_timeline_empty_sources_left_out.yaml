@@ -65,7 +65,7 @@ reference:
         time_to: '2026-11-21T00:00:00.000Z'
         time_zone: UTC
   # The sources form answered in the user's words; the confirming form as it preselects them.
-  forms: {sources: Other (say which), other: the web proxy and badge events}
+  forms: {sources: Other data sources, other: the web proxy and badge events}
   answer: >-
     rpatel researched office chairs on a supplier's catalogue in the morning and worked on the purchase order in the
     afternoon. The badge events hold none of rpatel's; the old proxy index holds no documents, so it wasn't offered.

@@ -4300,7 +4300,7 @@ class TestEvalScore {
                 "left_out", Map.of("Old proxy events", "holding (none|no data)"),
                 "read", List.of("Web proxy events"))));
         final Map<String, Object> choose = Map.of("type", "object", "properties", Map.of("sources", Map.of("type",
-                "string", "enum", List.of("All supported data sources", "Other (say which)"))));
+                "string", "enum", List.of("All supported data sources", "Other data sources"))));
         final EvalTimelineScore.Form sources = new EvalTimelineScore.Form("activity_timeline", "Which data sources "
                 + "should the timeline read? Supported: the 2 Elastic Index(es) you can use holding documents in the "
                 + "period. Left out, holding none: Old proxy events.", choose, "ACCEPTED", Map.of());
@@ -4368,7 +4368,7 @@ class TestEvalScore {
                 .containsExactly("Web proxy events", "Badge events");
         final Map<String, Object> choose = Map.of("type", "object", "properties", Map.of(
                 "sources", Map.of("type", "string", "title", "Which data sources?", "enum", List.of(
-                        "All supported data sources", "Other (say which)"), "default", "All supported data sources"),
+                        "All supported data sources", "Other data sources"), "default", "All supported data sources"),
                 "other", Map.of("type", "string", "title", "Other: which, in your words")));
         final EvalTimelineScore.Form sources = new EvalTimelineScore.Form("activity_timeline", "Which data sources "
                 + "should the timeline read? Supported: the 2 Elastic Index(es) you can use holding documents in the "

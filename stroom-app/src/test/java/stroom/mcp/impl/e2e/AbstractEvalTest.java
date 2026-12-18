@@ -1417,8 +1417,33 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     content.put(name, formValue(agreed.get(name)));
                 }
             }
+            typedAsTheUserTypesIt(fields, content);
         }
         return content;
+    }
+
+    // An answer that is none of its choice's options, where the choice's last option shows a box to type in (the
+    // user's own answer, since 2026-12-18): that option chosen and the answer typed in its box, as a user gives it.
+    private static void typedAsTheUserTypesIt(final Map<?, ?> fields, final Map<String, String> content) {
+        fields.forEach((name, field) -> {
+            if (field instanceof final Map<?, ?> box
+                && box.get("x-stroom-typed-for") instanceof final Map<?, ?> typedFor
+                && typedFor.get("options") instanceof final List<?> revealing && !revealing.isEmpty()) {
+                final String target = String.valueOf(typedFor.get("field"));
+                final String given = content.get(target);
+                final List<String> options = fields.get(target) instanceof final Map<?, ?> choice
+                        ? McpTestClient.choices(choice)
+                        : null;
+                if (given != null && options != null && !options.isEmpty() && !options.contains(given)
+                    && !content.containsKey(String.valueOf(name))) {
+                    // The choice's last option where it shows the box, else the first that does.
+                    content.put(target, revealing.contains(options.getLast())
+                            ? options.getLast()
+                            : String.valueOf(revealing.getFirst()));
+                    content.put(String.valueOf(name), given);
+                }
+            }
+        });
     }
 
     // A form's value as the chat takes it: a choice of several values as a JSON list of them, else its text.

@@ -213,7 +213,7 @@ class TestAskStroomAiEmptySources extends AbstractAiIntegrationTest {
                 forms.put(text, options(form.schema()));
                 if (text.contains(SOURCES_FORM)) {
                     askStroomAIService.answerElicitation(new AnswerAiElicitationRequest(chat, message.getId(),
-                            "ACCEPT", Map.of("sources", "Other (say which)", "other", "zzqx")));
+                            "ACCEPT", Map.of("sources", "Other data sources", "other", "zzqx")));
                 } else {
                     askStroomAIService.answerElicitation(new AnswerAiElicitationRequest(chat, message.getId(),
                             "DECLINE", Map.of()));
