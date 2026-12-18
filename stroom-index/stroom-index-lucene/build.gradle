@@ -46,6 +46,8 @@ dependencies {
     implementation "org.apache.lucene:lucene-analysis-common:10.5.1"
     implementation "org.apache.lucene:lucene-memory:10.5.1"
     implementation "org.apache.lucene:lucene-queryparser:10.5.1"
+    // For FunctionMatchQuery, used to check vector similarity exactly.
+    implementation "org.apache.lucene:lucene-queries:10.5.1"
     implementation "org.apache.lucene:lucene-highlighter:10.5.1"
 
     // Needed to read shards written by older versions, e.g. 9.8.0

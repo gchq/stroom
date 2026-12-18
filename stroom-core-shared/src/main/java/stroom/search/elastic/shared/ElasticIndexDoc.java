@@ -65,6 +65,7 @@ import java.util.Set;
         "rerankTextFieldSuffix",
         "rerankScoreFieldSuffix",
         "rerankScoreMinimum",
+        "vectorSimilarityThreshold",
         "defaultExtractionPipeline",
         "fieldSettings",
         "retentionExpression"
@@ -149,6 +150,12 @@ public class ElasticIndexDoc extends AbstractDoc {
     @JsonProperty
     private final Float rerankScoreMinimum;
 
+    /// Legacy similarity threshold, from 0 to 1, for every `dense_vector` field, as set on 7.13.
+    /// Replaced by the per-field `similarityThreshold` in [#fieldSettings], to which it is migrated on read.
+    @Deprecated
+    @JsonProperty
+    private final Float vectorSimilarityThreshold;
+
     /**
      * Array of fields, populated at query time
      */
@@ -184,6 +191,7 @@ public class ElasticIndexDoc extends AbstractDoc {
             @JsonProperty("rerankTextFieldSuffix") final String rerankTextFieldSuffix,
             @JsonProperty("rerankScoreFieldSuffix") final String rerankScoreFieldSuffix,
             @JsonProperty("rerankScoreMinimum") final Float rerankScoreMinimum,
+            @JsonProperty("vectorSimilarityThreshold") final Float vectorSimilarityThreshold,
             @JsonProperty("defaultExtractionPipeline") final DocRef defaultExtractionPipeline,
             @JsonProperty("fieldSettings") final List<ElasticIndexFieldSettings> fieldSettings) {
         super(TYPE, uuid, name, version, createTimeMs, updateTimeMs, createUser, updateUser);
@@ -212,6 +220,7 @@ public class ElasticIndexDoc extends AbstractDoc {
                 ? null
                 : rerankScoreFieldSuffix;
         this.rerankScoreMinimum = rerankScoreMinimum;
+        this.vectorSimilarityThreshold = vectorSimilarityThreshold;
         this.defaultExtractionPipeline = defaultExtractionPipeline;
         this.fieldSettings = NullSafe.isEmptyCollection(fieldSettings)
                 ? null
@@ -278,6 +287,12 @@ public class ElasticIndexDoc extends AbstractDoc {
         return rerankScoreMinimum;
     }
 
+    /// @return The legacy, doc-level similarity threshold, from 0 to 1, or `null` if none is set.
+    @Deprecated
+    public Float getVectorSimilarityThreshold() {
+        return vectorSimilarityThreshold;
+    }
+
     public DocRef getDefaultExtractionPipeline() {
         return defaultExtractionPipeline;
     }
@@ -327,7 +342,8 @@ public class ElasticIndexDoc extends AbstractDoc {
                rerankModelRef != null ||
                rerankTextFieldSuffix != null ||
                rerankScoreFieldSuffix != null ||
-               rerankScoreMinimum != null;
+               rerankScoreMinimum != null ||
+               vectorSimilarityThreshold != null;
     }
 
     @Override
@@ -349,6 +365,7 @@ public class ElasticIndexDoc extends AbstractDoc {
                Objects.equals(rerankTextFieldSuffix, that.rerankTextFieldSuffix) &&
                Objects.equals(rerankScoreFieldSuffix, that.rerankScoreFieldSuffix) &&
                Objects.equals(rerankScoreMinimum, that.rerankScoreMinimum) &&
+               Objects.equals(vectorSimilarityThreshold, that.vectorSimilarityThreshold) &&
                Objects.equals(fields, that.fields) &&
                Objects.equals(timeField, that.timeField) &&
                Objects.equals(defaultExtractionPipeline, that.defaultExtractionPipeline) &&
@@ -368,6 +385,7 @@ public class ElasticIndexDoc extends AbstractDoc {
                 rerankTextFieldSuffix,
                 rerankScoreFieldSuffix,
                 rerankScoreMinimum,
+                vectorSimilarityThreshold,
                 fields,
                 timeField,
                 defaultExtractionPipeline,
@@ -387,6 +405,7 @@ public class ElasticIndexDoc extends AbstractDoc {
                ", rerankTextFieldSuffix='" + rerankTextFieldSuffix + '\'' +
                ", rerankScoreFieldSuffix='" + rerankScoreFieldSuffix + '\'' +
                ", rerankScoreMinimum=" + rerankScoreMinimum +
+               ", vectorSimilarityThreshold=" + vectorSimilarityThreshold +
                ", fields=" + fields +
                ", timeField='" + timeField + '\'' +
                ", defaultExtractionPipeline=" + defaultExtractionPipeline +
@@ -418,6 +437,7 @@ public class ElasticIndexDoc extends AbstractDoc {
         private String rerankScoreFieldSuffix;
         private Float rerankScoreMinimum;
         private List<ElasticIndexFieldSettings> fieldSettings;
+        private Float vectorSimilarityThreshold;
 
         private Builder() {
         }
@@ -438,6 +458,7 @@ public class ElasticIndexDoc extends AbstractDoc {
             this.rerankScoreFieldSuffix = elasticIndexDoc.rerankScoreFieldSuffix;
             this.rerankScoreMinimum = elasticIndexDoc.rerankScoreMinimum;
             this.fieldSettings = elasticIndexDoc.fieldSettings;
+            this.vectorSimilarityThreshold = elasticIndexDoc.vectorSimilarityThreshold;
         }
 
         public Builder clusterRef(final DocRef clusterRef) {
@@ -514,6 +535,14 @@ public class ElasticIndexDoc extends AbstractDoc {
             return self();
         }
 
+        /// @param vectorSimilarityThreshold Legacy, doc-level similarity threshold, from 0 to 1, or `null` for none.
+        /// @return This builder.
+        @Deprecated
+        public Builder vectorSimilarityThreshold(final Float vectorSimilarityThreshold) {
+            this.vectorSimilarityThreshold = vectorSimilarityThreshold;
+            return self();
+        }
+
         /// @param fieldSettings the user-defined field settings
         /// @return this builder
         public Builder fieldSettings(final List<ElasticIndexFieldSettings> fieldSettings) {
@@ -530,6 +559,7 @@ public class ElasticIndexDoc extends AbstractDoc {
             this.rerankTextFieldSuffix = null;
             this.rerankScoreFieldSuffix = null;
             this.rerankScoreMinimum = null;
+            this.vectorSimilarityThreshold = null;
             return self();
         }
 
@@ -559,6 +589,7 @@ public class ElasticIndexDoc extends AbstractDoc {
                     rerankTextFieldSuffix,
                     rerankScoreFieldSuffix,
                     rerankScoreMinimum,
+                    vectorSimilarityThreshold,
                     defaultExtractionPipeline,
                     fieldSettings);
         }

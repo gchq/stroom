@@ -69,6 +69,10 @@ public class ElasticFieldSettingsViewImpl
     @UiField
     ValueSpinner nearestNeighbourCount;
     @UiField
+    TextBox similarityThreshold;
+    @UiField
+    Label similarityThresholdError;
+    @UiField
     SimplePanel rerankModel;
     @UiField
     ValueSpinner rerankBatchSize;
@@ -152,11 +156,13 @@ public class ElasticFieldSettingsViewImpl
 
     @Override
     public void setDenseVectorValues(final int nearestNeighbourCount,
+                                     final String similarityThreshold,
                                      final int rerankBatchSize,
                                      final String rerankTextField,
                                      final String rerankScoreField,
                                      final String rerankScoreMinimum) {
         this.nearestNeighbourCount.setValue(nearestNeighbourCount);
+        this.similarityThreshold.setValue(NullSafe.string(similarityThreshold));
         this.rerankBatchSize.setValue(rerankBatchSize);
         this.rerankTextField.setValue(rerankTextField);
         this.rerankScoreField.setValue(NullSafe.string(rerankScoreField));
@@ -166,6 +172,16 @@ public class ElasticFieldSettingsViewImpl
     @Override
     public int getNearestNeighbourCount() {
         return nearestNeighbourCount.getIntValue();
+    }
+
+    @Override
+    public String getSimilarityThresholdText() {
+        return similarityThreshold.getValue();
+    }
+
+    @Override
+    public void setSimilarityThresholdError(final String error) {
+        setMessage(similarityThresholdError, error);
     }
 
     @Override
@@ -196,6 +212,7 @@ public class ElasticFieldSettingsViewImpl
     @Override
     public void setDenseVectorEditable(final boolean editable) {
         nearestNeighbourCount.setEnabled(editable);
+        similarityThreshold.setEnabled(editable);
         rerankBatchSize.setEnabled(editable);
         rerankTextField.setEnabled(editable);
         rerankScoreField.setEnabled(editable);
@@ -226,6 +243,14 @@ public class ElasticFieldSettingsViewImpl
 
     @UiHandler("nearestNeighbourCount")
     void onNearestNeighbourCountChange(final ValueChangeEvent<Long> event) {
+        onDenseVectorChange();
+    }
+
+    /// Passes a change to the similarity threshold to the presenter.
+    ///
+    /// @param event the change
+    @UiHandler("similarityThreshold")
+    void onSimilarityThresholdChange(final ValueChangeEvent<String> event) {
         onDenseVectorChange();
     }
 

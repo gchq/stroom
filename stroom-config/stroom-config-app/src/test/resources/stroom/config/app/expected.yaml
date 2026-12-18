@@ -203,9 +203,11 @@ appConfig:
     warningThresholdPercentage: 90
   cluster:
     clusterCallIgnoreSSLHostnameVerifier: true
-    clusterCallReadTimeout: "PT30S"
+    clusterCallLongReadTimeout: "PT30M"
+    clusterCallReadTimeout: "PT1M"
     clusterCallUseLocal: true
     clusterResponseTimeout: "PT30S"
+    pingTimeout: "PT10S"
   clusterLock:
     db:
       connection:
@@ -714,6 +716,7 @@ appConfig:
         minItems: 0
         timeToIdle: "PT0S"
         timeToLive: "PT0S"
+      flushTimeout: "PT5M"
       indexShardWriterCache:
         expireAfterAccess: "PT1H"
         expireAfterWrite: null
@@ -721,6 +724,7 @@ appConfig:
         refreshAfterWrite: null
         statisticsMode: "INTERNAL"
       replacedCommitRetention: "PT30M"
+      shutdownTimeout: "PT10M"
       slowIndexWriteWarningThreshold: "PT1S"
   job:
     db:
@@ -1225,6 +1229,7 @@ appConfig:
     shard:
       maxDocIdQueueSize: 1000000
       maxThreadsPerTask: 5
+      maxVectorSimilarityChecks: 10000000
       nodeGroup: null
       remoteSearchResultCache:
         expireAfterAccess: "PT10M"

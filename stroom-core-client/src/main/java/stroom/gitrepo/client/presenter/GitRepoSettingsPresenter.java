@@ -202,6 +202,12 @@ public class GitRepoSettingsPresenter
     @Override
     public void onGitRepoPush(final TaskMonitorFactory taskMonitorFactory) {
 
+        // The server pushes the saved settings, so unsaved changes would be ignored
+        if (isDirty()) {
+            AlertEvent.fireWarn(this, "Save the Git settings before pushing.", null);
+            return;
+        }
+
         // Use the gitRepoDoc saved in the onRead() method, if available
         if (gitRepoDoc != null) {
             final ShowPopupEvent.Builder builder = ShowPopupEvent.builder(commitDialog);
@@ -270,6 +276,11 @@ public class GitRepoSettingsPresenter
      */
     @Override
     public void onGitRepoPull(final TaskMonitorFactory taskMonitorFactory) {
+        // The server pulls with the saved settings, so unsaved changes would be ignored
+        if (isDirty()) {
+            AlertEvent.fireWarn(this, "Save the Git settings before pulling.", null);
+            return;
+        }
         if (gitRepoDoc != null) {
             final GitRepoDoc doc = onWrite(gitRepoDoc);
             restFactory
@@ -303,6 +314,11 @@ public class GitRepoSettingsPresenter
      */
     @Override
     public void onCheckForUpdates(final TaskMonitorFactory taskMonitorFactory) {
+        // The server checks the saved settings, so unsaved changes would be ignored
+        if (isDirty()) {
+            AlertEvent.fireWarn(this, "Save the Git settings before checking for updates.", null);
+            return;
+        }
         if (gitRepoDoc != null) {
 
             final GitRepoDoc doc = onWrite(gitRepoDoc);

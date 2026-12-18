@@ -17,6 +17,7 @@
 package stroom.search.elastic;
 
 import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
 import stroom.query.api.datasource.FieldType;
 import stroom.search.elastic.shared.ElasticDenseVectorSettings;
 import stroom.search.elastic.shared.ElasticIndexDoc;
@@ -44,8 +45,8 @@ public final class ElasticVectorSettingsMigrator {
     }
 
     /// Copies the doc's legacy vector settings onto every `dense_vector` field that has no vector settings of its
-    /// own, then removes the legacy settings from the doc. If the doc has no embedding or rerank model, the legacy
-    /// settings are simply removed.
+    /// own, then removes the legacy settings from the doc. If the doc has no embedding model, rerank model or
+    /// similarity threshold, the legacy settings are simply removed.
     ///
     /// If the doc has no legacy settings, or none of the given fields is a `dense_vector` field (for example because
     /// the index mapping could not be read), the doc is returned unchanged, so the legacy settings are not lost.
@@ -58,7 +59,9 @@ public final class ElasticVectorSettingsMigrator {
         if (doc == null || !doc.hasLegacyVectorSettings()) {
             return doc;
         }
-        if (doc.getVectorGenerationModelRef() == null && doc.getRerankModelRef() == null) {
+        if (doc.getVectorGenerationModelRef() == null
+            && doc.getRerankModelRef() == null
+            && doc.getVectorSimilarityThreshold() == null) {
             // Older docs stored the default suffixes and score minimum even without any vector search models, so
             // there is nothing worth moving to the fields
             return doc.copy()
@@ -81,11 +84,11 @@ public final class ElasticVectorSettingsMigrator {
             final ElasticIndexFieldSettings existing = doc.findFieldSettings(fieldName);
             if (existing == null) {
                 fieldSettings.add(ElasticIndexFieldSettings.builder(fieldName)
-                        .denseVector(createDenseVectorSettings(doc, fieldName))
+                        .denseVector(createDenseVectorSettings(doc, vectorField))
                         .build());
             } else if (existing.getDenseVector() == null) {
                 fieldSettings.set(fieldSettings.indexOf(existing), existing.copy()
-                        .denseVector(createDenseVectorSettings(doc, fieldName))
+                        .denseVector(createDenseVectorSettings(doc, vectorField))
                         .build());
             }
         }
@@ -100,7 +103,13 @@ public final class ElasticVectorSettingsMigrator {
 
     @SuppressWarnings("deprecation")
     private static ElasticDenseVectorSettings createDenseVectorSettings(final ElasticIndexDoc doc,
-                                                                        final String vectorFieldName) {
+                                                                        final ElasticIndexField vectorField) {
+        final String vectorFieldName = vectorField.getFldName();
+        // The index's threshold was not used on maximum inner product fields, whose scores go above 1, and a
+        // field's own threshold cannot be set on one, so it is left off them
+        final boolean maximumInnerProduct = VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT.equals(NullSafe.get(
+                vectorField.getDenseVectorFieldConfig(),
+                DenseVectorFieldConfig::getVectorSimilarityFunction));
         // A nearest neighbour count of 0 leaves `k` unset, and a batch the size of a scroll page reranks each page in
         // one call, both as before the migration
         final DenseVectorFieldConfig config = DenseVectorFieldConfig.builder()
@@ -110,6 +119,9 @@ public final class ElasticVectorSettingsMigrator {
                 .rerankBatchSize(doc.getSearchScrollSize())
                 .rerankScoreMinimum(Objects.requireNonNullElse(
                         doc.getRerankScoreMinimum(), DenseVectorFieldConfig.DEFAULT_RERANK_SCORE_MINIMUM))
+                .similarityThreshold(maximumInnerProduct
+                        ? null
+                        : doc.getVectorSimilarityThreshold())
                 .build();
         final String textSuffix = Objects.requireNonNullElse(
                 doc.getRerankTextFieldSuffix(), ElasticIndexDoc.LEGACY_DEFAULT_RERANK_TEXT_FIELD_SUFFIX);

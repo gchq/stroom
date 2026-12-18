@@ -63,6 +63,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
@@ -70,6 +71,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -1015,6 +1017,59 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
         assertThat(searchResult.getTotalResults().intValue()).isEqualTo(20000);
 
         // dataStore2 is recorded, so teardown closes it before the @TempDir is deleted.
+    }
+
+    @Test
+    void testSyncAfterClose() {
+        final TableSettings tableSettings = TableSettings.builder()
+                .addColumns(Column.builder()
+                        .id("StreamId")
+                        .name("StreamId")
+                        .expression(ParamUtil.create("StreamId"))
+                        .format(Format.NUMBER)
+                        .build())
+                .addColumns(Column.builder()
+                        .id("EventId")
+                        .name("EventId")
+                        .expression(ParamUtil.create("EventId"))
+                        .format(Format.NUMBER)
+                        .build())
+                .addColumns(Column.builder()
+                        .id("EventTime")
+                        .name("EventTime")
+                        .expression(ParamUtil.create("EventTime"))
+                        .format(Format.DATE_TIME)
+                        .build())
+                .build();
+        final SearchRequestSource searchRequestSource = SearchRequestSource
+                .builder()
+                .sourceType(SourceType.TABLE_BUILDER_ANALYTIC)
+                .build();
+        final LmdbDataStore dataStore = record((LmdbDataStore)
+                create(
+                        searchRequestSource,
+                        new QueryKey(UUID.randomUUID().toString()),
+                        "0",
+                        tableSettings,
+                        createResultStoreConfig(),
+                        DataStoreSettings.createAnalyticStoreSettings(),
+                        "syncAfterClose"));
+
+        dataStore.accept(Val.of(ValLong.create(1), ValLong.create(1), ValLong.create(System.currentTimeMillis())));
+        assertThat(dataStore.sync().getStreamId())
+                .isEqualTo(1);
+
+        dataStore.close();
+
+        // The transfer has stopped so nothing will process the sync, which must fail rather
+        // than wait for ever. Run it on its own thread so a regression fails the test rather
+        // than hanging it.
+        final CompletableFuture<CurrentDbState> future = CompletableFuture.supplyAsync(dataStore::sync);
+        assertThat(future)
+                .failsWithin(Duration.ofSeconds(30))
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(IllegalStateException.class)
+                .withMessageContaining("transfer has stopped");
     }
 
     @Test

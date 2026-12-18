@@ -59,6 +59,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
@@ -414,8 +415,8 @@ class TestElasticSearchTaskHandlerWireMock {
         final List<RerankTarget> rerankTargets = List.of(new RerankTarget(
                 "content.vector", "content.text", "content.score", rerankModel, 0.8F, 1000));
 
-        handler().searchSlice(index(1, 10), rerankTargets, queryParams, null, coprocessors, resultStore,
-                valuesConsumer, errorConsumer, new AtomicLong(), client, 0, taskContext);
+        handler().searchSlice(index(1, 10), rerankTargets, Set.of(), queryParams, null, coprocessors, resultStore,
+                valuesConsumer, errorConsumer, new AtomicLong(), client, 0, taskContext, new HashSet<>());
 
         assertThat(captureError())
                 .isInstanceOf(UnsupportedOperationException.class)
@@ -429,8 +430,8 @@ class TestElasticSearchTaskHandlerWireMock {
         final AtomicLong hitCount = new AtomicLong();
         final Highlight highlightBuilder = Highlight.of(h -> h
                 .fields(NamedValue.of("host", HighlightField.of(f -> f))));
-        handler().searchSlice(index, List.of(), queryParams(), highlightBuilder, coprocessors, resultStore,
-                valuesConsumer, errorConsumer, hitCount, client, slice, taskContext);
+        handler().searchSlice(index, List.of(), Set.of(), queryParams(), highlightBuilder, coprocessors, resultStore,
+                valuesConsumer, errorConsumer, hitCount, client, slice, taskContext, new HashSet<>());
         return hitCount;
     }
 

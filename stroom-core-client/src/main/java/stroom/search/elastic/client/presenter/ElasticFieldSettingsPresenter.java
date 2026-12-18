@@ -22,6 +22,7 @@ import stroom.docref.DocRef;
 import stroom.explorer.client.presenter.DocSelectionBoxPresenter;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.query.api.datasource.ConditionSet;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.client.presenter.SimpleFieldSelectionListModel;
@@ -195,7 +196,22 @@ public class ElasticFieldSettingsPresenter
         getView().setRerankScoreMinimumError(scoreMinimum == null
                 ? ERROR_SCORE_MINIMUM
                 : null);
-        if (scoreMinimum == null) {
+        Float similarityThreshold = null;
+        String similarityThresholdError;
+        try {
+            similarityThreshold = DenseVectorFieldConfig.parseSimilarityThreshold(
+                    getView().getSimilarityThresholdText());
+            // The similarity function is read from the index mapping
+            similarityThresholdError = DenseVectorFieldConfig.checkSimilarityThreshold(
+                    similarityThreshold,
+                    NullSafe.get(row.getField(),
+                            ElasticIndexField::getDenseVectorFieldConfig,
+                            DenseVectorFieldConfig::getVectorSimilarityFunction));
+        } catch (final IllegalArgumentException e) {
+            similarityThresholdError = e.getMessage();
+        }
+        getView().setSimilarityThresholdError(similarityThresholdError);
+        if (scoreMinimum == null || similarityThresholdError != null) {
             return;
         }
 
@@ -206,7 +222,8 @@ public class ElasticFieldSettingsPresenter
                 getView().getRerankBatchSize(),
                 getView().getRerankTextField(),
                 getView().getRerankScoreField(),
-                scoreMinimum);
+                scoreMinimum,
+                similarityThreshold);
         final ElasticIndexFieldSettings existing = model.findSettings(row.getName());
         final ElasticDenseVectorSettings existingDenseVector = NullSafe.get(existing,
                 ElasticIndexFieldSettings::getDenseVector);
@@ -299,11 +316,13 @@ public class ElasticFieldSettingsPresenter
         }
         view.setRerankTextFieldOptions(textFields);
         view.setDenseVectorValues(values.getNearestNeighbourCount(),
+                NullSafe.getOrElse(values.getSimilarityThreshold(), String::valueOf, ""),
                 values.getRerankBatchSize(),
                 values.getRerankTextField(),
                 values.getRerankScoreField(),
                 ElasticFieldStatsSupport.formatDecimal(values.getRerankScoreMinimum(), 3));
         view.setRerankScoreMinimumError(null);
+        view.setSimilarityThresholdError(null);
 
         final boolean editable = !readOnly;
         embeddingModelPresenter.setEnabled(editable);
@@ -483,11 +502,13 @@ public class ElasticFieldSettingsPresenter
         void setRerankTextFieldOptions(List<String> fieldNames);
 
         /// @param nearestNeighbourCount the nearest neighbour count
+        /// @param similarityThreshold   the similarity threshold as text, or an empty string for none
         /// @param rerankBatchSize       the rerank batch size
         /// @param rerankTextField       the rerank text field, or `null`
         /// @param rerankScoreField      the score field name, or `null`
         /// @param rerankScoreMinimum    the rerank score minimum, as text
         void setDenseVectorValues(int nearestNeighbourCount,
+                                  String similarityThreshold,
                                   int rerankBatchSize,
                                   String rerankTextField,
                                   String rerankScoreField,
@@ -495,6 +516,12 @@ public class ElasticFieldSettingsPresenter
 
         /// @return the nearest neighbour count
         int getNearestNeighbourCount();
+
+        /// @return the similarity threshold as entered, which may be blank or not a number
+        String getSimilarityThresholdText();
+
+        /// @param error the reason the similarity threshold is not valid, or `null`
+        void setSimilarityThresholdError(String error);
 
         /// @return the rerank batch size
         int getRerankBatchSize();

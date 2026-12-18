@@ -25,6 +25,8 @@ import stroom.pipeline.PipelineStore;
 import stroom.pipeline.factory.PipelineDataHolderFactory;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.data.PipelineData;
+import stroom.pipeline.shared.data.PipelineDataBuilder;
+import stroom.pipeline.shared.data.PipelineDataUtil;
 import stroom.pipeline.shared.data.PipelineProperty;
 import stroom.pipeline.shared.stepping.PipelineStepRequest;
 import stroom.pipeline.shared.stepping.StepLocation;
@@ -40,6 +42,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -73,6 +76,15 @@ class TestSteppingScaleScenarios extends TranslationTest {
 
     private static final String FEED = "XML-EVENTS";
     private static final String EDITED_ELEMENT_ID = "translationFilter";
+    private static final String LOWER_ELEMENT_ID = "lowerFilter";
+    private static final String IDENTITY_XSLT = """
+            <?xml version="1.1" encoding="UTF-8"?>
+            <xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+              <xsl:template match="@*|node()">
+                <xsl:copy><xsl:apply-templates select="@*|node()"/></xsl:copy>
+              </xsl:template>
+            </xsl:stylesheet>
+            """;
     /** Big enough that a sweep takes seconds, so a step issued immediately after FIRST is genuinely
      * mid-sweep; small enough to stay tolerable in a normal run. */
     private static final int RECORD_COUNT = 4_000;
@@ -642,6 +654,218 @@ class TestSteppingScaleScenarios extends TranslationTest {
             clearConfigValueMapper();
             terminate(base, sessionUuid);
         }
+    }
+
+    /// An edit to an element that sits BELOW another below-boundary element, on a skeleton-swept stream whose
+    /// backbone has completed. The element above the edit was materialised for the first records before the
+    /// edit, under a fingerprint the edit does not change. Stepping back to those records must still
+    /// materialise the edited element for them, not answer from the upper element's old IO and serve a step
+    /// with no data for the edited element at all - which the stepping screen shows as blank panes.
+    ///
+    /// The forward walk after the edit goes past two prefetch windows, so every record behind the edit point
+    /// has to be found again by stepping back rather than by the edit's own windows.
+    @Test
+    void steppingBackBehindAnEditBelowAnotherElementServesTheEditedElement() {
+        final long metaId = GeneratedEventStream.load(store, FEED, RECORD_COUNT);
+        final PipelineDoc pipelineDoc = withXsltBelowTheTranslation(feedPipelineDoc());
+        final PipelineStepRequest base = requestFor(metaId).copy().pipelineDoc(pipelineDoc).build();
+        final int prefetchWindow = 3;
+        final int editAt = 5;
+
+        setConfigValueMapper(stroom.pipeline.stepping.store.SteppingConfig.class,
+                config -> config.withSkeletonSweep(true)
+                        .withEagerMaterialisationRecords(100)
+                        .withPrefetchWindow(prefetchWindow));
+        String sessionUuid = null;
+        try {
+            // LAST waits for the backbone to complete, which is the state the defect needs: with a finished
+            // backbone every step is planned against the whole stream rather than against its own record.
+            final SteppingResult last = steppingService.step(base.copy().stepType(StepType.LAST).build());
+            sessionUuid = last.getSessionUuid();
+            assertThat(last.isFoundRecord()).as("LAST resolved once the backbone completed").isTrue();
+
+            SteppingResult stepped = steppingService.step(base.copy()
+                    .stepType(StepType.FIRST)
+                    .sessionUuid(sessionUuid)
+                    .build());
+            sessionUuid = stepped.getSessionUuid();
+            for (int i = 0; i < editAt; i++) {
+                stepped = step(base, StepType.FORWARD, stepped, sessionUuid, Map.of());
+                sessionUuid = stepped.getSessionUuid();
+            }
+            assertThat(stepped.getFoundLocation().getRecordIndex()).isEqualTo(editAt);
+
+            final Map<String, String> code = Map.of(LOWER_ELEMENT_ID, IDENTITY_XSLT + "<!-- edit -->");
+            for (int i = 0; i < (prefetchWindow * 2) + 1; i++) {
+                stepped = step(base, StepType.FORWARD, stepped, sessionUuid, code);
+                sessionUuid = stepped.getSessionUuid();
+            }
+
+            while (stepped.getFoundLocation().getRecordIndex() > 0) {
+                stepped = step(base, StepType.BACKWARD, stepped, sessionUuid, code);
+                sessionUuid = stepped.getSessionUuid();
+                final long recordIndex = stepped.getFoundLocation().getRecordIndex();
+                assertThat(stepped.isFoundRecord()).as("BACKWARD to " + recordIndex + " resolved").isTrue();
+                assertThat(stepped.getStepData().getElementData(LOWER_ELEMENT_ID))
+                        .as("record " + recordIndex + " carries the edited element's IO")
+                        .isNotNull();
+            }
+        } finally {
+            clearConfigValueMapper();
+            terminate(base, sessionUuid);
+        }
+    }
+
+    /// An edit below another below-boundary element, on a skeleton-swept stream whose backbone has
+    /// completed (#6213). The element above the edit holds its output for the records already visited, under
+    /// a fingerprint the edit does not change. A step to one of those records must re-run only the edited
+    /// element, fed from the held output above it, and not re-run the element above as well just because it
+    /// does not hold the whole stream.
+    @Test
+    void anEditBelowAnotherElementReusesItsOutputForRecordsAlreadyVisited() {
+        final long metaId = GeneratedEventStream.load(store, FEED, RECORD_COUNT);
+        final PipelineDoc pipelineDoc = withXsltBelowTheTranslation(feedPipelineDoc());
+        final PipelineStepRequest base = requestFor(metaId).copy().pipelineDoc(pipelineDoc).build();
+
+        setConfigValueMapper(stroom.pipeline.stepping.store.SteppingConfig.class,
+                config -> config.withSkeletonSweep(true)
+                        .withEagerMaterialisationRecords(100)
+                        .withPrefetchWindow(3));
+        String sessionUuid = null;
+        try {
+            // LAST waits for the backbone to complete, after which every step used to be planned against the
+            // whole stream.
+            final SteppingResult last = steppingService.step(base.copy().stepType(StepType.LAST).build());
+            sessionUuid = last.getSessionUuid();
+            assertThat(last.isFoundRecord()).as("LAST resolved once the backbone completed").isTrue();
+
+            // Visit records 0..5, so the translation holds its output for them.
+            SteppingResult stepped = steppingService.step(base.copy()
+                    .stepType(StepType.FIRST)
+                    .sessionUuid(sessionUuid)
+                    .build());
+            sessionUuid = stepped.getSessionUuid();
+            for (int i = 0; i < 5; i++) {
+                stepped = step(base, StepType.FORWARD, stepped, sessionUuid, Map.of());
+                sessionUuid = stepped.getSessionUuid();
+            }
+            assertThat(stepped.getFoundLocation().getRecordIndex()).isEqualTo(5);
+            final long fromTranslation = steppingService.getReprocessLaunchCount(EDITED_ELEMENT_ID);
+            final long fromLower = steppingService.getReprocessLaunchCount(LOWER_ELEMENT_ID);
+
+            // Edit the lower element and step back to record 4, which the translation already holds.
+            final Map<String, String> code = Map.of(LOWER_ELEMENT_ID, IDENTITY_XSLT + "<!-- edit -->");
+            stepped = step(base, StepType.BACKWARD, stepped, sessionUuid, code);
+            sessionUuid = stepped.getSessionUuid();
+
+            assertThat(stepped.getFoundLocation().getRecordIndex()).isEqualTo(4);
+            assertThat(stepped.getStepData().getElementData(LOWER_ELEMENT_ID))
+                    .as("the step carries the edited element's IO")
+                    .isNotNull();
+            assertThat(steppingService.getReprocessLaunchCount(LOWER_ELEMENT_ID))
+                    .as("the edited element was re-run")
+                    .isEqualTo(fromLower + 1);
+            assertThat(steppingService.getReprocessLaunchCount(EDITED_ELEMENT_ID))
+                    .as("the translation above it, which already held record 4, was not")
+                    .isEqualTo(fromTranslation);
+        } finally {
+            clearConfigValueMapper();
+            terminate(base, sessionUuid);
+        }
+    }
+
+    /// After an edit, the first step materialises a prefetch window under the new code. Stepping back and
+    /// forth inside that window, once it is filled, must be store reads that launch nothing - re-planning a
+    /// filled window as if it were new is what made each step after an edit slow (f82020be0e).
+    @Test
+    void steppingWithinAFilledWindowAfterAnEditLaunchesNothing() {
+        final long metaId = GeneratedEventStream.load(store, FEED, RECORD_COUNT);
+        final PipelineStepRequest base = requestFor(metaId);
+        final Map<String, String> code = Map.of(EDITED_ELEMENT_ID,
+                xsltTextFor(EDITED_ELEMENT_ID) + "<!-- edit -->");
+
+        setConfigValueMapper(stroom.pipeline.stepping.store.SteppingConfig.class,
+                config -> config.withSkeletonSweep(true)
+                        .withEagerMaterialisationRecords(100)
+                        .withPrefetchWindow(3));
+        String sessionUuid = null;
+        try {
+            final SteppingResult last = steppingService.step(base.copy().stepType(StepType.LAST).build());
+            sessionUuid = last.getSessionUuid();
+            assertThat(last.isFoundRecord()).as("LAST resolved once the backbone completed").isTrue();
+            SteppingResult stepped = steppingService.step(base.copy()
+                    .stepType(StepType.FIRST)
+                    .sessionUuid(sessionUuid)
+                    .build());
+            sessionUuid = stepped.getSessionUuid();
+
+            // The edit's first step, to record 1, materialises the window 1..3.
+            final long onDemand = steppingService.getOnDemandLaunchCount();
+            final long reprocesses = steppingService.getReprocessLaunchCount();
+            final long fullSweeps = steppingService.getFullSweepLaunchCount();
+            stepped = step(base, StepType.FORWARD, stepped, sessionUuid, code);
+            sessionUuid = stepped.getSessionUuid();
+            assertThat(stepped.getFoundLocation().getRecordIndex()).isEqualTo(1);
+            assertThat(steppingService.getOnDemandLaunchCount())
+                    .as("the edit's first step materialised one window")
+                    .isEqualTo(onDemand + 1);
+
+            // Forward to 3, back to 1 and forward to 2 again: every step is inside the filled window.
+            final List<StepType> walk = List.of(
+                    StepType.FORWARD, StepType.FORWARD,
+                    StepType.BACKWARD, StepType.BACKWARD,
+                    StepType.FORWARD);
+            final List<Long> expected = List.of(2L, 3L, 2L, 1L, 2L);
+            for (int i = 0; i < walk.size(); i++) {
+                stepped = step(base, walk.get(i), stepped, sessionUuid, code);
+                sessionUuid = stepped.getSessionUuid();
+                assertThat(stepped.getFoundLocation().getRecordIndex())
+                        .as("step " + (i + 1) + " " + walk.get(i))
+                        .isEqualTo(expected.get(i));
+                assertThat(stepped.getStepData().getElementData(EDITED_ELEMENT_ID))
+                        .as("record " + expected.get(i) + " carries the edited element's IO")
+                        .isNotNull();
+            }
+
+            assertThat(steppingService.getOnDemandLaunchCount())
+                    .as("no step inside the filled window launched anything")
+                    .isEqualTo(onDemand + 1);
+            assertThat(steppingService.getReprocessLaunchCount()).isEqualTo(reprocesses + 1);
+            assertThat(steppingService.getFullSweepLaunchCount()).isEqualTo(fullSweeps);
+        } finally {
+            clearConfigValueMapper();
+            terminate(base, sessionUuid);
+        }
+    }
+
+    private SteppingResult step(final PipelineStepRequest base,
+                                final StepType stepType,
+                                final SteppingResult from,
+                                final String sessionUuid,
+                                final Map<String, String> code) {
+        return steppingService.step(base.copy()
+                .stepType(stepType)
+                .stepLocation(from.getFoundLocation())
+                .sessionUuid(sessionUuid)
+                .code(code)
+                .build());
+    }
+
+    private PipelineDoc feedPipelineDoc() {
+        final DocRef pipelineRef = docFinder.findByName(PipelineDoc.TYPE, FEED).getFirst();
+        return pipelineStore.readDocument(pipelineRef);
+    }
+
+    /// @return An in-memory copy of the feed's pipeline with a second XSLT element fed by the translation, so
+    /// there is an editable element with another below-boundary element above it.
+    private PipelineDoc withXsltBelowTheTranslation(final PipelineDoc pipelineDoc) {
+        final DocRef xsltRef = xsltStore.createDocument(LOWER_ELEMENT_ID);
+        xsltStore.writeDocument(xsltStore.readDocument(xsltRef).copy().data(IDENTITY_XSLT).build());
+        final PipelineDataBuilder builder = new PipelineDataBuilder(pipelineDoc.getPipelineData());
+        builder.addElement(PipelineDataUtil.createElement(LOWER_ELEMENT_ID, "XSLTFilter", null, null));
+        builder.addProperty(PipelineDataUtil.createProperty(LOWER_ELEMENT_ID, "xslt", xsltRef));
+        builder.addLink(PipelineDataUtil.createLink(EDITED_ELEMENT_ID, LOWER_ELEMENT_ID));
+        return pipelineDoc.copy().pipelineData(builder.build()).build();
     }
 
     private PipelineStepRequest requestFor(final long metaId) {

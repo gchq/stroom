@@ -47,6 +47,8 @@ public class DenseVectorFieldViewImpl extends ViewImpl implements DenseVectorFie
     @UiField
     ValueSpinner nearestNeighbourCount;
     @UiField
+    TextBox similarityThreshold;
+    @UiField
     SimplePanel rerankModel;
     @UiField
     SelectionBox<RerankModelType> rerankModelType;
@@ -66,7 +68,7 @@ public class DenseVectorFieldViewImpl extends ViewImpl implements DenseVectorFie
         nearestNeighbourCount.setMin(1);
         nearestNeighbourCount.setMax(1000000);
         rerankBatchSize.setMin(1);
-        rerankBatchSize.setMax(1000000);
+        rerankBatchSize.setMax(DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE);
         rerankModelType.addItems(RerankModelType.values());
     }
 
@@ -116,6 +118,16 @@ public class DenseVectorFieldViewImpl extends ViewImpl implements DenseVectorFie
     }
 
     @Override
+    public String getSimilarityThreshold() {
+        return similarityThreshold.getValue();
+    }
+
+    @Override
+    public void setSimilarityThreshold(final String similarityThreshold) {
+        this.similarityThreshold.setValue(similarityThreshold);
+    }
+
+    @Override
     public void setRerankModelView(final View view) {
         rerankModel.setWidget(view.asWidget());
     }
@@ -132,7 +144,9 @@ public class DenseVectorFieldViewImpl extends ViewImpl implements DenseVectorFie
 
     @Override
     public void setRerankBatchSize(final int rerankBatchSize) {
-        this.rerankBatchSize.setValue(rerankBatchSize);
+        // A field saved before the limit may have a larger batch size. Show the size that is used.
+        this.rerankBatchSize.setValue(Math.max(1,
+                Math.min(rerankBatchSize, DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE)));
     }
 
     @Override

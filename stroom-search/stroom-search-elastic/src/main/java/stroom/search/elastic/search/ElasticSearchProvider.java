@@ -22,6 +22,8 @@ import stroom.query.api.ExpressionUtil;
 import stroom.query.api.Query;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.datasource.ConditionSet;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.IndexField;
@@ -59,6 +61,9 @@ import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import co.elastic.clients.elasticsearch._types.mapping.BooleanProperty;
 import co.elastic.clients.elasticsearch._types.mapping.DateNanosProperty;
 import co.elastic.clients.elasticsearch._types.mapping.DateProperty;
+import co.elastic.clients.elasticsearch._types.mapping.DenseVectorElementType;
+import co.elastic.clients.elasticsearch._types.mapping.DenseVectorProperty;
+import co.elastic.clients.elasticsearch._types.mapping.DenseVectorSimilarity;
 import co.elastic.clients.elasticsearch._types.mapping.FieldAliasProperty;
 import co.elastic.clients.elasticsearch._types.mapping.FieldMapping;
 import co.elastic.clients.elasticsearch._types.mapping.IpProperty;
@@ -84,6 +89,7 @@ import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -459,6 +465,7 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                         .sourceIndices(details.getSourceIndices(fieldName))
                         .conflictingTypes(getConflictingTypes(fieldName, details))
                         .mappingParameters(getMappingParameters(fieldMeta))
+                        .denseVectorFieldConfig(getDenseVectorFieldConfig(fieldName, effectiveFieldMeta, details))
                         .build();
                 fieldsMap.put(fieldName, field);
             } catch (final UnsupportedTypeException e) {
@@ -487,6 +494,106 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                     .build());
         });
         return result;
+    }
+
+    /// Reads what a vector similarity threshold needs to know about a vector field from its mapping.
+    ///
+    /// @param fieldMeta The field's mapping, or `null`.
+    /// @return The vector field's settings, holding its similarity function, or `null` if the field is
+    /// not a vector field. The similarity function is `null` if the vectors are not floats, as the
+    /// threshold's scores are worked out for float vectors only.
+    static DenseVectorFieldConfig getDenseVectorFieldConfig(final FieldMapping fieldMeta) {
+        return getDenseVectorFieldConfig(fieldMeta, false);
+    }
+
+    /// Reads what a vector similarity threshold needs to know about a vector field from its mapping,
+    /// as [#getDenseVectorFieldConfig(FieldMapping)] does.
+    ///
+    /// @param fieldMeta         The field's mapping, or `null`.
+    /// @param scoredDifferently `true` if the indices the index name matches map the field with
+    ///                          different similarity functions or element types, so no one function
+    ///                          scores it. The similarity function is then `null`.
+    /// @return The vector field's settings, or `null` if the field is not a vector field.
+    static DenseVectorFieldConfig getDenseVectorFieldConfig(final FieldMapping fieldMeta,
+                                                            final boolean scoredDifferently) {
+        final DenseVectorProperty property = getDenseVectorProperty(fieldMeta);
+        if (property == null) {
+            return null;
+        }
+        return DenseVectorFieldConfig.builder()
+                .vectorSimilarityFunction(scoredDifferently
+                        ? null
+                        : getVectorSimilarityFunction(property))
+                .build();
+    }
+
+    /// As [#getDenseVectorFieldConfig(FieldMapping, boolean)], working out whether the indices score the
+    /// field differently only for a vector field, as it reads the field's mapping in every index.
+    private DenseVectorFieldConfig getDenseVectorFieldConfig(final String fieldName,
+                                                             final FieldMapping effectiveFieldMeta,
+                                                             final MappingDetails details) {
+        if (getDenseVectorProperty(effectiveFieldMeta) == null) {
+            return null;
+        }
+        return getDenseVectorFieldConfig(effectiveFieldMeta, isScoredDifferently(fieldName, details));
+    }
+
+    /// Whether the indices behind an index name score a vector field differently: one maps it as a
+    /// vector and another does not, such as an alias or a float, or they map it with different
+    /// similarity functions or element types. Aliases are followed to their targets in each index.
+    ///
+    /// @param fieldName The full name of the field.
+    /// @param details   The mappings of the indices.
+    /// @return `true` if no one similarity function scores the field in every index that holds it.
+    private boolean isScoredDifferently(final String fieldName, final MappingDetails details) {
+        boolean anyVector = false;
+        boolean anyNonVector = false;
+        final Set<VectorSimilarityFunctionType> functions = new HashSet<>();
+        for (final NavigableMap<String, FieldMapping> indexMappings : details.mappingsByIndex().values()) {
+            final FieldMapping fieldMeta = indexMappings.get(fieldName);
+            if (fieldMeta != null) {
+                final DenseVectorProperty property = getDenseVectorProperty(
+                        resolveEffectiveFieldMapping(fieldName, fieldMeta, indexMappings));
+                if (property == null) {
+                    anyNonVector = true;
+                } else {
+                    anyVector = true;
+                    // A null function, from byte or bit vectors, counts as a function of its own
+                    functions.add(getVectorSimilarityFunction(property));
+                }
+            }
+        }
+        return anyVector && (anyNonVector || functions.size() > 1);
+    }
+
+    private static DenseVectorProperty getDenseVectorProperty(final FieldMapping fieldMeta) {
+        return NullSafe.get(fieldMeta, meta -> meta.mapping()
+                .values()
+                .stream()
+                .filter(Property::isDenseVector)
+                .map(Property::denseVector)
+                .findFirst()
+                .orElse(null));
+    }
+
+    private static VectorSimilarityFunctionType getVectorSimilarityFunction(final DenseVectorProperty property) {
+        final DenseVectorElementType elementType = property.elementType();
+        if (elementType != null
+            && elementType != DenseVectorElementType.Float
+            && elementType != DenseVectorElementType.Bfloat16) {
+            return null;
+        }
+        final DenseVectorSimilarity similarity = property.similarity();
+        if (similarity == null) {
+            // Elasticsearch's default for float vectors.
+            return VectorSimilarityFunctionType.COSINE;
+        }
+        return switch (similarity) {
+            case Cosine -> VectorSimilarityFunctionType.COSINE;
+            case DotProduct -> VectorSimilarityFunctionType.DOT_PRODUCT;
+            case L2Norm -> VectorSimilarityFunctionType.EUCLIDEAN;
+            case MaxInnerProduct -> VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT;
+        };
     }
 
     /// @return the native type of the field in each index that holds it, keyed by index name, if the indices

@@ -47,6 +47,14 @@ public interface NodeService {
 
     List<String> findNodeNames(FindNodeCriteria criteria);
 
+    /// Sets the long cluster call read timeout on a request to another node, in place of the
+    /// normal one, for a call whose reply can take minutes, e.g. a search that waits for its
+    /// results or a reference data purge.
+    ///
+    /// @param builder The request builder for the call to another node.
+    /// @return builder, for chaining.
+    Invocation.Builder withLongReadTimeout(Invocation.Builder builder);
+
     /**
      * Call out to the specified node using the rest request defined by fullPath and
      * responseBuilderFunc, if nodeName is this node then use localSupplier.

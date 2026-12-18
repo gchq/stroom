@@ -1375,6 +1375,17 @@ audit cannot mistake it for accident.
   and restored-replay counts serve unmarked. The UI renders it (2026-08-03) as an INFO note in the element's
   console (`SteppingPresenter.displayIndicators`): location-agnostic, so it reaches the log view and lights
   the console toggle without inventing a gutter marker for a whole-record property.
+- **"Not produced" vs "produced, empty" - decided and built (gh-6212).** Capture stores an entry for every
+  steppable element on every record it runs, even one that produced nothing, so a steppable element with no
+  entry for a found record was never produced for it - a materialisation gap. Both used to render as blank
+  panes, so a gap looked like an element with no output. `SteppingService.step` now gives a found record an
+  entry for every steppable element (`SteppableElements.in`, the same pipeline-derived set the planner uses;
+  the store cannot say which elements stepping captures), marking the missing ones
+  `SharedElementData.notProduced` (`isProduced() == false`, absent from the JSON means produced). Startup
+  indicators for an element with no entry are folded into a not-produced entry too; a step that found no
+  record is never marked, as there is nothing to produce and stepping again would not help. The UI shows a "Not
+  produced" note in both panes instead of blank. `TranslationTest` asserts that every element of every
+  stepped record in the corpora is produced, so a gap there now fails the tests rather than passing as empty.
 - **Eviction pinning - decided and built** (it was due before stage 3 widened concurrency): the retention LRU
   could evict a fingerprint still being written or read (§ scale scenarios, E). `StepDataStore.pin` returns a
   reference-counted `StorePin` over a set of `(element, fingerprint)` versions; the LRU evicts the eldest
