@@ -17,10 +17,14 @@
 package stroom.lmdb.serde;
 
 import stroom.lmdb.UnSortedDupKey;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
 
+import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 
-public class UnSortedDupKeySerde<K> implements Serde<UnSortedDupKey<K>> {
+public class UnSortedDupKeySerde<K> implements Serde<UnSortedDupKey<K>>, SegmentSerde<UnSortedDupKey<K>> {
 
     private final UnsignedBytes unsignedBytes;
     private final Serde<K> keySerde;
@@ -58,5 +62,36 @@ public class UnSortedDupKeySerde<K> implements Serde<UnSortedDupKey<K>> {
     @Override
     public int getBufferCapacity() {
         return idByteLength + keySerde.getBufferCapacity();
+    }
+
+    @Override
+    public void write(final SegmentWriter writer, final UnSortedDupKey<K> unSortedDupKey) {
+        segmentKeySerde().write(writer, unSortedDupKey.getKey());
+        writer.writeUnsigned(unSortedDupKey.getId(), idByteLength);
+    }
+
+    /// Reads the key from the rest of the reader but the id at its end. The reader is then at the end.
+    @Override
+    public UnSortedDupKey<K> read(final SegmentReader reader) {
+        final MemorySegment keySegment = reader.readSlice(reader.remaining() - idByteLength);
+        final K key = segmentKeySerde().read(keySegment);
+        final long id = reader.readUnsigned(idByteLength);
+        return new UnSortedDupKey<>(key, UnsignedLong.of(id, unsignedBytes));
+    }
+
+    @Override
+    public long initialCapacity() {
+        return idByteLength + (keySerde instanceof final SegmentSerde<?> segmentSerde
+                ? segmentSerde.initialCapacity()
+                : SegmentSerde.DEFAULT_INITIAL_CAPACITY);
+    }
+
+    @SuppressWarnings("unchecked")
+    private SegmentSerde<K> segmentKeySerde() {
+        if (keySerde instanceof final SegmentSerde<?> segmentSerde) {
+            return (SegmentSerde<K>) segmentSerde;
+        }
+        throw new UnsupportedOperationException("Key serde " + keySerde.getClass().getName()
+                                                + " does not implement SegmentSerde");
     }
 }

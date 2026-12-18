@@ -17,6 +17,10 @@
 package stroom.lmdb.serde;
 
 import stroom.bytebuffer.PooledByteBufferOutputStream;
+import stroom.lmdb.segment.SegmentKryo;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
@@ -29,7 +33,7 @@ import org.slf4j.LoggerFactory;
 
 import java.nio.ByteBuffer;
 
-public abstract class AbstractKryoSerde<T> implements Serde<T>, KryoSerializer<T> {
+public abstract class AbstractKryoSerde<T> implements Serde<T>, SegmentSerde<T>, KryoSerializer<T> {
 
     public static final int VARIABLE_LENGTH_LONG_BYTES = 9;
     public static final int BOOLEAN_BYTES = 1;
@@ -63,5 +67,20 @@ public abstract class AbstractKryoSerde<T> implements Serde<T>, KryoSerializer<T
             pooledByteBufferOutputStream.getByteBuffer().flip();
         }
         return pooledByteBufferOutputStream.getByteBuffer();
+    }
+
+    @Override
+    public void write(final SegmentWriter writer, final T object) {
+        try (final Output output = SegmentKryo.output(writer)) {
+            write(output, object);
+        }
+    }
+
+    /// Reads a value from the rest of the reader, which is then at the end.
+    @Override
+    public T read(final SegmentReader reader) {
+        try (final Input input = SegmentKryo.input(reader.readRest())) {
+            return read(input);
+        }
     }
 }

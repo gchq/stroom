@@ -17,12 +17,15 @@
 package stroom.lmdb.serde;
 
 import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.util.logging.LogUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
-public class StringSerde implements Serde<String> {
+public class StringSerde implements Serde<String>, SegmentSerde<String> {
 
     @Override
     public String deserialize(final ByteBuffer byteBuffer) {
@@ -47,5 +50,17 @@ public class StringSerde implements Serde<String> {
             throw new RuntimeException(LogUtil.message("Unable to decode string from byteBuffer {}",
                     ByteBufferUtils.byteBufferInfo(byteBuffer)), e);
         }
+    }
+
+    /// Writes the string as UTF-8, with no length or terminator, so it must be the last thing written.
+    @Override
+    public void write(final SegmentWriter writer, final String str) {
+        writer.writeUtf8(str);
+    }
+
+    /// Reads the rest of the reader as UTF-8.
+    @Override
+    public String read(final SegmentReader reader) {
+        return reader.readUtf8Rest();
     }
 }

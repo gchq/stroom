@@ -19,6 +19,7 @@ package stroom.lmdb2;
 import stroom.bytebuffer.ByteBufferUtils;
 import stroom.lmdb.LmdbConfig;
 import stroom.lmdb.buffer.BufferKeyVal;
+import stroom.lmdb.segment.Scratch;
 import stroom.util.io.ByteSize;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -132,6 +133,78 @@ class TestLmdbEnv {
             assertThatThrownBy(lmdbEnv::delete)
                     .isInstanceOf(RuntimeException.class)
                     .hasMessage("LMDB environment at " + expectedPath + " is still open");
+        }
+    }
+
+    @Test
+    void testScratchClosesWithReadTxn() {
+        Mockito.when(mockLmdbConfig.getMaxStoreSize())
+                .thenReturn(ByteSize.ofKibibytes(512));
+        Mockito.when(mockLmdbConfig.getMaxReaders())
+                .thenReturn(2);
+
+        try (final LmdbEnv lmdbEnv = createEnv()) {
+            final Scratch scratch;
+            try (final ReadTxn readTxn = lmdbEnv.readTxn()) {
+                readTxn.get();
+                scratch = readTxn.scratch();
+                assertThat(readTxn.scratch())
+                        .isSameAs(scratch);
+                try (final Scratch.Frame frame = scratch.frame()) {
+                    assertThat(frame.allocate(8).byteSize())
+                            .isEqualTo(8);
+                }
+            }
+            // The scratch's arena is closed with the transaction
+            assertThatThrownBy(scratch::frame)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("closed");
+        }
+    }
+
+    @Test
+    void testScratchClosesWithUnopenedReadTxn() {
+        Mockito.when(mockLmdbConfig.getMaxStoreSize())
+                .thenReturn(ByteSize.ofKibibytes(512));
+        Mockito.when(mockLmdbConfig.getMaxReaders())
+                .thenReturn(2);
+
+        try (final LmdbEnv lmdbEnv = createEnv()) {
+            final Scratch scratch;
+            try (final ReadTxn readTxn = lmdbEnv.readTxn()) {
+                // No LMDB transaction is opened, but the scratch must still be freed
+                scratch = readTxn.scratch();
+            }
+            assertThatThrownBy(scratch::frame)
+                    .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Test
+    void testScratchClosesWithWriteTxnCommit() {
+        Mockito.when(mockLmdbConfig.getMaxStoreSize())
+                .thenReturn(ByteSize.ofKibibytes(512));
+        Mockito.when(mockLmdbConfig.getMaxReaders())
+                .thenReturn(2);
+
+        try (final LmdbEnv lmdbEnv = createEnv()) {
+            try (final WriteTxn writeTxn = lmdbEnv.writeTxn()) {
+                writeTxn.get();
+                final Scratch first = writeTxn.scratch();
+                writeTxn.commit();
+                assertThatThrownBy(first::frame)
+                        .isInstanceOf(IllegalStateException.class);
+
+                // The next transaction on the same wrapper gets a new scratch
+                writeTxn.get();
+                final Scratch second = writeTxn.scratch();
+                assertThat(second)
+                        .isNotSameAs(first);
+                try (final Scratch.Frame frame = second.frame()) {
+                    assertThat(frame.allocate(4).byteSize())
+                            .isEqualTo(4);
+                }
+            }
         }
     }
 

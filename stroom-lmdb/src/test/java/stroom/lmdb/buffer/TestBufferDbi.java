@@ -194,6 +194,16 @@ class TestBufferDbi {
     }
 
     @Test
+    void streamOfEverything() {
+        putAll("b", "a");
+        try (final Txn txn = env.txnRead();
+                final Stream<BufferKeyVal> stream = dbi.stream(txn)) {
+            assertThat(stream.map(keyVal -> string(keyVal.key())).toList())
+                    .containsExactly("a", "b");
+        }
+    }
+
+    @Test
     void iterateAndRemove() {
         putAll("a", "b", "c");
         try (final Txn txn = env.txnWrite()) {

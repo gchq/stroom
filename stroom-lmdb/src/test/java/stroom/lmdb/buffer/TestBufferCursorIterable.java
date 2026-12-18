@@ -33,8 +33,6 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static stroom.lmdb.buffer.TestBufferDbi.direct;
-import static stroom.lmdb.buffer.TestBufferDbi.string;
 
 class TestBufferCursorIterable {
 
@@ -53,7 +51,7 @@ class TestBufferCursorIterable {
                 .open());
         try (final Txn txn = env.txnWrite()) {
             for (final String key : List.of("a", "b", "c")) {
-                dbi.put(txn, direct(key), direct(key + "1"));
+                dbi.put(txn, TestBufferDbi.direct(key), TestBufferDbi.direct(key + "1"));
             }
             txn.commit();
         }
@@ -73,7 +71,7 @@ class TestBufferCursorIterable {
                 iterable.forEach(entries::add);
             }
             assertThat(entries)
-                    .extracting(keyVal -> string(keyVal.key()) + "=" + string(keyVal.val()))
+                    .extracting(keyVal -> TestBufferDbi.string(keyVal.key()) + "=" + TestBufferDbi.string(keyVal.val()))
                     .containsExactly("a=a1", "b=b1", "c=c1");
         }
     }
@@ -81,7 +79,8 @@ class TestBufferCursorIterable {
     @Test
     void emptyRange() {
         try (final Txn txn = env.txnRead();
-                final BufferCursorIterable iterable = dbi.iterate(txn, BufferKeyRange.prefix(direct("x")))) {
+                final BufferCursorIterable iterable = dbi.iterate(
+                        txn, BufferKeyRange.prefix(TestBufferDbi.direct("x")))) {
             assertThat(iterable.iterator().hasNext()).isFalse();
         }
     }

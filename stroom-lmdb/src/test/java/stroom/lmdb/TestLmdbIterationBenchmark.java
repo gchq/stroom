@@ -122,7 +122,8 @@ class TestLmdbIterationBenchmark {
         addShape(cases, "prefix 1000", true, LOOKUPS, LOOKUPS * (long) SIZE,
                 (i, t) -> prefixThreshold(BufferKeyRange.builder().prefix(key(outer[i])), t).build());
         addShape(cases, "prefix 1", true, LOOKUPS * 10, LOOKUPS * 10L,
-                (i, t) -> prefixThreshold(BufferKeyRange.builder().prefix(key(outer[i % LOOKUPS], i % SIZE)), t).build());
+                (i, t) -> prefixThreshold(
+                        BufferKeyRange.builder().prefix(key(outer[i % LOOKUPS], i % SIZE)), t).build());
 
         // The TemporalStateDb/SessionDb lookup: back from a seek key within a prefix, first entry only.
         addSeekFirst(cases, outer);

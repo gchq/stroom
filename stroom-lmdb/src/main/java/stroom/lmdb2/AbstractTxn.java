@@ -16,16 +16,17 @@
 
 package stroom.lmdb2;
 
+import stroom.lmdb.segment.Scratch;
+
 import org.lmdbjava.Env;
 import org.lmdbjava.Txn;
-
-import java.nio.ByteBuffer;
 
 public abstract class AbstractTxn implements AutoCloseable {
 
     final Env env;
     final LmdbErrorHandler lmdbErrorHandler;
     private final Thread thread;
+    private Scratch scratch;
 
     AbstractTxn(final Env env, final LmdbErrorHandler lmdbErrorHandler) {
         this.env = env;
@@ -43,4 +44,27 @@ public abstract class AbstractTxn implements AutoCloseable {
     }
 
     abstract Txn get();
+
+    /// The native memory for keys and values this transaction writes or looks up, opened on first
+    /// use and closed when the transaction ends. Allocate from it in frames (see [Scratch]).
+    ///
+    /// @return This transaction's scratch.
+    public Scratch scratch() {
+        check();
+        if (scratch == null) {
+            scratch = new Scratch();
+        }
+        return scratch;
+    }
+
+    /// Frees the scratch, if one was opened. Called when the transaction ends.
+    void closeScratch() {
+        if (scratch != null) {
+            try {
+                scratch.close();
+            } finally {
+                scratch = null;
+            }
+        }
+    }
 }

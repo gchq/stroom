@@ -58,6 +58,7 @@ public class WriteTxn extends AbstractTxn {
                     lmdbErrorHandler.error(e);
                 } finally {
                     txn = null;
+                    closeScratch();
                 }
             }
         }
@@ -65,16 +66,20 @@ public class WriteTxn extends AbstractTxn {
 
     @Override
     public synchronized void close() {
-        if (txn != null) {
-            check();
-            try {
-                txn.close();
-            } catch (final RuntimeException e) {
-                lmdbErrorHandler.error(e);
-                throw e;
-            } finally {
-                txn = null;
+        try {
+            if (txn != null) {
+                check();
+                try {
+                    txn.close();
+                } catch (final RuntimeException e) {
+                    lmdbErrorHandler.error(e);
+                    throw e;
+                } finally {
+                    txn = null;
+                }
             }
+        } finally {
+            closeScratch();
         }
     }
 }

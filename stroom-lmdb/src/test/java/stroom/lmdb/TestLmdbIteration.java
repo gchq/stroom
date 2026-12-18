@@ -438,7 +438,11 @@ class TestLmdbIteration {
             final ByteBuffer start = createTestBuffer(42, 42);
             final ByteBuffer stop = createTestBuffer(40, 40);
             final Result result = run((txn, dbi) -> LmdbIteration
-                    .stream(txn, dbi, BufferKeyRange.builder().reverse().startInclusive(start).stopInclusive(stop).build()));
+                    .stream(txn, dbi, BufferKeyRange.builder()
+                            .reverse()
+                            .startInclusive(start)
+                            .stopInclusive(stop)
+                            .build()));
             assertThat(result.count).isEqualTo(203);
             assertThat(result.first).isEqualTo(createTestBuffer(42, 42));
             assertThat(result.last).isEqualTo(createTestBuffer(40, 40));
@@ -449,7 +453,11 @@ class TestLmdbIteration {
             final ByteBuffer start = createTestBuffer(42, 42);
             final ByteBuffer stop = createTestBuffer(40, 40);
             final Result result = run((txn, dbi) -> LmdbIteration
-                    .stream(txn, dbi, BufferKeyRange.builder().reverse().startInclusive(start).stopExclusive(stop).build()));
+                    .stream(txn, dbi, BufferKeyRange.builder()
+                            .reverse()
+                            .startInclusive(start)
+                            .stopExclusive(stop)
+                            .build()));
             assertThat(result.count).isEqualTo(202);
             assertThat(result.first).isEqualTo(createTestBuffer(42, 42));
             assertThat(result.last).isEqualTo(createTestBuffer(40, 41));
@@ -460,7 +468,11 @@ class TestLmdbIteration {
             final ByteBuffer start = createTestBuffer(42, 42);
             final ByteBuffer stop = createTestBuffer(40, 40);
             final Result result = run((txn, dbi) -> LmdbIteration
-                    .stream(txn, dbi, BufferKeyRange.builder().reverse().startExclusive(start).stopInclusive(stop).build()));
+                    .stream(txn, dbi, BufferKeyRange.builder()
+                            .reverse()
+                            .startExclusive(start)
+                            .stopInclusive(stop)
+                            .build()));
             assertThat(result.count).isEqualTo(202);
             assertThat(result.first).isEqualTo(createTestBuffer(42, 41));
             assertThat(result.last).isEqualTo(createTestBuffer(40, 40));
@@ -471,7 +483,11 @@ class TestLmdbIteration {
             final ByteBuffer start = createTestBuffer(42, 42);
             final ByteBuffer stop = createTestBuffer(40, 40);
             final Result result = run((txn, dbi) -> LmdbIteration
-                    .stream(txn, dbi, BufferKeyRange.builder().reverse().startExclusive(start).stopExclusive(stop).build()));
+                    .stream(txn, dbi, BufferKeyRange.builder()
+                            .reverse()
+                            .startExclusive(start)
+                            .stopExclusive(stop)
+                            .build()));
             assertThat(result.count).isEqualTo(201);
             assertThat(result.first).isEqualTo(createTestBuffer(42, 41));
             assertThat(result.last).isEqualTo(createTestBuffer(40, 41));

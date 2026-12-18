@@ -157,6 +157,12 @@ public final class BufferDbi {
                 consumer.accept(key.asByteBuffer(), val.asByteBuffer()));
     }
 
+    /// @param txn The transaction.
+    /// @return Every entry, first to last. Close it to close its cursor.
+    public Stream<BufferKeyVal> stream(final Txn txn) {
+        return stream(txn, BufferKeyRange.all());
+    }
+
     /// @param txn   The transaction.
     /// @param range The range.
     /// @return The entries in the range. Close it to close its cursor.

@@ -45,16 +45,20 @@ public class ReadTxn extends AbstractTxn {
 
     @Override
     public synchronized void close() {
-        if (txn != null) {
-            check();
-            try {
-                txn.close();
-            } catch (final RuntimeException e) {
-                lmdbErrorHandler.error(e);
-                throw e;
-            } finally {
-                txn = null;
+        try {
+            if (txn != null) {
+                check();
+                try {
+                    txn.close();
+                } catch (final RuntimeException e) {
+                    lmdbErrorHandler.error(e);
+                    throw e;
+                } finally {
+                    txn = null;
+                }
             }
+        } finally {
+            closeScratch();
         }
     }
 }

@@ -33,8 +33,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static stroom.lmdb.buffer.TestBufferDbi.direct;
-import static stroom.lmdb.buffer.TestBufferDbi.string;
 
 /// Checks that each [BufferKeyRange] factory and builder method passes its keys and options on to
 /// lmdbjava's [KeyRange]. TestKeyRange checks the ranges themselves, shape by shape.
@@ -55,7 +53,7 @@ class TestBufferKeyRange {
                 .open());
         try (final Txn txn = env.txnWrite()) {
             for (final String key : List.of("a", "ba", "bb", "c", "d")) {
-                dbi.put(txn, direct(key), direct(key));
+                dbi.put(txn, TestBufferDbi.direct(key), TestBufferDbi.direct(key));
             }
             txn.commit();
         }
@@ -74,33 +72,37 @@ class TestBufferKeyRange {
 
     @Test
     void prefix() {
-        assertThat(keys(BufferKeyRange.prefix(direct("b")))).containsExactly("ba", "bb");
-        assertThat(keys(BufferKeyRange.prefixBackward(direct("b")))).containsExactly("bb", "ba");
+        assertThat(keys(BufferKeyRange.prefix(TestBufferDbi.direct("b")))).containsExactly("ba", "bb");
+        assertThat(keys(BufferKeyRange.prefixBackward(TestBufferDbi.direct("b")))).containsExactly("bb", "ba");
     }
 
     @Test
     void prefixBuilder() {
-        assertThat(keys(BufferKeyRange.builder().prefix(direct("b")).reverse().addressThreshold(0).build()))
+        assertThat(keys(BufferKeyRange.builder()
+                .prefix(TestBufferDbi.direct("b"))
+                .reverse()
+                .addressThreshold(0)
+                .build()))
                 .containsExactly("bb", "ba");
-        assertThat(keys(BufferKeyRange.builder().reverse().prefix(direct("b")).reverse(false).build()))
+        assertThat(keys(BufferKeyRange.builder().reverse().prefix(TestBufferDbi.direct("b")).reverse(false).build()))
                 .containsExactly("ba", "bb");
     }
 
     @Test
     void rangeBuilderStartAndStop() {
         assertThat(keys(BufferKeyRange.builder()
-                .startInclusive(direct("ba"))
-                .stopExclusive(direct("d"))
+                .startInclusive(TestBufferDbi.direct("ba"))
+                .stopExclusive(TestBufferDbi.direct("d"))
                 .build()))
                 .containsExactly("ba", "bb", "c");
         assertThat(keys(BufferKeyRange.builder()
-                .startExclusive(direct("ba"))
-                .stopInclusive(direct("c"))
+                .startExclusive(TestBufferDbi.direct("ba"))
+                .stopInclusive(TestBufferDbi.direct("c"))
                 .build()))
                 .containsExactly("bb", "c");
         assertThat(keys(BufferKeyRange.builder()
-                .start(direct("bb"), false)
-                .stop(direct("d"), true)
+                .start(TestBufferDbi.direct("bb"), false)
+                .stop(TestBufferDbi.direct("d"), true)
                 .addressThreshold(1)
                 .build()))
                 .containsExactly("c", "d");
@@ -109,18 +111,18 @@ class TestBufferKeyRange {
     @Test
     void rangeBuilderStopFirstAndReverse() {
         assertThat(keys(BufferKeyRange.builder()
-                .stopInclusive(direct("ba"))
+                .stopInclusive(TestBufferDbi.direct("ba"))
                 .build()))
                 .containsExactly("a", "ba");
         assertThat(keys(BufferKeyRange.builder()
-                .stopExclusive(direct("ba"))
+                .stopExclusive(TestBufferDbi.direct("ba"))
                 .reverse()
-                .startInclusive(direct("c"))
+                .startInclusive(TestBufferDbi.direct("c"))
                 .build()))
                 .containsExactly("c", "bb");
         assertThat(keys(BufferKeyRange.builder()
-                .stop(direct("bb"), false)
-                .start(direct("a"), false)
+                .stop(TestBufferDbi.direct("bb"), false)
+                .start(TestBufferDbi.direct("a"), false)
                 .reverse(false)
                 .build()))
                 .containsExactly("ba");
@@ -134,7 +136,7 @@ class TestBufferKeyRange {
 
     @Test
     void keyIsTakenWhenGiven() {
-        final ByteBuffer prefix = direct("bx");
+        final ByteBuffer prefix = TestBufferDbi.direct("bx");
         prefix.limit(1);
         final BufferKeyRange range = BufferKeyRange.prefix(prefix);
         // Widening the buffer afterwards does not change the range.
@@ -155,7 +157,7 @@ class TestBufferKeyRange {
         try (final Txn txn = env.txnRead();
                 final BufferCursorIterable iterable = dbi.iterate(txn, range)) {
             for (final BufferKeyVal keyVal : iterable) {
-                keys.add(string(keyVal.key()));
+                keys.add(TestBufferDbi.string(keyVal.key()));
             }
         }
         return keys;

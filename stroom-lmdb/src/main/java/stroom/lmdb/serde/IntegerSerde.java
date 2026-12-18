@@ -16,9 +16,13 @@
 
 package stroom.lmdb.serde;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
+
 import java.nio.ByteBuffer;
 
-public class IntegerSerde implements Serde<Integer> {
+public class IntegerSerde implements Serde<Integer>, SegmentSerde<Integer> {
 
     @Override
     public Integer deserialize(final ByteBuffer byteBuffer) {
@@ -49,6 +53,21 @@ public class IntegerSerde implements Serde<Integer> {
 
     @Override
     public int getBufferCapacity() {
+        return Integer.BYTES;
+    }
+
+    @Override
+    public void write(final SegmentWriter writer, final Integer val) {
+        writer.writeInt(val);
+    }
+
+    @Override
+    public Integer read(final SegmentReader reader) {
+        return reader.readInt();
+    }
+
+    @Override
+    public long initialCapacity() {
         return Integer.BYTES;
     }
 }

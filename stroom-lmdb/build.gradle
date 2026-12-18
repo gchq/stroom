@@ -30,6 +30,7 @@ dependencies {
     runtimeOnly libs.lmdbjava.native
     implementation libs.slf4j.api
     implementation libs.vavr
+    implementation libs.zero.allocation.hashing
 
     testImplementation project(':stroom-test-common')
 
