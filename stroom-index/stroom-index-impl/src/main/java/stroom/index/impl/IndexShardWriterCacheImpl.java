@@ -1081,14 +1081,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         final long maxCommitAgeMs = config.getMaxCommitAge().toMillis();
         final List<ShardSlot> open = new ArrayList<>();
 
-        final Duration sinceLastSweep = Duration.ofMillis(Math.max(0, nowMs - lastSweepMs));
-        lastSweepMs = nowMs;
-        if (isSweepLate(sinceLastSweep, config)) {
-            LOGGER.warn(() -> LogUtil.message("The index writer cache sweep last ran {} ago, longer than {}, so "
-                                              + "open writers may have waited that long to be committed. The "
-                                              + "job Index Writer Cache Sweep is expected to run every minute",
-                    sinceLastSweep, config.getMaxCommitAge()));
-        }
+        describeLateSweep(Duration.ofMillis(Math.max(0, nowMs - lastSweepMs)), config).ifPresent(LOGGER::warn);
 
         slots.forEach((indexShardId, slot) -> {
             if (slot.getState() == State.OPEN) {
@@ -1124,6 +1117,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         getSuspectVolumeIds();
         warnOfLongPermitWaits(config, nowMs);
         startPrunes();
+        // Only once the sweep has done its work, so that one that fails each time is still seen to be late.
+        lastSweepMs = nowMs;
     }
 
     private static int getWriterPermitCount(final IndexWriterConfig config) {
@@ -1307,14 +1302,33 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         return Set.copyOf(hungShardIds.keySet());
     }
 
-    // Late if it is longer than maxCommitAge, or two runs of the job, while a writer is open, as only then do
-    // commits wait on the sweep. A node with no writers open may have the job disabled.
+    /// Says that the sweep is late, for its warning: the time since it last did its work is longer than
+    /// `maxCommitAge`, or two runs of its job if that is longer, while a writer is open, as only then do commits
+    /// wait on its schedule. A node with no writers open may have the job disabled.
+    ///
+    /// @param sinceLastSweep How long since the sweep last did its work.
+    /// @param config         The writer settings.
+    /// @return The warning, naming the limit passed, or empty if the sweep is not late.
+    Optional<String> describeLateSweep(final Duration sinceLastSweep, final IndexWriterConfig config) {
+        if (!isSweepLate(sinceLastSweep, config)) {
+            return Optional.empty();
+        }
+        return Optional.of(LogUtil.message("The index writer cache sweep last ran {} ago, longer than {}, so open "
+                                           + "writers may have waited that long to be committed. The job Index "
+                                           + "Writer Cache Sweep is expected to run every minute",
+                sinceLastSweep, getSweepLateness(config)));
+    }
+
     private boolean isSweepLate(final Duration sinceLastSweep, final IndexWriterConfig config) {
-        final Duration limit = config.getMaxCommitAge().getDuration().compareTo(MIN_SWEEP_LATENESS) > 0
+        return sinceLastSweep.compareTo(getSweepLateness(config)) > 0
+               && slots.values().stream().anyMatch(slot -> slot.getState() == State.OPEN);
+    }
+
+    // maxCommitAge, or two runs of the job if that is longer.
+    private static Duration getSweepLateness(final IndexWriterConfig config) {
+        return config.getMaxCommitAge().getDuration().compareTo(MIN_SWEEP_LATENESS) > 0
                 ? config.getMaxCommitAge().getDuration()
                 : MIN_SWEEP_LATENESS;
-        return sinceLastSweep.compareTo(limit) > 0
-               && slots.values().stream().anyMatch(slot -> slot.getState() == State.OPEN);
     }
 
     // How long a sync may take before it has hung: flushTimeout, which is no limit if zero or negative.

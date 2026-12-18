@@ -19,6 +19,8 @@ package stroom.index;
 import stroom.docref.DocRef;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.index.impl.IndexDocument;
+import stroom.index.impl.IndexRunTracker;
+import stroom.index.impl.IndexRunTrackerFactory;
 import stroom.index.impl.IndexShardCreator;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardManager;
@@ -47,6 +49,7 @@ import stroom.test.AbstractCoreIntegrationTest;
 import stroom.test.CommonTestControl;
 import stroom.test.CommonTestScenarioCreator;
 import stroom.test.common.PerformanceTest;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.io.FileUtil;
 import stroom.util.shared.ResultPage;
 import stroom.util.shared.Selection;
@@ -61,6 +64,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.PosixFilePermission;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -90,6 +94,8 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
     private IndexVolumeDao indexVolumeDao;
     @Inject
     private NodeInfo nodeInfo;
+    @Inject
+    private IndexRunTrackerFactory indexRunTrackerFactory;
 
     @BeforeEach
     void onBefore() {
@@ -142,6 +148,38 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
 
         // Make sure that writer1 was closed.
         assertThat(compareStatus(IndexShardStatus.OPEN, writer1.getIndexShardId())).isFalse();
+    }
+
+    @Test
+    void testUntrackedRun_documentsCommittedThroughTheWriterAsItEnds() {
+        final IndexDocument document = new IndexDocument();
+        document.add(new FieldValue(LuceneIndexField.createField("test"), ValString.create("test")));
+        final DocRef indexRef = commonTestScenarioCreator.createIndex("TEST_UNTRACKED");
+        final IndexShardKey indexShardKey = IndexShardKey.createKey(indexStore.readDocument(indexRef));
+        // E.g. a step through an indexing pipeline, which has no processor task to put back.
+        final IndexRunTracker tracker = indexRunTrackerFactory.createUntracked();
+        for (int i = 0; i < 3; i++) {
+            indexer.addDocument(indexShardKey, document, tracker);
+        }
+        final List<IndexShard> shards = indexShardDao.find(FindIndexShardCriteria.matchAll()).getValues();
+        assertThat(shards).isNotEmpty();
+        // Held by the open writer, not yet committed.
+        assertThat(committedDocuments(shards)).isZero();
+
+        tracker.end();
+
+        // Committed in the background, with the writer left open for the run's next documents.
+        final long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        while (committedDocuments(shards) < 3) {
+            assertThat(System.nanoTime()).as("Not committed within 60s").isLessThan(deadline);
+            ThreadUtil.sleep(10);
+        }
+        assertThat(committedDocuments(shards)).isEqualTo(3);
+        // Recorded by a commit of the writer.
+        assertThat(shards).allSatisfy(shard -> assertThat(
+                indexShardDao.fetch(shard.getId()).orElseThrow().getCommitMs()).isNotNull());
+        assertThat(shards).allSatisfy(shard -> assertThat(compareStatus(IndexShardStatus.OPEN, shard.getId()))
+                .isTrue());
     }
 
     @Test
@@ -503,6 +541,12 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
     private void checkDocCount(final int expected, final long indexShardId) {
         final IndexShard loaded = indexShardDao.fetch(indexShardId).orElseThrow();
         assertThat(loaded.getDocumentCount()).isEqualTo(expected);
+    }
+
+    private int committedDocuments(final List<IndexShard> shards) {
+        return shards.stream()
+                .mapToInt(shard -> indexShardDao.fetch(shard.getId()).orElseThrow().getDocumentCount())
+                .sum();
     }
 
     private boolean compareStatus(final IndexShardStatus expected, final long indexShardId) {

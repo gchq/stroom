@@ -386,6 +386,37 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
+    void testLateSweep_withAWriterOpen_warnsNamingTheLimit() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
+        open(writerCache, 1);
+        final IndexWriterConfig config = new IndexWriterConfig();
+        final Duration maxCommitAge = config.getMaxCommitAge().getDuration();
+
+        assertThat(writerCache.describeLateSweep(maxCommitAge, config)).isEmpty();
+        assertThat(writerCache.describeLateSweep(maxCommitAge.plusSeconds(1), config))
+                .hasValueSatisfying(warning -> assertThat(warning)
+                        .contains("Index Writer Cache Sweep", "longer than " + maxCommitAge));
+    }
+
+    @Test
+    void testLateSweep_maxCommitAgeShorterThanTwoRuns_warnsOnlyPastTwoRuns() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
+        open(writerCache, 1);
+        final IndexWriterConfig config = config(null, null, null, null, StroomDuration.ofSeconds(30), null);
+
+        // One run of a job a little late is not late.
+        assertThat(writerCache.describeLateSweep(Duration.ofSeconds(90), config)).isEmpty();
+        assertThat(writerCache.describeLateSweep(Duration.ofMinutes(3), config))
+                .hasValueSatisfying(warning -> assertThat(warning).contains("longer than PT2M"));
+    }
+
+    @Test
+    void testLateSweep_withNoWriterOpen_noWarning() {
+        // E.g. a node that doesn't index, with the job disabled.
+        assertThat(writerCache.describeLateSweep(Duration.ofDays(1), new IndexWriterConfig())).isEmpty();
+    }
+
+    @Test
     void testHealth_sweepNotRun_withNoWriterOpen_isHealthy() {
         // E.g. a node that doesn't index, with the job disabled.
         clockMs.addAndGet(Duration.ofDays(1).toMillis());
