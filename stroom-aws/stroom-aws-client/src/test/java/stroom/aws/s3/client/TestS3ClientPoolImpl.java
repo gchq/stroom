@@ -29,6 +29,7 @@ import stroom.aws.common.shared.AwsSystemPropertyCredentials;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.cache.impl.CacheManagerImpl;
 import stroom.credentials.shared.AwsKeySecret;
+import stroom.test.common.TestUtil;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.AfterEach;
@@ -51,6 +52,9 @@ class TestS3ClientPoolImpl {
 
     private static final S3ClientConfig CONFIG = S3ClientConfig.builder()
             .region("eu-west-2")
+            // Keep the close assertion local if the asynchronous cache removal callback has not
+            // run yet. No test should contact AWS.
+            .endpointOverride("http://127.0.0.1:1")
             .credentials(new AwsAnonymousCredentials())
             .build();
 
@@ -161,8 +165,17 @@ class TestS3ClientPoolImpl {
         // Still usable: building a request does not need the network.
         assertThat(inUse.getClient().serviceClientConfiguration().region().id()).isEqualTo("eu-west-2");
         inUse.close();
-        assertThatThrownBy(() -> inUse.getClient().listBuckets())
-                .isInstanceOf(IllegalStateException.class);
+        TestUtil.waitForIt(() -> {
+            try {
+                inUse.getClient().listBuckets();
+                return false;
+            } catch (final IllegalStateException e) {
+                return true;
+            } catch (final RuntimeException e) {
+                // The client is still open, so the local endpoint refused the request.
+                return false;
+            }
+        }, true, "S3 client to close");
     }
 
     @Test
