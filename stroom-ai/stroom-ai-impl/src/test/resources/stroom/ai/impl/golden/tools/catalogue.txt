@@ -834,7 +834,7 @@ offered in modes: AGENT, ASK, PLAN
 
 ### Description
 
-Asks the user the questions you need answered before you carry on, and waits for the answers. The user sees them one at a time, with your options to click and a box for their own answer. Use it rather than listing questions in your answer whenever you need decisions to continue. Ask only what you can't sensibly decide yourself, at most 8 at a time.
+Asks the user the questions you need answered before you carry on, and waits for the answers. The user sees them one at a time, with your options to click and a last one to type their own answer. Use it rather than listing questions in your answer whenever you need decisions to continue. Ask only what you can't sensibly decide yourself, at most 8 at a time.
 
 ### Parameters
 

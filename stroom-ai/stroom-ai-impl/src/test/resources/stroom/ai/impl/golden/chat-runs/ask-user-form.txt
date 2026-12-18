@@ -35,18 +35,54 @@ Run 2: answered: Searching Production for the last 3 days.
             "type" : "string",
             "title" : "Environment",
             "description" : "Which environment?",
-            "x-stroom-placeholder" : "Your own answer",
-            "examples" : [ "Production", "Test" ],
+            "oneOf" : [ {
+              "const" : "Production",
+              "title" : "Production"
+            }, {
+              "const" : "Test",
+              "title" : "Test"
+            }, {
+              "const" : "Another environment",
+              "title" : "Another environment"
+            } ],
             "default" : "Production",
             "maxLength" : 2000
+          },
+          "q1_typed" : {
+            "type" : "string",
+            "title" : "Another environment",
+            "x-stroom-placeholder" : "Another environment",
+            "maxLength" : 2000,
+            "x-stroom-typed-for" : {
+              "options" : [ "Another environment" ],
+              "field" : "q1"
+            }
           },
           "q2" : {
             "type" : "string",
             "title" : "Period",
             "description" : "How far back?",
-            "x-stroom-placeholder" : "Your own answer",
-            "examples" : [ "24 hours", "7 days" ],
+            "oneOf" : [ {
+              "const" : "24 hours",
+              "title" : "24 hours"
+            }, {
+              "const" : "7 days",
+              "title" : "7 days"
+            }, {
+              "const" : "Another period",
+              "title" : "Another period"
+            } ],
             "maxLength" : 2000
+          },
+          "q2_typed" : {
+            "type" : "string",
+            "title" : "Another period",
+            "x-stroom-placeholder" : "Another period",
+            "maxLength" : 2000,
+            "x-stroom-typed-for" : {
+              "options" : [ "Another period" ],
+              "field" : "q2"
+            }
           }
         },
         "required" : [ "q1", "q2" ]
@@ -54,7 +90,8 @@ Run 2: answered: Searching Production for the last 3 days.
       "expiresMs" : "<time>",
       "content" : {
         "q1" : "Production",
-        "q2" : "the last 3 days"
+        "q2" : "Another period",
+        "q2_typed" : "the last 3 days"
       },
       "callId" : "call-1"
     }
@@ -72,18 +109,54 @@ Run 2: answered: Searching Production for the last 3 days.
             "type" : "string",
             "title" : "Environment",
             "description" : "Which environment?",
-            "x-stroom-placeholder" : "Your own answer",
-            "examples" : [ "Production", "Test" ],
+            "oneOf" : [ {
+              "const" : "Production",
+              "title" : "Production"
+            }, {
+              "const" : "Test",
+              "title" : "Test"
+            }, {
+              "const" : "Another environment",
+              "title" : "Another environment"
+            } ],
             "default" : "Production",
             "maxLength" : 2000
+          },
+          "q1_typed" : {
+            "type" : "string",
+            "title" : "Another environment",
+            "x-stroom-placeholder" : "Another environment",
+            "maxLength" : 2000,
+            "x-stroom-typed-for" : {
+              "options" : [ "Another environment" ],
+              "field" : "q1"
+            }
           },
           "q2" : {
             "type" : "string",
             "title" : "Period",
             "description" : "How far back?",
-            "x-stroom-placeholder" : "Your own answer",
-            "examples" : [ "24 hours", "7 days" ],
+            "oneOf" : [ {
+              "const" : "24 hours",
+              "title" : "24 hours"
+            }, {
+              "const" : "7 days",
+              "title" : "7 days"
+            }, {
+              "const" : "Another period",
+              "title" : "Another period"
+            } ],
             "maxLength" : 2000
+          },
+          "q2_typed" : {
+            "type" : "string",
+            "title" : "Another period",
+            "x-stroom-placeholder" : "Another period",
+            "maxLength" : 2000,
+            "x-stroom-typed-for" : {
+              "options" : [ "Another period" ],
+              "field" : "q2"
+            }
           }
         },
         "required" : [ "q1", "q2" ]

@@ -40,6 +40,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 /// Lets the agent ask the user the questions it needs answered to carry on, rather than listing them at the end of
 /// its answer and stopping: the chat shows them one at a time, each with answers to click (the recommended one
@@ -60,6 +61,10 @@ public class AskUserTool extends AbstractBuiltInTool {
     static final String OPTION_DESCRIPTION = "description";
     // Not part of an MCP form's schema: what each option means, shown under it. Only Stroom AI's chat reads it.
     static final String OPTION_DESCRIPTIONS = "optionDescriptions";
+    /// A box's mark naming the option of a question that shows it, as Stroom's MCP server's forms mark theirs.
+    static final String TYPED_FOR = "x-stroom-typed-for";
+    /// What a question's box for the user's own answer is keyed by, after the question's key.
+    static final String TYPED_SUFFIX = "_typed";
     private static final List<String> OPTION_LABEL_KEYS = List.of(OPTION_LABEL, "value", "title", "name");
     static final int MAX_QUESTIONS = 8;
     static final int MAX_OPTIONS = 6;
@@ -110,9 +115,9 @@ public class AskUserTool extends AbstractBuiltInTool {
                 .name(NAME)
                 .description("Asks the user the questions you need answered before you carry on, and waits for "
                              + "the answers. The user sees them one at a time, with your options to click and "
-                             + "a box for their own answer. Use it rather than listing questions in your answer "
-                             + "whenever you need decisions to continue. Ask only what you can't sensibly decide "
-                             + "yourself, at most " + MAX_QUESTIONS + " at a time.")
+                             + "a last one to type their own answer. Use it rather than listing questions in your "
+                             + "answer whenever you need decisions to continue. Ask only what you can't sensibly "
+                             + "decide yourself, at most " + MAX_QUESTIONS + " at a time.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(INTRO_ARG, "What the questions are for, in a line, e.g. 'A few "
                                                       + "decisions before I save the translation'.")
@@ -331,31 +336,59 @@ public class AskUserTool extends AbstractBuiltInTool {
             } else {
                 field.put("title", question.text());
             }
-            if (question.options().isEmpty() || question.allowCustom()) {
-                // The user's own words: beside suggested answers, their own.
-                FormPlaceholders.put(field, question.options().isEmpty()
-                        ? FormPlaceholders.of(null, "your answer")
-                        : FormPlaceholders.of(null, "your own answer"));
-            }
-            if (!question.options().isEmpty()) {
-                field.put(question.allowCustom()
-                        ? "examples"
-                        : "enum", question.options());
-                if (question.optionDescriptions().stream().anyMatch(description -> !description.isEmpty())) {
-                    field.put(OPTION_DESCRIPTIONS, question.optionDescriptions());
-                }
+            final boolean ownAnswerOption = !question.options().isEmpty() && question.allowCustom();
+            if (question.options().isEmpty()) {
+                FormPlaceholders.put(field, FormPlaceholders.of(null, "your answer"));
+            } else if (ownAnswerOption) {
+                // The user's own answer reached by a last option, which shows its box (decided by the user
+                // 2026-12-18, from chat 243: never a box standing alone under the options).
+                final List<String> options = new ArrayList<>(question.options());
+                options.add(question.another());
+                field.put("oneOf", options.stream().map(option -> Map.of("const", option, "title", option)).toList());
+                putDescriptions(field, question, true);
+            } else {
+                field.put("enum", question.options());
+                putDescriptions(field, question, false);
             }
             if (question.recommended() != null) {
                 field.put("default", question.recommended());
             }
             field.put("maxLength", MAX_ANSWER_CHARS);
             properties.put(fieldName(i), field);
+            if (ownAnswerOption) {
+                properties.put(fieldName(i) + TYPED_SUFFIX, typedBox(fieldName(i), question));
+            }
         }
         final Map<String, Object> form = new LinkedHashMap<>();
         form.put("type", "object");
         form.put("properties", properties);
-        form.put("required", new ArrayList<>(properties.keySet()));
+        form.put("required", IntStream.range(0, questions.size()).mapToObj(AskUserTool::fieldName).toList());
         return form;
+    }
+
+    // What each option means, shown under it, if the agent explained any; none for another answer.
+    private static void putDescriptions(final Map<String, Object> field,
+                                        final Question question,
+                                        final boolean another) {
+        if (question.optionDescriptions().stream().anyMatch(description -> !description.isEmpty())) {
+            final List<String> descriptions = new ArrayList<>(question.optionDescriptions());
+            if (another) {
+                descriptions.add("");
+            }
+            field.put(OPTION_DESCRIPTIONS, descriptions);
+        }
+    }
+
+    // The box for the user's own answer, shown when its question's last option, another answer, is chosen, and
+    // needing text then.
+    private static Map<String, Object> typedBox(final String fieldName, final Question question) {
+        final Map<String, Object> typed = new LinkedHashMap<>();
+        typed.put("type", "string");
+        typed.put("title", question.another());
+        FormPlaceholders.put(typed, FormPlaceholders.of(null, FormPlaceholders.purposeOf(question.another())));
+        typed.put("maxLength", MAX_ANSWER_CHARS);
+        typed.put(TYPED_FOR, Map.of("field", fieldName, "options", List.of(question.another())));
+        return typed;
     }
 
     /// @return The answers, as the model is given them.
@@ -363,9 +396,7 @@ public class AskUserTool extends AbstractBuiltInTool {
         final StringBuilder sb = new StringBuilder("The user answered:");
         for (int i = 0; i < questions.size(); i++) {
             final Question question = questions.get(i);
-            final String answer = NullSafe.trim(content.get(fieldName(i)) == null
-                    ? null
-                    : String.valueOf(content.get(fieldName(i))));
+            final String answer = answer(question, content, fieldName(i));
             sb.append("\n- ").append(question.text()).append("\n  ");
             if (answer.isEmpty()) {
                 sb.append("(no answer)");
@@ -377,6 +408,16 @@ public class AskUserTool extends AbstractBuiltInTool {
             }
         }
         return sb.toString();
+    }
+
+    // A question's answer: the option chosen, or the box's text where another answer was chosen (or nothing chosen
+    // and text typed). A client showing the question as a box may send the user's own words as the choice itself.
+    private static String answer(final Question question, final Map<String, Object> content, final String name) {
+        final String chosen = NullSafe.trim(NullSafe.get(content.get(name), String::valueOf));
+        final String typed = NullSafe.trim(NullSafe.get(content.get(name + TYPED_SUFFIX), String::valueOf));
+        return chosen.isEmpty() || (question.allowCustom() && chosen.equals(question.another()))
+                ? typed
+                : chosen;
     }
 
     private static String fieldName(final int index) {
@@ -402,5 +443,12 @@ public class AskUserTool extends AbstractBuiltInTool {
                     String recommended,
                     boolean allowCustom) {
 
+        /// @return The last option, showing the box for the user's own answer: "Another" and the question's label,
+        /// e.g. `Another index name`, or `Another answer` for a question without one.
+        String another() {
+            return "Another " + (label == null
+                    ? "answer"
+                    : FormPlaceholders.purposeOf(label));
+        }
     }
 }

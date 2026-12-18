@@ -58,7 +58,8 @@ class TestAskUserTool {
         Mockito.when(elicitations.askUser(Mockito.eq(CHAT_ID), Mockito.eq("ask_user"), Mockito.any(),
                         Mockito.anyString(), Mockito.any()))
                 .thenReturn(new ElicitResult(Action.ACCEPT,
-                        Map.of("q1", "A Social element, if there is one", "q2", "3.4.2"), null));
+                        Map.of("q1", "Another tweet action", "q1_typed", " A Social element, if there is one ",
+                                "q2", "3.4.2"), null));
 
         final String result = run(ARGUMENTS);
 
@@ -69,12 +70,25 @@ class TestAskUserTool {
                 Mockito.eq("A few decisions before I save the translation"), form.capture());
         @SuppressWarnings("unchecked") final Map<String, Map<String, Object>> properties =
                 (Map<String, Map<String, Object>>) form.getValue().get("properties");
-        // Options the user may add to are suggestions; ones they can't are the only answers allowed.
+        // Options the user may add to end in another answer, which shows a box for it (decided by the user
+        // 2026-12-18, from chat 243: never a box standing alone under the options); ones they can't are the only
+        // answers allowed.
         assertThat(properties.get("q1"))
                 .containsEntry("title", "Tweet action")
-                .containsEntry("examples", List.of("Unknown, with the fields as Data", "Create"))
+                .containsEntry("oneOf", List.of(
+                        Map.of("const", "Unknown, with the fields as Data", "title",
+                                "Unknown, with the fields as Data"),
+                        Map.of("const", "Create", "title", "Create"),
+                        Map.of("const", "Another tweet action", "title", "Another tweet action")))
                 .containsEntry("default", "Unknown, with the fields as Data")
+                .doesNotContainKey("examples")
+                .doesNotContainKey("x-stroom-placeholder")
                 .doesNotContainKey("enum");
+        assertThat(properties.get("q1_typed"))
+                .containsEntry("type", "string")
+                .containsEntry("x-stroom-typed-for", Map.of("field", "q1", "options", List.of("Another tweet action")))
+                .containsEntry("x-stroom-placeholder", "Another tweet action");
+        assertThat(properties).doesNotContainKey("q2_typed");
         assertThat(properties.get("q2"))
                 .containsEntry("enum", List.of("3.4.2", "3.2.3"))
                 .doesNotContainKey("examples");
@@ -229,8 +243,8 @@ class TestAskUserTool {
         @SuppressWarnings("unchecked") final Map<String, Map<String, Object>> properties =
                 (Map<String, Map<String, Object>>) AskUserTool.form(questions).get("properties");
         assertThat(properties.get("q1"))
-                .containsEntry("examples", List.of("4.1.0", "4.0.2", "3.x"))
-                .containsEntry("optionDescriptions", List.of("Newest this Stroom holds.", "", ""));
+                .containsEntry("optionDescriptions", List.of("Newest this Stroom holds.", "", "", ""));
+        assertThat((List<?>) properties.get("q1").get("oneOf")).hasSize(4);
     }
 
     @Test
@@ -269,8 +283,31 @@ class TestAskUserTool {
         @SuppressWarnings("unchecked") final Map<String, Map<String, Object>> properties =
                 (Map<String, Map<String, Object>>) AskUserTool.form(questions).get("properties");
         assertThat(properties.get("q1")).containsEntry("x-stroom-placeholder", "Your answer");
-        assertThat(properties.get("q2")).containsEntry("x-stroom-placeholder", "Your own answer");
+        // Never "Your own answer", which says nothing of what the answer is for (chat 243).
+        assertThat(properties.get("q2")).doesNotContainKey("x-stroom-placeholder");
+        assertThat(properties.get("q2_typed")).containsEntry("x-stroom-placeholder", "Another own");
         assertThat(properties.get("q3")).doesNotContainKey("x-stroom-placeholder");
+        assertThat(properties).doesNotContainKey("q3_typed");
+        // A single question without a label: another answer.
+        @SuppressWarnings("unchecked") final Map<String, Map<String, Object>> single =
+                (Map<String, Map<String, Object>>) AskUserTool.form(AskUserTool.questions(
+                        "{\"questions\": [{\"question\": \"Which?\", \"options\": [\"a\"]}]}")).get("properties");
+        assertThat(single.get("q1_typed")).containsEntry("x-stroom-placeholder", "Another answer");
+    }
+
+    @Test
+    void anOptionChosenIsTheAnswerAndTheBoxsTextOnlyWithAnotherAnswer() {
+        final List<AskUserTool.Question> questions = AskUserTool.questions(ARGUMENTS);
+
+        // Text left in the box after choosing an option is not the answer; a client sending the user's words as the
+        // choice itself still gives them.
+        assertThat(AskUserTool.answers(questions, Map.of("q1", "Create", "q1_typed", "stale", "q2", "3.4.2")))
+                .contains("  Create\n").doesNotContain("stale");
+        assertThat(AskUserTool.answers(questions, Map.of("q1", "Something else", "q2", "3.4.2")))
+                .contains("Something else (in their own words)");
+        // Another answer chosen with an empty box: no answer.
+        assertThat(AskUserTool.answers(questions, Map.of("q1", "Another tweet action", "q2", "3.4.2")))
+                .contains("(no answer)").doesNotContain("Another tweet action");
     }
 
     @Test

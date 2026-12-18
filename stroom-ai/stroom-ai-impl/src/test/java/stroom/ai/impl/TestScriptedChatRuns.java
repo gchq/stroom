@@ -258,8 +258,8 @@ class TestScriptedChatRuns {
                         // In the same step, so not reached before the run stops: it isn't stored, so the next
                         // run carries on as if the model hadn't made it.
                         ScriptedChatModel.call("call-2", "read_turn", "{}"))), McpToolset.EMPTY);
-        // The user answers, however long after: the first in their own words.
-        answerForm("ACCEPT", Map.of("q1", "Production", "q2", "the last 3 days"));
+        // The user answers, however long after: the second in their own words, typed in the box its last option shows.
+        answerForm("ACCEPT", Map.of("q1", "Production", "q2", "Another period", "q2_typed", "the last 3 days"));
         run(new ScriptedChatModel(ScriptedChatModel.answer("Searching Production for the last 3 days.")),
                 McpToolset.EMPTY);
 
