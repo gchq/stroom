@@ -28,6 +28,7 @@ import stroom.docref.DocRef;
 import stroom.query.api.Column;
 import stroom.query.api.ConditionalFormattingRule;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.Format;
 import stroom.query.api.TimeRange;
 import stroom.query.api.datasource.FieldType;
@@ -38,6 +39,7 @@ import stroom.query.shared.QueryDoc;
 import stroom.query.shared.QueryTablePreferences;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.util.ArrayList;
@@ -263,6 +265,137 @@ class TestDashboardContentProvider {
         assertThat(contents.getFirst().text()).isEqualTo("Unexpected character");
     }
 
+    /// Every part of a dashboard that is fixed is saved fixed, in its place, with the rest of each pane as it was.
+    @Test
+    void testRewriteEveryPart() {
+        final ExpressionOperator fixed = DashboardFixes.TREE;
+        final TimeRange fixedTimeRange = DashboardFixes.TIME_RANGE;
+        final ComponentConfig query = ComponentConfig.builder()
+                .type("query")
+                .id("q1")
+                .name("Query")
+                .settings(QueryComponentSettings.builder()
+                        .dataSource(INDEX)
+                        .expression(TREE)
+                        .selectionQuery(List.of(handler()))
+                        .build())
+                .build();
+        final ComponentConfig table = ComponentConfig.builder()
+                .type("table")
+                .id("t1")
+                .name("Table")
+                .settings(TableComponentSettings.builder()
+                        .queryId("q1")
+                        .columns(List.of(TIME, COUNT))
+                        .conditionalFormattingRules(List.of(rule()))
+                        .selectionFilter(List.of(handler()))
+                        .build())
+                .build();
+        final ComponentConfig embedded = ComponentConfig.builder()
+                .type("embedded-query")
+                .id("e1")
+                .name("Embedded")
+                .settings(EmbeddedQueryComponentSettings.builder()
+                        .reference(false)
+                        .embeddedQueryDoc(QueryDoc.builder()
+                                .uuid("e1")
+                                .query("from Events select Time")
+                                .timeRange(new TimeRange("r", "day()", null))
+                                .build())
+                        .queryTablePreferences(QueryTablePreferences.builder()
+                                .columns(List.of(TIME))
+                                .conditionalFormattingRules(List.of(rule()))
+                                .selectionFilter(TREE)
+                                .build())
+                        .selectionFilter(List.of(handler()))
+                        .selectionQuery(List.of(handler()))
+                        .build())
+                .build();
+        final ComponentConfig filter = ComponentConfig.builder()
+                .type("tableFilter")
+                .id("f1")
+                .name("Filter")
+                .settings(TableFilterComponentSettings.builder()
+                        .tableId("t1")
+                        .conditionalFormattingRules(Map.of("c1", List.of(rule())))
+                        .build())
+                .build();
+        final DashboardConfig config = DashboardConfig.builder()
+                .timeRange(new TimeRange("r", "day()", null))
+                .components(List.of(query, table, embedded, filter))
+                .build();
+
+        final DashboardConfig rewritten = DashboardContentProvider.rewrite(DASHBOARD, config, DashboardFixes::fix);
+
+        assertThat(rewritten.getTimeRange()).isEqualTo(fixedTimeRange);
+        assertThat(rewritten.getComponents()).extracting(ComponentConfig::getName)
+                .containsExactly("Query", "Table", "Embedded", "Filter");
+        final QueryComponentSettings querySettings = (QueryComponentSettings) rewritten.getComponents().getFirst()
+                .getSettings();
+        assertThat(querySettings.getDataSource()).isEqualTo(INDEX);
+        assertThat(querySettings.getExpression()).isEqualTo(fixed);
+        assertThat(querySettings.getSelectionQuery()).extracting(ComponentSelectionHandler::getExpression)
+                .containsExactly(fixed);
+
+        final TableComponentSettings tableSettings = (TableComponentSettings) rewritten.getComponents().get(1)
+                .getSettings();
+        assertThat(tableSettings.getQueryId()).isEqualTo("q1");
+        assertThat(tableSettings.getColumns()).extracting(Column::getId, Column::getExpression)
+                .containsExactly(tuple("c1", null), tuple("c2", "fixed count()"));
+        assertThat(tableSettings.getConditionalFormattingRules()).extracting(ConditionalFormattingRule::getExpression)
+                .containsExactly(fixed);
+        assertThat(tableSettings.getSelectionFilter()).extracting(ComponentSelectionHandler::getExpression)
+                .containsExactly(fixed);
+
+        final EmbeddedQueryComponentSettings embeddedSettings = (EmbeddedQueryComponentSettings) rewritten
+                .getComponents().get(2).getSettings();
+        assertThat(embeddedSettings.getEmbeddedQueryDoc().getUuid()).isEqualTo("e1");
+        assertThat(embeddedSettings.getEmbeddedQueryDoc().getQuery()).isEqualTo("fixed from Events select Time");
+        assertThat(embeddedSettings.getEmbeddedQueryDoc().getTimeRange()).isEqualTo(fixedTimeRange);
+        assertThat(embeddedSettings.getQueryTablePreferences().getColumns()).containsExactly(TIME);
+        assertThat(embeddedSettings.getQueryTablePreferences().getConditionalFormattingRules())
+                .extracting(ConditionalFormattingRule::getExpression)
+                .containsExactly(fixed);
+        assertThat(embeddedSettings.getQueryTablePreferences().getSelectionFilter()).isEqualTo(fixed);
+        assertThat(embeddedSettings.getSelectionFilter()).extracting(ComponentSelectionHandler::getExpression)
+                .containsExactly(fixed);
+        assertThat(embeddedSettings.getSelectionQuery()).extracting(ComponentSelectionHandler::getExpression)
+                .containsExactly(fixed);
+
+        final TableFilterComponentSettings filterSettings = (TableFilterComponentSettings) rewritten.getComponents()
+                .get(3).getSettings();
+        assertThat(filterSettings.getTableId()).isEqualTo("t1");
+        assertThat(filterSettings.getConditionalFormattingRules().get("c1"))
+                .extracting(ConditionalFormattingRule::getExpression)
+                .containsExactly(fixed);
+    }
+
+    /// Only a dashboard whose parts are fixed is saved, and one left as it was isn't.
+    @Test
+    void testStoreRewrite() {
+        final DashboardStore store = Mockito.mock(DashboardStore.class);
+        final DocRef other = new DocRef(DashboardDoc.TYPE, "d2", "Other");
+        Mockito.when(store.list()).thenReturn(List.of(DASHBOARD, other));
+        Mockito.when(store.readDocument(DASHBOARD)).thenReturn(DashboardDoc.builder()
+                .uuid("d1")
+                .dashboardConfig(DashboardConfig.builder().timeRange(new TimeRange("r", "'x'", null)).build())
+                .build());
+        Mockito.when(store.readDocument(other)).thenReturn(DashboardDoc.builder()
+                .uuid("d2")
+                .dashboardConfig(DashboardConfig.builder().timeRange(new TimeRange("r", "day()", null)).build())
+                .build());
+        final TimeRange fixed = new TimeRange("r", "x", null);
+
+        new DashboardContentProvider(store).rewrite(content -> "'x'".equals(content.timeRange().getFrom())
+                ? content.withTimeRange(fixed)
+                : content);
+
+        final ArgumentCaptor<DashboardDoc> saved = ArgumentCaptor.forClass(DashboardDoc.class);
+        Mockito.verify(store).writeDocument(saved.capture());
+        assertThat(saved.getValue().getUuid()).isEqualTo("d1");
+        assertThat(saved.getValue().getDashboardConfig().getTimeRange()).isEqualTo(fixed);
+    }
+
     private static DashboardConfig config(final String name, final EmbeddedQueryComponentSettings settings) {
         return DashboardConfig.builder()
                 .components(List.of(ComponentConfig.builder()
@@ -284,7 +417,26 @@ class TestDashboardContentProvider {
 
     private static List<SavedQueryContent> contents(final DashboardConfig config) {
         final List<SavedQueryContent> contents = new ArrayList<>();
-        DashboardContentProvider.forEach(DASHBOARD, config, contents::add);
+        assertThat(DashboardContentProvider.rewrite(DASHBOARD, config, content -> {
+            contents.add(content);
+            return content;
+        })).isSameAs(config);
         return contents;
+    }
+
+    /// Gives each part of a dashboard back fixed, in a way that shows it was.
+    private static final class DashboardFixes {
+
+        static final ExpressionOperator TREE = ExpressionOperator.builder().op(Op.OR).build();
+        static final TimeRange TIME_RANGE = new TimeRange("r", "day() - 1d", null);
+
+        static SavedQueryContent fix(final SavedQueryContent content) {
+            return switch (content.kind()) {
+                case QUERY, EXPRESSION -> content.withText("fixed " + content.text());
+                case EXPRESSION_TREE -> content.withTree(TREE);
+                case TIME_RANGE -> content.withTimeRange(TIME_RANGE);
+                default -> content;
+            };
+        }
     }
 }

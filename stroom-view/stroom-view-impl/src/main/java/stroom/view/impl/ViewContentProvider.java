@@ -16,15 +16,18 @@
 
 package stroom.view.impl;
 
+import stroom.query.api.ExpressionOperator;
 import stroom.query.check.SavedQueryContent;
 import stroom.query.check.SavedQueryContentProvider;
 import stroom.view.api.ViewStore;
 
 import jakarta.inject.Inject;
 
-import java.util.function.Consumer;
+import java.util.Objects;
+import java.util.function.UnaryOperator;
 
-/// Gives the checker of StroomQL the filter of each view, whose terms are of the fields of the view's data source.
+/// Gives the checker of StroomQL the filter of each view, whose terms are of the fields of the view's data source,
+/// and saves it again when the checker fixes it.
 public class ViewContentProvider implements SavedQueryContentProvider {
 
     private final ViewStore viewStore;
@@ -36,11 +39,16 @@ public class ViewContentProvider implements SavedQueryContentProvider {
     }
 
     @Override
-    public void forEach(final Consumer<SavedQueryContent> consumer) {
-        SavedQueryContentProvider.forEachDoc(viewStore.list(), viewStore::readDocument, (docRef, doc) -> {
-            if (doc.getFilter() != null) {
-                consumer.accept(SavedQueryContent.tree(docRef, "filter", doc.getFilter(), doc.getDataSource()));
+    public void rewrite(final UnaryOperator<SavedQueryContent> rewriter) {
+        SavedQueryContentProvider.rewriteDocs(viewStore.list(), viewStore::readDocument, (docRef, doc, r) -> {
+            if (doc.getFilter() == null) {
+                return doc;
             }
-        }, consumer);
+            final ExpressionOperator filter = r.apply(SavedQueryContent.tree(docRef, "filter", doc.getFilter(),
+                    doc.getDataSource())).tree();
+            return Objects.equals(filter, doc.getFilter())
+                    ? doc
+                    : doc.copy().filter(filter).build();
+        }, viewStore::writeDocument, rewriter);
     }
 }

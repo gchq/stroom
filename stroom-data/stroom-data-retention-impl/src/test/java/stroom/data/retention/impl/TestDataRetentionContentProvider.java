@@ -20,9 +20,12 @@ import stroom.data.retention.shared.DataRetentionRule;
 import stroom.data.retention.shared.DataRetentionRules;
 import stroom.meta.shared.MetaFields;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.check.SavedQueryContent;
+import stroom.util.shared.time.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.util.ArrayList;
@@ -53,6 +56,27 @@ class TestDataRetentionContentProvider {
             assertThat(content.tree()).isEqualTo(expression);
             assertThat(content.dataSource()).isEqualTo(MetaFields.STREAM_STORE_DOC_REF);
         });
+        Mockito.verify(service, Mockito.never()).writeDocument(Mockito.any());
+    }
+
+    /// Rules whose expressions are fixed are saved with the rest of each rule as it was.
+    @Test
+    void testRewrite() {
+        final ExpressionOperator fixed = ExpressionOperator.builder().op(Op.OR).build();
+        final DataRetentionRulesService service = Mockito.mock(DataRetentionRulesService.class);
+        Mockito.when(service.get()).thenReturn(Optional.of(DataRetentionRules.builder()
+                .uuid("rules")
+                .rules(List.of(new DataRetentionRule(1, 5L, "Keep", true, ExpressionOperator.builder().build(), 3,
+                        TimeUnit.WEEKS, false)))
+                .build()));
+
+        new DataRetentionContentProvider(service).rewrite(content -> content.withTree(fixed));
+
+        final ArgumentCaptor<DataRetentionRules> saved = ArgumentCaptor.forClass(DataRetentionRules.class);
+        Mockito.verify(service).writeDocument(saved.capture());
+        assertThat(saved.getValue().getUuid()).isEqualTo("rules");
+        assertThat(saved.getValue().getRules()).singleElement().isEqualTo(new DataRetentionRule(1, 5L, "Keep", true,
+                fixed, 3, TimeUnit.WEEKS, false));
     }
 
     /// If there are no rules yet, nothing is given and none are made.

@@ -21,6 +21,7 @@ import stroom.app.commands.CreateApiKeyCommand;
 import stroom.app.commands.DbMigrationCommand;
 import stroom.app.commands.ManageUsersCommand;
 import stroom.app.commands.ResetPasswordCommand;
+import stroom.app.commands.StroomQLCommand;
 import stroom.app.guice.AppModule;
 import stroom.config.app.AppConfig;
 import stroom.config.app.Config;
@@ -187,6 +188,7 @@ public class App extends Application<Config> {
         bootstrap.addCommand(new CreateApiKeyCommand(configFile));
         bootstrap.addCommand(new ResetPasswordCommand(configFile));
         bootstrap.addCommand(new ManageUsersCommand(configFile));
+        bootstrap.addCommand(new StroomQLCommand(configFile));
     }
 
     @Override

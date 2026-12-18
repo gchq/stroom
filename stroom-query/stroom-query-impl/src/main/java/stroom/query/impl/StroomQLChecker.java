@@ -33,9 +33,11 @@ import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.datasource.QueryFieldProvider;
 import stroom.query.check.SavedQueryContent;
+import stroom.query.check.SavedQueryContent.Kind;
 import stroom.query.check.SavedQueryContentProvider;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.ExpressionContextFactory;
+import stroom.query.impl.StroomQLFixes.FixListener;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.ExpressionParser;
@@ -57,32 +59,23 @@ import java.time.DateTimeException;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /// Reads every query, expression, expression tree and time range that is saved by the grammar of StroomQL, as they
 /// are read when they are used, and lists each that doesn't read, with why, and each that reads but may mean
-/// something other than what its author meant. It changes nothing.
+/// something other than what its author meant. It fixes what is saved, where what is saved means the same after the
+/// fix, when it is asked to, by [StroomQLFixes].
 public class StroomQLChecker {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(StroomQLChecker.class);
 
     private static final int NANOS_PER_MILLI = 1_000_000;
-
-    // The conditions of a term of a date field whose value is read as dates.
-    private static final Set<Condition> DATE_CONDITIONS = EnumSet.of(
-            Condition.EQUALS,
-            Condition.NOT_EQUALS,
-            Condition.GREATER_THAN,
-            Condition.GREATER_THAN_OR_EQUAL_TO,
-            Condition.LESS_THAN,
-            Condition.LESS_THAN_OR_EQUAL_TO,
-            Condition.BETWEEN,
-            Condition.IN);
 
     private final Set<SavedQueryContentProvider> providers;
     private final SearchRequestFactory searchRequestFactory;
@@ -112,29 +105,153 @@ public class StroomQLChecker {
         this.securityContext = securityContext;
     }
 
-    /// Checks everything that is saved.
+    /// Checks everything that is saved, as it is saved, and changes nothing.
     ///
     /// @return What doesn't read and what may mean something else, sorted by what it is saved in.
     public List<Finding> check() {
         return securityContext.asProcessingUserResult(() -> {
             final List<Finding> findings = new ArrayList<>();
             final Map<DocRef, DataSourceFields> fieldsOfDataSources = new HashMap<>();
-            for (final SavedQueryContentProvider provider : providers) {
-                try {
-                    provider.forEach(content -> check(content, fieldsOfDataSources, findings));
-                } catch (final RuntimeException e) {
-                    LOGGER.error(() -> LogUtil.message("Unable to check what {} gives: {}",
-                            provider.getClass().getSimpleName(), e.getMessage()), e);
-                    findings.add(new Finding(null, provider.getClass().getSimpleName(), Severity.ERROR,
-                            "What it saves couldn't all be read to check it: " + e.getMessage()));
-                }
-            }
-            findings.sort(Comparator.comparing((Finding finding) -> NullSafe.get(finding.doc(), DocRef::getType),
-                            Comparator.nullsFirst(Comparator.naturalOrder()))
-                    .thenComparing(finding -> NullSafe.get(finding.doc(), DocRef::getName),
-                            Comparator.nullsFirst(Comparator.naturalOrder())));
+            forEachProvider("check", findings, provider ->
+                    provider.forEach(content -> check(content, fieldsOfDataSources, findings)));
+            sort(findings);
             return findings;
         });
+    }
+
+    /// Works out the fixes of everything that is saved, where what is saved means the same after them, and makes
+    /// them if asked to, saving each document whose parts are fixed. What is found is of what is saved as it is
+    /// after the fixes, so what they fix isn't found, other than for a document that couldn't be saved, which is
+    /// found as it is. Each fix is logged.
+    ///
+    /// @param save Whether to save the fixes, or only to list them.
+    /// @return The fixes, made or that would be made, what is still found, sorted by what it is saved in, and
+    ///         whether every part could be read, fixed where it needed to be, and saved.
+    public Report fix(final boolean save) {
+        return securityContext.asProcessingUserResult(() -> {
+            final List<Finding> findings = new ArrayList<>();
+            final List<Fix> fixes = new ArrayList<>();
+            final Map<DocRef, DataSourceFields> fieldsOfDataSources = new HashMap<>();
+            // The parts of the document being given, as they were saved, as each document's parts are given
+            // together and then it is saved, so that a document that can't be saved is checked as it is.
+            final List<SavedQueryContent> partsOfDoc = new ArrayList<>();
+            final AtomicBoolean complete = new AtomicBoolean(true);
+            final boolean providersRead = forEachProvider("fix", findings, provider -> provider.rewrite(content -> {
+                if (!partsOfDoc.isEmpty() && !partsOfDoc.getFirst().doc().equals(content.doc())) {
+                    partsOfDoc.clear();
+                }
+                switch (content.kind()) {
+                    case UNSAVED -> {
+                        // Its fixes were listed before it was saved, but weren't made, and what is found is of it
+                        // as it is.
+                        complete.set(false);
+                        fixes.removeIf(fix -> content.doc().equals(fix.doc()));
+                        findings.removeIf(finding -> content.doc().equals(finding.doc()));
+                        partsOfDoc.forEach(part -> check(part, fieldsOfDataSources, findings));
+                        findings.add(Finding.error(content, "It was fixed but couldn't be saved, so is as it was: "
+                                                            + content.text()));
+                        return content;
+                    }
+                    case UNREADABLE -> complete.set(false);
+                    case EXPRESSION_TREE -> {
+                        if (content.tree() != null && fieldsOfTree(content, fieldsOfDataSources).error() != null) {
+                            // Its date terms can't be told, so can't be fixed until its fields can be read.
+                            complete.set(false);
+                        }
+                    }
+                    default -> {
+                        // Nothing that stops it being fixed.
+                    }
+                }
+                partsOfDoc.add(content);
+                final SavedQueryContent fixed = fixed(content, fieldsOfDataSources, fixes);
+                check(fixed, fieldsOfDataSources, findings);
+                return save
+                        ? fixed
+                        : content;
+            }));
+            if (save) {
+                fixes.forEach(fix -> LOGGER.info(() -> LogUtil.message("Fixed {} {} ({}){}: '{}' is now '{}'",
+                        fix.doc().getType(), fix.doc().getName(), fix.doc().getUuid(),
+                        fix.part() == null
+                                ? ""
+                                : ", " + fix.part(),
+                        fix.was(), fix.now())));
+            }
+            sort(findings);
+            fixes.sort(Comparator.comparing((Fix fix) -> fix.doc().getType())
+                    .thenComparing(fix -> fix.doc().getName(), Comparator.nullsFirst(Comparator.naturalOrder())));
+            return new Report(fixes, findings, providersRead && complete.get());
+        });
+    }
+
+    // Gives each provider to an action, and lists a provider that fails as an error, so the rest are still read.
+    // Says whether none failed.
+    private boolean forEachProvider(final String what,
+                                    final List<Finding> findings,
+                                    final Consumer<SavedQueryContentProvider> action) {
+        boolean allRead = true;
+        for (final SavedQueryContentProvider provider : providers) {
+            try {
+                action.accept(provider);
+            } catch (final RuntimeException e) {
+                allRead = false;
+                LOGGER.error(() -> LogUtil.message("Unable to {} what {} gives: {}", what,
+                        provider.getClass().getSimpleName(), e.getMessage()), e);
+                findings.add(new Finding(null, provider.getClass().getSimpleName(), Severity.ERROR,
+                        "What it saves couldn't all be read to " + what + " it: " + e.getMessage()));
+            }
+        }
+        return allRead;
+    }
+
+    private static void sort(final List<Finding> findings) {
+        findings.sort(Comparator.comparing((Finding finding) -> NullSafe.get(finding.doc(), DocRef::getType),
+                        Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(finding -> NullSafe.get(finding.doc(), DocRef::getName),
+                        Comparator.nullsFirst(Comparator.naturalOrder())));
+    }
+
+    /// Gives a part of something saved with the fixes that are certain, noting each in `fixes`.
+    ///
+    /// @param content             The part.
+    /// @param fieldsOfDataSources The types of the fields of each data source that have been looked up.
+    /// @param fixes               Takes each fix.
+    /// @return The part, fixed, or `content` itself if nothing was.
+    SavedQueryContent fixed(final SavedQueryContent content,
+                            final Map<DocRef, DataSourceFields> fieldsOfDataSources,
+                            final List<Fix> fixes) {
+        final FixListener listener = (was, now) -> fixes.add(new Fix(content.doc(), content.part(), was, now));
+        try {
+            return switch (content.kind()) {
+                case EXPRESSION_TREE -> {
+                    final Map<String, FieldType> types = content.tree() == null
+                            ? null
+                            : fieldsOfTree(content, fieldsOfDataSources).types();
+                    if (types == null) {
+                        yield content;
+                    }
+                    final ExpressionOperator tree = StroomQLFixes.unquoteDateTerms(content.tree(), types, listener);
+                    yield tree == content.tree()
+                            ? content
+                            : content.withTree(tree);
+                }
+                case TIME_RANGE -> {
+                    if (content.timeRange() == null) {
+                        yield content;
+                    }
+                    final TimeRange timeRange = StroomQLFixes.unquoteTimeRange(content.timeRange(), listener);
+                    yield timeRange == content.timeRange()
+                            ? content
+                            : content.withTimeRange(timeRange);
+                }
+                case QUERY, EXPRESSION, UNREADABLE, UNSAVED -> content;
+            };
+        } catch (final RuntimeException e) {
+            // What can't be fixed is left as it is, and the check of it says why.
+            LOGGER.debug(e::getMessage, e);
+            return content;
+        }
     }
 
     /// Checks one part of something saved.
@@ -153,6 +270,8 @@ public class StroomQLChecker {
                 case TIME_RANGE -> checkTimeRange(content, findings);
                 case UNREADABLE -> findings.add(Finding.error(content,
                         "It couldn't be read to check it: " + content.text()));
+                case UNSAVED -> findings.add(Finding.error(content,
+                        "It couldn't be saved: " + content.text()));
             }
         } catch (final RuntimeException e) {
             LOGGER.debug(e::getMessage, e);
@@ -289,30 +408,42 @@ public class StroomQLChecker {
         if (content.tree() == null) {
             return;
         }
-        final DocRef dataSource = content.dataSource() != null
-                ? content.dataSource()
-                : (content.text() != null || content.queryRef() != null
-                        ? dataSourceOfQuery(content)
-                        : null);
-        final Map<String, FieldType> types;
-        if (content.fields() != null) {
-            types = typesOf(content.fields());
-        } else if (dataSource != null) {
-            // A data source whose fields can't be read is tried once, as the lookup may be slow, as of a remote
-            // index.
-            final DataSourceFields fields = fieldsOfDataSources.computeIfAbsent(dataSource, this::fieldsOf);
-            if (fields.error() != null) {
-                findings.add(Finding.warning(content, "Its date terms weren't checked, as the fields of "
-                                                      + describe(dataSource) + " couldn't be read: "
-                                                      + fields.error()));
-                return;
-            }
-            types = fields.types();
-        } else {
-            // No term can be told to be a date term.
-            return;
+        final TreeFields fields = fieldsOfTree(content, fieldsOfDataSources);
+        if (fields.error() != null) {
+            findings.add(Finding.warning(content, "Its date terms weren't checked, as the fields of "
+                                                  + describe(fields.dataSource()) + " couldn't be read: "
+                                                  + fields.error()));
+        } else if (fields.types() != null) {
+            checkItem(content, content.tree(), fields.types(), findings);
         }
-        checkItem(content, content.tree(), types, findings);
+    }
+
+    // The types of the fields that the terms of a tree are of. They aren't known if there is no data source, when no
+    // term can be told to be a date term, or if its fields couldn't be read.
+    private TreeFields fieldsOfTree(final SavedQueryContent content,
+                                    final Map<DocRef, DataSourceFields> fieldsOfDataSources) {
+        if (content.fields() != null) {
+            return new TreeFields(typesOf(content.fields()), null, null);
+        }
+        final DocRef dataSource = dataSourceOfTree(content);
+        if (dataSource == null) {
+            return new TreeFields(null, null, null);
+        }
+        // A data source whose fields can't be read is tried once, as the lookup may be slow, as of a remote index.
+        final DataSourceFields fields = fieldsOfDataSources.computeIfAbsent(dataSource, this::fieldsOf);
+        return fields.error() != null
+                ? new TreeFields(null, dataSource, fields.error())
+                : new TreeFields(fields.types(), dataSource, null);
+    }
+
+    // The data source whose fields the terms of a tree are of, or null if it isn't known.
+    private DocRef dataSourceOfTree(final SavedQueryContent content) {
+        if (content.dataSource() != null) {
+            return content.dataSource();
+        }
+        return content.text() != null || content.queryRef() != null
+                ? dataSourceOfQuery(content)
+                : null;
     }
 
     private void checkItem(final SavedQueryContent content,
@@ -341,10 +472,10 @@ public class StroomQLChecker {
         final String value = term.getValue();
         // Only these read their value as dates, as in ExpressionPredicateFactory.createDateTermPredicate; the others,
         // as contains and matches regex, read it as text.
-        if (!DATE_CONDITIONS.contains(condition) || NullSafe.isBlankString(value)) {
+        if (!StroomQLFixes.DATE_CONDITIONS.contains(condition) || NullSafe.isBlankString(value)) {
             return;
         }
-        if (hasParam(value)) {
+        if (StroomQLFixes.hasParam(value)) {
             // Its value is only known when it is used.
             return;
         }
@@ -379,7 +510,7 @@ public class StroomQLChecker {
             return;
         }
         for (final String end : new String[]{timeRange.getFrom(), timeRange.getTo()}) {
-            if (!NullSafe.isBlankString(end) && !hasParam(end)) {
+            if (!NullSafe.isBlankString(end) && !StroomQLFixes.hasParam(end)) {
                 try {
                     readDate(end, false);
                 } catch (final RuntimeException e) {
@@ -388,11 +519,6 @@ public class StroomQLChecker {
                 }
             }
         }
-    }
-
-    // Whether a value has a parameter, as `${from}`, whose value is only known when it is used.
-    private static boolean hasParam(final String value) {
-        return value.contains("${");
     }
 
     // Reads a date term to its milliseconds, or throws why it doesn't read, in words for its author.
@@ -406,34 +532,26 @@ public class StroomQLChecker {
             }
             return dateTime.toInstant().toEpochMilli();
         } catch (final RuntimeException e) {
-            final String unquoted = unquote(trimmed);
-            if (!NullSafe.isBlankString(unquoted) && reads(unquoted, wholeMillis)) {
+            final String unquoted = StroomQLFixes.unquote(trimmed);
+            if (!NullSafe.isBlankString(unquoted) && readsAsDate(unquoted, wholeMillis)) {
                 throw new DateTimeException("A date term isn't quoted, so take the quotes off, as " + unquoted, e);
             }
             throw e;
         }
     }
 
-    private static boolean reads(final String value, final boolean wholeMillis) {
+    /// Whether a date term or an end of a time range reads, as it is read when it is used.
+    ///
+    /// @param value       The date term.
+    /// @param wholeMillis Whether it must be a whole millisecond, as a date term of a tree must.
+    /// @return Whether it reads.
+    static boolean readsAsDate(final String value, final boolean wholeMillis) {
         try {
             readDate(value, wholeMillis);
             return true;
         } catch (final RuntimeException e) {
             return false;
         }
-    }
-
-    // The text inside the quotes, if it is all in one pair of single or double quotes, or else null.
-    private static String unquote(final String text) {
-        if (text.length() >= 2) {
-            final char first = text.charAt(0);
-            if ((first == '\'' || first == '"')
-                && text.charAt(text.length() - 1) == first
-                && text.indexOf(first, 1) == text.length() - 1) {
-                return text.substring(1, text.length() - 1);
-            }
-        }
-        return null;
     }
 
     private DataSourceFields fieldsOf(final DocRef dataSource) {
@@ -491,6 +609,36 @@ public class StroomQLChecker {
         static Finding warning(final SavedQueryContent content, final String message) {
             return new Finding(content.doc(), content.part(), Severity.WARNING, message);
         }
+    }
+
+    /// A fix of a part of something saved.
+    ///
+    /// @param doc  What it is saved in.
+    /// @param part Where it is in what it is saved in, or null if it is the whole of it.
+    /// @param was  What was saved, in words.
+    /// @param now  What is saved after the fix, in words.
+    public record Fix(DocRef doc, String part, String was, String now) {
+
+    }
+
+    /// What fixing everything that is saved fixed, or would fix, and what is still found.
+    ///
+    /// @param fixes    The fixes.
+    /// @param findings What is found, after the fixes.
+    /// @param complete Whether every part could be read, and saved if it was fixed, and the fields of every data
+    ///                 source that a tree's terms are of could be read, so that nothing is left that a later run
+    ///                 could fix.
+    public record Report(List<Fix> fixes, List<Finding> findings, boolean complete) {
+
+    }
+
+    /// The types of the fields that the terms of a tree are of.
+    ///
+    /// @param types      The types, by name, or null if they aren't known.
+    /// @param dataSource The data source they are of, or null if they are given or there is none.
+    /// @param error      Why the fields of the data source couldn't be read, or null if they could.
+    private record TreeFields(Map<String, FieldType> types, DocRef dataSource, String error) {
+
     }
 
     /// The types of the fields of a data source, by name, or why they couldn't be read.

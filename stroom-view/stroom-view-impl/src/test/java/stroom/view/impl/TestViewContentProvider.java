@@ -18,11 +18,13 @@ package stroom.view.impl;
 
 import stroom.docref.DocRef;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.check.SavedQueryContent;
 import stroom.view.api.ViewStore;
 import stroom.view.shared.ViewDoc;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.util.ArrayList;
@@ -51,5 +53,29 @@ class TestViewContentProvider {
         new ViewContentProvider(store).forEach(contents::add);
 
         assertThat(contents).containsExactly(SavedQueryContent.tree(withFilter, "filter", filter, index));
+        Mockito.verify(store, Mockito.never()).writeDocument(Mockito.any());
+    }
+
+    /// A view whose filter is fixed is saved with the rest of it as it was.
+    @Test
+    void testRewrite() {
+        final DocRef docRef = new DocRef(ViewDoc.TYPE, "v1", "View");
+        final DocRef index = new DocRef("Index", "i1", "Events");
+        final ExpressionOperator fixed = ExpressionOperator.builder().op(Op.OR).build();
+        final ViewStore store = Mockito.mock(ViewStore.class);
+        Mockito.when(store.list()).thenReturn(List.of(docRef));
+        Mockito.when(store.readDocument(docRef)).thenReturn(ViewDoc.builder()
+                .uuid("v1")
+                .dataSource(index)
+                .filter(ExpressionOperator.builder().build())
+                .build());
+
+        new ViewContentProvider(store).rewrite(content -> content.withTree(fixed));
+
+        final ArgumentCaptor<ViewDoc> saved = ArgumentCaptor.forClass(ViewDoc.class);
+        Mockito.verify(store).writeDocument(saved.capture());
+        assertThat(saved.getValue().getUuid()).isEqualTo("v1");
+        assertThat(saved.getValue().getDataSource()).isEqualTo(index);
+        assertThat(saved.getValue().getFilter()).isEqualTo(fixed);
     }
 }

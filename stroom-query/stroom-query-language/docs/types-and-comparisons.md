@@ -2118,6 +2118,56 @@ content can change its meaning, so the branch isn't run against real content unt
      `${Name}`; and the help says keys match as rows are grouped, so a duration never matches a period.
 9. The checker that fixes what is saved, where the fix is certain.
 
+   Decided 2026-12-18:
+
+   - **When it runs.** Once after an upgrade to a version whose rules change what is saved, by itself at start-up,
+     and whenever an administrator runs the `stroomql` command, as `migrate` and `manage_users` are run, without
+     starting the application: `stroomql <config> --check` lists what it finds and each fix it would make, and
+     `--fix` makes them. A migration of the database notes that the fixes are due, and the first node to start
+     makes them, as the processing user, under a lock of the cluster, and then notes that they are made; content
+     imported later is fixed by the command. System Info's `stroomql-checker` still only lists.
+   - **Certain fixes only.** A fix is made only where what is saved means the same after it:
+     - an old term of a number, ID, date, duration, boolean or IP address field, whose value reads as that type,
+       becomes a typed term of that value, and an old `=` on an analysed field becomes `has`; a text term whose
+       case or wildcards would be read otherwise is left untyped, keeping its old meaning, and is listed;
+     - `a and b or c` is written `(a and b) or c`, in queries and expressions;
+     - a date term or an end of a time range in quotes has its quotes taken off, where it reads without them;
+     - the multiple of `floorTime()` and the like given as text, as `'PT1H'`, is cast, as `toDuration('PT1H')`,
+       or `toPeriod()` for one with calendar units;
+     - a comparison with a written null, as `x = null()`, becomes `x is null`, and `!=` becomes `is not null`,
+       as that is what they were true for.
+   - **What it replaced** is logged, and listed by the command, for each part: the document, where in it, the old
+     text and the new, so that a fix can be put back by hand. Nothing else is kept.
+   - **Built in four tasks:** 9a each module writing back the parts it gives, the command, and the run at start-up,
+     with the quotes of date terms as the first fix; 9b the fixes of text; 9c the typing of old terms; 9d the help
+     and `BREAKING_CHANGES.md`.
+   - **How 9a was built**, 2026-12-18: `SavedQueryContentProvider.rewrite` gives each part that a module saves to a
+     rewriter, which gives it back as it is to be saved, and the module saves again each document, rule set or
+     processor filter whose parts changed; `forEach` is a rewrite that changes nothing. Documents are saved through
+     their stores, data retention rules through their service, and processor filters through their DAO, with their
+     audit stamped and their dependencies kept, as the service would make a filter with no run-as user run as the
+     processing user; one that can't be saved, as it was changed while it was fixed, is given back as `UNSAVED`,
+     its fixes aren't listed as made, what is found in it is of it as it is saved, and the rest are still saved. A dashboard is rebuilt pane by pane, so a pane none of whose parts changed is kept as it was.
+     `StroomQLChecker.fix` works out the fixes of each part (`StroomQLFixes`), checks the part as fixed, so that
+     what a fix mends isn't found as well, and gives back the fixed part only when the fixes are to be saved; each
+     fix made is logged with its document, part, old text and new. The first fix takes the quotes off a date term
+     of a tree, each value of `between` and `in` on its own, and off an end of a time range, where it reads without
+     them; a term that is disabled, or has a parameter, is left as it is, as the checker doesn't read it. The
+     command is `StroomQLCommand` (`stroomql <config> --check` or `--fix`, one of them being needed). The run at
+     start-up is `StroomQLFixStartup`, a start-up task that every node runs and the node with the cluster lock
+     `stroomql-fix` does, if the row `stroomql-fix` of the new table `upgrade_task`, which the docstore's migration
+     `V08_00_00_020` adds, is there, deleting it when it has run, so that a later version that needs the fixes
+     again adds the row again; where no database keeps the table, as in tests that keep documents in memory,
+     `UpgradeTasks` isn't bound and nothing is run. Decided in review, 2026-12-18: the row is kept, and the fixes
+     tried again at the next start, if a provider failed, a part couldn't be read or saved, or the fields of a
+     tree's data source couldn't be read (`Report.complete`), so that a source that was down at the upgrade is
+     fixed later, though one that is gone for good has everything read again at each start until its content is
+     mended or deleted; the nodes that don't get the lock wait for it, so that none runs its scheduled jobs on
+     what is still to be fixed; and the task's priority is 4, after the entity event bus and the cluster are
+     started, so that other nodes hear of what is saved, and before the scheduled jobs. As the table is only a name, `UpgradeTasksImpl` names it rather
+     than its jOOQ classes being generated, which would have rewritten the other generated tables of the module
+     in a newer style.
+
 Left for later, in no stage yet:
 
 - **Plan B and its time resolutions.** Plan B keys time by day, hour, minute, second, millisecond or nanosecond, but a

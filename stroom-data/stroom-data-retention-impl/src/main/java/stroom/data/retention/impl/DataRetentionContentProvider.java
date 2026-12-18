@@ -20,17 +20,21 @@ import stroom.data.retention.shared.DataRetentionRule;
 import stroom.data.retention.shared.DataRetentionRules;
 import stroom.docref.DocRef;
 import stroom.meta.shared.MetaFields;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.check.SavedQueryContent;
 import stroom.query.check.SavedQueryContentProvider;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /// Gives the checker of StroomQL the expression of each data retention rule, whose terms are of the fields of the
-/// stream store.
+/// stream store, and saves them again when the checker fixes them.
 public class DataRetentionContentProvider implements SavedQueryContentProvider {
 
     private final DataRetentionRulesService dataRetentionRulesService;
@@ -42,20 +46,37 @@ public class DataRetentionContentProvider implements SavedQueryContentProvider {
     }
 
     @Override
-    public void forEach(final Consumer<SavedQueryContent> consumer) {
+    public void rewrite(final UnaryOperator<SavedQueryContent> rewriter) {
         final Optional<DataRetentionRules> optionalRules = dataRetentionRulesService.get();
         if (optionalRules.isEmpty()) {
             return;
         }
         final DataRetentionRules rules = optionalRules.get();
         final DocRef docRef = new DocRef(DataRetentionRules.TYPE, rules.getUuid(), "Data retention rules");
-        for (final DataRetentionRule rule : NullSafe.list(rules.getRules())) {
-            if (rule != null && rule.getExpression() != null) {
-                consumer.accept(SavedQueryContent.tree(docRef,
-                        "rule " + rule.getRuleNumber() + " '" + rule.getName() + "'",
-                        rule.getExpression(),
-                        MetaFields.STREAM_STORE_DOC_REF));
+        SavedQueryContentProvider.rewriteOne(docRef, () -> {
+            final List<DataRetentionRule> rewritten = new ArrayList<>();
+            boolean changed = false;
+            for (final DataRetentionRule rule : NullSafe.list(rules.getRules())) {
+                if (rule != null && rule.getExpression() != null) {
+                    final ExpressionOperator expression = rewriter.apply(SavedQueryContent.tree(docRef,
+                            "rule " + rule.getRuleNumber() + " '" + rule.getName() + "'",
+                            rule.getExpression(),
+                            MetaFields.STREAM_STORE_DOC_REF)).tree();
+                    if (Objects.equals(expression, rule.getExpression())) {
+                        rewritten.add(rule);
+                    } else {
+                        rewritten.add(new DataRetentionRule(rule.getRuleNumber(), rule.getCreationTime(),
+                                rule.getName(), rule.isEnabled(), expression, rule.getAge(), rule.getTimeUnit(),
+                                rule.isForever()));
+                        changed = true;
+                    }
+                } else {
+                    rewritten.add(rule);
+                }
             }
-        }
+            return changed
+                    ? () -> dataRetentionRulesService.writeDocument(rules.copy().rules(rewritten).build())
+                    : null;
+        }, rewriter);
     }
 }

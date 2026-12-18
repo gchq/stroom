@@ -27,11 +27,11 @@ import stroom.query.api.datasource.QueryField;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /// A part of something saved that the grammar of StroomQL reads when it is used: a query, an expression, the date
 /// terms of an expression tree, or the ends of a time range. The checker of StroomQL reads each, to list what no
-/// longer reads.
+/// longer reads, and gives it back fixed, as it is to be saved.
 ///
 /// @param doc        What it is saved in, as a document, or a processor filter, with its name.
 /// @param part       Where it is in what it is saved in, in words, as `Table 'Events', column 'Count'`, or null
@@ -162,35 +162,70 @@ public record SavedQueryContent(DocRef doc,
                 null, null);
     }
 
-    /// Gives the parts of a saved query of StroomQL, as a query document, an analytic rule or a report saves one: the
-    /// query, its time range, and the conditional formatting rules and selection filter of its table.
+    /// Makes the content of something saved that was fixed but couldn't be saved again, as it was changed or
+    /// deleted while it was fixed, so that it is listed and the rest are still fixed.
     ///
-    /// @param doc             What it is saved in.
-    /// @param prefix          Where it is in what it is saved in, in words, or null if it is the whole of it.
-    /// @param query           The query, or null.
-    /// @param timeRange       The time range, or null.
-    /// @param columns         The columns of its table, or null.
-    /// @param rules           The conditional formatting rules of its table, or null.
-    /// @param selectionFilter The selection filter of its table, or null.
-    /// @param consumer        Takes each part.
-    public static void queryParts(final DocRef doc,
-                                  final String prefix,
-                                  final String query,
-                                  final TimeRange timeRange,
-                                  final List<Column> columns,
-                                  final List<ConditionalFormattingRule> rules,
-                                  final ExpressionOperator selectionFilter,
-                                  final Consumer<SavedQueryContent> consumer) {
-        if (query != null) {
-            consumer.accept(query(doc, prefix, query));
-        }
-        if (timeRange != null) {
-            consumer.accept(timeRange(doc, within(prefix, "time range"), timeRange));
-        }
-        formattingRules(doc, prefix, rules, columns, consumer);
-        if (selectionFilter != null) {
-            consumer.accept(tree(doc, within(prefix, "selection filter"), selectionFilter, columnFields(columns)));
-        }
+    /// @param doc    What couldn't be saved.
+    /// @param reason Why.
+    /// @return The content.
+    public static SavedQueryContent unsaved(final DocRef doc, final String reason) {
+        return new SavedQueryContent(Objects.requireNonNull(doc), null, Kind.UNSAVED, reason, null, null, null,
+                null, null);
+    }
+
+    /// Gives this content with other text, as fixed.
+    ///
+    /// @param text The text.
+    /// @return The content.
+    public SavedQueryContent withText(final String text) {
+        return new SavedQueryContent(doc, part, kind, text, tree, dataSource, fields, timeRange, queryRef);
+    }
+
+    /// Gives this content with another tree, as fixed.
+    ///
+    /// @param tree The tree.
+    /// @return The content.
+    public SavedQueryContent withTree(final ExpressionOperator tree) {
+        return new SavedQueryContent(doc, part, kind, text, tree, dataSource, fields, timeRange, queryRef);
+    }
+
+    /// Gives this content with another time range, as fixed.
+    ///
+    /// @param timeRange The time range.
+    /// @return The content.
+    public SavedQueryContent withTimeRange(final TimeRange timeRange) {
+        return new SavedQueryContent(doc, part, kind, text, tree, dataSource, fields, timeRange, queryRef);
+    }
+
+    /// Gives the parts of a saved query of StroomQL, as a query document, an analytic rule or a report saves one, to
+    /// a rewriter: the query, its time range, and the conditional formatting rules and selection filter of its
+    /// table.
+    ///
+    /// @param doc      What it is saved in.
+    /// @param prefix   Where it is in what it is saved in, in words, or null if it is the whole of it.
+    /// @param parts    The parts.
+    /// @param rewriter Takes each part, and gives it as it is to be saved.
+    /// @return The parts as they are to be saved, which are `parts` itself if none changed.
+    public static QueryParts rewriteQueryParts(final DocRef doc,
+                                               final String prefix,
+                                               final QueryParts parts,
+                                               final UnaryOperator<SavedQueryContent> rewriter) {
+        final String query = parts.query() == null
+                ? null
+                : rewriter.apply(query(doc, prefix, parts.query())).text();
+        final TimeRange timeRange = parts.timeRange() == null
+                ? null
+                : rewriter.apply(timeRange(doc, within(prefix, "time range"), parts.timeRange())).timeRange();
+        final List<ConditionalFormattingRule> rules = rewriteFormattingRules(doc, prefix, parts.rules(),
+                parts.columns(), rewriter);
+        final ExpressionOperator selectionFilter = parts.selectionFilter() == null
+                ? null
+                : rewriter.apply(tree(doc, within(prefix, "selection filter"), parts.selectionFilter(),
+                        columnFields(parts.columns()))).tree();
+        final QueryParts rewritten = new QueryParts(query, timeRange, parts.columns(), rules, selectionFilter);
+        return rewritten.equals(parts)
+                ? parts
+                : rewritten;
     }
 
     // A part within another, as `Query 'q', time range`.
@@ -200,31 +235,47 @@ public record SavedQueryContent(DocRef doc,
                 : prefix + ", " + part;
     }
 
-    /// Gives the expression tree of each conditional formatting rule of a table, whose terms are of its columns. A
-    /// column with the Date Time format is taken as a date, as its rules' terms are of dates.
+    /// Gives the expression tree of each conditional formatting rule of a table, whose terms are of its columns, to
+    /// a rewriter. A column with the Date Time format is taken as a date, as its rules' terms are of dates. A rule
+    /// that is disabled isn't given.
     ///
     /// @param doc      What the table is saved in.
     /// @param table    The table, in words, as `Table 'Events'`, or null if it is the only one.
     /// @param rules    The rules, or null.
     /// @param columns  The columns of the table, or null.
-    /// @param consumer Takes the tree of each rule.
-    public static void formattingRules(final DocRef doc,
-                                       final String table,
-                                       final List<ConditionalFormattingRule> rules,
-                                       final List<Column> columns,
-                                       final Consumer<SavedQueryContent> consumer) {
+    /// @param rewriter Takes the tree of each rule, and gives it as it is to be saved.
+    /// @return The rules as they are to be saved, which are `rules` itself if none changed.
+    public static List<ConditionalFormattingRule> rewriteFormattingRules(
+            final DocRef doc,
+            final String table,
+            final List<ConditionalFormattingRule> rules,
+            final List<Column> columns,
+            final UnaryOperator<SavedQueryContent> rewriter) {
         if (rules == null || rules.isEmpty()) {
-            return;
+            return rules;
         }
         final List<QueryField> fields = columnFields(columns);
+        final List<ConditionalFormattingRule> rewritten = new ArrayList<>(rules.size());
+        boolean changed = false;
         int number = 1;
         for (final ConditionalFormattingRule rule : rules) {
             if (rule != null && rule.isEnabled() && rule.getExpression() != null) {
-                consumer.accept(tree(doc, within(table, "conditional formatting rule " + number),
-                        rule.getExpression(), fields));
+                final ExpressionOperator expression = rewriter.apply(tree(doc,
+                        within(table, "conditional formatting rule " + number), rule.getExpression(), fields)).tree();
+                if (Objects.equals(expression, rule.getExpression())) {
+                    rewritten.add(rule);
+                } else {
+                    rewritten.add(rule.copy().expression(expression).build());
+                    changed = true;
+                }
+            } else {
+                rewritten.add(rule);
             }
             number++;
         }
+        return changed
+                ? rewritten
+                : rules;
     }
 
     /// Gives the columns of a table as the fields that the terms of its conditional formatting rules and its
@@ -259,6 +310,24 @@ public record SavedQueryContent(DocRef doc,
         /// A time range, whose ends are date terms.
         TIME_RANGE,
         /// Something saved that couldn't be read, so wasn't checked, with why as its text.
-        UNREADABLE
+        UNREADABLE,
+        /// Something saved that was fixed but couldn't be saved again, with why as its text.
+        UNSAVED
+    }
+
+    /// The parts of a saved query of StroomQL, as a query document, an analytic rule or a report saves one.
+    ///
+    /// @param query           The query, or null.
+    /// @param timeRange       The time range, or null.
+    /// @param columns         The columns of its table, or null, which aren't rewritten, but tell which terms of its
+    ///                        rules and selection filter are of dates.
+    /// @param rules           The conditional formatting rules of its table, or null.
+    /// @param selectionFilter The selection filter of its table, or null.
+    public record QueryParts(String query,
+                             TimeRange timeRange,
+                             List<Column> columns,
+                             List<ConditionalFormattingRule> rules,
+                             ExpressionOperator selectionFilter) {
+
     }
 }

@@ -16,16 +16,21 @@
 
 package stroom.query.impl;
 
+import stroom.docref.DocRef;
+import stroom.query.api.TimeRange;
 import stroom.query.check.SavedQueryContent;
+import stroom.query.check.SavedQueryContent.QueryParts;
 import stroom.query.check.SavedQueryContentProvider;
+import stroom.query.shared.QueryDoc;
 import stroom.query.shared.QueryTablePreferences;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 
-import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
-/// Gives the checker of StroomQL the query, time range and table rules of each query document.
+/// Gives the checker of StroomQL the query, time range and table rules of each query document, and saves them
+/// again when the checker fixes them.
 public class QueryDocContentProvider implements SavedQueryContentProvider {
 
     private final QueryStore queryStore;
@@ -37,14 +42,51 @@ public class QueryDocContentProvider implements SavedQueryContentProvider {
     }
 
     @Override
-    public void forEach(final Consumer<SavedQueryContent> consumer) {
-        SavedQueryContentProvider.forEachDoc(queryStore.list(), queryStore::readDocument, (docRef, doc) -> {
-            final QueryTablePreferences preferences = doc.getQueryTablePreferences();
-            SavedQueryContent.queryParts(docRef, null, doc.getQuery(), doc.getTimeRange(),
-                    NullSafe.get(preferences, QueryTablePreferences::getColumns),
-                    NullSafe.get(preferences, QueryTablePreferences::getConditionalFormattingRules),
-                    NullSafe.get(preferences, QueryTablePreferences::getSelectionFilter),
-                    consumer);
-        }, consumer);
+    public void rewrite(final UnaryOperator<SavedQueryContent> rewriter) {
+        SavedQueryContentProvider.rewriteDocs(queryStore.list(), queryStore::readDocument,
+                QueryDocContentProvider::rewrite, queryStore::writeDocument, rewriter);
+    }
+
+    /// Gives the parts of a query document to a rewriter.
+    ///
+    /// @param docRef   The document.
+    /// @param doc      The document, as it was read.
+    /// @param rewriter Takes each part, and gives it as it is to be saved.
+    /// @return The document as it is to be saved, which is `doc` itself if no part changed.
+    static QueryDoc rewrite(final DocRef docRef,
+                            final QueryDoc doc,
+                            final UnaryOperator<SavedQueryContent> rewriter) {
+        final QueryParts parts = partsOf(doc.getQuery(), doc.getTimeRange(), doc.getQueryTablePreferences());
+        final QueryParts rewritten = SavedQueryContent.rewriteQueryParts(docRef, null, parts, rewriter);
+        if (rewritten == parts) {
+            return doc;
+        }
+        return doc.copy()
+                .query(rewritten.query())
+                .timeRange(rewritten.timeRange())
+                .queryTablePreferences(withParts(doc.getQueryTablePreferences(), rewritten))
+                .build();
+    }
+
+    // The parts of a saved query of StroomQL and its table.
+    private static QueryParts partsOf(final String query,
+                                      final TimeRange timeRange,
+                                      final QueryTablePreferences preferences) {
+        return new QueryParts(query, timeRange,
+                NullSafe.get(preferences, QueryTablePreferences::getColumns),
+                NullSafe.get(preferences, QueryTablePreferences::getConditionalFormattingRules),
+                NullSafe.get(preferences, QueryTablePreferences::getSelectionFilter));
+    }
+
+    // A table's preferences with the rules and selection filter of rewritten parts, or null if there were none.
+    private static QueryTablePreferences withParts(final QueryTablePreferences preferences,
+                                                   final QueryParts parts) {
+        if (preferences == null) {
+            return null;
+        }
+        return preferences.copy()
+                .conditionalFormattingRules(parts.rules())
+                .selectionFilter(parts.selectionFilter())
+                .build();
     }
 }

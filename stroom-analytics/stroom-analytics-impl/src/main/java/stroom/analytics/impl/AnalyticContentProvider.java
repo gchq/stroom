@@ -19,7 +19,9 @@ package stroom.analytics.impl;
 import stroom.analytics.shared.AbstractAnalyticRuleDoc;
 import stroom.analytics.shared.QueryLanguageVersion;
 import stroom.docref.DocRef;
+import stroom.query.api.TimeRange;
 import stroom.query.check.SavedQueryContent;
+import stroom.query.check.SavedQueryContent.QueryParts;
 import stroom.query.check.SavedQueryContentProvider;
 import stroom.query.shared.QueryTablePreferences;
 import stroom.util.shared.NullSafe;
@@ -27,11 +29,13 @@ import stroom.util.shared.NullSafe;
 import jakarta.inject.Inject;
 
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
-/// Gives the checker of StroomQL the query, time range and table rules of each analytic rule and report. A rule
-/// written in Sigma isn't StroomQL, so is left out.
+/// Gives the checker of StroomQL the query, time range and table rules of each analytic rule and report, and saves
+/// them again when the checker fixes them. A rule written in Sigma isn't StroomQL, so is left out.
 public class AnalyticContentProvider implements SavedQueryContentProvider {
 
     private final AnalyticRuleStore analyticRuleStore;
@@ -47,23 +51,56 @@ public class AnalyticContentProvider implements SavedQueryContentProvider {
     }
 
     @Override
-    public void forEach(final Consumer<SavedQueryContent> consumer) {
-        forEach(analyticRuleStore.list(), analyticRuleStore::readDocument, consumer);
-        forEach(reportStore.list(), reportStore::readDocument, consumer);
+    public void rewrite(final UnaryOperator<SavedQueryContent> rewriter) {
+        rewrite(analyticRuleStore.list(), analyticRuleStore::readDocument, (doc, parts) -> doc.copy()
+                .query(parts.query())
+                .timeRange(parts.timeRange())
+                .queryTablePreferences(withParts(doc.getQueryTablePreferences(), parts))
+                .build(), analyticRuleStore::writeDocument, rewriter);
+        rewrite(reportStore.list(), reportStore::readDocument, (doc, parts) -> doc.copy()
+                .query(parts.query())
+                .timeRange(parts.timeRange())
+                .queryTablePreferences(withParts(doc.getQueryTablePreferences(), parts))
+                .build(), reportStore::writeDocument, rewriter);
     }
 
-    private static void forEach(final List<DocRef> docRefs,
-                                final Function<DocRef, ? extends AbstractAnalyticRuleDoc> reader,
-                                final Consumer<SavedQueryContent> consumer) {
-        SavedQueryContentProvider.forEachDoc(docRefs, reader, (docRef, doc) -> {
-            if (!QueryLanguageVersion.SIGMA.equals(doc.getLanguageVersion())) {
-                final QueryTablePreferences preferences = doc.getQueryTablePreferences();
-                SavedQueryContent.queryParts(docRef, null, doc.getQuery(), doc.getTimeRange(),
-                        NullSafe.get(preferences, QueryTablePreferences::getColumns),
-                        NullSafe.get(preferences, QueryTablePreferences::getConditionalFormattingRules),
-                        NullSafe.get(preferences, QueryTablePreferences::getSelectionFilter),
-                        consumer);
+    private static <D extends AbstractAnalyticRuleDoc> void rewrite(final List<DocRef> docRefs,
+                                                                     final Function<DocRef, D> reader,
+                                                                     final BiFunction<D, QueryParts, D> withParts,
+                                                                     final Consumer<D> writer,
+                                                                     final UnaryOperator<SavedQueryContent> rewriter) {
+        SavedQueryContentProvider.rewriteDocs(docRefs, reader, (docRef, doc, r) -> {
+            if (QueryLanguageVersion.SIGMA.equals(doc.getLanguageVersion())) {
+                return doc;
             }
-        }, consumer);
+            final QueryParts parts = partsOf(doc.getQuery(), doc.getTimeRange(),
+                    doc.getQueryTablePreferences());
+            final QueryParts rewritten = SavedQueryContent.rewriteQueryParts(docRef, null, parts, r);
+            return rewritten == parts
+                    ? doc
+                    : withParts.apply(doc, rewritten);
+        }, writer, rewriter);
+    }
+
+    // The parts of a rule's query and its table.
+    private static QueryParts partsOf(final String query,
+                                      final TimeRange timeRange,
+                                      final QueryTablePreferences preferences) {
+        return new QueryParts(query, timeRange,
+                NullSafe.get(preferences, QueryTablePreferences::getColumns),
+                NullSafe.get(preferences, QueryTablePreferences::getConditionalFormattingRules),
+                NullSafe.get(preferences, QueryTablePreferences::getSelectionFilter));
+    }
+
+    // A table's preferences with the rules and selection filter of rewritten parts.
+    private static QueryTablePreferences withParts(final QueryTablePreferences preferences,
+                                                   final QueryParts parts) {
+        if (preferences == null) {
+            return null;
+        }
+        return preferences.copy()
+                .conditionalFormattingRules(parts.rules())
+                .selectionFilter(parts.selectionFilter())
+                .build();
     }
 }

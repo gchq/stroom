@@ -18,6 +18,7 @@ package stroom.docstore.impl.database;
 
 import stroom.docstore.api.DocDependencyProviderBinder;
 import stroom.docstore.api.DocDependencyService;
+import stroom.docstore.api.UpgradeTasks;
 import stroom.docstore.impl.Persistence;
 import stroom.job.api.ScheduledJobsBinder;
 import stroom.lifecycle.api.LifecycleBinder;
@@ -25,6 +26,7 @@ import stroom.util.RunnableWrapper;
 import stroom.util.shared.scheduler.CronExpressions;
 
 import com.google.inject.AbstractModule;
+import com.google.inject.multibindings.OptionalBinder;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
@@ -37,6 +39,9 @@ public class DocStoreDbPersistenceModule extends AbstractModule {
         bind(Persistence.class).to(DBPersistence.class);
         bind(DocDependencyDao.class);
         bind(DocDependencyService.class).to(DocDependencyServiceImpl.class);
+        OptionalBinder.newOptionalBinder(binder(), UpgradeTasks.class)
+                .setBinding()
+                .to(UpgradeTasksImpl.class);
 
         // Make sure the provider set exists even if nothing registers a provider
         DocDependencyProviderBinder.create(binder());

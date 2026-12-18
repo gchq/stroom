@@ -24,28 +24,42 @@ import stroom.processor.shared.ProcessorFilterFields;
 import stroom.processor.shared.QueryData;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.TimeRange;
 import stroom.query.check.SavedQueryContent;
 import stroom.query.check.SavedQueryContentProvider;
+import stroom.security.api.SecurityContext;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
-import java.util.function.Consumer;
+import java.util.Objects;
+import java.util.function.UnaryOperator;
 
 /// Gives the checker of StroomQL the expression and time range of each processor filter that isn't deleted. The
-/// expression's terms are of the fields of its data source, which is the stream store if it names none.
+/// expression's terms are of the fields of its data source, which is the stream store if it names none. A filter
+/// that the checker fixes is saved with its run-as user as it was, and its dependencies kept.
 public class ProcessorFilterContentProvider implements SavedQueryContentProvider {
 
     private final ProcessorFilterDao processorFilterDao;
+    private final SecurityContext securityContext;
+    private final Provider<ProcessorFilterDependencies> processorFilterDependenciesProvider;
 
-    /// @param processorFilterDao The processor filters.
+    /// @param processorFilterDao                  The processor filters, which it saves.
+    /// @param securityContext                     Says who saved a filter.
+    /// @param processorFilterDependenciesProvider Keeps the dependencies of a saved filter.
     @Inject
-    public ProcessorFilterContentProvider(final ProcessorFilterDao processorFilterDao) {
+    public ProcessorFilterContentProvider(
+            final ProcessorFilterDao processorFilterDao,
+            final SecurityContext securityContext,
+            final Provider<ProcessorFilterDependencies> processorFilterDependenciesProvider) {
         this.processorFilterDao = processorFilterDao;
+        this.securityContext = securityContext;
+        this.processorFilterDependenciesProvider = processorFilterDependenciesProvider;
     }
 
     @Override
-    public void forEach(final Consumer<SavedQueryContent> consumer) {
+    public void rewrite(final UnaryOperator<SavedQueryContent> rewriter) {
         final ExpressionOperator notDeleted = ExpressionOperator.builder()
                 .addBooleanTerm(ProcessorFilterFields.DELETED, Condition.EQUALS, false)
                 .build();
@@ -56,19 +70,34 @@ public class ProcessorFilterContentProvider implements SavedQueryContentProvider
                         "Filter " + filter.getId() + " of " + NullSafe.getOrElse(filter,
                                 ProcessorFilter::getPipelineName, "pipeline " + filter.getPipelineUuid()));
                 // One filter that is broken doesn't stop the rest being checked.
-                SavedQueryContentProvider.forOne(docRef, () -> {
-                    if (queryData.getExpression() != null) {
+                SavedQueryContentProvider.rewriteOne(docRef, () -> {
+                    ExpressionOperator expression = queryData.getExpression();
+                    if (expression != null) {
                         final DocRef dataSource = queryData.getDataSource() != null
                                 ? queryData.getDataSource()
                                 : MetaFields.STREAM_STORE_DOC_REF;
-                        consumer.accept(SavedQueryContent.tree(docRef, "expression", queryData.getExpression(),
-                                dataSource));
+                        expression = rewriter.apply(SavedQueryContent.tree(docRef, "expression", expression,
+                                dataSource)).tree();
                     }
-                    if (queryData.getTimeRange() != null) {
-                        consumer.accept(SavedQueryContent.timeRange(docRef, "time range",
-                                queryData.getTimeRange()));
+                    TimeRange timeRange = queryData.getTimeRange();
+                    if (timeRange != null) {
+                        timeRange = rewriter.apply(SavedQueryContent.timeRange(docRef, "time range", timeRange))
+                                .timeRange();
                     }
-                }, consumer);
+                    if (Objects.equals(expression, queryData.getExpression())
+                        && Objects.equals(timeRange, queryData.getTimeRange())) {
+                        return null;
+                    }
+                    // Saved by the DAO, not the service, as the service would make a filter with no run-as user
+                    // run as the processing user, which the checker runs as. A filter that was changed since it was
+                    // read isn't saved, as the DAO checks its version.
+                    final ProcessorFilter rewritten = filter.copy()
+                            .queryData(queryData.copy().expression(expression).timeRange(timeRange).build())
+                            .stampAudit(securityContext)
+                            .build();
+                    return () -> processorFilterDependenciesProvider.get()
+                            .update(processorFilterDao.update(rewritten));
+                }, rewriter);
             }
         }
     }
