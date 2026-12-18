@@ -29,13 +29,14 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -84,68 +85,46 @@ class TestUniqueIdGenerator {
 
     @Test
     void multiThreadUniqueness() {
-        final int cores = Runtime.getRuntime().availableProcessors();
-        final ExecutorService executorService = Executors.newFixedThreadPool(cores);
-
-        final CountDownLatch startLatch = new CountDownLatch(cores);
-        final CountDownLatch completionLatch = new CountDownLatch(cores);
+        // A fixed number of threads, so the test does the same work and uses the same memory on
+        // any machine. Together they make far more than MAX_SEQUENCE_NO ids a millisecond, so the
+        // sequence number overflows into the next millisecond many times.
+        final int threads = 8;
+        final int iterations = 20_000;
         final UniqueIdGenerator generator = new UniqueIdGenerator(NodeType.PROXY, "node1");
-
-        final int iterations = 100_000;
-        final List<UniqueId>[] lists = new List[cores];
+        // Every id comes from the same node, so the time and sequence number identify it. Keeping
+        // those as one long, rather than the ids themselves, keeps the test's memory small.
+        final Set<Long> seen = ConcurrentHashMap.newKeySet();
+        final AtomicInteger duplicateCount = new AtomicInteger();
+        final CountDownLatch startLatch = new CountDownLatch(threads);
         final DurationTimer timer = DurationTimer.start();
 
-        for (int i = 0; i < cores; i++) {
-            final int coreIdx = i;
-            CompletableFuture.runAsync(() -> {
-                final List<UniqueId> uniqueIdList = new ArrayList<>();
-                startLatch.countDown();
-                ThreadUtil.await(startLatch);
-//                LOGGER.info("Thread {} starting", coreIdx);
-
-                try {
+        try (final ExecutorService executorService = Executors.newFixedThreadPool(threads)) {
+            final List<CompletableFuture<Void>> futures = new ArrayList<>(threads);
+            for (int i = 0; i < threads; i++) {
+                futures.add(CompletableFuture.runAsync(() -> {
+                    startLatch.countDown();
+                    ThreadUtil.await(startLatch);
                     for (int iteration = 0; iteration < iterations; iteration++) {
                         final UniqueId uniqueId = generator.generateId();
-                        assertThat(uniqueId)
-                                .isNotNull();
-                        uniqueIdList.add(uniqueId);
+                        final long key = uniqueId.getEpochMs() * (UniqueIdGenerator.MAX_SEQUENCE_NO + 1)
+                                         + uniqueId.getSequenceNo();
+                        if (!seen.add(key)) {
+                            duplicateCount.incrementAndGet();
+                        }
                     }
-                    lists[coreIdx] = uniqueIdList;
-                    assertThat(uniqueIdList)
-                            .hasSize(iterations);
-                } catch (final Exception e) {
-                    LOGGER.error("Error", e);
-                } finally {
-//                    LOGGER.info("Thread {} completing", coreIdx);
-                    completionLatch.countDown();
-//                    LOGGER.info("Thread {} complete, completionLatch {}",
-//                            coreIdx, completionLatch.getCount());
-                }
-            }, executorService);
+                }, executorService));
+            }
+            // join() rethrows anything a thread threw, so a failure there fails the test
+            futures.forEach(CompletableFuture::join);
         }
 
-        ThreadUtil.await(completionLatch);
-
-        final int totalCount = iterations * cores;
+        final int totalCount = iterations * threads;
         final Duration duration = timer.get();
-        LOGGER.info("Generated {} uniqueIds in {}, " +
-                    "uniqueIds/sec: {}, " +
-                    "millis per iter: {}",
-                ModelStringUtil.formatCsv(totalCount),
-                duration,
-                totalCount / (double) duration.toMillis() * 1000,
-                duration.toMillis() / (double) totalCount);
+        LOGGER.info("Generated {} uniqueIds in {}", ModelStringUtil.formatCsv(totalCount), duration);
 
-        final List<UniqueId> allIds = new ArrayList<>(totalCount);
-        for (final List<UniqueId> list : lists) {
-            allIds.addAll(list);
-        }
-        assertThat(allIds)
-                .hasSize(totalCount);
-
-        final Set<UniqueId> uniqueIds = new HashSet<>(allIds);
-        // No dupes should have dropped out, so size is unchanged
-        assertThat(uniqueIds)
+        assertThat(duplicateCount)
+                .hasValue(0);
+        assertThat(seen)
                 .hasSize(totalCount);
     }
 

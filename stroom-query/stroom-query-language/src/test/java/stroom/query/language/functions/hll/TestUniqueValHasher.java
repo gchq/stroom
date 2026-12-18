@@ -151,13 +151,18 @@ class TestUniqueValHasher {
         final int precision = 14;
         final double standardError = 1.04 / Math.sqrt(1 << precision);
         final HyperLogLogPlusPlus sketch = new HyperLogLogPlusPlus(precision);
-        final Map<Long, Val> seen = new HashMap<>();
+        // Each hash maps to the index of the value that made it, rather than to the value itself, so
+        // the test doesn't hold every value (some are 2,000 characters long) in memory at once.
+        final Map<Long, Integer> seen = new HashMap<>();
         int n = 0;
         for (final int limit : new int[]{1_000, 30_000, 200_000}) {
             while (n < limit) {
                 final Val val = function.apply(n);
                 final long hash = UniqueValHasher.hash(val);
-                assertThat(seen.put(hash, val)).isNull();
+                final Integer earlier = seen.put(hash, n);
+                assertThat(earlier)
+                        .as(() -> "Hash of " + val + " collides with that of " + function.apply(earlier))
+                        .isNull();
                 sketch.addHash(hash);
                 n++;
             }
