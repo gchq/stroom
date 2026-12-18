@@ -222,6 +222,16 @@ public class TestLmdbEnv {
                 });
     }
 
+    @Test
+    void testDelete_stillOpen() throws IOException {
+        doWithEnvAndDb(true, (lmdbEnv, database) -> {
+            final String expectedPath = lmdbEnv.getLocalDir().toAbsolutePath().normalize().toString();
+            Assertions.assertThatThrownBy(lmdbEnv::delete)
+                    .isInstanceOf(RuntimeException.class)
+                    .hasMessage("LMDB environment at " + expectedPath + " is still open");
+        });
+    }
+
     /**
      * Have multiple threads open an lmdb env and write/read from the db.
      * More of a manual test to check that many envs don't cause problems.

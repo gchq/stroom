@@ -586,7 +586,8 @@ public abstract class AbstractLmdbDb<K, V>
      *                          {@link DbiFlags#MDB_DUPSORT} set then you need to set this to true
      *                          to put multiple values for the same key.
      * @param isAppending       Set this to true if you are sure the key is going on the end of the DB.
-     *                          Speeds up the put.
+     *                          Speeds up the put. If the key turns out not to be after the last key
+     *                          it is treated as a normal put, just without the speed up.
      * @return
      */
     public PutOutcome put(final Txn<ByteBuffer> writeTxn,
@@ -667,6 +668,14 @@ public abstract class AbstractLmdbDb<K, V>
                     ? NO_OVERWRITE_AND_APPEND
                     : NO_OVERWRITE;
             didPutSucceed = lmdbDbi.put(writeTxn, keyBuffer, valueBuffer, initialPutFlags);
+
+            if (!didPutSucceed && isAppending) {
+                // LMDB refuses an MDB_APPEND put of a key that is not after the last key in the
+                // DB with the same result as for an existing key, so we can't tell which it was.
+                // Try again without MDB_APPEND so a key that is merely out of order is still put.
+                LOGGER.debug("Append put refused, retrying without MDB_APPEND");
+                didPutSucceed = lmdbDbi.put(writeTxn, keyBuffer, valueBuffer, NO_OVERWRITE);
+            }
 
             final PutOutcome putOutcome;
             if (didPutSucceed) {
