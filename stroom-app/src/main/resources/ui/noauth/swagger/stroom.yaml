@@ -7524,24 +7524,6 @@ paths:
       summary: Record that the calling user used a filter in one quick filter
       tags:
       - Quick Filter History
-  /refData/v1/clearBufferPool:
-    delete:
-      operationId: clearBufferPool
-      parameters:
-      - in: query
-        name: nodeName
-        schema:
-          type: string
-          nullable: true
-      responses:
-        default:
-          content:
-            application/json: {}
-          description: default response
-      summary: Clear all buffers currently available in the buffer pool to reclaim
-        memory. Performed on the named node or all nodes if null.
-      tags:
-      - Reference Data
   /refData/v1/entries:
     get:
       description: This is primarily intended  for small scale debugging in non-production

@@ -16,7 +16,6 @@
 
 package stroom.pipeline.refdata;
 
-import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.cache.api.CacheManager;
 import stroom.cache.impl.CacheManagerImpl;
 import stroom.data.shared.StreamTypeNames;
@@ -129,8 +128,6 @@ class TestReferenceData extends AbstractCoreIntegrationTest {
 
     @Inject
     private Provider<RefDataStoreHolder> refDataStoreHolderProvider;
-    @Inject
-    private PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory;
     @Inject
     private ValueStoreHashAlgorithm valueStoreHashAlgorithm;
     @Inject

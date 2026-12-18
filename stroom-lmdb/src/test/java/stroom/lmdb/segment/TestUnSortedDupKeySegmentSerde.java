@@ -19,14 +19,12 @@ package stroom.lmdb.segment;
 import stroom.lmdb.UnSortedDupKey;
 import stroom.lmdb.UnSortedDupKey.UnsortedDupKeyFactory;
 import stroom.lmdb.serde.StringSerde;
-import stroom.lmdb.serde.UnSortedDupKeySerde;
 import stroom.lmdb.serde.UnsignedBytesInstances;
 import stroom.lmdb.serde.UnsignedLong;
 
 import org.junit.jupiter.api.Test;
 
 import java.lang.foreign.MemorySegment;
-import java.nio.ByteBuffer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -90,20 +88,13 @@ class TestUnSortedDupKeySegmentSerde {
     }
 
     @Test
-    void testSameBytesAsByteBufferSerde() {
-        final UnSortedDupKeySegmentSerde<String> segmentSerde = new UnSortedDupKeySegmentSerde<>(
+    void testBytesAreKeyThenBigEndianId() {
+        // The layout stores written before rely on: the key's bytes then the id as unsigned big-endian
+        final UnSortedDupKeySegmentSerde<String> serde = new UnSortedDupKeySegmentSerde<>(
                 new StringSerde(), ID_BYTE_LENGTH);
-        final UnSortedDupKeySerde<String> bufferSerde = new UnSortedDupKeySerde<>(
-                new StringSerde(), ID_BYTE_LENGTH);
-        final UnSortedDupKey<String> key = UnSortedDupKey.createFactory(String.class, ID_BYTE_LENGTH)
-                .createUnsortedKey("some key");
+        final UnSortedDupKey<String> key = new UnSortedDupKey<>("ab", UnsignedLong.of(0x010203, ID_BYTE_LENGTH));
 
-        final ByteBuffer byteBuffer = ByteBuffer.allocate(100);
-        bufferSerde.serialize(byteBuffer, key);
-
-        assertThat(Segments.contentEquals(
-                segmentSerde.write(Segments.HEAP_ALLOCATOR, key),
-                MemorySegment.ofBuffer(byteBuffer)))
-                .isTrue();
+        assertThat(Segments.toBytes(serde.write(Segments.HEAP_ALLOCATOR, key)))
+                .containsExactly('a', 'b', 0x00, 0x01, 0x02, 0x03);
     }
 }

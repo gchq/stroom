@@ -25,7 +25,7 @@ import java.lang.foreign.MemorySegment;
 import java.util.Objects;
 
 /// Writes an [UnSortedDupKey] as its key followed by its id in unsigned big-endian bytes, the same
-/// bytes as [stroom.lmdb.serde.UnSortedDupKeySerde], for a key serde that works only on segments.
+/// bytes as the `ByteBuffer` serde this replaced wrote.
 ///
 /// @param <K> The type of the key.
 public class UnSortedDupKeySegmentSerde<K> implements SegmentSerde<UnSortedDupKey<K>> {

@@ -20,9 +20,8 @@ import stroom.lmdb.segment.SegmentReader;
 import stroom.lmdb.segment.SegmentSerde;
 import stroom.lmdb.segment.SegmentWriter;
 
-import java.nio.ByteBuffer;
 
-public class UnsignedLongSerde implements Serde<UnsignedLong>, SegmentSerde<UnsignedLong> {
+public class UnsignedLongSerde implements SegmentSerde<UnsignedLong> {
 
     private final int len;
     private final UnsignedBytes unsignedBytes;
@@ -40,25 +39,7 @@ public class UnsignedLongSerde implements Serde<UnsignedLong>, SegmentSerde<Unsi
         this.unsignedBytes = unsignedBytes;
     }
 
-    @Override
-    public UnsignedLong deserialize(final ByteBuffer byteBuffer) {
-        final UnsignedLong unsignedLong = new UnsignedLong(unsignedBytes.get(byteBuffer), len);
-        byteBuffer.flip();
-        return unsignedLong;
-    }
-
-    @Override
-    public void serialize(final ByteBuffer byteBuffer, final UnsignedLong unsignedLong) {
-        unsignedBytes.put(byteBuffer, unsignedLong.getValue());
-        byteBuffer.flip();
-    }
-
     public int getLength() {
-        return len;
-    }
-
-    @Override
-    public int getBufferCapacity() {
         return len;
     }
 

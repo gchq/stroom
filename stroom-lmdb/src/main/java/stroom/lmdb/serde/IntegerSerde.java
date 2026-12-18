@@ -20,41 +20,8 @@ import stroom.lmdb.segment.SegmentReader;
 import stroom.lmdb.segment.SegmentSerde;
 import stroom.lmdb.segment.SegmentWriter;
 
-import java.nio.ByteBuffer;
 
-public class IntegerSerde implements Serde<Integer>, SegmentSerde<Integer> {
-
-    @Override
-    public Integer deserialize(final ByteBuffer byteBuffer) {
-        final Integer val = byteBuffer.getInt();
-        byteBuffer.flip();
-        return val;
-    }
-
-    @Override
-    public void serialize(final ByteBuffer byteBuffer, final Integer val) {
-        byteBuffer.putInt(val);
-        byteBuffer.flip();
-    }
-
-    public void increment(final ByteBuffer byteBuffer) {
-        final int val = byteBuffer.getInt();
-        byteBuffer.flip();
-        byteBuffer.putInt(val + 1);
-        byteBuffer.flip();
-    }
-
-    public void decrement(final ByteBuffer byteBuffer) {
-        final int val = byteBuffer.getInt();
-        byteBuffer.flip();
-        byteBuffer.putInt(val - 1);
-        byteBuffer.flip();
-    }
-
-    @Override
-    public int getBufferCapacity() {
-        return Integer.BYTES;
-    }
+public class IntegerSerde implements SegmentSerde<Integer> {
 
     @Override
     public void write(final SegmentWriter writer, final Integer val) {

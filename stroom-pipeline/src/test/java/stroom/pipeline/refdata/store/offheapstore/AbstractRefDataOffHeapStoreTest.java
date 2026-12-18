@@ -16,8 +16,6 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.lmdb.PutOutcome;
 import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.ReferenceDataConfig;
@@ -61,6 +59,7 @@ import io.vavr.Tuple3;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.lmdbjava.Env;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -105,10 +104,6 @@ public abstract class AbstractRefDataOffHeapStoreTest extends StroomUnitTest {
 
     @Inject
     protected RefDataStoreFactory refDataStoreFactory;
-    @Inject
-    protected ByteBufferPool byteBufferPool;
-    @Inject
-    protected PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory;
     @Inject
     protected ValueStoreHashAlgorithm valueStoreHashAlgorithm;
 

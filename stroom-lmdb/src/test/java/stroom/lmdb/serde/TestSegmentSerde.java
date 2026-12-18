@@ -16,7 +16,6 @@
 
 package stroom.lmdb.serde;
 
-import stroom.lmdb.UnSortedDupKey;
 import stroom.lmdb.segment.Scratch;
 import stroom.lmdb.segment.SegmentReader;
 import stroom.lmdb.segment.SegmentSerde;
@@ -27,41 +26,51 @@ import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// The [SegmentSerde] side of each shared serde must write exactly the bytes its [Serde] side
-/// writes, so stores written before still read.
+/// Each shared serde must write exactly the bytes the old ByteBuffer serdes wrote, so stores written
+/// before still read.
 class TestSegmentSerde {
 
     @Test
     void testIntegerSerde() {
-        assertSameBytes(new IntegerSerde(), List.of(0, 1, -1, Integer.MIN_VALUE, Integer.MAX_VALUE));
+        assertBytes(new IntegerSerde(),
+                List.of(0, 1, -1, Integer.MIN_VALUE, Integer.MAX_VALUE),
+                value -> ByteBuffer.allocate(Integer.BYTES).putInt(value).array());
     }
 
     @Test
     void testLongSerde() {
-        assertSameBytes(new LongSerde(), List.of(0L, 1L, -1L, Long.MIN_VALUE, Long.MAX_VALUE));
+        assertBytes(new LongSerde(),
+                List.of(0L, 1L, -1L, Long.MIN_VALUE, Long.MAX_VALUE),
+                value -> ByteBuffer.allocate(Long.BYTES).putLong(value).array());
     }
 
     @Test
     void testStringSerde() {
-        assertSameBytes(new StringSerde(), List.of("", "a", "héllo wörld", "日本語", "x".repeat(5_000)));
+        assertBytes(new StringSerde(),
+                List.of("", "a", "héllo wörld", "日本語", "x".repeat(5_000)),
+                value -> value.getBytes(StandardCharsets.UTF_8));
     }
 
     @Test
     void testUnsignedLongSerde() {
         for (int length = 1; length <= 8; length++) {
             final UnsignedBytes unsignedBytes = UnsignedBytesInstances.ofLength(length);
-            assertSameBytes(
+            assertBytes(
                     new UnsignedLongSerde(length),
                     List.of(UnsignedLong.of(0, length),
                             UnsignedLong.of(1, length),
-                            UnsignedLong.of(unsignedBytes.getMaxVal(), length)));
+                            UnsignedLong.of(unsignedBytes.getMaxVal(), length)),
+                    value -> bigEndian(value.getValue(), unsignedBytes.length()));
         }
     }
 
@@ -77,31 +86,18 @@ class TestSegmentSerde {
     }
 
     @Test
-    void testUnSortedDupKeySerde() {
-        final UnSortedDupKey.UnsortedDupKeyFactory<String> factory = UnSortedDupKey.createFactory(String.class, 4);
-        assertSameBytes(
-                new UnSortedDupKeySerde<>(new StringSerde(), 4),
-                List.of(factory.createUnsortedKey("foo"),
-                        factory.createUnsortedKey(""),
-                        factory.createUnsortedKey("bär")));
-    }
-
-    @Test
-    void testUnSortedDupKeySerdeNeedsSegmentKeySerde() {
-        final Serde<String> byteBufferOnly = Serde.usingNativeOrder(new StringSerde());
-        final UnSortedDupKeySerde<String> serde = new UnSortedDupKeySerde<>(byteBufferOnly, 4);
-        final UnSortedDupKey<String> key = UnSortedDupKey.createFactory(String.class, 4).createUnsortedKey("foo");
-        try (final Scratch scratch = new Scratch();
-                final Scratch.Frame frame = scratch.frame()) {
-            assertThatThrownBy(() -> serde.write(frame, key))
-                    .isInstanceOf(UnsupportedOperationException.class)
-                    .hasMessageContaining("SegmentSerde");
-        }
-    }
-
-    @Test
     void testKryoSerde() {
-        assertSameBytes(new NameAndCountSerde(), List.of("", "short", "längere", "y".repeat(1_000)));
+        final NameAndCountSerde serde = new NameAndCountSerde();
+        assertBytes(serde,
+                List.of("", "short", "längere", "y".repeat(1_000)),
+                value -> {
+                    // What the old serde wrote: a Kryo Output over a stream
+                    final ByteArrayOutputStream stream = new ByteArrayOutputStream();
+                    try (final Output output = new Output(stream)) {
+                        serde.write(output, value);
+                    }
+                    return stream.toByteArray();
+                });
     }
 
     @Test
@@ -129,15 +125,12 @@ class TestSegmentSerde {
         }
     }
 
-    private static <T, S extends Serde<T> & SegmentSerde<T>> void assertSameBytes(final S serde,
-                                                                                 final List<T> values) {
+    private static <T> void assertBytes(final SegmentSerde<T> serde,
+                                        final List<T> values,
+                                        final Function<T, byte[]> expectedBytesFunc) {
         try (final Scratch scratch = new Scratch(16)) {
             for (final T value : values) {
-                final ByteBuffer byteBuffer = ByteBuffer.allocate(Math.max(serde.getBufferCapacity(), 20_000));
-                serde.serialize(byteBuffer, value);
-                final byte[] expected = new byte[byteBuffer.remaining()];
-                byteBuffer.duplicate().get(expected);
-
+                final byte[] expected = expectedBytesFunc.apply(value);
                 try (final Scratch.Frame frame = scratch.frame()) {
                     final MemorySegment segment = serde.write(frame, value);
 
@@ -146,14 +139,19 @@ class TestSegmentSerde {
                             .isEqualTo(expected);
                     assertThat(serde.read(segment))
                             .isEqualTo(value);
-                    // Each side reads what the other wrote
                     assertThat(serde.read(MemorySegment.ofArray(expected)))
-                            .isEqualTo(value);
-                    assertThat(serde.deserialize(ByteBuffer.wrap(Segments.toBytes(segment))))
                             .isEqualTo(value);
                 }
             }
         }
+    }
+
+    private static byte[] bigEndian(final long value, final int length) {
+        final byte[] bytes = new byte[length];
+        for (int i = 0; i < length; i++) {
+            bytes[i] = (byte) (value >>> (8 * (length - 1 - i)));
+        }
+        return bytes;
     }
 
     private static final class NameAndCountSerde extends AbstractKryoSerde<String> {

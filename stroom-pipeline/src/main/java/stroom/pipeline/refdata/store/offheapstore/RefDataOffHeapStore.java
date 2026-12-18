@@ -1136,54 +1136,6 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
         return lmdbEnvironment.getEntryCount(dbName);
     }
 
-//    @Override
-//    public <T> T consumeEntryStream(final Function<Stream<RefStoreEntry>, T> streamFunction) {
-//
-//        // TODO @AT This is all VERY crude. We should only be hitting the other DBs if we are returning
-//        //   a field from them or filtering on one of their fields. Also we should not be scanning over the
-//        //   whole of the kv/rv DBs, instead using start/stop keys built from the query expression
-//
-//        // TODO @AT This is not ideal holding a txn open for the whole query (if the query takes a long time)
-//        //   as read txns prevent writers from writing to reclaimed space in the db, so the store can get quite big.
-//        //   see https://lmdb.readthedocs.io/en/release/#transaction-management
-//
-//        return lmdbEnvironment.getWithReadTxn(readTxn -> {
-//            try (final BufferCursorIterable keyValueDbIterable = keyValueStoreDb.getLmdbDbi().iterate(
-//                    readTxn, BufferKeyRange.all());
-//                    final BufferCursorIterable rangeValueDbIterable = rangeStoreDb.getLmdbDbi().iterate(
-//                            readTxn, BufferKeyRange.all())) {
-//
-//                // Transient caches of some of the low caridinality but high frequency lookups
-//                // Only provides limited performance gains.
-//                final Map<UID, MapDefinition> uidToMapDefMap = new HashMap<>();
-//                final Map<MapDefinition, RefDataProcessingInfo> mapDefToProcessingInfoMap = new HashMap<>();
-//
-//                final Stream<RefStoreEntry> keyValueStream = buildKeyValueStoreEntryStream(
-//                        readTxn,
-//                        keyValueDbIterable,
-//                        uidToMapDefMap,
-//                        mapDefToProcessingInfoMap);
-//
-//                final Stream<RefStoreEntry> rangeValueStream =
-//                        buildRangeValueStoreEntryStream(
-//                                readTxn,
-//                                rangeValueDbIterable,
-//                                uidToMapDefMap,
-//                                mapDefToProcessingInfoMap);
-//
-//                final LongAdder entryCounter = new LongAdder();
-//                final Stream<RefStoreEntry> combinedStream = Stream.concat(keyValueStream, rangeValueStream)
-//                        .peek(entry -> entryCounter.increment());
-//
-//                return LOGGER.logDurationIfDebugEnabled(
-//                        () ->
-//                                streamFunction.apply(combinedStream),
-//                        () ->
-//                                LogUtil.message("Scanned over {} entries", entryCounter.sum()));
-//            }
-//        });
-//    }
-
     @Override
     public void consumeEntries(final Predicate<RefStoreEntry> predicate,
                                final Predicate<RefStoreEntry> takeWhile,

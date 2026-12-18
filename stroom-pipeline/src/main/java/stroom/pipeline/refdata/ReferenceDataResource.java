@@ -53,7 +53,6 @@ public interface ReferenceDataResource extends RestResource {
     String PURGE_BY_AGE_SUB_PATH = "/purgeByAge";
     String PURGE_BY_FEED_AGE_SUB_PATH = "/purgeByFeedByAge";
     String PURGE_BY_STREAM_SUB_PATH = "/purgeByStream";
-    String CLEAR_BUFFER_POOL_PATH = "/clearBufferPool";
     String QUERY_PARAM_NODE_NAME = "nodeName";
 
     @GET
@@ -115,12 +114,4 @@ public interface ReferenceDataResource extends RestResource {
             operationId = "purgeReferenceDataByStream")
     boolean purgeByStreamId(@Min(1) @PathParam("refStreamId") final long refStreamId,
                             @Nullable @QueryParam(QUERY_PARAM_NODE_NAME) final String nodeName);
-
-    @DELETE
-    @Path(CLEAR_BUFFER_POOL_PATH)
-    @Operation(
-            summary = "Clear all buffers currently available in the buffer pool to reclaim memory. " +
-                    "Performed on the named node or all nodes if null.",
-            operationId = "clearBufferPool")
-    void clearBufferPool(@Nullable @QueryParam(QUERY_PARAM_NODE_NAME) final String nodeName);
 }

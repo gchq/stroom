@@ -19,7 +19,6 @@ package stroom.lmdb2;
 import org.lmdbjava.Env;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
 
 public class ReadTxn extends AbstractTxn {
 

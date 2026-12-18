@@ -16,7 +16,6 @@
 
 package stroom.pipeline.refdata.store.onheapstore;
 
-import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.lmdb.PutOutcome;
 import stroom.pipeline.refdata.ReferenceDataConfig;
 import stroom.pipeline.refdata.store.FastInfosetValue;
@@ -100,8 +99,6 @@ class TestRefDataOnHeapStore {
 
     @Inject
     private RefDataStoreFactory refDataStoreFactory;
-    @Inject
-    private PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory;
     @Inject
     private ValueStoreHashAlgorithm valueStoreHashAlgorithm;
     @Inject

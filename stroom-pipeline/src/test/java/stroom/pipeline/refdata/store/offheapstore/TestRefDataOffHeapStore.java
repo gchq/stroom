@@ -39,7 +39,6 @@ import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.ModelStringUtil;
 import stroom.util.shared.Range;
-import stroom.util.sysinfo.SystemInfoResult;
 import stroom.util.time.StroomDuration;
 
 import org.assertj.core.api.Assertions;
@@ -1353,9 +1352,6 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
 
         awaitAllThenClose(futures, executorService);
 
-        final SystemInfoResult systemInfo = byteBufferPool.getSystemInfo();
-
-        LOGGER.info(systemInfo.toString());
     }
 
     @Test
@@ -1390,9 +1386,6 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
 
         awaitAllThenClose(futures, executorService);
 
-        final SystemInfoResult systemInfo = byteBufferPool.getSystemInfo();
-
-        LOGGER.info(systemInfo.toString());
     }
 
     /**
@@ -1624,10 +1617,6 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
             }
         }
 
-        final SystemInfoResult systemInfo = byteBufferPool.getSystemInfo();
-
-        LOGGER.info(systemInfo.toString());
-
         LOGGER.info("Full test time {}", Duration.between(fullTestStartTime, Instant.now()));
     }
 
@@ -1687,10 +1676,6 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
 
         // do the purge
         refDataStore.purgeOldData();
-
-        final SystemInfoResult systemInfo = byteBufferPool.getSystemInfo();
-
-        LOGGER.info(systemInfo.toString());
 
         LOGGER.info("Full test time {}", Duration.between(fullTestStartTime, Instant.now()));
     }

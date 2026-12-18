@@ -18,17 +18,20 @@ package stroom.lmdb;
 
 
 import stroom.bytebuffer.ByteBufferUtils;
-import stroom.lmdb.buffer.BufferDbi;
-import stroom.lmdb.buffer.BufferKeyRange;
-import stroom.lmdb.buffer.BufferKeyVal;
+import stroom.lmdb.segment.Segments;
 import stroom.util.io.ByteSize;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
+import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -52,11 +55,11 @@ class TestLmdbUtils {
         try (final Env env = Env.builder()
                 .mapSize(ByteSize.ofMebibytes(1).getBytes())
                 .open(path)) {
-            final BufferDbi dbi = setupDb(env, iterations);
+            final Dbi dbi = setupDb(env, iterations);
 
             final AtomicInteger count = new AtomicInteger();
             try (final Txn txn = env.txnRead()) {
-                LmdbIteration.forEach(txn, dbi, BufferKeyRange.all(), (key, val) -> {
+                LmdbIteration.forEach(txn, dbi, KeyRange.all(), (key, val) -> {
                     count.incrementAndGet();
                 });
             }
@@ -71,11 +74,12 @@ class TestLmdbUtils {
         try (final Env env = Env.builder()
                 .mapSize(ByteSize.ofMebibytes(1).getBytes())
                 .open(path)) {
-            final BufferDbi dbi = setupDb(env, iterations);
+            final Dbi dbi = setupDb(env, iterations);
 
             final AtomicInteger count = new AtomicInteger();
-            try (final Txn txn = env.txnRead()) {
-                for (final BufferKeyVal kv : dbi.iterate(txn)) {
+            try (final Txn txn = env.txnRead();
+                    final CursorIterable iterable = dbi.iterate(txn)) {
+                for (final KeyVal kv : iterable) {
                     count.incrementAndGet();
                 }
             }
@@ -84,46 +88,20 @@ class TestLmdbUtils {
         }
     }
 
-//    @Test
-//    void testPrefixIterator(@TempDir final Path path) {
-//        final int iterations = 100;
-//        try (final Env env = Env.builder()
-//                .mapSize(ByteSize.ofMebibytes(1).getBytes())
-//                .open(path)) {
-//            final BufferDbi dbi = setupDb(env, iterations);
-//
-//            final AtomicInteger count = new AtomicInteger();
-//            final ByteBuffer prefix = ByteBuffer.allocateDirect(Integer.BYTES);
-//            for (int i = 0; i < iterations; i++) {
-//                prefix.putInt(10);
-//                prefix.flip();
-//            }
-//
-//            try (final Txn txn = env.txnRead()) {
-//                LmdbIterableSupport.iteratePrefix(txn, dbi, prefix, (key, val) -> {
-//                    count.incrementAndGet();
-//                });
-//            }
-//
-//            assertThat(count.get()).isEqualTo(iterations);
-//        }
-//    }
-
-    private BufferDbi setupDb(final Env env,
-                              final int iterations) {
-        final BufferDbi dbi = new BufferDbi(env.dbiBuilder()
+    private Dbi setupDb(final Env env,
+                        final int iterations) {
+        final Dbi dbi = env.dbiBuilder()
                 .name("test")
                 .defaultComparator()
                 .flags(DbiFlags.MDB_CREATE)
-                .open());
+                .open();
         try (final Txn txn = env.txnWrite()) {
-            final ByteBuffer key = ByteBuffer.allocateDirect(Integer.BYTES + Integer.BYTES);
-            final ByteBuffer value = ByteBuffer.allocateDirect(0);
+            final MemorySegment key = MemorySegment.ofArray(new byte[Integer.BYTES + Integer.BYTES]);
+            final MemorySegment value = MemorySegment.ofArray(new byte[0]);
             for (int i = 0; i < iterations; i++) {
                 for (int j = 0; j < iterations; j++) {
-                    key.putInt(i);
-                    key.putInt(j);
-                    key.flip();
+                    key.set(Segments.BE_INT, 0, i);
+                    key.set(Segments.BE_INT, Integer.BYTES, j);
                     dbi.put(txn, key, value);
                 }
             }

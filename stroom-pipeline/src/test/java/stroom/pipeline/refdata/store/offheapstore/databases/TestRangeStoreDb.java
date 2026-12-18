@@ -16,8 +16,6 @@
 
 package stroom.pipeline.refdata.store.offheapstore.databases;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferPoolFactory;
 import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
 import stroom.lmdb.LmdbTxn;
 import stroom.lmdb.segment.Scratch;
@@ -39,7 +37,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.lmdbjava.KeyRange;
-import org.lmdbjava.Txn;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -68,7 +65,6 @@ class TestRangeStoreDb extends AbstractStoreDbTest {
     private static final UID UID_2 = UID.ofBytes(0, 0, 0, 2);
     private static final UID UID_3 = UID.ofBytes(0, 0, 0, 3);
     private RangeStoreDb rangeStoreDb;
-    private ByteBufferPool byteBufferPool = new ByteBufferPoolFactory().getByteBufferPool();
 
     @BeforeEach
     void setup() {

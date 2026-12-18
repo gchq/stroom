@@ -17,7 +17,6 @@
 package stroom.pipeline.refdata.store.offheapstore.databases;
 
 
-import stroom.bytebuffer.ByteBufferPoolFactory;
 import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
 import stroom.lmdb.LmdbTxn;
 import stroom.lmdb.segment.Segments;
@@ -29,11 +28,9 @@ import stroom.pipeline.refdata.store.offheapstore.serdes.ValueStoreKeySerde;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.lmdbjava.Txn;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.ByteBuffer;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 

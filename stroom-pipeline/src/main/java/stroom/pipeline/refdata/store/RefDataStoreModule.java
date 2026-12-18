@@ -16,8 +16,6 @@
 
 package stroom.pipeline.refdata.store;
 
-import stroom.bytebuffer.ByteBufferModule;
-import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.job.api.ScheduledJobsBinder;
 import stroom.pipeline.refdata.store.offheapstore.DelegatingRefDataOffHeapStore;
 import stroom.pipeline.refdata.store.offheapstore.FastInfosetSegmentConsumer;
@@ -57,8 +55,6 @@ public class RefDataStoreModule extends AbstractModule {
 
     @Override
     protected void configure() {
-        install(new ByteBufferModule());
-
         // Bind the various RefDataValue ByteBuffer consumer factories into a map keyed on their ID
         SegmentConsumerBinder.create(binder())
                 .bind(FastInfosetValue.TYPE_ID, FastInfosetSegmentConsumer.Factory.class)
@@ -84,7 +80,6 @@ public class RefDataStoreModule extends AbstractModule {
         install(new FactoryModuleBuilder().build(OffHeapRefDataLoader.Factory.class));
         install(new FactoryModuleBuilder().build(OffHeapRefDataValueProxyConsumer.Factory.class));
         install(new FactoryModuleBuilder().build(OnHeapRefDataValueProxyConsumer.Factory.class));
-        install(new FactoryModuleBuilder().build(PooledByteBufferOutputStream.Factory.class));
         install(new FactoryModuleBuilder().build(RefDataValueProxyConsumerFactory.Factory.class));
         install(new FactoryModuleBuilder().build(RefDataLmdbEnv.Factory.class));
         install(new FactoryModuleBuilder().build(RefDataOffHeapStore.Factory.class));

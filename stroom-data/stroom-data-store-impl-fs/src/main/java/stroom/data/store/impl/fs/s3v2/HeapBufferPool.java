@@ -48,7 +48,8 @@ import java.util.concurrent.BlockingQueue;
 import java.util.stream.Collectors;
 
 /**
- * This is a copy of {@link stroom.bytebuffer.impl6.ByteBufferPoolImpl6} adapted to use heap buffers.
+ * This is a copy of the direct buffer pool {@code ByteBufferPoolImpl6} (since removed), adapted to use heap
+ * buffers.
  */
 public class HeapBufferPool implements BufferPool, HasSystemInfo {
 

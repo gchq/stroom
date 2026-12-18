@@ -36,7 +36,6 @@ import org.lmdbjava.Stat;
 import org.lmdbjava.Txn;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -60,7 +59,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
- * A wrapper around {@link org.lmdbjava.Env<java.nio.ByteBuffer>} with additional concurrency
+ * A wrapper around {@link org.lmdbjava.Env} with additional concurrency
  * protection features to control the number of concurrent read and write transactions.
  */
 public class LmdbEnv implements AutoCloseable {

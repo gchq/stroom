@@ -29,7 +29,6 @@ import org.lmdbjava.Env;
 import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 
-import java.nio.ByteBuffer;
 import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;

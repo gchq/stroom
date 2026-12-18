@@ -19,10 +19,9 @@ package stroom.lmdb.segment;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SegmentAllocator;
 
-/// Converts values to and from the bytes Stroom stores in LMDB, as [MemorySegment]s. Replaces
-/// `stroom.lmdb.serde.Serde`, whose `ByteBuffer`s need filling and flipping: a writer and reader
-/// keep their own offsets instead. The bytes must be the same as the `ByteBuffer` serde wrote, so
-/// stores written before still read.
+/// Converts values to and from the bytes Stroom stores in LMDB, as [MemorySegment]s. A writer and
+/// reader keep their own offsets. The bytes must be the same as the `ByteBuffer` serdes this
+/// replaced wrote, so stores written before still read.
 ///
 /// @param <T> The type of value.
 public interface SegmentSerde<T> {

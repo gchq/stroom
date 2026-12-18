@@ -20,14 +20,10 @@ import stroom.lmdb.serde.AbstractKryoSerde;
 import stroom.lmdb.serde.VariableLengthUUIDKryoSerializer;
 import stroom.pipeline.refdata.store.RefStreamDefinition;
 import stroom.pipeline.shared.PipelineDoc;
-import stroom.util.logging.LambdaLogger;
-import stroom.util.logging.LambdaLoggerFactory;
 
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 import com.google.common.base.Preconditions;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 public class RefStreamDefinitionSerde extends AbstractKryoSerde<RefStreamDefinition> {
 
@@ -77,7 +73,7 @@ public class RefStreamDefinitionSerde extends AbstractKryoSerde<RefStreamDefinit
     }
 
     @Override
-    public int getBufferCapacity() {
+    public long initialCapacity() {
         return BUFFER_CAPACITY;
     }
 }

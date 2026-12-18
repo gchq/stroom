@@ -16,22 +16,24 @@
 
 package stroom.lmdb;
 
-import stroom.lmdb.buffer.BufferCursorIterable;
-import stroom.lmdb.buffer.BufferDbi;
-import stroom.lmdb.buffer.BufferKeyRange;
-import stroom.lmdb.buffer.BufferKeyVal;
+import stroom.lmdb.segment.Segments;
 import stroom.util.io.ByteSize;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
 import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -58,7 +60,7 @@ class TestKeyRange {
     private static final int DEFAULT = -1;
 
     private static Env env;
-    private static BufferDbi dbi;
+    private static Dbi dbi;
     private static List<byte[]> bounds;
     // Every key, in LMDB's default order (unsigned bytes, then shorter first).
     private static List<byte[]> sortedKeys;
@@ -71,11 +73,11 @@ class TestKeyRange {
         env = Env.builder()
                 .mapSize(ByteSize.ofMebibytes(4).getBytes())
                 .open(tempDir);
-        dbi = new BufferDbi(env.dbiBuilder()
+        dbi = env.dbiBuilder()
                 .name("test")
                 .defaultComparator()
                 .flags(DbiFlags.MDB_CREATE)
-                .open());
+                .open();
 
         final List<byte[]> keys = new ArrayList<>();
         for (final byte b1 : BYTES) {
@@ -91,7 +93,7 @@ class TestKeyRange {
                 .sorted(Arrays::compareUnsigned)
                 .toList();
         try (final Txn txn = env.txnWrite()) {
-            final ByteBuffer value = ByteBuffer.allocateDirect(0);
+            final MemorySegment value = MemorySegment.ofArray(new byte[0]);
             for (final byte[] key : keys) {
                 dbi.put(txn, direct(key), value);
             }
@@ -128,7 +130,7 @@ class TestKeyRange {
             check("all reverse=" + reverse,
                     model(null, false, null, false, reverse),
                     // A range with no end has no address threshold to set.
-                    threshold -> BufferKeyRange.builder().reverse(reverse).build());
+                    threshold -> KeyRange.builder().reverse(reverse).build());
         }
     }
 
@@ -139,7 +141,7 @@ class TestKeyRange {
                 for (final boolean reverse : new boolean[]{false, true}) {
                     check(describe(start, inclusive, null, false, reverse),
                             model(start, inclusive, null, false, reverse),
-                            threshold -> withThreshold(BufferKeyRange.builder()
+                            threshold -> withThreshold(KeyRange.builder()
                                     .start(direct(start), inclusive)
                                     .reverse(reverse), threshold).build());
                 }
@@ -154,7 +156,7 @@ class TestKeyRange {
                 for (final boolean reverse : new boolean[]{false, true}) {
                     check(describe(null, false, stop, inclusive, reverse),
                             model(null, false, stop, inclusive, reverse),
-                            threshold -> withThreshold(BufferKeyRange.builder()
+                            threshold -> withThreshold(KeyRange.builder()
                                     .stop(direct(stop), inclusive)
                                     .reverse(reverse), threshold).build());
                 }
@@ -176,8 +178,8 @@ class TestKeyRange {
                         for (final boolean stopInclusive : new boolean[]{true, false}) {
                             final String description = describe(
                                     start, startInclusive, stop, stopInclusive, reverse);
-                            final Function<Integer, BufferKeyRange> lmdbjavaRange = threshold ->
-                                    withThreshold(BufferKeyRange.builder()
+                            final Function<Integer, KeyRange> lmdbjavaRange = threshold ->
+                                    withThreshold(KeyRange.builder()
                                             .start(direct(start), startInclusive)
                                             .stop(direct(stop), stopInclusive)
                                             .reverse(reverse), threshold).build();
@@ -210,7 +212,7 @@ class TestKeyRange {
             for (final boolean reverse : new boolean[]{false, true}) {
                 check("prefix " + HEX.formatHex(prefix) + " reverse=" + reverse,
                         prefixModel(prefix, reverse),
-                        threshold -> withThreshold(BufferKeyRange.builder()
+                        threshold -> withThreshold(KeyRange.builder()
                                 .prefix(direct(prefix))
                                 .reverse(reverse), threshold).build());
             }
@@ -233,7 +235,7 @@ class TestKeyRange {
                         .isEqualTo(expected);
                 for (final int threshold : thresholds()) {
                     for (final boolean write : new boolean[]{false, true}) {
-                        assertThat(readLmdbjava(t -> withThreshold(BufferKeyRange.builder()
+                        assertThat(readLmdbjava(t -> withThreshold(KeyRange.builder()
                                         .startInclusive(direct(seek))
                                         .stopInclusive(direct(prefix))
                                         .reverse(), t).build(),
@@ -251,7 +253,7 @@ class TestKeyRange {
 
     private void check(final String description,
                        final List<String> expected,
-                       final Function<Integer, BufferKeyRange> lmdbjavaRange) {
+                       final Function<Integer, KeyRange> lmdbjavaRange) {
         for (final int threshold : thresholds()) {
             for (final boolean write : new boolean[]{false, true}) {
                 assertThat(readLmdbjava(lmdbjavaRange, threshold, write))
@@ -267,15 +269,15 @@ class TestKeyRange {
         return new int[]{0, 1, 32, DEFAULT};
     }
 
-    private static BufferKeyRange.RangeBuilder withThreshold(final BufferKeyRange.RangeBuilder builder,
-                                                             final int threshold) {
+    private static KeyRange.RangeBuilder withThreshold(final KeyRange.RangeBuilder builder,
+                                                       final int threshold) {
         return threshold == DEFAULT
                 ? builder
                 : builder.addressThreshold(threshold);
     }
 
-    private static BufferKeyRange.PrefixBuilder withThreshold(final BufferKeyRange.PrefixBuilder builder,
-                                                              final int threshold) {
+    private static KeyRange.PrefixBuilder withThreshold(final KeyRange.PrefixBuilder builder,
+                                                        final int threshold) {
         return threshold == DEFAULT
                 ? builder
                 : builder.addressThreshold(threshold);
@@ -335,15 +337,15 @@ class TestKeyRange {
         return keys;
     }
 
-    private static List<String> readLmdbjava(final Function<Integer, BufferKeyRange> range,
+    private static List<String> readLmdbjava(final Function<Integer, KeyRange> range,
                                              final int threshold,
                                              final boolean write) {
         final List<String> keys = new ArrayList<>();
         try (final Txn txn = write
                 ? env.txnWrite()
                 : env.txnRead()) {
-            try (final BufferCursorIterable iterable = dbi.iterate(txn, range.apply(threshold))) {
-                for (final BufferKeyVal keyVal : iterable) {
+            try (final CursorIterable iterable = dbi.iterate(txn, range.apply(threshold))) {
+                for (final KeyVal keyVal : iterable) {
                     keys.add(hex(keyVal.key()));
                 }
             }
@@ -370,15 +372,14 @@ class TestKeyRange {
         return result;
     }
 
-    private static ByteBuffer direct(final byte[] bytes) {
-        final ByteBuffer byteBuffer = ByteBuffer.allocateDirect(bytes.length);
-        byteBuffer.put(bytes);
-        return byteBuffer.flip();
+    /// The bytes in native memory, as LMDB's own keys are.
+    private static MemorySegment direct(final byte[] bytes) {
+        final MemorySegment segment = Arena.ofAuto().allocate(bytes.length);
+        MemorySegment.copy(bytes, 0, segment, ValueLayout.JAVA_BYTE, 0, bytes.length);
+        return segment;
     }
 
-    private static String hex(final ByteBuffer byteBuffer) {
-        final byte[] bytes = new byte[byteBuffer.remaining()];
-        byteBuffer.duplicate().get(bytes);
-        return HEX.formatHex(bytes);
+    private static String hex(final MemorySegment segment) {
+        return HEX.formatHex(Segments.toBytes(segment));
     }
 }

@@ -49,6 +49,4 @@ public interface ReferenceDataService extends Searchable {
      * Purge the specified ref stream on all nodes. Will not error if the stream is not found.
      */
     void purge(final long refStreamId, final String nodeName);
-
-    void clearBufferPool(final String nodeName);
 }

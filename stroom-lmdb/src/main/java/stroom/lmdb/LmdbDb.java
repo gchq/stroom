@@ -17,7 +17,6 @@
 package stroom.lmdb;
 
 
-import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.function.Consumer;
 
