@@ -340,10 +340,10 @@ class TestIndexShardTaskDaoImpl {
     void testMarkOpen_recordsTheWriter() {
         final long shard = shards.createCommittedShard(tempDir);
         // Only a shard that is being opened.
-        assertThat(indexShardDao.markOpen(shard, WRITER_A)).isFalse();
+        assertThat(indexShardDao.markOpen(shard, WRITER_A, null)).isFalse();
         indexShardDao.setStatus(shard, IndexShardStatus.OPENING);
 
-        assertThat(indexShardDao.markOpen(shard, WRITER_A)).isTrue();
+        assertThat(indexShardDao.markOpen(shard, WRITER_A, null)).isTrue();
 
         assertThat(indexShardDao.fetch(shard).orElseThrow().getStatus()).isEqualTo(IndexShardStatus.OPEN);
         // A row of that writer is not lost, as the shard still has it.
@@ -401,7 +401,7 @@ class TestIndexShardTaskDaoImpl {
     void testCloseWriter_leaseLost_doesNothing() {
         final long shard = shards.createCommittedShard(tempDir);
         assertThat(indexShardDao.claimLease(shard, "node1", "processA", -60_000)).isTrue();
-        assertThat(indexShardDao.markOpen(shard, WRITER_A)).isTrue();
+        assertThat(indexShardDao.markOpen(shard, WRITER_A, "processA")).isTrue();
         final IndexShardTaskRow written = written(insert(shard, 1, WRITER_A));
         // Taken from the process meanwhile, as its lease lapsed.
         indexShardDao.releaseLapsedLeases(0, 0);
@@ -415,7 +415,7 @@ class TestIndexShardTaskDaoImpl {
     void testCloseWriter_withTheLease_givesItUp() {
         final long shard = shards.createCommittedShard(tempDir);
         assertThat(indexShardDao.claimLease(shard, "node1", "processA", 60_000)).isTrue();
-        assertThat(indexShardDao.markOpen(shard, WRITER_A)).isTrue();
+        assertThat(indexShardDao.markOpen(shard, WRITER_A, "processA")).isTrue();
 
         assertThat(indexShardDao.closeWriter(shard, WRITER_A, "processA", null, true, null)).isPresent();
 
@@ -427,7 +427,7 @@ class TestIndexShardTaskDaoImpl {
     void testWriterIdIsClearedWhenTheShardIsGivenUp() {
         final long shard = shards.createCommittedShard(tempDir);
         assertThat(indexShardDao.claimLease(shard, "node1", "processA", 60_000)).isTrue();
-        assertThat(indexShardDao.markOpen(shard, WRITER_A)).isTrue();
+        assertThat(indexShardDao.markOpen(shard, WRITER_A, "processA")).isTrue();
         final IndexShardTaskRow row = insert(shard, 1, WRITER_A);
         assertThat(findAllLost()).doesNotContain(row);
 
@@ -439,7 +439,7 @@ class TestIndexShardTaskDaoImpl {
     private long openShard(final String writerId) {
         final long shard = shards.createCommittedShard(tempDir);
         indexShardDao.setStatus(shard, IndexShardStatus.OPENING);
-        assertThat(indexShardDao.markOpen(shard, writerId)).isTrue();
+        assertThat(indexShardDao.markOpen(shard, writerId, null)).isTrue();
         return shard;
     }
 

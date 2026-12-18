@@ -1558,6 +1558,8 @@ class TestActiveShards {
                 .build();
         final IndexShard pruned = indexShardDao.create(indexShardKey, sharedVolume, "otherNode",
                 LuceneVersionUtil.CURRENT_LUCENE_VERSION.getDisplayValue());
+        // Written to and closed once.
+        indexShardDao.setStatus(pruned.getId(), IndexShardStatus.OPENING);
         indexShardDao.setStatus(pruned.getId(), IndexShardStatus.CLOSED);
         // Another node holds it to prune it, and then dies.
         assertThat(indexShardDao.claimPruneLease(pruned.getId(), "otherNode", "otherInstance", 60_000)).isTrue();

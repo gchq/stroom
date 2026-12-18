@@ -45,6 +45,7 @@ import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field.Store;
 import org.apache.lucene.document.LongPoint;
 import org.apache.lucene.document.StringField;
+import org.apache.lucene.index.CorruptIndexException;
 import org.apache.lucene.index.DirectoryReader;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
@@ -174,6 +175,49 @@ class TestIndexShardIO extends StroomUnitTest {
         writer.flush();
         writer.close();
         assertThat(countCommittedDocuments(indexShard)).isEqualTo(1);
+    }
+
+    @Test
+    void testLeaseLostBeforeFlush_flushReportedAsFailed() throws IOException {
+        final AtomicBoolean leaseHeld = new AtomicBoolean(true);
+        final IndexShard indexShard = createShardOn(VolumeType.SHARED);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.setLeaseCheck(INSTANCE, leaseHeld::get);
+        writer.addDocument(buildDocument(1));
+        writer.flush();
+        assertThat(writer.isLastFlushFailed()).isFalse();
+        writer.addDocument(buildDocument(2));
+
+        // The commit is abandoned, and the document given up with the writer, so the flush did not happen.
+        leaseHeld.set(false);
+        writer.flush();
+
+        assertThat(writer.isLastFlushFailed()).isTrue();
+        writer.close();
+    }
+
+    @Test
+    void testLeaseNotHeldAsTheWriterOpens_noFileOfTheShardIsChanged() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.SHARED);
+        final IndexShardWriter first = createWriter(indexShard);
+        first.addDocument(buildDocument(1));
+        first.close();
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        // A file another node's writer has written and not yet committed, which Lucene deletes as it opens as
+        // it is in no commit.
+        final Path unreferenced = dir.resolve("_99.fdt");
+        Files.writeString(unreferenced, "another node's");
+        final FileCalls fileCalls = new FileCalls();
+        fileCalls.setLeaseHeld(() -> false);
+
+        final Throwable thrown = catchThrowable(() -> new LuceneIndexShardWriter(
+                null, new IndexConfig(), indexShard, pathCreator, MAX_DOCS, fieldFactory, fileCalls).close());
+
+        assertThat(unreferenced).exists();
+        assertThat(countCommittedDocuments(indexShard)).isOne();
+        // Whether the open is refused, or the writer opens and gives up, is Lucene's to say, but the shard is not
+        // found corrupt for it.
+        assertThat(thrown).isNotInstanceOf(ShardCorruptException.class);
     }
 
     @Test
@@ -883,6 +927,8 @@ class TestIndexShardIO extends StroomUnitTest {
         assertThat(largest.toFile().setReadable(false)).isTrue();
         try {
             assertThat(LuceneIndexShardWriter.findCorruptionAgain(dir, new FileCalls())).isNull();
+            // Neither corrupt nor found clean.
+            assertThat(LuceneIndexShardWriter.lookAgain(dir, new FileCalls()).read()).isFalse();
         } finally {
             assertThat(largest.toFile().setReadable(true)).isTrue();
         }
@@ -907,6 +953,30 @@ class TestIndexShardIO extends StroomUnitTest {
         Files.write(largest, bytes);
 
         assertThat(LuceneIndexShardWriter.findCorruptionAgain(dir, new FileCalls())).isNotNull();
+    }
+
+    @Test
+    void testSecondLook_onlyOneThatReadTheFilesClearsTheCorruption() {
+        final Throwable tragic = new IllegalStateException("broken",
+                new CorruptIndexException("checksum failed", "_0.fdt"));
+
+        // Not yet looked again.
+        assertThat(LuceneIndexShardWriter.corruptReason(null, tragic)).contains("checksum failed");
+        assertThat(LuceneIndexShardWriter.clearedCorruption(null, tragic)).isNull();
+        // Found again.
+        final LuceneIndexShardWriter.SecondLook foundAgain = new LuceneIndexShardWriter.SecondLook(true, "bad");
+        assertThat(LuceneIndexShardWriter.corruptReason(foundAgain, tragic)).contains("checksum failed");
+        assertThat(LuceneIndexShardWriter.clearedCorruption(foundAgain, tragic)).isNull();
+        // Read, and not found: cleared.
+        final LuceneIndexShardWriter.SecondLook clean = new LuceneIndexShardWriter.SecondLook(true, null);
+        assertThat(LuceneIndexShardWriter.corruptReason(clean, tragic)).isNull();
+        assertThat(LuceneIndexShardWriter.clearedCorruption(clean, tragic)).contains("checksum failed");
+        // Not read, e.g. a failing disk: neither marked nor cleared, so it isn't counted towards a marking.
+        final LuceneIndexShardWriter.SecondLook unread = new LuceneIndexShardWriter.SecondLook(false, null);
+        assertThat(LuceneIndexShardWriter.corruptReason(unread, tragic)).isNull();
+        assertThat(LuceneIndexShardWriter.clearedCorruption(unread, tragic)).isNull();
+        // Nothing broke the writer for corruption.
+        assertThat(LuceneIndexShardWriter.clearedCorruption(clean, new IOException("disk"))).isNull();
     }
 
     @Test

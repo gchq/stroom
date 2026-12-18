@@ -201,9 +201,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
 
         @Override
         public Permits getCommitPermits(final Integer volumeId) {
-            return commitPermits.computeIfAbsent(volumeId == null
-                    ? -1
-                    : volumeId, k -> new Permits(COMMIT_PERMITS_PER_VOLUME));
+            return IndexShardWriterCacheImpl.this.getCommitPermits(volumeId);
         }
 
         @Override
@@ -326,6 +324,14 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
     /// @return The writer permits, which hold the ceiling on open writers, for tests.
     Permits getWriterPermits() {
         return writerPermits;
+    }
+
+    /// @param volumeId The volume, or null for a shard whose volume is not known.
+    /// @return The permits to commit to the shards of a volume, made if there are none yet, for tests.
+    Permits getCommitPermits(final Integer volumeId) {
+        return commitPermits.computeIfAbsent(volumeId == null
+                ? -1
+                : volumeId, k -> new Permits(COMMIT_PERMITS_PER_VOLUME));
     }
 
     /// Sets how long shutdown waits for records once every writer has closed, for tests.
@@ -501,7 +507,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
             // this one must not be left open. Its close is recorded as the undoing of the open.
             try {
                 closeWriter(opened.writer(), opened.leased(), false);
-            } catch (final RuntimeException e) {
+            } catch (final RuntimeException | Error e) {
                 LOGGER.error(e::getMessage, e);
             }
             return OpenResult.failed(stoppingException(indexShardId),
@@ -510,7 +516,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         }
         try {
             limitOpenWriters();
-        } catch (final RuntimeException e) {
+        } catch (final RuntimeException | Error e) {
             // The writer is open, and must be given to the slot, which alone can close it.
             LOGGER.error(e::getMessage, e);
         }
@@ -687,6 +693,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                 final LuceneVersion luceneVersion = LuceneVersionUtil
                         .getLuceneVersion(indexShard.getIndexVersion());
                 final LuceneProvider luceneProvider = luceneProviderFactoryProvider.get().get(luceneVersion);
+                if (leased) {
+                    fileCalls.setLeaseHeld(indexShardLeases.leaseCheck(indexShardId));
+                }
                 writer = luceneProvider.createIndexShardWriter(
                         indexShard, luceneIndexDoc.getMaxDocsPerShard(), fileCalls);
                 if (leased) {
@@ -701,10 +710,12 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                 writer.setWriterId(writerId);
                 writer.setCommitListener(commitRecorder.createListener(indexShardId, writer));
 
-                if (!indexShardDao.markOpen(indexShardId, writerId)) {
+                if (!indexShardDao.markOpen(indexShardId, writerId, leased
+                        ? indexShardLeases.getInstanceId()
+                        : null)) {
                     throw new ShardDeletedException("Unable to mark index shard " + indexShardId
                                                     + " as open as it is no longer being opened, e.g. as "
-                                                    + "it has been deleted");
+                                                    + "it has been deleted or its lease has been lost");
                 }
                 final long openedMs = writer.getCreationTime();
                 LOGGER.debug(() -> LogUtil.message("Opened {} in {}ms",
@@ -904,10 +915,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         for (final IndexShard indexShard : due) {
             byVolume.computeIfAbsent(indexShard.getVolume().getId(), k -> new ArrayDeque<>()).add(indexShard);
         }
+        // A copy, as a prune whose claim fails takes its volume out of the map, on another thread or this one.
+        final List<Integer> volumeIds;
         synchronized (pruneLock) {
             duePrunes = byVolume;
+            volumeIds = new ArrayList<>(byVolume.keySet());
         }
-        byVolume.keySet().forEach(this::startNextPrune);
+        volumeIds.forEach(this::startNextPrune);
     }
 
     // Starts the prune of the next shard due on a volume, unless one is running there already. A shard whose
@@ -996,7 +1010,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
             synchronized (pruneLock) {
                 duePrunes.remove(volumeId);
             }
-            throw e;
+            LOGGER.error(() -> "Unable to claim the lease on index shard " + indexShardId
+                               + " to prune its replaced commits", e);
+            // The claim may have been made, so it is given up, which changes nothing if it wasn't (D8).
+            return new Record("the undoing of a prune's claim",
+                    () -> indexShardLeases.release(indexShardId, null));
         }
         if (!claimed) {
             return null;
@@ -1008,6 +1026,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                     new DocRef(LuceneIndexDoc.TYPE, indexShard.getIndexUuid()));
             final LuceneVersion luceneVersion = LuceneVersionUtil
                     .getLuceneVersion(indexShard.getIndexVersion());
+            fileCalls.setLeaseHeld(indexShardLeases.leaseCheck(indexShardId));
             final IndexShardWriter writer = luceneProviderFactoryProvider.get()
                     .get(luceneVersion)
                     .createIndexShardWriter(indexShard, luceneIndexDoc.getMaxDocsPerShard(), fileCalls);
@@ -1203,9 +1222,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         }
         final long nowNanos = System.nanoTime();
         final Duration syncLimit = getSyncLimit(config);
-        // The closes that have started and not hung, and those being recorded, will free a writer soon. Those
-        // that wait for a permit, offers, which may be dropped, and hung ones are not counted.
-        long needed = waitingOpens - countSlots(slot -> slot.isCloseUnderWay()
+        // The closes that have started and not hung, those being recorded, and those queued behind work that
+        // has not hung, will free a writer soon. Those that wait for a permit, offers, which may be dropped, and
+        // hung ones are not counted.
+        long needed = waitingOpens - countSlots(slot -> (slot.isCloseUnderWay() || slot.isCloseQueued())
                                                         && !slot.isHung(nowNanos,
                 ActiveShards.DEFAULT_BUSY_SHARD_WAIT,
                 syncLimit));

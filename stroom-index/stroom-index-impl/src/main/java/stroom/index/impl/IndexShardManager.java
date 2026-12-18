@@ -363,15 +363,22 @@ public class IndexShardManager {
             throw new PermissionException(
                     securityContext.getUserRef(),
                     "You do not have permission to delete index shard");
-        } else if (!indexShardWriterCache.delete(indexShard.getId())) {
+        } else if (!deleteAndChooseAgain(indexShard)) {
             // Counted as an error, so the user is not told that it was deleted. Retention tries again itself.
             throw new IndexException("Unable to delete index shard " + indexShard.getId()
                                      + " as another node is writing to it, or it no longer exists");
-        } else {
-            // E.g. a partition at its cap, whose CORRUPT shards an operator deletes, can make a shard at once.
-            // Other nodes see the delete at their next refresh.
+        }
+    }
+
+    // Deletes a shard, and has its partition's shards chosen again, so that e.g. a partition at its cap, whose
+    // CORRUPT shards an operator deletes, can make a shard at once (D6). Other nodes see the delete at their
+    // next refresh.
+    private boolean deleteAndChooseAgain(final IndexShard indexShard) {
+        final boolean deleted = indexShardWriterCache.delete(indexShard.getId());
+        if (deleted) {
             activeShardsCacheProvider.get().chooseAgain(indexShard.getIndexUuid(), indexShard.getPartition());
         }
+        return deleted;
     }
 
     public void checkRetention() {
@@ -390,7 +397,7 @@ public class IndexShardManager {
                     new DocRef(LuceneIndexDoc.TYPE, shard.getIndexUuid()));
             if (index == null) {
                 // If there is no associated index then delete the shard.
-                indexShardWriterCache.delete(shard.getId());
+                deleteAndChooseAgain(shard);
             } else {
                 final Integer retentionDayAge = index.getRetentionDayAge();
                 final Long partitionToTime = shard.getPartitionToTime();
@@ -405,13 +412,13 @@ public class IndexShardManager {
                             .toEpochMilli();
 
                     if (partitionToTime < retentionTime) {
-                        indexShardWriterCache.delete(shard.getId());
+                        deleteAndChooseAgain(shard);
                     }
                 }
             }
         } catch (final DocumentNotFoundException e) {
             // If there is no associated index then delete the shard.
-            indexShardWriterCache.delete(shard.getId());
+            deleteAndChooseAgain(shard);
 
         } catch (final RuntimeException e) {
             LOGGER.error(e::getMessage, e);

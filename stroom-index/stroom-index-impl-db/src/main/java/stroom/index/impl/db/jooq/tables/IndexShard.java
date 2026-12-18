@@ -192,7 +192,7 @@ public class IndexShard extends TableImpl<IndexShardRecord> {
 
     @Override
     public List<Index> getIndexes() {
-        return Arrays.asList(Indexes.INDEX_SHARD_INDEX_SHARD_INDEX_UUID, Indexes.INDEX_SHARD_INDEX_SHARD_INDEX_UUID_PARTITION_NAME, Indexes.INDEX_SHARD_INDEX_SHARD_LEASE_INSTANCE_ID);
+        return Arrays.asList(Indexes.INDEX_SHARD_INDEX_SHARD_INDEX_UUID, Indexes.INDEX_SHARD_INDEX_SHARD_INDEX_UUID_PARTITION_NAME, Indexes.INDEX_SHARD_INDEX_SHARD_LEASE_INSTANCE_ID, Indexes.INDEX_SHARD_INDEX_SHARD_PRUNE_COMMITS_AFTER_MS);
     }
 
     @Override

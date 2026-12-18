@@ -17,8 +17,10 @@
 package stroom.index.impl;
 
 import java.util.Comparator;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 /// The calls made to a shard's files that have not yet returned, from which its slot sees that its work has hung
 /// (D2). One is kept by each slot and given to every writer the slot makes, whose directory records each read,
@@ -29,6 +31,9 @@ public final class FileCalls {
     private final Set<InFlight> inFlight = ConcurrentHashMap.newKeySet();
     // The volume of the shard whose files these are, once known, so that a hung call names its volume (D7).
     private volatile Integer volumeId;
+    // Says whether the lease on the shard is still held, for a shard on a shared volume, so that no file of it
+    // is changed once it has gone, from the start of the writer's open (D8).
+    private volatile BooleanSupplier leaseHeld = () -> true;
 
     /// Says which volume the shard's files are on, before the first call to them, so that a call that hangs
     /// makes its volume suspect. A shard never moves, so it is the same every time.
@@ -41,6 +46,19 @@ public final class FileCalls {
     /// @return The volume of the shard's files, or null if not yet known.
     public Integer getVolumeId() {
         return volumeId;
+    }
+
+    /// Says how to tell whether the lease on the shard is still held, before its writer is made, so that the
+    /// files Lucene changes as it opens are changed only while it is (D8).
+    ///
+    /// @param leaseHeld Says whether the lease is still held.
+    public void setLeaseHeld(final BooleanSupplier leaseHeld) {
+        this.leaseHeld = Objects.requireNonNull(leaseHeld);
+    }
+
+    /// @return Says whether the lease on the shard is still held. Always true for a shard with no lease.
+    public BooleanSupplier getLeaseHeld() {
+        return leaseHeld;
     }
 
     /// Records that a call to the shard's files is starting. Close what is returned once the call returns.

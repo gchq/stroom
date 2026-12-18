@@ -671,6 +671,8 @@ public class ActiveShards {
         final List<IndexShard> chosen = new ArrayList<>(choice.chosen());
         if (forClash) {
             heldBack.add(id);
+            // E.g. a choice made after its row was written, and before now, chose it.
+            chosen.removeIf(shard -> shard.getId() == id);
         } else if (!containsId(chosen, id) && chosen.size() < shardsPerPartition) {
             chosen.add(indexShard);
         }

@@ -482,6 +482,11 @@ final class ShardSlot {
                 // Dropped, as a use asked for the open.
                 return CompletableFuture.completedFuture(false);
             }
+            if (running == Operation.OPEN && awaitingPermit && !close.isUnconditional()) {
+                // A close of an earlier writer, or one that a writer claiming the lease again keeps, which the
+                // open waiting for its permit, asked for since, is not.
+                return CompletableFuture.completedFuture(false);
+            }
             if (running == Operation.OPEN && awaitingPermit) {
                 // In its place: nothing is opened, so there is nothing to close.
                 cancelOpenAwaitingPermit();
@@ -586,6 +591,21 @@ final class ShardSlot {
         try {
             return (running == Operation.CLOSE && !awaitingPermit)
                    || (running == Operation.RECORD && state == State.OPEN);
+        } finally {
+            unlock();
+        }
+    }
+
+    /// @return True while a close that must happen waits behind the running work, e.g. a flush, so that it
+    /// will free the writer once that ends. Not an offer, which may be dropped.
+    boolean isCloseQueued() {
+        lock.lock();
+        try {
+            return state == State.OPEN
+                   && waiting != null
+                   && waiting.operation() == Operation.CLOSE
+                   && !waiting.close().isOffer()
+                   && !awaitingPermit;
         } finally {
             unlock();
         }
@@ -1470,7 +1490,8 @@ final class ShardSlot {
                     LOGGER.warn("Gave up recording {} of index shard {} as this node is stopping. Its row is "
                                 + "reset when this node next starts", record.description(), indexShardId);
                     // Left running, as nothing more can be done with the slot. A caller waiting for the close is
-                    // told it did not commit, rather than wait for good.
+                    // told it did not commit, rather than wait for good. Nothing waits behind a record: during a
+                    // close's, a request gets the close's result, and the others run with the slot CLOSED.
                     if (closeResult != null) {
                         closeResult.complete(false);
                     }

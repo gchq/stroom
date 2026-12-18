@@ -63,21 +63,21 @@ class TestFaultyIndexShardDao {
     void testMethodFault_beforeTheCall() {
         faultyDao.method("setStatus").failNext(1, FaultyIndexShardDao::lockWaitTimeout);
 
-        assertThatThrownBy(() -> dao.setStatus(shard.getId(), IndexShardStatus.CLOSED))
+        assertThatThrownBy(() -> dao.setStatus(shard.getId(), IndexShardStatus.OPENING))
                 .isInstanceOf(DataAccessException.class);
 
-        assertThat(store.fetch(shard.getId()).orElseThrow().getStatus()).isNotEqualTo(IndexShardStatus.CLOSED);
-        assertThat(dao.setStatus(shard.getId(), IndexShardStatus.CLOSED)).isTrue();
+        assertThat(store.fetch(shard.getId()).orElseThrow().getStatus()).isNotEqualTo(IndexShardStatus.OPENING);
+        assertThat(dao.setStatus(shard.getId(), IndexShardStatus.OPENING)).isTrue();
     }
 
     @Test
     void testMethodAfterFault_workDoneButAnswerLost() {
         faultyDao.methodAfter("setStatus").failNext(1, FaultyIndexShardDao::connectionLost);
 
-        assertThatThrownBy(() -> dao.setStatus(shard.getId(), IndexShardStatus.CLOSED))
+        assertThatThrownBy(() -> dao.setStatus(shard.getId(), IndexShardStatus.OPENING))
                 .isInstanceOf(DataAccessException.class);
 
-        assertThat(store.fetch(shard.getId()).orElseThrow().getStatus()).isEqualTo(IndexShardStatus.CLOSED);
+        assertThat(store.fetch(shard.getId()).orElseThrow().getStatus()).isEqualTo(IndexShardStatus.OPENING);
     }
 
     @Test

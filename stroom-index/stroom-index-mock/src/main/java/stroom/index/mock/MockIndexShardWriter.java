@@ -22,12 +22,14 @@ import stroom.index.impl.ShardFullException;
 import stroom.index.shared.IndexException;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class MockIndexShardWriter implements IndexShardWriter {
 
-    private final List<IndexDocument> documents = new ArrayList<>();
+    // Added to by many threads at once.
+    private final List<IndexDocument> documents = Collections.synchronizedList(new ArrayList<>());
 
     private final long indexShardId;
     private final long creationTime;

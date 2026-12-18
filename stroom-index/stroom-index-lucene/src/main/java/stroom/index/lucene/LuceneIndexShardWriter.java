@@ -145,8 +145,9 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     // Set once this writer has found that the lease is no longer held. It then never writes again, even if
     // a late renewal makes the lease look held once more.
     private volatile boolean leaseLost;
-    // Set once the corruption Lucene found as it wrote to the shard was not found when the shard was read again.
-    private volatile boolean corruptionNotFoundAgain;
+    // What the second look at the shard's files found, once the corruption Lucene found as it wrote to the
+    // shard has been looked for again. Null until then.
+    private volatile SecondLook secondLook;
     private final FieldFactory fieldFactory;
     private final FileCalls fileCalls;
 
@@ -215,6 +216,8 @@ class LuceneIndexShardWriter implements IndexShardWriter {
         try {
             this.indexShardDao = indexShardDao;
             this.fileCalls = fileCalls;
+            // Before Lucene opens, as it deletes files it doesn't know about as it does (D8).
+            this.leaseHeld = fileCalls.getLeaseHeld();
             this.slowIndexWriteWarningThreshold = NullSafe.getOrElse(
                     indexConfig,
                     IndexConfig::getIndexWriterConfig,
@@ -377,9 +380,14 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     private void checkCorruptionAgain() {
         final Throwable corruption = findCorruption(indexWriter.getTragicException());
         if (corruption != null) {
-            final String reason = findCorruptionAgain(dir, fileCalls);
-            if (reason == null) {
-                corruptionNotFoundAgain = true;
+            final SecondLook look = lookAgain(dir, fileCalls);
+            secondLook = look;
+            if (!look.read()) {
+                LOGGER.warn(() -> LogUtil.message("Index shard {} was found to be corrupt as it was written to, "
+                                                  + "but could not be read again, so it is neither marked as "
+                                                  + "corrupt nor cleared: {}", indexShardId,
+                        corruption.getMessage()));
+            } else if (look.corruptReason() == null) {
                 LOGGER.warn(() -> LogUtil.message("Index shard {} was found to be corrupt as it was written to, "
                                                   + "but not when it was read again, so it is not marked as "
                                                   + "corrupt: {}", indexShardId, corruption.getMessage()));
@@ -395,6 +403,16 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     /// @return Why the index is corrupt, or null if it was not found to be, or if it could not be read for
     /// another reason, e.g. a failing disk, which is no fault of the index.
     static String findCorruptionAgain(final Path dir, final FileCalls fileCalls) {
+        return lookAgain(dir, fileCalls).corruptReason();
+    }
+
+    /// Reads every file of the index in a directory, checking their checksums, as one way of finding whether
+    /// it is corrupt. The index must have no writer open.
+    ///
+    /// @param dir       The directory of the index.
+    /// @param fileCalls Where each read is recorded while in flight, so that a read that hangs is seen.
+    /// @return Whether the files could be read, and if so why the index is corrupt, if it is.
+    static SecondLook lookAgain(final Path dir, final FileCalls fileCalls) {
         try (final Directory checkDirectory = UninterruptibleFSDirectory.open(
                 dir, LuceneLockFactory.get(), fileCalls);
                 final CheckIndex checkIndex = new CheckIndex(checkDirectory)) {
@@ -405,17 +423,19 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             // Read on this thread, where its file calls are timed with the slot's work.
             checkIndex.setThreadCount(1);
             final CheckIndex.Status status = checkIndex.checkIndex();
-            return status.clean
+            return new SecondLook(true, status.clean
                     ? null
-                    : "The checksums of its files do not match";
+                    : "The checksums of its files do not match");
         } catch (final IOException | RuntimeException e) {
             final Throwable corruption = findCorruption(e);
             if (corruption != null) {
-                return corruption.getMessage();
+                return new SecondLook(true, corruption.getMessage());
             }
             LOGGER.error(() -> LogUtil.message("Unable to check index {} for corruption: {}",
                     dir, LogUtil.exceptionMessage(e)), e);
-            return null;
+            // Neither corrupt nor cleared: what was found as it was written to is looked for again at the
+            // next open, if found again then.
+            return new SecondLook(false, null);
         }
     }
 
@@ -555,11 +575,13 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             LOGGER.debug(() -> "Starting flush " + this);
 
             try {
-                if (withoutPendingInterrupt(() -> commit("commit"))) {
+                final boolean committed = withoutPendingInterrupt(() -> commit("commit"));
+                if (committed) {
                     // Only once committed, as the count includes every document added so far.
                     updateShardInfo(startTime);
                 }
-                lastFlushFailed = false;
+                // Not committed if the lease had gone, when the documents were given up with the writer.
+                lastFlushFailed = !committed;
             } catch (final IOException | RuntimeException e) {
                 // Nothing is recorded, as the shard holds no more than it did at the last commit.
                 lastFlushFailed = true;
@@ -717,23 +739,49 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     @Override
     public String getCorruptReason() {
         final IndexWriter writer = indexWriter;
-        final Throwable corruption = writer == null || corruptionNotFoundAgain
+        return writer == null
                 ? null
-                : findCorruption(writer.getTragicException());
-        return corruption == null
-                ? null
-                : corruption.getMessage();
+                : corruptReason(secondLook, writer.getTragicException());
     }
 
     @Override
     public String getClearedCorruption() {
         final IndexWriter writer = indexWriter;
-        final Throwable corruption = writer == null || !corruptionNotFoundAgain
+        return writer == null
                 ? null
-                : findCorruption(writer.getTragicException());
-        return corruption == null
+                : clearedCorruption(secondLook, writer.getTragicException());
+    }
+
+    /// Why a shard is corrupt, from what broke its writer and what a second look at its files found.
+    ///
+    /// @param look   What the second look found, or null if none has been taken.
+    /// @param tragic What broke the writer, or null if nothing did.
+    /// @return Why the shard is corrupt, or null if it is not. Only once a second look that read the files found
+    /// the corruption too, or before one has been taken.
+    static String corruptReason(final SecondLook look, final Throwable tragic) {
+        if (look != null && look.corruptReason() == null) {
+            return null;
+        }
+        return messageOf(findCorruption(tragic));
+    }
+
+    /// The corruption that broke a shard's writer, which a second look at its files did not find.
+    ///
+    /// @param look   What the second look found, or null if none has been taken.
+    /// @param tragic What broke the writer, or null if nothing did.
+    /// @return The corruption that was cleared, or null if none was. Only once a second look read the files and
+    /// did not find it, not when it could not read them.
+    static String clearedCorruption(final SecondLook look, final Throwable tragic) {
+        if (look == null || !look.read() || look.corruptReason() != null) {
+            return null;
+        }
+        return messageOf(findCorruption(tragic));
+    }
+
+    private static String messageOf(final Throwable e) {
+        return e == null
                 ? null
-                : corruption.getMessage();
+                : e.getMessage();
     }
 
     @Override
@@ -1061,5 +1109,17 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                + NullSafe.getOrElse(throwable, Throwable::getMessage, "null")
                + " "
                + this;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What a second look at a shard's files found.
+    ///
+    /// @param read          True if the files could be read, false if not, e.g. as a disk is failing.
+    /// @param corruptReason Why the index is corrupt, or null if it was not found to be, or could not be read.
+    record SecondLook(boolean read, String corruptReason) {
+
     }
 }

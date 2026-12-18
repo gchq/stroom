@@ -128,11 +128,39 @@ public class MockIndexShardDao implements IndexShardDao {
     @Override
     public synchronized boolean setStatus(final Long id, final IndexShardStatus status) {
         final IndexShard indexShard = map.get(id);
+        if (indexShard == null || !canChange(indexShard.getStatus(), status)) {
+            return false;
+        }
+        putStatus(id, status);
+        return true;
+    }
+
+    // The changes of status the database makes, as IndexShardDaoImpl.setStatus allows them.
+    private static boolean canChange(final IndexShardStatus from, final IndexShardStatus to) {
+        return switch (to) {
+            case NEW -> false;
+            case OPENING -> from == IndexShardStatus.CLOSED || from == IndexShardStatus.NEW;
+            case OPEN -> from == IndexShardStatus.OPENING;
+            case CLOSING -> from == IndexShardStatus.OPEN;
+            case CLOSED -> from == IndexShardStatus.OPENING || from == IndexShardStatus.CLOSING;
+            case DELETED -> true;
+            case CORRUPT -> from != IndexShardStatus.DELETED;
+        };
+    }
+
+    private void putStatus(final long id, final IndexShardStatus status) {
+        final IndexShard indexShard = map.get(id);
         if (indexShard != null) {
             map.put(id, indexShard.copy().status(status).build());
-            return true;
         }
-        return false;
+    }
+
+    private boolean isOpen(final long id) {
+        final IndexShard indexShard = map.get(id);
+        return indexShard != null
+               && (IndexShardStatus.OPENING.equals(indexShard.getStatus())
+                   || IndexShardStatus.OPEN.equals(indexShard.getStatus())
+                   || IndexShardStatus.CLOSING.equals(indexShard.getStatus()));
     }
 
     @Override
@@ -149,9 +177,11 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public synchronized boolean markOpen(final long id, final String writerId) {
+    public synchronized boolean markOpen(final long id, final String writerId, final String leaseInstanceId) {
         final IndexShard indexShard = map.get(id);
-        if (indexShard == null || !IndexShardStatus.OPENING.equals(indexShard.getStatus())) {
+        if (indexShard == null
+            || !IndexShardStatus.OPENING.equals(indexShard.getStatus())
+            || !Objects.equals(leaseInstanceId, leases.get(id))) {
             return false;
         }
         writers.put(id, writerId);
@@ -199,7 +229,7 @@ public class MockIndexShardDao implements IndexShardDao {
         final String lease = leases.get(id);
         if (indexShard == null
             || IndexShardStatus.DELETED.equals(indexShard.getStatus())
-            || (lease != null && !lease.equals(leaseInstanceId))) {
+            || !Objects.equals(lease, leaseInstanceId)) {
             return false;
         }
         writers.remove(id);
@@ -333,8 +363,9 @@ public class MockIndexShardDao implements IndexShardDao {
 
     @Override
     public synchronized void reset(final Long id) {
-        if (!leases.containsKey(id)) {
-            setStatus(id, IndexShardStatus.CLOSED);
+        // Only a row left open, as the database does, so that e.g. a shard deleted during an open stays so.
+        if (!leases.containsKey(id) && isOpen(id)) {
+            putStatus(id, IndexShardStatus.CLOSED);
         }
     }
 
@@ -348,7 +379,10 @@ public class MockIndexShardDao implements IndexShardDao {
         final boolean heldUnderThisNodesName = indexShard != null && nodeName.equals(indexShard.getNodeName());
         if (holder == null || (!instanceId.equals(holder) && heldUnderThisNodesName)) {
             leases.remove(id);
-            setStatus(id, IndexShardStatus.CLOSED);
+            // Only a row left open, as the database does.
+            if (isOpen(id)) {
+                putStatus(id, IndexShardStatus.CLOSED);
+            }
         }
     }
 

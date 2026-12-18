@@ -711,6 +711,26 @@ class TestShardSlot {
         assertThat(close).isCompletedWithValue(false);
     }
 
+    @Test
+    void testCloseQueuedBehindAFlush_seenAsAboutToFreeTheWriter() throws Exception {
+        openSlot();
+        final Fault flush = lucene.shard(SHARD_ID).get(Op.FLUSH);
+        flush.hang();
+        final CompletableFuture<Boolean> flushed = slot.requestFlush();
+        flush.awaitInFlight(1);
+
+        // An offer may be dropped, so it is not counted.
+        slot.offerClose(null, slot.getLastUsedMs());
+        assertThat(slot.isCloseQueued()).isFalse();
+        final CompletableFuture<Boolean> closed = slot.requestClose();
+        assertThat(slot.isCloseQueued()).isTrue();
+
+        flush.release();
+        assertThat(flushed.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(closed.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(slot.isCloseQueued()).isFalse();
+    }
+
     // Busy, hung and replaceable.
 
     @Test
@@ -851,6 +871,23 @@ class TestShardSlot {
         waitFor(() -> operations.writerPermits.getFree() == 1);
         assertThat(operations.opens).hasValue(0);
         assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testConditionalCloseOfAnOpenWaitingForAPermit_openGoesOn() {
+        operations.writerPermits = takenPermits(1);
+        startOpen();
+
+        // E.g. a late close of a writer closed before this open was asked for, or one that its keep says to
+        // leave, which must not cancel the open.
+        assertThat(slot.requestCloseIfCurrent(Mockito.mock(IndexShardWriter.class))).isCompletedWithValue(false);
+        assertThat(slot.requestCloseUnless(() -> true)).isCompletedWithValue(false);
+        assertThat(slot.requestRollbackUnless(() -> true)).isCompletedWithValue(false);
+        assertThat(slot.getRunning()).isEqualTo(Operation.OPEN);
+
+        operations.writerPermits.release();
+        awaitState(State.OPEN);
+        assertThat(operations.opens).hasValue(1);
     }
 
     @Test

@@ -360,9 +360,11 @@ class IndexShardDaoImpl implements IndexShardDao {
 
     @Override
     public boolean markCorrupt(final long id, final String leaseInstanceId, final String reason) {
+        // Only by the process that holds the lease, if one was held, so that a shard another node has taken
+        // since, and perhaps written to, is not marked from what this one found.
         final Condition leaseCondition = leaseInstanceId == null
                 ? INDEX_SHARD.LEASE_INSTANCE_ID.isNull()
-                : INDEX_SHARD.LEASE_INSTANCE_ID.isNull().or(INDEX_SHARD.LEASE_INSTANCE_ID.eq(leaseInstanceId));
+                : INDEX_SHARD.LEASE_INSTANCE_ID.eq(leaseInstanceId);
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                 .update(INDEX_SHARD)
                 .set(INDEX_SHARD.STATUS, IndexShardStatus.CORRUPT.getPrimitiveValue())
@@ -396,7 +398,7 @@ class IndexShardDaoImpl implements IndexShardDao {
     }
 
     @Override
-    public boolean markOpen(final long id, final String writerId) {
+    public boolean markOpen(final long id, final String writerId, final String leaseInstanceId) {
         Objects.requireNonNull(writerId);
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                 .update(INDEX_SHARD)
@@ -404,6 +406,11 @@ class IndexShardDaoImpl implements IndexShardDao {
                 .set(INDEX_SHARD.WRITER_ID, writerId)
                 .where(INDEX_SHARD.ID.eq(id))
                 .and(INDEX_SHARD.STATUS.eq(IndexShardStatus.OPENING.getPrimitiveValue()))
+                // Only while the lease is still this process's, so that an open that stalled while another
+                // node took the shard does not mark that node's open as its own.
+                .and(leaseInstanceId == null
+                        ? INDEX_SHARD.LEASE_INSTANCE_ID.isNull()
+                        : INDEX_SHARD.LEASE_INSTANCE_ID.eq(leaseInstanceId))
                 .execute()) > 0;
     }
 
@@ -662,8 +669,10 @@ class IndexShardDaoImpl implements IndexShardDao {
 
     @Override
     public List<IndexShard> findShardsWithCommitsToPrune(final String nodeName, final int limit) {
-        // A hash of the node's name and the shard's id, so that each node tries the shards in its own order.
-        final Field<Long> hash = DSL.field("CRC32(CONCAT({0}, ':', {1}))",
+        // A hash of the node's name and the shard's id, so that each node tries the shards in its own order. Of
+        // an MD5 first, as CRC32 alone is linear: names of one length, e.g. node1 and node2, would give hashes
+        // that differ by the same XOR for every id of one length, and so much the same order.
+        final Field<Long> hash = DSL.field("CRC32(MD5(CONCAT({0}, ':', {1})))",
                 Long.class,
                 DSL.val(nodeName),
                 INDEX_SHARD.ID);

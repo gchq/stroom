@@ -203,7 +203,7 @@ class TestIndexShardDaoImpl {
     void testMarkClosing_byTheLeaseHolder() {
         final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
         indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);
-        indexShardDao.markOpen(indexShard.getId(), "writer");
+        indexShardDao.markOpen(indexShard.getId(), "writer", PROCESS_A);
 
         assertThat(indexShardDao.markClosing(indexShard.getId(), PROCESS_A)).isTrue();
 
@@ -216,7 +216,7 @@ class TestIndexShardDaoImpl {
         final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
         // Taken over by process B, as when process A paused for long enough to lose the lease.
         indexShardDao.claimLease(indexShard.getId(), "node2", PROCESS_B, LEASE_MS);
-        indexShardDao.markOpen(indexShard.getId(), "writer");
+        indexShardDao.markOpen(indexShard.getId(), "writer", PROCESS_B);
 
         assertThat(indexShardDao.markClosing(indexShard.getId(), PROCESS_A)).isFalse();
 
@@ -228,7 +228,7 @@ class TestIndexShardDaoImpl {
     void testMarkClosing_shardWithNoLease() {
         final IndexShard indexShard = createClosedShard(VolumeType.LOCAL, "node1");
         indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPENING);
-        indexShardDao.markOpen(indexShard.getId(), "writer");
+        indexShardDao.markOpen(indexShard.getId(), "writer", null);
 
         assertThat(indexShardDao.markClosing(indexShard.getId(), PROCESS_A)).isTrue();
         // Only an open shard is marked.
@@ -387,6 +387,45 @@ class TestIndexShardDaoImpl {
     }
 
     @Test
+    void testMarkCorrupt_byAProcessWhoseLeaseHasGone_leftAlone() {
+        // The lease lapsed and was given up, e.g. by another node's takeover that then closed it, while this
+        // process looked at its files.
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);
+        indexShardDao.releaseLease(indexShard.getId(), PROCESS_A, null);
+
+        assertThat(indexShardDao.markCorrupt(indexShard.getId(), PROCESS_A, "corrupt")).isFalse();
+
+        assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
+                .isNotEqualTo(IndexShardStatus.CORRUPT);
+    }
+
+    @Test
+    void testMarkOpen_onlyByTheProcessThatHoldsTheLease() {
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);
+
+        // E.g. an open that stalled while another process took the shard, or one of a shard with no lease.
+        assertThat(indexShardDao.markOpen(indexShard.getId(), "writer", PROCESS_B)).isFalse();
+        assertThat(indexShardDao.markOpen(indexShard.getId(), "writer", null)).isFalse();
+        assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
+                .isEqualTo(IndexShardStatus.OPENING);
+
+        assertThat(indexShardDao.markOpen(indexShard.getId(), "writer", PROCESS_A)).isTrue();
+        assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
+                .isEqualTo(IndexShardStatus.OPEN);
+    }
+
+    @Test
+    void testMarkOpen_shardWithNoLease_notByAProcessNamingOne() {
+        final IndexShard indexShard = createClosedShard(VolumeType.LOCAL, "node1");
+        indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPENING);
+
+        assertThat(indexShardDao.markOpen(indexShard.getId(), "writer", PROCESS_A)).isFalse();
+        assertThat(indexShardDao.markOpen(indexShard.getId(), "writer", null)).isTrue();
+    }
+
+    @Test
     void testMarkCorrupt_longReasonIsCutToFit() {
         final IndexShard indexShard = createClosedShard(VolumeType.LOCAL, "node1");
 
@@ -400,7 +439,7 @@ class TestIndexShardDaoImpl {
     void testCloseWriter_corrupt_markedCorruptWithTheReason() {
         final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
         indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);
-        indexShardDao.markOpen(indexShard.getId(), "writer");
+        indexShardDao.markOpen(indexShard.getId(), "writer", PROCESS_A);
 
         assertThat(indexShardDao.closeWriter(indexShard.getId(), "writer", PROCESS_A, null, false, "bad segment"))
                 .isPresent();
@@ -416,7 +455,7 @@ class TestIndexShardDaoImpl {
     void testCloseWriter_corruptAfterDeletion_staysDeleted() {
         final IndexShard indexShard = createClosedShard(VolumeType.LOCAL, "node1");
         indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPENING);
-        indexShardDao.markOpen(indexShard.getId(), "writer");
+        indexShardDao.markOpen(indexShard.getId(), "writer", null);
         indexShardDao.logicalDelete(indexShard.getId(), PROCESS_A);
 
         assertThat(indexShardDao.closeWriter(indexShard.getId(), "writer", null, null, false, "bad segment"))
@@ -431,7 +470,7 @@ class TestIndexShardDaoImpl {
     void testCloseWriter_notCorrupt_closedWithNoReason() {
         final IndexShard indexShard = createClosedShard(VolumeType.LOCAL, "node1");
         indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPENING);
-        indexShardDao.markOpen(indexShard.getId(), "writer");
+        indexShardDao.markOpen(indexShard.getId(), "writer", null);
 
         assertThat(indexShardDao.closeWriter(indexShard.getId(), "writer", null, null, true, null)).isPresent();
 

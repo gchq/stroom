@@ -93,10 +93,12 @@ public interface IndexShardDao {
     /// Marks a shard that is being opened for writing as open, and records the writer that has it open, which
     /// is what the rows of `index_shard_task` that the writer is given are compared with.
     ///
-    /// @param id       The database ID of the shard.
-    /// @param writerId The new writer's id.
-    /// @return True if the shard was being opened and is now open. False if it has been deleted meanwhile.
-    boolean markOpen(long id, String writerId);
+    /// @param id              The database ID of the shard.
+    /// @param writerId        The new writer's id.
+    /// @param leaseInstanceId The process that holds the shard's lease, or null for a shard with none.
+    /// @return True if the shard was being opened and is now open. False if it has been deleted meanwhile, or
+    /// its lease is no longer held by the given process.
+    boolean markOpen(long id, String writerId, String leaseInstanceId);
 
     /// Closes a writer, in one transaction: if the writer closed cleanly, every row of `index_shard_task` it
     /// was given is marked *committed* and the purges it did are removed, as closing committed all it had;

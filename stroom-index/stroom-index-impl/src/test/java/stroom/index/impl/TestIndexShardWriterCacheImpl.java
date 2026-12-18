@@ -127,7 +127,7 @@ class TestIndexShardWriterCacheImpl {
 
         Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.SHARED)));
         Mockito.when(indexShardDao.setStatus(anyLong(), any())).thenReturn(true);
-        Mockito.when(indexShardDao.markOpen(anyLong(), any())).thenReturn(true);
+        Mockito.when(indexShardDao.markOpen(anyLong(), any(), any())).thenReturn(true);
         Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(Optional.of(Set.of()));
         Mockito.when(luceneIndexDocCache.get(any())).thenReturn(LuceneIndexDoc
@@ -295,6 +295,130 @@ class TestIndexShardWriterCacheImpl {
         Mockito.verify(firstWriter).close();
         Mockito.verify(indexShardDao, Mockito.never()).clearPruneCommitsTime(anyLong(), any());
         Mockito.verify(indexShardLeases).release(SHARD, getRetentionMs());
+    }
+
+    @Test
+    void testPrune_claimFailsWithItsAnswerLost_claimIsUndone() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
+                .thenReturn(List.of(createShard(VolumeType.SHARED)));
+        // E.g. the connection was lost after the claim was made.
+        Mockito.when(indexShardLeases.claimForPrune(SHARD)).thenThrow(new RuntimeException("connection lost"));
+
+        writerCache.sweep();
+
+        Mockito.verify(firstWriter, Mockito.never()).pruneReplacedCommits();
+        // Given up, without a delay, so that the prune time is kept for the next sweep.
+        Mockito.verify(indexShardLeases).release(SHARD, null);
+    }
+
+    @Test
+    void testPrune_leaseCheckedFromTheStartOfTheWritersOpen() {
+        final BooleanSupplier leaseCheck = () -> true;
+        Mockito.when(indexShardLeases.leaseCheck(SHARD)).thenReturn(leaseCheck);
+        final List<BooleanSupplier> checksAtCreation = new ArrayList<>();
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenAnswer(invocation -> {
+            checksAtCreation.add(invocation.<FileCalls>getArgument(2).getLeaseHeld());
+            return firstWriter;
+        });
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
+                .thenReturn(List.of(createShard(VolumeType.SHARED)));
+
+        writerCache.sweep();
+
+        assertThat(checksAtCreation).containsExactly(leaseCheck);
+    }
+
+    @Test
+    void testOpen_leaseCheckedFromTheStartOfTheWritersOpen_andRowMarkedOpenOnlyUnderTheLease() {
+        final BooleanSupplier leaseCheck = () -> true;
+        Mockito.when(indexShardLeases.leaseCheck(SHARD)).thenReturn(leaseCheck);
+        final List<BooleanSupplier> checksAtCreation = new ArrayList<>();
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenAnswer(invocation -> {
+            checksAtCreation.add(invocation.<FileCalls>getArgument(2).getLeaseHeld());
+            return firstWriter;
+        });
+
+        open(writerCache, SHARD);
+
+        // Lucene deletes files it finds in no commit as it opens, which another node's writer may have written.
+        assertThat(checksAtCreation).containsExactly(leaseCheck);
+        Mockito.verify(indexShardDao).markOpen(eq(SHARD), any(), eq(INSTANCE_ID));
+    }
+
+    @Test
+    void testOpen_localShard_rowMarkedOpenOnlyWithNoLease() {
+        Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.LOCAL)));
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
+
+        open(writerCache, SHARD);
+
+        Mockito.verify(indexShardDao).markOpen(eq(SHARD), any(), isNull());
+    }
+
+    @Test
+    void testOpen_lostLeaseBeforeTheRowIsMarkedOpen_openUndone() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
+        // Another node took the shard while the open was slow.
+        Mockito.when(indexShardDao.markOpen(anyLong(), any(), any())).thenReturn(false);
+
+        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardBrokenException.class);
+
+        Mockito.verify(firstWriter).close();
+    }
+
+    @Test
+    void testOpen_errorAsTheLimitIsKept_writerStillGivenToItsSlot() {
+        final AtomicBoolean failLimit = new AtomicBoolean();
+        final IndexWriterConfig config = Mockito.spy(new IndexWriterConfig());
+        Mockito.doAnswer(invocation -> {
+            if (failLimit.getAndSet(false)) {
+                throw new StackOverflowError("for the test");
+            }
+            return invocation.callRealMethod();
+        }).when(config).getMaxOpenWriters();
+        final IndexShardWriterCacheImpl writerCache = createWriterCache(() -> config, clockMs::get);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenAnswer(invocation -> {
+            failLimit.set(true);
+            return firstWriter;
+        });
+
+        assertThat(open(writerCache, SHARD)).isSameAs(firstWriter);
+
+        // Open, in its slot, which alone can close it, rather than lost open.
+        assertThat(writerCache.getSlot(SHARD).getState()).isEqualTo(State.OPEN);
+        Mockito.verify(firstWriter, Mockito.never()).close();
+        writerCache.getSlot(SHARD).requestClose();
+        waitFor(() -> writerCache.getSlot(SHARD).getState() == State.CLOSED);
+        Mockito.verify(firstWriter).close();
+    }
+
+    @Test
+    void testSweep_dropsAnOpenWaitingForAPermitThatNoUseHasAskedForSince() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
+        final Permits writerPermits = writerCache.getWriterPermits();
+        final int capacity = writerPermits.getCapacity();
+        for (int i = 0; i < capacity; i++) {
+            assertThat(writerPermits.acquireOrWait(() -> {
+            })).isTrue();
+        }
+        assertThatThrownBy(() -> writerCache.withWriter(SHARD, Function.identity()))
+                .isInstanceOf(ShardBusyException.class);
+        final ShardSlot slot = writerCache.getSlot(SHARD);
+        assertThat(slot.isOpenAwaitingPermit()).isTrue();
+
+        writerCache.sweep();
+        assertThat(slot.isOpenAwaitingPermit()).isTrue();
+        clockMs.addAndGet(ActiveShards.DEFAULT_BUSY_SHARD_WAIT.toMillis() + 1);
+        writerCache.sweep();
+
+        // Nothing is opened, so no writer is closed for it, and no lease held.
+        assertThat(slot.isOpenAwaitingPermit()).isFalse();
+        for (int i = 0; i < capacity; i++) {
+            writerPermits.release();
+        }
+        waitFor(() -> writerPermits.getFree() == capacity);
+        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt(), any());
     }
 
     @Test
@@ -1028,7 +1152,7 @@ class TestIndexShardWriterCacheImpl {
 
         @Test
         void testOpen_statusCannotBeSet_writerIsClosed() {
-            Mockito.when(indexShardDao.markOpen(eq(SHARD), any()))
+            Mockito.when(indexShardDao.markOpen(eq(SHARD), any(), any()))
                     .thenThrow(new RuntimeException("no database"))
                     .thenReturn(true);
 
@@ -1172,14 +1296,16 @@ class TestIndexShardWriterCacheImpl {
 
             assertThat(first.getWriterId()).isNotNull();
             assertThat(second.getWriterId()).isNotNull().isNotEqualTo(first.getWriterId());
-            Mockito.verify(indexShardDao).markOpen(SHARD, first.getWriterId());
-            Mockito.verify(indexShardDao).markOpen(SHARD, second.getWriterId());
+            final String firstWriterId = first.getWriterId();
+            final String secondWriterId = second.getWriterId();
+            Mockito.verify(indexShardDao).markOpen(eq(SHARD), eq(firstWriterId), any());
+            Mockito.verify(indexShardDao).markOpen(eq(SHARD), eq(secondWriterId), any());
             Mockito.verify(commitRecorder).createListener(SHARD, first);
         }
 
         @Test
         void testOpen_shardDeletedMeanwhile_writerIsClosed() {
-            Mockito.when(indexShardDao.markOpen(eq(SHARD), any())).thenReturn(false);
+            Mockito.when(indexShardDao.markOpen(eq(SHARD), any(), any())).thenReturn(false);
 
             assertThatThrownBy(() -> open(queuedWriterCache, SHARD))
                     .hasMessageContaining("no longer being opened");
@@ -2501,6 +2627,40 @@ class TestIndexShardWriterCacheImpl {
             shardNodes.awaitStatus(idle.getId(), IndexShardStatus.CLOSED);
             assertThat(writerCache.getSlot(onSuspect.getId()).getState()).isEqualTo(State.OPEN);
             flush.release();
+        }
+
+        @Test
+        void testCeilingClose_passesOverAWriterWhoseVolumeHasNoFreeCommitPermit() {
+            final IndexShardWriterCacheImpl writerCache = nodeA.writerCache();
+            writerCache.sweep();
+            final Permits writerPermits = writerCache.getWriterPermits();
+            for (int i = 0; i < writerPermits.getCapacity() - 2; i++) {
+                assertThat(writerPermits.acquireOrWait(() -> {
+                })).isTrue();
+            }
+            final IndexShard onBusyVolume = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            final IndexShard idle = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(2));
+            final IndexShard waiting = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(2));
+            assertThat(ShardNodes.add(nodeA, onBusyVolume)).isEqualTo(AddOutcome.ADDED);
+            ThreadUtil.sleep(2);
+            assertThat(ShardNodes.add(nodeA, idle)).isEqualTo(AddOutcome.ADDED);
+            // E.g. every commit permit of the volume is held by work that is slow.
+            final Permits volume1 = writerCache.getCommitPermits(1);
+            final int volume1Capacity = volume1.getCapacity();
+            for (int i = 0; i < volume1Capacity; i++) {
+                assertThat(volume1.acquireOrWait(() -> {
+                })).isTrue();
+            }
+
+            // The writer on the busy volume was written least lately, but its close would wait for a permit, so
+            // the one on the other volume is closed for the open.
+            assertThat(ShardNodes.add(nodeA, waiting)).isEqualTo(AddOutcome.ADDED);
+
+            shardNodes.awaitStatus(idle.getId(), IndexShardStatus.CLOSED);
+            assertThat(writerCache.getSlot(onBusyVolume.getId()).getState()).isEqualTo(State.OPEN);
+            for (int i = 0; i < volume1Capacity; i++) {
+                volume1.release();
+            }
         }
 
         @Test
