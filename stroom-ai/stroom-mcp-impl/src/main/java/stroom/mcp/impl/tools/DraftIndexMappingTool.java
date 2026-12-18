@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolArgs;
@@ -115,9 +116,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     static final String CONFIRM_QUESTION = "Accept the index plan, or say what to change";
     // The confirmation form's field for the user's answer: the acceptance, or their amendments.
     private static final String AMENDMENTS = "amendments";
-    // The amendments box's placeholder ([stroom.ai.impl.tools.FormPlaceholders]).
-    private static final String CHANGES_PLACEHOLDER = "Map 'src_ip' as an IP field (your changes; leave empty to "
-                                                      + "accept)";
+    // What the amendments box is for, after its example ([stroom.ai.impl.tools.FormPlaceholders]).
+    private static final String CHANGES_PURPOSE = "your changes; leave empty to accept";
     // The inputs that shape a draft beyond its Events, backend and convention: given, a new index name is drafted
     // afresh, not carried over from the plan of another.
     private static final List<String> DRAFT_INPUTS = List.of(EXTRA_FIELDS_ARG, DROP_WHEN_ARG, LIKE_INDEX_ARG,
@@ -571,8 +571,19 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         return Consent.Request.confirmation(NAME, "Index plan for '" + indexName + "'", details)
                 // The acceptance a button, the user's amendments typed under it, as the catalogue's set form.
                 .withSuggested(AMENDMENTS, "Your answer", accept)
-                .withPlaceholder(AMENDMENTS, CHANGES_PLACEHOLDER)
+                .withPlaceholder(AMENDMENTS, changesPlaceholder(plan))
                 .boundTo(table);
+    }
+
+    // The amendments box's placeholder: its example names a field of this plan, not its time field (decided by the
+    // user 2026-12-18: an example names the form's own data, never an invented one), else what it is for alone.
+    private static String changesPlaceholder(final FieldPlan plan) {
+        return FormPlaceholders.of(plan.fields().stream()
+                .map(PlannedField::name)
+                .filter(name -> name != null && !name.equals(plan.timeField()))
+                .findFirst()
+                .map(name -> "Drop '" + name + "'")
+                .orElse(null), CHANGES_PURPOSE);
     }
 
     // The user's answer: the plan accepted (recorded with the build), or their amendments for the agent to make.

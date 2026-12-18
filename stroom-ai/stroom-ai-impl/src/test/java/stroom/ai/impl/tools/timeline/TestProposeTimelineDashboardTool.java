@@ -173,6 +173,7 @@ class TestProposeTimelineDashboardTool {
     @Test
     void aFolderTheUserDoesntChooseOffersNothing() {
         timeline(CSV);
+        final List<Map<String, Object>> asked = new ArrayList<>();
 
         final ToolResult result = run(Map.of("entity", "jsmith", "table", "spans"), new UserQuestions() {
             @Override
@@ -183,12 +184,18 @@ class TestProposeTimelineDashboardTool {
             @Override
             public ElicitResult ask(final String toolName, final String callId, final String intro,
                                     final Map<String, Object> form) {
+                asked.add(form);
                 return new ElicitResult(ElicitResult.Action.DECLINE, null);
             }
         });
 
         assertThat(result.text()).contains("the user didn't choose a folder");
         assertThat(result.userActions()).isEmpty();
+        // No folder to suggest: the box says what it is for alone, no invented folder (decided by the user
+        // 2026-12-18).
+        assertThat((Map<String, Object>) ((Map<String, Object>) asked.getFirst().get("properties")).get("folder"))
+                .doesNotContainKey("default")
+                .containsEntry("x-stroom-placeholder", "The folder the timeline goes in");
     }
 
     @Test

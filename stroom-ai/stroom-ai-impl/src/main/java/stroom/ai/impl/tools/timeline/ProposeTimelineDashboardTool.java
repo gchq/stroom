@@ -510,8 +510,9 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
             if (suggested != null) {
                 field.put("default", suggested);
             }
-            FormPlaceholders.put(field, FormPlaceholders.of(NullSafe.nonBlankStringElse(suggested,
-                    "/Investigations/Case 12"), "the folder the timeline goes in"));
+            // The folder suggested its example, else what the box is for alone: no invented folder (decided by the
+            // user 2026-12-18).
+            FormPlaceholders.put(field, FormPlaceholders.of(suggested, "the folder the timeline goes in"));
             properties.put(FOLDER_ARG, field);
         }
         if (askDetail) {

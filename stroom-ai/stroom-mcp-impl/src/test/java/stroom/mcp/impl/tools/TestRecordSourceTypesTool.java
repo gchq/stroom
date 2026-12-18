@@ -475,6 +475,8 @@ class TestRecordSourceTypesTool {
                 .toList())
                 .containsExactly(RecordSourceTypesTool.SCOPE_QUESTION, "What is the group called?");
         assertThat(((Map<?, ?>) properties.get("text")).get("default")).isEqualTo("PEGA integration");
+        assertThat(((Map<?, ?>) properties.get("text")).get("x-stroom-placeholder"))
+                .isEqualTo("PEGA integration (the source type group's name)");
         final Map<?, ?> list = (Map<?, ?>) properties.get("picked");
         assertThat(GroupUser.options(list)).containsExactly("PegaIntegration", "PegaDB");
         // Each with its share and formats, as the table shows them.

@@ -87,6 +87,8 @@ final class IndexingWorld {
     final List<String> asked = new ArrayList<>();
     // The details shown first, over /mcp, before their forms ([#forms]), in order.
     final List<String> shownFirst = new ArrayList<>();
+    // The forms asked, in order.
+    final List<Map<String, Object>> forms = new ArrayList<>();
 
     IndexingWorld() {
         for (final String type : List.of(ElasticIndexDoc.TYPE, ElasticClusterDoc.TYPE, XsltDoc.TYPE,
@@ -204,6 +206,7 @@ final class IndexingWorld {
                                             final String intro,
                                             final Map<String, Object> form) {
                         asked.add(intro);
+                        forms.add(form);
                         return new ElicitResult(ElicitResult.Action.ACCEPT, answers.apply(intro));
                     }
                 })

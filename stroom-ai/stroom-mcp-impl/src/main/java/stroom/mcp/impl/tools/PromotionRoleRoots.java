@@ -251,8 +251,7 @@ class PromotionRoleRoots {
                                               + "System/Elastic Indices";
                     questions.put(role, new Consent.OpenQuestion("Where " + role + " goes",
                             new ArrayList<>(labels.keySet()), OTHER_FOLDER, typedTitle, notes, List.of(), null,
-                            null).withPlaceholder(FormPlaceholders.of("System/Elastic Indices", "the folder to "
-                                                                       + "hold " + role)));
+                            null).withPlaceholder(FormPlaceholders.of(null, "the folder to hold " + role)));
                     rootByLabel.put(role, labels);
                 }
             }

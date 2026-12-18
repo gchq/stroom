@@ -882,6 +882,12 @@ class TestCatalogueEventTypesTool {
 
         // The set's form: the suggested acceptance alone, a button in Stroom AI's chat.
         assertThat(map(user.schemas().getFirst().get("properties"))).containsOnlyKeys("amendments");
+        // Its box's example names an event type of the set shown (seen in chat 241: "Rename Send-Send to Send-Mail",
+        // an event type no table showed).
+        assertThat(map(map(user.schemas().getFirst().get("properties")).get("amendments")))
+                .containsEntry("x-stroom-placeholder", "Leave out Authenticate-Logon (your changes; leave empty to "
+                                                       + "accept)");
+        assertThat(String.valueOf(shown.get("table"))).contains("Authenticate-Logon");
         // Accepted, the set waits for the roles' answer: the roles table to show, nothing confirmed yet.
         assertThat(roles).containsEntry("status", "needs_showing");
         assertThat(String.valueOf(roles.get("table"))).isEqualTo("| Event type | Proposed timeline role |\n"

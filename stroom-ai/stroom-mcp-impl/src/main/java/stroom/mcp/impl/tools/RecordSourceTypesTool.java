@@ -1344,8 +1344,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         }
         final Optional<Consent.Picked> answers = consent.pick(call, context.formTitled("Source type group"), NAME,
                 scopeIntro(feed, groups),
-                SCOPE_QUESTION, options, GROUP_QUESTION, suggested, FormPlaceholders.of(NullSafe.nonBlankStringElse(
-                        suggested, "Messaging"), "the source type group's name"));
+                SCOPE_QUESTION, options, GROUP_QUESTION, suggested, FormPlaceholders.of(suggested,
+                        "the source type group's name"));
         if (answers.isEmpty()) {
             return Optional.empty();
         }

@@ -110,8 +110,7 @@ class TestTimelineSourceChoice {
         assertThat(chosen.all()).isFalse();
         // The box for the user's own words: an example, then what it is for (decided by the user 2026-12-18).
         assertThat((Map<String, Object>) ((Map<String, Object>) answers.forms.getFirst().get("properties"))
-                .get("other")).containsEntry("x-stroom-placeholder", "Web proxy logs and Windows events (the data "
-                                                                    + "sources, in your words)");
+                .get("other")).containsEntry("x-stroom-placeholder", "The data sources, in your words");
     }
 
     @Test

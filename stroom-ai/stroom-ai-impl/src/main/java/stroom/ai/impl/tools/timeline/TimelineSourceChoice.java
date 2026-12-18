@@ -258,7 +258,7 @@ class TimelineSourceChoice {
                 "default", choices.getFirst()));
         properties.put(OTHER, Map.of("type", "string", "title", "Other: which, in your words",
                 "description", "e.g. web proxy logs and Windows events", FormPlaceholders.KEY,
-                "Web proxy logs and Windows events (the data sources, in your words)"));
+                "The data sources, in your words"));
         form.put("properties", properties);
         form.put("required", List.of(CHOICE));
         final ElicitResult answer = context.formTitled("Data sources").userQuestions().ask(toolName,
