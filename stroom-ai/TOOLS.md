@@ -1009,16 +1009,19 @@ Core · read-only · reads only trusted content · Classes: `AskUserTool`, `User
 the chat, `McpUserQuestions` over MCP), `ElicitationSchema`
 
 Asks the user questions and waits for the answers, rather than the agent listing them at the end of its answer and
-stopping. The questions are built into an MCP form schema (`AskUserTool.form`): a text field per question, its
-options as `examples` (or as an `enum` when `allow_custom` is false), the recommended option as its `default`, each
-answer at most 2,000 characters. In the chat (`ChatUserQuestions`), the form is shown one question at a time with
+stopping. The questions are built into an MCP form schema (`AskUserTool.form`): a field per question, its options
+as `oneOf` ending in `Another <label>` (`Another answer` without a label), which shows the box `qN_typed`
+(`x-stroom-typed-for`, needing text then; its placeholder the question's `placeholder` and `(another <label>)`, else
+`Another <label>` alone; since 2026-12-18, from chat 243), or as an `enum` when `allow_custom` is false; a question
+without options is a text box; the recommended option is its `default`, each answer at most 2,000 characters. In the chat (`ChatUserQuestions`), the form is shown one question at a time with
 options to click; the run stops until the user answers, however long they take, and the call is made again then
 with the answer. Over MCP (`McpUserQuestions`) the form is sent as an elicitation and the call waits, up to the form
 timeout, with its run slot given back and its time limit paused while it waits.
 
 * **Arguments**: `questions` (1 to 8, each `question` up to 500 characters, `options` 2 to 6, each a label of up to
   120 characters (the model is asked for under 80) with an optional description of up to 500, `recommended`,
-  `allow_custom` default true); `intro` (default "Some questions before I carry on").
+  `allow_custom` default true, `placeholder` an example of the user's own answer, up to 120 characters); `intro`
+  (default "Some questions before I carry on").
 * **Returns**: "The user answered:" with each question and its answer, marked "(in their own words)" when not one of
   the options; or that the user declined (carry on with what was recommended, saying so, or stop), sent a message
   instead (quoted: reply to it first, don't ask again until they've said what they want), or didn't answer (the chat
@@ -6756,9 +6759,9 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   call) (marked `roles_shown` in the confirmation: the table's digest,
   when, the call asking its form; and `set_accepted`, the set's digest without its roles), and the next
   `confirm=true` asks a form whose only field is "Timeline roles for the event types above?", bound to the accepted
-  set and that table. Since 2026-12-08 (a drop-down before) the field suggests its answers, buttons with a box under
-  them in Stroom AI's chat (`Consent.Request.withSuggested(key, title, answers)`: a string field with `examples`,
-  no proposal, required): "Accept the proposed roles" (made `given`) / "Leave them for the timeline to decide"
+  set and that table. Since 2026-12-08 (a drop-down before) the field suggests its answers, buttons in Stroom AI's
+  chat (`Consent.Request.withSuggested(key, title, answers)`: a `oneOf` choice, no proposal, required, its last
+  option `Another answer` showing the box for the user's own words, since 2026-12-18): "Accept the proposed roles" (made `given`) / "Leave them for the timeline to decide"
   (cleared) / "Change them" (amendments, the agent told to ask how; marks `roles_change`); an acceptance typed in
   the box (`Consent.acceptsAsProposed`: says yes, or starts "as proposed", or use/keep/take/go with and, with
   only naming words between, proposed, suggested, as is or as they are; no change or question asked, e.g. "As proposed in the table above.")
@@ -8978,7 +8981,11 @@ records hold no object of is left out.
     offers its source alone to type another fallback beside, since 2026-12-16, seen in chat 229; chosen with nothing
     typed, its own fallback is the answer); every text box has `x-stroom-placeholder`, an example then what it is
     for, e.g. `Production (written where the Environment header is missing)` (since 2026-12-18; Stroom AI's chat shows
-    it, an MCP client may ignore it);
+    it, an MCP client may ignore it); a question offering suggested answers (`Consent.answer`, `withSuggested`) has
+    the same shape, its last option `Another answer` (or `Another date`, `Another folder`, `Another field`) and
+    its box `<key>_typed` showing for it alone, the answer the option chosen or the box's text (since 2026-12-18,
+    from chat 243: never a box standing alone under the options; a client sending its own words as the choice is
+    still read);
     a question whose other value may be one of several elements (a set's) also has `<key>_element`, a choice with
     the same `x-stroom-typed-for` (above). Typed titles are plain (`Type another name`, `Type the environment for where the chosen source is empty, or
     another environment`, `Type the device's host name`).
