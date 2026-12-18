@@ -20,13 +20,13 @@ import stroom.bytebuffer.ByteBufferModule;
 import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.job.api.ScheduledJobsBinder;
 import stroom.pipeline.refdata.store.offheapstore.DelegatingRefDataOffHeapStore;
-import stroom.pipeline.refdata.store.offheapstore.FastInfosetByteBufferConsumer;
+import stroom.pipeline.refdata.store.offheapstore.FastInfosetSegmentConsumer;
 import stroom.pipeline.refdata.store.offheapstore.MapDefinitionUIDStore;
 import stroom.pipeline.refdata.store.offheapstore.OffHeapRefDataLoader;
 import stroom.pipeline.refdata.store.offheapstore.OffHeapRefDataValueProxyConsumer;
 import stroom.pipeline.refdata.store.offheapstore.RefDataLmdbEnv;
 import stroom.pipeline.refdata.store.offheapstore.RefDataOffHeapStore;
-import stroom.pipeline.refdata.store.offheapstore.StringByteBufferConsumer;
+import stroom.pipeline.refdata.store.offheapstore.StringSegmentConsumer;
 import stroom.pipeline.refdata.store.offheapstore.ValueStore;
 import stroom.pipeline.refdata.store.offheapstore.databases.KeyValueStagingDb;
 import stroom.pipeline.refdata.store.offheapstore.databases.KeyValueStoreDb;
@@ -60,9 +60,9 @@ public class RefDataStoreModule extends AbstractModule {
         install(new ByteBufferModule());
 
         // Bind the various RefDataValue ByteBuffer consumer factories into a map keyed on their ID
-        ByteBufferConsumerBinder.create(binder())
-                .bind(FastInfosetValue.TYPE_ID, FastInfosetByteBufferConsumer.Factory.class)
-                .bind(StringValue.TYPE_ID, StringByteBufferConsumer.Factory.class);
+        SegmentConsumerBinder.create(binder())
+                .bind(FastInfosetValue.TYPE_ID, FastInfosetSegmentConsumer.Factory.class)
+                .bind(StringValue.TYPE_ID, StringSegmentConsumer.Factory.class);
 
         // Bind the various RefDataValue consumer factories into a map keyed on their ID
         ValueConsumerBinder.create(binder())

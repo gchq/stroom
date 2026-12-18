@@ -16,10 +16,10 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.pipeline.refdata.RefDataValueByteBufferConsumer;
+import stroom.pipeline.refdata.RefDataValueSegmentConsumer;
 import stroom.pipeline.refdata.store.AbstractConsumer;
-import stroom.pipeline.refdata.store.ByteBufferConsumerId;
 import stroom.pipeline.refdata.store.RefDataValueProxy;
+import stroom.pipeline.refdata.store.SegmentConsumerId;
 import stroom.util.logging.LogUtil;
 
 import com.google.inject.assistedinject.Assisted;
@@ -40,17 +40,17 @@ public class OffHeapRefDataValueProxyConsumer
     private static final Logger LOGGER = LoggerFactory.getLogger(OffHeapRefDataValueProxyConsumer.class);
 
     // injected map of typeId to the appropriate bytebuffer consumer factory
-    private final Map<ByteBufferConsumerId, RefDataValueByteBufferConsumer.Factory> typeToByteBufferConsumerFactoryMap;
+    private final Map<SegmentConsumerId, RefDataValueSegmentConsumer.Factory> typeToSegmentConsumerFactoryMap;
 
     @SuppressWarnings("checkstyle:LineLength")
     @Inject
     public OffHeapRefDataValueProxyConsumer(
             @Assisted final Receiver receiver,
             @Assisted final PipelineConfiguration pipelineConfiguration,
-            final Map<ByteBufferConsumerId, RefDataValueByteBufferConsumer.Factory> typeToByteBufferConsumerFactoryMap) {
+            final Map<SegmentConsumerId, RefDataValueSegmentConsumer.Factory> typeToSegmentConsumerFactoryMap) {
 
         super(pipelineConfiguration, receiver);
-        this.typeToByteBufferConsumerFactoryMap = typeToByteBufferConsumerFactoryMap;
+        this.typeToSegmentConsumerFactoryMap = typeToSegmentConsumerFactoryMap;
     }
 
     @Override
@@ -58,22 +58,22 @@ public class OffHeapRefDataValueProxyConsumer
         LOGGER.trace("consume({})", refDataValueProxy);
 
         //
-        return refDataValueProxy.consumeBytes(typedByteBuffer -> {
+        return refDataValueProxy.consumeBytes(typedSegment -> {
 
             // find out what type of value we are dealing with
-            final byte typeId = typedByteBuffer.getTypeId();
+            final byte typeId = typedSegment.getTypeId();
 
             // work out which byteBufferConsumer to use based on the typeId in the value byteBuffer
-            final RefDataValueByteBufferConsumer.Factory consumerFactory = typeToByteBufferConsumerFactoryMap.get(
-                    new ByteBufferConsumerId(typeId));
+            final RefDataValueSegmentConsumer.Factory consumerFactory = typeToSegmentConsumerFactoryMap.get(
+                    new SegmentConsumerId(typeId));
 
             Objects.requireNonNull(consumerFactory, () -> LogUtil.message("No factory found for typeId {}", typeId));
-            final RefDataValueByteBufferConsumer consumer = consumerFactory.create(receiver, pipelineConfiguration);
+            final RefDataValueSegmentConsumer consumer = consumerFactory.create(receiver, pipelineConfiguration);
 
             Objects.requireNonNull(consumer, () -> LogUtil.message("No consumer for typeId {}", typeId));
 
             // now we have the appropriate consumer for the value type, consume the value
-            consumer.consumeBytes(typedByteBuffer.getByteBuffer());
+            consumer.consumeBytes(typedSegment.getSegment());
         });
     }
 

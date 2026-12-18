@@ -17,9 +17,7 @@
 package stroom.lmdb;
 
 
-import stroom.bytebuffer.ByteBufferPoolFactory;
 import stroom.bytebuffer.ByteBufferSupport;
-import stroom.lmdb.serde.Serde;
 import stroom.lmdb.serde.StringSerde;
 import stroom.test.common.PerformanceTest;
 import stroom.util.io.ByteSize;
@@ -30,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.RepeatedTest;
 
+import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.Map;
@@ -50,14 +49,13 @@ class TestByteBufferReusePerformance extends AbstractLmdbDbTest {
     private static final int VALUE_BUFFER_SIZE = 1_000;
     private static final int REC_COUNT = 2_000_000;
     private static final int TEST_REPEAT_COUNT = 3;
-    private final Serde<String> stringSerde = new StringSerde();
+    private final StringSerde stringSerde = new StringSerde();
     private BasicLmdbDb<String, String> basicLmdbDb;
 
     @BeforeEach
     void setup() {
         basicLmdbDb = new BasicLmdbDb<>(
                 lmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
                 stringSerde,
                 stringSerde,
                 "basicDb");
@@ -86,10 +84,9 @@ class TestByteBufferReusePerformance extends AbstractLmdbDbTest {
                     stringSerde.serialize(keyBuffer, "key" + i);
                     stringSerde.serialize(valueBuffer, "value" + i);
 
-                    basicLmdbDb.put(
-                            writeTxn,
-                            keyBuffer,
-                            valueBuffer,
+                    basicLmdbDb.put(writeTxn,
+                            MemorySegment.ofBuffer(keyBuffer),
+                            MemorySegment.ofBuffer(valueBuffer),
                             false);
                     // Destroy the buffers
                     ByteBufferSupport.unmap(keyBuffer);
@@ -108,9 +105,8 @@ class TestByteBufferReusePerformance extends AbstractLmdbDbTest {
                 stringSerde.serialize(keyBuffer, "key" + i);
 
                 lmdbEnv.doWithReadTxn(txn -> {
-                    final Optional<ByteBuffer> optValue = basicLmdbDb.getAsBytes(
-                            txn,
-                            keyBuffer);
+                    final Optional<MemorySegment> optValue = basicLmdbDb.getAsBytes(
+                            txn, MemorySegment.ofBuffer(keyBuffer));
 //                        assertThat(optValue).isPresent();
                 });
                 // Destroy the buffer
@@ -134,7 +130,10 @@ class TestByteBufferReusePerformance extends AbstractLmdbDbTest {
                     stringSerde.serialize(keyBuffer, "key" + i);
                     stringSerde.serialize(valueBuffer, "value" + i);
 
-                    basicLmdbDb.put(writeTxn, keyBuffer, valueBuffer, false);
+                    basicLmdbDb.put(writeTxn,
+                            MemorySegment.ofBuffer(keyBuffer),
+                            MemorySegment.ofBuffer(valueBuffer),
+                            false);
                     keyBuffer.clear();
                     valueBuffer.clear();
                 }
@@ -151,7 +150,8 @@ class TestByteBufferReusePerformance extends AbstractLmdbDbTest {
                 final int j = i;
 
                 lmdbEnv.doWithReadTxn(txn -> {
-                    final Optional<ByteBuffer> optValue = basicLmdbDb.getAsBytes(txn, keyBuffer);
+                    final Optional<MemorySegment> optValue = basicLmdbDb.getAsBytes(
+                            txn, MemorySegment.ofBuffer(keyBuffer));
 //                    assertThat(optValue).isPresent();
 //                    assertThat(optValue.map(bb -> stringSerde.deserialize(bb)).get()).isEqualTo("value" + j);
                     keyBuffer.clear();
@@ -190,7 +190,10 @@ class TestByteBufferReusePerformance extends AbstractLmdbDbTest {
                     stringSerde.serialize(keyBuffer, "key" + i);
                     stringSerde.serialize(valueBuffer, "value" + i);
 
-                    basicLmdbDb.put(writeTxn, keyBuffer, valueBuffer, false);
+                    basicLmdbDb.put(writeTxn,
+                            MemorySegment.ofBuffer(keyBuffer),
+                            MemorySegment.ofBuffer(valueBuffer),
+                            false);
                     keyBuffer.clear();
                     valueBuffer.clear();
 
@@ -221,7 +224,8 @@ class TestByteBufferReusePerformance extends AbstractLmdbDbTest {
                         throw new RuntimeException(String.format("Interrupted"), e);
                     }
                     stringSerde.serialize(keyBuffer, "key" + j);
-                    final Optional<ByteBuffer> optValue = basicLmdbDb.getAsBytes(txn, keyBuffer);
+                    final Optional<MemorySegment> optValue = basicLmdbDb.getAsBytes(
+                            txn, MemorySegment.ofBuffer(keyBuffer));
 //                    assertThat(optValue).isPresent();
                     keyBuffer.clear();
                     try {
@@ -265,7 +269,10 @@ class TestByteBufferReusePerformance extends AbstractLmdbDbTest {
                     stringSerde.serialize(keyBuffer, "key" + i);
                     stringSerde.serialize(valueBuffer, "value" + i);
 
-                    basicLmdbDb.put(writeTxn, keyBuffer, valueBuffer, false);
+                    basicLmdbDb.put(writeTxn,
+                            MemorySegment.ofBuffer(keyBuffer),
+                            MemorySegment.ofBuffer(valueBuffer),
+                            false);
                     keyBuffer.clear();
                     valueBuffer.clear();
 
@@ -296,7 +303,8 @@ class TestByteBufferReusePerformance extends AbstractLmdbDbTest {
                         throw new RuntimeException(String.format("Interrupted"), e);
                     }
                     stringSerde.serialize(keyBuffer, "key" + j);
-                    final Optional<ByteBuffer> optValue = basicLmdbDb.getAsBytes(txn, keyBuffer);
+                    final Optional<MemorySegment> optValue = basicLmdbDb.getAsBytes(
+                            txn, MemorySegment.ofBuffer(keyBuffer));
 //                    assertThat(optValue).isPresent();
                     keyBuffer.clear();
                     try {

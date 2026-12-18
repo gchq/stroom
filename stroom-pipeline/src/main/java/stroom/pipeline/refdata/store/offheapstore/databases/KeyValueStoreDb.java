@@ -16,12 +16,11 @@
 
 package stroom.pipeline.refdata.store.offheapstore.databases;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
 import stroom.lmdb.AbstractLmdbDb;
 import stroom.lmdb.EntryConsumer;
 import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
+import stroom.lmdb.LmdbTxn;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.offheapstore.KeyValueStoreKey;
 import stroom.pipeline.refdata.store.offheapstore.RefDataLmdbEnv;
 import stroom.pipeline.refdata.store.offheapstore.UID;
@@ -37,135 +36,109 @@ import jakarta.inject.Inject;
 import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.KeyRange;
-import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Iterator;
 import java.util.Optional;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
+/// Maps a map's key to the key of its value in the value store.
+///
+/// <pre>{@code
+/// < mapUid ><key (Kryo string)> => < hashCode ><id>
+/// }</pre>
 public class KeyValueStoreDb
         extends AbstractLmdbDb<KeyValueStoreKey, ValueStoreKey>
         implements EntryStoreDb<KeyValueStoreKey> {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(KeyValueStoreDb.class);
 
-
     public static final String DB_NAME = "KeyValueStore";
 
     private final KeyValueStoreKeySerde keySerde;
-    private final ValueStoreKeySerde valueSerde;
 
     @Inject
     KeyValueStoreDb(@Assisted final RefDataLmdbEnv lmdbEnvironment,
-                    final ByteBufferPool byteBufferPool,
                     final KeyValueStoreKeySerde keySerde,
                     final ValueStoreKeySerde valueSerde) {
-
-        super(lmdbEnvironment.getEnvironment(), byteBufferPool, keySerde, valueSerde, DB_NAME);
+        super(lmdbEnvironment.getEnvironment(), keySerde, valueSerde, DB_NAME);
         this.keySerde = keySerde;
-        this.valueSerde = valueSerde;
         lmdbEnvironment.registerDatabases(this);
     }
 
+    /// Deletes every entry of the map, in batches, committing after each full batch and at the end.
+    ///
+    /// @param batchingWriteTxn The batching write transaction.
+    /// @param mapUid           The map whose entries to delete.
+    /// @param entryConsumer    Receives each entry before it is deleted.
     public void deleteMapEntries(final BatchingWriteTxn batchingWriteTxn,
                                  final UID mapUid,
                                  final EntryConsumer entryConsumer) {
         LOGGER.debug("deleteMapEntries(..., {}, ...)", mapUid);
+        final MemorySegment mapPrefix = mapUid.toSegment();
+        final KeyRange singleMapUidKeyRange = KeyRange.prefix(mapPrefix);
+        boolean isComplete = false;
+        int totalCount = 0;
 
-        try (final PooledByteBuffer startKeyIncPooledBuffer = getPooledKeyBuffer();
-                final PooledByteBuffer endKeyExcPooledBuffer = getPooledKeyBuffer()) {
-
-            final KeyRange<ByteBuffer> singleMapUidKeyRange = buildSingleMapUidKeyRange(
-                    mapUid,
-                    startKeyIncPooledBuffer.getByteBuffer(),
-                    endKeyExcPooledBuffer.getByteBuffer());
-
-            boolean isComplete = false;
-            int totalCount = 0;
-
-            // We need the outer loop as the inner loop may reach batch full state part way through
-            // and break out. After the inner loop we commit the txn, so the iterable has to be re-created.
-            while (!isComplete) {
-                boolean foundMatchingEntry = false;
-                try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(
-                        batchingWriteTxn.getTxn(), singleMapUidKeyRange)) {
-
-                    boolean didBreakOutEarly = false;
-                    int batchCount = 0;
-                    final Iterator<KeyVal<ByteBuffer>> iterator = cursorIterable.iterator();
-
-                    while (iterator.hasNext()) {
-                        final KeyVal<ByteBuffer> keyVal = iterator.next();
-                        LOGGER.trace(() -> LogUtil.message("Entry {} {}",
-                                ByteBufferUtils.byteBufferInfo(keyVal.key()),
-                                ByteBufferUtils.byteBufferInfo(keyVal.val())));
-
-                        foundMatchingEntry = true;
-                        // prefixed with our UID
-
-                        // Pass the found kv pair from this entry to the consumer.
-                        // Consumer MUST not hold on to the key/value references as they can change
-                        // once the cursor is closed or moves position
-                        entryConsumer.accept(batchingWriteTxn.getTxn(), keyVal.key(), keyVal.val());
-                        // Delete this entry
-                        iterator.remove();
-                        batchCount++;
-
-                        // Can't use batchingWriteTxn.commitIfRequired() as the commit would close
-                        // the txn which then causes an error in the cursorIterable auto close
-                        if (batchingWriteTxn.incrementBatchCount()) {
-                            // Batch is full so break out
-                            didBreakOutEarly = true;
-                            break;
-                        }
-                    }
-
-                    if (foundMatchingEntry) {
-                        isComplete = !didBreakOutEarly;
-                        totalCount += batchCount;
-                        LOGGER.debug("Deleted {} {} entries this iteration, total deleted: {}",
-                                batchCount, DB_NAME, totalCount);
-                    } else {
-                        isComplete = true;
+        // We need the outer loop as the inner loop may reach batch full state part way through
+        // and break out. After the inner loop we commit the txn, so the iterable has to be re-created.
+        while (!isComplete) {
+            boolean foundMatchingEntry = false;
+            final LmdbTxn writeTxn = batchingWriteTxn.getTxn();
+            try (final CursorIterable cursorIterable = iterate(writeTxn, singleMapUidKeyRange)) {
+                boolean didBreakOutEarly = false;
+                int batchCount = 0;
+                final Iterator<KeyVal> iterator = cursorIterable.iterator();
+                while (iterator.hasNext()) {
+                    final KeyVal keyVal = iterator.next();
+                    LOGGER.trace(() -> LogUtil.message("Entry {} {}",
+                            Segments.info(keyVal.key()),
+                            Segments.info(keyVal.val())));
+                    foundMatchingEntry = true;
+                    // Pass the found kv pair from this entry to the consumer.
+                    // Consumer MUST not hold on to the key/value references as they can change
+                    // once the cursor is closed or moves position
+                    entryConsumer.accept(writeTxn, keyVal.key(), keyVal.val());
+                    iterator.remove();
+                    batchCount++;
+                    // Can't use batchingWriteTxn.commitIfRequired() as the commit would close
+                    // the txn which then causes an error in the cursorIterable auto close
+                    if (batchingWriteTxn.incrementBatchCount()) {
+                        didBreakOutEarly = true;
+                        break;
                     }
                 }
-
                 if (foundMatchingEntry) {
-                    // Force the commit as we either have a full batch or we have finished
-                    // We may now have a partial purge committed, but we are still under write
-                    // lock so no other threads can purge or load and there is a lock on the
-                    // ref stream.
-                    LOGGER.debug("Committing, totalCount {}", totalCount);
-                    batchingWriteTxn.commit();
+                    isComplete = !didBreakOutEarly;
+                    totalCount += batchCount;
+                    LOGGER.debug("Deleted {} {} entries this iteration, total deleted: {}",
+                            batchCount, DB_NAME, totalCount);
                 } else {
-                    LOGGER.debug("No entry found since last commit, not committing, totalCount {}",
-                            totalCount);
+                    isComplete = true;
                 }
+            }
+            if (foundMatchingEntry) {
+                // Force the commit as we either have a full batch or we have finished.
+                // We may now have a partial purge committed, but we are still under write
+                // lock so no other threads can purge or load and there is a lock on the
+                // ref stream.
+                LOGGER.debug("Committing, totalCount {}", totalCount);
+                batchingWriteTxn.commit();
+            } else {
+                LOGGER.debug("No entry found since last commit, not committing, totalCount {}",
+                        totalCount);
             }
         }
     }
 
-    public long getEntryCount(final UID mapUid, final Txn<ByteBuffer> readTxn) {
+    /// @param mapUid  The map.
+    /// @param readTxn The transaction.
+    /// @return How many entries the map has.
+    public long getEntryCount(final UID mapUid, final LmdbTxn readTxn) {
         long cnt = 0;
-        try (final PooledByteBuffer startKeyBuffer = getPooledKeyBuffer();
-                final PooledByteBuffer endKeyBuffer = getPooledKeyBuffer()) {
-
-            final KeyRange<ByteBuffer> keyRange = buildSingleMapUidKeyRange(
-                    mapUid,
-                    startKeyBuffer.getByteBuffer(),
-                    endKeyBuffer.getByteBuffer());
-
-            try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(
-                    readTxn, keyRange)) {
-                //noinspection unused
-                for (final KeyVal<ByteBuffer> keyVal : cursorIterable) {
-//                    LOGGER.trace(() -> LogUtil.message(
-//                            "Key: {}",
-//                            ByteBufferUtils.byteBufferInfo(keyVal.key())));
-
-                    cnt++;
-                }
+        try (final CursorIterable cursorIterable = iterate(readTxn, KeyRange.prefix(mapUid.toSegment()))) {
+            for (final KeyVal ignored : cursorIterable) {
+                cnt++;
             }
         }
         return cnt;
@@ -175,68 +148,25 @@ public class KeyValueStoreDb
     ///
     /// @param txn              The transaction to read in.
     /// @param mapUid           The map whose entries to visit.
-    /// @param keyValueConsumer Receives each key and value. The buffers are reused for every
-    ///                         entry and only valid during the call, so copy them to keep them.
-    public void forEachEntryAsBytes(final Txn<ByteBuffer> txn,
+    /// @param keyValueConsumer Receives each key and value. They belong to LMDB and are only valid
+    ///                         during the call, so copy them to keep them.
+    public void forEachEntryAsBytes(final LmdbTxn txn,
                                     final UID mapUid,
-                                    final org.lmdbjava.EntryConsumer<ByteBuffer> keyValueConsumer) {
-        try (final PooledByteBuffer startKeyBuffer = getPooledKeyBuffer();
-                final PooledByteBuffer stopKeyBuffer = getPooledKeyBuffer()) {
-
-            final KeyRange<ByteBuffer> keyRange = buildSingleMapUidKeyRange(
-                    mapUid,
-                    startKeyBuffer.getByteBuffer(),
-                    stopKeyBuffer.getByteBuffer());
-
-            forEachEntryAsBytes(txn, keyRange, keyValueConsumer);
-        }
+                                    final BiConsumer<MemorySegment, MemorySegment> keyValueConsumer) {
+        forEachEntryAsBytes(txn, KeyRange.prefix(mapUid.toSegment()), keyValueConsumer);
     }
 
-    public Optional<UID> getMaxUid(final Txn<ByteBuffer> txn, final PooledByteBuffer pooledByteBuffer) {
-
-        try (final CursorIterable<ByteBuffer> iterable = getLmdbDbi().iterate(txn, KeyRange.allBackward())) {
-            final Iterator<KeyVal<ByteBuffer>> iterator = iterable.iterator();
-
+    @Override
+    public Optional<UID> getMaxUid(final LmdbTxn txn) {
+        try (final CursorIterable iterable = iterate(txn, KeyRange.allBackward())) {
+            final Iterator<KeyVal> iterator = iterable.iterator();
             if (iterator.hasNext()) {
-                final ByteBuffer keyBuffer = iterator.next().key();
-                final UID uid = keySerde.extractUid(keyBuffer);
-                final ByteBuffer copyByteBuffer = pooledByteBuffer.getByteBuffer();
-                copyByteBuffer.clear();
-                final UID uidClone = uid.cloneToBuffer(pooledByteBuffer.getByteBuffer());
-                return Optional.ofNullable(uidClone);
+                return Optional.of(keySerde.extractUid(iterator.next().key()));
             } else {
                 return Optional.empty();
             }
         }
     }
-
-    private KeyRange<ByteBuffer> buildSingleMapUidKeyRange(final UID mapUid,
-                                                           final ByteBuffer startKeyIncBuffer,
-                                                           final ByteBuffer endKeyExcBuffer) {
-        final KeyValueStoreKey startKeyInc = new KeyValueStoreKey(mapUid, "");
-
-        // serialise the startKeyInc to both start and end buffers, then
-        // we will mutate the uid of the end buffer
-        keySerde.serializeWithoutKeyPart(startKeyIncBuffer, startKeyInc);
-        keySerde.serializeWithoutKeyPart(endKeyExcBuffer, startKeyInc);
-
-        // Increment the UID part of the end key buffer to give us an exclusive key
-        UID.incrementUid(endKeyExcBuffer);
-
-//        final KeyValueStoreKey endKeyExc = new KeyValueStoreKey(nextMapUid, "");
-
-        LOGGER.trace(() -> LogUtil.message("Using range {} (inc) {} (exc)",
-                ByteBufferUtils.byteBufferInfo(startKeyIncBuffer),
-                ByteBufferUtils.byteBufferInfo(endKeyExcBuffer)));
-
-//        keySerde.serializeWithoutKeyPart(endKeyExcBuffer, endKeyExc);
-
-        return KeyRange.builder().startInclusive(startKeyIncBuffer).stopExclusive(endKeyExcBuffer).build();
-    }
-
-
-    // --------------------------------------------------------------------------------
-
 
     public interface Factory {
 

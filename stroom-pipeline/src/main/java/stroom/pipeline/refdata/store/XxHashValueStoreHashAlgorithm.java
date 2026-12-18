@@ -16,25 +16,26 @@
 
 package stroom.pipeline.refdata.store;
 
+import stroom.lmdb.segment.SegmentHashing;
+
 import net.openhft.hashing.LongHashFunction;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Objects;
 
 public class XxHashValueStoreHashAlgorithm implements ValueStoreHashAlgorithm {
 
-    // NOTE if this hash function is changed then it will likely break ref data
-    // as that stores hash values in LMDB.
-    private static final LongHashFunction XX_HASH = LongHashFunction.xx();
-    private static final long NULL_HASH = XX_HASH.hashVoid();
+    private static final long NULL_HASH = LongHashFunction.xx().hashVoid();
 
+    // Hashes through the segment's checked accessors rather than by address, giving the same hashes
+    // as LongHashFunction.xx() on the same bytes, which reference stores persist.
     @Override
-    public long hash(final ByteBuffer byteBuffer) {
-        Objects.requireNonNull(byteBuffer);
-        if (byteBuffer.remaining() == 0) {
+    public long hash(final MemorySegment bytes) {
+        Objects.requireNonNull(bytes);
+        if (bytes.byteSize() == 0) {
             return NULL_HASH;
         } else {
-            return XX_HASH.hashBytes(byteBuffer);
+            return SegmentHashing.xx(bytes);
         }
     }
 }

@@ -16,213 +16,126 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
-import stroom.util.logging.LambdaLogger;
-import stroom.util.logging.LambdaLoggerFactory;
-import stroom.util.logging.LogUtil;
 
 import com.google.common.base.Preconditions;
 import jakarta.validation.constraints.NotNull;
 
-import java.nio.ByteBuffer;
-import java.util.Objects;
+import java.lang.foreign.MemorySegment;
+import java.util.HexFormat;
 
-/**
- * A wrapper over a {@link ByteBuffer} that contains a UID. A UID is a fixed width
- * set of bytes (see UID_ARRAY_LENGTH) that forms a unique identifier. The underlying
- * {@link ByteBuffer} MUST not be mutated.
- */
-public class UID implements Comparable<UID> {
+/// A unique id for a map definition, stored as [#UID_ARRAY_LENGTH] unsigned big-endian bytes, so
+/// ids sort in LMDB in numeric order. A plain value: it holds no memory of its own.
+public final class UID implements Comparable<UID> {
 
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(UID.class);
-
-    // Changing this value would require any data stored using UIDs to be
-    // migrated to the new byte array length
     public static final int UID_ARRAY_LENGTH = 4;
-
     public static final UnsignedBytes UNSIGNED_BYTES = UnsignedBytesInstances.ofLength(UID_ARRAY_LENGTH);
 
-    private final ByteBuffer byteBuffer;
+    /// The lowest id.
+    public static final UID MIN_VALUE = new UID(0);
 
-    private UID(final ByteBuffer byteBuffer) {
-        this.byteBuffer = byteBuffer;
+    private static final HexFormat HEX = HexFormat.of();
+
+    private final long value;
+
+    private UID(final long value) {
+        this.value = value;
     }
 
-    /**
-     * Wraps a new UID around the passed {@link ByteBuffer} without copying.
-     * The buffer should be ready
-     */
-    public static UID wrap(final ByteBuffer byteBuffer) {
-        LOGGER.trace(() -> "buffer: " + ByteBufferUtils.byteBufferInfo(byteBuffer));
-
-        if (byteBuffer.remaining() != UID_ARRAY_LENGTH) {
-            throw new RuntimeException(LogUtil.message(
-                    "Bytebuffer should have {} bytes remaining, buffer: {}",
-                    UID_ARRAY_LENGTH, ByteBufferUtils.byteBufferInfo(byteBuffer)));
+    /// @param value The id, from 0 to 2^32 - 1.
+    /// @return The id.
+    public static UID of(final long value) {
+        if (value < 0 || value > UNSIGNED_BYTES.getMaxVal()) {
+            throw new IllegalArgumentException(
+                    "UID must be from 0 to " + UNSIGNED_BYTES.getMaxVal() + ", not " + value);
         }
-        return new UID(byteBuffer);
+        return new UID(value);
     }
 
-    /**
-     * For use in testing only, e.g. <pre>UID uid = UID.of(0, 0, 1, 0);</pre>
-     */
-    public static UID of(final ByteBuffer byteBuffer, final int... byteValues) {
+    /// @param byteValues The id's [#UID_ARRAY_LENGTH] bytes, most significant first.
+    /// @return The id.
+    public static UID ofBytes(final int... byteValues) {
         Preconditions.checkArgument(byteValues.length == UID_ARRAY_LENGTH);
-        for (int i = 0; i < UID_ARRAY_LENGTH; i++) {
-            final byte b = (byte) byteValues[i];
-            byteBuffer.put(b);
+        long value = 0;
+        for (final int byteValue : byteValues) {
+            value = (value << 8) | (byteValue & 0xFF);
         }
-        byteBuffer.flip();
-        return new UID(byteBuffer);
+        return new UID(value);
     }
 
-    /**
-     * Writes the value to the passed buffer and wraps it with a UID.
-     */
-    public static UID of(final long value, final ByteBuffer byteBuffer) {
-        UID.writeUid(value, byteBuffer);
-        return UID.wrap(byteBuffer);
+    /// @param segment Bytes holding an id.
+    /// @param offset  Where the id starts.
+    /// @return The id.
+    public static UID read(final MemorySegment segment, final long offset) {
+        return new UID(Segments.getUnsigned(segment, offset, UID_ARRAY_LENGTH));
     }
 
-    /**
-     * Write the lowest UID value (i.e. 0) into the passed buffer.
-     */
-    public static UID minimumValue(final ByteBuffer byteBuffer) {
-        writeMinimumValue(byteBuffer);
-        return UID.wrap(byteBuffer);
+    /// @param reader Where to read the id. The reader is left after it.
+    /// @return The id.
+    public static UID read(final SegmentReader reader) {
+        return new UID(reader.readUnsigned(UID_ARRAY_LENGTH));
     }
 
-    /**
-     * Write the lowest uid value into the buffer and leave it ready for reading
-     *
-     * @param byteBuffer
-     */
-    public static void writeMinimumValue(final ByteBuffer byteBuffer) {
-        for (int i = 0; i < UID_ARRAY_LENGTH; i++) {
-            byteBuffer.put((byte) 0);
-        }
-        // Get ready for reading
-        byteBuffer.flip();
-    }
-
-    /**
-     * @return A newly allocated byte buffer containing the same UID bytes as this. Useful when this UID
-     * wraps an LMDB managed bytebuffer that you want to de-associate from.
-     */
-    public UID cloneToNewBuffer() {
-        final ByteBuffer newBuffer = ByteBuffer.allocateDirect(UID_ARRAY_LENGTH);
-        newBuffer.put(byteBuffer);
-        byteBuffer.rewind();
-        newBuffer.flip();
-        return new UID(newBuffer);
-    }
-
-    /**
-     * Clone the contents of this into the passed buffer. destByteBuffer will be left ready for reading
-     */
-    public UID cloneToBuffer(final ByteBuffer destByteBuffer) {
-        destByteBuffer.put(byteBuffer);
-        byteBuffer.rewind();
-        destByteBuffer.flip();
-        return new UID(destByteBuffer);
-    }
-
-    public long getValue() {
-        return UNSIGNED_BYTES.get(byteBuffer, byteBuffer.position());
-    }
-
-    /**
-     * Increments the UID bytes found at offset 0 in byteBuffer to the next UID value.
-     * The position/limit of byteBuffer are unchanged.
-     */
-    public static void incrementUid(final ByteBuffer byteBuffer) {
-        try {
-            UNSIGNED_BYTES.increment(byteBuffer, 0);
-        } catch (final Exception e) {
-            throw new RuntimeException(LogUtil.message("Error incrementing UID. Current value {}. {}",
-                    UNSIGNED_BYTES.get(byteBuffer, byteBuffer.position()),
-                    e.getMessage()), e);
-        }
-    }
-
-    /**
-     * Increments the UID bytes found at offset in byteBuffer to the next UID value.
-     * The position/limit of byteBuffer are unchanged.
-     */
-    public static void incrementUid(final ByteBuffer byteBuffer, final int offset) {
-        UNSIGNED_BYTES.increment(byteBuffer, offset);
-    }
-
-    /**
-     * Writes the next uid value after 'this' to the passed bytebuffer
-     */
-    public void writeNextUid(final ByteBuffer otherBuffer) {
-        ByteBufferUtils.copy(this.byteBuffer, otherBuffer);
-        try {
-            // Increment the uid in place in the copy
-            UNSIGNED_BYTES.increment(otherBuffer);
-        } catch (final Exception e) {
-            throw new RuntimeException(LogUtil.message("Error writing next UID. Current value {}. {}",
-                    UNSIGNED_BYTES.get(this.byteBuffer, this.byteBuffer.position()),
-                    e.getMessage()), e);
-        }
-    }
-
-    /**
-     * @return A duplicate view of the backing buffer for the unique ID.
-     * The returned buffer should not be mutated.
-     */
-    public ByteBuffer getBackingBuffer() {
-        return byteBuffer.duplicate();
-    }
-
-    /**
-     * @return The length of the UID itself, rather than the backing array which may be longer
-     */
+    /// @return The number of bytes an id takes.
     public static int length() {
         return UID_ARRAY_LENGTH;
     }
 
+    /// @return The id as a number.
+    public long getValue() {
+        return value;
+    }
+
+    /// @return The id after this one.
+    public UID next() {
+        if (value >= UNSIGNED_BYTES.getMaxVal()) {
+            throw new IllegalStateException("Can't increment UID " + value + " without overflowing");
+        }
+        return new UID(value + 1);
+    }
+
+    /// @param writer Where to write the id's bytes.
+    public void write(final SegmentWriter writer) {
+        writer.writeUnsigned(value, UID_ARRAY_LENGTH);
+    }
+
+    /// @param segment Where to write the id's bytes.
+    /// @param offset  Where they start.
+    public void write(final MemorySegment segment, final long offset) {
+        Segments.putUnsigned(segment, offset, UID_ARRAY_LENGTH, value);
+    }
+
+    /// @return A new array of the id's bytes.
+    public byte[] toBytes() {
+        return UNSIGNED_BYTES.toBytes(value);
+    }
+
+    /// @return A new heap segment of the id's bytes.
+    public MemorySegment toSegment() {
+        return MemorySegment.ofArray(toBytes());
+    }
 
     @Override
     public String toString() {
-        return ByteBufferUtils.byteBufferInfo(byteBuffer);
+        return HEX.formatHex(toBytes()) + " (" + value + ")";
     }
 
     @Override
     public boolean equals(final Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null || getClass() != o.getClass()) {
-            return false;
-        }
-        final UID uid = (UID) o;
-        return Objects.equals(byteBuffer, uid.byteBuffer);
+        return this == o || (o instanceof final UID uid && value == uid.value);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hashCode(byteBuffer);
-    }
-
-    /**
-     * Write a UID for id into the passed buffer, flips the buffer
-     */
-    private static ByteBuffer writeUid(final long id, final ByteBuffer byteBuffer) {
-        UNSIGNED_BYTES.put(byteBuffer, id);
-        byteBuffer.flip();
-        return byteBuffer;
+        return Long.hashCode(value);
     }
 
     @Override
     public int compareTo(@NotNull final UID other) {
-        return UNSIGNED_BYTES.compare(
-                this.byteBuffer,
-                this.byteBuffer.position(),
-                other.byteBuffer,
-                other.byteBuffer.position());
+        return Long.compare(value, other.value);
     }
 }

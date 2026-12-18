@@ -229,8 +229,7 @@ class TestOffHeapStagingStore extends StroomUnitTest {
 
     private void doWithMapDef(final BiConsumer<StagingValueOutputStream, MapDefinition> work) {
         try (final StagingValueOutputStream stagingValueOutputStream = new StagingValueOutputStream(
-                valueStoreHashAlgorithm,
-                pooledByteBufferOutputStreamFactory)) {
+                valueStoreHashAlgorithm)) {
 
             for (final String mapName : MAPS) {
                 final MapDefinition mapDefinition = new MapDefinition(refStreamDefinition, mapName);

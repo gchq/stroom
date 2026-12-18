@@ -17,14 +17,14 @@
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
 
-import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.MapDefinition;
 import stroom.pipeline.refdata.store.RefStreamDefinition;
 
 import com.google.inject.TypeLiteral;
 import org.junit.jupiter.api.Test;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,19 +65,19 @@ class TestMapDefinitionSerde extends AbstractSerdeTest<MapDefinition, MapDefinit
                 123456L);
         final MapDefinition mapDefinition = new MapDefinition(refStreamDefinition, null);
 
-        final ByteBuffer refStreamDefBuffer = ByteBuffer.allocate(60);
-        refStreamDefinitionSerde.serialize(refStreamDefBuffer, refStreamDefinition);
+        final MemorySegment refStreamDefBuffer = refStreamDefinitionSerde.write(
+                Segments.HEAP_ALLOCATOR, refStreamDefinition);
 
-        final ByteBuffer mapDefBuffer = ByteBuffer.allocate(60);
-        mapDefinitionSerde.serialize(mapDefBuffer, mapDefinition);
+        final MemorySegment mapDefBuffer = mapDefinitionSerde.write(Segments.HEAP_ALLOCATOR, mapDefinition);
 
-        assertThat(refStreamDefBuffer).isEqualTo(mapDefBuffer);
+        // With no map name the map definition is just the ref stream definition
+        assertThat(Segments.contentEquals(refStreamDefBuffer, mapDefBuffer))
+                .isTrue();
 
         final MapDefinition mapDefinition2 = new MapDefinition(refStreamDefinition, "myMapName");
-        final ByteBuffer mapDefBuffer2 = ByteBuffer.allocate(60);
-        mapDefinitionSerde.serialize(mapDefBuffer2, mapDefinition2);
+        final MemorySegment mapDefBuffer2 = mapDefinitionSerde.write(Segments.HEAP_ALLOCATOR, mapDefinition2);
 
-        assertThat(mapDefBuffer2.remaining()).isGreaterThan(mapDefBuffer.remaining());
+        assertThat(mapDefBuffer2.byteSize()).isGreaterThan(mapDefBuffer.byteSize());
     }
 
     @Override

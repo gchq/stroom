@@ -16,7 +16,7 @@
 
 package stroom.pipeline.refdata.store;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
 /**
  * Represents an entry with a null/empty/blank value
@@ -28,7 +28,7 @@ public class NullValue implements RefDataValue {
      * {@link RefDataValue} impls.
      */
     public static final byte TYPE_ID = 3;
-    private static final ByteBuffer ZERO_LENGTH_BTYE_BUFFER = ByteBuffer.wrap(new byte[0]);
+    private static final MemorySegment NO_BYTES = MemorySegment.ofArray(new byte[0]);
     private static final NullValue INSTANCE = new NullValue();
 
     private NullValue() {
@@ -40,7 +40,7 @@ public class NullValue implements RefDataValue {
 
     @Override
     public long getValueHashCode(final ValueStoreHashAlgorithm valueStoreHashAlgorithm) {
-        return valueStoreHashAlgorithm.hash(ZERO_LENGTH_BTYE_BUFFER);
+        return valueStoreHashAlgorithm.hash(NO_BYTES);
     }
 
     @Override

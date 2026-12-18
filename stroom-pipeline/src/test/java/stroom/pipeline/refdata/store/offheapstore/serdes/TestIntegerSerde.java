@@ -21,7 +21,7 @@ import stroom.lmdb.serde.IntegerSerde;
 import com.google.inject.TypeLiteral;
 import org.junit.jupiter.api.Test;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -37,9 +37,9 @@ class TestIntegerSerde extends AbstractSerdeTest<Integer, IntegerSerde> {
     void testIncrement() {
         final int input = 10;
 
-        final ByteBuffer inputBuf = serialize(input);
+        final MemorySegment inputBuf = serialize(input);
 
-        getSerde().increment(inputBuf);
+        getSerde().increment(inputBuf.asByteBuffer());
 
         final Integer output = deserialize(inputBuf);
 
@@ -49,9 +49,9 @@ class TestIntegerSerde extends AbstractSerdeTest<Integer, IntegerSerde> {
     @Test
     void testDecrement() {
         final int input = 10;
-        final ByteBuffer inputBuf = serialize(input);
+        final MemorySegment inputBuf = serialize(input);
 
-        getSerde().decrement(inputBuf);
+        getSerde().decrement(inputBuf.asByteBuffer());
 
         final Integer output = deserialize(inputBuf);
 

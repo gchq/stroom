@@ -16,22 +16,29 @@
 
 package stroom.pipeline.refdata.store;
 
-import stroom.bytebuffer.ByteBufferUtils;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.util.Objects;
 
 public class BasicValueStoreHashAlgorithmImpl implements ValueStoreHashAlgorithm {
 
-    private static final long NULL_HASH = ByteBufferUtils.basicHashCode(ByteBuffer.wrap(new byte[0]));
+    // The hash of no bytes, as the loop below gives it.
+    private static final long NULL_HASH = 1;
 
     @Override
-    public long hash(final ByteBuffer byteBuffer) {
-        Objects.requireNonNull(byteBuffer);
-        if (byteBuffer.remaining() == 0) {
+    public long hash(final MemorySegment bytes) {
+        Objects.requireNonNull(bytes);
+        if (bytes.byteSize() == 0) {
             return NULL_HASH;
         } else {
-            return ByteBufferUtils.basicHashCode(byteBuffer);
+            // The same as Arrays.hashCode(byte[]), so the same as ByteBufferUtils.basicHashCode
+            int hash = 1;
+            final long size = bytes.byteSize();
+            for (long i = 0; i < size; i++) {
+                hash = 31 * hash + bytes.get(ValueLayout.JAVA_BYTE, i);
+            }
+            return hash;
         }
     }
 }

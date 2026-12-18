@@ -16,39 +16,47 @@
 
 package stroom.pipeline.refdata.store.offheapstore.databases;
 
-import stroom.bytebuffer.PooledByteBuffer;
+import stroom.lmdb.LmdbTxn;
 import stroom.lmdb.PutOutcome;
+import stroom.lmdb.segment.Scratch;
 import stroom.pipeline.refdata.store.offheapstore.UID;
 
-import org.lmdbjava.Txn;
-
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Optional;
 
-/**
- * This is a common interface for the different DBs containing the reference data entries
- */
+/// A database of entries, keyed by map and key or range, whose values are value store keys.
+///
+/// @param <K> The type of the key.
 public interface EntryStoreDb<K> {
 
-    void serializeKey(final ByteBuffer keyBuffer, K key);
+    /// @param frame Where the bytes go.
+    /// @param key   The key.
+    /// @return The key's bytes.
+    MemorySegment serializeKey(Scratch.Frame frame, K key);
 
-    /**
-     * @param writeTxn
-     * @param keyBuffer
-     * @param valueBuffer
-     * @param overwriteExisting
-     * @param isAppending Only set to true if you are sure that the key will be at the end of the db
-     * @return
-     */
-    PutOutcome put(final Txn<ByteBuffer> writeTxn,
-                   final ByteBuffer keyBuffer,
-                   final ByteBuffer valueBuffer,
-                   final boolean overwriteExisting,
-                   final boolean isAppending);
+    /// @param writeTxn          The write transaction.
+    /// @param keyBytes          The key's bytes.
+    /// @param valueBytes        The value's bytes.
+    /// @param overwriteExisting Whether to replace an existing entry with the same key.
+    /// @param isAppending       Whether the key is known to go after every other.
+    /// @return What happened.
+    PutOutcome put(LmdbTxn writeTxn,
+                   MemorySegment keyBytes,
+                   MemorySegment valueBytes,
+                   boolean overwriteExisting,
+                   boolean isAppending);
 
-    boolean delete(final Txn<ByteBuffer> writeTxn, final ByteBuffer keyBuffer);
+    /// @param writeTxn The write transaction.
+    /// @param keyBytes The key's bytes.
+    /// @return Whether an entry was deleted.
+    boolean delete(LmdbTxn writeTxn, MemorySegment keyBytes);
 
-    Optional<ByteBuffer> getAsBytes(Txn<ByteBuffer> txn, final ByteBuffer keyBuffer);
+    /// @param txn      The transaction.
+    /// @param keyBytes The key's bytes.
+    /// @return The value's bytes, owned by LMDB, if there is an entry.
+    Optional<MemorySegment> getAsBytes(LmdbTxn txn, MemorySegment keyBytes);
 
-    Optional<UID> getMaxUid(final Txn<ByteBuffer> txn, PooledByteBuffer pooledByteBuffer);
+    /// @param txn The transaction.
+    /// @return The highest map UID in the database, if it has any entries.
+    Optional<UID> getMaxUid(LmdbTxn txn);
 }

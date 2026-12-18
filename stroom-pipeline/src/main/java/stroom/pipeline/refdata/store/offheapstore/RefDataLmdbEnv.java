@@ -22,6 +22,7 @@ import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
 import stroom.lmdb.LmdbEnv.WriteTxn;
 import stroom.lmdb.LmdbEnvFactory;
 import stroom.lmdb.LmdbEnvFactory.SimpleEnvBuilder;
+import stroom.lmdb.LmdbTxn;
 import stroom.pipeline.refdata.ReferenceDataConfig;
 import stroom.pipeline.refdata.ReferenceDataLmdbConfig;
 import stroom.util.logging.LambdaLogger;
@@ -38,9 +39,7 @@ import org.lmdbjava.EnvFlagSet;
 import org.lmdbjava.EnvFlags;
 import org.lmdbjava.EnvInfo;
 import org.lmdbjava.Stat;
-import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -105,15 +104,15 @@ public class RefDataLmdbEnv {
         return lmdbEnvironment.getEnvFlags();
     }
 
-    public Dbi<ByteBuffer> openDbi(final String name, final DbiFlagSet dbiFlags) {
+    public Dbi openDbi(final String name, final DbiFlagSet dbiFlags) {
         return lmdbEnvironment.openDbi(name, dbiFlags);
     }
 
-    public void doWithWriteTxn(final Consumer<Txn<ByteBuffer>> work) {
+    public void doWithWriteTxn(final Consumer<LmdbTxn> work) {
         lmdbEnvironment.doWithWriteTxn(work);
     }
 
-    public <T> T getWithWriteTxn(final Function<Txn<ByteBuffer>, T> work) {
+    public <T> T getWithWriteTxn(final Function<LmdbTxn, T> work) {
         return lmdbEnvironment.getWithWriteTxn(work);
     }
 
@@ -125,16 +124,12 @@ public class RefDataLmdbEnv {
         return lmdbEnvironment.openBatchingWriteTxn(batchSize);
     }
 
-    public <T> T getWithReadTxn(final Function<Txn<ByteBuffer>, T> work) {
+    public <T> T getWithReadTxn(final Function<LmdbTxn, T> work) {
         return lmdbEnvironment.getWithReadTxn(work);
     }
 
-    public void doWithReadTxn(final Consumer<Txn<ByteBuffer>> work) {
+    public void doWithReadTxn(final Consumer<LmdbTxn> work) {
         lmdbEnvironment.doWithReadTxn(work);
-    }
-
-    public <T> T getWithReadTxnUnderReadWriteLock(final Function<Txn<ByteBuffer>, T> work, final Lock readLock) {
-        return lmdbEnvironment.getWithReadTxnUnderReadWriteLock(work, readLock);
     }
 
     public void close() {
@@ -169,7 +164,7 @@ public class RefDataLmdbEnv {
         return lmdbEnvironment.getEnvInfo();
     }
 
-    public Map<String, String> getDbInfo(final Dbi<ByteBuffer> db) {
+    public Map<String, String> getDbInfo(final Dbi db) {
         return lmdbEnvironment.getDbInfo(db);
     }
 

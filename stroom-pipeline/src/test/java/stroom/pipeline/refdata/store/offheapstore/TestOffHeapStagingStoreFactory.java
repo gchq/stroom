@@ -172,7 +172,6 @@ class TestOffHeapStagingStoreFactory extends StroomUnitTest {
                 lmdbEnvFactory,
                 keyValueDbFactory,
                 rangeValueStagingDbFactory,
-                pooledByteBufferOutputStreamFactory,
                 () -> referenceDataConfig.getStagingLmdbConfig(),
                 pathCreator);
     }

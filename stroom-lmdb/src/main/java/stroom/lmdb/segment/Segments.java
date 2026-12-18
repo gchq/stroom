@@ -17,6 +17,7 @@
 package stroom.lmdb.segment;
 
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SegmentAllocator;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 import java.util.HexFormat;
@@ -33,6 +34,14 @@ public final class Segments {
     /// A big-endian long at any offset.
     public static final ValueLayout.OfLong BE_LONG =
             ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
+
+    /// Allocates byte-aligned segments on the heap, which the garbage collector frees.
+    public static final SegmentAllocator HEAP_ALLOCATOR = (byteSize, byteAlignment) -> {
+        if (byteAlignment > 1) {
+            throw new IllegalArgumentException("Heap segments are only byte aligned, not " + byteAlignment);
+        }
+        return MemorySegment.ofArray(new byte[Math.toIntExact(byteSize)]);
+    };
 
     private static final int MAX_HEX_BYTES = 64;
     private static final HexFormat HEX = HexFormat.of();
@@ -122,6 +131,12 @@ public final class Segments {
     /// @return A copy of its bytes.
     public static byte[] toBytes(final MemorySegment segment) {
         return segment.toArray(ValueLayout.JAVA_BYTE);
+    }
+
+    /// @param segment A segment.
+    /// @return A copy of it on the heap, independent of its memory and lifetime.
+    public static MemorySegment heapCopy(final MemorySegment segment) {
+        return MemorySegment.ofArray(toBytes(segment));
     }
 
     /// @param segment A segment, or null.

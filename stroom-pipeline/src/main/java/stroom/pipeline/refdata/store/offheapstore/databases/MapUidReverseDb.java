@@ -16,11 +16,10 @@
 
 package stroom.pipeline.refdata.store.offheapstore.databases;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
 import stroom.lmdb.AbstractLmdbDb;
+import stroom.lmdb.LmdbTxn;
 import stroom.lmdb.PutOutcome;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.MapDefinition;
 import stroom.pipeline.refdata.store.offheapstore.RefDataLmdbEnv;
 import stroom.pipeline.refdata.store.offheapstore.UID;
@@ -35,11 +34,11 @@ import jakarta.inject.Inject;
 import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.KeyRange;
-import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Iterator;
 
+/// Maps a [UID] back to its [MapDefinition].
 public class MapUidReverseDb extends AbstractLmdbDb<UID, MapDefinition> {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(MapUidReverseDb.class);
@@ -48,61 +47,41 @@ public class MapUidReverseDb extends AbstractLmdbDb<UID, MapDefinition> {
 
     @Inject
     public MapUidReverseDb(@Assisted final RefDataLmdbEnv lmdbEnvironment,
-                           final ByteBufferPool byteBufferPool,
                            final UIDSerde keySerde,
                            final MapDefinitionSerde valueSerde) {
-        super(lmdbEnvironment.getEnvironment(), byteBufferPool, keySerde, valueSerde, DB_NAME);
+        super(lmdbEnvironment.getEnvironment(), keySerde, valueSerde, DB_NAME);
         lmdbEnvironment.registerDatabases(this);
     }
 
-    /**
-     * @return A bytebuffer of the next UID, NOT owned by LMDB
-     */
-    public ByteBuffer getNextUid(final Txn<ByteBuffer> txn,
-                                 final PooledByteBuffer newUidPooledBuffer) {
-        final ByteBuffer nextUidBuffer = newUidPooledBuffer.getByteBuffer();
+    /// @param txn The transaction.
+    /// @return One more than the highest UID in the database, or the lowest UID if it is empty.
+    public UID getNextUid(final LmdbTxn txn) {
         // scan backwards over all entries to find the first (i.e. highest) key
-        try (final CursorIterable<ByteBuffer> cursorIterable = getLmdbDbi().iterate(txn, KeyRange.allBackward())) {
-            final Iterator<KeyVal<ByteBuffer>> iterator = cursorIterable.iterator();
+        try (final CursorIterable cursorIterable = iterate(txn, KeyRange.allBackward())) {
+            final Iterator<KeyVal> iterator = cursorIterable.iterator();
             if (iterator.hasNext()) {
-                final CursorIterable.KeyVal<ByteBuffer> highestKeyVal = iterator.next();
-
-                final ByteBuffer highestUidBuffer = highestKeyVal.key();
-
-                LOGGER.trace(() ->
-                        LogUtil.message("highestKey: {}", ByteBufferUtils.byteBufferInfo(highestUidBuffer)));
-
-                // DB has a UID in it so create a new one that is one higher
-                // in the pooled buffer
-                // Need to use the key buffer before the txn uses a cursor elsewhere so
-                // we write into our own buffer.
-                UID.wrap(highestUidBuffer)
-                        .writeNextUid(nextUidBuffer);
+                final MemorySegment highestUidBytes = iterator.next().key();
+                LOGGER.trace(() -> LogUtil.message("highestKey: {}", Segments.info(highestUidBytes)));
+                return UID.read(highestUidBytes, 0).next();
             } else {
-                // Empty DB so create the lowest UID into the pooled buffer
-                UID.writeMinimumValue(nextUidBuffer);
+                return UID.MIN_VALUE;
             }
         }
-        // Not owned by LMDB
-        return nextUidBuffer;
     }
 
-    public void putReverseEntry(final Txn<ByteBuffer> writeTxn,
-                                final ByteBuffer uidKeyBuffer,
-                                final ByteBuffer mapDefinitionValueBuffer) {
-
-        final PutOutcome putOutcome = put(writeTxn, uidKeyBuffer, mapDefinitionValueBuffer, false);
+    /// @param writeTxn           The write transaction.
+    /// @param uidBytes           A serialised [UID], which must not be in the database.
+    /// @param mapDefinitionBytes A serialised [MapDefinition].
+    public void putReverseEntry(final LmdbTxn writeTxn,
+                                final MemorySegment uidBytes,
+                                final MemorySegment mapDefinitionBytes) {
+        final PutOutcome putOutcome = put(writeTxn, uidBytes, mapDefinitionBytes, false);
         if (!putOutcome.isSuccess()) {
             throw new RuntimeException(LogUtil.message("Failed to put mapDefinition {}, uid {}",
-                    ByteBufferUtils.byteBufferInfo(uidKeyBuffer),
-                    ByteBufferUtils.byteBufferInfo(mapDefinitionValueBuffer)));
+                    Segments.info(mapDefinitionBytes),
+                    Segments.info(uidBytes)));
         }
-
     }
-
-
-    // --------------------------------------------------------------------------------
-
 
     public interface Factory {
 

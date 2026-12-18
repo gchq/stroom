@@ -18,9 +18,9 @@ package stroom.pipeline.refdata.store.offheapstore.databases;
 
 
 import stroom.bytebuffer.ByteBufferPoolFactory;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
 import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
+import stroom.lmdb.LmdbTxn;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.offheapstore.KeyValueStoreKey;
 import stroom.pipeline.refdata.store.offheapstore.UID;
 import stroom.pipeline.refdata.store.offheapstore.ValueStoreKey;
@@ -49,7 +49,6 @@ class TestKeyValueStoreDb extends AbstractStoreDbTest {
     void setup() {
         keyValueStoreDb = new KeyValueStoreDb(
                 refDataLmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
                 new KeyValueStoreKeySerde(),
                 new ValueStoreKeySerde());
     }
@@ -57,9 +56,9 @@ class TestKeyValueStoreDb extends AbstractStoreDbTest {
     @Test
     void forEachEntry() throws Exception {
 
-        final UID uid1 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 1, 0, 0, 1);
-        final UID uid2 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 2, 0, 0, 2);
-        final UID uid3 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 3, 0, 0, 3);
+        final UID uid1 = UID.ofBytes(1, 0, 0, 1);
+        final UID uid2 = UID.ofBytes(2, 0, 0, 2);
+        final UID uid3 = UID.ofBytes(3, 0, 0, 3);
 
         final KeyValueStoreKey keyValueStoreKey11 = new KeyValueStoreKey(uid1, "key11");
         final KeyValueStoreKey keyValueStoreKey21 = new KeyValueStoreKey(uid2, "key21");
@@ -108,11 +107,11 @@ class TestKeyValueStoreDb extends AbstractStoreDbTest {
         try (final BatchingWriteTxn batchingWriteTxn = lmdbEnv.openBatchingWriteTxn(2)) {
             keyValueStoreDb.deleteMapEntries(
                     batchingWriteTxn,
-                    UID.of(2, ByteBuffer.allocateDirect(10)),
+                    UID.of(2),
                     (writeTxn, keyBuffer, valueBuffer) -> {
                         LOGGER.info("{} - {}",
-                                ByteBufferUtils.byteBufferInfo(keyBuffer),
-                                ByteBufferUtils.byteBufferInfo(keyBuffer));
+                                Segments.info(keyBuffer),
+                                Segments.info(keyBuffer));
                     });
 
             assertThat(keyValueStoreDb.getEntryCount(batchingWriteTxn.getTxn()))
@@ -124,9 +123,9 @@ class TestKeyValueStoreDb extends AbstractStoreDbTest {
     @Test
     void testGetEntryCount() {
 
-        final UID uid1 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 0, 0, 0);
-        final UID uid2 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 0, 0, 1);
-        final UID uid3 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 0, 0, 2);
+        final UID uid1 = UID.ofBytes(0, 0, 0, 0);
+        final UID uid2 = UID.ofBytes(0, 0, 0, 1);
+        final UID uid3 = UID.ofBytes(0, 0, 0, 2);
 
         final KeyValueStoreKey keyValueStoreKey11 = new KeyValueStoreKey(uid1, "key11");
         final KeyValueStoreKey keyValueStoreKey12 = new KeyValueStoreKey(uid1, "key12");
@@ -161,9 +160,9 @@ class TestKeyValueStoreDb extends AbstractStoreDbTest {
     @Test
     void testGetMaxUid() {
 
-        final UID uid1 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 0, 0, 0);
-        final UID uid2 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 0, 0, 1);
-        final UID uid3 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 0, 0, 2);
+        final UID uid1 = UID.ofBytes(0, 0, 0, 0);
+        final UID uid2 = UID.ofBytes(0, 0, 0, 1);
+        final UID uid3 = UID.ofBytes(0, 0, 0, 2);
 
         final KeyValueStoreKey keyValueStoreKey11 = new KeyValueStoreKey(uid1, "key11");
         final KeyValueStoreKey keyValueStoreKey12 = new KeyValueStoreKey(uid1, "key12");
@@ -190,11 +189,9 @@ class TestKeyValueStoreDb extends AbstractStoreDbTest {
         keyValueStoreDb.logRawDatabaseContents();
 
         lmdbEnv.doWithReadTxn(readTxn -> {
-            try (final PooledByteBuffer pooledKeyBuffer = keyValueStoreDb.getPooledKeyBuffer()) {
-                final Optional<UID> optMaxUid = keyValueStoreDb.getMaxUid(readTxn, pooledKeyBuffer);
-                assertThat(optMaxUid)
-                        .hasValue(uid3);
-            }
+            final Optional<UID> optMaxUid = keyValueStoreDb.getMaxUid(readTxn);
+            assertThat(optMaxUid)
+                    .hasValue(uid3);
         });
     }
 
@@ -205,15 +202,13 @@ class TestKeyValueStoreDb extends AbstractStoreDbTest {
         keyValueStoreDb.logRawDatabaseContents();
 
         lmdbEnv.doWithReadTxn(readTxn -> {
-            try (final PooledByteBuffer pooledKeyBuffer = keyValueStoreDb.getPooledKeyBuffer()) {
-                final Optional<UID> optMaxUid = keyValueStoreDb.getMaxUid(readTxn, pooledKeyBuffer);
-                assertThat(optMaxUid)
-                        .isEmpty();
-            }
+            final Optional<UID> optMaxUid = keyValueStoreDb.getMaxUid(readTxn);
+            assertThat(optMaxUid)
+                    .isEmpty();
         });
     }
 
-    private void putEntry(final Txn<ByteBuffer> writeTxn,
+    private void putEntry(final LmdbTxn writeTxn,
                           final long uidVal,
                           final String key,
                           final long valueHash,
@@ -223,7 +218,7 @@ class TestKeyValueStoreDb extends AbstractStoreDbTest {
         keyValueStoreDb.put(
                 writeTxn,
                 new KeyValueStoreKey(
-                        UID.of(uidVal, ByteBuffer.allocateDirect(10)),
+                        UID.of(uidVal),
                         key),
                 new ValueStoreKey(valueHash, valueUniqueId),
                 false);
@@ -235,8 +230,8 @@ class TestKeyValueStoreDb extends AbstractStoreDbTest {
             keyValueStoreDb.deleteMapEntries(batchingWriteTxn, uid, (writeTxn, keyBuf, valBuf) -> {
                 cnt.incrementAndGet();
                 LOGGER.info("{} {}",
-                        ByteBufferUtils.byteBufferInfo(keyBuf),
-                        ByteBufferUtils.byteBufferInfo(valBuf));
+                        Segments.info(keyBuf),
+                        Segments.info(valBuf));
             });
 
             assertThat(cnt).hasValue(expectedEntryCount);

@@ -16,53 +16,41 @@
 
 package stroom.pipeline.refdata.store;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferPoolFactory;
-import stroom.bytebuffer.PooledByteBufferOutputStream;
-import stroom.bytebuffer.PooledByteBufferOutputStream.Factory;
+import stroom.lmdb.segment.Segments;
 
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TestStagingValueOutputStream {
 
-    private ByteBufferPool byteBufferPool = new ByteBufferPoolFactory().getByteBufferPool();
-    private PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory = new Factory() {
-        @Override
-        public PooledByteBufferOutputStream create(final int initialCapacity) {
-            return new PooledByteBufferOutputStream(byteBufferPool, initialCapacity);
-        }
-    };
     private ValueStoreHashAlgorithm valueStoreHashAlgorithm = new XxHashValueStoreHashAlgorithm();
     private StagingValueOutputStream stagingValueOutputStream = new StagingValueOutputStream(
-            valueStoreHashAlgorithm, pooledByteBufferOutputStreamFactory);
+            valueStoreHashAlgorithm);
 
     @Test
     void testGetFullBytes() throws IOException {
         final String value = "foo";
-        final ByteBuffer valueBuff = ByteBuffer.wrap(value.getBytes(StandardCharsets.UTF_8));
+        final MemorySegment valueBuff = MemorySegment.ofArray(value.getBytes(StandardCharsets.UTF_8));
         stagingValueOutputStream.clear();
         stagingValueOutputStream.write(value);
         stagingValueOutputStream.setTypeId(StringValue.TYPE_ID);
 
-        final ByteBuffer fullByteBuffer = stagingValueOutputStream.getFullByteBuffer();
+        final MemorySegment fullByteBuffer = stagingValueOutputStream.getFullBytes();
 
-        assertThat(fullByteBuffer.position())
-                .isZero();
-        assertThat(fullByteBuffer.remaining())
-                .isEqualTo(StagingValueOutputStream.META_LENGTH + valueBuff.remaining());
+        assertThat(fullByteBuffer.byteSize())
+                .isEqualTo(StagingValueOutputStream.META_LENGTH + valueBuff.byteSize());
         assertThat(stagingValueOutputStream.getTypeId())
                 .isEqualTo(StringValue.TYPE_ID);
         assertThat(stagingValueOutputStream.getValueHashCode())
                 .isEqualTo(valueStoreHashAlgorithm.hash(valueBuff));
-        assertThat(stagingValueOutputStream.getValueBuffer())
-                .isEqualTo(valueBuff);
+        assertThat(Segments.contentEquals(stagingValueOutputStream.getValueBytes(), valueBuff))
+                .isTrue();
     }
 
     @Test
@@ -83,14 +71,14 @@ class TestStagingValueOutputStream {
 
         Assertions.assertThatThrownBy(
                         () -> {
-                            stagingValueOutputStream.getFullByteBuffer();
+                            stagingValueOutputStream.getFullBytes();
                         })
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining(msgPart);
 
         Assertions.assertThatThrownBy(
                         () -> {
-                            stagingValueOutputStream.getValueBuffer();
+                            stagingValueOutputStream.getValueBytes();
                         })
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining(msgPart);
@@ -111,7 +99,7 @@ class TestStagingValueOutputStream {
                 .isTrue();
 
         assertThat(stagingValueOutputStream.getValueHashCode())
-                .isEqualTo(valueStoreHashAlgorithm.hash(ByteBuffer.wrap(new byte[0])));
+                .isEqualTo(valueStoreHashAlgorithm.hash(MemorySegment.ofArray(new byte[0])));
     }
 
     @Test

@@ -16,10 +16,7 @@
 
 package stroom.lmdb;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferPoolFactory;
 import stroom.lmdb.serde.IntegerSerde;
-import stroom.lmdb.serde.Serde;
 import stroom.lmdb.serde.StringSerde;
 import stroom.test.common.PerformanceTest;
 import stroom.util.io.ByteSize;
@@ -50,7 +47,6 @@ public class TestLmdbPerformance extends AbstractDualEnvLmdbTest {
     // getting from that default before it was reduced.
     private static final ByteSize DB_MAX_SIZE = ByteSize.ofMebibytes(2_000);
 
-    private final ByteBufferPool byteBufferPool = new ByteBufferPoolFactory().getByteBufferPool();
 
     @Override
     protected ByteSize getMaxSizeBytes() {
@@ -64,7 +60,6 @@ public class TestLmdbPerformance extends AbstractDualEnvLmdbTest {
                                                           final String name) {
         return new BasicLmdbDb<>(
                 lmdbEnv,
-                byteBufferPool,
                 new IntegerSerde(),
                 new StringSerde(),
                 name,
@@ -75,8 +70,7 @@ public class TestLmdbPerformance extends AbstractDualEnvLmdbTest {
                                                             final String name) {
         return new BasicLmdbDb<>(
                 lmdbEnv,
-                byteBufferPool,
-                Serde.usingNativeOrder(new IntegerSerde()), // Must use native order for MDB_INTEGERKEY
+                new NativeOrderIntegerSerde(), // Must use native order for MDB_INTEGERKEY
                 new StringSerde(),
                 name,
                 DbiFlagSet.of(DbiFlags.MDB_CREATE, DbiFlags.MDB_INTEGERKEY));

@@ -21,7 +21,7 @@ import stroom.pipeline.refdata.store.NullValue;
 import stroom.pipeline.refdata.store.RefDataValue;
 import stroom.pipeline.refdata.store.StringValue;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
 public class RefDataValueSerdeFactory {
 
@@ -50,7 +50,7 @@ public class RefDataValueSerdeFactory {
         return get(refDataValue.getTypeId());
     }
 
-    public RefDataValue deserialize(final ByteBuffer byteBuffer, final byte typeId) {
-        return get(typeId).deserialize(byteBuffer);
+    public RefDataValue deserialize(final MemorySegment bytes, final byte typeId) {
+        return get(typeId).read(bytes);
     }
 }

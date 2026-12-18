@@ -16,83 +16,76 @@
 
 package stroom.pipeline.refdata.store;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.pipeline.refdata.store.offheapstore.serdes.StagingValueSerde;
+import stroom.lmdb.segment.Segments;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.util.Objects;
-import java.util.function.Supplier;
 
 /**
  * A staging value held in byte form
  * <pre>{@code
- * <type ID int><hash code long><value bytes................>
+ * <type ID byte><hash code long><value bytes................>
  * }</pre>
  */
 public class StagingValueImpl implements StagingValue {
 
-    private final ByteBuffer fullByteBuffer;
-    private final ByteBuffer valueByteBufferView;
+    private final MemorySegment fullBytes;
+    private final MemorySegment valueBytes;
 
-    public StagingValueImpl(final ByteBuffer fullByteBuffer) {
-        this.fullByteBuffer = Objects.requireNonNull(fullByteBuffer);
-        this.valueByteBufferView = fullByteBuffer.slice(
-                VALUE_OFFSET,
-                fullByteBuffer.remaining() - StagingValue.META_LENGTH);
+    /// @param fullBytes The type, hash and value. Kept, not copied, so its lifetime is this value's.
+    public StagingValueImpl(final MemorySegment fullBytes) {
+        this.fullBytes = Objects.requireNonNull(fullBytes);
+        this.valueBytes = fullBytes.asSlice(VALUE_OFFSET);
     }
 
     @Override
     public long getValueHashCode() {
-        return StagingValueSerde.extractValueHash(fullByteBuffer);
+        return fullBytes.get(Segments.BE_LONG, VALUE_HASH_OFFSET);
     }
 
     @Override
     public long getValueHashCode(final ValueStoreHashAlgorithm valueStoreHashAlgorithm) {
-        return valueStoreHashAlgorithm.hash(valueByteBufferView);
+        return valueStoreHashAlgorithm.hash(valueBytes);
     }
 
+    @Override
     public byte getTypeId() {
-        return StagingValueSerde.extractTypeId(fullByteBuffer);
+        return fullBytes.get(ValueLayout.JAVA_BYTE, TYPE_ID_OFFSET);
     }
 
     @Override
     public boolean isNullValue() {
         return NullValue.TYPE_ID == getTypeId()
-                || valueByteBufferView.remaining() == 0;
+                || valueBytes.byteSize() == 0;
     }
 
     @Override
-    public ByteBuffer getValueBuffer() {
-        return valueByteBufferView;
+    public MemorySegment getValueBytes() {
+        return valueBytes;
     }
 
     @Override
-    public ByteBuffer getFullByteBuffer() {
-        return fullByteBuffer;
+    public MemorySegment getFullBytes() {
+        return fullBytes;
     }
 
     @Override
     public int size() {
-        return fullByteBuffer.remaining();
+        return Math.toIntExact(fullBytes.byteSize());
     }
 
-    /**
-     * Copies the contents of this into a new {@link StagingValue} backed by the supplied buffer.
-     */
     @Override
-    public StagingValue copy(final Supplier<ByteBuffer> byteBufferSupplier) {
-        final ByteBuffer newByteBuffer = byteBufferSupplier.get();
-        ByteBufferUtils.copy(getFullByteBuffer(), newByteBuffer);
-        return new StagingValueImpl(newByteBuffer);
+    public StagingValue copy() {
+        return new StagingValueImpl(MemorySegment.ofArray(Segments.toBytes(fullBytes)));
     }
 
     @Override
     public String toString() {
         return "StagingValueImpl{" +
                 "typeId=" + getTypeId() +
-                "valueHash=" + getValueHashCode() +
-                "byteBuffer=" + ByteBufferUtils.byteBufferInfo(fullByteBuffer) +
-                ", valueByteBufferView=" + ByteBufferUtils.byteBufferInfo(valueByteBufferView) +
+                ", valueHash=" + getValueHashCode() +
+                ", bytes=" + Segments.info(fullBytes) +
                 '}';
     }
 }

@@ -16,31 +16,26 @@
 
 package stroom.lmdb;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
-import stroom.bytebuffer.PooledByteBufferPair;
-import stroom.lmdb.buffer.BufferCursorIterable;
-import stroom.lmdb.buffer.BufferDbi;
-import stroom.lmdb.buffer.BufferKeyRange;
-import stroom.lmdb.buffer.BufferKeyVal;
-import stroom.lmdb.buffer.LmdbBuffers;
-import stroom.lmdb.serde.Serde;
+import stroom.lmdb.segment.Scratch;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.Segments;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
 import com.google.common.base.Preconditions;
 import org.lmdbjava.Cursor;
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
+import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
-import org.lmdbjava.Env;
 import org.lmdbjava.GetOp;
+import org.lmdbjava.KeyRange;
 import org.lmdbjava.PutFlagSet;
 import org.lmdbjava.PutFlags;
-import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -55,46 +50,23 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/**
- * An abstract class representing a generic LMDB table with understanding of how to (de)serialise
- * keys/values into/out of the database. Provides various helper methods for interacting with the
- * database at a higher abstraction that the raw bytes.
- * <p>
- * See <a href="https://github.com/lmdbjava/lmdbjava/issues/81">here</a> for more information on the use/re-use
- * of the ByteBuffers passed to or returned from LMDBJava.
- * <p>
- * See <a href="https://github.com/lmdbjava/lmdbjava/issues/119">here</a> for tips on improving performance.
- * <p>
- * See<a href=" https://www.youtube.com/watch?v=tEa5sAh-kVk&t=10">YouTube</a> for a talk by
- * Howard Chu on the design of LMDB to better understand how it works
- * <p>
- * See <a href="http://www.lmdb.tech/media/20141120-BuildStuff-Lightning.pdf">here</a> for the slides from
- * the YouTube vid.
- * <p>
- * See <a href="https://github.com/lmdbjava/lmdbjava/wiki">LMDBJava Wiki</a> for useful usage recommendations
- * <p>
- * Dos/Don'ts
- * <p>
- * DO NOT use/mutate a key/value buffer from a cursor outside of the cursor's scope.
- * <p>
- * DO NOT mutate a key/value buffer inside a txn unless the DB is in MDB_WRITEMAP mode.
- * <p>
- * DO NOT use/mutate a value buffer outside of a txn as its content is indeterminate outside the txn
- * and belongs to LMDB.
- * <p>
- * DO NOT open a new txn while inside a txn, e.g. calling get("key") while inside a txn.
- * <p>
- * DO ensure any {@link PooledByteBuffer}s are released/closed after use.
- * <p>
- * DO be aware that a get() call is using a cursor underneath, so each call to get() will move the txn's
- * cursor to the position of the new key. Therefore:
- * v1 = get(k1), v1 == X, v2 = get(k2), v2 == y, v1 == y
- * Thus if you are making multiple get() calls you may need to copy/deserialise/use the returned value before
- * doing the next get().
- *
- * @param <K> The class of the database keys
- * @param <V> The class of the database values
- */
+/// An LMDB database whose keys and values are converted by [SegmentSerde]s, with helpers to work with
+/// it above the level of raw bytes.
+///
+/// Keys and values to write or look up are serialised into the transaction's [Scratch], in a frame
+/// that closes when the call returns. Segments LMDB returns, from a get or an iteration, belong to
+/// LMDB: read them only inside the transaction, and inside an iteration only until the next entry.
+/// Copy, or deserialise, anything needed for longer. Reads are checked, so a segment used after its
+/// transaction ends throws rather than reading freed or remapped memory.
+///
+/// Do not open a transaction while inside one, e.g. by calling [#get(Object)] inside a read
+/// transaction.
+///
+/// See [here](https://github.com/lmdbjava/lmdbjava/issues/119) for tips on improving performance,
+/// and [the LMDBJava wiki](https://github.com/lmdbjava/lmdbjava/wiki) for usage recommendations.
+///
+/// @param <K> The class of the database keys
+/// @param <V> The class of the database values
 public abstract class AbstractLmdbDb<K, V>
         implements LmdbDb {
 
@@ -104,62 +76,44 @@ public abstract class AbstractLmdbDb<K, V>
             PutFlags.MDB_NOOVERWRITE,
             PutFlags.MDB_APPEND);
 
-    private final Serde<K> keySerde;
-    private final Serde<V> valueSerde;
+    private final SegmentSerde<K> keySerde;
+    private final SegmentSerde<V> valueSerde;
     private final String dbName;
-    private final BufferDbi lmdbDbi;
+    private final Dbi lmdbDbi;
     private final LmdbEnv lmdbEnvironment;
-    private final ByteBufferPool byteBufferPool;
-
-    private final int keyBufferCapacity;
-    private final int valueBufferCapacity;
+    private final int maxKeySize;
 
     /// Opens the DB, creating it if it doesn't exist.
     ///
     /// @param lmdbEnvironment The LMDB environment to add this DB to.
-    /// @param byteBufferPool  A self loading pool of reusable ByteBuffers.
-    /// @param keySerde        The [Serde] to use for the keys.
-    /// @param valueSerde      The [Serde] to use for the values.
+    /// @param keySerde        The [SegmentSerde] to use for the keys.
+    /// @param valueSerde      The [SegmentSerde] to use for the values.
     /// @param dbName          The name of the database.
     public AbstractLmdbDb(final LmdbEnv lmdbEnvironment,
-                          final ByteBufferPool byteBufferPool,
-                          final Serde<K> keySerde,
-                          final Serde<V> valueSerde,
+                          final SegmentSerde<K> keySerde,
+                          final SegmentSerde<V> valueSerde,
                           final String dbName) {
-        this(lmdbEnvironment, byteBufferPool, keySerde, valueSerde, dbName, DbiFlags.MDB_CREATE);
+        this(lmdbEnvironment, keySerde, valueSerde, dbName, DbiFlags.MDB_CREATE);
     }
 
-    /**
-     * @param lmdbEnvironment The LMDB {@link Env} to add this DB to.
-     * @param byteBufferPool  A self loading pool of reusable ByteBuffers.
-     * @param keySerde        The {@link Serde} to use for the keys.
-     * @param valueSerde      The {@link Serde} to use for the values.
-     * @param dbName          The name of the database.
-     * @param dbiFlags        The dbi flags to use when initialising the DB.
-     */
+    /// Opens the DB with the supplied flags.
+    ///
+    /// @param lmdbEnvironment The LMDB environment to add this DB to.
+    /// @param keySerde        The [SegmentSerde] to use for the keys.
+    /// @param valueSerde      The [SegmentSerde] to use for the values.
+    /// @param dbName          The name of the database.
+    /// @param dbiFlags        The dbi flags to use when initialising the DB.
     public AbstractLmdbDb(final LmdbEnv lmdbEnvironment,
-                          final ByteBufferPool byteBufferPool,
-                          final Serde<K> keySerde,
-                          final Serde<V> valueSerde,
+                          final SegmentSerde<K> keySerde,
+                          final SegmentSerde<V> valueSerde,
                           final String dbName,
                           final DbiFlagSet dbiFlags) {
-        this.keySerde = keySerde;
-        this.valueSerde = valueSerde;
+        this.keySerde = Objects.requireNonNull(keySerde);
+        this.valueSerde = Objects.requireNonNull(valueSerde);
         this.dbName = dbName;
         this.lmdbEnvironment = lmdbEnvironment;
         this.lmdbDbi = lmdbEnvironment.openDbi(dbName, dbiFlags);
-        this.byteBufferPool = byteBufferPool;
-
-        final int keySerdeCapacity = keySerde.getBufferCapacity();
-        final int envMaxKeySize = lmdbEnvironment.getMaxKeySize();
-        if (keySerdeCapacity > envMaxKeySize) {
-            LOGGER.debug(() -> LogUtil.message("Key serde {} capacity {} is greater than the maximum " +
-                                               "key size for the environment {}. " +
-                                               "The max environment key size {} will be used instead.",
-                    keySerde.getClass().getName(), keySerdeCapacity, envMaxKeySize, envMaxKeySize));
-        }
-        this.keyBufferCapacity = Math.min(envMaxKeySize, keySerdeCapacity);
-        this.valueBufferCapacity = valueSerde.getBufferCapacity();
+        this.maxKeySize = lmdbEnvironment.getMaxKeySize();
     }
 
     @Override
@@ -167,160 +121,96 @@ public abstract class AbstractLmdbDb<K, V>
         return dbName;
     }
 
-    public BufferDbi getLmdbDbi() {
+    /// @return The lmdbjava database.
+    public Dbi getLmdbDbi() {
         return lmdbDbi;
     }
 
-    public ByteBufferPool getByteBufferPool() {
-        return byteBufferPool;
-    }
-
-    /**
-     * @return A {@link PooledByteBuffer} containing a direct {@link ByteBuffer} from the
-     * pool with sufficient capacity for this database's key type.
-     */
-    public PooledByteBuffer getPooledKeyBuffer() {
-        return byteBufferPool.getPooledByteBuffer(keyBufferCapacity);
-    }
-
-    /**
-     * @return A {@link PooledByteBuffer} containing a direct {@link ByteBuffer} from the
-     * pool with sufficient capacity for this database's value type.
-     */
-    public PooledByteBuffer getPooledValueBuffer() {
-        return byteBufferPool.getPooledByteBuffer(valueBufferCapacity);
-    }
-
-    /**
-     * @return A {@link PooledByteBuffer} containing a direct {@link ByteBuffer} from
-     * the pool with at least the specified capacity
-     */
-    public PooledByteBuffer getPooledBuffer(final int minBufferCapacity) {
-        return byteBufferPool.getPooledByteBuffer(minBufferCapacity);
-    }
-
-    /**
-     * @return A {@link PooledByteBufferPair} containing direct {@link ByteBuffer}s from the
-     * pool, each with sufficient capacity for their respective key/value type.
-     */
-    public PooledByteBufferPair getPooledBufferPair() {
-        return byteBufferPool.getPooledBufferPair(keyBufferCapacity, valueBufferCapacity);
-    }
-
-    /**
-     * @return A {@link PooledByteBufferPair} containing direct {@link ByteBuffer}s from the
-     * pool. The key buffer's capacity is sufficient for this database's key type while the
-     * value buffer capacity is at least as specified.
-     */
-    public PooledByteBufferPair getPooledBufferPair(final int minValueBufferCapacity) {
-        return byteBufferPool.getPooledBufferPair(keyBufferCapacity, minValueBufferCapacity);
-    }
-
+    /// @return The environment the database is in.
     public LmdbEnv getLmdbEnvironment() {
         return lmdbEnvironment;
     }
 
-    /**
-     * @return The {@link Serde} for (de)serialising this database's keys
-     */
-    public Serde<K> getKeySerde() {
+    /// @return The [SegmentSerde] for this database's keys.
+    public SegmentSerde<K> getKeySerde() {
         return keySerde;
     }
 
-    /**
-     * @return The {@link Serde} for (de)serialising this database's value
-     */
-    public Serde<V> getValueSerde() {
+    /// @return The [SegmentSerde] for this database's values.
+    public SegmentSerde<V> getValueSerde() {
         return valueSerde;
     }
 
-    /**
-     * Gets the de-serialised value (if found) for the passed key
-     */
-    public Optional<V> get(final Txn txn, final K key) {
-        try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer()) {
-            final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-            serializeKey(keyBuffer, key);
-            final ByteBuffer valueBuffer = lmdbDbi.get(txn, keyBuffer);
-            if (LOGGER.isTraceEnabled()) {
-                LOGGER.trace("Get returned value [{}] for key [{}]",
-                        ByteBufferUtils.byteBufferInfo(valueBuffer),
-                        ByteBufferUtils.byteBufferInfo(pooledKeyBuffer.getByteBuffer()));
-            }
-
-            return Optional.ofNullable(valueBuffer)
+    /// @param txn The transaction.
+    /// @param key The key.
+    /// @return The deserialised value for the key, if there is one.
+    public Optional<V> get(final LmdbTxn txn, final K key) {
+        try (final Scratch.Frame frame = txn.frame()) {
+            return getAsBytes(txn, serializeKey(frame, key))
                     .map(this::deserializeValue);
         } catch (final RuntimeException e) {
             throw new RuntimeException(LogUtil.message("Error getting key {}", key), e);
         }
     }
 
-    /**
-     * Gets the de-serialised value (if found) for the passed key using a read txn.
-     * This will fail if you are already inside a txn.
-     */
+    /// Gets the value in a new read transaction. Fails if called inside a transaction.
+    ///
+    /// @param key The key.
+    /// @return The deserialised value for the key, if there is one.
     public Optional<V> get(final K key) {
         return lmdbEnvironment.getWithReadTxn(txn ->
                 get(txn, key));
     }
 
-    public Optional<ByteBuffer> getAsBytes(final Txn txn, final K key) {
-        try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer()) {
-            final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-            serializeKey(keyBuffer, key);
-            return getAsBytes(txn, keyBuffer);
+    /// @param txn The transaction.
+    /// @param key The key.
+    /// @return The bytes of the value for the key, if there is one. They belong to LMDB, so read them
+    /// only inside the transaction.
+    public Optional<MemorySegment> getAsBytes(final LmdbTxn txn, final K key) {
+        try (final Scratch.Frame frame = txn.frame()) {
+            return getAsBytes(txn, serializeKey(frame, key));
         }
     }
 
-    /**
-     * Get the bytes of the value for the given key buffer. The returned {@link ByteBuffer} should ONLY
-     * by used while still inside the passed {@link Txn}, so if you need its contents outside of the
-     * txn you MUST copy it.
-     */
-    public Optional<ByteBuffer> getAsBytes(final Txn txn, final ByteBuffer keyBuffer) {
+    /// @param txn      The transaction.
+    /// @param keyBytes The key's bytes.
+    /// @return The bytes of the value for the key, if there is one. They belong to LMDB, so read them
+    /// only inside the transaction.
+    public Optional<MemorySegment> getAsBytes(final LmdbTxn txn, final MemorySegment keyBytes) {
         try {
-            final ByteBuffer valueBuffer = lmdbDbi.get(txn, keyBuffer);
+            final MemorySegment valueBytes = lmdbDbi.get(txn.txn(), keyBytes);
             if (LOGGER.isTraceEnabled()) {
                 LOGGER.trace("Get returned value [{}] for key [{}]",
-                        ByteBufferUtils.byteBufferInfo(valueBuffer),
-                        ByteBufferUtils.byteBufferInfo(keyBuffer));
+                        Segments.info(valueBytes),
+                        Segments.info(keyBytes));
             }
-
-            return Optional.ofNullable(valueBuffer);
+            return Optional.ofNullable(valueBytes);
         } catch (final RuntimeException e) {
             throw new RuntimeException(LogUtil.message("Error getting value for key [{}]",
-                    ByteBufferUtils.byteBufferInfo(keyBuffer)), e);
+                    Segments.info(keyBytes)), e);
         }
     }
 
-    /**
-     * Stream all entries found in keyRange in the order they are found in the DB.
-     *
-     * @param streamFunction A function to map a {@link Stream} to a return value T
-     * @return The result of the stream mapping function.
-     */
-    public <T> T streamEntries(final Txn txn,
-                               final BufferKeyRange keyRange,
+    /// Streams all entries in the key range, deserialised, in the range's order.
+    ///
+    /// @param txn            The transaction.
+    /// @param keyRange       The keys to visit.
+    /// @param streamFunction Maps the stream to a result. The stream is closed afterwards.
+    /// @param <T>            The type of the result.
+    /// @return The result of the stream function.
+    public <T> T streamEntries(final LmdbTxn txn,
+                               final KeyRange keyRange,
                                final Function<Stream<Entry<K, V>>, T> streamFunction) {
 
-        return streamEntriesAsBytes(txn, keyRange, entryStream -> {
-            final Stream<Entry<K, V>> deSerialisedStream = entryStream.map(keyVal -> {
-                final K key = deserializeKey(keyVal.key());
-                final V value = deserializeValue(keyVal.val());
-                return Map.entry(key, value);
-            });
-
-            return streamFunction.apply(deSerialisedStream);
-        });
+        return streamEntriesAsBytes(txn, keyRange, entryStream ->
+                streamFunction.apply(entryStream.map(this::deserializeKeyVal)));
     }
 
-    /**
-     * Get all entries found in keyRange in the order they are found in the DB.
-     *
-     * @return The result of the stream mapping function.
-     */
-    public SequencedMap<K, V> asSequencedMap(final Txn txn,
-                                             final BufferKeyRange keyRange) {
+    /// @param txn      The transaction.
+    /// @param keyRange The keys to visit.
+    /// @return All entries in the key range, deserialised, in the range's order.
+    public SequencedMap<K, V> asSequencedMap(final LmdbTxn txn,
+                                             final KeyRange keyRange) {
         return streamEntries(txn, keyRange, stream -> stream
                 .collect(Collectors.toMap(
                         Entry::getKey,
@@ -329,223 +219,205 @@ public abstract class AbstractLmdbDb<K, V>
                         LinkedHashMap::new)));
     }
 
-    /**
-     * Find the first entry matching the supplied key predicate in the supplied key range.
-     * Not very efficient as it will scan over all entries in the range (de-serialising
-     * each key as it goes) till it finds a match. Values only de-serialised if the keyPredicate
-     * is matched.
-     */
-    public Optional<Entry<K, V>> findFirstMatchingKey(final Txn txn,
-                                                      final BufferKeyRange keyRange,
+    /// Finds the first entry in the key range whose key matches. Deserialises every key it passes,
+    /// so it is not efficient; values are deserialised only for the match.
+    ///
+    /// @param txn          The transaction.
+    /// @param keyRange     The keys to search.
+    /// @param keyPredicate Tests each deserialised key.
+    /// @return The first matching entry, if any.
+    public Optional<Entry<K, V>> findFirstMatchingKey(final LmdbTxn txn,
+                                                      final KeyRange keyRange,
                                                       final Predicate<K> keyPredicate) {
 
         return streamEntriesAsBytes(txn, keyRange, entryStream ->
                 entryStream
-                        .map(keyVal ->
-                                Map.entry(deserializeKey(keyVal.key()), keyVal.val()))
+                        .map(keyVal -> Map.entry(deserializeKey(keyVal.key()), keyVal.val()))
                         .filter(entry -> keyPredicate.test(entry.getKey()))
-                        .map(entry -> Map.entry(
-                                entry.getKey(),
-                                deserializeValue(entry.getValue())))
+                        .map(entry -> Map.entry(entry.getKey(), deserializeValue(entry.getValue())))
                         .findFirst());
     }
 
-    /**
-     * Find the first entry matching the supplied key buffer predicate in the supplied key range.
-     * Only de-serialises matched entries.
-     */
-    public Optional<Entry<K, V>> findFirstMatchingKeyBytes(final Txn txn,
-                                                           final BufferKeyRange keyRange,
-                                                           final Predicate<ByteBuffer> keyPredicate) {
+    /// Finds the first entry in the key range whose key bytes match. Only the match is deserialised.
+    ///
+    /// @param txn          The transaction.
+    /// @param keyRange     The keys to search.
+    /// @param keyPredicate Tests each key's bytes, which are only valid during the call.
+    /// @return The first matching entry, if any.
+    public Optional<Entry<K, V>> findFirstMatchingKeyBytes(final LmdbTxn txn,
+                                                           final KeyRange keyRange,
+                                                           final Predicate<MemorySegment> keyPredicate) {
 
         return streamEntriesAsBytes(txn, keyRange, entryStream ->
                 entryStream
-                        .filter(keyVal ->
-                                keyPredicate.test(keyVal.key()))
+                        .filter(keyVal -> keyPredicate.test(keyVal.key()))
                         .map(this::deserializeKeyVal)
                         .findFirst());
     }
 
-    public <T> T streamEntriesAsBytes(final Txn txn,
-                                      final BufferKeyRange keyRange,
-                                      final Function<Stream<BufferKeyVal>, T> streamFunction) {
+    /// Streams the raw entries in the key range, in the range's order.
+    ///
+    /// @param txn            The transaction.
+    /// @param keyRange       The keys to visit.
+    /// @param streamFunction Maps the stream to a result. Each [KeyVal] is the same instance, holding
+    ///                       only the current entry, so use or copy it before the next.
+    /// @param <T>            The type of the result.
+    /// @return The result of the stream function.
+    public <T> T streamEntriesAsBytes(final LmdbTxn txn,
+                                      final KeyRange keyRange,
+                                      final Function<Stream<KeyVal>, T> streamFunction) {
 
-        try (final Stream<BufferKeyVal> stream = getLmdbDbi().stream(txn, keyRange)) {
+        try (final Stream<KeyVal> stream = lmdbDbi.stream(txn.txn(), keyRange)) {
             return streamFunction.apply(stream);
         }
     }
 
-    /**
-     * Apply the passes entryConsumer for each entry found in the keyRange.
-     */
-    public void forEachEntry(final Txn txn,
-                             final BufferKeyRange keyRange,
+    /// Passes each entry in the key range, deserialised, to the consumer.
+    ///
+    /// @param txn                   The transaction.
+    /// @param keyRange              The keys to visit.
+    /// @param keyValueTupleConsumer Receives each entry.
+    public void forEachEntry(final LmdbTxn txn,
+                             final KeyRange keyRange,
                              final Consumer<Entry<K, V>> keyValueTupleConsumer) {
 
         forEachEntryAsBytes(txn, keyRange, (key, val) ->
                 keyValueTupleConsumer.accept(Map.entry(deserializeKey(key), deserializeValue(val))));
     }
 
-    /**
-     * Apply the passes entryConsumer for all entries in key order
-     */
-    public void forEachEntry(final Txn txn,
+    /// Passes every entry, deserialised, to the consumer, in key order.
+    ///
+    /// @param txn                   The transaction.
+    /// @param keyValueTupleConsumer Receives each entry.
+    public void forEachEntry(final LmdbTxn txn,
                              final Consumer<Entry<K, V>> keyValueTupleConsumer) {
-
-        forEachEntryAsBytes(txn, (key, val) ->
-                keyValueTupleConsumer.accept(Map.entry(deserializeKey(key), deserializeValue(val))));
+        forEachEntry(txn, KeyRange.all(), keyValueTupleConsumer);
     }
 
     /// Passes the raw bytes of each entry in the key range, in the range's order, to the consumer.
     ///
     /// @param txn           The transaction to read in.
     /// @param keyRange      The keys to visit.
-    /// @param entryConsumer Receives each key and value. The buffers are read-only and only valid
+    /// @param entryConsumer Receives each key and value. They belong to LMDB and are only valid
     ///                      during the call, so copy them to keep them.
-    public void forEachEntryAsBytes(final Txn txn,
-                                    final BufferKeyRange keyRange,
-                                    final BiConsumer<ByteBuffer, ByteBuffer> entryConsumer) {
-        getLmdbDbi().forEach(txn, keyRange, entryConsumer);
+    public void forEachEntryAsBytes(final LmdbTxn txn,
+                                    final KeyRange keyRange,
+                                    final BiConsumer<MemorySegment, MemorySegment> entryConsumer) {
+        lmdbDbi.forEach(txn.txn(), keyRange, keyVal -> entryConsumer.accept(keyVal.key(), keyVal.val()));
     }
 
     /// Passes the raw bytes of every entry, in key order, to the consumer.
     ///
     /// @param txn           The transaction to read in.
-    /// @param entryConsumer Receives each key and value. The buffers are read-only and only valid
+    /// @param entryConsumer Receives each key and value. They belong to LMDB and are only valid
     ///                      during the call, so copy them to keep them.
-    public void forEachEntryAsBytes(final Txn txn,
-                                    final BiConsumer<ByteBuffer, ByteBuffer> entryConsumer) {
-        getLmdbDbi().forEach(txn, entryConsumer);
+    public void forEachEntryAsBytes(final LmdbTxn txn,
+                                    final BiConsumer<MemorySegment, MemorySegment> entryConsumer) {
+        forEachEntryAsBytes(txn, KeyRange.all(), entryConsumer);
     }
 
-    /**
-     * @return True if any entry exists with a key matching the passed key
-     */
+    /// Checks for the key in a new read transaction. Fails if called inside a transaction.
+    ///
+    /// @param key The key.
+    /// @return True if any entry exists with the key.
     public boolean exists(final K key) {
         return lmdbEnvironment.getWithReadTxn(txn ->
                 exists(txn, key));
     }
 
-    /**
-     * @return True if any entry exists with a key matching the passed key
-     */
-    public boolean exists(final Txn txn, final K key) {
-        try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer()) {
-            final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-            serializeKey(keyBuffer, key);
-            return exists(txn, keyBuffer);
+    /// @param txn The transaction.
+    /// @param key The key.
+    /// @return True if any entry exists with the key.
+    public boolean exists(final LmdbTxn txn, final K key) {
+        try (final Scratch.Frame frame = txn.frame()) {
+            return exists(txn, serializeKey(frame, key));
         }
     }
 
-    /**
-     * Scans over all entries till it finds a match, so not recommended for use on big tables.
-     * De-serialises each key as it goes.
-     * Intended for use when it is not possible to test a key without di-serialisation, e.g. when
-     * variable width serialisation is used.
-     *
-     * @return True if any entry exists that matches keyPredicate.
-     */
-    public boolean exists(final Txn txn, final Predicate<K> keyPredicate) {
+    /// Scans entries, last first, until a key matches, deserialising each key as it goes, so it is
+    /// not for big databases. For keys that cannot be tested without deserialising, e.g. those of
+    /// variable width.
+    ///
+    /// @param txn          The transaction.
+    /// @param keyPredicate Tests each deserialised key.
+    /// @return True if any key matches.
+    public boolean exists(final LmdbTxn txn, final Predicate<K> keyPredicate) {
         Objects.requireNonNull(keyPredicate);
-        boolean wasMatchFound = false;
-        try (final BufferCursorIterable iterable = getLmdbDbi().iterate(txn, BufferKeyRange.allBackward())) {
-            for (final BufferKeyVal keyValBuffer : iterable) {
-                final K key = deserializeKey(keyValBuffer.key());
-                if (keyPredicate.test(key)) {
-                    wasMatchFound = true;
-                    break;
+        try (final CursorIterable iterable = lmdbDbi.iterate(txn.txn(), KeyRange.allBackward())) {
+            for (final KeyVal keyVal : iterable) {
+                if (keyPredicate.test(deserializeKey(keyVal.key()))) {
+                    return true;
                 }
             }
         }
-        return wasMatchFound;
+        return false;
     }
 
-    /**
-     * @return True if any entry exists with a key matching the passed keyBuffer
-     */
-    public boolean exists(final Txn txn, final ByteBuffer keyBuffer) {
-        // It is debatable whether it is cheaper to use a cursor to see if
-        // the key exists or a get like this.
-        return lmdbDbi.get(txn, keyBuffer) != null;
+    /// @param txn      The transaction.
+    /// @param keyBytes The key's bytes.
+    /// @return True if any entry exists with the key.
+    public boolean exists(final LmdbTxn txn, final MemorySegment keyBytes) {
+        return lmdbDbi.get(txn.txn(), keyBytes) != null;
     }
 
+    /// Maps the value for the key in a new read transaction. Fails if called inside a transaction.
+    ///
+    /// @param key         The key, which must exist.
+    /// @param valueMapper Maps the deserialised value.
+    /// @param <T>         The type of the result.
+    /// @return The mapped value.
     public <T> T mapValue(final K key, final Function<V, T> valueMapper) {
-        return lmdbEnvironment.getWithReadTxn(txn -> {
-            try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer()) {
-
-                final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-                serializeKey(keyBuffer, key);
-                final ByteBuffer valueBuffer = lmdbDbi.get(txn, pooledKeyBuffer.getByteBuffer());
-                final V value = deserializeValue(valueBuffer);
-                return valueMapper.apply(value);
-            } catch (final RuntimeException e) {
-                throw new RuntimeException(LogUtil.message("Error getting key {}", key), e);
-            }
-        });
+        return lmdbEnvironment.getWithReadTxn(txn ->
+                valueMapper.apply(getExisting(txn, key)));
     }
 
+    /// Passes the value for the key, in a new read transaction, to the consumer. Fails if called
+    /// inside a transaction.
+    ///
+    /// @param key           The key, which must exist.
+    /// @param valueConsumer Receives the deserialised value.
     public void consumeValue(final K key, final Consumer<V> valueConsumer) {
-        lmdbEnvironment.doWithReadTxn(txn -> {
-            try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer()) {
-                final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-                serializeKey(keyBuffer, key);
-                final ByteBuffer valueBuffer = lmdbDbi.get(txn, keyBuffer);
-                final V value = deserializeValue(valueBuffer);
-                valueConsumer.accept(value);
-            } catch (final RuntimeException e) {
-                throw new RuntimeException(LogUtil.message("Error getting key {}", key), e);
-            }
-        });
+        lmdbEnvironment.doWithReadTxn(txn ->
+                valueConsumer.accept(getExisting(txn, key)));
     }
 
-    /**
-     * @param writeTxn
-     * @param key
-     * @param value
-     * @param overwriteExisting If true it will overwrite an existing entry with the same key. If false will
-     *                          not do anything if an existing entry exists. If the database has
-     *                          {@link DbiFlags#MDB_DUPSORT} set then you need to set this to true
-     *                          to put multiple values for the same key.
-     * @return
-     */
-    public PutOutcome put(final Txn writeTxn,
+    /// Puts the entry, as [#put(LmdbTxn, Object, Object, boolean, boolean)] without appending.
+    ///
+    /// @param writeTxn          The write transaction.
+    /// @param key               The key.
+    /// @param value             The value.
+    /// @param overwriteExisting Whether to replace an existing entry with the same key.
+    /// @return What happened.
+    public PutOutcome put(final LmdbTxn writeTxn,
                           final K key,
                           final V value,
                           final boolean overwriteExisting) {
         return put(writeTxn, key, value, overwriteExisting, false);
     }
 
-    /**
-     * @param writeTxn
-     * @param key
-     * @param value
-     * @param overwriteExisting If true it will overwrite an existing entry with the same key. If false will
-     *                          not do anything if an existing entry exists. If the database has
-     *                          {@link DbiFlags#MDB_DUPSORT} set then you need to set this to true
-     *                          to put multiple values for the same key.
-     * @param isAppending       Set this to true if you are sure the key is going on the end of the DB.
-     *                          Speeds up the put. If the key turns out not to be after the last key
-     *                          it is treated as a normal put, just without the speed up.
-     * @return
-     */
-    public PutOutcome put(final Txn writeTxn,
+    /// Puts the entry.
+    ///
+    /// @param writeTxn          The write transaction.
+    /// @param key               The key.
+    /// @param value             The value.
+    /// @param overwriteExisting If true it will overwrite an existing entry with the same key. If
+    ///                          false will not do anything if an existing entry exists. If the
+    ///                          database has [DbiFlags#MDB_DUPSORT] set then you need to set this to
+    ///                          true to put multiple values for the same key.
+    /// @param isAppending       Set this to true if you are sure the key is going on the end of the
+    ///                          DB. Speeds up the put. If the key turns out not to be after the last
+    ///                          key it is treated as a normal put, just without the speed up.
+    /// @return What happened.
+    public PutOutcome put(final LmdbTxn writeTxn,
                           final K key,
                           final V value,
                           final boolean overwriteExisting,
                           final boolean isAppending) {
-        try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer();
-                final PooledByteBuffer pooledValueBuffer = getPooledValueBuffer()) {
-
-            final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-            final ByteBuffer valueBuffer = pooledValueBuffer.getByteBuffer();
-
-            serializeKey(keyBuffer, key);
-            serializeValue(valueBuffer, value);
-
+        try (final Scratch.Frame frame = writeTxn.frame()) {
             return put(
                     writeTxn,
-                    keyBuffer,
-                    valueBuffer,
+                    serializeKey(frame, key),
+                    serializeValue(frame, value),
                     overwriteExisting,
                     isAppending);
         } catch (final RuntimeException e) {
@@ -553,51 +425,61 @@ public abstract class AbstractLmdbDb<K, V>
         }
     }
 
+    /// Puts the entry in a new write transaction. Fails if called inside a transaction.
+    ///
+    /// @param key               The key.
+    /// @param value             The value.
+    /// @param overwriteExisting Whether to replace an existing entry with the same key.
+    /// @return What happened.
     public PutOutcome put(final K key,
                           final V value,
                           final boolean overwriteExisting) {
-        return lmdbEnvironment.getWithWriteTxn(writeTxn -> {
-            try {
-                final PutOutcome putOutcome = put(writeTxn, key, value, overwriteExisting, false);
-                return putOutcome;
-            } catch (final RuntimeException e) {
-                throw new RuntimeException(LogUtil.message("Error putting key {}, value {}", key, value), e);
-            }
-        });
+        return put(key, value, overwriteExisting, false);
     }
 
-    /**
-     * This will fail if you are already inside a txn.
-     */
+    /// Puts the entry in a new write transaction. Fails if called inside a transaction.
+    ///
+    /// @param key               The key.
+    /// @param value             The value.
+    /// @param overwriteExisting Whether to replace an existing entry with the same key.
+    /// @param isAppending       Whether the key is known to go after every other.
+    /// @return What happened.
     public PutOutcome put(final K key,
                           final V value,
                           final boolean overwriteExisting,
                           final boolean isAppending) {
-        return lmdbEnvironment.getWithWriteTxn(writeTxn -> {
-            try {
-                final PutOutcome putOutcome = put(writeTxn, key, value, overwriteExisting, isAppending);
-                return putOutcome;
-            } catch (final RuntimeException e) {
-                throw new RuntimeException(LogUtil.message("Error putting key {}, value {}", key, value), e);
-            }
-        });
+        return lmdbEnvironment.getWithWriteTxn(writeTxn ->
+                put(writeTxn, key, value, overwriteExisting, isAppending));
     }
 
-    public PutOutcome put(final Txn writeTxn,
-                          final ByteBuffer keyBuffer,
-                          final ByteBuffer valueBuffer,
+    /// Puts the entry's bytes, without appending.
+    ///
+    /// @param writeTxn          The write transaction.
+    /// @param keyBytes          The key's bytes.
+    /// @param valueBytes        The value's bytes.
+    /// @param overwriteExisting Whether to replace an existing entry with the same key.
+    /// @return What happened.
+    public PutOutcome put(final LmdbTxn writeTxn,
+                          final MemorySegment keyBytes,
+                          final MemorySegment valueBytes,
                           final boolean overwriteExisting) {
-        return put(writeTxn, keyBuffer, valueBuffer, overwriteExisting, false);
+        return put(writeTxn, keyBytes, valueBytes, overwriteExisting, false);
     }
 
-    public PutOutcome put(final Txn writeTxn,
-                          final ByteBuffer keyBuffer,
-                          final ByteBuffer valueBuffer,
+    /// Puts the entry's bytes.
+    ///
+    /// @param writeTxn          The write transaction.
+    /// @param keyBytes          The key's bytes.
+    /// @param valueBytes        The value's bytes.
+    /// @param overwriteExisting Whether to replace an existing entry with the same key.
+    /// @param isAppending       Whether the key is known to go after every other.
+    /// @return What happened.
+    public PutOutcome put(final LmdbTxn writeTxn,
+                          final MemorySegment keyBytes,
+                          final MemorySegment valueBytes,
                           final boolean overwriteExisting,
                           final boolean isAppending) {
         try {
-            boolean didPutSucceed;
-
             // First try with nooverwrite flag so the put will fail if the key exists
             // For use cases with heavy updates to existing entries this two-step put is not ideal,
             // we would need some kind of flag to indicate if we care about what was there before or not.
@@ -605,165 +487,135 @@ public abstract class AbstractLmdbDb<K, V>
             final PutFlagSet initialPutFlags = isAppending
                     ? NO_OVERWRITE_AND_APPEND
                     : NO_OVERWRITE;
-            didPutSucceed = lmdbDbi.put(writeTxn, keyBuffer, valueBuffer, initialPutFlags);
+            boolean didPutSucceed = lmdbDbi.put(writeTxn.txn(), keyBytes, valueBytes, initialPutFlags);
 
             if (!didPutSucceed && isAppending) {
                 // LMDB refuses an MDB_APPEND put of a key that is not after the last key in the
                 // DB with the same result as for an existing key, so we can't tell which it was.
                 // Try again without MDB_APPEND so a key that is merely out of order is still put.
                 LOGGER.debug("Append put refused, retrying without MDB_APPEND");
-                didPutSucceed = lmdbDbi.put(writeTxn, keyBuffer, valueBuffer, NO_OVERWRITE);
+                didPutSucceed = lmdbDbi.put(writeTxn.txn(), keyBytes, valueBytes, NO_OVERWRITE);
             }
 
             final PutOutcome putOutcome;
             if (didPutSucceed) {
                 putOutcome = PutOutcome.newEntry();
+            } else if (overwriteExisting) {
+                // Already have an entry for this key, so try again without the no-overwrite flag.
+                // Can't use MDB_APPEND here as we know there is an existing value, which would make lmdb barf
+                putOutcome = lmdbDbi.put(writeTxn.txn(), keyBytes, valueBytes)
+                        ? PutOutcome.replacedEntry()
+                        : PutOutcome.failed();
             } else {
-                // Already have an entry for this key
-                if (overwriteExisting) {
-                    // Now try again without the overwrite flag set
-                    // Can't use MDB_APPEND here as we know there is an existing value, which would make lmdb barf
-                    didPutSucceed = lmdbDbi.put(writeTxn, keyBuffer, valueBuffer);
-
-                    putOutcome = didPutSucceed
-                            ? PutOutcome.replacedEntry()
-                            : PutOutcome.failed();
-                } else {
-                    putOutcome = PutOutcome.failed();
-                }
+                putOutcome = PutOutcome.failed();
             }
 
             if (LOGGER.isTraceEnabled()) {
                 LOGGER.trace("PutOutcome {} for key [{}], value [{}]",
                         putOutcome,
-                        ByteBufferUtils.byteBufferInfo(keyBuffer),
-                        ByteBufferUtils.byteBufferInfo(valueBuffer));
+                        Segments.info(keyBytes),
+                        Segments.info(valueBytes));
             }
-
             return putOutcome;
         } catch (final RuntimeException e) {
             throw new RuntimeException(LogUtil.message("Error putting key {}, value {}",
-                    ByteBufferUtils.byteBufferInfo(keyBuffer), ByteBufferUtils.byteBufferInfo(valueBuffer)), e);
+                    Segments.info(keyBytes), Segments.info(valueBytes)), e);
         }
     }
 
-    /**
-     * This will fail if you are already inside a txn.
-     */
+    /// Puts all the entries, replacing any with the same keys, in a new write transaction. Fails if
+    /// called inside a transaction.
+    ///
+    /// @param entries The entries.
     public void putAll(final Map<K, V> entries) {
-        lmdbEnvironment.doWithWriteTxn(writeTxn -> {
-            try {
+        lmdbEnvironment.doWithWriteTxn(writeTxn ->
                 entries.forEach((key, value) -> {
-                    try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer();
-                            final PooledByteBuffer pooledValueBuffer = getPooledValueBuffer()) {
-
-                        final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-                        final ByteBuffer valueBuffer = pooledValueBuffer.getByteBuffer();
-                        serializeKey(keyBuffer, key);
-                        serializeValue(valueBuffer, value);
-
-                        lmdbDbi.put(writeTxn, keyBuffer, valueBuffer);
-                    } catch (final Exception e) {
+                    try (final Scratch.Frame frame = writeTxn.frame()) {
+                        lmdbDbi.put(writeTxn.txn(), serializeKey(frame, key), serializeValue(frame, value));
+                    } catch (final RuntimeException e) {
                         throw new RuntimeException(LogUtil.message("Error putting key {}, value {}", key, value), e);
                     }
-                });
-            } catch (final RuntimeException e) {
-                throw new RuntimeException(LogUtil.message("Error putting {} entries", entries.size()), e);
-            }
-        });
+                }));
     }
 
-    /**
-     * Updates the value associated with the passed key using the valueBufferConsumer. A new {@link ByteBuffer}
-     * will be created from the current value and passed to valueBufferConsumer to mutate. This mutated buffer
-     * should be left in a state ready to be read, i.e. flipped.
-     * This method is intended for cases where you want to modify the value based on its current value, or
-     * you only want to modify part of it without (de)serialising the whole.
-     */
-    public void updateValue(final Txn writeTxn,
+    /// Updates the value for the key in place of deserialising and serialising all of it: the
+    /// consumer is given a writable copy of the current value to change, which is put only if it
+    /// differs. The value's size does not change.
+    ///
+    /// @param writeTxn      The write transaction.
+    /// @param key           The key, which must exist.
+    /// @param valueConsumer Changes the copy of the value.
+    public void updateValue(final LmdbTxn writeTxn,
                             final K key,
-                            final Consumer<ByteBuffer> valueBufferConsumer) {
+                            final Consumer<MemorySegment> valueConsumer) {
 
-        try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer()) {
-            final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-            serializeKey(keyBuffer, key);
-            updateValue(writeTxn, keyBuffer, valueBufferConsumer);
+        try (final Scratch.Frame frame = writeTxn.frame()) {
+            updateValue(writeTxn, serializeKey(frame, key), valueConsumer);
         }
     }
 
-    /**
-     * Updates the value associated with the passed key using the valueBufferConsumer. A new {@link ByteBuffer}
-     * will be populated from the current value and passed to valueBufferConsumer to mutate. This mutated buffer
-     * should be left in a state ready to be read, i.e. flipped.
-     * This method is intended for cases where you want to modify the value based on its current value, or
-     * you only want to modify part of it without (de)serialising the whole.
-     */
-    public void updateValue(final Txn writeTxn,
-                            final ByteBuffer keyBuffer,
-                            final Consumer<ByteBuffer> valueBufferConsumer) {
+    /// Updates the value for the key in place of deserialising and serialising all of it: the
+    /// consumer is given a writable copy of the current value to change, which is put only if it
+    /// differs. The value's size does not change.
+    ///
+    /// @param writeTxn      The write transaction.
+    /// @param keyBytes      The key's bytes, which must exist.
+    /// @param valueConsumer Changes the copy of the value.
+    public void updateValue(final LmdbTxn writeTxn,
+                            final MemorySegment keyBytes,
+                            final Consumer<MemorySegment> valueConsumer) {
         Preconditions.checkArgument(!writeTxn.isReadOnly());
 
-        try (final Cursor cursor = lmdbDbi.openCursor(writeTxn)) {
+        try (final Cursor cursor = lmdbDbi.openCursor(writeTxn.txn());
+                final Scratch.Frame frame = writeTxn.frame()) {
 
-            final boolean isFound = cursor.get(LmdbBuffers.segment(keyBuffer), GetOp.MDB_SET_KEY);
-            if (!isFound) {
+            if (!cursor.get(keyBytes, GetOp.MDB_SET_KEY)) {
                 throw new RuntimeException(LogUtil.message(
-                        "Expecting to find entry for {}", ByteBufferUtils.byteBufferInfo(keyBuffer)));
+                        "Expecting to find entry for {}", Segments.info(keyBytes)));
             }
-            final ByteBuffer valueBuf = LmdbBuffers.buffer(cursor.val());
+            final MemorySegment currentValue = cursor.val();
 
-            // We run LMDB in its default mode of read only mmaps so we cannot mutate the key/value
-            // bytebuffers.  Instead we must copy the content and put the replacement entry.
-            // We could run LMDB in MDB_WRITEMAP mode which allows mutation of the buffers (and
-            // thus avoids the buffer copy cost) but adds more risk of DB corruption. As we are not
-            // doing a high volume of value mutations read-only mode is a safer bet.
-            try (final PooledByteBuffer pooledValueBuffer = getPooledValueBuffer()) {
-                final ByteBuffer newValueBuf = pooledValueBuffer.getByteBuffer();
-                // First copy the current value as is
-                ByteBufferUtils.copy(valueBuf, newValueBuf);
+            // We run LMDB in its default mode of read only mmaps so we cannot mutate the value in
+            // place. Instead we copy it, let the consumer change the copy and put that.
+            final MemorySegment newValue = frame.allocate(currentValue.byteSize());
+            MemorySegment.copy(currentValue, 0, newValue, 0, currentValue.byteSize());
 
-                // Now use the consumer to update the contents of the buffer
-                valueBufferConsumer.accept(newValueBuf);
+            valueConsumer.accept(newValue);
 
-                // Only put if the buffer is different
-                if (!valueBuf.equals(newValueBuf)) {
-                    cursor.put(cursor.key(), LmdbBuffers.segment(newValueBuf), PutFlags.MDB_CURRENT);
-                } else {
-                    LOGGER.trace("put call skipped as buffers are the same");
-                }
+            // Only put if the value has changed
+            if (currentValue.mismatch(newValue) != -1) {
+                cursor.put(cursor.key(), newValue, PutFlags.MDB_CURRENT);
+            } else {
+                LOGGER.trace("put call skipped as values are the same");
             }
         }
     }
 
-    /**
-     * This will fail if you are already inside a txn.
-     *
-     * @see AbstractLmdbDb#updateValue(Txn, Object, Consumer)
-     */
-    public void updateValue(final K key, final Consumer<ByteBuffer> valueBufferConsumer) {
+    /// Updates the value for the key, as [#updateValue(LmdbTxn, Object, Consumer)], in a new write
+    /// transaction. Fails if called inside a transaction.
+    ///
+    /// @param key           The key, which must exist.
+    /// @param valueConsumer Changes the copy of the value.
+    public void updateValue(final K key, final Consumer<MemorySegment> valueConsumer) {
         lmdbEnvironment.doWithWriteTxn(writeTxn ->
-                updateValue(writeTxn, key, valueBufferConsumer));
+                updateValue(writeTxn, key, valueConsumer));
     }
 
-    /**
-     * This will fail if you are already inside a txn.
-     */
+    /// Deletes the entry in a new write transaction. Fails if called inside a transaction.
+    ///
+    /// @param key The key.
+    /// @return True if the entry was found and deleted.
     public boolean delete(final K key) {
-        return lmdbEnvironment.getWithWriteTxn(writeTxn -> {
-            try {
-                final boolean result = delete(writeTxn, key);
-                return result;
-            } catch (final RuntimeException e) {
-                throw new RuntimeException(LogUtil.message("Error deleting key {}", key), e);
-            }
-        });
+        return lmdbEnvironment.getWithWriteTxn(writeTxn ->
+                delete(writeTxn, key));
     }
 
-    public boolean delete(final Txn writeTxn, final K key) {
-        try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer()) {
-            final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-            serializeKey(keyBuffer, key);
-            final boolean result = lmdbDbi.delete(writeTxn, keyBuffer);
+    /// @param writeTxn The write transaction.
+    /// @param key      The key.
+    /// @return True if the entry was found and deleted.
+    public boolean delete(final LmdbTxn writeTxn, final K key) {
+        try (final Scratch.Frame frame = writeTxn.frame()) {
+            final boolean result = lmdbDbi.delete(writeTxn.txn(), serializeKey(frame, key));
             LOGGER.trace("delete({}) returned {}", key, result);
             return result;
         } catch (final RuntimeException e) {
@@ -771,80 +623,50 @@ public abstract class AbstractLmdbDb<K, V>
         }
     }
 
-    /**
-     * This will fail if you are already inside a txn.
-     */
-    public boolean delete(final ByteBuffer keyBuffer) {
-        return lmdbEnvironment.getWithWriteTxn(writeTxn -> {
-            try {
-                final boolean result = lmdbDbi.delete(writeTxn, keyBuffer);
-                if (LOGGER.isTraceEnabled()) {
-                    LOGGER.trace("delete({}) returned {}",
-                            ByteBufferUtils.byteBufferInfo(keyBuffer),
-                            result);
-                }
-                return result;
-            } catch (final RuntimeException e) {
-                throw new RuntimeException(LogUtil.message("Error deleting key {}",
-                        ByteBufferUtils.byteBufferInfo(keyBuffer)), e);
-            }
-        });
+    /// Deletes the entry in a new write transaction. Fails if called inside a transaction.
+    ///
+    /// @param keyBytes The key's bytes.
+    /// @return True if the entry was found and deleted.
+    public boolean delete(final MemorySegment keyBytes) {
+        return lmdbEnvironment.getWithWriteTxn(writeTxn ->
+                delete(writeTxn, keyBytes));
     }
 
-    /**
-     * Delete the entry with the passed keyBuffer.
-     *
-     * @return True if the entry was found and deleted.
-     */
-    public boolean delete(final Txn writeTxn, final ByteBuffer keyBuffer) {
+    /// @param writeTxn The write transaction.
+    /// @param keyBytes The key's bytes.
+    /// @return True if the entry was found and deleted.
+    public boolean delete(final LmdbTxn writeTxn, final MemorySegment keyBytes) {
         try {
-            final boolean result = lmdbDbi.delete(writeTxn, keyBuffer);
+            final boolean result = lmdbDbi.delete(writeTxn.txn(), keyBytes);
             if (LOGGER.isTraceEnabled()) {
-                LOGGER.trace("delete(txn, {}) returned {}", ByteBufferUtils.byteBufferInfo(keyBuffer), result);
+                LOGGER.trace("delete(txn, {}) returned {}", Segments.info(keyBytes), result);
             }
             return result;
         } catch (final RuntimeException e) {
             throw new RuntimeException(LogUtil.message("Error deleting key {}",
-                    ByteBufferUtils.byteBufferInfo(keyBuffer)), e);
+                    Segments.info(keyBytes)), e);
         }
     }
 
-    /**
-     * Drops all data in the database.
-     */
+    /// Drops all data in the database, in a new write transaction.
     public void drop() {
         lmdbEnvironment.doWithWriteTxn(this::drop);
     }
 
-    /**
-     * Drops all data in the database.
-     *
-     * @param writeTxn
-     */
-    public void drop(final Txn writeTxn) {
+    /// Drops all data in the database.
+    ///
+    /// @param writeTxn The write transaction.
+    public void drop(final LmdbTxn writeTxn) {
         LOGGER.debug("Dropping all data in database {}", dbName);
-        lmdbDbi.drop(writeTxn);
+        lmdbDbi.drop(writeTxn.txn());
     }
 
-    /**
-     * This will fail if you are already inside a txn.
-     */
+    /// Deletes the entries in a new write transaction. Fails if called inside a transaction.
+    ///
+    /// @param keys The keys.
     public void deleteAll(final Collection<K> keys) {
-        lmdbEnvironment.doWithWriteTxn(writeTxn -> {
-            try (final PooledByteBuffer pooledKeyBuffer = getPooledKeyBuffer()) {
-                keys.forEach(key -> {
-                    try {
-                        final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-                        serializeKey(keyBuffer, key);
-                        lmdbDbi.delete(writeTxn, keyBuffer);
-                    } catch (final Exception e) {
-                        throw new RuntimeException(LogUtil.message("Error deleting key {}", key), e);
-                    }
-                });
-            } catch (final RuntimeException e) {
-                throw new RuntimeException(LogUtil.message("Error deleting {} keys ", keys.size()), e);
-            }
-        });
+        lmdbEnvironment.doWithWriteTxn(writeTxn ->
+                keys.forEach(key -> delete(writeTxn, key)));
     }
 
     @Override
@@ -853,8 +675,8 @@ public abstract class AbstractLmdbDb<K, V>
     }
 
     @Override
-    public long getEntryCount(final Txn txn) {
-        return lmdbDbi.stat(txn).entries();
+    public long getEntryCount(final LmdbTxn txn) {
+        return lmdbDbi.stat(txn.txn()).entries();
     }
 
     @Override
@@ -862,40 +684,34 @@ public abstract class AbstractLmdbDb<K, V>
         return lmdbEnvironment.getWithReadTxn(this::getEntryCount);
     }
 
-    /**
-     * Dumps the contents of this database to the logger using the key/value
-     * serdes to de-serialise the data. Only for use at SMALL scale in tests.
-     */
+    /// Dumps the contents of this database using the key and value serdes. Only for small databases,
+    /// in tests.
     @Override
-    public void logDatabaseContents(final Txn txn, final Consumer<String> logEntryConsumer) {
+    public void logDatabaseContents(final LmdbTxn txn, final Consumer<String> logEntryConsumer) {
         LmdbUtils.logDatabaseContents(
                 lmdbEnvironment,
                 lmdbDbi,
                 txn,
-                keyBuffer -> deserializeKey(keyBuffer).toString(),
-                valueBuffer -> deserializeValue(valueBuffer).toString(),
+                keyBytes -> deserializeKey(keyBytes).toString(),
+                valueBytes -> deserializeValue(valueBytes).toString(),
                 logEntryConsumer);
     }
 
     @Override
-    public void logDatabaseContents(final Txn txn) {
+    public void logDatabaseContents(final LmdbTxn txn) {
         logRawDatabaseContents(txn, LOGGER::debug);
     }
 
-    /**
-     * Dumps all entries in the database to a single logger entry with one line per database entry.
-     * This could potentially return thousands of rows so is only intended for small scale use in
-     * testing. Entries are returned in the order they are held in the DB, e.g. a-z (unless the DB
-     * is configured with reverse keys). The keys/values are de-serialised and a toString() is applied
-     * to the resulting objects.
-     */
+    /// Dumps all entries in the database to a single logger entry with one line per database entry,
+    /// deserialised and converted with `toString()`, in key order. Only for small databases, in
+    /// tests.
     @Override
     public void logDatabaseContents(final Consumer<String> logEntryConsumer) {
         LmdbUtils.logDatabaseContents(
                 lmdbEnvironment,
                 lmdbDbi,
-                byteBuffer -> keySerde.deserialize(byteBuffer).toString(),
-                byteBuffer -> valueSerde.deserialize(byteBuffer).toString(),
+                keyBytes -> deserializeKey(keyBytes).toString(),
+                valueBytes -> deserializeValue(valueBytes).toString(),
                 logEntryConsumer);
     }
 
@@ -905,7 +721,7 @@ public abstract class AbstractLmdbDb<K, V>
     }
 
     @Override
-    public void logRawDatabaseContents(final Txn txn, final Consumer<String> logEntryConsumer) {
+    public void logRawDatabaseContents(final LmdbTxn txn, final Consumer<String> logEntryConsumer) {
         LmdbUtils.logRawDatabaseContents(
                 lmdbEnvironment,
                 lmdbDbi,
@@ -914,17 +730,12 @@ public abstract class AbstractLmdbDb<K, V>
     }
 
     @Override
-    public void logRawDatabaseContents(final Txn txn) {
+    public void logRawDatabaseContents(final LmdbTxn txn) {
         logRawDatabaseContents(txn, LOGGER::info);
     }
 
-    /**
-     * Dumps all entries in the database to a single logger entry with one line per database entry.
-     * This could potentially return thousands of rows so is only intended for small scale use in
-     * testing. Entries are returned in the order they are held in the DB, e.g. a-z (unless the DB
-     * is configured with reverse keys). The keys/values are output as hex representations of the
-     * byte values.
-     */
+    /// Dumps all entries in the database to a single logger entry with one line per database entry,
+    /// as hex, in key order. Only for small databases, in tests.
     @Override
     public void logRawDatabaseContents(final Consumer<String> logEntryConsumer) {
         LmdbUtils.logRawDatabaseContents(
@@ -938,51 +749,80 @@ public abstract class AbstractLmdbDb<K, V>
         logRawDatabaseContents(LOGGER::info);
     }
 
-    public K deserializeKey(final ByteBuffer keyBuffer) {
+    /// @param keyBytes The key's bytes.
+    /// @return The key.
+    public K deserializeKey(final MemorySegment keyBytes) {
         try {
-            return keySerde.deserialize(keyBuffer);
-        } catch (final Exception e) {
-            throw new RuntimeException(LogUtil.message("Error de-serialising key buffer [{}]: {}",
-                    ByteBufferUtils.byteBufferToHex(keyBuffer), e.getMessage()), e);
+            return keySerde.read(keyBytes);
+        } catch (final RuntimeException e) {
+            throw new RuntimeException(LogUtil.message("Error de-serialising key [{}]: {}",
+                    Segments.info(keyBytes), e.getMessage()), e);
         }
     }
 
-    public V deserializeValue(final ByteBuffer valueBuffer) {
+    /// @param valueBytes The value's bytes.
+    /// @return The value.
+    public V deserializeValue(final MemorySegment valueBytes) {
         try {
-            return valueSerde.deserialize(valueBuffer);
-        } catch (final Exception e) {
-            throw new RuntimeException(LogUtil.message("Error de-serialising value buffer [{}]: {}",
-                    ByteBufferUtils.byteBufferToHex(valueBuffer), e.getMessage()), e);
+            return valueSerde.read(valueBytes);
+        } catch (final RuntimeException e) {
+            throw new RuntimeException(LogUtil.message("Error de-serialising value [{}]: {}",
+                    Segments.info(valueBytes), e.getMessage()), e);
         }
     }
 
-    public Entry<K, V> deserializeKeyVal(final BufferKeyVal keyVal) {
+    /// @param keyVal An entry from an iteration.
+    /// @return The entry, deserialised.
+    public Entry<K, V> deserializeKeyVal(final KeyVal keyVal) {
         return Map.entry(deserializeKey(keyVal.key()), deserializeValue(keyVal.val()));
     }
 
-    public void serializeKey(final ByteBuffer keyBuffer, final K key) {
+    /// @param frame Where the bytes go.
+    /// @param key   The key.
+    /// @return The key's bytes.
+    public MemorySegment serializeKey(final Scratch.Frame frame, final K key) {
+        final MemorySegment keyBytes;
         try {
-            keySerde.serialize(keyBuffer, key);
-        } catch (final Exception e) {
+            keyBytes = keySerde.write(frame, key);
+        } catch (final RuntimeException e) {
             throw new RuntimeException(LogUtil.message("Error serialising key [{}]: {}",
                     key, e.getMessage()), e);
         }
+        if (keyBytes.byteSize() > maxKeySize) {
+            throw new RuntimeException(LogUtil.message(
+                    "The serialised form of key {} is {} bytes, more than LMDB's maximum of {}",
+                    key, keyBytes.byteSize(), maxKeySize));
+        }
+        return keyBytes;
     }
 
-    public void serializeValue(final ByteBuffer valueBuffer, final V value) {
+    /// @param frame Where the bytes go.
+    /// @param value The value.
+    /// @return The value's bytes.
+    public MemorySegment serializeValue(final Scratch.Frame frame, final V value) {
         try {
-            valueSerde.serialize(valueBuffer, value);
-        } catch (final Exception e) {
+            return valueSerde.write(frame, value);
+        } catch (final RuntimeException e) {
             throw new RuntimeException(LogUtil.message("Error serialising value [{}]: {}",
                     value, e.getMessage()), e);
         }
     }
 
-    public BufferCursorIterable iterate(final Txn txn) {
-        return lmdbDbi.iterate(txn);
+    /// @param txn The transaction.
+    /// @return An iteration over every entry, to close after use.
+    public CursorIterable iterate(final LmdbTxn txn) {
+        return lmdbDbi.iterate(txn.txn());
     }
 
-    public BufferCursorIterable iterate(final Txn txn, final BufferKeyRange range) {
-        return lmdbDbi.iterate(txn, range);
+    /// @param txn   The transaction.
+    /// @param range The keys to visit.
+    /// @return An iteration over the range, to close after use.
+    public CursorIterable iterate(final LmdbTxn txn, final KeyRange range) {
+        return lmdbDbi.iterate(txn.txn(), range);
+    }
+
+    private V getExisting(final LmdbTxn txn, final K key) {
+        return get(txn, key).orElseThrow(() ->
+                new RuntimeException(LogUtil.message("No value found for key {}", key)));
     }
 }

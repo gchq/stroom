@@ -19,11 +19,11 @@ package stroom.pipeline.refdata.store;
 import java.io.Serializable;
 import java.util.Objects;
 
-public class ByteBufferConsumerId implements Serializable {
+public class SegmentConsumerId implements Serializable {
 
     private final byte id;
 
-    public ByteBufferConsumerId(final byte id) {
+    public SegmentConsumerId(final byte id) {
         this.id = id;
     }
 
@@ -35,8 +35,8 @@ public class ByteBufferConsumerId implements Serializable {
         if (o == null || getClass() != o.getClass()) {
             return false;
         }
-        final ByteBufferConsumerId byteBufferConsumerId = (ByteBufferConsumerId) o;
-        return Objects.equals(id, byteBufferConsumerId.id);
+        final SegmentConsumerId segmentConsumerId = (SegmentConsumerId) o;
+        return Objects.equals(id, segmentConsumerId.id);
     }
 
     @Override

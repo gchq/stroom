@@ -26,7 +26,7 @@ import stroom.pipeline.refdata.store.RefDataValueProxy;
 import stroom.pipeline.refdata.store.RefDataValueProxyConsumerFactory;
 import stroom.pipeline.refdata.store.StringValue;
 import stroom.pipeline.refdata.store.offheapstore.RefDataValueProxyConsumer;
-import stroom.pipeline.refdata.store.offheapstore.TypedByteBuffer;
+import stroom.pipeline.refdata.store.offheapstore.TypedSegment;
 import stroom.planb.impl.data.value.TemporalState;
 import stroom.planb.impl.serde.val.ValSerdeUtil;
 import stroom.query.language.functions.Val;
@@ -38,7 +38,7 @@ import net.sf.saxon.trans.XPathException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -83,23 +83,23 @@ public class StateValueProxy implements RefDataValueProxy {
     @Override
     public Optional<RefDataValue> supplyValue() {
         return switch (state.val().type()) {
-            case XML -> Optional.of(new FastInfosetValue(ByteBuffer.wrap(((ValXml) state.val()).getBytes())));
+            case XML -> Optional.of(new FastInfosetValue(MemorySegment.ofArray(((ValXml) state.val()).getBytes())));
             case NULL -> Optional.of(NullValue.getInstance());
             default -> Optional.of(new StringValue(NullSafe.getOrElse(state, TemporalState::val, Val::toString, "")));
         };
     }
 
     @Override
-    public boolean consumeBytes(final Consumer<TypedByteBuffer> typedByteBufferConsumer) {
+    public boolean consumeBytes(final Consumer<TypedSegment> typedSegmentConsumer) {
         switch (state.val().type()) {
-            case XML -> typedByteBufferConsumer.accept(new TypedByteBuffer(
+            case XML -> typedSegmentConsumer.accept(new TypedSegment(
                     FastInfosetValue.TYPE_ID,
-                    ByteBuffer.wrap(((ValXml) state.val()).getBytes())));
+                    MemorySegment.ofArray(((ValXml) state.val()).getBytes())));
             case NULL -> {
             }
-            default -> typedByteBufferConsumer.accept(new TypedByteBuffer(
+            default -> typedSegmentConsumer.accept(new TypedSegment(
                     StringValue.TYPE_ID,
-                    ByteBuffer.wrap(ValSerdeUtil.getBytes(state.val()))));
+                    MemorySegment.ofArray(ValSerdeUtil.getBytes(state.val()))));
         }
         return true;
     }

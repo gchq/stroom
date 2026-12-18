@@ -17,12 +17,9 @@
 package stroom.pipeline.refdata.store.offheapstore.databases;
 
 
-import stroom.bytebuffer.ByteBufferPoolFactory;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
-import stroom.bytebuffer.PooledByteBufferOutputStream;
-import stroom.bytebuffer.PooledByteBufferOutputStream.Factory;
 import stroom.lmdb.EntryConsumer;
+import stroom.lmdb.LmdbTxn;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.BasicValueStoreHashAlgorithmImpl;
 import stroom.pipeline.refdata.store.FastInfosetValue;
 import stroom.pipeline.refdata.store.RefDataValue;
@@ -40,11 +37,12 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lmdbjava.KeyRange;
-import org.lmdbjava.Txn;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -64,13 +62,6 @@ class TestValueStoreDb extends AbstractStoreDbTest {
     private final RefDataValueSerdeFactory refDataValueSerdeFactory = new RefDataValueSerdeFactory();
     private final ValueStoreHashAlgorithm xxHashAlgorithm = new XxHashValueStoreHashAlgorithm();
     private final ValueStoreHashAlgorithm basicHashAlgorithm = new BasicValueStoreHashAlgorithmImpl();
-    private final ByteBufferPoolFactory byteBufferPoolFactory = new ByteBufferPoolFactory();
-    private final PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory = new Factory() {
-        @Override
-        public PooledByteBufferOutputStream create(final int initialCapacity) {
-            return new PooledByteBufferOutputStream(byteBufferPoolFactory.getByteBufferPool(), initialCapacity);
-        }
-    };
     private ValueStoreDb valueStoreDb = null;
     private ValueStoreHashAlgorithm currValueStoreHashAlgorithm;
 
@@ -80,22 +71,18 @@ class TestValueStoreDb extends AbstractStoreDbTest {
         // the default
         valueStoreDb = new ValueStoreDb(
                 refDataLmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
                 new ValueStoreKeySerde(),
                 new GenericRefDataValueSerde(refDataValueSerdeFactory),
-                xxHashAlgorithm,
-                pooledByteBufferOutputStreamFactory);
+                xxHashAlgorithm);
         currValueStoreHashAlgorithm = xxHashAlgorithm;
     }
 
     private void setupValueStoreDb(final ValueStoreHashAlgorithm valueStoreHashAlgorithm) {
         valueStoreDb = new ValueStoreDb(
                 refDataLmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
                 new ValueStoreKeySerde(),
                 new GenericRefDataValueSerde(refDataValueSerdeFactory),
-                valueStoreHashAlgorithm,
-                pooledByteBufferOutputStreamFactory);
+                valueStoreHashAlgorithm);
         currValueStoreHashAlgorithm = valueStoreHashAlgorithm;
     }
 
@@ -103,22 +90,19 @@ class TestValueStoreDb extends AbstractStoreDbTest {
         return currValueStoreHashAlgorithm;
     }
 
-    private ValueStoreKey getOrCreate(final Txn<ByteBuffer> writeTxn,
+    private ValueStoreKey getOrCreate(final LmdbTxn writeTxn,
                                       final RefDataValue refDataValue) {
-        try (final PooledByteBuffer valueStoreKeyPooledBuffer = valueStoreDb.getPooledKeyBuffer()) {
-            final StagingValue stagingValue = StagingValueSerde.convert(
-                    ByteBuffer::allocateDirect,
-                    getCurrValueStoreHashAlgorithm(),
-                    refDataValue);
-            final ByteBuffer valueStoreKeyBuffer = valueStoreDb.getOrCreateKey(
-                    writeTxn,
-                    stagingValue,
-                    valueStoreKeyPooledBuffer,
-                    EntryConsumer.doNothingConsumer(),
-                    EntryConsumer.doNothingConsumer());
+        final StagingValue stagingValue = StagingValueSerde.convert(
+                getCurrValueStoreHashAlgorithm(),
+                refDataValue);
+        final MemorySegment valueStoreKeyBuffer = valueStoreDb.getOrCreateKey(
+                writeTxn,
+                stagingValue,
+                Segments.HEAP_ALLOCATOR,
+                EntryConsumer.doNothingConsumer(),
+                EntryConsumer.doNothingConsumer());
 
-            return valueStoreDb.deserializeKey(valueStoreKeyBuffer);
-        }
+        return valueStoreDb.deserializeKey(valueStoreKeyBuffer);
     }
 
     @Test
@@ -309,24 +293,21 @@ class TestValueStoreDb extends AbstractStoreDbTest {
         lmdbEnv.doWithReadTxn(txn -> {
             // lookup our three entries
             valueToKeyMap.forEach((valueStr, valueStoreKey) -> {
-                valueStoreDb.getPooledKeyBuffer().doWithByteBuffer(keyBuffer -> {
-                    keySerde.serialize(keyBuffer, valueStoreKey);
-                    final ByteBuffer valueBuffer = valueStoreDb.getAsBytes(txn, keyBuffer).get();
-                    final RefDataValue val = refDataValueSerdeFactory.deserialize(valueBuffer, StringValue.TYPE_ID);
-                    assertThat(val).isInstanceOf(StringValue.class);
-                    assertThat(((StringValue) val).getValue()).isEqualTo(valueStr);
-                });
+                final MemorySegment keyBuffer = keySerde.write(Segments.HEAP_ALLOCATOR, valueStoreKey);
+                final MemorySegment valueBuffer = valueStoreDb.getAsBytes(txn, keyBuffer).get();
+                final RefDataValue val = refDataValueSerdeFactory.deserialize(valueBuffer, StringValue.TYPE_ID);
+                assertThat(val).isInstanceOf(StringValue.class);
+                assertThat(((StringValue) val).getValue()).isEqualTo(valueStr);
             });
 
             // now try and get a value that doesn't exist
-            valueStoreDb.getPooledKeyBuffer().doWithByteBuffer(keyBuffer -> {
-                keySerde.serialize(keyBuffer, new ValueStoreKey(123456, (short) 99));
-                final Optional<RefDataValue> optRefDataValue = valueStoreDb.get(
-                        txn,
-                        keyBuffer,
-                        StringValue.TYPE_ID);
-                assertThat(optRefDataValue).isEmpty();
-            });
+            final MemorySegment keyBuffer = keySerde.write(
+                    Segments.HEAP_ALLOCATOR, new ValueStoreKey(123456, (short) 99));
+            final Optional<RefDataValue> optRefDataValue = valueStoreDb.get(
+                    txn,
+                    keyBuffer,
+                    StringValue.TYPE_ID);
+            assertThat(optRefDataValue).isEmpty();
 
         });
     }
@@ -371,14 +352,12 @@ class TestValueStoreDb extends AbstractStoreDbTest {
         lmdbEnv.doWithReadTxn(txn -> {
             // lookup our entries
             final List<Integer> ids = new ArrayList<>();
-            valueStoreDb.getPooledKeyBuffer().doWithByteBuffer(keyBuffer -> {
-                valueToKeyMap.forEach((valueStr, valueStoreKey) -> {
-                    keySerde.serialize(keyBuffer, valueStoreKey);
-                    final ByteBuffer valueBuffer = valueStoreDb.getAsBytes(txn, keyBuffer).get();
-                    final RefDataValue val = refDataValueSerdeFactory.deserialize(valueBuffer, StringValue.TYPE_ID);
-                    assertThat(val).isInstanceOf(StringValue.class);
-                    assertThat(((StringValue) val).getValue()).isEqualTo(valueStr);
-                });
+            valueToKeyMap.forEach((valueStr, valueStoreKey) -> {
+                final MemorySegment keyBuffer = keySerde.write(Segments.HEAP_ALLOCATOR, valueStoreKey);
+                final MemorySegment valueBuffer = valueStoreDb.getAsBytes(txn, keyBuffer).get();
+                final RefDataValue val = refDataValueSerdeFactory.deserialize(valueBuffer, StringValue.TYPE_ID);
+                assertThat(val).isInstanceOf(StringValue.class);
+                assertThat(((StringValue) val).getValue()).isEqualTo(valueStr);
             });
         });
     }
@@ -390,12 +369,8 @@ class TestValueStoreDb extends AbstractStoreDbTest {
 
     @Test
     void testAreValueEqual_twoEqualFastInfosetValues_1() {
-        final ByteBuffer valBuff1 = ByteBuffer.allocateDirect(20);
-        valBuff1.put("value".getBytes());
-        valBuff1.flip();
-        final ByteBuffer valBuff2 = ByteBuffer.allocateDirect(20);
-        valBuff2.put("value".getBytes());
-        valBuff2.flip();
+        final MemorySegment valBuff1 = nativeBytes("value");
+        final MemorySegment valBuff2 = nativeBytes("value");
         final FastInfosetValue val1 = FastInfosetValue.wrap(valBuff1);
         final FastInfosetValue val2 = FastInfosetValue.wrap(valBuff2);
         doAreValuesEqualAssert(
@@ -406,17 +381,13 @@ class TestValueStoreDb extends AbstractStoreDbTest {
 
     @Test
     void testAreValueEqual_twoEqualFastInfosetValues_2() {
-        // Same value in both buffers but different size buffers and different positions
-        final ByteBuffer valBuff1 = ByteBuffer.allocateDirect(30);
-        valBuff1.put(5, "value".getBytes());
-        valBuff1.position(5);
-        valBuff1.limit(5 + "value".length());
-        LOGGER.info("valBuff1: {}", ByteBufferUtils.byteBufferInfo(valBuff1));
+        // Same value in both segments but one is a slice that starts part way into its memory
+        final MemorySegment valBuff1 = Arena.ofAuto().allocate(30).asSlice(5, "value".length());
+        valBuff1.copyFrom(MemorySegment.ofArray("value".getBytes(StandardCharsets.UTF_8)));
+        LOGGER.info("valBuff1: {}", Segments.info(valBuff1));
 
-        final ByteBuffer valBuff2 = ByteBuffer.allocateDirect(20);
-        valBuff2.put("value".getBytes());
-        valBuff2.flip();
-        LOGGER.info("valBuff2: {}", ByteBufferUtils.byteBufferInfo(valBuff2));
+        final MemorySegment valBuff2 = nativeBytes("value");
+        LOGGER.info("valBuff2: {}", Segments.info(valBuff2));
 
         final FastInfosetValue val1 = FastInfosetValue.wrap(valBuff1);
         final FastInfosetValue val2 = FastInfosetValue.wrap(valBuff2);
@@ -437,12 +408,8 @@ class TestValueStoreDb extends AbstractStoreDbTest {
 
     @Test
     void testAreValueEqual_twoDifferentFastInfosetValues() {
-        final ByteBuffer valBuff1 = ByteBuffer.allocateDirect(20);
-        valBuff1.put("value1".getBytes());
-        valBuff1.flip();
-        final ByteBuffer valBuff2 = ByteBuffer.allocateDirect(20);
-        valBuff2.put("value2".getBytes());
-        valBuff2.flip();
+        final MemorySegment valBuff1 = nativeBytes("value1");
+        final MemorySegment valBuff2 = nativeBytes("value2");
         final FastInfosetValue val1 = FastInfosetValue.wrap(valBuff1);
         final FastInfosetValue val2 = FastInfosetValue.wrap(valBuff2);
         doAreValuesEqualAssert(
@@ -456,12 +423,8 @@ class TestValueStoreDb extends AbstractStoreDbTest {
         setupValueStoreDb(new ConstantHashHashAlgorithm());
 
         // Hash collision so has to do equality on value
-        final ByteBuffer valBuff1 = ByteBuffer.allocateDirect(20);
-        valBuff1.put("value1".getBytes());
-        valBuff1.flip();
-        final ByteBuffer valBuff2 = ByteBuffer.allocateDirect(20);
-        valBuff2.put("value2".getBytes());
-        valBuff2.flip();
+        final MemorySegment valBuff1 = nativeBytes("value1");
+        final MemorySegment valBuff2 = nativeBytes("value2");
         final FastInfosetValue val1 = FastInfosetValue.wrap(valBuff1);
         final FastInfosetValue val2 = FastInfosetValue.wrap(valBuff2);
         doAreValuesEqualAssert(
@@ -474,8 +437,8 @@ class TestValueStoreDb extends AbstractStoreDbTest {
     void testAreValueEqual_notFound() {
         final StringValue value2 = StringValue.of("value2");
         final ValueStoreKey unknownValueStoreKey = new ValueStoreKey(123, (short) 0);
-        final ByteBuffer unknownValueStoreKeyBuffer = valueStoreDb.getPooledKeyBuffer().getByteBuffer();
-        valueStoreDb.serializeKey(unknownValueStoreKeyBuffer, unknownValueStoreKey);
+        final MemorySegment unknownValueStoreKeyBuffer = valueStoreDb.getKeySerde().write(
+                Segments.HEAP_ALLOCATOR, unknownValueStoreKey);
 
         final StagingValue stagingValue = convert(value2);
         lmdbEnv.doWithWriteTxn(writeTxn -> {
@@ -506,7 +469,7 @@ class TestValueStoreDb extends AbstractStoreDbTest {
             });
         });
 
-        final KeyRange<ByteBuffer> keyRangeAll = KeyRange.all();
+        final KeyRange keyRangeAll = KeyRange.all();
 
         final List<ValueStoreKey> output = lmdbEnv.getWithReadTxn(readTxn ->
                 valueStoreDb.streamEntries(readTxn, keyRangeAll, stream ->
@@ -526,8 +489,8 @@ class TestValueStoreDb extends AbstractStoreDbTest {
         lmdbEnv.doWithWriteTxn(writeTxn -> {
             final ValueStoreKey valueStoreKey1 = getOrCreate(writeTxn, value1);
 
-            final ByteBuffer valueStoreKeyBuffer = valueStoreDb.getPooledKeyBuffer().getByteBuffer();
-            valueStoreDb.serializeKey(valueStoreKeyBuffer, valueStoreKey1);
+            final MemorySegment valueStoreKeyBuffer = valueStoreDb.getKeySerde().write(
+                    Segments.HEAP_ALLOCATOR, valueStoreKey1);
 
             final StagingValue stagingValue = convert(value2);
 
@@ -537,7 +500,14 @@ class TestValueStoreDb extends AbstractStoreDbTest {
     }
 
     private StagingValue convert(final RefDataValue refDataValue) {
-        return StagingValueSerde.convert(ByteBuffer::allocateDirect, xxHashAlgorithm, refDataValue);
+        return StagingValueSerde.convert(xxHashAlgorithm, refDataValue);
+    }
+
+    private static MemorySegment nativeBytes(final String value) {
+        final byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        final MemorySegment segment = Arena.ofAuto().allocate(bytes.length);
+        segment.copyFrom(MemorySegment.ofArray(bytes));
+        return segment;
     }
 
 
@@ -547,7 +517,7 @@ class TestValueStoreDb extends AbstractStoreDbTest {
     private static class ConstantHashHashAlgorithm implements ValueStoreHashAlgorithm {
 
         @Override
-        public long hash(final ByteBuffer byteBuffer) {
+        public long hash(final MemorySegment bytes) {
             // Always return same hash
             return 0;
         }

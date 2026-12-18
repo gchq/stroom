@@ -16,7 +16,7 @@
 
 package stroom.pipeline.refdata.store;
 
-import stroom.pipeline.refdata.store.offheapstore.TypedByteBuffer;
+import stroom.pipeline.refdata.store.offheapstore.TypedSegment;
 import stroom.util.time.StroomDuration;
 
 import java.util.List;
@@ -78,7 +78,7 @@ public interface RefDataStore {
      */
     boolean consumeValueBytes(final MapDefinition mapDefinition,
                               final String key,
-                              final Consumer<TypedByteBuffer> valueBytesConsumer);
+                              final Consumer<TypedSegment> valueBytesConsumer);
 
     /**
      * Will initiate a new {@link RefDataLoader} for the passed {@link RefStreamDefinition} and effectiveTimeMs.

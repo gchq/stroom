@@ -22,7 +22,8 @@ import stroom.pipeline.refdata.store.offheapstore.ValueStoreKey;
 import com.google.inject.TypeLiteral;
 import org.junit.jupiter.api.Test;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -41,7 +42,7 @@ class TestValueStoreKeySerde extends AbstractSerdeTest<ValueStoreKey, ValueStore
     void testIncrementId() {
         final ValueStoreKey originalValueStoreKey = new ValueStoreKey(1234567L, (short) 123);
 
-        final ByteBuffer byteBuffer = serialize(originalValueStoreKey);
+        final MemorySegment byteBuffer = serialize(originalValueStoreKey);
 
         ValueStoreKeySerde.incrementId(byteBuffer);
 
@@ -57,13 +58,11 @@ class TestValueStoreKeySerde extends AbstractSerdeTest<ValueStoreKey, ValueStore
 
         final ValueStoreKeySerde serde = new ValueStoreKeySerde();
 
-        final ByteBuffer byteBuffer = ByteBuffer.allocateDirect(serde.getBufferCapacity());
-
-        serde.serialize(byteBuffer, originalValueStoreKey);
+        final MemorySegment byteBuffer = serde.write(Arena.ofAuto(), originalValueStoreKey);
 
         ValueStoreKeySerde.updateId(byteBuffer, (short) 456);
 
-        final ValueStoreKey newValueStoreKey = serde.deserialize(byteBuffer);
+        final ValueStoreKey newValueStoreKey = serde.read(byteBuffer);
 
         assertThat(newValueStoreKey.getValueHashCode()).isEqualTo(originalValueStoreKey.getValueHashCode());
         assertThat(newValueStoreKey.getUniqueId()).isEqualTo((short) 456);
@@ -76,8 +75,7 @@ class TestValueStoreKeySerde extends AbstractSerdeTest<ValueStoreKey, ValueStore
 
         final ValueStoreKeySerde serde = new ValueStoreKeySerde();
 
-        final ByteBuffer byteBuffer = ByteBuffer.allocateDirect(serde.getBufferCapacity());
-        serde.serialize(byteBuffer, originalValueStoreKey);
+        final MemorySegment byteBuffer = serde.write(Arena.ofAuto(), originalValueStoreKey);
 
         final short extractedId = ValueStoreKeySerde.extractId(byteBuffer);
 

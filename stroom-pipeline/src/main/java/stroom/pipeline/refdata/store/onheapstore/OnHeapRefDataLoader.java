@@ -16,8 +16,8 @@
 
 package stroom.pipeline.refdata.store.onheapstore;
 
-import stroom.bytebuffer.ByteBufferUtils;
 import stroom.lmdb.PutOutcome;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.FastInfosetValue;
 import stroom.pipeline.refdata.store.MapDefinition;
 import stroom.pipeline.refdata.store.NullValue;
@@ -36,7 +36,7 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.Range;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -367,22 +367,21 @@ class OnHeapRefDataLoader implements RefDataLoader {
                 case NullValue.TYPE_ID -> NullValue.getInstance();
                 case StringValue.TYPE_ID -> new StringValue(stagingValueOutputStream);
                 case FastInfosetValue.TYPE_ID -> {
-                    final ByteBuffer heapBuffer = ByteBuffer.allocate(stagingValueOutputStream.getValueBuffer()
-                            .remaining());
-                    ByteBufferUtils.copy(stagingValueOutputStream.getValueBuffer(), heapBuffer);
+                    // The stream's bytes are reused for the next value, so copy them
+                    final MemorySegment heapBytes = Segments.heapCopy(
+                            stagingValueOutputStream.getValueBytes());
                     yield new FastInfosetValue(
-                            heapBuffer,
+                            heapBytes,
                             stagingValueOutputStream.getValueHashCode(),
                             stagingValueOutputStream.getValueStoreHashAlgorithm());
                 }
                 default -> throw new RuntimeException("Unexpected type " + typeId);
             };
         } else if (newRefDataValue instanceof final FastInfosetValue fastInfosetValue) {
-            // FastInfosetValue may contain a buffer that is reused, so we need to copy
-            // it into a new heap buffer
-            LOGGER.debug("Copying fastInfosetValue to a heap based buffer");
-            newRefDataValue = fastInfosetValue.copy(() ->
-                    ByteBuffer.allocate(fastInfosetValue.size()));
+            // FastInfosetValue may hold memory that is reused, so we need to copy
+            // it onto the heap
+            LOGGER.debug("Copying fastInfosetValue to the heap");
+            newRefDataValue = fastInfosetValue.copy();
         }
 
         if (LOGGER.isDebugEnabled()) {

@@ -16,10 +16,10 @@
 
 package stroom.pipeline.refdata.store.onheapstore;
 
-import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.FastInfosetValue;
 import stroom.pipeline.refdata.store.RefDataValue;
-import stroom.pipeline.refdata.store.offheapstore.FastInfosetByteBufferConsumer;
+import stroom.pipeline.refdata.store.offheapstore.FastInfosetSegmentConsumer;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -28,28 +28,25 @@ import stroom.util.shared.NullSafe;
 import net.sf.saxon.event.PipelineConfiguration;
 import net.sf.saxon.event.Receiver;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
 public class FastInfosetValueConsumer implements RefDataValueConsumer {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FastInfosetValueConsumer.class);
 
-    private final FastInfosetByteBufferConsumer fastInfosetByteBufferConsumer;
+    private final FastInfosetSegmentConsumer fastInfosetSegmentConsumer;
 
     public FastInfosetValueConsumer(final Receiver receiver,
                                     final PipelineConfiguration pipelineConfiguration) {
-        this.fastInfosetByteBufferConsumer = new FastInfosetByteBufferConsumer(receiver, pipelineConfiguration);
+        this.fastInfosetSegmentConsumer = new FastInfosetSegmentConsumer(receiver, pipelineConfiguration);
     }
 
     @Override
     public void consume(final RefDataValue refDataValue) {
         if (refDataValue instanceof final FastInfosetValue fastInfosetValue) {
-            // Duplicate to save altering the limit/pos for other users of this buffer
-            final ByteBuffer valueByteBuffer = fastInfosetValue.getByteBuffer().duplicate();
-            LOGGER.trace(() -> LogUtil.message(
-                    "Consuming {}", ByteBufferUtils.byteBufferInfo(valueByteBuffer)));
-
-            fastInfosetByteBufferConsumer.consumeBytes(valueByteBuffer);
+            final MemorySegment valueBytes = fastInfosetValue.getBytes();
+            LOGGER.trace(() -> LogUtil.message("Consuming {}", Segments.info(valueBytes)));
+            fastInfosetSegmentConsumer.consumeBytes(valueBytes);
         } else {
             throw new RuntimeException(LogUtil.message("Expecting refDataValue of type {} to be {}",
                     NullSafe.get(refDataValue, Object::getClass, Class::getName),

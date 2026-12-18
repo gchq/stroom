@@ -16,12 +16,10 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
-import stroom.bytebuffer.PooledByteBufferPair;
 import stroom.docstore.shared.DocRefUtil;
 import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
+import stroom.lmdb.LmdbTxn;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.ReferenceDataConfig;
 import stroom.pipeline.refdata.store.AbstractRefDataStore;
 import stroom.pipeline.refdata.store.MapDefinition;
@@ -60,12 +58,10 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.validation.constraints.NotNull;
 import org.apache.commons.lang3.mutable.MutableLong;
-import org.lmdbjava.CursorIterable;
 import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.KeyRange;
-import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -117,14 +113,12 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
     // For synchronising access to the data belonging to a MapDefinition
     private final Striped<Lock> refStreamDefStripedReentrantLock;
 
-    private final ByteBufferPool byteBufferPool;
     private final String storeName;
 
     @Inject
     RefDataOffHeapStore(@Assisted final RefDataLmdbEnv lmdbEnvironment,
                         final OffHeapRefDataLoader.Factory offHeapRefDataLoaderFactory,
                         final Provider<ReferenceDataConfig> referenceDataConfigProvider,
-                        final ByteBufferPool byteBufferPool,
                         final KeyValueStoreDb.Factory keyValueStoreDbFactory,
                         final RangeStoreDb.Factory rangeStoreDbFactory,
                         final RefDataValueConverter refDataValueConverter,
@@ -143,7 +137,6 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
         this.keyValueStoreDb = keyValueStoreDbFactory.create(lmdbEnvironment);
         this.rangeStoreDb = rangeStoreDbFactory.create(lmdbEnvironment);
         this.processingInfoDb = processingInfoDbFactory.create(lmdbEnvironment);
-        this.byteBufferPool = byteBufferPool;
         this.valueStore = valueStoreFactory.create(lmdbEnvironment);
         this.mapDefinitionUIDStore = mapDefinitionUIDStoreFactory.create(lmdbEnvironment);
 
@@ -159,7 +152,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
 
         final Instant startTime = Instant.now();
 
-        final Predicate<ByteBuffer> isPurgeablePredicate =
+        final Predicate<MemorySegment> isPurgeablePredicate =
                 RefDataProcessingInfoSerde.createProcessingStatePredicate(
                         ProcessingState.LOAD_IN_PROGRESS,
                         ProcessingState.PURGE_IN_PROGRESS,
@@ -175,27 +168,23 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
         if (!purgeableRefStreamDefs.isEmpty()) {
             final AtomicReference<PurgeCounts> purgeCountsRef = new AtomicReference<>(PurgeCounts.ZERO);
             for (final Entry<RefStreamDefinition, RefDataProcessingInfo> entry : purgeableRefStreamDefs) {
-                try (final PooledByteBuffer refStreamDefPooledBuf = processingInfoDb.getPooledKeyBuffer()) {
-                    final RefStreamDefinition refStreamDefinition = entry.getKey();
-                    final RefDataProcessingInfo refDataProcessingInfo = entry.getValue();
-                    final Supplier<String> msgSupplier = () -> LogUtil.message(
-                            "Purging partially loaded/purged reference stream {}:{} with state {} in store '{}'",
-                            refStreamDefinition.getStreamId(),
-                            refStreamDefinition.getPartNumber(),
-                            refDataProcessingInfo.getProcessingState(),
-                            storeName);
-                    taskContextFactory.current().info(msgSupplier);
-                    LOGGER.info(msgSupplier);
-                    processingInfoDb.serializeKey(refStreamDefPooledBuf.getByteBuffer(), refStreamDefinition);
+                final RefStreamDefinition refStreamDefinition = entry.getKey();
+                final RefDataProcessingInfo refDataProcessingInfo = entry.getValue();
+                final Supplier<String> msgSupplier = () -> LogUtil.message(
+                        "Purging partially loaded/purged reference stream {}:{} with state {} in store '{}'",
+                        refStreamDefinition.getStreamId(),
+                        refStreamDefinition.getPartNumber(),
+                        refDataProcessingInfo.getProcessingState(),
+                        storeName);
+                taskContextFactory.current().info(msgSupplier);
+                LOGGER.info(msgSupplier);
+                // Need to recheck the state under lock in case it has changed
+                final RefStreamPurgeCounts refStreamPurgeCounts = purgeRefStreamIfEligible(
+                        isPurgeablePredicate,
+                        refStreamDefinitionKey(refStreamDefinition),
+                        refStreamDefinition);
 
-                    // Need to recheck the state under lock in case it has changed
-                    final RefStreamPurgeCounts refStreamPurgeCounts = purgeRefStreamIfEligible(
-                            isPurgeablePredicate,
-                            refStreamDefPooledBuf.getByteBuffer(),
-                            refStreamDefinition);
-
-                    purgeCountsRef.set(purgeCountsRef.get().increment(refStreamPurgeCounts));
-                }
+                purgeCountsRef.set(purgeCountsRef.get().increment(refStreamPurgeCounts));
                 if (Thread.currentThread().isInterrupted()) {
                     LOGGER.debug("Thread interrupted during ");
                 }
@@ -215,8 +204,8 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
     }
 
     private List<Entry<RefStreamDefinition, RefDataProcessingInfo>> getInvalidStreams(
-            final Txn<ByteBuffer> writeTxn,
-            final Predicate<ByteBuffer> partialLoadProgressPredicate) {
+            final LmdbTxn writeTxn,
+            final Predicate<MemorySegment> partialLoadProgressPredicate) {
 
         final List<Entry<RefStreamDefinition, RefDataProcessingInfo>> invalidStreams =
                 processingInfoDb.streamEntriesAsBytes(
@@ -326,27 +315,19 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
         // to do a lookup in the keyValue or rangeValue stores. The resulting
         // value store key buffer can then be used to get the actual value.
         // The value is then deserialised while still inside the txn.
-        try (final PooledByteBuffer valueStoreKeyPooledBufferClone = valueStore.getPooledKeyBuffer()) {
-            final Optional<RefDataValue> optionalRefDataValue =
-                    lmdbEnvironment.getWithReadTxn(readTxn ->
-                            // Perform the lookup with the map+key. The returned value (if found)
-                            // is the key of the ValueStore, which we can use to find the actual
-                            // value.
-                            getValueStoreKey(readTxn, mapDefinition, key)
-                                    .flatMap(valueStoreKeyBuffer -> {
-                                        // we are going to use the valueStoreKeyBuffer as a key in multiple
-                                        // get() calls so need to clone it first.
-                                        final ByteBuffer valueStoreKeyBufferClone =
-                                                valueStoreKeyPooledBufferClone.getByteBuffer();
-                                        ByteBufferUtils.copy(valueStoreKeyBuffer, valueStoreKeyBufferClone);
-                                        return Optional.of(valueStoreKeyBufferClone);
-                                    })
-                                    .flatMap(valueStoreKeyBuffer ->
-                                            valueStore.get(readTxn, valueStoreKeyBuffer)));
+        // The value store key belongs to LMDB but stays valid for the read txn, so it can be
+        // used as the key of further gets without copying it.
+        final Optional<RefDataValue> optionalRefDataValue =
+                lmdbEnvironment.getWithReadTxn(readTxn ->
+                        // Perform the lookup with the map+key. The returned value (if found)
+                        // is the key of the ValueStore, which we can use to find the actual
+                        // value.
+                        getValueStoreKey(readTxn, mapDefinition, key)
+                                .flatMap(valueStoreKeyBytes ->
+                                        valueStore.get(readTxn, valueStoreKeyBytes)));
 
-            LOGGER.trace("getValue({}, {}) - {}", mapDefinition, key, optionalRefDataValue);
-            return optionalRefDataValue;
-        }
+        LOGGER.trace("getValue({}, {}) - {}", mapDefinition, key, optionalRefDataValue);
+        return optionalRefDataValue;
     }
 
     @Override
@@ -376,7 +357,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
         });
     }
 
-    private Optional<ByteBuffer> getValueStoreKey(final Txn<ByteBuffer> readTxn,
+    private Optional<MemorySegment> getValueStoreKey(final LmdbTxn readTxn,
                                                   final MapDefinition mapDefinition,
                                                   final String key) {
         LOGGER.trace("getValueStoreKey({}, {})", mapDefinition, key);
@@ -385,7 +366,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
         // will be hit MANY times for the same entry
         final Optional<UID> optMapUid = mapDefinitionUIDStore.get(readTxn, mapDefinition);
 
-        Optional<ByteBuffer> optValueStoreKeyBuffer;
+        Optional<MemorySegment> optValueStoreKeyBuffer;
         if (optMapUid.isPresent()) {
             LOGGER.trace("Found map UID {}", optMapUid);
             //do the lookup in the kv store first
@@ -435,35 +416,25 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
     @Override
     public boolean consumeValueBytes(final MapDefinition mapDefinition,
                                      final String key,
-                                     final Consumer<TypedByteBuffer> valueBytesConsumer) {
+                                     final Consumer<TypedSegment> valueBytesConsumer) {
 
         // lookup the passed mapDefinition and key and if a valueStoreKey is found use that to
         // lookup the value in the value store, passing the actual value part to the consumer.
         // The consumer gets only the value, not the type or ref count and has to understand how
         // to interpret the bytes in the buffer
 
-        try (final PooledByteBuffer valueStoreKeyPooledBufferClone = valueStore.getPooledKeyBuffer()) {
-            final boolean wasValueFound = lmdbEnvironment.getWithReadTxn(txn ->
-                    getValueStoreKey(txn, mapDefinition, key)
-                            .flatMap(valueStoreKeyBuffer -> {
-                                // we are going to use the valueStoreKeyBuffer as a key in multiple
-                                // get() calls so need to clone it first.
-                                final ByteBuffer valueStoreKeyBufferClone =
-                                        valueStoreKeyPooledBufferClone.getByteBuffer();
-                                ByteBufferUtils.copy(valueStoreKeyBuffer, valueStoreKeyBufferClone);
-                                return Optional.of(valueStoreKeyBufferClone);
-                            })
-                            .flatMap(valueStoreKeyBuf ->
-                                    valueStore.getTypedValueBuffer(txn, valueStoreKeyBuf))
-                            .map(valueBuf -> {
-                                valueBytesConsumer.accept(valueBuf);
-                                return true;
-                            })
-                            .orElse(false));
+        final boolean wasValueFound = lmdbEnvironment.getWithReadTxn(txn ->
+                getValueStoreKey(txn, mapDefinition, key)
+                        .flatMap(valueStoreKeyBytes ->
+                                valueStore.getTypedValueBytes(txn, valueStoreKeyBytes))
+                        .map(typedValue -> {
+                            valueBytesConsumer.accept(typedValue);
+                            return true;
+                        })
+                        .orElse(false));
 
-            LOGGER.trace("consumeValueBytes({}, {}) - {}", mapDefinition, key, wasValueFound);
-            return wasValueFound;
-        }
+        LOGGER.trace("consumeValueBytes({}, {}) - {}", mapDefinition, key, wasValueFound);
+        return wasValueFound;
     }
 
     @Override
@@ -489,13 +460,12 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
 
         final AtomicReference<PurgeCounts> countsRef = new AtomicReference<>(PurgeCounts.zero());
 
-        try (final PooledByteBuffer refStreamDefPooledBuf = processingInfoDb.getPooledKeyBuffer()) {
-
+        try {
             final Predicate<RefStreamDefinition> refStreamDefinitionPredicate = refStreamDef ->
                     refStreamDef.getStreamId() == refStreamId && refStreamDef.getPartIndex() == partIndex;
 
             // Initially we scan the whole range but as we find stuff we move the start key
-            final AtomicReference<KeyRange<ByteBuffer>> keyRangeRef = new AtomicReference<>(KeyRange.all());
+            final AtomicReference<KeyRange> keyRangeRef = new AtomicReference<>(KeyRange.all());
             boolean wasMatchFound;
             do {
                 // Allow for task termination
@@ -519,17 +489,17 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
                     final RefStreamDefinition refStreamDefinition = optEntry.get().getKey();
                     LOGGER.debug("refStreamDefinition: {}", refStreamDefinition);
 
-                    processingInfoDb.serializeKey(refStreamDefPooledBuf.getByteBuffer(), refStreamDefinition);
-                    // Make the next iteration start just after this entry. The purge below only
-                    // reads the buffer, so it still holds this key when the next iteration seeks.
+                    // Make the next iteration start just after this entry. The key is on the heap as it
+                    // outlives any one txn.
+                    final MemorySegment refStreamDefinitionKey = refStreamDefinitionKey(refStreamDefinition);
                     keyRangeRef.set(KeyRange.builder()
-                            .startExclusive(refStreamDefPooledBuf.getByteBuffer())
+                            .startExclusive(refStreamDefinitionKey)
                             .build());
 
                     // Always true predicate as there is no condition on the processing info
                     final RefStreamPurgeCounts refStreamPurgeCounts = purgeRefStreamIfEligible(
-                            byteBuffer -> true,
-                            refStreamDefPooledBuf.getByteBuffer(),
+                            processingInfoBytes -> true,
+                            refStreamDefinitionKey,
                             refStreamDefinition);
 
                     // aggregate the counts
@@ -677,17 +647,16 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
                 purgeAge.getDuration(),
                 purgeCutOffTime);
 
-        try (final PooledByteBuffer accessTimeThresholdPooledBuf = getAccessTimeCutOffBuffer(purgeCutOffTime);
-                final PooledByteBufferPair procInfoPooledBufferPair = processingInfoDb.getPooledBufferPair()) {
+        try {
+            // Reference is initially empty so we will scan from the beginning of the DB. It holds
+            // the key on the heap as it outlives any one txn.
+            final AtomicReference<MemorySegment> currRefStreamDefKeyRef = new AtomicReference<>();
+            final long accessTimeThresholdMs = purgeCutOffTime.toEpochMilli();
 
-            // Reference is initially empty so we will scan from the beginning of the DB
-            final AtomicReference<ByteBuffer> currRefStreamDefBufRef = new AtomicReference<>();
-            final ByteBuffer accessTimeThresholdBuf = accessTimeThresholdPooledBuf.getByteBuffer();
-
-            final Predicate<ByteBuffer> accessTimePredicate = processingInfoBuffer ->
+            final Predicate<MemorySegment> accessTimePredicate = processingInfoBytes ->
                     !RefDataProcessingInfoSerde.wasAccessedAfter(
-                            processingInfoBuffer,
-                            accessTimeThresholdBuf);
+                            processingInfoBytes,
+                            accessTimeThresholdMs);
 
             boolean wasMatchFound;
             do {
@@ -701,8 +670,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
                 // With a read txn scan over all the proc info entries to find the next one that is ready for purge
                 final Optional<RefStreamDefinition> optRefStreamDef = lmdbEnvironment.getWithReadTxn(readTxn ->
                         findNextRefStreamDef(
-                                procInfoPooledBufferPair,
-                                currRefStreamDefBufRef,
+                                currRefStreamDefKeyRef,
                                 accessTimePredicate,
                                 readTxn));
 
@@ -712,7 +680,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
 
                     final RefStreamPurgeCounts refStreamPurgeCounts = purgeRefStreamIfEligible(
                             accessTimePredicate,
-                            currRefStreamDefBufRef.get(),
+                            currRefStreamDefKeyRef.get(),
                             refStreamDefinition);
 
                     // aggregate the counts
@@ -819,8 +787,8 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
     }
 
     private RefStreamPurgeCounts purgeRefStreamIfEligible(
-            final Predicate<ByteBuffer> processingInfoBufferPredicate,
-            final ByteBuffer refStreamDefinitionBuf,
+            final Predicate<MemorySegment> processingInfoPredicate,
+            final MemorySegment refStreamDefinitionKey,
             final RefStreamDefinition refStreamDefinition) {
         final TaskContext taskContext = taskContextFactory.current();
 
@@ -847,33 +815,33 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
 
                     // We now hold an open write txn so re-fetch the processing info in case something has
                     // changed between our first read and now
-                    final Optional<ByteBuffer> optRefDataProcInfoBuf = processingInfoDb.getAsBytes(
-                            batchingWriteTxn.getTxn(), refStreamDefinitionBuf);
+                    final Optional<MemorySegment> optRefDataProcInfoBytes = processingInfoDb.getAsBytes(
+                            batchingWriteTxn.getTxn(), refStreamDefinitionKey);
 
-                    if (optRefDataProcInfoBuf.isPresent()) {
-                        final ByteBuffer refDataProcessingInfoBuffer = optRefDataProcInfoBuf.get();
+                    if (optRefDataProcInfoBytes.isPresent()) {
+                        final MemorySegment refDataProcessingInfoBytes = optRefDataProcInfoBytes.get();
 
-                        LOGGER.debug(() -> LogUtil.message("refStreamDefinition: {}",
-                                processingInfoDb.deserializeKey(refDataProcessingInfoBuffer)));
+                        LOGGER.debug("refStreamDefinition: {}", refStreamDefinition);
 
                         // Test the predicate to ensure we can purge it
-                        if (processingInfoBufferPredicate.test(refDataProcessingInfoBuffer)) {
+                        if (processingInfoPredicate.test(refDataProcessingInfoBytes)) {
 
+                            // Read it now, as the purge changes the DB
                             final RefDataProcessingInfo refDataProcessingInfo = processingInfoDb.deserializeValue(
-                                    refDataProcessingInfoBuffer);
+                                    refDataProcessingInfoBytes);
 
                             final RefStreamPurgeCounts refStreamPurgeCounts = purgeRefStreamDef(
                                     taskContext,
                                     refStreamDefinition,
                                     refDataProcessingInfo,
-                                    refStreamDefinitionBuf,
+                                    refStreamDefinitionKey,
                                     batchingWriteTxn);
 
                             refStreamPurgeCountsRef.set(refStreamPurgeCounts);
                         } else {
                             LOGGER.debug(() -> LogUtil.message("Ref stream {} not eligible for purge, info {}",
                                     refStreamDefinition,
-                                    processingInfoDb.deserializeValue(refDataProcessingInfoBuffer)));
+                                    processingInfoDb.deserializeValue(refDataProcessingInfoBytes)));
                         }
                     } else {
                         LOGGER.info("Ref data processing info does not exist, another thread may have already " +
@@ -890,7 +858,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
                     // We are still under the ref stream def lock here
                     lmdbEnvironment.doWithWriteTxn(writeTxn ->
                             processingInfoDb.updateProcessingState(writeTxn,
-                                    refStreamDefinitionBuf,
+                                    refStreamDefinitionKey,
                                     ProcessingState.PURGE_FAILED,
                                     false));
                 } catch (final Exception e2) {
@@ -909,7 +877,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
     private RefStreamPurgeCounts purgeRefStreamDef(final TaskContext taskContext,
                                                    final RefStreamDefinition refStreamDefinition,
                                                    final RefDataProcessingInfo refDataProcessingInfo,
-                                                   final ByteBuffer refStreamDefinitionBuf,
+                                                   final MemorySegment refStreamDefinitionKey,
                                                    final BatchingWriteTxn batchingWriteTxn) {
         updatePurgeTaskContextInfoSupplier(
                 taskContext, refStreamDefinition, "Starting purge", null);
@@ -942,7 +910,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
             // mark it is purge in progress, so if we are committing part way through
             // other processes will know it is a partial state.
             processingInfoDb.updateProcessingState(batchingWriteTxn.getTxn(),
-                    refStreamDefinitionBuf,
+                    refStreamDefinitionKey,
                     ProcessingState.PURGE_IN_PROGRESS,
                     false);
 
@@ -955,7 +923,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
                     taskContext, refStreamDefinition, "Deleting processing info entry", null);
 
             final boolean didDeleteSucceed = processingInfoDb.delete(
-                    batchingWriteTxn.getTxn(), refStreamDefinitionBuf);
+                    batchingWriteTxn.getTxn(), refStreamDefinitionKey);
 
             if (!didDeleteSucceed) {
                 throw new RuntimeException("Processing info entry not found so was not deleted");
@@ -989,7 +957,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
                 // We are still under the ref stream def lock here
                 processingInfoDb.updateProcessingState(
                         batchingWriteTxn.getTxn(),
-                        refStreamDefinitionBuf,
+                        refStreamDefinitionKey,
                         ProcessingState.PURGE_FAILED,
                         false);
             } catch (final Exception e2) {
@@ -1004,26 +972,22 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
 
     @NotNull
     private Optional<RefStreamDefinition> findNextRefStreamDef(
-            final PooledByteBufferPair procInfoPooledBufferPair,
-            final AtomicReference<ByteBuffer> currRefStreamDefBufRef,
-            final Predicate<ByteBuffer> accessTimePredicate,
-            final Txn<ByteBuffer> readTxn) {
+            final AtomicReference<MemorySegment> currRefStreamDefKeyRef,
+            final Predicate<MemorySegment> accessTimePredicate,
+            final LmdbTxn readTxn) {
 
-        // ensure the buffers are cleared as we are using them in a loop
-        procInfoPooledBufferPair.clear();
-
-        final Optional<PooledByteBufferPair> optProcInfoBufferPair = processingInfoDb.getNextEntryAsBytes(
+        // The copied entry goes on the heap as its key is used after the txn
+        final Optional<ProcessingInfoDb.Entry> optProcInfoEntry = processingInfoDb.getNextEntryAsBytes(
                 readTxn,
-                currRefStreamDefBufRef.get(),
+                currRefStreamDefKeyRef.get(),
                 accessTimePredicate,
-                procInfoPooledBufferPair);
+                Segments.HEAP_ALLOCATOR);
 
-        return optProcInfoBufferPair.map(procInfoBufferPair -> {
-            final RefStreamDefinition refStreamDefinition = processingInfoDb.deserializeKey(
-                    procInfoBufferPair.getKeyBuffer());
+        return optProcInfoEntry.map(procInfoEntry -> {
+            final RefStreamDefinition refStreamDefinition = processingInfoDb.deserializeKey(procInfoEntry.key());
 
-            // update the current key buffer so we can search from here next time
-            currRefStreamDefBufRef.set(procInfoBufferPair.getKeyBuffer());
+            // update the current key so we can search from here next time
+            currRefStreamDefKeyRef.set(procInfoEntry.key());
             return refStreamDefinition;
         });
     }
@@ -1038,43 +1002,41 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
         Optional<UID> optMapUid;
         updatePurgeTaskContextInfoSupplier(taskContext, refStreamDefinition, "Finding maps", purgeCounter);
 
-        try (final PooledByteBuffer pooledUidBuffer = byteBufferPool.getPooledByteBuffer(UID.UID_ARRAY_LENGTH)) {
-            do {
-                // open a ranged cursor on the map forward table to scan all map defs for that stream def
-                // for each map def get the map uid
-                optMapUid = mapDefinitionUIDStore.getNextMapDefinition(
-                        batchingWriteTxn.getTxn(), refStreamDefinition, pooledUidBuffer::getByteBuffer);
+        do {
+            // open a ranged cursor on the map forward table to scan all map defs for that stream def
+            // for each map def get the map uid
+            optMapUid = mapDefinitionUIDStore.getNextMapDefinition(
+                    batchingWriteTxn.getTxn(), refStreamDefinition);
 
-                if (optMapUid.isPresent()) {
-                    final UID mapUid = optMapUid.get();
-                    final MapDefinition mapDefinition = mapDefinitionUIDStore.get(
-                                    batchingWriteTxn.getTxn(), mapUid)
-                            .orElseThrow(() ->
-                                    new RuntimeException(LogUtil.message(
-                                            "We should be a mapDefinition if we have a UID, uid: {}",
-                                            mapUid)));
+            if (optMapUid.isPresent()) {
+                final UID mapUid = optMapUid.get();
+                final MapDefinition mapDefinition = mapDefinitionUIDStore.get(
+                                batchingWriteTxn.getTxn(), mapUid)
+                        .orElseThrow(() ->
+                                new RuntimeException(LogUtil.message(
+                                        "We should be a mapDefinition if we have a UID, uid: {}",
+                                        mapUid)));
 
-                    LOGGER.debug("Found mapUid {} for refStreamDefinition {}", mapUid, refStreamDefinition);
+                LOGGER.debug("Found mapUid {} for refStreamDefinition {}", mapUid, refStreamDefinition);
 
-                    // Partially reset the counter, so we can log the counts for this map def
-                    purgeCounter.resetTransientCounts();
-                    purgeMapData(taskContext, refStreamDefinition, batchingWriteTxn, mapUid, purgeCounter);
+                // Partially reset the counter, so we can log the counts for this map def
+                purgeCounter.resetTransientCounts();
+                purgeMapData(taskContext, refStreamDefinition, batchingWriteTxn, mapUid, purgeCounter);
 
-                    summaryInfo = summaryInfo.increment(
-                            1,
-                            purgeCounter.transientValuesPurged,
-                            purgeCounter.transientValuesDeReferenced);
+                summaryInfo = summaryInfo.increment(
+                        1,
+                        purgeCounter.transientValuesPurged,
+                        purgeCounter.transientValuesDeReferenced);
 
-                    LOGGER.info("  Purged map {}, {} values deleted, {} values de-referenced, store: '{}'",
-                            mapDefinition.getMapName(),
-                            purgeCounter.transientValuesPurged,
-                            purgeCounter.transientValuesDeReferenced,
-                            storeName);
-                } else {
-                    LOGGER.debug("No more map definitions to purge for refStreamDefinition {}", refStreamDefinition);
-                }
-            } while (optMapUid.isPresent());
-        }
+                LOGGER.info("  Purged map {}, {} values deleted, {} values de-referenced, store: '{}'",
+                        mapDefinition.getMapName(),
+                        purgeCounter.transientValuesPurged,
+                        purgeCounter.transientValuesDeReferenced,
+                        storeName);
+            } else {
+                LOGGER.debug("No more map definitions to purge for refStreamDefinition {}", refStreamDefinition);
+            }
+        } while (optMapUid.isPresent());
 
 //        LOGGER.info("Purged data for {} map(s) for {}", cnt, refStreamDefinition);
         return summaryInfo;
@@ -1096,12 +1058,12 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
         keyValueStoreDb.deleteMapEntries(
                 batchingWriteTxn,
                 mapUid,
-                (writeTxn, keyValueStoreKeyBuffer, valueStoreKeyBuffer) -> {
+                (writeTxn, keyValueStoreKeyBytes, valueStoreKeyBytes) -> {
                     purgeCounter.incrementEntriesPurged();
                     //dereference this value, deleting it if required
                     deReferenceOrDeleteValue(
                             writeTxn,
-                            valueStoreKeyBuffer,
+                            valueStoreKeyBytes,
                             purgeCounter);
                 });
         LOGGER.debug(() -> LogUtil.message("Deleted {} value entries, de-referenced {} value entries",
@@ -1115,13 +1077,13 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
         rangeStoreDb.deleteMapEntries(
                 batchingWriteTxn,
                 mapUid,
-                (writeTxn, rangeValueStoreKeyBuffer, valueStoreKeyBuffer) -> {
+                (writeTxn, rangeValueStoreKeyBytes, valueStoreKeyBytes) -> {
                     // This lambda is called before entry deletion, but close enough for logging purposes
                     purgeCounter.incrementEntriesPurged();
                     // dereference or delete this value as required
                     deReferenceOrDeleteValue(
                             writeTxn,
-                            valueStoreKeyBuffer,
+                            valueStoreKeyBytes,
                             purgeCounter);
                 });
         LOGGER.debug(() -> LogUtil.message("Deleted {} value entries, de-referenced {} value entries",
@@ -1132,11 +1094,11 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
         purgeCounter.incrementMapsPurged();
     }
 
-    private void deReferenceOrDeleteValue(final Txn<ByteBuffer> writeTxn,
-                                          final ByteBuffer valueStoreKeyBuffer,
+    private void deReferenceOrDeleteValue(final LmdbTxn writeTxn,
+                                          final MemorySegment valueStoreKeyBytes,
                                           final PurgeCounter purgeCounter) {
 
-        final boolean wasDeleted = valueStore.deReferenceOrDeleteValue(writeTxn, valueStoreKeyBuffer);
+        final boolean wasDeleted = valueStore.deReferenceOrDeleteValue(writeTxn, valueStoreKeyBytes);
 
         if (wasDeleted) {
             // we deleted the meta entry so now delete the value entry
@@ -1186,10 +1148,10 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
 //        //   see https://lmdb.readthedocs.io/en/release/#transaction-management
 //
 //        return lmdbEnvironment.getWithReadTxn(readTxn -> {
-//            try (final CursorIterable<ByteBuffer> keyValueDbIterable = keyValueStoreDb.getLmdbDbi().iterate(
-//                    readTxn, KeyRange.all());
-//                    final CursorIterable<ByteBuffer> rangeValueDbIterable = rangeStoreDb.getLmdbDbi().iterate(
-//                            readTxn, KeyRange.all())) {
+//            try (final BufferCursorIterable keyValueDbIterable = keyValueStoreDb.getLmdbDbi().iterate(
+//                    readTxn, BufferKeyRange.all());
+//                    final BufferCursorIterable rangeValueDbIterable = rangeStoreDb.getLmdbDbi().iterate(
+//                            readTxn, BufferKeyRange.all())) {
 //
 //                // Transient caches of some of the low caridinality but high frequency lookups
 //                // Only provides limited performance gains.
@@ -1229,8 +1191,8 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
         Objects.requireNonNull(entryConsumer);
 
         lmdbEnvironment.doWithReadTxn(readTxn -> {
-            try (final Stream<KeyVal<ByteBuffer>> keyValueDbEntries = keyValueStoreDb.getLmdbDbi().stream(readTxn);
-                    final Stream<KeyVal<ByteBuffer>> rangeValueDbEntries = rangeStoreDb.getLmdbDbi().stream(readTxn)) {
+            try (final Stream<KeyVal> keyValueDbEntries = keyValueStoreDb.getLmdbDbi().stream(readTxn.txn());
+                    final Stream<KeyVal> rangeValueDbEntries = rangeStoreDb.getLmdbDbi().stream(readTxn.txn())) {
 
                 // Transient caches of some of the low caridinality but high frequency lookups
                 // Only provides limited performance gains.
@@ -1271,8 +1233,8 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
 
     @NotNull
     private Stream<RefStoreEntry> buildRangeValueStoreEntryStream(
-            final Txn<ByteBuffer> readTxn,
-            final Stream<KeyVal<ByteBuffer>> rangeValueDbEntries,
+            final LmdbTxn readTxn,
+            final Stream<KeyVal> rangeValueDbEntries,
             final Map<UID, MapDefinition> uidToMapDefMap,
             final Map<MapDefinition, RefDataProcessingInfo> mapDefToProcessingInfoMap) {
 
@@ -1295,8 +1257,8 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
 
     @NotNull
     private Stream<RefStoreEntry> buildKeyValueStoreEntryStream(
-            final Txn<ByteBuffer> readTxn,
-            final Stream<KeyVal<ByteBuffer>> keyValueDbEntries,
+            final LmdbTxn readTxn,
+            final Stream<KeyVal> keyValueDbEntries,
             final Map<UID, MapDefinition> uidToMapDefMap,
             final Map<MapDefinition, RefDataProcessingInfo> mapDefToProcessingInfoMap) {
 
@@ -1373,7 +1335,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
     }
 
     private ProcessingInfoResponse buildProcessingInfoResponse(
-            final Txn<ByteBuffer> readTxn,
+            final LmdbTxn readTxn,
             final Entry<RefStreamDefinition, RefDataProcessingInfo> entry) {
 
         final RefStreamDefinition refStreamDefinition = entry.getKey();
@@ -1403,7 +1365,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
     }
 
     private RefStoreEntry buildRefStoreEntry(
-            final Txn<ByteBuffer> readTxn,
+            final LmdbTxn readTxn,
             final UID mapUid,
             final String key,
             final ValueStoreKey valueStoreKey,
@@ -1443,7 +1405,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
                 refDataProcessingInfo);
     }
 
-    private String getReferenceDataValue(final Txn<ByteBuffer> readTxn,
+    private String getReferenceDataValue(final LmdbTxn readTxn,
                                          final String key,
                                          final ValueStoreKey valueStoreKey) {
         try {
@@ -1469,12 +1431,9 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
 //        return now.minus(purgeAgeMs.getDuration());
 //    }
 
-    private PooledByteBuffer getAccessTimeCutOffBuffer(final Instant purgeCutOff) {
-
-        final PooledByteBuffer pooledByteBuffer = byteBufferPool.getPooledByteBuffer(Long.BYTES);
-        pooledByteBuffer.getByteBuffer().putLong(purgeCutOff.toEpochMilli());
-        pooledByteBuffer.getByteBuffer().flip();
-        return pooledByteBuffer;
+    private MemorySegment refStreamDefinitionKey(final RefStreamDefinition refStreamDefinition) {
+        // On the heap as the key is used in more than one txn
+        return processingInfoDb.getKeySerde().write(Segments.HEAP_ALLOCATOR, refStreamDefinition);
     }
 
     @Override
@@ -1496,7 +1455,6 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
                     .addDetail("Max readers", referenceDataConfig.getLmdbConfig().getMaxReaders())
                     .addDetail("Available read permits", lmdbEnvironment.getAvailableReadPermitCount())
                     .addDetail("Read-ahead enabled", referenceDataConfig.getLmdbConfig().isReadAheadEnabled())
-                    .addDetail("Current buffer pool size", byteBufferPool.getCurrentPoolSize())
                     .addDetail("Earliest lastAccessedTime", lastAccessedTimeRange._1()
                             .map(Instant::toString)
                             .orElse(null))

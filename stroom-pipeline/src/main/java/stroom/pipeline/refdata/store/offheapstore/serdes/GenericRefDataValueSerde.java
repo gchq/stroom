@@ -16,15 +16,17 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.bytebuffer.PooledByteBufferOutputStream;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.pipeline.refdata.store.RefDataValue;
 import stroom.pipeline.refdata.store.UnknownRefDataValue;
 
 import jakarta.inject.Inject;
 
-import java.nio.ByteBuffer;
-import java.util.function.Supplier;
+import java.lang.foreign.MemorySegment;
 
+/// Writes any [RefDataValue] with the serde for its type. Its bytes do not say what type they are,
+/// so reading needs the type, or gives an [UnknownRefDataValue].
 public class GenericRefDataValueSerde implements RefDataValueSerde {
 
     private final RefDataValueSerdeFactory refDataValueSerdeFactory;
@@ -34,39 +36,21 @@ public class GenericRefDataValueSerde implements RefDataValueSerde {
         this.refDataValueSerdeFactory = refDataValueSerdeFactory;
     }
 
+    /// Reads the rest of the reader as a value of unknown type.
     @Override
-    public RefDataValue deserialize(final ByteBuffer byteBuffer) {
-        // To correctly deserialise you need to get the typeId from the
-        // ValueStoreMetaDb to work out which delegate serde to use.
-        return new UnknownRefDataValue(byteBuffer);
+    public RefDataValue read(final SegmentReader reader) {
+        return new UnknownRefDataValue(reader.readRest());
     }
 
-    public RefDataValue deserialize(final ByteBuffer byteBuffer, final byte typeId) {
-        return refDataValueSerdeFactory.deserialize(byteBuffer, typeId);
-    }
-
-    @Override
-    public void serialize(final ByteBuffer byteBuffer, final RefDataValue refDataValue) {
-
-        // defer to the specific serde associated with the typeId
-        final RefDataValueSerde serde = refDataValueSerdeFactory.get(refDataValue);
-        serde.serialize(byteBuffer, refDataValue);
+    /// @param bytes  A value's bytes.
+    /// @param typeId The value's type.
+    /// @return The value.
+    public RefDataValue read(final MemorySegment bytes, final byte typeId) {
+        return refDataValueSerdeFactory.deserialize(bytes, typeId);
     }
 
     @Override
-    public ByteBuffer serialize(final Supplier<ByteBuffer> byteBufferSupplier,
-                                final RefDataValue refDataValue) {
-
-        // defer to the specific serde associated with the typeId
-        final RefDataValueSerde serde = refDataValueSerdeFactory.get(refDataValue);
-        return serde.serialize(byteBufferSupplier, refDataValue);
-    }
-
-    @Override
-    public ByteBuffer serialize(final PooledByteBufferOutputStream pooledByteBufferOutputStream,
-                                final RefDataValue refDataValue) {
-        // defer to the specific serde associated with the typeId
-        final RefDataValueSerde serde = refDataValueSerdeFactory.get(refDataValue);
-        return serde.serialize(pooledByteBufferOutputStream, refDataValue);
+    public void write(final SegmentWriter writer, final RefDataValue refDataValue) {
+        refDataValueSerdeFactory.get(refDataValue).write(writer, refDataValue);
     }
 }

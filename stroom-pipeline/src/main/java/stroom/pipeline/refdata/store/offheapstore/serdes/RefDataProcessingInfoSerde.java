@@ -16,25 +16,29 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.lmdb.serde.Deserializer;
-import stroom.lmdb.serde.Serde;
-import stroom.lmdb.serde.Serializer;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentSerde;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.ProcessingState;
 import stroom.pipeline.refdata.store.RefDataProcessingInfo;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.function.Predicate;
 
-public class RefDataProcessingInfoSerde implements
-        Serde<RefDataProcessingInfo>,
-        Serializer<RefDataProcessingInfo>,
-        Deserializer<RefDataProcessingInfo> {
+/**
+ * <pre>{@code
+ * <createTimeEpochMs><lastAccessedTimeEpochMs><effectiveTimeEpochMs><processingState>
+ * <8 bytes          ><8 bytes                ><8 bytes             ><1 byte         >
+ * }</pre>
+ */
+public class RefDataProcessingInfoSerde implements SegmentSerde<RefDataProcessingInfo> {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(RefDataProcessingInfoSerde.class);
 
@@ -42,74 +46,70 @@ public class RefDataProcessingInfoSerde implements
     public static final int LAST_ACCESSED_TIME_OFFSET = CREATE_TIME_OFFSET + Long.BYTES;
     public static final int EFFECTIVE_TIME_OFFSET = LAST_ACCESSED_TIME_OFFSET + Long.BYTES;
     public static final int PROCESSING_STATE_OFFSET = EFFECTIVE_TIME_OFFSET + Long.BYTES;
+
     private static final int BUFFER_CAPACITY = (Long.BYTES * 3) + 1;
 
     @Override
-    public RefDataProcessingInfo deserialize(final ByteBuffer byteBuffer) {
-        // the read order here must match the write order in serialize()
-        final long createTimeEpochMs = byteBuffer.getLong();
-        final long lastAccessedTimeEpochMs = byteBuffer.getLong();
-        final long effectiveTimeEpochMs = byteBuffer.getLong();
-        final byte processingStateId = byteBuffer.get();
-        byteBuffer.flip();
-        final ProcessingState processingState = ProcessingState.fromByte(processingStateId);
-
+    public RefDataProcessingInfo read(final SegmentReader reader) {
+        final long createTimeEpochMs = reader.readLong();
+        final long lastAccessedTimeEpochMs = reader.readLong();
+        final long effectiveTimeEpochMs = reader.readLong();
+        final ProcessingState processingState = ProcessingState.fromByte(reader.readByte());
         return new RefDataProcessingInfo(
                 createTimeEpochMs, lastAccessedTimeEpochMs, effectiveTimeEpochMs, processingState);
     }
 
     @Override
-    public void serialize(final ByteBuffer byteBuffer, final RefDataProcessingInfo refDataProcessingInfo) {
+    public void write(final SegmentWriter writer, final RefDataProcessingInfo refDataProcessingInfo) {
         Objects.requireNonNull(refDataProcessingInfo);
-        Objects.requireNonNull(byteBuffer);
-        // Fixed widths allow us to (de-)serialise only the bit of the object we are interested in,
-        // e.g. just the lastAccessedTime
-        byteBuffer.putLong(refDataProcessingInfo.getCreateTimeEpochMs());
-        byteBuffer.putLong(refDataProcessingInfo.getLastAccessedTimeEpochMs());
-        byteBuffer.putLong(refDataProcessingInfo.getEffectiveTimeEpochMs());
-        byteBuffer.put(refDataProcessingInfo.getProcessingState().getId());
-        byteBuffer.flip();
+        writer.writeLong(refDataProcessingInfo.getCreateTimeEpochMs());
+        writer.writeLong(refDataProcessingInfo.getLastAccessedTimeEpochMs());
+        writer.writeLong(refDataProcessingInfo.getEffectiveTimeEpochMs());
+        writer.writeByte(refDataProcessingInfo.getProcessingState().getId());
     }
 
-    public void updateState(final ByteBuffer byteBuffer,
+    /// @param bytes              A writable serialised [RefDataProcessingInfo], which is changed.
+    /// @param newProcessingState The state to give it.
+    public void updateState(final MemorySegment bytes,
                             final ProcessingState newProcessingState) {
-
-        // absolute put so no need to change the buffer position
-        byteBuffer.put(PROCESSING_STATE_OFFSET, newProcessingState.getId());
+        bytes.set(ValueLayout.JAVA_BYTE, PROCESSING_STATE_OFFSET, newProcessingState.getId());
     }
 
-    public void updateLastAccessedTime(final ByteBuffer byteBuffer, final long newLastAccessedTimeEpochMs) {
-        // absolute put so no need to change the buffer position
-        byteBuffer.putLong(
+    /// @param bytes                      A writable serialised [RefDataProcessingInfo], which is
+    ///                                   changed.
+    /// @param newLastAccessedTimeEpochMs The time to give it, truncated as
+    ///                                   [RefDataProcessingInfo#truncateLastAccessTime(long)] does.
+    public void updateLastAccessedTime(final MemorySegment bytes, final long newLastAccessedTimeEpochMs) {
+        bytes.set(Segments.BE_LONG,
                 LAST_ACCESSED_TIME_OFFSET,
                 RefDataProcessingInfo.truncateLastAccessTime(newLastAccessedTimeEpochMs));
     }
 
-    public void updateLastAccessedTime(final ByteBuffer byteBuffer) {
-        updateLastAccessedTime(
-                byteBuffer,
-                RefDataProcessingInfo.truncateLastAccessTime(System.currentTimeMillis()));
+    /// @param bytes A writable serialised [RefDataProcessingInfo], whose last accessed time is set to
+    ///              now.
+    public void updateLastAccessedTime(final MemorySegment bytes) {
+        updateLastAccessedTime(bytes, System.currentTimeMillis());
     }
 
-    public static ProcessingState extractProcessingState(final ByteBuffer byteBuffer) {
-        final byte bState = byteBuffer.get(PROCESSING_STATE_OFFSET);
-        return ProcessingState.fromByte(bState);
+    /// @param bytes A serialised [RefDataProcessingInfo].
+    /// @return Its processing state.
+    public static ProcessingState extractProcessingState(final MemorySegment bytes) {
+        return ProcessingState.fromByte(bytes.get(ValueLayout.JAVA_BYTE, PROCESSING_STATE_OFFSET));
     }
 
-    /**
-     * Creates a predicate that is an OR of the passed states.
-     */
-    public static Predicate<ByteBuffer> createProcessingStatePredicate(final ProcessingState... processingStates) {
+    /// @param processingStates The states to match.
+    /// @return A test of whether a serialised [RefDataProcessingInfo] is in any of the states.
+    public static Predicate<MemorySegment> createProcessingStatePredicate(final ProcessingState... processingStates) {
         if (processingStates == null || processingStates.length == 0) {
-            return byteBuffer -> false;
+            return bytes -> false;
         } else {
             final byte[] processingStateIds = new byte[processingStates.length];
             int i = 0;
             for (final ProcessingState processingState : processingStates) {
                 processingStateIds[i++] = processingState.getId();
             }
-            return byteBuffer -> {
-                final byte bState = byteBuffer.get(PROCESSING_STATE_OFFSET);
+            return bytes -> {
+                final byte bState = bytes.get(ValueLayout.JAVA_BYTE, PROCESSING_STATE_OFFSET);
                 for (final byte processingStateId : processingStateIds) {
                     if (processingStateId == bState) {
                         return true;
@@ -120,32 +120,27 @@ public class RefDataProcessingInfoSerde implements
         }
     }
 
-    public static long extractLastAccessedTimeMs(final ByteBuffer byteBuffer) {
-        return byteBuffer.getLong(LAST_ACCESSED_TIME_OFFSET);
+    /// @param bytes A serialised [RefDataProcessingInfo].
+    /// @return Its last accessed time.
+    public static long extractLastAccessedTimeMs(final MemorySegment bytes) {
+        return bytes.get(Segments.BE_LONG, LAST_ACCESSED_TIME_OFFSET);
     }
 
-    /**
-     * Return true if the {@link RefDataProcessingInfo} object represent by valueBuffer has a last accessed
-     * time after the epoch millis time represented by timeMsBuffer.
-     *
-     * @param processingInfoBuffer {@link ByteBuffer} containing a serialised {@link RefDataProcessingInfo}
-     * @param timeMsBuffer         a {@link ByteBuffer} containing a long representing an epoch millis time
-     */
-    public static boolean wasAccessedAfter(final ByteBuffer processingInfoBuffer, final ByteBuffer timeMsBuffer) {
-        final int compareResult = ByteBufferUtils.compareAsLong(
-                timeMsBuffer, timeMsBuffer.position(),
-                processingInfoBuffer, LAST_ACCESSED_TIME_OFFSET);
-
+    /// @param processingInfoBytes A serialised [RefDataProcessingInfo].
+    /// @param timeMs              A time.
+    /// @return Whether it was last accessed after the time.
+    public static boolean wasAccessedAfter(final MemorySegment processingInfoBytes, final long timeMs) {
+        final long lastAccessedTimeMs = extractLastAccessedTimeMs(processingInfoBytes);
+        final boolean wasAccessedAfter = lastAccessedTimeMs > timeMs;
         LOGGER.trace(() -> LogUtil.message("wasAccessedAfter returns {} for test time {} lastAccessed time {}",
-                compareResult,
-                Instant.ofEpochMilli(timeMsBuffer.getLong(0)),
-                Instant.ofEpochMilli(processingInfoBuffer.getLong(LAST_ACCESSED_TIME_OFFSET))));
-
-        return compareResult < 0;
+                wasAccessedAfter,
+                Instant.ofEpochMilli(timeMs),
+                Instant.ofEpochMilli(lastAccessedTimeMs)));
+        return wasAccessedAfter;
     }
 
     @Override
-    public int getBufferCapacity() {
+    public long initialCapacity() {
         return BUFFER_CAPACITY;
     }
 }

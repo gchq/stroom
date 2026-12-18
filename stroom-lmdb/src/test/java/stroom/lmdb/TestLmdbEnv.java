@@ -16,8 +16,6 @@
 
 package stroom.lmdb;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferPoolFactory;
 import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
 import stroom.lmdb.LmdbEnv.WriteTxn;
 import stroom.lmdb.serde.StringSerde;
@@ -83,12 +81,10 @@ public class TestLmdbEnv {
     private static final long LATCH_TIMEOUT_SECONDS = 60;
 
     private static final ExecutorService executor = Executors.newCachedThreadPool();
-    private static final ByteBufferPool BYTE_BUFFER_POOL = new ByteBufferPoolFactory().getByteBufferPool();
 
     @AfterAll
     static void afterAll() {
         executor.shutdown();
-        BYTE_BUFFER_POOL.clear();
     }
 
     @Test
@@ -270,7 +266,6 @@ public class TestLmdbEnv {
 
                 final BasicLmdbDb<String, String> db = new BasicLmdbDb<>(
                         lmdbEnv,
-                        BYTE_BUFFER_POOL,
                         new StringSerde(),
                         new StringSerde(),
                         "MyBasicLmdb");
@@ -362,7 +357,6 @@ public class TestLmdbEnv {
 
             final BasicLmdbDb<String, String> db = new BasicLmdbDb<>(
                     lmdbEnv,
-                    BYTE_BUFFER_POOL,
                     new StringSerde(),
                     new StringSerde(),
                     "testMaxEnvSizeReached");
@@ -461,7 +455,6 @@ public class TestLmdbEnv {
         try (lmdbEnv) {
             final BasicLmdbDb<String, String> db = new BasicLmdbDb<>(
                     lmdbEnv,
-                    BYTE_BUFFER_POOL,
                     new StringSerde(),
                     new StringSerde(),
                     "MyBasicLmdb");

@@ -16,9 +16,7 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferPoolFactory;
-import stroom.bytebuffer.PooledByteBufferOutputStream;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.FastInfosetValue;
 import stroom.pipeline.refdata.store.StagingValue;
 import stroom.pipeline.refdata.store.StagingValueImpl;
@@ -30,14 +28,13 @@ import com.google.inject.TypeLiteral;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TestStagingValueSerde extends AbstractSerdeTest<StagingValue, StagingValueSerde> {
 
-    private final ByteBufferPool byteBufferPool = new ByteBufferPoolFactory().getByteBufferPool();
     private final ValueStoreHashAlgorithm valueStoreHashAlgorithm = new XxHashValueStoreHashAlgorithm();
 
 
@@ -46,9 +43,9 @@ class TestStagingValueSerde extends AbstractSerdeTest<StagingValue, StagingValue
         final StagingValueOutputStream stagingValueOutputStream = buildStagingValueOutputStream(
                 FastInfosetValue.TYPE_ID);
 
-        final ByteBuffer byteBuffer = getSerde().serialize((Supplier<ByteBuffer>) null, stagingValueOutputStream);
+        final MemorySegment byteBuffer = serialize(stagingValueOutputStream);
 
-        final StagingValue output = getSerde().deserialize(byteBuffer);
+        final StagingValue output = deserialize(byteBuffer);
 
         // We serialise from a StagingValueOutputStream then out to a StagingValueImpl
         assertThat(output)
@@ -58,17 +55,16 @@ class TestStagingValueSerde extends AbstractSerdeTest<StagingValue, StagingValue
                 .isEqualTo(stagingValueOutputStream.getTypeId());
         assertThat(output.getValueHashCode())
                 .isEqualTo(stagingValueOutputStream.getValueHashCode());
-        assertThat(output.getFullByteBuffer())
-                .isEqualTo(stagingValueOutputStream.getFullByteBuffer());
-        assertThat(output.getValueBuffer())
-                .isEqualTo(stagingValueOutputStream.getValueBuffer());
+        assertThat(Segments.contentEquals(output.getFullBytes(), stagingValueOutputStream.getFullBytes()))
+                .isTrue();
+        assertThat(Segments.contentEquals(output.getValueBytes(), stagingValueOutputStream.getValueBytes()))
+                .isTrue();
     }
 
     private StagingValueOutputStream buildStagingValueOutputStream(final byte typeId) throws IOException {
         final byte[] valueBytes = {0, 1, 2, 3, 4};
         final StagingValueOutputStream stagingValueOutputStream = new StagingValueOutputStream(
-                valueStoreHashAlgorithm,
-                capacity -> new PooledByteBufferOutputStream(byteBufferPool, capacity));
+                valueStoreHashAlgorithm);
 
         stagingValueOutputStream.write(valueBytes);
         stagingValueOutputStream.setTypeId(typeId);

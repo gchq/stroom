@@ -16,28 +16,28 @@
 
 package stroom.pipeline.refdata.store;
 
-import stroom.pipeline.refdata.RefDataValueByteBufferConsumer;
+import stroom.pipeline.refdata.RefDataValueSegmentConsumer;
 
 import com.google.inject.Binder;
 import com.google.inject.multibindings.MapBinder;
 
-public class ByteBufferConsumerBinder {
+public class SegmentConsumerBinder {
 
-    private final MapBinder<ByteBufferConsumerId, RefDataValueByteBufferConsumer.Factory> mapBinder;
+    private final MapBinder<SegmentConsumerId, RefDataValueSegmentConsumer.Factory> mapBinder;
 
-    private ByteBufferConsumerBinder(final Binder binder) {
+    private SegmentConsumerBinder(final Binder binder) {
         mapBinder = MapBinder.newMapBinder(binder,
-                ByteBufferConsumerId.class,
-                RefDataValueByteBufferConsumer.Factory.class);
+                SegmentConsumerId.class,
+                RefDataValueSegmentConsumer.Factory.class);
     }
 
-    public static ByteBufferConsumerBinder create(final Binder binder) {
-        return new ByteBufferConsumerBinder(binder);
+    public static SegmentConsumerBinder create(final Binder binder) {
+        return new SegmentConsumerBinder(binder);
     }
 
-    public <F extends RefDataValueByteBufferConsumer.Factory> ByteBufferConsumerBinder bind(final byte id,
+    public <F extends RefDataValueSegmentConsumer.Factory> SegmentConsumerBinder bind(final byte id,
                                                                                             final Class<F> handler) {
-        mapBinder.addBinding(new ByteBufferConsumerId(id)).to(handler);
+        mapBinder.addBinding(new SegmentConsumerId(id)).to(handler);
         return this;
     }
 }

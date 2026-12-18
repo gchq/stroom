@@ -16,8 +16,9 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
+import stroom.lmdb.LmdbTxn;
+import stroom.lmdb.segment.Scratch;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.RefDataValue;
 import stroom.pipeline.refdata.store.StagingValue;
 import stroom.pipeline.refdata.store.ValueStoreHashAlgorithm;
@@ -27,27 +28,19 @@ import stroom.util.logging.LogUtil;
 
 import com.google.inject.assistedinject.Assisted;
 import jakarta.inject.Inject;
-import org.lmdbjava.Txn;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SegmentAllocator;
 import java.util.Optional;
 import java.util.OptionalInt;
 
-/**
- * Class to manage all interactions with the {@link ValueStoreDb} and {@link ValueStoreMetaDb}
- * databases. This is to ensure that the two are kept in sync as every entry in {@link ValueStoreDb}
- * should have a corresponding entry in {@link ValueStoreMetaDb}.
- */
+/// A facade over [ValueStoreDb] and [ValueStoreMetaDb], which must be changed together: each value
+/// is held once, with a type and a count of the entries referring to it.
 public class ValueStore {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(ValueStore.class);
 
     private final RefDataLmdbEnv lmdbEnv;
     private final ValueStoreDb valueStoreDb;
     private final ValueStoreMetaDb valueStoreMetaDb;
-
 
     @Inject
     ValueStore(@Assisted final RefDataLmdbEnv lmdbEnv,
@@ -58,121 +51,125 @@ public class ValueStore {
         this.valueStoreMetaDb = valueStoreMetaDb;
     }
 
-    /**
-     * Either gets the {@link ValueStoreKey} corresponding to the passed refDataValue
-     * from the database if we already hold it or creates the entry in the database
-     * and returns the generated key. To determine if we already hold it, the value
-     * will be hashed and that hash will be looked up and any matches tested for equality
-     * using the serialised bytes.
-     * <p>
-     * onExistingValueAction Action to perform when the value is found to already exist
-     *
-     * @return A clone of the {@link ByteBuffer} containing the database key.
-     */
-    ByteBuffer getOrCreateKey(final Txn<ByteBuffer> writeTxn,
-                              final PooledByteBuffer valueStorePooledKeyBuffer,
-                              final StagingValue stagingValue) {
-        //get the ValueStoreKey for the RefDataValue (creating the entry if it doesn't exist)
+    /// Gets the key of the value, adding the value if it is new, and adds a reference to it.
+    ///
+    /// @param writeTxn     The write transaction.
+    /// @param allocator    Where the returned key goes.
+    /// @param stagingValue The value.
+    /// @return The value's key.
+    MemorySegment getOrCreateKey(final LmdbTxn writeTxn,
+                                 final SegmentAllocator allocator,
+                                 final StagingValue stagingValue) {
         return valueStoreDb.getOrCreateKey(
                 writeTxn,
                 stagingValue,
-                valueStorePooledKeyBuffer,
-                (txn, keyBuffer, valueBuffer) ->
-                        valueStoreMetaDb.incrementReferenceCount(txn, keyBuffer),
-                (txn, keyBuffer, valueBuffer) ->
-                        valueStoreMetaDb.createMetaEntryForValue(txn, keyBuffer, stagingValue));
+                allocator,
+                (txn, keyBytes, valueBytes) ->
+                        valueStoreMetaDb.incrementReferenceCount(txn, keyBytes),
+                (txn, keyBytes, valueBytes) ->
+                        valueStoreMetaDb.createMetaEntryForValue(txn, keyBytes, stagingValue));
     }
 
-    public Optional<RefDataValue> get(final Txn<ByteBuffer> txn,
+    /// @param txn           The transaction.
+    /// @param valueStoreKey The value's key.
+    /// @return The value, whose bytes belong to LMDB, if there is one.
+    public Optional<RefDataValue> get(final LmdbTxn txn,
                                       final ValueStoreKey valueStoreKey) {
-        try (final PooledByteBuffer pooledKeyBuffer = valueStoreDb.getPooledKeyBuffer()) {
-            final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-            valueStoreDb.serializeKey(keyBuffer, valueStoreKey);
-            return get(txn, keyBuffer);
+        try (final Scratch.Frame frame = txn.frame()) {
+            return get(txn, valueStoreDb.serializeKey(frame, valueStoreKey));
         }
     }
 
-    public Optional<ByteBuffer> getAsBytes(final Txn<ByteBuffer> txn,
-                                           final ByteBuffer valueStoreKeyBuffer) {
-        return valueStoreDb.getAsBytes(txn, valueStoreKeyBuffer);
+    /// @param txn                The transaction.
+    /// @param valueStoreKeyBytes The value's key.
+    /// @return The value's bytes, owned by LMDB, if there is one.
+    public Optional<MemorySegment> getAsBytes(final LmdbTxn txn,
+                                              final MemorySegment valueStoreKeyBytes) {
+        return valueStoreDb.getAsBytes(txn, valueStoreKeyBytes);
     }
 
-    public Optional<RefDataValue> get(final Txn<ByteBuffer> txn,
-                                      final ByteBuffer valueStoreKeyBuffer) {
-
-        // Lookup the passed key in the ValueStoreMetaDb to determine the value type
-        // If found use the same key to look up the actual value and return the
-        // de-serialised value
-
-        final Byte optTypeId = valueStoreMetaDb.getTypeId(txn, valueStoreKeyBuffer);
+    /// @param txn                The transaction.
+    /// @param valueStoreKeyBytes The value's key.
+    /// @return The value, whose bytes belong to LMDB, if there is one.
+    public Optional<RefDataValue> get(final LmdbTxn txn,
+                                      final MemorySegment valueStoreKeyBytes) {
+        // Lookup the type so we know how to read the value
+        final Byte optTypeId = valueStoreMetaDb.getTypeId(txn, valueStoreKeyBytes);
         if (optTypeId != null) {
-            final Optional<RefDataValue> optRefDataValue = valueStoreDb.get(txn, valueStoreKeyBuffer, optTypeId);
+            final Optional<RefDataValue> optRefDataValue = valueStoreDb.get(txn, valueStoreKeyBytes, optTypeId);
             if (optRefDataValue.isEmpty()) {
                 throw new RuntimeException("Value should have associated meta record, data likely corrupt");
             }
             return optRefDataValue;
-
         } else {
             return Optional.empty();
         }
-
     }
 
-    public OptionalInt getReferenceCount(final Txn<ByteBuffer> txn,
-                                         final ByteBuffer keyBuffer) {
-        return valueStoreMetaDb.getReferenceCount(txn, keyBuffer);
+    /// @param txn      The transaction.
+    /// @param keyBytes The value's key.
+    /// @return How many entries refer to the value, if there is one.
+    public OptionalInt getReferenceCount(final LmdbTxn txn,
+                                         final MemorySegment keyBytes) {
+        return valueStoreMetaDb.getReferenceCount(txn, keyBytes);
     }
 
-    public OptionalInt getReferenceCount(final Txn<ByteBuffer> txn,
+    /// @param txn           The transaction.
+    /// @param valueStoreKey The value's key.
+    /// @return How many entries refer to the value, if there is one.
+    public OptionalInt getReferenceCount(final LmdbTxn txn,
                                          final ValueStoreKey valueStoreKey) {
-        try (final PooledByteBuffer pooledKeyBuffer = valueStoreDb.getPooledKeyBuffer()) {
-            final ByteBuffer keyBuffer = pooledKeyBuffer.getByteBuffer();
-            valueStoreDb.serializeKey(keyBuffer, valueStoreKey);
-            return valueStoreMetaDb.getReferenceCount(txn, keyBuffer);
+        try (final Scratch.Frame frame = txn.frame()) {
+            return valueStoreMetaDb.getReferenceCount(txn, valueStoreDb.serializeKey(frame, valueStoreKey));
         }
     }
 
-    public Byte getTypeId(final Txn<ByteBuffer> txn,
-                                 final ByteBuffer keyBuffer) {
-        return valueStoreMetaDb.getTypeId(txn, keyBuffer);
+    /// @param txn      The transaction.
+    /// @param keyBytes The value's key.
+    /// @return The value's type, or null if there is no value.
+    public Byte getTypeId(final LmdbTxn txn,
+                          final MemorySegment keyBytes) {
+        return valueStoreMetaDb.getTypeId(txn, keyBytes);
     }
 
-    boolean areValuesEqual(final Txn<ByteBuffer> txn,
-                           final ByteBuffer valueStoreKeyBuffer,
+    boolean areValuesEqual(final LmdbTxn txn,
+                           final MemorySegment valueStoreKeyBytes,
                            final StagingValue stagingValue) {
-        return valueStoreDb.areValuesEqual(txn, valueStoreKeyBuffer, stagingValue);
+        return valueStoreDb.areValuesEqual(txn, valueStoreKeyBytes, stagingValue);
     }
 
-    boolean deReferenceOrDeleteValue(final Txn<ByteBuffer> writeTxn,
-                                     final ByteBuffer valueStoreKeyBuffer) {
-
-        // de-reference or delete the meta entry and if a delete happens, also
-        // delete the value entry
+    /// Takes a reference off the value, deleting it if it was the last.
+    ///
+    /// @param writeTxn           The write transaction.
+    /// @param valueStoreKeyBytes The value's key.
+    /// @return True if the value was deleted or not found.
+    boolean deReferenceOrDeleteValue(final LmdbTxn writeTxn,
+                                     final MemorySegment valueStoreKeyBytes) {
         return valueStoreMetaDb.deReferenceOrDeleteValue(
                 writeTxn,
-                valueStoreKeyBuffer,
-                ((writeTxn2, keyBuffer) -> {
+                valueStoreKeyBytes,
+                (writeTxn2, keyBytes) -> {
                     try {
-                        valueStoreDb.delete(writeTxn2, keyBuffer);
+                        valueStoreDb.delete(writeTxn2, keyBytes);
                     } catch (final Exception e) {
                         throw new RuntimeException(LogUtil.message(
                                 "Error deleting value entry for value key: {}",
-                                ByteBufferUtils.byteBufferInfo(keyBuffer), e));
+                                Segments.info(keyBytes)), e);
                     }
-                }));
+                });
     }
 
-    Optional<TypedByteBuffer> getTypedValueBuffer(final Txn<ByteBuffer> txn,
-                                                  final ByteBuffer valueStoreKeyBuffer) {
-        // Lookup the passed key in the ValueStoreMetaDb to determine the value type
-        // If found use the same key to look up the actual value and return it
-        // with the type information.
-        final Byte optTypeId = valueStoreMetaDb.getTypeId(txn, valueStoreKeyBuffer);
+    /// @param txn                The transaction.
+    /// @param valueStoreKeyBytes The value's key.
+    /// @return The value's type and bytes, owned by LMDB, if there is one.
+    Optional<TypedSegment> getTypedValueBytes(final LmdbTxn txn,
+                                              final MemorySegment valueStoreKeyBytes) {
+        final Byte optTypeId = valueStoreMetaDb.getTypeId(txn, valueStoreKeyBytes);
         if (optTypeId != null) {
-            final ByteBuffer valueBuffer = valueStoreDb.getAsBytes(txn, valueStoreKeyBuffer)
+            final MemorySegment valueBytes = valueStoreDb.getAsBytes(txn, valueStoreKeyBytes)
                     .orElseThrow(() -> new RuntimeException(
                             "If we have a meta entry we should also have a value entry, data may be corrupted"));
-            return Optional.of(new TypedByteBuffer(optTypeId, valueBuffer));
+            return Optional.of(new TypedSegment(optTypeId, valueBytes));
         } else {
             return Optional.empty();
         }
@@ -182,21 +179,15 @@ public class ValueStore {
         return valueStoreDb.getValueStoreHashAlgorithm();
     }
 
-    public PooledByteBuffer getPooledKeyBuffer() {
-        return valueStoreDb.getPooledKeyBuffer();
-    }
-
     long getEntryCount() {
         return valueStoreMetaDb.getEntryCount();
     }
 
-    public long getEntryCount(final Txn<ByteBuffer> txn) {
+    /// @param txn The transaction.
+    /// @return How many values there are.
+    public long getEntryCount(final LmdbTxn txn) {
         return valueStoreMetaDb.getEntryCount(txn);
     }
-
-
-    // --------------------------------------------------------------------------------
-
 
     public interface Factory {
 

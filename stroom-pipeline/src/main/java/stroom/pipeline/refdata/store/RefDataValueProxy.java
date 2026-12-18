@@ -16,7 +16,7 @@
 
 package stroom.pipeline.refdata.store;
 
-import stroom.pipeline.refdata.store.offheapstore.TypedByteBuffer;
+import stroom.pipeline.refdata.store.offheapstore.TypedSegment;
 
 import java.util.List;
 import java.util.Optional;
@@ -45,11 +45,11 @@ public interface RefDataValueProxy {
 
     /**
      * If a reference data entry exists for this {@link RefDataValueProxy} pass its value to the consumer
-     * as a {@link TypedByteBuffer}.
-     * @param typedByteBufferConsumer
+     * as a {@link TypedSegment}.
+     * @param typedSegmentConsumer
      * @return True if the entry is found and the consumer is called.
      */
-    boolean consumeBytes(Consumer<TypedByteBuffer> typedByteBufferConsumer);
+    boolean consumeBytes(Consumer<TypedSegment> typedSegmentConsumer);
 
     boolean consumeValue(final RefDataValueProxyConsumerFactory refDataValueProxyConsumerFactory);
 

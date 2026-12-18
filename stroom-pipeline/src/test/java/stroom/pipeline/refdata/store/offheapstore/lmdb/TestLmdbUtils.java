@@ -17,7 +17,7 @@
 package stroom.pipeline.refdata.store.offheapstore.lmdb;
 
 
-import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.ProcessingState;
 import stroom.pipeline.refdata.store.RefDataProcessingInfo;
 import stroom.pipeline.refdata.store.offheapstore.serdes.RefDataProcessingInfoSerde;
@@ -26,7 +26,8 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -35,10 +36,7 @@ class TestLmdbUtils {
     private static final Logger LOGGER = LoggerFactory.getLogger(TestLmdbUtils.class);
 
     @Test
-    void copyDirectBuffer() {
-        final ByteBuffer sourceBuffer = ByteBuffer.allocateDirect(50);
-
-
+    void copyToHeap() {
         final RefDataProcessingInfo refDataProcessingInfo = new RefDataProcessingInfo(
                 1234567890L,
                 345678901L,
@@ -47,17 +45,16 @@ class TestLmdbUtils {
 
         final RefDataProcessingInfoSerde serde = new RefDataProcessingInfoSerde();
 
-        serde.serialize(sourceBuffer, refDataProcessingInfo);
+        final MemorySegment sourceBuffer = serde.write(Arena.ofAuto(), refDataProcessingInfo);
 
-        LOGGER.debug(ByteBufferUtils.byteBufferInfo(sourceBuffer));
+        LOGGER.debug(Segments.info(sourceBuffer));
 
-        final ByteBuffer outputBuffer = ByteBufferUtils.copyToDirectBuffer(sourceBuffer);
+        final MemorySegment outputBuffer = Segments.heapCopy(sourceBuffer);
 
-        LOGGER.debug(ByteBufferUtils.byteBufferInfo(outputBuffer));
+        LOGGER.debug(Segments.info(outputBuffer));
 
-        final RefDataProcessingInfo refDataProcessingInfo2 = serde.deserialize(outputBuffer);
+        final RefDataProcessingInfo refDataProcessingInfo2 = serde.read(outputBuffer);
 
         assertThat(refDataProcessingInfo2).isEqualTo(refDataProcessingInfo);
-
     }
 }

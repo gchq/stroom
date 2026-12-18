@@ -18,9 +18,10 @@ package stroom.pipeline.refdata.store.offheapstore.databases;
 
 import stroom.bytebuffer.ByteBufferPool;
 import stroom.bytebuffer.ByteBufferPoolFactory;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBuffer;
 import stroom.lmdb.LmdbEnv.BatchingWriteTxn;
+import stroom.lmdb.LmdbTxn;
+import stroom.lmdb.segment.Scratch;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.store.offheapstore.RangeStoreKey;
 import stroom.pipeline.refdata.store.offheapstore.UID;
 import stroom.pipeline.refdata.store.offheapstore.ValueStoreKey;
@@ -42,6 +43,7 @@ import org.lmdbjava.Txn;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.List;
@@ -62,9 +64,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestRangeStoreDb extends AbstractStoreDbTest {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TestRangeStoreDb.class);
-    private static final UID UID_1 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 0, 0, 1);
-    private static final UID UID_2 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 0, 0, 2);
-    private static final UID UID_3 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 0, 0, 3);
+    private static final UID UID_1 = UID.ofBytes(0, 0, 0, 1);
+    private static final UID UID_2 = UID.ofBytes(0, 0, 0, 2);
+    private static final UID UID_3 = UID.ofBytes(0, 0, 0, 3);
     private RangeStoreDb rangeStoreDb;
     private ByteBufferPool byteBufferPool = new ByteBufferPoolFactory().getByteBufferPool();
 
@@ -72,7 +74,6 @@ class TestRangeStoreDb extends AbstractStoreDbTest {
     void setup() {
         rangeStoreDb = new RangeStoreDb(
                 refDataLmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
                 new RangeStoreKeySerde(),
                 new ValueStoreKeySerde());
     }
@@ -120,7 +121,7 @@ class TestRangeStoreDb extends AbstractStoreDbTest {
     void testContainsMapDefinition() {
 
         final List<UID> uids = Arrays.asList(UID_2, UID_3);
-        final UID uid4 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 0, 0, 0, 4);
+        final UID uid4 = UID.ofBytes(0, 0, 0, 4);
 
         // Load some non-contiguous ranges for different mapDefinitionUids
         for (int i = 0; i < uids.size(); i++) {
@@ -156,8 +157,9 @@ class TestRangeStoreDb extends AbstractStoreDbTest {
     @Test
     void testIsKeyInRange() {
         final RangeStoreKey rangeStoreKey = new RangeStoreKey(UID_1, Range.of(10L, 20L));
-        final ByteBuffer keyBuffer = ByteBuffer.allocate(Long.BYTES * 2 + UID.UID_ARRAY_LENGTH);
-        rangeStoreDb.serializeKey(keyBuffer, rangeStoreKey);
+        final MemorySegment keyBuffer = rangeStoreDb.getKeySerde().write(Segments.HEAP_ALLOCATOR, rangeStoreKey);
+        assertThat(keyBuffer.byteSize())
+                .isEqualTo(Long.BYTES * 2 + UID.UID_ARRAY_LENGTH);
 
         assertThat(RangeStoreKeySerde.isKeyInRange(keyBuffer, UID_1, 9))
                 .isEqualTo(CompareResult.BELOW_RANGE);
@@ -173,14 +175,14 @@ class TestRangeStoreDb extends AbstractStoreDbTest {
                 .isEqualTo(CompareResult.MAP_UID_MISMATCH);
     }
 
-    private void getAndAssert(final Txn<ByteBuffer> txn, final UID uid, final long key, final int expectedValue) {
+    private void getAndAssert(final LmdbTxn txn, final UID uid, final long key, final int expectedValue) {
         LOGGER.debug("getAndAssert {}, {}, {}", uid, key, expectedValue);
         final Optional<ValueStoreKey> optValueStoreKey = rangeStoreDb.get(txn, uid, key);
         assertThat(optValueStoreKey).isNotEmpty();
         assertThat(optValueStoreKey.get()).isEqualTo(val(expectedValue));
     }
 
-    private void getAndAssertNotFound(final Txn<ByteBuffer> txn, final UID uid, final long key) {
+    private void getAndAssertNotFound(final LmdbTxn txn, final UID uid, final long key) {
         LOGGER.debug("getAndAssertNotFound {}, {}", uid, key);
 
         final Optional<ValueStoreKey> optValueStoreKey = rangeStoreDb.get(txn, uid, key);
@@ -220,9 +222,9 @@ class TestRangeStoreDb extends AbstractStoreDbTest {
     @Test
     void forEachEntry() throws Exception {
 
-        final UID uid1 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 1, 0, 0, 1);
-        final UID uid2 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 2, 0, 0, 2);
-        final UID uid3 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 3, 0, 0, 3);
+        final UID uid1 = UID.ofBytes(1, 0, 0, 1);
+        final UID uid2 = UID.ofBytes(2, 0, 0, 2);
+        final UID uid3 = UID.ofBytes(3, 0, 0, 3);
 
         final RangeStoreKey rangeStoreKey11 = new RangeStoreKey(uid1, Range.of(10L, 20L));
         final RangeStoreKey rangeStoreKey21 = new RangeStoreKey(uid2, Range.of(20L, 25L));
@@ -301,13 +303,10 @@ class TestRangeStoreDb extends AbstractStoreDbTest {
                 final AtomicInteger count = new AtomicInteger();
 
                 LOGGER.debug("startKeyInc: {}, stopKeyExc: {}", startKeyInc, stopKeyExc);
-                try (final PooledByteBuffer pooledStartKeyBuffer = rangeStoreDb.getPooledKeyBuffer();
-                        final PooledByteBuffer pooledStopKeyBuffer = rangeStoreDb.getPooledKeyBuffer()) {
-                    rangeStoreDb.serializeKey(pooledStartKeyBuffer.getByteBuffer(), startKeyInc);
-                    rangeStoreDb.serializeKey(pooledStopKeyBuffer.getByteBuffer(), stopKeyExc);
-                    final KeyRange<ByteBuffer> keyRange = KeyRange.builder()
-                            .startInclusive(pooledStartKeyBuffer.getByteBuffer())
-                            .stopExclusive(pooledStopKeyBuffer.getByteBuffer())
+                try (final Scratch.Frame frame = readTxn.frame()) {
+                    final KeyRange keyRange = KeyRange.builder()
+                            .startInclusive(rangeStoreDb.serializeKey(frame, startKeyInc))
+                            .stopExclusive(rangeStoreDb.serializeKey(frame, stopKeyExc))
                             .build();
                     rangeStoreDb.forEachEntry(readTxn, keyRange, entry -> {
                         count.incrementAndGet();
@@ -355,9 +354,9 @@ class TestRangeStoreDb extends AbstractStoreDbTest {
 
     @Test
     void testGetEntryCount() {
-        final UID uid1 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 1, 0, 0, 1);
-        final UID uid2 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 2, 0, 0, 2);
-        final UID uid3 = UID.of(ByteBuffer.allocateDirect(UID.UID_ARRAY_LENGTH), 3, 0, 0, 3);
+        final UID uid1 = UID.ofBytes(1, 0, 0, 1);
+        final UID uid2 = UID.ofBytes(2, 0, 0, 2);
+        final UID uid3 = UID.ofBytes(3, 0, 0, 3);
 
         final RangeStoreKey rangeStoreKey11 = new RangeStoreKey(uid1, Range.of(10L, 20L));
         final RangeStoreKey rangeStoreKey21 = new RangeStoreKey(uid2, Range.of(20L, 25L));
@@ -395,8 +394,8 @@ class TestRangeStoreDb extends AbstractStoreDbTest {
                     (writeTxn2, keyBuf, valBuf) -> {
                         cnt.incrementAndGet();
                         LOGGER.info("{} {}",
-                                ByteBufferUtils.byteBufferInfo(keyBuf),
-                                ByteBufferUtils.byteBufferInfo(valBuf));
+                                Segments.info(keyBuf),
+                                Segments.info(valBuf));
                     });
 
             assertThat(cnt).hasValue(expectedEntryCount);
@@ -435,7 +434,7 @@ class TestRangeStoreDb extends AbstractStoreDbTest {
 //
 //
 //        LOGGER.debug("Using range [{}] to [{}]", endRangeStoreKey, startRangeStoreKey);
-//        KeyRange<ByteBuffer> keyRange = KeyRange.atLeastBackward(startKeyBuf);
+//        KeyRange keyRange = KeyRange.atLeastBackward(startKeyBuf);
 //
 //        LmdbUtils.logContentsInRange(
 //                lmdbEnv,

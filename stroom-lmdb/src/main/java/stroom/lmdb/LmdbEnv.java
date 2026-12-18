@@ -17,7 +17,6 @@
 package stroom.lmdb;
 
 
-import stroom.lmdb.buffer.BufferDbi;
 import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.io.FileUtil;
 import stroom.util.logging.LambdaLogger;
@@ -26,6 +25,7 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.ModelStringUtil;
 
 import com.google.common.collect.ImmutableMap;
+import org.lmdbjava.Dbi;
 import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
 import org.lmdbjava.Env;
@@ -175,7 +175,7 @@ public class LmdbEnv implements AutoCloseable {
     /**
      * Opens a database with the supplied name, creating it if it doesn't exist.
      */
-    public BufferDbi openDbi(final String name) {
+    public Dbi openDbi(final String name) {
         return openDbi(name, DbiFlags.MDB_CREATE);
     }
 
@@ -185,19 +185,19 @@ public class LmdbEnv implements AutoCloseable {
     /// @param flags The flags to open it with. Include [DbiFlags#MDB_CREATE] to create the
     ///              database if it doesn't exist.
     /// @return The opened database.
-    public BufferDbi openDbi(final String name,
-                             final DbiFlagSet flags) {
+    public Dbi openDbi(final String name,
+                       final DbiFlagSet flags) {
         LOGGER.debug(() ->
                 LogUtil.message("Opening LMDB database with name: {}, flags: {}, path: {}",
                         name,
                         flags,
                         localDir.toAbsolutePath().normalize()));
         try {
-            return new BufferDbi(env.dbiBuilder()
+            return env.dbiBuilder()
                     .name(name)
                     .defaultComparator()
                     .flags(flags)
-                    .open());
+                    .open();
         } catch (final Exception e) {
             final String message = LogUtil.message("Error opening LMDB database '{}' in '{}' ({})",
                     name,
@@ -214,7 +214,7 @@ public class LmdbEnv implements AutoCloseable {
      * be committed and closed after performing the work.
      * The txn should be left in a state where a commit is permitted.
      */
-    public void doWithWriteTxn(final Consumer<Txn> work) {
+    public void doWithWriteTxn(final Consumer<LmdbTxn> work) {
         getWithWriteTxn(txn -> {
             work.accept(txn);
             return null;
@@ -226,7 +226,7 @@ public class LmdbEnv implements AutoCloseable {
      * the work is complete.
      * The txn should be left in a state where a commit is permitted.
      */
-    public <T> T getWithWriteTxn(final Function<Txn, T> work) {
+    public <T> T getWithWriteTxn(final Function<LmdbTxn, T> work) {
 
         final Runnable postAcquireAction = LOGGER.isDebugEnabled()
                 ? createWaitLoggingAction("writeTxnLock")
@@ -247,7 +247,7 @@ public class LmdbEnv implements AutoCloseable {
             LOGGER.trace("About to open write tx");
             try {
                 LOGGER.trace("Performing work with write txn");
-                return env.writeValue(work);
+                return env.writeValue(txn -> withLmdbTxn(txn, work));
             } catch (final RuntimeException e) {
                 throw new RuntimeException(LogUtil.message(
                         "Error performing work in write transaction: {}",
@@ -276,7 +276,7 @@ public class LmdbEnv implements AutoCloseable {
             }
 
             LOGGER.trace("Opening new write txn");
-            return new WriteTxn(writeTxnLock, env.txnWrite());
+            return new WriteTxn(writeTxnLock, new LmdbTxn(env.txnWrite()));
         } catch (final InterruptedException e) {
             throw UncheckedInterruptedException.create("Thread interrupted while waiting for write lock on "
                                                        + localDir.toAbsolutePath().normalize(), e);
@@ -310,15 +310,34 @@ public class LmdbEnv implements AutoCloseable {
         }
     }
 
-    public <T> T getWithReadTxn(final Function<Txn, T> work) {
-        return (T) readTxnGetMethod.apply(work);
+    /// Performs the work in a new read transaction, which is closed afterwards.
+    ///
+    /// @param work The work, given the transaction.
+    /// @param <T>  The type of the result.
+    /// @return The work's result.
+    @SuppressWarnings("unchecked")
+    public <T> T getWithReadTxn(final Function<LmdbTxn, T> work) {
+        final Function<Txn, T> txnWork = txn -> withLmdbTxn(txn, work);
+        return (T) readTxnGetMethod.apply(txnWork);
     }
 
-    public void doWithReadTxn(final Consumer<Txn> work) {
-        readTxnGetMethod.apply(txn -> {
+    /// Performs the work in a new read transaction, which is closed afterwards.
+    ///
+    /// @param work The work, given the transaction.
+    public void doWithReadTxn(final Consumer<LmdbTxn> work) {
+        getWithReadTxn(txn -> {
             work.accept(txn);
             return null;
         });
+    }
+
+    private static <T> T withLmdbTxn(final Txn txn, final Function<LmdbTxn, T> work) {
+        final LmdbTxn lmdbTxn = new LmdbTxn(txn);
+        try {
+            return work.apply(lmdbTxn);
+        } finally {
+            lmdbTxn.end();
+        }
     }
 
     private <T> T getWithReadTxnUnderMaxReaderSemaphore(final Function<Txn, T> work) {
@@ -376,8 +395,8 @@ public class LmdbEnv implements AutoCloseable {
                         activeReadTransactionsSemaphore.getQueueLength()));
     }
 
-    public <T> T getWithReadTxnUnderReadWriteLock(final Function<Txn, T> work,
-                                                  final Lock readLock) {
+    private <T> T getWithReadTxnUnderReadWriteLock(final Function<Txn, T> work,
+                                                   final Lock readLock) {
         try {
             final Runnable postAcquireAction = LOGGER.isDebugEnabled()
                     ? createWaitLoggingAction("readLock")
@@ -531,9 +550,9 @@ public class LmdbEnv implements AutoCloseable {
         });
     }
 
-    public Map<String, String> getDbInfo(final BufferDbi db) {
+    public Map<String, String> getDbInfo(final Dbi db) {
         return getWithReadTxn(txn -> {
-            final Stat stat = db.stat(txn);
+            final Stat stat = db.stat(txn.txn());
             return convertStatToMap(stat);
         });
     }
@@ -597,13 +616,13 @@ public class LmdbEnv implements AutoCloseable {
     public static class WriteTxn implements AutoCloseable {
 
         private final Lock writeLock;
-        private Txn writeTxn;
+        private LmdbTxn writeTxn;
 
         /**
          * @param writeLock Should already be held by this thread.
          */
         private WriteTxn(final Lock writeLock,
-                         final Txn writeTxn) {
+                         final LmdbTxn writeTxn) {
             this.writeLock = writeLock;
             this.writeTxn = writeTxn;
         }
@@ -612,7 +631,7 @@ public class LmdbEnv implements AutoCloseable {
          * @return The write txn object. Do NOT call close() on the returned txn,
          * use {@link WriteTxn#close()} or a try-with-resources block.
          */
-        public Txn getTxn() {
+        public LmdbTxn getTxn() {
             Objects.requireNonNull(writeTxn, "Transaction is closed");
             return writeTxn;
         }
@@ -621,14 +640,14 @@ public class LmdbEnv implements AutoCloseable {
          * {@link Txn#abort()}
          */
         public void abort() {
-            writeTxn.abort();
+            writeTxn.txn().abort();
         }
 
         /**
          * {@link Txn#commit()}
          */
         public void commit() {
-            writeTxn.commit();
+            writeTxn.txn().commit();
         }
 
         /**
@@ -639,8 +658,9 @@ public class LmdbEnv implements AutoCloseable {
             Objects.requireNonNull(writeTxn, "Transaction has already been closed");
             try {
                 try {
-                    writeTxn.close();
+                    writeTxn.txn().close();
                 } finally {
+                    writeTxn.end();
                     writeTxn = null;
                 }
             } finally {
@@ -661,7 +681,7 @@ public class LmdbEnv implements AutoCloseable {
 
         private Lock writeLock = null;
         private Supplier<Txn> writeTxnSupplier;
-        private Txn writeTxn;
+        private LmdbTxn writeTxn;
 
         private final int maxBatchSize;
         private int batchCounter = 0;
@@ -694,11 +714,11 @@ public class LmdbEnv implements AutoCloseable {
          * @return The write txn object. Do NOT call close() on the returned txn,
          * use {@link WriteTxn#close()} or a try-with-resources block.
          */
-        public Txn getTxn() {
+        public LmdbTxn getTxn() {
             checkState();
             if (writeTxn == null) {
                 Objects.requireNonNull(writeTxnSupplier, "Has already been closed");
-                writeTxn = writeTxnSupplier.get();
+                writeTxn = new LmdbTxn(writeTxnSupplier.get());
             }
             return writeTxn;
         }
@@ -710,8 +730,12 @@ public class LmdbEnv implements AutoCloseable {
         public void abort() {
             checkState();
             if (writeTxn != null) {
-                writeTxn.abort();
-                writeTxn = null;
+                try {
+                    writeTxn.txn().abort();
+                } finally {
+                    writeTxn.end();
+                    writeTxn = null;
+                }
             }
         }
 
@@ -736,11 +760,12 @@ public class LmdbEnv implements AutoCloseable {
             if (writeTxn != null) {
                 LOGGER.trace("Committing txn with batchCounter: {}", batchCounter);
                 try {
-                    writeTxn.commit();
+                    writeTxn.txn().commit();
                 } finally {
                     try {
-                        writeTxn.close();
+                        writeTxn.txn().close();
                     } finally {
+                        writeTxn.end();
                         writeTxn = null;
                         batchCounter = 0;
                     }
@@ -757,7 +782,7 @@ public class LmdbEnv implements AutoCloseable {
          *
          * @return True if a commit happened
          */
-        public boolean processBatchItem(final Consumer<Txn> work) {
+        public boolean processBatchItem(final Consumer<LmdbTxn> work) {
             checkState();
             if (work != null) {
                 work.accept(getTxn());
@@ -798,9 +823,12 @@ public class LmdbEnv implements AutoCloseable {
             try {
                 try {
                     if (writeTxn != null) {
-                        writeTxn.close();
+                        writeTxn.txn().close();
                     }
                 } finally {
+                    if (writeTxn != null) {
+                        writeTxn.end();
+                    }
                     writeTxn = null;
                     writeTxnSupplier = null;
                 }

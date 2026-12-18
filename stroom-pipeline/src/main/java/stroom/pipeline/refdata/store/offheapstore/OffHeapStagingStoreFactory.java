@@ -16,7 +16,6 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.lmdb.LmdbEnv;
 import stroom.lmdb.LmdbEnvFactory;
 import stroom.pipeline.refdata.ReferenceDataStagingLmdbConfig;
@@ -52,7 +51,6 @@ public class OffHeapStagingStoreFactory {
     private final LmdbEnvFactory lmdbEnvFactory;
     private final KeyValueStagingDb.Factory keyValueStagingDbFactory;
     private final RangeValueStagingDb.Factory rangeValueStagingDbFactory;
-    private final PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory;
     private final Provider<ReferenceDataStagingLmdbConfig> referenceDataStagingLmdbConfigProvider;
     private final PathCreator pathCreator;
 
@@ -61,14 +59,12 @@ public class OffHeapStagingStoreFactory {
             final LmdbEnvFactory lmdbEnvFactory,
             final KeyValueStagingDb.Factory keyValueStagingDbFactory,
             final RangeValueStagingDb.Factory rangeValueStagingDbFactory,
-            final PooledByteBufferOutputStream.Factory pooledByteBufferOutputStreamFactory,
             final Provider<ReferenceDataStagingLmdbConfig> referenceDataStagingLmdbConfigProvider,
             final PathCreator pathCreator) {
 
         this.lmdbEnvFactory = lmdbEnvFactory;
         this.keyValueStagingDbFactory = keyValueStagingDbFactory;
         this.rangeValueStagingDbFactory = rangeValueStagingDbFactory;
-        this.pooledByteBufferOutputStreamFactory = pooledByteBufferOutputStreamFactory;
         this.referenceDataStagingLmdbConfigProvider = referenceDataStagingLmdbConfigProvider;
         this.pathCreator = pathCreator;
 
@@ -108,8 +104,7 @@ public class OffHeapStagingStoreFactory {
                     stagingLmdbEnv,
                     keyValueStagingDb,
                     rangeValueStagingDb,
-                    mapDefinitionUIDStore,
-                    pooledByteBufferOutputStreamFactory);
+                    mapDefinitionUIDStore);
             storeCreated = true;
             return stagingStore;
         } finally {

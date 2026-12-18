@@ -16,8 +16,7 @@
 
 package stroom.lmdb;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.lmdb.serde.Serde;
+import stroom.lmdb.segment.SegmentSerde;
 
 import org.lmdbjava.DbiFlagSet;
 import org.lmdbjava.DbiFlags;
@@ -29,34 +28,30 @@ public class BasicLmdbDb<K, V> extends AbstractLmdbDb<K, V> {
     /// Opens the DB, creating it if it doesn't exist.
     ///
     /// @param lmdbEnvironment The LMDB environment to add this DB to.
-    /// @param byteBufferPool  A self loading pool of reusable ByteBuffers.
-    /// @param keySerde        The [Serde] to use for the keys.
-    /// @param valueSerde      The [Serde] to use for the values.
+    /// @param keySerde        The [SegmentSerde] to use for the keys.
+    /// @param valueSerde      The [SegmentSerde] to use for the values.
     /// @param dbName          The name of the database.
     public BasicLmdbDb(final LmdbEnv lmdbEnvironment,
-                       final ByteBufferPool byteBufferPool,
-                       final Serde<K> keySerde,
-                       final Serde<V> valueSerde,
+                       final SegmentSerde<K> keySerde,
+                       final SegmentSerde<V> valueSerde,
                        final String dbName) {
-        this(lmdbEnvironment, byteBufferPool, keySerde, valueSerde, dbName, DbiFlags.MDB_CREATE);
+        this(lmdbEnvironment, keySerde, valueSerde, dbName, DbiFlags.MDB_CREATE);
     }
 
     /// Opens the DB with the supplied flags.
     ///
     /// @param lmdbEnvironment The LMDB environment to add this DB to.
-    /// @param byteBufferPool  A self loading pool of reusable ByteBuffers.
-    /// @param keySerde        The [Serde] to use for the keys.
-    /// @param valueSerde      The [Serde] to use for the values.
+    /// @param keySerde        The [SegmentSerde] to use for the keys.
+    /// @param valueSerde      The [SegmentSerde] to use for the values.
     /// @param dbName          The name of the database.
     /// @param dbiFlags        The flags to open it with. Include [DbiFlags#MDB_CREATE] to create the
     ///                        database if it doesn't exist.
     public BasicLmdbDb(final LmdbEnv lmdbEnvironment,
-                       final ByteBufferPool byteBufferPool,
-                       final Serde<K> keySerde,
-                       final Serde<V> valueSerde,
+                       final SegmentSerde<K> keySerde,
+                       final SegmentSerde<V> valueSerde,
                        final String dbName,
                        final DbiFlagSet dbiFlags) {
-        super(lmdbEnvironment, byteBufferPool, keySerde, valueSerde, dbName, dbiFlags);
+        super(lmdbEnvironment, keySerde, valueSerde, dbName, dbiFlags);
         this.name = dbName;
     }
 

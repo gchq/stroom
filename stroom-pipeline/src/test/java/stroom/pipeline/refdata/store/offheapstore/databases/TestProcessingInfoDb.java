@@ -46,7 +46,6 @@ class TestProcessingInfoDb extends AbstractStoreDbTest {
     void setup() {
         processingInfoDb = new ProcessingInfoDb(
                 refDataLmdbEnv,
-                new ByteBufferPoolFactory().getByteBufferPool(),
                 new RefStreamDefinitionSerde(),
                 new RefDataProcessingInfoSerde());
     }

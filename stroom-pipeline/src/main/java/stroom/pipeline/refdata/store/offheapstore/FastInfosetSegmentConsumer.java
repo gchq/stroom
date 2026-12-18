@@ -16,10 +16,10 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.pipeline.refdata.RefDataValueByteBufferConsumer;
+import stroom.lmdb.segment.SegmentInputStream;
+import stroom.lmdb.segment.Segments;
+import stroom.pipeline.refdata.RefDataValueSegmentConsumer;
 
-import com.esotericsoftware.kryo.io.ByteBufferInputStream;
 import com.sun.xml.fastinfoset.sax.SAXDocumentParser;
 import net.sf.saxon.event.PipelineConfiguration;
 import net.sf.saxon.event.Receiver;
@@ -29,15 +29,15 @@ import org.slf4j.LoggerFactory;
 import org.xml.sax.SAXException;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
-public class FastInfosetByteBufferConsumer implements RefDataValueByteBufferConsumer {
+public class FastInfosetSegmentConsumer implements RefDataValueSegmentConsumer {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(FastInfosetByteBufferConsumer.class);
+    private static final Logger LOGGER = LoggerFactory.getLogger(FastInfosetSegmentConsumer.class);
 
     private final SAXDocumentParser saxDocumentParser;
 
-    public FastInfosetByteBufferConsumer(final Receiver receiver,
+    public FastInfosetSegmentConsumer(final Receiver receiver,
                                          final PipelineConfiguration pipelineConfiguration) {
 
         final FastInfosetContentHandler fastInfosetContentHandler = new FastInfosetContentHandler();
@@ -49,14 +49,14 @@ public class FastInfosetByteBufferConsumer implements RefDataValueByteBufferCons
     }
 
     @Override
-    public void consumeBytes(final ByteBuffer byteBuffer) {
+    public void consumeBytes(final MemorySegment bytes) {
         LOGGER.trace("consumeBytes()");
-        try (final ByteBufferInputStream inputStream = new ByteBufferInputStream(byteBuffer)) {
+        try (final SegmentInputStream inputStream = new SegmentInputStream(bytes)) {
             // do the parsing which will output to the tinyBuilder
             saxDocumentParser.parse(inputStream);
         } catch (final IOException | FastInfosetException | SAXException e) {
             throw new RuntimeException("Error parsing fastInfoset bytes, "
-                                       + ByteBufferUtils.byteBufferInfo(byteBuffer) + " "
+                                       + Segments.info(bytes) + " "
                                        + e.getMessage(), e);
         }
         saxDocumentParser.reset();
@@ -66,14 +66,14 @@ public class FastInfosetByteBufferConsumer implements RefDataValueByteBufferCons
     // --------------------------------------------------------------------------------
 
 
-    public static class Factory implements RefDataValueByteBufferConsumer.Factory {
+    public static class Factory implements RefDataValueSegmentConsumer.Factory {
 
         @Override
-        public RefDataValueByteBufferConsumer create(
+        public RefDataValueSegmentConsumer create(
                 final Receiver receiver,
                 final PipelineConfiguration pipelineConfiguration) {
 
-            return new FastInfosetByteBufferConsumer(receiver, pipelineConfiguration);
+            return new FastInfosetSegmentConsumer(receiver, pipelineConfiguration);
         }
     }
 }

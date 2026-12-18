@@ -16,8 +16,8 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.pipeline.refdata.RefDataValueByteBufferConsumer;
+import stroom.lmdb.segment.Segments;
+import stroom.pipeline.refdata.RefDataValueSegmentConsumer;
 import stroom.pipeline.refdata.store.offheapstore.serdes.StringValueSerde;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -28,27 +28,27 @@ import net.sf.saxon.event.Receiver;
 import net.sf.saxon.event.ReceiverOptions;
 import net.sf.saxon.trans.XPathException;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
-public class StringByteBufferConsumer implements RefDataValueByteBufferConsumer {
+public class StringSegmentConsumer implements RefDataValueSegmentConsumer {
 
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(StringByteBufferConsumer.class);
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(StringSegmentConsumer.class);
 
     private final Receiver receiver;
 
-    StringByteBufferConsumer(final Receiver receiver) {
+    StringSegmentConsumer(final Receiver receiver) {
         this.receiver = receiver;
     }
 
     @Override
-    public void consumeBytes(final ByteBuffer byteBuffer) {
+    public void consumeBytes(final MemorySegment bytes) {
         LOGGER.trace("consumeBytes()");
 
         // we should only be consuming string type values
-        final String str = StringValueSerde.extractValue(byteBuffer);
+        final String str = StringValueSerde.extractValue(bytes);
 
-        LOGGER.trace(() -> LogUtil.message("str {}, byteBuffer {}",
-                str, ByteBufferUtils.byteBufferInfo(byteBuffer)));
+        LOGGER.trace(() -> LogUtil.message("str {}, bytes {}",
+                str, Segments.info(bytes)));
 
         try {
             // For a bitmap lookup characters() is called once per matched bit position; the
@@ -63,12 +63,12 @@ public class StringByteBufferConsumer implements RefDataValueByteBufferConsumer 
     // --------------------------------------------------------------------------------
 
 
-    public static class Factory implements RefDataValueByteBufferConsumer.Factory {
+    public static class Factory implements RefDataValueSegmentConsumer.Factory {
 
         @Override
-        public RefDataValueByteBufferConsumer create(final Receiver receiver,
+        public RefDataValueSegmentConsumer create(final Receiver receiver,
                                                      final PipelineConfiguration pipelineConfiguration) {
-            return new StringByteBufferConsumer(receiver);
+            return new StringSegmentConsumer(receiver);
         }
     }
 }

@@ -16,24 +16,19 @@
 
 package stroom.lmdb;
 
-import stroom.bytebuffer.ByteBufferPool;
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.lmdb.buffer.BufferCursorIterable;
-import stroom.lmdb.buffer.BufferDbi;
-import stroom.lmdb.buffer.BufferKeyRange;
-import stroom.lmdb.buffer.BufferKeyVal;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb.serde.Serde;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
 import jakarta.xml.bind.DatatypeConverter;
+import org.lmdbjava.Dbi;
 import org.lmdbjava.Env;
-import org.lmdbjava.Txn;
 
+import java.lang.foreign.MemorySegment;
 import java.nio.BufferOverflowException;
 import java.nio.ByteBuffer;
-import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -60,19 +55,6 @@ public class LmdbUtils {
 //                    e.getMessage()), e);
 //        }
 //    }
-
-    /**
-     * Do work inside a read txn using a keyBuffer as supplied by the the byteBufferPool
-     */
-    @SuppressWarnings("checkstyle:Indentation")
-    public static <T> T getWithReadTxn(final LmdbEnv env,
-                                       final ByteBufferPool byteBufferPool,
-                                       final int requiredBufferCapacity,
-                                       final BiFunction<Txn, ByteBuffer, T> work) {
-        return env.getWithReadTxn(txn ->
-                byteBufferPool.getWithBuffer(requiredBufferCapacity, keyBuffer ->
-                        work.apply(txn, keyBuffer)));
-    }
 
 //    /**
 //     * Do work inside a read txn then commit
@@ -161,12 +143,12 @@ public class LmdbUtils {
 //                .build();
 //    }
 
-    public static long getEntryCount(final LmdbEnv env, final Txn txn, final BufferDbi dbi) {
+    public static long getEntryCount(final LmdbEnv env, final LmdbTxn txn, final Dbi dbi) {
 
-        return dbi.stat(txn).entries();
+        return dbi.stat(txn.txn()).entries();
     }
 
-    public static long getEntryCount(final LmdbEnv env, final BufferDbi dbi) {
+    public static long getEntryCount(final LmdbEnv env, final Dbi dbi) {
 
         return env.getWithReadTxn(txn ->
                 getEntryCount(env, txn, dbi));
@@ -249,70 +231,75 @@ public class LmdbUtils {
         return byteBuffer;
     }
 
+    /// Dumps all entries in the database to a single logger entry with one line per database entry.
+    /// Only intended for small databases, in tests.
+    ///
+    /// @param env               The environment.
+    /// @param dbi               The database.
+    /// @param txn               The transaction to read in.
+    /// @param keyToStringFunc   Converts a key to text.
+    /// @param valueToStringFunc Converts a value to text.
+    /// @param logEntryConsumer  Receives the text.
     public static void logDatabaseContents(final LmdbEnv env,
-                                           final BufferDbi dbi,
-                                           final Txn txn,
-                                           final Function<ByteBuffer, String> keyToStringFunc,
-                                           final Function<ByteBuffer, String> valueToStringFunc,
+                                           final Dbi dbi,
+                                           final LmdbTxn txn,
+                                           final Function<MemorySegment, String> keyToStringFunc,
+                                           final Function<MemorySegment, String> valueToStringFunc,
                                            final Consumer<String> logEntryConsumer) {
 
         final StringBuilder stringBuilder = new StringBuilder();
         stringBuilder.append(LogUtil.message("Dumping {} entries for database [{}]",
-                getEntryCount(env, txn, dbi), new String(dbi.name())));
+                getEntryCount(env, txn, dbi), dbi.nameAsString()));
 
         // loop over all DB entries
-        LmdbIteration.forEach(txn, dbi, BufferKeyRange.all(), (key, val) ->
+        dbi.forEach(txn.txn(), keyVal ->
                 stringBuilder.append(LogUtil.message("\n  key: [{}] - value [{}]",
-                        keyToStringFunc.apply(key),
-                        valueToStringFunc.apply(val))));
+                        keyToStringFunc.apply(keyVal.key()),
+                        valueToStringFunc.apply(keyVal.val()))));
         logEntryConsumer.accept(stringBuilder.toString());
-//        LOGGER.debug(stringBuilder.toString());
     }
 
-    /**
-     * Dumps all entries in the database to a single logger entry with one line per database entry.
-     * This could potentially return thousands of rows so is only intended for small scale use in
-     * testing. Entries are returned in the order they are held in the DB, e.g. a-z (unless the DB
-     * is configured with reverse keys). The keyToStringFunc and valueToStringFunc functions are
-     * used to convert the keys/values into string form for output to the logger.
-     */
+    /// Dumps all entries in the database, in a new read transaction, to a single logger entry with
+    /// one line per database entry. Only intended for small databases, in tests.
+    ///
+    /// @param env               The environment.
+    /// @param dbi               The database.
+    /// @param keyToStringFunc   Converts a key to text.
+    /// @param valueToStringFunc Converts a value to text.
+    /// @param logEntryConsumer  Receives the text.
     public static void logDatabaseContents(final LmdbEnv env,
-                                           final BufferDbi dbi,
-                                           final Function<ByteBuffer, String> keyToStringFunc,
-                                           final Function<ByteBuffer, String> valueToStringFunc,
+                                           final Dbi dbi,
+                                           final Function<MemorySegment, String> keyToStringFunc,
+                                           final Function<MemorySegment, String> valueToStringFunc,
                                            final Consumer<String> logEntryConsumer) {
 
         env.doWithReadTxn(txn ->
                 logDatabaseContents(env, dbi, txn, keyToStringFunc, valueToStringFunc, logEntryConsumer));
     }
 
-    /**
-     * Dumps all entries in the database to a single logger entry with one line per database entry.
-     * This could potentially return thousands of rows so is only intended for small scale use in
-     * testing. Entries are returned in the order they are held in the DB, e.g. a-z (unless the DB
-     * is configured with reverse keys). The keys/values are output as hex representations of the
-     * byte values.
-     */
+    /// Dumps all entries in the database, in a new read transaction, as hex. Only intended for small
+    /// databases, in tests.
+    ///
+    /// @param env              The environment.
+    /// @param dbi              The database.
+    /// @param logEntryConsumer Receives the text.
     public static void logRawDatabaseContents(final LmdbEnv env,
-                                              final BufferDbi dbi,
+                                              final Dbi dbi,
                                               final Consumer<String> logEntryConsumer) {
-        logDatabaseContents(env,
-                dbi,
-                ByteBufferUtils::byteBufferToHex,
-                ByteBufferUtils::byteBufferToHex,
-                logEntryConsumer);
+        logDatabaseContents(env, dbi, Segments::info, Segments::info, logEntryConsumer);
     }
 
+    /// Dumps all entries in the database as hex. Only intended for small databases, in tests.
+    ///
+    /// @param env              The environment.
+    /// @param dbi              The database.
+    /// @param txn              The transaction to read in.
+    /// @param logEntryConsumer Receives the text.
     public static void logRawDatabaseContents(final LmdbEnv env,
-                                              final BufferDbi dbi,
-                                              final Txn txn,
+                                              final Dbi dbi,
+                                              final LmdbTxn txn,
                                               final Consumer<String> logEntryConsumer) {
-        logDatabaseContents(env,
-                dbi,
-                txn,
-                ByteBufferUtils::byteBufferToHex,
-                ByteBufferUtils::byteBufferToHex,
-                logEntryConsumer);
+        logDatabaseContents(env, dbi, txn, Segments::info, Segments::info, logEntryConsumer);
     }
 
 //    /**

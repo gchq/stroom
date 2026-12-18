@@ -16,66 +16,29 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.PooledByteBufferOutputStream;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.pipeline.refdata.store.FastInfosetValue;
 import stroom.pipeline.refdata.store.RefDataValue;
 import stroom.util.logging.LogUtil;
 
-import java.nio.ByteBuffer;
-import java.util.function.Supplier;
-
+/// A [FastInfosetValue]'s bytes are the FastInfoset bytes, as they are.
 public class FastInfoSetValueSerde implements RefDataValueSerde {
 
+    /// Reads the rest of the reader, keeping the bytes rather than copying them.
     @Override
-    public RefDataValue deserialize(final ByteBuffer byteBuffer) {
-
-        // just wrap the buffer, let the caller clone if required.
-        return new FastInfosetValue(byteBuffer);
+    public RefDataValue read(final SegmentReader reader) {
+        return new FastInfosetValue(reader.readRest());
     }
 
     @Override
-    public void serialize(final ByteBuffer byteBuffer, final RefDataValue refDataValue) {
-        try {
-            // copy our buffer into the other buffer, flipping the dest buffer in the process
-            ByteBufferUtils.copy(((FastInfosetValue) refDataValue).getByteBuffer(), byteBuffer);
-
-        } catch (final ClassCastException e) {
+    public void write(final SegmentWriter writer, final RefDataValue refDataValue) {
+        if (refDataValue instanceof final FastInfosetValue fastInfosetValue) {
+            writer.writeBytes(fastInfosetValue.getBytes());
+        } else {
             throw new RuntimeException(LogUtil.message("Unable to cast {} to {}",
                     refDataValue.getClass().getCanonicalName(),
-                    FastInfosetValue.class.getCanonicalName()),
-                    e);
-        }
-    }
-
-    @Override
-    public ByteBuffer serialize(final Supplier<ByteBuffer> byteBufferSupplier,
-                                final RefDataValue refDataValue) {
-
-        try {
-            // the FastInfosetValue just wraps a ByteBuffer so just return that, no
-            // serialisation to do.
-            return ((FastInfosetValue) refDataValue).getByteBuffer();
-        } catch (final ClassCastException e) {
-            throw new RuntimeException(LogUtil.message("Unable to cast {} to {}",
-                    refDataValue.getClass().getCanonicalName(),
-                    FastInfosetValue.class.getCanonicalName()),
-                    e);
-        }
-    }
-
-    @Override
-    public ByteBuffer serialize(final PooledByteBufferOutputStream pooledByteBufferOutputStream,
-                                final RefDataValue refDataValue) {
-        try {
-            // the FastInfosetValue just wraps a ByteBuffer so just return that, no
-            // serialisation to do.
-            return ((FastInfosetValue) refDataValue).getByteBuffer();
-        } catch (final ClassCastException e) {
-            throw new RuntimeException(LogUtil.message("Unable to cast {} to {}",
-                    refDataValue.getClass().getCanonicalName(),
-                    FastInfosetValue.class.getCanonicalName()),
-                    e);
+                    FastInfosetValue.class.getCanonicalName()));
         }
     }
 }

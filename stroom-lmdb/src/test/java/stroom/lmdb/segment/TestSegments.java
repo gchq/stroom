@@ -21,6 +21,7 @@ import stroom.lmdb.serde.UnsignedBytesInstances;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.Arrays;
 import java.util.Random;
@@ -159,6 +160,44 @@ class TestSegments {
         assertThat(Segments.info(MemorySegment.ofArray(new byte[100])))
                 .startsWith("100 bytes [")
                 .endsWith("...]");
+    }
+
+    @Test
+    void testHeapAllocator() {
+        final MemorySegment segment = Segments.HEAP_ALLOCATOR.allocate(10);
+        assertThat(segment.byteSize())
+                .isEqualTo(10);
+        assertThat(segment.isNative())
+                .isFalse();
+        assertThat(Segments.HEAP_ALLOCATOR.allocate(0).byteSize())
+                .isZero();
+        // Byte aligned requests are fine, anything more is refused
+        assertThat(Segments.HEAP_ALLOCATOR.allocate(3, 1).byteSize())
+                .isEqualTo(3);
+        assertThatThrownBy(() -> Segments.HEAP_ALLOCATOR.allocate(8, 8))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void testHeapCopy() {
+        try (final Arena arena = Arena.ofConfined()) {
+            final MemorySegment source = arena.allocate(3);
+            source.copyFrom(MemorySegment.ofArray(new byte[]{1, 2, 3}));
+
+            final MemorySegment copy = Segments.heapCopy(source);
+
+            assertThat(copy.isNative())
+                    .isFalse();
+            assertThat(Segments.toBytes(copy))
+                    .containsExactly(1, 2, 3);
+
+            // Changing the source leaves the copy as it was
+            source.fill((byte) 9);
+            assertThat(Segments.toBytes(copy))
+                    .containsExactly(1, 2, 3);
+        }
+        assertThat(Segments.heapCopy(MemorySegment.ofArray(new byte[0])).byteSize())
+                .isZero();
     }
 
     private static byte[] randomBytes(final Random random) {

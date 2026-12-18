@@ -16,14 +16,10 @@
 
 package stroom.pipeline.refdata.store.offheapstore.serdes;
 
-import stroom.lmdb.serde.Deserializer;
-import stroom.lmdb.serde.Serde;
-import stroom.lmdb.serde.Serializer;
+import stroom.lmdb.segment.SegmentSerde;
 import stroom.pipeline.refdata.store.RefDataValue;
 
-public interface RefDataValueSerde extends
-        Serde<RefDataValue>,
-        Serializer<RefDataValue>,
-        Deserializer<RefDataValue> {
+/// Converts one type of [RefDataValue] to and from its bytes.
+public interface RefDataValueSerde extends SegmentSerde<RefDataValue> {
 
 }

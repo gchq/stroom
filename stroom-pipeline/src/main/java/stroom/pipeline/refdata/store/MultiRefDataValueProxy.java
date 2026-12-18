@@ -16,7 +16,7 @@
 
 package stroom.pipeline.refdata.store;
 
-import stroom.pipeline.refdata.store.offheapstore.TypedByteBuffer;
+import stroom.pipeline.refdata.store.offheapstore.TypedSegment;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -158,7 +158,7 @@ public class MultiRefDataValueProxy implements RefDataValueProxy {
     }
 
     @Override
-    public boolean consumeBytes(final Consumer<TypedByteBuffer> typedByteBufferConsumer) {
+    public boolean consumeBytes(final Consumer<TypedSegment> typedSegmentConsumer) {
         // try each of our proxies in turn and as soon as one finds a result break out
         boolean foundValue = false;
         // We could construct this object with a pipeline scoped object to hold a
@@ -169,7 +169,7 @@ public class MultiRefDataValueProxy implements RefDataValueProxy {
         // ref streams can supply a value for the same map/key
         for (final SingleRefDataValueProxy refDataValueProxy : refDataValueProxies) {
             LOGGER.trace("Attempting to consumeBytes with sub-proxy {}", refDataValueProxy);
-            foundValue = refDataValueProxy.consumeBytes(typedByteBufferConsumer);
+            foundValue = refDataValueProxy.consumeBytes(typedSegmentConsumer);
             if (foundValue) {
                 LOGGER.trace("Found result with sub-proxy {}", refDataValueProxy);
                 break;

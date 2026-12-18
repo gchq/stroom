@@ -16,32 +16,39 @@
 
 package stroom.pipeline.refdata.store.offheapstore;
 
-import java.nio.ByteBuffer;
+import stroom.lmdb.segment.Segments;
+
+import java.lang.foreign.MemorySegment;
 import java.util.Objects;
 
-public class TypedByteBuffer {
+/// A value's bytes together with its type id.
+public class TypedSegment {
 
     private final byte typeId;
-    private final ByteBuffer byteBuffer;
+    private final MemorySegment segment;
 
-    public TypedByteBuffer(final byte typeId, final ByteBuffer byteBuffer) {
+    /// @param typeId  The value's type.
+    /// @param segment The value's bytes.
+    public TypedSegment(final byte typeId, final MemorySegment segment) {
         this.typeId = typeId;
-        this.byteBuffer = Objects.requireNonNull(byteBuffer);
+        this.segment = Objects.requireNonNull(segment);
     }
 
+    /// @return The value's type.
     public byte getTypeId() {
         return typeId;
     }
 
-    public ByteBuffer getByteBuffer() {
-        return byteBuffer;
+    /// @return The value's bytes.
+    public MemorySegment getSegment() {
+        return segment;
     }
 
     @Override
     public String toString() {
-        return "TypedByteBuffer{" +
+        return "TypedSegment{" +
                 "typeId=" + typeId +
-                ", byteBuffer=" + byteBuffer +
+                ", segment=" + Segments.info(segment) +
                 '}';
     }
 }

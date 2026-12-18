@@ -19,6 +19,7 @@ package stroom.pipeline.refdata.store.offheapstore;
 import stroom.bytebuffer.ByteBufferPool;
 import stroom.bytebuffer.PooledByteBufferOutputStream;
 import stroom.lmdb.PutOutcome;
+import stroom.lmdb.segment.Segments;
 import stroom.pipeline.refdata.ReferenceDataConfig;
 import stroom.pipeline.refdata.ReferenceDataLmdbConfig;
 import stroom.pipeline.refdata.ReferenceDataStagingLmdbConfig;
@@ -657,10 +658,11 @@ public abstract class AbstractRefDataOffHeapStoreTest extends StroomUnitTest {
                     .isEqualTo(expectedValue);
 
             // now consume the proxied value in a txn
-            valueProxy.consumeBytes(typedByteBuffer -> {
-                assertThat(typedByteBuffer.getTypeId())
+            valueProxy.consumeBytes(typedSegment -> {
+                assertThat(typedSegment.getTypeId())
                         .isEqualTo(StringValue.TYPE_ID);
-                final String foundStrVal = StandardCharsets.UTF_8.decode(typedByteBuffer.getByteBuffer()).toString();
+                final String foundStrVal = new String(
+                        Segments.toBytes(typedSegment.getSegment()), StandardCharsets.UTF_8);
                 assertThat(foundStrVal)
                         .isEqualTo(expectedValue.getValue());
             });
@@ -729,11 +731,11 @@ public abstract class AbstractRefDataOffHeapStoreTest extends StroomUnitTest {
                     assertThat((StringValue) refDataValue)
                             .isEqualTo(expectedValue);
 
-                    valueProxy.consumeBytes(typedByteBuffer -> {
-                        assertThat(typedByteBuffer.getTypeId())
+                    valueProxy.consumeBytes(typedSegment -> {
+                        assertThat(typedSegment.getTypeId())
                                 .isEqualTo(StringValue.TYPE_ID);
-                        final String foundStrVal = StandardCharsets.UTF_8.decode(typedByteBuffer.getByteBuffer())
-                                .toString();
+                        final String foundStrVal = new String(
+                                Segments.toBytes(typedSegment.getSegment()), StandardCharsets.UTF_8);
                         assertThat(foundStrVal)
                                 .isEqualTo(expectedValue.getValue());
                     });
@@ -822,8 +824,7 @@ public abstract class AbstractRefDataOffHeapStoreTest extends StroomUnitTest {
                                final String key,
                                final RefDataValue refDataValue) {
         try (final StagingValueOutputStream stagingValueOutputStream = new StagingValueOutputStream(
-                valueStoreHashAlgorithm,
-                pooledByteBufferOutputStreamFactory)) {
+                valueStoreHashAlgorithm)) {
             writeValue(refDataValue, stagingValueOutputStream);
             refDataLoader.put(mapDefinition, key, stagingValueOutputStream);
         }
@@ -834,8 +835,7 @@ public abstract class AbstractRefDataOffHeapStoreTest extends StroomUnitTest {
                                final Range<Long> range,
                                final RefDataValue refDataValue) {
         try (final StagingValueOutputStream stagingValueOutputStream = new StagingValueOutputStream(
-                valueStoreHashAlgorithm,
-                pooledByteBufferOutputStreamFactory)) {
+                valueStoreHashAlgorithm)) {
             writeValue(refDataValue, stagingValueOutputStream);
             refDataLoader.put(mapDefinition, range, stagingValueOutputStream);
         }
@@ -851,7 +851,7 @@ public abstract class AbstractRefDataOffHeapStoreTest extends StroomUnitTest {
                     stagingValueOutputStream.setTypeId(StringValue.TYPE_ID);
                 }
                 case final FastInfosetValue fastInfosetValue -> {
-                    stagingValueOutputStream.write(fastInfosetValue.getByteBuffer());
+                    stagingValueOutputStream.write(fastInfosetValue.getBytes());
                     stagingValueOutputStream.setTypeId(FastInfosetValue.TYPE_ID);
                 }
                 case final NullValue nullValue -> stagingValueOutputStream.setTypeId(NullValue.TYPE_ID);

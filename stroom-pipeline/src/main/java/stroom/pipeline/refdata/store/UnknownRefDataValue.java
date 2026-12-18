@@ -16,37 +16,32 @@
 
 package stroom.pipeline.refdata.store;
 
-import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.Segments;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
+/// A value whose type is not known, held as bytes.
 public class UnknownRefDataValue implements RefDataValue {
 
     public static final byte TYPE_ID = -1;
 
-    private final ByteBuffer value;
+    private final MemorySegment value;
 
-    public UnknownRefDataValue(final ByteBuffer value) {
+    /// @param value The value's bytes, or null.
+    public UnknownRefDataValue(final MemorySegment value) {
         this.value = value;
     }
 
-    public ByteBuffer getValue() {
+    /// @return The value's bytes, or null.
+    public MemorySegment getValue() {
         return value;
     }
 
-    /**
-     * @return The hashcode of just the underlying value that this object wraps
-     * rather than hashcode of the whole object.
-     */
     @Override
     public long getValueHashCode(final ValueStoreHashAlgorithm valueStoreHashAlgorithm) {
         return 0;
     }
 
-    /**
-     * @return A code to represent the class of the implementation,
-     * unique within all sub-classes of {@link RefDataValue}
-     */
     @Override
     public byte getTypeId() {
         return TYPE_ID;
@@ -54,11 +49,11 @@ public class UnknownRefDataValue implements RefDataValue {
 
     @Override
     public String toString() {
-        return ByteBufferUtils.byteBufferToHex(value);
+        return Segments.info(value);
     }
 
     @Override
     public boolean isNullValue() {
-        return value == null || value.remaining() == 0;
+        return value == null || value.byteSize() == 0;
     }
 }
