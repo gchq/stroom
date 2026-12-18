@@ -747,7 +747,38 @@ class TestIndexShardDaoImpl {
                 .extracting(IndexShard::getId)
                 .containsExactly(dueShard.getId());
 
-        indexShardDao.clearPruneCommitsTime(dueShard.getId());
+        indexShardDao.clearPruneCommitsTime(dueShard.getId(), null);
+        assertThat(indexShardDao.findShardsWithCommitsToPrune("node1", 10)).isEmpty();
+    }
+
+    @Test
+    void testClearPruneCommitsTime_onlyWhileTheLeaseIsTheProcesss() {
+        final IndexShard shard = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(shard.getId(), "node1", PROCESS_A, LEASE_MS);
+        indexShardDao.releaseLease(shard.getId(), PROCESS_A, -1_000L);
+        assertThat(indexShardDao.claimPruneLease(shard.getId(), "node1", PROCESS_A, LEASE_MS)).isTrue();
+        // The prune's lease was lost, and another process opened the shard, leaving replaced commits of its own.
+        indexShardDao.releaseLease(shard.getId(), PROCESS_A, null);
+        indexShardDao.claimLease(shard.getId(), "node2", PROCESS_B, LEASE_MS);
+        indexShardDao.releaseLease(shard.getId(), PROCESS_B, -1_000L);
+
+        // The first prune ends late.
+        indexShardDao.clearPruneCommitsTime(shard.getId(), PROCESS_A);
+
+        assertThat(indexShardDao.findShardsWithCommitsToPrune("node1", 10))
+                .extracting(IndexShard::getId)
+                .containsExactly(shard.getId());
+        // Nor while another process holds the lease, when none was held.
+        indexShardDao.claimLease(shard.getId(), "node2", PROCESS_B, LEASE_MS);
+        indexShardDao.clearPruneCommitsTime(shard.getId(), null);
+        indexShardDao.releaseLease(shard.getId(), PROCESS_B, null);
+        assertThat(indexShardDao.findShardsWithCommitsToPrune("node1", 10))
+                .extracting(IndexShard::getId)
+                .containsExactly(shard.getId());
+        // The process that holds it clears it.
+        assertThat(indexShardDao.claimPruneLease(shard.getId(), "node1", PROCESS_A, LEASE_MS)).isTrue();
+        indexShardDao.clearPruneCommitsTime(shard.getId(), PROCESS_A);
+        indexShardDao.releaseLease(shard.getId(), PROCESS_A, null);
         assertThat(indexShardDao.findShardsWithCommitsToPrune("node1", 10)).isEmpty();
     }
 

@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -164,6 +165,51 @@ class TestUninterruptibleFSDirectory {
 
                 input.seek(70_000);
                 assertThat(input.readByte()).isEqualTo(expectedByte(70_000));
+            }
+        }
+    }
+
+    @Test
+    void testInterruptsDuringReads_fileOpenedAgainAndEveryReadRight(@TempDir final Path dir) throws Exception {
+        try (final Directory directory = newDirectory(dir)) {
+            final int length = 1_000_000;
+            writeBytes(directory, "file", length);
+
+            try (final IndexInput input = directory.openInput("file", IOContext.DEFAULT)) {
+                final CountDownLatch reading = new CountDownLatch(1);
+                final AtomicReference<Thread> reader = new AtomicReference<>();
+                final CompletableFuture<Integer> reads = CompletableFuture.supplyAsync(() -> {
+                    reading.countDown();
+                    int count = 0;
+                    try {
+                        // Positions far apart, so that each read goes to the file rather than the buffer.
+                        for (int i = 0; i < 20_000; i++) {
+                            final int position = (int) ((i * 7_919L * 131L) % (length - 1));
+                            input.seek(position);
+                            assertThat(input.readByte()).isEqualTo(expectedByte(position));
+                            count++;
+                        }
+                        return count;
+                    } catch (final IOException e) {
+                        throw new UncheckedIOException(e);
+                    } finally {
+                        // The pool's thread is used again.
+                        Thread.interrupted();
+                    }
+                }, runnable -> {
+                    final Thread thread = new Thread(runnable, "reader");
+                    thread.setDaemon(true);
+                    thread.start();
+                    reader.set(thread);
+                });
+                assertThat(reading.await(10, TimeUnit.SECONDS)).isTrue();
+                // Many land while a read is under way, which closes the channel that all of the file's readers
+                // share.
+                while (!reads.isDone()) {
+                    reader.get().interrupt();
+                }
+
+                assertThat(reads.get(10, TimeUnit.SECONDS)).isEqualTo(20_000);
             }
         }
     }

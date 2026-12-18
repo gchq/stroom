@@ -327,7 +327,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
 
                 // Check the number of committed docs in this shard.
                 numDocs = indexWriter.getDocStats().numDocs;
-            } catch (final IOException | RuntimeException e) {
+            } catch (final IOException | RuntimeException | Error e) {
                 // Nothing else will have this writer. Left open it would keep Lucene's lock on the shard, so this
                 // process could not open it again.
                 closeAfterFailedOpen(indexWriter, directory, e);
@@ -399,6 +399,11 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                 dir, LuceneLockFactory.get(), fileCalls);
                 final CheckIndex checkIndex = new CheckIndex(checkDirectory)) {
             checkIndex.setLevel(CheckIndex.Level.MIN_LEVEL_FOR_CHECKSUM_CHECKS);
+            // Throws the first failure, rather than report every failure as a fault of the index, so that a
+            // read that fails, e.g. of a failing disk, is told from corruption below.
+            checkIndex.setFailFast(true);
+            // Read on this thread, where its file calls are timed with the slot's work.
+            checkIndex.setThreadCount(1);
             final CheckIndex.Status status = checkIndex.checkIndex();
             return status.clean
                     ? null
@@ -418,7 +423,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     // one that stopped it.
     private static void closeAfterFailedOpen(final IndexWriter indexWriter,
                                              final Directory directory,
-                                             final Exception failure) {
+                                             final Throwable failure) {
         if (indexWriter != null) {
             try {
                 indexWriter.rollback();

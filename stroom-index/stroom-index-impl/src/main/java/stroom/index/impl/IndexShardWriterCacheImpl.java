@@ -645,7 +645,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
             boolean leased = false;
             // Set once the row has been changed, so that a failure must undo it.
             boolean changed = false;
-            boolean isNew = false;
+            boolean empty = false;
             IndexShardWriter writer = null;
             try {
                 final Optional<IndexShard> optional = indexShardDao.fetch(indexShardId);
@@ -663,20 +663,26 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                 final LuceneIndexDoc luceneIndexDoc = luceneIndexDocCache.get(new DocRef(LuceneIndexDoc.TYPE,
                         indexShard.getIndexUuid()));
 
-                isNew = IndexShardStatus.NEW.equals(indexShard.getStatus());
+                // E.g. a new shard. Still so at its second look, once the first open's undo has set it closed.
+                empty = indexShard.getDocumentCount() == 0;
                 // Any node may write to a shard on a shared volume, so this node must first claim its lease,
                 // which also marks it as opening.
                 leased = isOnSharedVolume(indexShard);
+                // Set before the change, as one that throws, e.g. as the connection was lost, may have been made,
+                // so it is undone too. Undoing one that wasn't made changes nothing, as the undo only changes a
+                // row this process has open or holds the lease on.
+                changed = true;
                 if (leased) {
                     if (!indexShardLeases.claim(indexShardId)) {
+                        changed = false;
                         throw claimRefused(indexShardId);
                     }
                 } else if (!indexShardDao.setStatus(indexShardId, IndexShardStatus.OPENING)) {
+                    changed = false;
                     // E.g. still marked as open after a restart, until it is reset, so it is waited for.
                     throw new ShardBusyException("Unable to set the status of index shard " + indexShardId
                                                  + " to OPENING as it is not closed");
                 }
-                changed = true;
 
                 final LuceneVersion luceneVersion = LuceneVersionUtil
                         .getLuceneVersion(indexShard.getIndexVersion());
@@ -718,40 +724,35 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                     return OpenResult.failed(e, null, null);
                 }
                 return OpenResult.failed(e,
-                        undoOpen(indexShardId, leased, isNew, e),
-                        e instanceof final ShardCorruptException corrupt
-                                ? markCorrupt(indexShardId, leased, corrupt)
+                        undoOpen(indexShardId, leased),
+                        isUnusable(e, empty)
+                                ? markCorrupt(indexShardId, leased, e)
                                 : null);
             }
         });
     }
 
-    // The record that undoes a failed open. A new shard that is itself unusable is deleted. One that failed to
-    // open for a reason that is not its own, e.g. a volume that can't be written to or the database, is kept
-    // and set back to closed, to be tried again, so that a fault every new shard would meet does not make a new
-    // shard for every try. A shard found corrupt is only set back to closed, as it is opened once more before it
-    // is marked.
-    private Record undoOpen(final long indexShardId,
-                            final boolean leased,
-                            final boolean isNew,
-                            final Throwable failure) {
-        if (isNew && failure instanceof ShardBrokenException && !(failure instanceof ShardCorruptException)) {
-            return new Record("the deletion of the new shard that could not be opened", () -> {
-                LOGGER.error(() -> "Deleting new index shard " + indexShardId + " because (" + failure + ")");
-                indexShardDao.logicalDelete(indexShardId, indexShardLeases.getInstanceId());
-                if (leased) {
-                    indexShardLeases.release(indexShardId, null);
-                }
-            });
-        }
+    // The record that undoes a failed open, setting the shard back to closed, or giving up its lease.
+    private Record undoOpen(final long indexShardId, final boolean leased) {
         return new Record("the undoing of the open", () -> resetOrRelease(indexShardId, null, leased));
+    }
+
+    // Says whether a failed open found the shard itself unusable, so that it is marked CORRUPT once a second
+    // open finds it so too: a shard Lucene found corrupt, or a new shard, i.e. one with no documents, that is
+    // broken, which is marked rather than deleted so that it counts towards the most shards the partition may
+    // have (D6). One that failed to open for a reason that is not its own, e.g. a volume that can't be written
+    // to or the database, is only set back to closed, to be tried again, so that a fault every new shard would
+    // meet does not make a new shard for every try. One deleted meanwhile is left as it is.
+    private static boolean isUnusable(final Throwable failure, final boolean empty) {
+        return failure instanceof ShardCorruptException
+               || (empty && failure instanceof ShardBrokenException && !(failure instanceof ShardDeletedException));
     }
 
     // The record that marks a shard found unusable at open as corrupt, giving up the lease this process holds
     // on it, if any, in the same update.
     private Record markCorrupt(final long indexShardId,
                                final boolean leased,
-                               final ShardCorruptException corrupt) {
+                               final Throwable corrupt) {
         return new Record("the marking as corrupt", () -> {
             LOGGER.error(() -> LogUtil.message("Marking index shard {} as corrupt: {}",
                     indexShardId, corrupt.getMessage()), corrupt);
@@ -981,7 +982,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         }
         if (!isWritable(indexShard)) {
             // Only read, so nothing has written to it to leave replaced commits.
-            return new Record("the end of a prune", () -> indexShardDao.clearPruneCommitsTime(indexShardId));
+            return new Record("the end of a prune", () -> indexShardDao.clearPruneCommitsTime(indexShardId, null));
         }
         // Any node may prune the shard, but only one at a time, and not while another node is writing to it.
         // Holding the lease ensures both. If it can't be claimed another node is pruning it or has opened it,
@@ -1031,7 +1032,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         final boolean clear = pruned && delayMs == null;
         return new Record("the end of a prune", () -> {
             if (clear) {
-                indexShardDao.clearPruneCommitsTime(indexShardId);
+                // Only while the lease is still this process's, so that a time set since by a writer another
+                // node opened once the lease was lost is kept.
+                indexShardDao.clearPruneCommitsTime(indexShardId, indexShardLeases.getInstanceId());
             }
             indexShardLeases.release(indexShardId, delayMs);
         });

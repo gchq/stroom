@@ -172,17 +172,22 @@ public class MockIndexShardDao implements IndexShardDao {
         writers.remove(id);
         leases.remove(id);
         final IndexShard indexShard = map.get(id);
-        if (indexShard != null
-            && (IndexShardStatus.OPENING.equals(indexShard.getStatus())
-                || IndexShardStatus.OPEN.equals(indexShard.getStatus())
-                || IndexShardStatus.CLOSING.equals(indexShard.getStatus()))) {
-            map.put(id, corruptReason == null
-                    ? indexShard.copy().status(IndexShardStatus.CLOSED).build()
-                    : indexShard.copy()
-                            .status(IndexShardStatus.CORRUPT)
-                            .corruptReason(corruptReason)
-                            .corruptTimeMs(clock.getAsLong())
-                            .build());
+        if (indexShard == null) {
+            return Optional.of(Set.of());
+        }
+        // As the database does: a corrupt shard is marked so unless deleted, and any other is closed if open.
+        if (corruptReason != null) {
+            if (!IndexShardStatus.DELETED.equals(indexShard.getStatus())) {
+                map.put(id, indexShard.copy()
+                        .status(IndexShardStatus.CORRUPT)
+                        .corruptReason(corruptReason)
+                        .corruptTimeMs(clock.getAsLong())
+                        .build());
+            }
+        } else if (IndexShardStatus.OPENING.equals(indexShard.getStatus())
+                   || IndexShardStatus.OPEN.equals(indexShard.getStatus())
+                   || IndexShardStatus.CLOSING.equals(indexShard.getStatus())) {
+            map.put(id, indexShard.copy().status(IndexShardStatus.CLOSED).build());
         }
         // No record is kept of what tasks have written.
         return Optional.of(Set.of());
@@ -311,7 +316,7 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public synchronized void clearPruneCommitsTime(final long id) {
+    public synchronized void clearPruneCommitsTime(final long id, final String instanceId) {
         // Prune times are not held.
     }
 

@@ -72,6 +72,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -466,7 +467,12 @@ class TestIndexShardIO extends StroomUnitTest {
             }
         });
         adder.start();
-        Thread.sleep(100);
+        // Some taken, so that the close comes while adding, however slow the machine.
+        final long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (added.get() < 100 && System.nanoTime() < deadlineNanos) {
+            Thread.onSpinWait();
+        }
+        assertThat(added.get()).isGreaterThanOrEqualTo(100);
 
         writer.close();
         stop.set(true);
@@ -857,6 +863,29 @@ class TestIndexShardIO extends StroomUnitTest {
         assertThat(LuceneIndexShardWriter.findCorruptionAgain(
                 IndexShardUtil.getIndexPath(indexShard, pathCreator), new FileCalls()))
                 .isNull();
+    }
+
+    @Test
+    void testFindCorruptionAgain_fileUnreadable_notCorrupt() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.close();
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        final Path largest;
+        try (final Stream<Path> files = Files.list(dir)) {
+            largest = files.filter(f -> !f.getFileName().toString().startsWith("segments_"))
+                    .filter(f -> !f.getFileName().toString().endsWith(".lock"))
+                    .max(Comparator.comparingLong(f -> f.toFile().length()))
+                    .orElseThrow();
+        }
+        // E.g. a failing disk, which is no fault of the index.
+        assertThat(largest.toFile().setReadable(false)).isTrue();
+        try {
+            assertThat(LuceneIndexShardWriter.findCorruptionAgain(dir, new FileCalls())).isNull();
+        } finally {
+            assertThat(largest.toFile().setReadable(true)).isTrue();
+        }
     }
 
     @Test

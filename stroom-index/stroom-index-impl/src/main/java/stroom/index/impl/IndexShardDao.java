@@ -212,10 +212,13 @@ public interface IndexShardDao {
     /// @return The shards.
     List<IndexShard> findShardsWithCommitsToPrune(String nodeName, int limit);
 
-    /// Records that a shard's replaced commits have been removed.
+    /// Records that a shard's replaced commits have been removed, unless the shard's lease has changed hands
+    /// since, in which case a writer may have left replaced commits of its own.
     ///
-    /// @param id The database ID of the shard.
-    void clearPruneCommitsTime(long id);
+    /// @param id         The database ID of the shard.
+    /// @param instanceId The process that holds the lease while it removed them, or null if none does, in
+    ///                   which case the time is cleared only while no process holds it.
+    void clearPruneCommitsTime(long id, String instanceId);
 
     /// Marks a shard as deleted, unless another process holds the lease on it. That process may be writing
     /// to the shard, and would not know it had been deleted, so documents it went on to add would be lost

@@ -28,14 +28,16 @@ import java.util.Set;
 /// counts towards making the slot replaceable, as trying again may never cure it.
 final class DatabaseErrors {
 
-    // MySQL's lock wait timeout and deadlock, which mean the row was busy rather than that the change is wrong.
-    private static final Set<Integer> BUSY_ERROR_CODES = Set.of(1205, 1213);
+    // MySQL's lock wait timeout and deadlock, which mean the row was busy rather than that the change is wrong,
+    // and its refusals to write while read only, as a primary is while a cluster fails over to another, after
+    // which the change is taken.
+    private static final Set<Integer> BUSY_ERROR_CODES = Set.of(1205, 1213, 1290, 1836);
 
     private DatabaseErrors() {
     }
 
-    /// Says whether a failure means that the database gave no answer: a lock wait timeout, a deadlock, a lost
-    /// connection or no connection to be had.
+    /// Says whether a failure means that the database gave no answer: a lock wait timeout, a deadlock, a
+    /// refusal to write while read only, a lost connection or no connection to be had.
     ///
     /// @param failure The failure, as thrown by a DAO.
     /// @return True if it is no answer, false if the database answered with an error, or the failure is not

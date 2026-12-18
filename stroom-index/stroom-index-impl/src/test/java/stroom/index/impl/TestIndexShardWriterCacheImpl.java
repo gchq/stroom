@@ -279,7 +279,8 @@ class TestIndexShardWriterCacheImpl {
 
         Mockito.verify(secondWriter).pruneReplacedCommits();
         Mockito.verify(secondWriter).close();
-        Mockito.verify(indexShardDao).clearPruneCommitsTime(SHARD);
+        // Only while this process still holds the lease it pruned under.
+        Mockito.verify(indexShardDao).clearPruneCommitsTime(SHARD, INSTANCE_ID);
     }
 
     @Test
@@ -292,7 +293,7 @@ class TestIndexShardWriterCacheImpl {
         writerCache.sweep();
 
         Mockito.verify(firstWriter).close();
-        Mockito.verify(indexShardDao, Mockito.never()).clearPruneCommitsTime(anyLong());
+        Mockito.verify(indexShardDao, Mockito.never()).clearPruneCommitsTime(anyLong(), any());
         Mockito.verify(indexShardLeases).release(SHARD, getRetentionMs());
     }
 
@@ -698,27 +699,58 @@ class TestIndexShardWriterCacheImpl {
 
         Mockito.verify(indexShardLeases, Mockito.never()).claimForPrune(anyLong());
         Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt(), any());
-        Mockito.verify(indexShardDao).clearPruneCommitsTime(SHARD);
+        // Only while no process holds its lease.
+        Mockito.verify(indexShardDao).clearPruneCommitsTime(SHARD, null);
     }
 
     @Test
-    void testOpenNewShard_deleteFails_triedAgainThenLeaseGivenUp() {
-        Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.SHARED)
-                .copy()
-                .status(IndexShardStatus.NEW)
-                .build()));
+    void testOpenNewShard_unusable_markedCorruptNotDeleted() {
+        // NEW at first, then set back to closed by the first open's undo, still with no documents.
+        Mockito.when(indexShardDao.fetch(anyLong()))
+                .thenReturn(Optional.of(createShard(VolumeType.SHARED)
+                        .copy()
+                        .status(IndexShardStatus.NEW)
+                        .documentCount(0)
+                        .build()))
+                .thenReturn(Optional.of(createShard(VolumeType.SHARED)
+                        .copy()
+                        .documentCount(0)
+                        .build()));
         Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
                 .thenThrow(new ShardBrokenException("unreadable index"));
-        Mockito.doThrow(new RuntimeException("no database"))
-                .doReturn(true)
-                .when(indexShardDao).logicalDelete(SHARD, INSTANCE_ID);
+        Mockito.when(indexShardDao.markCorrupt(anyLong(), any(), any())).thenReturn(true);
 
+        // A second look first, as for any shard found unusable.
+        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardBusyException.class);
+        Mockito.verify(indexShardLeases).release(SHARD, null);
+        clockMs.addAndGet(ShardSlot.LAST_OPEN_KEPT.toMillis());
         assertThatThrownBy(() -> open(writerCache, SHARD)).hasMessage("unreadable index");
 
-        // The undoing of the open is a record, tried until the database takes it. Kept, the lease would leave
-        // the shard unusable by any node until this process stopped.
-        Mockito.verify(indexShardDao, Mockito.times(2)).logicalDelete(SHARD, INSTANCE_ID);
+        // Kept, so that it counts towards the most shards the partition may have, rather than a new one being
+        // made for every try.
+        Mockito.verify(indexShardDao).markCorrupt(SHARD, INSTANCE_ID, "unreadable index");
+        Mockito.verify(indexShardDao, Mockito.never()).logicalDelete(anyLong(), any());
+    }
+
+    @Test
+    void testOpen_claimThrowsAfterItMayHaveLanded_undone() {
+        Mockito.when(indexShardLeases.claim(SHARD)).thenThrow(new RuntimeException("connection lost"));
+
+        assertThatThrownBy(() -> open(writerCache, SHARD)).hasMessage("connection lost");
+
+        // Kept, a claim that landed would hold the shard from every node until this process stopped.
         Mockito.verify(indexShardLeases).release(SHARD, null);
+    }
+
+    @Test
+    void testOpen_statusWriteThrowsAfterItMayHaveLanded_undone() {
+        Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.LOCAL)));
+        Mockito.when(indexShardDao.setStatus(SHARD, IndexShardStatus.OPENING))
+                .thenThrow(new RuntimeException("connection lost"));
+
+        assertThatThrownBy(() -> open(writerCache, SHARD)).hasMessage("connection lost");
+
+        Mockito.verify(indexShardDao).reset(SHARD);
     }
 
     @Test

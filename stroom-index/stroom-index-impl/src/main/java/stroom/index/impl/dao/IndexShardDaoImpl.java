@@ -702,11 +702,14 @@ class IndexShardDaoImpl implements IndexShardDao {
     }
 
     @Override
-    public void clearPruneCommitsTime(final long id) {
+    public void clearPruneCommitsTime(final long id, final String instanceId) {
         JooqUtil.context(indexDbConnProvider, context -> context
                 .update(INDEX_SHARD)
                 .setNull(INDEX_SHARD.PRUNE_COMMITS_AFTER_MS)
                 .where(INDEX_SHARD.ID.eq(id))
+                .and(instanceId == null
+                        ? INDEX_SHARD.LEASE_INSTANCE_ID.isNull()
+                        : INDEX_SHARD.LEASE_INSTANCE_ID.eq(instanceId))
                 .execute());
     }
 
