@@ -121,7 +121,9 @@ public final class SegmentReader {
     /// @param length How many bytes to read.
     /// @return A copy of the next bytes.
     public byte[] readBytes(final int length) {
-        final byte[] bytes = segment.asSlice(offset, length).toArray(ValueLayout.JAVA_BYTE);
+        // MemorySegment.toArray looks up the layout's class name on every call, which shows in profiles.
+        final byte[] bytes = new byte[length];
+        MemorySegment.copy(segment, ValueLayout.JAVA_BYTE, offset, bytes, 0, length);
         offset += length;
         return bytes;
     }

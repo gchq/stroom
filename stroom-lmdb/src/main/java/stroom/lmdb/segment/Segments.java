@@ -130,7 +130,10 @@ public final class Segments {
     /// @param segment A segment.
     /// @return A copy of its bytes.
     public static byte[] toBytes(final MemorySegment segment) {
-        return segment.toArray(ValueLayout.JAVA_BYTE);
+        // MemorySegment.toArray looks up the layout's class name on every call, which shows in profiles.
+        final byte[] bytes = new byte[Math.toIntExact(segment.byteSize())];
+        MemorySegment.copy(segment, ValueLayout.JAVA_BYTE, 0, bytes, 0, bytes.length);
+        return bytes;
     }
 
     /// @param segment A segment.

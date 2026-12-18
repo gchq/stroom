@@ -30,6 +30,7 @@ import java.io.OutputStream;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Objects;
 
 /**
@@ -63,9 +64,9 @@ public class StagingValueOutputStream
     }
 
     private void writeMetaDataPadding() {
-        // Pad out the stream with zero value byte[], so we can write the typeId and hash
+        // Pad out the stream with zero bytes, so we can write the typeId and hash
         // in later when they are known
-        bytes.write(new byte[META_LENGTH], 0, META_LENGTH);
+        bytes.resetTo(META_LENGTH);
     }
 
     public void setTypeId(final byte typeId) {
@@ -101,7 +102,6 @@ public class StagingValueOutputStream
     }
 
     public void clear() {
-        bytes.reset();
         writeMetaDataPadding();
         typeId = null;
         fullBytes = null;
@@ -219,6 +219,14 @@ public class StagingValueOutputStream
 
         private Bytes(final int initialCapacity) {
             super(initialCapacity);
+        }
+
+        /// Empties the stream and then fills it with zero bytes.
+        ///
+        /// @param length How many zero bytes to leave in it, no more than its initial capacity.
+        private void resetTo(final int length) {
+            Arrays.fill(buf, 0, length, (byte) 0);
+            count = length;
         }
 
         private MemorySegment segment() {
