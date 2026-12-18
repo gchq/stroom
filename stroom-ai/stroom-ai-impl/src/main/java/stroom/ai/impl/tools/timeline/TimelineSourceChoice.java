@@ -65,10 +65,12 @@ class TimelineSourceChoice {
     static final String OTHER = "other";
     static final String INDEXES = "indexes";
     static final String ALL = "All supported data sources";
-    static final String OWN_WORDS = "Other (say which)";
+    static final String OWN_WORDS = "Other data sources";
     static final String DASHBOARD = "The attached dashboard's sources";
     static final String TABLE = "The attached table's query";
     private static final Set<String> ELASTIC = Set.of(ElasticIndexDoc.TYPE);
+    // A box's mark naming the choice that shows it.
+    private static final String TYPED_FOR = "x-stroom-typed-for";
     private static final Pattern WORD = Pattern.compile("[A-Za-z][A-Za-z0-9]{2,}");
 
     private final DataSourceAccess dataSourceAccess;
@@ -256,9 +258,12 @@ class TimelineSourceChoice {
         final Map<String, Object> properties = new LinkedHashMap<>();
         properties.put(CHOICE, Map.of("type", "string", "title", "Which data sources?", "enum", choices,
                 "default", choices.getFirst()));
+        // Shown only by the last choice (decided by the user 2026-12-18: never a box standing alone under the
+        // options).
         properties.put(OTHER, Map.of("type", "string", "title", "Other: which, in your words",
                 "description", "e.g. web proxy logs and Windows events", FormPlaceholders.KEY,
-                "The data sources, in your words"));
+                "The data sources, in your words", TYPED_FOR, Map.of("field", CHOICE, "options",
+                        List.of(OWN_WORDS))));
         form.put("properties", properties);
         form.put("required", List.of(CHOICE));
         final ElicitResult answer = context.formTitled("Data sources").userQuestions().ask(toolName,
