@@ -27,6 +27,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /// Applies one join line to the rows it is joined to, looking each row's key up in the join table.
 ///
@@ -54,13 +55,14 @@ public final class JoinProbe {
     private final int rowLength;
     private final ErrorConsumer errorConsumer;
     private final AtomicBoolean warnedOfManyMatches = new AtomicBoolean();
+    private final AtomicBoolean warnedOfKinds = new AtomicBoolean();
 
     /// Creates a probe for one join line.
     ///
     /// @param plan          The join line's plan.
     /// @param table         The join line's complete table.
     /// @param fieldIndex    The field index of the rows the join is applied to, holding every field.
-    /// @param errorConsumer Takes the warning about rows with very many matches.
+    /// @param errorConsumer Takes the warnings about rows with very many matches and keys that never match.
     public JoinProbe(final JoinPlan plan,
                      final JoinTable table,
                      final FieldIndex fieldIndex,
@@ -87,6 +89,9 @@ public final class JoinProbe {
     /// @param consumer Takes each row the join passes on.
     public void probe(final Val[] row, final Consumer<Val[]> consumer) {
         final String key = plan.getLeftKeys().getKey(row);
+        if (key != null && !warnedOfKinds.get()) {
+            checkKinds(key);
+        }
         switch (type) {
             case INNER, RIGHT -> addMatches(row, key, consumer);
             case LEFT, FULL -> {
@@ -127,6 +132,23 @@ public final class JoinProbe {
     /// @return The table.
     public JoinTable getTable() {
         return table;
+    }
+
+    // Warns once of a key of kinds that no key of the table is of, as text and a number, so it never matches, as
+    // when the types of the keys weren't known when the search started.
+    private void checkKinds(final String key) {
+        final String kinds = JoinKeys.kindsOf(key);
+        if (kinds != null && !table.mayHoldKeysOfKinds(kinds) && warnedOfKinds.compareAndSet(false, true)) {
+            final String tableKinds = table.getKeyKinds()
+                    .stream()
+                    .sorted()
+                    .map(JoinKeys::describeKinds)
+                    .collect(Collectors.joining(" or "));
+            errorConsumer.add(Severity.WARNING, () -> "A row's key is " + JoinKeys.describeKinds(kinds)
+                                                      + " but the keys of '" + plan.getJoin().getAlias() + "' are "
+                                                      + tableKinds + ", which never match. Cast one side, as in "
+                                                      + "toLong(x) or toString(x).");
+        }
     }
 
     // Passes on a copy of the row for each match, with the match's fields added, noting the matches

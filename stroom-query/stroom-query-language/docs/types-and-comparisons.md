@@ -701,7 +701,11 @@ As `<`, and then:
 - Nulls are one group, and so are errors with the same message. `countUnique()`, `countDistinct()` and `dcount()`
   leave both out.
 - A join never matches nulls or errors. Blank text is a value, so does match. Keys of different kinds are refused, as
-  are a date with a datetime and `any` with anything but `any`.
+  is a date with a datetime, where both types are known when the search starts; a key whose type isn't known, as a
+  field of a source that declares no types, never matches a key of another kind, and a warning says so once for
+  each join line.
+  Decided 2026-12-17, in place of refusing `any` with anything but `any`, which would refuse every join on a source
+  whose fields have no declared types.
 - Lists are the same if each of their values is.
 
 
@@ -2098,6 +2102,20 @@ content can change its meaning, so the branch isn't run against real content unt
      Found and left for an issue of its own (the user's choice): a result held in memory keeps, for each group, the
      sort it was made with and the rows that sort kept, so a sort changed after the search doesn't change the order,
      and couldn't give the true first rows if it did without keeping every row or searching again.
+   - **How 8d was built**, 2026-12-17: the key of a join is each value's kind and key form
+     (`GroupValues.joinKey`), so long `5`, double `5.0` and decimal `5.00` match, text `'5'` doesn't match number `5`,
+     a date doesn't match a datetime, a boolean doesn't match its text, lists match value by value, and blank text
+     matches blank text; a null or an error gives no key. When a search with joins starts, the joined source's
+     declared field types are given to its keys, and a join line whose sides are known to be of different kinds is
+     refused, naming the key and saying to cast one side (`JoinKeys.checkKinds`). A join is pushed down to a data
+     source only with keys of the field's kind, numbers for a number field and text for any other, so an anti join
+     on an ID field no longer drops rows for text keys that don't match. The help for joins and `not in` says this. Review
+     fixes: keys named by the first source's alias, or by an earlier join's, know their sources' declared types too,
+     as do those of a join with a time window, and a bracketed joined query's fields are left with no type, as its
+     select makes them; a join table notes the kinds of its keys, and a row whose key is of kinds that none of them
+     is gives a warning once for each join line (the user's choice), as keys whose types weren't known when the search
+     started would otherwise match nothing silently; a refusal names its fields as the query writes them, not as
+     `${Name}`; and the help says keys match as rows are grouped, so a duration never matches a period.
 9. The checker that fixes what is saved, where the fix is certain.
 
 Left for later, in no stage yet:

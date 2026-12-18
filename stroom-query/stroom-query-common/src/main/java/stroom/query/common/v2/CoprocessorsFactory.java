@@ -177,8 +177,11 @@ public class CoprocessorsFactory {
                 dataStoreSettings);
     }
 
-    // The fields of a data source, whose types it declares, or none if they can't be found.
-    private List<QueryField> fieldsOf(final DocRef dataSourceRef) {
+    /// Gives the fields of a data source, whose types it declares.
+    ///
+    /// @param dataSourceRef The data source.
+    /// @return The fields, or none if they can't be found.
+    List<QueryField> fieldsOf(final DocRef dataSourceRef) {
         return dataSourceFieldTypesProvider == null
                 ? List.of()
                 : dataSourceFieldTypesProvider.get().fieldsOf(dataSourceRef);
@@ -202,7 +205,8 @@ public class CoprocessorsFactory {
                         query,
                         coprocessors.getFieldIndex(),
                         coprocessors.getExpressionContext(),
-                        ParamUtil.createParamMap(query.getParams()));
+                        ParamUtil.createParamMap(query.getParams()),
+                        this::fieldsOf);
                 final JoiningCoprocessors joins = JoiningCoprocessors.create(
                         coprocessors.getUnjoined(),
                         query,

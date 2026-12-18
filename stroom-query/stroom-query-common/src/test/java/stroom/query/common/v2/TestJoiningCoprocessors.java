@@ -25,6 +25,7 @@ import stroom.query.api.QueryJoin;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.util.shared.Severity;
 
@@ -56,7 +57,8 @@ class TestJoiningCoprocessors {
     private static final DocRef HR = new DocRef("DataConnection", "hr", "hr");
     private static final DocRef DEPTS = new DocRef("DataConnection", "depts", "depts");
 
-    // Rows of the first source: UserId, Host. Some keys match several rows, some none, some are blank.
+    // Rows of the first source: UserId, Host. Some keys match several rows, some none, some are blank, which
+    // match blank keys, and some are null, which match nothing.
     private static final List<String[]> EVENTS_ROWS = List.of(
             new String[]{"a", "h1"},
             new String[]{"b", "h2"},
@@ -243,6 +245,7 @@ class TestJoiningCoprocessors {
                 List.of("h1", "Sales"),
                 List.of("h1", "Support"),
                 List.of("h2", "IT"),
+                List.of("h4", "Blank"),
                 List.of("h6", "Sales"),
                 List.of("h6", "Support"));
     }
@@ -259,6 +262,7 @@ class TestJoiningCoprocessors {
         assertThat(delegate.rows("UserId", "Host")).containsExactly(
                 List.of("a", "h1"),
                 List.of("b", "h2"),
+                List.of("", "h4"),
                 List.of("a", "h6"));
     }
 
@@ -281,6 +285,36 @@ class TestJoiningCoprocessors {
                 .satisfies(message -> {
                     assertThat(message.getSeverity()).isEqualTo(Severity.WARNING);
                     assertThat(message.getMessage()).contains("matched 1,001 rows of 'hr'");
+                });
+    }
+
+    @Test
+    void keyOfAKindTheTableNeverHoldsGivesAWarningOnce() {
+        // The joined source's keys are text, and its types weren't known when the search started.
+        final Query query = query(null, join(JoinType.INNER, "hr", HR, "${UserId}", "${hr.Username}"));
+        final CapturingCoprocessors delegate = new CapturingCoprocessors("UserId", "hr.Department");
+        final JoiningCoprocessors coprocessors = create(query, delegate, List.of(List.of(
+                new String[]{"1", "Sales"},
+                new String[]{"2", "IT"})));
+        final int userId = Objects.requireNonNull(delegate.getFieldIndex().getPos("UserId"));
+
+        coprocessors.accept(eventRow(delegate, new String[]{"1", "h1"}));
+        assertThat(delegate.errorConsumer.getErrorMessages()).isEmpty();
+        for (final long id : new long[]{1, 2}) {
+            final Val[] row = new Val[delegate.getFieldIndex().size()];
+            row[userId] = ValLong.create(id);
+            coprocessors.accept(row);
+        }
+
+        // Only the text row matched.
+        assertThat(delegate.rows("UserId", "hr.Department")).containsExactly(List.of("1", "Sales"));
+        assertThat(delegate.errorConsumer.getErrorMessages())
+                .singleElement()
+                .satisfies(message -> {
+                    assertThat(message.getSeverity()).isEqualTo(Severity.WARNING);
+                    assertThat(message.getMessage()).isEqualTo("A row's key is a number but the keys of 'hr' are "
+                                                               + "text, which never match. Cast one side, as in "
+                                                               + "toLong(x) or toString(x).");
                 });
     }
 
@@ -364,8 +398,9 @@ class TestJoiningCoprocessors {
         return rows;
     }
 
+    // Blank text is a value, so matches, but a null never does.
     private static boolean isKey(final String value) {
-        return value != null && !value.isBlank();
+        return value != null;
     }
 
     private static List<String> asList(final String... values) {

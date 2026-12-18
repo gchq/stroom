@@ -20,11 +20,17 @@ import stroom.query.language.types.TextReader;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 
 /// Gives the values that a group is keyed by, where values of more than one kind meet, as in a column of `any`:
 /// numbers that are equal are one group, whatever their types. The unique counts count values by the same forms.
 public final class GroupValues {
+
+    /// The kind that [#joinKey] marks a number that grouping keys exactly with.
+    public static final char NUMBER_KEY = 'n';
+    /// The kind that [#joinKey] marks text with.
+    public static final char TEXT_KEY = 's';
 
     private static final BigDecimal MIN_LONG = BigDecimal.valueOf(Long.MIN_VALUE);
     private static final BigDecimal MAX_LONG = BigDecimal.valueOf(Long.MAX_VALUE);
@@ -47,6 +53,113 @@ public final class GroupValues {
             case final ValNumber ignored -> keyFormOfNumber(value);
             default -> value;
         };
+    }
+
+    /// Gives the text that a value is matched by as the key of a join: its kind, then its key form, so values match
+    /// if they are the same as grouping says, and text `'5'` doesn't match number `5`, nor a date a datetime. Blank
+    /// text is a value, so matches.
+    ///
+    /// @param value A value, or null.
+    /// @return Its key, or `null` for a null or an error, which a join never matches.
+    public static String joinKey(final Val value) {
+        if (value == null || !value.type().isValue()) {
+            return null;
+        }
+        final StringBuilder key = new StringBuilder();
+        appendJoinKey(key, value);
+        return key.toString();
+    }
+
+    /// Says why the keys of a join, of these types, can't match: values of different kinds never do, as a number
+    /// and text, or a date and a datetime. Numbers of any type are of one kind.
+    ///
+    /// @param first  The type of one side's key, or `null` if it isn't known until the query runs.
+    /// @param second The type of the other side's key, or `null` if it isn't known.
+    /// @return Why they can't match, or `null` if they can or either type isn't known.
+    public static String joinRefusal(final Type first, final Type second) {
+        if (first == null || second == null || first == Type.NULL || second == Type.NULL) {
+            return null;
+        }
+        if (first.isNumber() && second.isNumber() || StaticTypes.kind(first) == StaticTypes.kind(second)) {
+            return null;
+        }
+        return "The keys of a join must be of one kind, but are " + Casts.lowerArticle(first) + " and "
+               + Casts.lowerArticle(second) + ", which never match. Cast one, as in toString(x) or toLong(x)";
+    }
+
+    // Each value is its kind, the length of its text and its text, so no two lists of values make the same key.
+    private static void appendJoinKey(final StringBuilder key, final Val value) {
+        if (value == null || value.type().isNull()) {
+            key.append("z");
+            return;
+        }
+        final Val keyForm = keyForm(value);
+        final char kind;
+        final String text;
+        switch (keyForm) {
+            case final ValErr err -> {
+                kind = 'e';
+                text = err.toString();
+            }
+            case final ValLong number -> {
+                kind = NUMBER_KEY;
+                text = number.toString();
+            }
+            case final ValDecimal decimal -> {
+                kind = NUMBER_KEY;
+                text = decimal.getValue().toPlainString();
+            }
+            // A double that no decimal equals, which no other number is the same as
+            case final ValDouble number -> {
+                kind = 'f';
+                text = Double.toString(number.toDouble());
+            }
+            case final ValDate date -> {
+                kind = 'd';
+                text = date.getDate().toString();
+            }
+            case final ValDateTime dateTime -> {
+                kind = 't';
+                text = dateTime.toInstant().toString();
+            }
+            case final ValDuration duration -> {
+                kind = 'u';
+                text = duration.toDuration().toString();
+            }
+            case final ValPeriod period -> {
+                kind = 'p';
+                text = period.getMonths() + "," + period.getDays();
+            }
+            case final ValIp ip -> {
+                kind = 'i';
+                text = HexFormat.of().formatHex(ip.getBytes());
+            }
+            case final ValBoolean bool -> {
+                kind = 'b';
+                text = bool.toString();
+            }
+            case final ValJson json -> {
+                kind = 'j';
+                text = json.getText();
+            }
+            case final ValList list -> {
+                kind = 'l';
+                final StringBuilder values = new StringBuilder();
+                for (final Val each : list.getValues()) {
+                    appendJoinKey(values, each);
+                }
+                text = values.toString();
+            }
+            case final ValXml xml -> {
+                kind = 'x';
+                text = xml.toString();
+            }
+            default -> {
+                kind = TEXT_KEY;
+                text = keyForm.toString();
+            }
+        }
+        key.append(kind).append(text.length()).append(':').append(text);
     }
 
     private static Val keyFormOfNumber(final Val number) {

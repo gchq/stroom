@@ -156,8 +156,12 @@ class Structures {
                         ```
 
                         Several joins can follow `from`, and a later join's keys can use an earlier
-                        join's fields. Keys match exactly, as text, so case matters; a blank key never
-                        matches.
+                        join's fields. Keys match as rows are grouped: text with case, and numbers by
+                        value, so `5` matches `5.0`. Values of different kinds never match: text `'5'` and
+                        number `5`, a date and a datetime, or a duration and a period, so cast one side, as
+                        in `toLong(x)`. Keys of different kinds are refused where both types are known, and
+                        a warning says so where they aren't. Blank text is a value, so matches blank text,
+                        but a null never matches.
 
                         `where` can name joined fields too. Conditions on the first source's fields
                         narrow its search; conditions on the joined fields are applied once rows are
@@ -236,9 +240,9 @@ class Structures {
                         `select`. These forms can only be used at the top level of `where`, joined to the
                         rest by `and`.
 
-                        A blank key never matches, so `not in` keeps a row whose field is blank, and a
-                        blank value in the other data source doesn't stop any row from being kept. This
-                        differs from SQL, where `not in` gives no rows once the other query holds a null.
+                        A null key never matches, so `not in` keeps a row whose field is null, and a null
+                        in the other data source doesn't stop any row from being kept. This differs from
+                        SQL, where `not in` gives no rows once the other query holds a null.
 
                         A condition finds exactly the rows for which it is true, in every data source. Text is
                         compared whole, with case and accents, and a `*` is itself, not a wildcard, so

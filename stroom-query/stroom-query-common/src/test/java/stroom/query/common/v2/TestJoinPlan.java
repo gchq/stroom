@@ -21,6 +21,9 @@ import stroom.query.api.JoinKey;
 import stroom.query.api.JoinType;
 import stroom.query.api.Query;
 import stroom.query.api.QueryJoin;
+import stroom.query.api.TableSettings;
+import stroom.query.api.datasource.FieldType;
+import stroom.query.api.datasource.QueryField;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 
@@ -29,8 +32,10 @@ import org.mockito.Mockito;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestJoinPlan {
 
@@ -45,6 +50,52 @@ class TestJoinPlan {
                     List.of(new JoinKey("${e.UserId}", "${hr.Username}")),
                     null)))
             .build();
+
+    @Test
+    void keysOfDifferentKindsAreRefusedWhenTheJoinedSourceDeclaresTypes() {
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.setFieldType("e.UserId", FieldType.LONG);
+        final Function<DocRef, List<QueryField>> hrFields = dataSource -> List.of(
+                QueryField.createText("Username", true));
+
+        assertThatThrownBy(() -> JoinPlan.createAll(QUERY, fieldIndex, new ExpressionContext(), Map.of(), hrFields))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("a long and a string")
+                .hasMessageEndingWith("e.UserId = hr.Username");
+        // A joined source whose fields aren't known is checked as the query runs, where they never match.
+        assertThat(JoinPlan.createAll(QUERY, fieldIndex, new ExpressionContext(), Map.of(), dataSource -> List.of()))
+                .hasSize(1);
+    }
+
+    @Test
+    void keysNamedByTheFirstSourcesAliasKnowItsTypes() {
+        // The coprocessors know the first source's types by the fields' own names only.
+        final FieldIndex fieldIndex = new FieldIndex();
+        final Function<DocRef, List<QueryField>> fieldsOf = dataSource -> "events".equals(dataSource.getName())
+                ? List.of(QueryField.createLong("UserId", true))
+                : List.of(QueryField.createText("Username", true));
+
+        assertThatThrownBy(() -> JoinPlan.createAll(QUERY, fieldIndex, new ExpressionContext(), Map.of(), fieldsOf))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("a long and a string");
+    }
+
+    @Test
+    void bracketedJoinedQueryIsNotGivenItsSourcesTypes() {
+        // The bracketed query's select makes its fields, so a cast there is what the key is.
+        final QueryJoin join = QUERY.getJoins().getFirst();
+        final Query bracketed = QUERY.copy()
+                .joins(List.of(new QueryJoin(join.getType(), join.getAlias(), join.getQuery(),
+                        TableSettings.builder().build(), join.getKeys(), null)))
+                .build();
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.setFieldType("e.UserId", FieldType.LONG);
+        final Function<DocRef, List<QueryField>> hrFields = dataSource -> List.of(
+                QueryField.createText("Username", true));
+
+        assertThat(JoinPlan.createAll(bracketed, fieldIndex, new ExpressionContext(), Map.of(), hrFields))
+                .hasSize(1);
+    }
 
     @Test
     void joinedAndFirstSourceAliasFieldsAreAliased() {
