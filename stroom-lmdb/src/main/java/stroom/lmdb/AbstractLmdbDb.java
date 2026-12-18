@@ -587,7 +587,7 @@ public abstract class AbstractLmdbDb<K, V>
      *                          to put multiple values for the same key.
      * @param isAppending       Set this to true if you are sure the key is going on the end of the DB.
      *                          Speeds up the put. If the key turns out not to be after the last key
-     *                          it is still put, just without the speed up.
+     *                          it is treated as a normal put, just without the speed up.
      * @return
      */
     public PutOutcome put(final Txn<ByteBuffer> writeTxn,
