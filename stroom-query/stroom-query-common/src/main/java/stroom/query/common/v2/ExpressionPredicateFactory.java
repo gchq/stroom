@@ -300,6 +300,46 @@ public class ExpressionPredicateFactory {
                 .map(p -> (Predicate<T>) p);
     }
 
+    /// The exact strings a value must equal for a term to match, when the term, on a field of general
+    /// type, is exact text equality as this factory builds it: `==` without wildcards, or `in` with
+    /// values that are neither dates nor numbers. A store can then look these values up instead of
+    /// scanning. It must still test the predicate on what it finds.
+    ///
+    /// @param term             The term.
+    /// @param dateTimeSettings The settings the predicate is made with.
+    /// @return The strings, which may be none, or empty if the term is not exact text equality.
+    public Optional<Set<String>> getExactTextValues(final ExpressionTerm term,
+                                                    final DateTimeSettings dateTimeSettings) {
+        if (!term.enabled() || term.getValue() == null) {
+            return Optional.empty();
+        }
+        return switch (term.getCondition()) {
+            case EQUALS_CASE_SENSITIVE -> containsWildcard(term.getValue())
+                    ? Optional.empty()
+                    : Optional.of(Set.of(unescape(term.getValue())));
+            case IN -> getExactTextInValues(term, dateTimeSettings);
+            default -> Optional.empty();
+        };
+    }
+
+    private static Optional<Set<String>> getExactTextInValues(final ExpressionTerm term,
+                                                              final DateTimeSettings dateTimeSettings) {
+        // In the order createGeneralTermPredicate tries them: dates, then numbers, and only then text.
+        try {
+            DateIn.<Object>create(term, values -> null, dateTimeSettings);
+            return Optional.empty();
+        } catch (final RuntimeException e) {
+            try {
+                NumericIn.<Object>create(term, values -> null);
+                return Optional.empty();
+            } catch (final RuntimeException e2) {
+                return Optional.of(Arrays.stream(IN_DELIMITERS.split(term.getValue()))
+                        .filter(value -> !value.isEmpty())
+                        .collect(Collectors.toSet()));
+            }
+        }
+    }
+
     @SuppressWarnings("checkstyle:linelength")
     private <T> Optional<ScoringPredicate<T>> createScoringPredicate(
             final ExpressionItem item,

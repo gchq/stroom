@@ -17,15 +17,18 @@
 package stroom.planb.impl.dao.state;
 
 import stroom.entity.shared.ExpressionCriteria;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb2.KV;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.Count;
 import stroom.planb.impl.dao.HashClashCommitRunnable;
+import stroom.planb.impl.dao.KeyLengthException;
 import stroom.planb.impl.dao.LmdbWriter;
 import stroom.planb.impl.dao.PlanBEnv;
 import stroom.planb.impl.dao.PlanBSearchHelper;
 import stroom.planb.impl.dao.PlanBSearchHelper.Context;
 import stroom.planb.impl.dao.PlanBSearchHelper.Converter;
+import stroom.planb.impl.dao.PlanBSearchHelper.KeyLookup;
 import stroom.planb.impl.dao.PlanBSearchHelper.LazyKV;
 import stroom.planb.impl.dao.PlanBSearchHelper.LazyValues;
 import stroom.planb.impl.dao.PlanBSearchHelper.ValuesExtractor;
@@ -39,6 +42,7 @@ import stroom.planb.impl.serde.keyprefix.KeyPrefixSerdeFactory;
 import stroom.planb.impl.serde.valtime.ValTime;
 import stroom.planb.impl.serde.valtime.ValTimeSerde;
 import stroom.planb.impl.serde.valtime.ValTimeSerdeFactory;
+import stroom.planb.shared.KeyType;
 import stroom.planb.shared.PlanBDocument;
 import stroom.planb.shared.StateSettings;
 import stroom.query.api.DateTimeSettings;
@@ -59,6 +63,8 @@ import org.lmdbjava.Txn;
 import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 
 public class StateDb extends AbstractDb<KeyPrefix, Val> {
@@ -69,6 +75,7 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
     private final ValTimeSerde valueSerde;
     private final UsedLookupsRecorder keyRecorder;
     private final UsedLookupsRecorder valueRecorder;
+    private final KeyLookup keyLookup;
 
     private StateDb(final PlanBEnv env,
                     final PlanBDocument doc,
@@ -88,6 +95,16 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
         this.valueSerde = valueSerde;
         this.keyRecorder = keySerde.getUsedLookupsRecorder(env);
         this.valueRecorder = valueSerde.getUsedLookupsRecorder(env);
+        this.keyLookup = createKeyLookup(settings.getKeySchema().getKeyType(), keySerde);
+    }
+
+    /// Searches for keys by equality become lookups only for keys held as strings, whose stored key
+    /// is made from the same string the search compares.
+    private static KeyLookup createKeyLookup(final KeyType keyType, final KeySerde<KeyPrefix> keySerde) {
+        return switch (keyType) {
+            case STRING, VARIABLE, UID_LOOKUP, HASH_LOOKUP -> new StringKeyLookup(keySerde);
+            default -> null;
+        };
     }
 
     public static StateDb create(final Path path,
@@ -207,7 +224,8 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
                     expressionPredicateFactory,
                     consumer,
                     valuesExtractor,
-                    dbi);
+                    dbi,
+                    keyLookup);
             return null;
         });
     }
@@ -296,5 +314,27 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
 
     public interface StateConverter extends Converter<KeyPrefix, Val> {
 
+    }
+
+    /// Makes the stored key for a string value of the key field.
+    private record StringKeyLookup(KeySerde<KeyPrefix> keySerde) implements KeyLookup {
+
+        @Override
+        public String keyField() {
+            return StateFields.KEY;
+        }
+
+        @Override
+        public Optional<MemorySegment> toKey(final Txn readTxn, final String keyValue) {
+            try {
+                // Null when the value is not in a lookup table, so no row has it.
+                final Optional<MemorySegment> key = keySerde.toKeyForGet(readTxn, KeyPrefix.create(keyValue),
+                        optionalKey -> optionalKey.map(Segments::heapCopy));
+                return Objects.requireNonNullElse(key, Optional.empty());
+            } catch (final KeyLengthException e) {
+                // Too long to be stored, so no row has it.
+                return Optional.empty();
+            }
+        }
     }
 }
