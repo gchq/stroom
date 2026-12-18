@@ -36,6 +36,7 @@ import java.nio.file.StandardWatchEventKinds;
 import java.nio.file.WatchEvent;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -61,10 +62,20 @@ public abstract class AbstractFileChangeMonitor implements HasHealthCheck {
     private final AtomicBoolean isFileReadScheduled = new AtomicBoolean(false);
     private final List<String> errors = new ArrayList<>();
 
-    private static final long DELAY_BEFORE_FILE_READ_MS = 2_000;
+    private static final Duration DEFAULT_DELAY_BEFORE_FILE_READ = Duration.ofSeconds(2);
+
+    private final long delayBeforeFileReadMs;
 
     public AbstractFileChangeMonitor(final Path monitoredFile) {
+        this(monitoredFile, DEFAULT_DELAY_BEFORE_FILE_READ);
+    }
+
+    /// @param monitoredFile The file to monitor.
+    /// @param delayBeforeFileRead How long to wait after a change to the file before reading it,
+    ///                            so that a burst of changes leads to one read. Tests use a short one.
+    public AbstractFileChangeMonitor(final Path monitoredFile, final Duration delayBeforeFileRead) {
         this.monitoredFile = monitoredFile;
+        this.delayBeforeFileReadMs = delayBeforeFileRead.toMillis();
 
         // AbstractEndToEndTest runs with no physical file, so allow for that
         if (monitoredFile == null) {
@@ -222,7 +233,7 @@ public abstract class AbstractFileChangeMonitor implements HasHealthCheck {
             try {
                 LOGGER.info("Scheduling call to change listener for file {} in {}ms",
                         monitoredFile.toAbsolutePath().normalize(),
-                        DELAY_BEFORE_FILE_READ_MS);
+                        delayBeforeFileReadMs);
 
                 final Runnable runnable = () -> {
                     try {
@@ -235,7 +246,7 @@ public abstract class AbstractFileChangeMonitor implements HasHealthCheck {
                 };
 
                 // Schedule an async process to handle all the queued events
-                processorExecutorService.schedule(runnable, DELAY_BEFORE_FILE_READ_MS, TimeUnit.MILLISECONDS);
+                processorExecutorService.schedule(runnable, delayBeforeFileReadMs, TimeUnit.MILLISECONDS);
 
             } catch (final Throwable e) {
                 LOGGER.debug("Error scheduling update - {}", LogUtil.exceptionMessage(e), e);
