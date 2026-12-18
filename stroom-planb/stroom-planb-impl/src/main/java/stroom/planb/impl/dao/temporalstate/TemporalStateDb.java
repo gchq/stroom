@@ -24,17 +24,20 @@ import stroom.lmdb2.KV;
 import stroom.planb.impl.dao.AbstractDb;
 import stroom.planb.impl.dao.Count;
 import stroom.planb.impl.dao.HashClashCommitRunnable;
+import stroom.planb.impl.dao.KeyLengthException;
 import stroom.planb.impl.dao.LmdbWriter;
 import stroom.planb.impl.dao.PlanBEnv;
 import stroom.planb.impl.dao.PlanBSearchHelper;
 import stroom.planb.impl.dao.PlanBSearchHelper.Context;
 import stroom.planb.impl.dao.PlanBSearchHelper.Converter;
+import stroom.planb.impl.dao.PlanBSearchHelper.KeyLookup;
 import stroom.planb.impl.dao.PlanBSearchHelper.LazyKV;
 import stroom.planb.impl.dao.PlanBSearchHelper.LazyValues;
 import stroom.planb.impl.dao.PlanBSearchHelper.ValuesExtractor;
 import stroom.planb.impl.dao.SchemaInfo;
 import stroom.planb.impl.dao.UsedLookupsRecorder;
 import stroom.planb.impl.data.value.TemporalState;
+import stroom.planb.impl.serde.keyprefix.KeyPrefix;
 import stroom.planb.impl.serde.temporalkey.TemporalKey;
 import stroom.planb.impl.serde.temporalkey.TemporalKeySerde;
 import stroom.planb.impl.serde.temporalkey.TemporalKeySerdeFactory;
@@ -77,6 +80,7 @@ import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -90,6 +94,7 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
     private final KeyType keyType;
     private final UsedLookupsRecorder keyRecorder;
     private final UsedLookupsRecorder valueRecorder;
+    private final KeyLookup keyLookup;
 
     private TemporalStateDb(final PlanBEnv env,
                             final PlanBDocument doc,
@@ -112,6 +117,13 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
         this.keyType = settings.getKeySchema().getKeyType();
         this.keyRecorder = keySerde.getUsedLookupsRecorder(env);
         this.valueRecorder = valueSerde.getUsedLookupsRecorder(env);
+        this.keyLookup = switch (keyType) {
+            // Only keys held as strings are made from the same string the search compares.
+            case STRING, TERMINATED_STRING, VARIABLE, UID_LOOKUP, HASH_LOOKUP -> new StringKeyPrefixLookup(
+                    keySerde,
+                    timeSerde.getSize());
+            default -> null;
+        };
     }
 
     public static TemporalStateDb create(final Path path,
@@ -246,7 +258,8 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
                     expressionPredicateFactory,
                     consumer,
                     valuesExtractor,
-                    dbi);
+                    dbi,
+                    keyLookup);
             return null;
         });
     }
@@ -604,5 +617,35 @@ public class TemporalStateDb extends AbstractDb<TemporalKey, Val> {
 
     public interface TemporalStateConverter extends Converter<TemporalKey, Val> {
 
+    }
+
+    /// Makes the start of every stored key, at any time, for a string value of the key field.
+    private record StringKeyPrefixLookup(TemporalKeySerde keySerde, int timeLength) implements KeyLookup {
+
+        @Override
+        public String keyField() {
+            return TemporalStateFields.KEY;
+        }
+
+        @Override
+        public Optional<MemorySegment> toKey(final Txn readTxn, final String keyValue) {
+            try {
+                // Null when the value is not in a lookup table, so no row has it.
+                final Optional<MemorySegment> prefix = keySerde.toKeyForGet(
+                        readTxn,
+                        new TemporalKey(KeyPrefix.create(keyValue), Instant.EPOCH),
+                        optionalKey -> optionalKey.map(key ->
+                                Segments.heapCopy(key.asSlice(0, key.byteSize() - timeLength))));
+                return Objects.requireNonNullElse(prefix, Optional.empty());
+            } catch (final KeyLengthException e) {
+                // Too long to be stored, so no row has it.
+                return Optional.empty();
+            }
+        }
+
+        @Override
+        public boolean isPrefix() {
+            return true;
+        }
     }
 }

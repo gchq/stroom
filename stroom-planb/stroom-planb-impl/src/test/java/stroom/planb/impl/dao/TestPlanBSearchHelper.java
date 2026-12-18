@@ -19,14 +19,20 @@ package stroom.planb.impl.dao;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.planb.impl.dao.state.StateDb;
 import stroom.planb.impl.dao.state.StateFields;
+import stroom.planb.impl.dao.temporalstate.TemporalStateDb;
+import stroom.planb.impl.dao.temporalstate.TemporalStateFields;
 import stroom.planb.impl.data.value.State;
+import stroom.planb.impl.data.value.TemporalState;
 import stroom.planb.impl.serde.keyprefix.KeyPrefix;
 import stroom.planb.impl.serde.keyprefix.Tag;
+import stroom.planb.impl.serde.temporalkey.TemporalKey;
 import stroom.planb.shared.KeyType;
 import stroom.planb.shared.PlanBDoc;
 import stroom.planb.shared.StateKeySchema;
 import stroom.planb.shared.StateSettings;
 import stroom.planb.shared.StateType;
+import stroom.planb.shared.TemporalStateKeySchema;
+import stroom.planb.shared.TemporalStateSettings;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
@@ -45,6 +51,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -213,6 +220,92 @@ class TestPlanBSearchHelper {
                         .hasSize(3);
             }
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = KeyType.class, names = {
+            "STRING", "TERMINATED_STRING", "VARIABLE", "UID_LOOKUP", "HASH_LOOKUP", "INT"})
+    void testTemporalSearchByKeyMatchesScan(final KeyType keyType, @TempDir final Path tempDir) {
+        final PlanBDoc doc = PlanBDoc.builder()
+                .uuid(UUID.randomUUID().toString())
+                .name("temporal")
+                .stateType(StateType.TEMPORAL_STATE)
+                .settings(new TemporalStateSettings.Builder()
+                        .maxStoreSize(ByteSize.ofMebibytes(100).getBytes())
+                        .keySchema(new TemporalStateKeySchema.Builder().keyType(keyType).build())
+                        .build())
+                .build();
+        final boolean stringKeys = keyType != KeyType.INT;
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc, false)) {
+            db.write(writer -> {
+                // Several times for each key, and keys that start with other keys, e.g. key-1 and key-10.
+                for (int time = 0; time < 3; time++) {
+                    final Instant instant = Instant.ofEpochSecond(1_000_000L + time * 60L);
+                    for (int i = 0; i < KEYS; i++) {
+                        final KeyPrefix key = stringKeys
+                                ? KeyPrefix.create("key-" + i)
+                                : KeyPrefix.create(ValInteger.create(i));
+                        db.insert(writer, new TemporalState(new TemporalKey(key, instant),
+                                ValString.create("value-" + i + "-" + time)));
+                    }
+                    if (stringKeys) {
+                        db.insert(writer, new TemporalState(new TemporalKey(KeyPrefix.create(LONG_KEY), instant),
+                                ValString.create("long-" + time)));
+                    }
+                }
+            });
+        }
+
+        final List<ExpressionOperator> expressions = List.of(
+                keyTerm(Condition.EQUALS_CASE_SENSITIVE, "key-1"),
+                keyTerm(Condition.EQUALS_CASE_SENSITIVE, "key-10"),
+                keyTerm(Condition.EQUALS_CASE_SENSITIVE, "missing"),
+                keyTerm(Condition.EQUALS_CASE_SENSITIVE, LONG_KEY),
+                keyTerm(Condition.EQUALS_CASE_SENSITIVE, "7"),
+                keyTerm(Condition.IN, "key-10 key-1 key-11 key-1 missing"),
+                ExpressionOperator.builder()
+                        .addTerm(keyTermItem(Condition.EQUALS_CASE_SENSITIVE, "key-3"))
+                        .addTextTerm(TemporalStateFields.VALUE_FIELD, Condition.EQUALS, "value-3-1")
+                        .build());
+
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc, true)) {
+            for (final ExpressionOperator expression : expressions) {
+                final ExpressionOperator scanned = ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addOperator(ExpressionOperator.builder()
+                                .op(Op.NOT)
+                                .addOperator(expression)
+                                .build())
+                        .build();
+                assertThat(searchTemporal(db, expression))
+                        .as("%s %s", keyType, expression)
+                        .isEqualTo(searchTemporal(db, scanned));
+            }
+            if (stringKeys) {
+                assertThat(searchTemporal(db, keyTerm(Condition.EQUALS_CASE_SENSITIVE, "key-1")))
+                        .extracting(List::getFirst)
+                        .containsExactly("key-1", "key-1", "key-1");
+                assertThat(searchTemporal(db, keyTerm(Condition.IN, "key-10 key-1 key-11 key-1 missing")))
+                        .hasSize(9);
+                assertThat(searchTemporal(db, keyTerm(Condition.EQUALS_CASE_SENSITIVE, LONG_KEY)))
+                        .hasSize(3);
+            }
+        }
+    }
+
+    private static List<List<String>> searchTemporal(final TemporalStateDb db,
+                                                     final ExpressionOperator expression) {
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.create(TemporalStateFields.KEY);
+        fieldIndex.create(TemporalStateFields.EFFECTIVE_TIME);
+        fieldIndex.create(TemporalStateFields.VALUE);
+        final List<List<String>> rows = new ArrayList<>();
+        db.search(new ExpressionCriteria(expression),
+                fieldIndex,
+                DATE_TIME_SETTINGS,
+                FACTORY,
+                values -> rows.add(Arrays.stream(values).map(Val::toString).toList()));
+        return rows;
     }
 
     private static List<List<String>> search(final StateDb db, final ExpressionOperator expression) {

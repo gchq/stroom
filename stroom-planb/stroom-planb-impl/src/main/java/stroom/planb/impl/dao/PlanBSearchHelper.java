@@ -35,6 +35,8 @@ import stroom.query.language.functions.Val;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ValuesConsumer;
 
+import org.lmdbjava.CursorIterable;
+import org.lmdbjava.CursorIterable.KeyVal;
 import org.lmdbjava.Dbi;
 import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
@@ -98,12 +100,19 @@ public class PlanBSearchHelper {
             // Every row the expression can match has one of these keys, so get just those rows. The
             // predicate still decides, and the keys are visited in store order, so the results and
             // their order are those of a scan.
-            for (final MemorySegment key : toSortedKeys(readTxn, keyValues.get(), keyLookup)) {
-                final MemorySegment val = dbi.get(readTxn, key);
-                if (val != null) {
-                    final Values vals = valuesExtractor.apply(readTxn, key, val);
-                    if (predicate.test(vals)) {
-                        consumer.accept(vals.toArray());
+            final List<MemorySegment> keys = toSortedKeys(readTxn, keyValues.get(), keyLookup);
+            if (keyLookup.isPrefix()) {
+                for (final MemorySegment prefix : removeContainedPrefixes(keys)) {
+                    searchPrefix(readTxn, dbi, prefix, valuesExtractor, predicate, consumer);
+                }
+            } else {
+                for (final MemorySegment key : keys) {
+                    final MemorySegment val = dbi.get(readTxn, key);
+                    if (val != null) {
+                        final Values vals = valuesExtractor.apply(readTxn, key, val);
+                        if (predicate.test(vals)) {
+                            consumer.accept(vals.toArray());
+                        }
                     }
                 }
             }
@@ -168,6 +177,34 @@ public class PlanBSearchHelper {
             }
         }
         return Optional.empty();
+    }
+
+    private static void searchPrefix(final Txn readTxn,
+                                     final Dbi dbi,
+                                     final MemorySegment prefix,
+                                     final ValuesExtractor valuesExtractor,
+                                     final Predicate<Values> predicate,
+                                     final ValuesConsumer consumer) {
+        try (final CursorIterable iterable = dbi.iterate(readTxn, KeyRange.prefix(prefix))) {
+            for (final KeyVal entry : iterable) {
+                final Values vals = valuesExtractor.apply(readTxn, entry.key(), entry.val());
+                if (predicate.test(vals)) {
+                    consumer.accept(vals.toArray());
+                }
+            }
+        }
+    }
+
+    /// Sorted prefixes, without those that start with an earlier one, whose keys that one's range
+    /// already holds, so the ranges neither overlap nor visit a row twice.
+    private static List<MemorySegment> removeContainedPrefixes(final List<MemorySegment> sortedPrefixes) {
+        final List<MemorySegment> prefixes = new ArrayList<>(sortedPrefixes.size());
+        for (final MemorySegment prefix : sortedPrefixes) {
+            if (prefixes.isEmpty() || !Segments.startsWith(prefix, prefixes.getLast())) {
+                prefixes.add(prefix);
+            }
+        }
+        return prefixes;
     }
 
     private static List<MemorySegment> toSortedKeys(final Txn readTxn,
@@ -296,8 +333,14 @@ public class PlanBSearchHelper {
 
         /// @param readTxn  The transaction.
         /// @param keyValue A value of the key field.
-        /// @return The stored key, valid after the call returns, or empty if no stored key can have
-        /// this value.
+        /// @return The stored key, or with [#isPrefix()] the start of every stored key, for this
+        /// value, valid after the call returns, or empty if no stored key can have this value.
         Optional<MemorySegment> toKey(Txn readTxn, String keyValue);
+
+        /// @return True if [#toKey] gives the start of each stored key for a value, as in a store that
+        /// holds a key at many times, and false if it gives the whole key.
+        default boolean isPrefix() {
+            return false;
+        }
     }
 }
