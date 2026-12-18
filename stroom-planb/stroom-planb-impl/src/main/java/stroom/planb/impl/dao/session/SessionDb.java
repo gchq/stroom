@@ -29,6 +29,7 @@ import stroom.planb.impl.dao.PlanBSearchHelper;
 import stroom.planb.impl.dao.PlanBSearchHelper.Context;
 import stroom.planb.impl.dao.PlanBSearchHelper.Converter;
 import stroom.planb.impl.dao.PlanBSearchHelper.LazyKV;
+import stroom.planb.impl.dao.PlanBSearchHelper.LazyValues;
 import stroom.planb.impl.dao.PlanBSearchHelper.ValuesExtractor;
 import stroom.planb.impl.dao.SchemaInfo;
 import stroom.planb.impl.dao.UidLookupDb;
@@ -332,7 +333,9 @@ public class SessionDb extends AbstractDb<Session, Session> {
                                     lastSession.prefix,
                                     lastSession.sessionStart,
                                     session.getEnd(),
-                                    vals);
+                                    // Convert now: the values read LMDB's memory, which is only
+                                    // valid until the cursor moves on.
+                                    Values.of(vals.toArray()));
 
                         } else {
                             // Provide new session.
@@ -349,7 +352,9 @@ public class SessionDb extends AbstractDb<Session, Session> {
                                     session.getPrefix(),
                                     session.getStart(),
                                     session.getEnd(),
-                                    vals);
+                                    // Convert now: the values read LMDB's memory, which is only
+                                    // valid until the cursor moves on.
+                                    Values.of(vals.toArray()));
                         }
                     }
                 }
@@ -579,11 +584,7 @@ public class SessionDb extends AbstractDb<Session, Session> {
         return (readTxn, key, val) -> {
             final Context context = new Context(readTxn, key, val);
             final LazyKV<Session, Session> lazyKV = new LazyKV<>(context, keyFunction, keyFunction);
-            final Val[] values = new Val[fields.length];
-            for (int i = 0; i < fields.length; i++) {
-                values[i] = converters[i].convert(lazyKV);
-            }
-            return Values.of(values);
+            return new LazyValues<>(lazyKV, converters);
         };
     }
 

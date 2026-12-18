@@ -118,6 +118,52 @@ public class PlanBSearchHelper {
         Val convert(LazyKV<K, V> lazyKV);
     }
 
+    /// The values of one row, each converted from the key and value only when first asked for, so a
+    /// predicate decodes just the fields it tests and rows it rejects cost no more. The converters read
+    /// LMDB's memory, so use these only inside the row's callback: call [#toArray()] there to keep them.
+    ///
+    /// @param <K> The key type.
+    /// @param <V> The value type.
+    public static final class LazyValues<K, V> implements Values {
+
+        private final LazyKV<K, V> lazyKV;
+        private final Converter<K, V>[] converters;
+        private final Val[] values;
+
+        /// @param lazyKV     The row.
+        /// @param converters One converter for each field, in field index order.
+        public LazyValues(final LazyKV<K, V> lazyKV, final Converter<K, V>[] converters) {
+            this.lazyKV = lazyKV;
+            this.converters = converters;
+            this.values = new Val[converters.length];
+        }
+
+        @Override
+        public Val getValue(final int index) {
+            Val val = values[index];
+            if (val == null) {
+                val = converters[index].convert(lazyKV);
+                values[index] = val;
+            }
+            return val;
+        }
+
+        @Override
+        public int size() {
+            return values.length;
+        }
+
+        /// @return Every field's value, converting those not yet asked for. The array is this
+        /// object's own.
+        @Override
+        public Val[] toArray() {
+            for (int i = 0; i < values.length; i++) {
+                getValue(i);
+            }
+            return values;
+        }
+    }
+
     public interface ValuesExtractor {
 
         Values apply(Txn readTxn, MemorySegment key, MemorySegment value);
