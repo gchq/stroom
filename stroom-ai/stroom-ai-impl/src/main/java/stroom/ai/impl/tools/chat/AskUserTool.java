@@ -56,6 +56,7 @@ public class AskUserTool extends AbstractBuiltInTool {
     static final String OPTIONS = "options";
     static final String RECOMMENDED = "recommended";
     static final String ALLOW_CUSTOM = "allow_custom";
+    static final String PLACEHOLDER = "placeholder";
     // An option the model gives as an object rather than as text, e.g. {"label": "Create", "description": "..."}.
     static final String OPTION_LABEL = "label";
     static final String OPTION_DESCRIPTION = "description";
@@ -109,6 +110,8 @@ public class AskUserTool extends AbstractBuiltInTool {
                 .addStringProperty(RECOMMENDED, "The answer you recommend: one of the options.")
                 .addBooleanProperty(ALLOW_CUSTOM, "True (the default) if the user may type their own answer; "
                                                   + "false if only the options make sense.")
+                .addStringProperty(PLACEHOLDER, "An example of the user's own answer, shown in its empty box, "
+                                                + "e.g. 'acme-proxy-v1'.")
                 .required(QUESTION, OPTIONS)
                 .build();
         return ToolDefinition.builder()
@@ -238,7 +241,7 @@ public class AskUserTool extends AbstractBuiltInTool {
                     ? value.strip()
                     : null;
             questions.add(new Question(text.strip(), checkedQuestionLabel(map.get(QUESTION_LABEL)), options,
-                    descriptions, recommended, allowCustom));
+                    descriptions, recommended, allowCustom, checkedPlaceholder(map.get(PLACEHOLDER))));
         }
         if (questions.size() > 1) {
             // Each question's page has a tab, titled by its label.
@@ -263,6 +266,22 @@ public class AskUserTool extends AbstractBuiltInTool {
                                                + "long, but a question's label may be at most "
                                                + MAX_QUESTION_LABEL_CHARS + ". Give a summary in 1 to 4 words, "
                                                + "then call again; nothing was asked.");
+        }
+        return value.isEmpty()
+                ? null
+                : value;
+    }
+
+    /// @return The question's example of the user's own answer, trimmed, or null if none was given.
+    /// @throws IllegalArgumentException if it is too long: refused rather than cut, as an option's label is.
+    private static String checkedPlaceholder(final Object given) {
+        final String value = given instanceof final String text
+                ? text.strip()
+                : "";
+        if (value.length() > MAX_OPTION_LABEL_CHARS) {
+            throw new IllegalArgumentException("A question's placeholder may be at most " + MAX_OPTION_LABEL_CHARS
+                                               + " characters (one is " + value.length() + "). Give a short "
+                                               + "example of an answer, then call again; nothing was asked.");
         }
         return value.isEmpty()
                 ? null
@@ -338,7 +357,7 @@ public class AskUserTool extends AbstractBuiltInTool {
             }
             final boolean ownAnswerOption = !question.options().isEmpty() && question.allowCustom();
             if (question.options().isEmpty()) {
-                FormPlaceholders.put(field, FormPlaceholders.of(null, "your answer"));
+                FormPlaceholders.put(field, FormPlaceholders.of(question.placeholder(), "your answer"));
             } else if (ownAnswerOption) {
                 // The user's own answer reached by a last option, which shows its box (decided by the user
                 // 2026-12-18, from chat 243: never a box standing alone under the options).
@@ -385,7 +404,10 @@ public class AskUserTool extends AbstractBuiltInTool {
         final Map<String, Object> typed = new LinkedHashMap<>();
         typed.put("type", "string");
         typed.put("title", question.another());
-        FormPlaceholders.put(typed, FormPlaceholders.of(null, FormPlaceholders.purposeOf(question.another())));
+        // The agent's example of the user's own answer, if it gave one (agreed with the user 2026-12-18, from chat
+        // 243: an index name's box without a valid name), then what the box is for.
+        FormPlaceholders.put(typed, FormPlaceholders.of(question.placeholder(),
+                FormPlaceholders.purposeOf(question.another())));
         typed.put("maxLength", MAX_ANSWER_CHARS);
         typed.put(TYPED_FOR, Map.of("field", fieldName, "options", List.of(question.another())));
         return typed;
@@ -436,12 +458,14 @@ public class AskUserTool extends AbstractBuiltInTool {
     /// @param optionDescriptions What each answer means, an empty string for one the agent didn't explain.
     /// @param recommended        The answer the agent recommends, or null.
     /// @param allowCustom        True if the user may give their own answer.
+    /// @param placeholder        The agent's example of the user's own answer, or null.
     record Question(String text,
                     String label,
                     List<String> options,
                     List<String> optionDescriptions,
                     String recommended,
-                    boolean allowCustom) {
+                    boolean allowCustom,
+                    String placeholder) {
 
         /// @return The last option, showing the box for the user's own answer: "Another" and the question's label,
         /// e.g. `Another index name`, or `Another answer` for a question without one.

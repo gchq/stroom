@@ -863,6 +863,10 @@ Asks the user the questions you need answered before you carry on, and waits for
             },
             "type" : "array"
           },
+          "placeholder" : {
+            "description" : "An example of the user's own answer, shown in its empty box, e.g. 'acme-proxy-v1'.",
+            "type" : "string"
+          },
           "question" : {
             "description" : "The question, on its own, e.g. 'Which environment is it?'.",
             "type" : "string"

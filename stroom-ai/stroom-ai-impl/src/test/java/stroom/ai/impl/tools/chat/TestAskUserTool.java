@@ -296,6 +296,32 @@ class TestAskUserTool {
     }
 
     @Test
+    void aQuestionsOwnPlaceholderIsItsBoxsExampleBeforeWhatItIsFor() {
+        // Agreed with the user 2026-12-18, from chat 243: ask_user is where the model writes the form, so its
+        // question may give the box's example, e.g. a valid index name, never "Your own answer".
+        final List<AskUserTool.Question> questions = AskUserTool.questions("""
+                {"questions": [{"label": "Index name", "question": "Which index name?",
+                  "options": ["azure-audit-v1.0 (as drafted)", "stroom-ecs-azure-audit-v1"],
+                  "placeholder": " stroom-ecs-azure-messaging-v1 "},
+                  {"label": "Notes", "question": "Anything else?", "placeholder": "Skip the test feeds"},
+                  {"label": "Plain", "question": "Which?", "options": ["a"]}]}""");
+
+        @SuppressWarnings("unchecked") final Map<String, Map<String, Object>> properties =
+                (Map<String, Map<String, Object>>) AskUserTool.form(questions).get("properties");
+        assertThat(properties.get("q1_typed"))
+                .containsEntry("x-stroom-placeholder", "stroom-ecs-azure-messaging-v1 (another index name)");
+        assertThat(properties.get("q2")).containsEntry("x-stroom-placeholder", "Skip the test feeds (your answer)");
+        assertThat(properties.get("q3_typed")).containsEntry("x-stroom-placeholder", "Another plain");
+        // Its schema says so in one line.
+        assertThat(tool.definition().toString()).contains("placeholder");
+        // Refused rather than cut, as an option's label is.
+        assertThatThrownBy(() -> AskUserTool.questions("{\"questions\": [{\"question\": \"Which?\", "
+                                                       + "\"placeholder\": \"" + "x".repeat(121) + "\"}]}"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("placeholder");
+    }
+
+    @Test
     void anOptionChosenIsTheAnswerAndTheBoxsTextOnlyWithAnotherAnswer() {
         final List<AskUserTool.Question> questions = AskUserTool.questions(ARGUMENTS);
 
