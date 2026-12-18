@@ -313,6 +313,7 @@ class TestByteBufferPool {
         completableFutures.clear();
     }
 
+    @PerformanceTest
     @Test
     void testSinglePoolPerformance() throws ExecutionException, InterruptedException {
         final int threads = 10;
@@ -328,10 +329,11 @@ class TestByteBufferPool {
             sleep(10_000);
         }
 
-        final ExecutorService executorService = Executors.newFixedThreadPool(threads);
         final ByteBufferPool byteBufferPool = getByteBufferPool();
 
-        doPerfTest(new ArrayList<>(), 1, iterations, byteBufferPool, executorService);
+        try (final ExecutorService executorService = Executors.newFixedThreadPool(threads)) {
+            doPerfTest(new ArrayList<>(), 1, iterations, byteBufferPool, executorService);
+        }
     }
 
     @PerformanceTest

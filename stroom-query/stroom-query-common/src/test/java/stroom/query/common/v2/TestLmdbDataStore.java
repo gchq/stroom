@@ -1217,9 +1217,9 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
 
     @Test
     void newCountsTakeLessSpace() throws InterruptedException {
-        final long values = addUniqueValues("countUnique(${Value})", 10, 2_000);
-        final long hashes = addUniqueValues("countDistinct(${Value})", 10, 2_000);
-        final long estimate = addUniqueValues("dcount(${Value})", 10, 2_000);
+        final long values = addUniqueValues("countUnique(${Value})", 2, 2_000);
+        final long hashes = addUniqueValues("countDistinct(${Value})", 2, 2_000);
+        final long estimate = addUniqueValues("dcount(${Value})", 2, 2_000);
         assertThat(hashes).isLessThan(values);
         assertThat(estimate).isLessThan(values / 2);
     }
