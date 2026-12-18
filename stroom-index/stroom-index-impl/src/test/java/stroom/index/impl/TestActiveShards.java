@@ -61,6 +61,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -625,7 +626,7 @@ class TestActiveShards {
 
         // The first shard took the first such document in place of the clash shard, so the rest go straight
         // to it, rather than each be refused by the clash shard first. The clash shard took one document, and
-        // refused the first of these twice, once without the lock and once under it.
+        // refused the first of these twice, on its first try and on its next.
         assertThat(typedAdds(1)).isEqualTo(11);
         Mockito.verify(typedWriters.get(2L), times(3)).addDocument(any());
         assertThat(activeShards.getChosenShardIds()).containsExactly(1L);
@@ -902,6 +903,100 @@ class TestActiveShards {
         activeShards.addDocument(new IndexDocument());
 
         Mockito.verify(creator).createIndexShard(any(), any(), any(), eq(Set.of(4)));
+    }
+
+    @Test
+    void testShardBeingMade_otherDocumentsGoOnToTheShardsLeft() throws Exception {
+        createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 10);
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        final CountDownLatch making = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        // Its database call hangs, e.g. on a lock wait.
+        final IndexShardCreator hanging = new IndexShardCreator() {
+            @Override
+            public IndexShard createIndexShard(final IndexShardKey key,
+                                               final String ownerNodeName,
+                                               final Set<Integer> suspectVolumeIds,
+                                               final Set<Integer> avoidedVolumeIds) {
+                making.countDown();
+                awaitLatch(release);
+                return indexShardCreator.createIndexShard(key, ownerNodeName, suspectVolumeIds, avoidedVolumeIds);
+            }
+
+            @Override
+            public void setIndexVersion(final LuceneVersion indexVersion) {
+            }
+        };
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao, hanging,
+                2, 100, indexShardKey, Duration.ofMillis(300), Duration.ofMillis(600),
+                ActiveShards.DEFAULT_SHARD_LIST_REFRESH, this::now);
+        final CompletableFuture<Void> maker = CompletableFuture.runAsync(() ->
+                activeShards.addDocument(new IndexDocument()));
+        assertThat(making.await(10, TimeUnit.SECONDS)).isTrue();
+
+        try {
+            // Not held up by the shard being made, not even briefly: each goes to the shard that is left. Twenty
+            // waits of 100ms for the lock would take 2s.
+            final long startNanos = System.nanoTime();
+            assertThat(CompletableFuture.runAsync(() -> {
+                for (int i = 0; i < 20; i++) {
+                    activeShards.addDocument(new IndexDocument());
+                }
+            })).succeedsWithin(Duration.ofSeconds(5));
+            assertThat(Duration.ofNanos(System.nanoTime() - startNanos)).isLessThan(Duration.ofSeconds(1));
+        } finally {
+            release.countDown();
+        }
+        assertThat(maker).succeedsWithin(Duration.ofSeconds(10));
+        assertThat(countShards()).isEqualTo(2);
+        Mockito.verify(anotherIndexShardWriter, times(21)).addDocument(any());
+    }
+
+    @Test
+    void testSlowAddToOneShard_holdsUpNoOtherDocument() throws Exception {
+        final long first = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 10);
+        final long second = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 20);
+        final CountDownLatch slowAddStarted = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final IndexShardWriter slowWriter = Mockito.mock(IndexShardWriter.class);
+        Mockito.doAnswer(invocation -> {
+            slowAddStarted.countDown();
+            awaitLatch(release);
+            return null;
+        }).when(slowWriter).addDocument(any());
+        final Map<String, AtomicInteger> calls = new ConcurrentHashMap<>();
+        // The slow thread finds both shards busy at first, then gets into the first, whose add is slow. The
+        // other finds both busy at first too, then the second free.
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            final long id = invocation.<Long>getArgument(0);
+            final String thread = Thread.currentThread().getName();
+            final int call = calls.computeIfAbsent(thread + id, k -> new AtomicInteger()).incrementAndGet();
+            if (thread.equals("slow")) {
+                if (id == first && call > 1) {
+                    return slowWriter;
+                }
+                throw new ShardBusyException("busy");
+            }
+            if (id == second && call > 1) {
+                return anotherIndexShardWriter;
+            }
+            throw new ShardBusyException("busy");
+        });
+        final ActiveShards activeShards = createActiveShards(2);
+        final Thread slow = new Thread(() -> activeShards.addDocument(new IndexDocument()), "slow");
+        slow.setDaemon(true);
+        slow.start();
+        assertThat(slowAddStarted.await(10, TimeUnit.SECONDS)).isTrue();
+
+        try {
+            assertThat(CompletableFuture.runAsync(() -> activeShards.addDocument(new IndexDocument())))
+                    .succeedsWithin(Duration.ofSeconds(5));
+            Mockito.verify(anotherIndexShardWriter).addDocument(any());
+        } finally {
+            release.countDown();
+        }
+        slow.join(Duration.ofSeconds(10));
+        assertThat(slow.isAlive()).isFalse();
     }
 
     @Test
@@ -1440,38 +1535,6 @@ class TestActiveShards {
     }
 
     @Test
-    void testWaitForTheLockLongerThanTheBusyWait_busyShardStillWaitedFor() throws Exception {
-        final ActiveShards activeShards = createActiveShards();
-        final CountDownLatch firstHoldsLock = new CountDownLatch(1);
-        final Map<String, AtomicInteger> calls = new ConcurrentHashMap<>();
-        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
-            final String thread = Thread.currentThread().getName();
-            final int call = calls.computeIfAbsent(thread, k -> new AtomicInteger()).incrementAndGet();
-            if (thread.equals("first") && call == 2) {
-                // Under the lock, e.g. a slow open of a shard, for longer than twice the busy wait.
-                firstHoldsLock.countDown();
-                Thread.sleep(800);
-                return myIndexShardWriter;
-            } else if (call <= 2) {
-                throw new ShardBusyException("closing");
-            }
-            return myIndexShardWriter;
-        });
-        final Thread first = new Thread(() -> activeShards.addDocument(new IndexDocument()), "first");
-        final Thread second = new Thread(() -> activeShards.addDocument(new IndexDocument()), "second");
-
-        first.start();
-        assertThat(firstHoldsLock.await(10, TimeUnit.SECONDS)).isTrue();
-        second.start();
-        first.join(10_000);
-        second.join(10_000);
-
-        // The second waited 800ms for the lock, which is not time spent waiting for the busy shard.
-        assertThat(countShards()).isOne();
-        Mockito.verify(myIndexShardWriter, Mockito.times(2)).addDocument(any());
-    }
-
-    @Test
     void testTaskStoppedWhileWaitingForAnOpen_shardKeptAndNoneMade() {
         Mockito.when(writers.getOrOpenWriter(anyLong()))
                 .thenThrow(new TaskTerminatedException());
@@ -1658,6 +1721,15 @@ class TestActiveShards {
     private ActiveShards createActiveShards(final IndexShardCreator creator) {
         return new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao, creator, 1, 100, indexShardKey,
                 Duration.ofMillis(300), Duration.ofMillis(600), ActiveShards.DEFAULT_SHARD_LIST_REFRESH, this::now);
+    }
+
+    private static void awaitLatch(final CountDownLatch latch) {
+        try {
+            assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
+        }
     }
 
     // A closed, empty shard on a local volume with an id, by which the volume choice knows it.

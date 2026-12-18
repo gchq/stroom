@@ -225,16 +225,16 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             this.maxDocumentCount = maxDocumentCount;
             this.fieldFactory = fieldFactory;
 
-            // Find the index shard dir.
-            dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
-            LOGGER.debug(() -> LogUtil.message("Creating index shard writer for dir {} {}", dir, this));
-
             final Directory directory;
 
             // Open the index writer.
             // If we already have a directory then this is an existing index.
-            // The checks of the shard's directory, and its making, are timed like the directory's own calls.
+            // The checks of the volume and the shard's directory, and its making, are timed like the directory's
+            // own calls, so that a volume that hangs is seen.
             try (final InFlight ignored = fileCalls.begin(false)) {
+                // Find the index shard dir, which fails if the volume can't be found.
+                dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+                LOGGER.debug(() -> LogUtil.message("Creating index shard writer for dir {} {}", dir, this));
                 final String path = FileUtil.getCanonicalPath(dir);
                 if (Files.isDirectory(dir)) {
                     final long count = FileUtil.count(dir);

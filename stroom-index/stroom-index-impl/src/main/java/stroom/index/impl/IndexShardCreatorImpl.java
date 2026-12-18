@@ -32,7 +32,6 @@ import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 
@@ -73,12 +72,9 @@ public class IndexShardCreatorImpl implements IndexShardCreator {
             final String volGroupName = index.getVolumeGroupName();
             final IndexVolume indexVolume = indexVolumeService.selectVolume(volGroupName, ownerNodeName,
                     suspectVolumeIds, avoidedVolumeIds);
-
-            // Test the validity of the volume path.
+            // No file is touched here, as a volume that hangs would hold up the partition: the open makes the
+            // shard's directory, and fails if its volume can't be found.
             final Path path = pathCreator.toAppPath(indexVolume.getPath());
-            if (!Files.isDirectory(path)) {
-                throw new RuntimeException("Index volume path not found: " + indexVolume.getPath());
-            }
 
             final IndexShard indexShard = indexShardDao.create(
                     indexShardKey,
