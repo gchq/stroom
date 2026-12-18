@@ -52,6 +52,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -70,6 +71,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -115,6 +117,61 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
         // 2 because we have filtered on two unique entries
         assertThat(entries)
                 .hasSize(2);
+    }
+
+    @Test
+    void testConsumeEntries_stopsAtTakeWhile() {
+
+        bulkLoadAndAssert(true, 100);
+        // The delegating store applies its own take-while over each feed store's entries, so
+        // test the feed store directly.
+        final RefDataOffHeapStore feedStore = getSingleFeedStore();
+
+        final AtomicInteger takeWhileCount = new AtomicInteger();
+        final List<RefStoreEntry> entries = new ArrayList<>();
+        feedStore.consumeEntries(
+                refStoreEntry -> true,
+                refStoreEntry -> takeWhileCount.incrementAndGet() <= 3,
+                entries::add);
+
+        assertThat(entries)
+                .hasSize(3);
+    }
+
+    @Test
+    void testList_withLimit() {
+
+        bulkLoadAndAssert(true, 100);
+        final RefDataOffHeapStore feedStore = getSingleFeedStore();
+
+        final int limit = 5;
+        assertThat(feedStore.list(Integer.MAX_VALUE))
+                .hasSizeGreaterThan(limit);
+
+        assertThat(feedStore.list(limit))
+                .hasSize(limit);
+        // Also via the delegating store, which lists each feed store with the limit
+        assertThat(refDataStore.list(limit))
+                .hasSize(limit);
+    }
+
+    @Test
+    void testList_withLimitAndFilter() {
+
+        bulkLoadAndAssert(true, 100);
+        // The delegating store applies its own limit over each feed store's entries, so test
+        // the feed store directly.
+        final RefDataOffHeapStore feedStore = getSingleFeedStore();
+
+        final int limit = 5;
+        final Predicate<RefStoreEntry> filter = refStoreEntry ->
+                refStoreEntry.getKey().startsWith("key");
+        assertThat(feedStore.list(Integer.MAX_VALUE, filter))
+                .hasSizeGreaterThan(limit);
+
+        assertThat(feedStore.list(limit, filter))
+                .hasSize(limit)
+                .allMatch(filter);
     }
 
     @Test
@@ -1686,5 +1743,13 @@ class TestRefDataOffHeapStore extends AbstractRefDataOffHeapStoreTest {
         LOGGER.info("Completed {} single thread lookups in {}",
                 ModelStringUtil.formatCsv(totalKeyValueEntryCount),
                 timer);
+    }
+
+    private RefDataOffHeapStore getSingleFeedStore() {
+        final Collection<RefDataOffHeapStore> feedStores =
+                ((DelegatingRefDataOffHeapStore) refDataStore).getFeedNameToStoreMap().values();
+        assertThat(feedStores)
+                .hasSize(1);
+        return feedStores.iterator().next();
     }
 }

@@ -1260,7 +1260,7 @@ public class RefDataOffHeapStore extends AbstractRefDataStore implements RefData
                     combinedStream = combinedStream.filter(predicate);
                 }
                 if (takeWhile != null) {
-                    combinedStream = combinedStream.takeWhile(predicate);
+                    combinedStream = combinedStream.takeWhile(takeWhile);
                 }
                 combinedStream.forEach(entryConsumer);
                 LOGGER.debug("Scanned over {} entries in {}", entryCounter, timer);
