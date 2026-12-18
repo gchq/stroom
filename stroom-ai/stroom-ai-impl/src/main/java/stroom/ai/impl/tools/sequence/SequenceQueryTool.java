@@ -183,7 +183,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
     static final String MAXSPAN_FORM = "maxspan";
     static final String MAXSPAN_QUESTION = "Within what time of each other must the steps happen?";
     static final String WIDER_NOTE = "A wider window finds more pairs, mostly harmless, and runs slower.";
-    static final String ANOTHER_INTERVAL = "Another interval (type it, e.g. 10m)";
+    static final String ANOTHER_INTERVAL = "Another interval";
     static final String NARROW = "narrow the window or the first step";
     /// What every result with sequences says of their number: EQL doesn't find every overlapping match.
     static final String AT_LEAST = "Elasticsearch doesn't find every overlapping match, so these are at least the "
@@ -1393,10 +1393,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
             throw new WorkspaceException("The user didn't choose a window, so nothing was run. Ask them in the chat "
                                          + "how far apart the steps may be, then call again with maxspan.");
         }
-        final String chosen = NullSafe.trim(NullSafe.map(answer.content()).get(MAXSPAN_FORM) == null
-                ? null
-                : String.valueOf(NullSafe.map(answer.content()).get(MAXSPAN_FORM)));
-        return SequenceWindow.chosenMaxspan(chosen, options);
+        return SequenceWindow.chosenMaxspan(NullSafe.map(answer.content()), options);
     }
 
     /// @param context The call's context.

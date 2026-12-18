@@ -487,7 +487,8 @@ class TestSequenceQueryTool {
                 .doesNotContain("*", "#", "`");
         final Map<String, Object> field = (Map<String, Object>) ((Map<String, Object>) questions.form
                 .get("properties")).get("maxspan");
-        assertThat((List<String>) field.get("examples")).containsExactly("5 minutes (the default)", "1 minute",
+        assertThat(((List<Map<String, Object>>) field.get("oneOf")).stream().map(option -> option.get("const")))
+                .containsExactly("5 minutes (the default)", "1 minute",
                 "15 minutes", "1 hour", SequenceQueryTool.ANOTHER_INTERVAL);
         assertThat(field).containsEntry("default", "5 minutes (the default)");
         assertThat(request().query()).startsWith("sequence with maxspan=1m");
@@ -504,7 +505,8 @@ class TestSequenceQueryTool {
 
         final Map<String, Object> field = (Map<String, Object>) ((Map<String, Object>) questions.form
                 .get("properties")).get("maxspan");
-        assertThat((List<String>) field.get("examples")).containsExactly("15 minutes (the default)", "1 minute",
+        assertThat(((List<Map<String, Object>>) field.get("oneOf")).stream().map(option -> option.get("const")))
+                .containsExactly("15 minutes (the default)", "1 minute",
                 "1 hour", SequenceQueryTool.ANOTHER_INTERVAL);
         // Typed in the user's own words.
         assertThat(request().query()).startsWith("sequence with maxspan=10m");

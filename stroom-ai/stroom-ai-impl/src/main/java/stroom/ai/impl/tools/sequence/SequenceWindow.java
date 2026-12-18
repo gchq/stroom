@@ -33,6 +33,10 @@ final class SequenceWindow {
     private static final List<Duration> OTHER_WINDOWS = List.of(Duration.ofMinutes(1), Duration.ofMinutes(15),
             Duration.ofHours(1));
 
+    // The box for the user's own interval, and its mark naming the option that shows it.
+    private static final String TYPED = SequenceQueryTool.MAXSPAN_FORM + "_typed";
+    private static final String TYPED_FOR = "x-stroom-typed-for";
+
     private SequenceWindow() {
         // Static methods only.
     }
@@ -53,27 +57,42 @@ final class SequenceWindow {
     }
 
     /// @param options The choices.
-    /// @return The form: one text answer, the choices as its suggestions, the first its default.
+    /// @return The form: a choice of the windows, the first its default, the last another interval, which shows a box
+    /// for the user's own (decided by the user 2026-12-18: never a box standing alone under the options).
     static Map<String, Object> maxspanForm(final Map<String, Duration> options) {
         final Map<String, Object> field = new LinkedHashMap<>();
         field.put("type", "string");
         field.put("title", SequenceQueryTool.MAXSPAN_QUESTION);
-        field.put("examples", List.copyOf(options.keySet()));
+        field.put("oneOf", options.keySet().stream().map(option -> Map.of("const", option, "title", option)).toList());
         field.put("default", options.keySet().iterator().next());
-        field.put("maxLength", 60);
-        FormPlaceholders.put(field, FormPlaceholders.of(null, "your own interval"));
+        final Map<String, Object> typed = new LinkedHashMap<>();
+        typed.put("type", "string");
+        typed.put("title", SequenceQueryTool.ANOTHER_INTERVAL);
+        typed.put("maxLength", 60);
+        FormPlaceholders.put(typed, FormPlaceholders.of("10m", "another interval"));
+        typed.put(TYPED_FOR, Map.of("field", SequenceQueryTool.MAXSPAN_FORM, "options",
+                List.of(SequenceQueryTool.ANOTHER_INTERVAL)));
+        final Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put(SequenceQueryTool.MAXSPAN_FORM, field);
+        properties.put(TYPED, typed);
         final Map<String, Object> form = new LinkedHashMap<>();
         form.put("type", "object");
-        form.put("properties", Map.of(SequenceQueryTool.MAXSPAN_FORM, field));
+        form.put("properties", properties);
         form.put("required", List.of(SequenceQueryTool.MAXSPAN_FORM));
         return form;
     }
 
-    /// @param chosen  The user's answer: a choice, or an interval in their own words.
+    /// @param answer  The form's answer: a window chosen, or another interval and the user's own in its box (or, from
+    ///                a client showing the choice as a box, the user's own as the choice).
     /// @param options The choices.
     /// @return The window.
-    static Duration chosenMaxspan(final String chosen, final Map<String, Duration> options) {
-        if (NullSafe.isBlankString(chosen) || SequenceQueryTool.ANOTHER_INTERVAL.equals(chosen)) {
+    static Duration chosenMaxspan(final Map<String, Object> answer, final Map<String, Duration> options) {
+        final String picked = NullSafe.trim(NullSafe.get(answer.get(SequenceQueryTool.MAXSPAN_FORM),
+                String::valueOf));
+        final String chosen = picked.isEmpty() || SequenceQueryTool.ANOTHER_INTERVAL.equals(picked)
+                ? NullSafe.trim(NullSafe.get(answer.get(TYPED), String::valueOf))
+                : picked;
+        if (NullSafe.isBlankString(chosen)) {
             throw new WorkspaceException("The user chose another interval but didn't give it, so nothing was run. "
                                          + "Ask them in the chat how far apart the steps may be, then call again "
                                          + "with maxspan.");
