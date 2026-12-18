@@ -91,6 +91,9 @@ import static org.mockito.ArgumentMatchers.isNull;
 @Timeout(60)
 class TestIndexShardWriterCacheImpl {
 
+    // Writers are only closed for the open-writer limit once they have had no writes for this long (D5).
+    private static final long IDLE_FLUSH_MS = new IndexWriterConfig().getIdleFlush().toMillis();
+
     private static final long SHARD = 1;
     private static final String INSTANCE_ID = "instance";
     // Long enough that a hang fails the test rather than passing by luck.
@@ -533,6 +536,22 @@ class TestIndexShardWriterCacheImpl {
         Mockito.verify(indexShardLeases, Mockito.times(1)).release(anyLong(), any());
         // Not tried again for every document.
         assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardCorruptException.class);
+        Mockito.verify(luceneProvider, Mockito.times(2)).createIndexShardWriter(any(), anyInt(), any());
+    }
+
+    @Test
+    void testOpen_corruptIndex_openedOnceMoreWithoutAUse() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any()))
+                .thenThrow(new ShardCorruptException("checksum failed"));
+        Mockito.when(indexShardDao.markCorrupt(anyLong(), any(), any())).thenReturn(true);
+        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardBusyException.class);
+        clockMs.addAndGet(ShardSlot.LAST_OPEN_KEPT.toMillis());
+
+        // No document comes, but the slot asks for the second open itself, here at the sweep.
+        writerCache.sweep();
+
+        Mockito.verify(indexShardDao, Mockito.timeout(HANG_LIMIT.toMillis()))
+                .markCorrupt(SHARD, INSTANCE_ID, "checksum failed");
         Mockito.verify(luceneProvider, Mockito.times(2)).createIndexShardWriter(any(), anyInt(), any());
     }
 
@@ -996,21 +1015,22 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
-        void testLostLease_writerIsClosedOnAnotherThread() throws InterruptedException {
+        void testLostLease_writerIsRolledBackOnAnotherThread() throws InterruptedException {
             volumeType = VolumeType.SHARED;
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
             Mockito.when(indexShardLeases.isHeld(SHARD)).thenReturn(false);
 
             // Called on the thread that renews leases, which must not wait for anything. It only asks for the
-            // close, which runs on another thread.
+            // rollback, which runs on another thread, as nothing may be committed without the lease.
             lostLeaseHandler.accept(SHARD);
             assertThat(queuedWriterCache.getSlot(SHARD).getRunning()).isEqualTo(Operation.CLOSE);
-            Mockito.verify(writer, Mockito.never()).close();
+            Mockito.verify(writer, Mockito.never()).rollback();
 
             runQueuedTask();
 
             assertThat(queuedWriterCache.getIfPresent(SHARD)).isEmpty();
-            Mockito.verify(writer).close();
+            Mockito.verify(writer).rollback();
+            Mockito.verify(writer, Mockito.never()).close();
         }
 
         @Test
@@ -1046,18 +1066,20 @@ class TestIndexShardWriterCacheImpl {
             // The old writer's lease was lost, and the open under way has not yet claimed a new one.
             final CompletableFuture<Void> drop = CompletableFuture.runAsync(() ->
                     queuedWriterCache.dropWriterOfLostLease(SHARD));
-            Thread.sleep(100);
+            // The rollback waits behind the open, checking the lease once the open has ended.
+            waitFor(() -> queuedWriterCache.getSlot(SHARD).getWaiting() == Operation.CLOSE);
             held.set(true);
             release.countDown();
 
             assertThat(opener).succeedsWithin(HANG_LIMIT);
             assertThat(drop).succeedsWithin(HANG_LIMIT);
             Mockito.verify(writers.getFirst(), Mockito.never()).close();
+            Mockito.verify(writers.getFirst(), Mockito.never()).rollback();
             assertThat(queuedWriterCache.getState(SHARD)).isEqualTo(State.OPEN);
         }
 
         @Test
-        void testOpen_overTheLimitWhileOthersOpen_keptToTheLimitOnceTheyAreOpen() throws Exception {
+        void testOpen_overTheLimitWhileOthersOpen_onlyTheIdleWriterClosed() throws Exception {
             config.set(config(null, null, null, null, null, 1));
             open(queuedWriterCache, 1);
             final Map<Long, CountDownLatch> releases = new ConcurrentHashMap<>();
@@ -1072,7 +1094,7 @@ class TestIndexShardWriterCacheImpl {
                 assertThat(releases.get(id).await(10, TimeUnit.SECONDS)).isTrue();
                 return createWriter(id);
             }).when(luceneProvider).createIndexShardWriter(any(), anyInt(), any());
-            nowMs.addAndGet(1_000);
+            nowMs.addAndGet(IDLE_FLUSH_MS);
             assertThatThrownBy(() -> queuedWriterCache.withWriter(2, Function.identity()))
                     .isInstanceOf(ShardBusyException.class);
             assertThatThrownBy(() -> queuedWriterCache.withWriter(3, Function.identity()))
@@ -1091,11 +1113,10 @@ class TestIndexShardWriterCacheImpl {
             // The closes it asked for, and any closer the third started.
             runAllQueuedTasks();
 
-            // The third started no closer of its own, as one was running, so that one allowed for it.
-            final long open = Stream.of(1L, 2L, 3L)
-                    .filter(id -> queuedWriterCache.getState(id) == State.OPEN)
-                    .count();
-            assertThat(open).isOne();
+            // Only the first had no writes for idleFlush, so the others stay open past the limit (D5).
+            assertThat(queuedWriterCache.getState(1)).isEqualTo(State.CLOSED);
+            assertThat(queuedWriterCache.getState(2)).isEqualTo(State.OPEN);
+            assertThat(queuedWriterCache.getState(3)).isEqualTo(State.OPEN);
         }
 
         @Test
@@ -1206,9 +1227,9 @@ class TestIndexShardWriterCacheImpl {
         void testOpen_overTheLimit_leastUsedClosedWithoutWaitingForTheSweep() throws InterruptedException {
             config.set(config(null, null, null, null, null, 2));
             open(queuedWriterCache, 1);
-            nowMs.addAndGet(1_000);
+            nowMs.addAndGet(IDLE_FLUSH_MS);
             open(queuedWriterCache, 2);
-            nowMs.addAndGet(1_000);
+            nowMs.addAndGet(IDLE_FLUSH_MS);
             open(queuedWriterCache, 3);
 
             // No sweep: the open itself queued the close of the least used writer.
@@ -1368,7 +1389,7 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
-        void testOpen_overTheLimit_writerInUseNotClosed() throws Exception {
+        void testOpen_overTheLimit_writersInUseOrWrittenLatelyNotClosed() throws Exception {
             config.set(config(null, null, null, null, null, 1));
             open(queuedWriterCache, 1);
             final CountDownLatch inUse = new CountDownLatch(1);
@@ -1383,14 +1404,15 @@ class TestIndexShardWriterCacheImpl {
                         }
                     }));
             assertThat(inUse.await(10, TimeUnit.SECONDS)).isTrue();
-            nowMs.addAndGet(1_000);
+            nowMs.addAndGet(IDLE_FLUSH_MS);
             open(queuedWriterCache, 2);
 
-            // Least used, but in use, so the other is closed instead.
+            // The first is idle but in use, and the other was written to just now, so neither is closed, and
+            // the limit is passed with a warning.
             runQueuedTask();
-            runQueuedTask();
+            assertNothingQueued();
             assertThat(queuedWriterCache.getState(1)).isEqualTo(State.OPEN);
-            assertThat(queuedWriterCache.getState(2)).isEqualTo(State.CLOSED);
+            assertThat(queuedWriterCache.getState(2)).isEqualTo(State.OPEN);
 
             endUse.countDown();
             assertThat(use).succeedsWithin(HANG_LIMIT);
@@ -1519,21 +1541,19 @@ class TestIndexShardWriterCacheImpl {
         @Test
         void testSweep_moreWritersOpenThanAllowed_leastUsedAreClosed() throws InterruptedException {
             final IndexShardWriter first = open(queuedWriterCache, 1);
-            nowMs.addAndGet(1_000);
+            nowMs.addAndGet(IDLE_FLUSH_MS);
             final IndexShardWriter second = open(queuedWriterCache, 2);
-            nowMs.addAndGet(1_000);
+            nowMs.addAndGet(IDLE_FLUSH_MS);
             final IndexShardWriter third = open(queuedWriterCache, 3);
-            nowMs.addAndGet(1_000);
+            nowMs.addAndGet(IDLE_FLUSH_MS);
             // Used again, so now the most lately used.
             queuedWriterCache.withWriter(1, Function.identity());
             // Lowered after the opens, which would otherwise keep to it themselves.
             config.set(config(null, null, null, null, null, 2));
 
             queuedWriterCache.sweep();
-            // The closer, then the close it asked for.
-            runQueuedTask();
-            runQueuedTask();
-            assertNothingQueued();
+            // The flushes of the idle writers, the closer, and the close it asked for.
+            runAllQueuedTasks();
 
             Mockito.verify(second).close();
             Mockito.verify(first, Mockito.never()).close();
@@ -2316,6 +2336,174 @@ class TestIndexShardWriterCacheImpl {
                     .addDocument(shard.getId(), ShardNodes.document(), IndexRunTracker.NONE);
             assertThat(result.outcome()).isEqualTo(AddOutcome.NODE_ERROR);
             assertThat(result.failure()).hasMessageContaining("too old to trust");
+        }
+
+        @Test
+        void testUntrustedLease_flushSkippedKeepingItsDocuments() {
+            faultConfig.set(new IndexWriterConfig(null, null, null, SHORT_LEASE, null, null, null, null,
+                    null, null, null, null));
+            final IndexShard shard = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            assertThat(ShardNodes.add(nodeA, shard)).isEqualTo(AddOutcome.ADDED);
+            shardNodes.dao().method("renewLeases").fail(FaultyIndexShardDao::databaseUnreachable);
+            waitFor(() -> nodeA.leases().isUntrusted(shard.getId()));
+
+            // Its commit would be refused, and roll back what the writer holds, so it isn't tried.
+            assertThat(nodeA.writerCache().flush(shard.getId())).isFalse();
+
+            assertThat(shardNodes.lucene().shard(shard.getId()).get(WriterFaults.Op.FLUSH).getCalls()).isZero();
+            assertThat(nodeA.writerCache().getSlot(shard.getId()).getState()).isEqualTo(State.OPEN);
+        }
+
+        @Test
+        void testFailedFlush_reportedUnfinished() {
+            final IndexShard shard = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            assertThat(ShardNodes.add(nodeA, shard)).isEqualTo(AddOutcome.ADDED);
+            shardNodes.lucene().shard(shard.getId()).get(WriterFaults.Op.FLUSH)
+                    .fail(() -> new UncheckedIOException(new IOException("No space left on device")));
+
+            // So that the shard manager's Flush action counts it as an error.
+            assertThat(nodeA.writerCache().flush(shard.getId())).isFalse();
+        }
+
+        @Test
+        void testOfferWhileAnOpenRuns_droppedSoTheWriterOpenedIsKept() {
+            final IndexShard shard = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            final Fault open = shardNodes.lucene().shard(shard.getId()).get(WriterFaults.Op.OPEN);
+            open.hang();
+            // A document asks for the open, which hangs.
+            final CompletableFuture<AddOutcome> added = CompletableFuture.supplyAsync(() ->
+                    ShardNodes.add(nodeA, shard));
+            open.awaitInFlight(1);
+            final ShardSlot slot = nodeA.writerCache().getSlot(shard.getId());
+
+            // E.g. the purge sweep giving up as the open took too long, while a document waits for it.
+            final CompletableFuture<Boolean> offer = slot.offerClose(null, slot.getLastUsedMs());
+            assertThat(offer).isCompletedWithValue(false);
+
+            open.release();
+            assertThat(added).succeedsWithin(HANG_LIMIT);
+            waitFor(() -> slot.getRunning() == null);
+            assertThat(slot.getState()).isEqualTo(State.OPEN);
+        }
+
+        @Test
+        void testOfferGetsItsPermitWhileTheLeaseIsUntrusted_droppedKeepingTheDocuments() {
+            faultConfig.set(new IndexWriterConfig(null, null, null, SHORT_LEASE, null, null, null, null,
+                    null, null, null, null));
+            final List<IndexShard> volume1 = new ArrayList<>();
+            for (int i = 0; i < IndexShardWriterCacheImpl.COMMIT_PERMITS_PER_VOLUME; i++) {
+                final IndexShard shard = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+                assertThat(ShardNodes.add(nodeA, shard)).isEqualTo(AddOutcome.ADDED);
+                volume1.add(shard);
+            }
+            final IndexShard idle = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            assertThat(ShardNodes.add(nodeA, idle)).isEqualTo(AddOutcome.ADDED);
+            final Fault close = shardNodes.lucene().volume(1).get(WriterFaults.Op.CLOSE);
+            close.hang();
+            // Every commit permit of the volume is held by a close that has hung.
+            volume1.forEach(shard -> nodeA.writerCache().getSlot(shard.getId()).requestClose());
+            close.awaitInFlight(IndexShardWriterCacheImpl.COMMIT_PERMITS_PER_VOLUME);
+            final ShardSlot slot = nodeA.writerCache().getSlot(idle.getId());
+            final CompletableFuture<Boolean> offer = slot.offerClose(null, slot.getLastUsedMs());
+            waitFor(() -> slot.getPermitWaitSinceMs() != null);
+            shardNodes.dao().method("renewLeases").fail(FaultyIndexShardDao::databaseUnreachable);
+            waitFor(() -> nodeA.leases().isUntrusted(idle.getId()));
+
+            close.release();
+
+            assertThat(offer).succeedsWithin(HANG_LIMIT).isEqualTo(false);
+            assertThat(slot.getState()).isEqualTo(State.OPEN);
+            assertThat(shardNodes.lucene().shard(idle.getId()).get(WriterFaults.Op.CLOSE).getCalls()).isZero();
+        }
+
+        @Test
+        void testPurgeOnly_flushedByTheSweep() {
+            // Every writer is idle at once, so the sweep flushes each with changes to commit.
+            faultConfig.set(config(null, null, StroomDuration.ofMillis(1), null, null, null));
+            final IndexShard shard = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            assertThat(ShardNodes.add(nodeA, shard)).isEqualTo(AddOutcome.ADDED);
+            ThreadUtil.sleep(5);
+            assertThat(nodeA.writerCache().flush(shard.getId())).isTrue();
+            final Fault flush = shardNodes.lucene().shard(shard.getId()).get(WriterFaults.Op.FLUSH);
+            assertThat(flush.getCalls()).isOne();
+            ThreadUtil.sleep(5);
+
+            // E.g. a task's purge before it writes, whose deletes are not a write, so no use marks them.
+            nodeA.writerCache().runPurge(shard.getId(), () -> {
+            });
+            nodeA.writerCache().sweep();
+
+            waitFor(() -> flush.getCalls() == 2);
+        }
+
+        @Test
+        void testCeilingClose_passesOverAWriterOnASuspectVolume() {
+            // So that the hung sync is seen within the test.
+            faultConfig.set(config(StroomDuration.ofMillis(200), null, null, null, null, 50));
+            final IndexShardWriterCacheImpl writerCache = nodeA.writerCache();
+            writerCache.sweep();
+            final Permits writerPermits = writerCache.getWriterPermits();
+            for (int i = 0; i < writerPermits.getCapacity() - 3; i++) {
+                assertThat(writerPermits.acquireOrWait(() -> {
+                })).isTrue();
+            }
+            final IndexShard onSuspect = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            final IndexShard hung = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+            final IndexShard idle = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(2));
+            final IndexShard waiting = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(2));
+            assertThat(ShardNodes.add(nodeA, onSuspect)).isEqualTo(AddOutcome.ADDED);
+            ThreadUtil.sleep(2);
+            assertThat(ShardNodes.add(nodeA, hung)).isEqualTo(AddOutcome.ADDED);
+            ThreadUtil.sleep(2);
+            assertThat(ShardNodes.add(nodeA, idle)).isEqualTo(AddOutcome.ADDED);
+            final Fault flush = shardNodes.lucene().shard(hung.getId()).get(WriterFaults.Op.FLUSH);
+            flush.hang();
+            writerCache.flushInBackground(hung.getId());
+            flush.awaitInFlight(1);
+            waitFor(() -> writerCache.getSuspectVolumeIds().contains(1));
+
+            // The writer on the suspect volume was written least lately, but its close could hang too, so the
+            // one on the other volume is closed for the open.
+            assertThat(ShardNodes.add(nodeA, waiting)).isEqualTo(AddOutcome.ADDED);
+
+            shardNodes.awaitStatus(idle.getId(), IndexShardStatus.CLOSED);
+            assertThat(writerCache.getSlot(onSuspect.getId()).getState()).isEqualTo(State.OPEN);
+            flush.release();
+        }
+
+        @Test
+        void testHealth_workWaitingLongForACommitPermit_isListed() {
+            faultConfig.set(config(null, null, null, null, StroomDuration.ofMillis(100), null));
+            final List<IndexShard> volume1 = new ArrayList<>();
+            for (int i = 0; i <= IndexShardWriterCacheImpl.COMMIT_PERMITS_PER_VOLUME; i++) {
+                final IndexShard shard = shardNodes.createShard("nodeA", ShardNodes.sharedVolume(1));
+                assertThat(ShardNodes.add(nodeA, shard)).isEqualTo(AddOutcome.ADDED);
+                volume1.add(shard);
+            }
+            final Fault close = shardNodes.lucene().volume(1).get(WriterFaults.Op.CLOSE);
+            close.hang();
+
+            volume1.forEach(shard -> nodeA.writerCache().getSlot(shard.getId()).requestClose());
+            close.awaitInFlight(IndexShardWriterCacheImpl.COMMIT_PERMITS_PER_VOLUME);
+            final IndexShard waiting = volume1.stream()
+                    .filter(shard -> {
+                        waitFor(() -> volume1.stream().anyMatch(other ->
+                                nodeA.writerCache().getSlot(other.getId()).getPermitWaitSinceMs() != null));
+                        return nodeA.writerCache().getSlot(shard.getId()).getPermitWaitSinceMs() != null;
+                    })
+                    .findFirst()
+                    .orElseThrow();
+            ThreadUtil.sleep(200);
+
+            final HealthCheck.Result health = nodeA.writerCache().getHealth();
+            assertThat(health.isHealthy()).isFalse();
+            assertThat(health.getMessage()).contains("for a permit");
+            @SuppressWarnings("unchecked") final Map<Long, ?> waitingLong =
+                    (Map<Long, ?>) health.getDetails().get("shardsWaitingLongForPermits");
+            assertThat(waitingLong).containsOnlyKeys(waiting.getId());
+
+            close.release();
+            volume1.forEach(shard -> shardNodes.awaitStatus(shard.getId(), IndexShardStatus.CLOSED));
         }
 
         @Test

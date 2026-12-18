@@ -66,11 +66,12 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     }
 
     @Override
-    public void flush(final long indexShardId) {
+    public boolean flush(final long indexShardId) {
         final IndexShardWriter indexShardWriter = openWritersByShardId.get(indexShardId);
         if (indexShardWriter != null) {
             indexShardWriter.flush();
         }
+        return true;
     }
 
     @Override

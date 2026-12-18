@@ -134,6 +134,8 @@ final class ShardSlot {
     private boolean abandonRecords;
     private long lastUsedMs;
     private long lastFlushedMs;
+    // When documents were last deleted, which a flush commits as it does added ones. None at first.
+    private long lastPurgedMs = Long.MIN_VALUE;
     // Set once the slot has been taken out of the map, after which it is never used again.
     private boolean retired;
 
@@ -285,12 +287,18 @@ final class ShardSlot {
         } finally {
             unlock();
         }
+        boolean purged = false;
         try {
             purge.run();
+            purged = true;
         } finally {
             lock.lock();
             try {
                 purges--;
+                if (purged) {
+                    // Deletes to commit, which the sweep flushes as it does added documents.
+                    lastPurgedMs = clock.getAsLong();
+                }
                 changed.signalAll();
             } finally {
                 unlock();
@@ -419,6 +427,16 @@ final class ShardSlot {
         return requestClose(new Close(null, null, keep, false));
     }
 
+    /// Asks for the writer to be rolled back as [#requestRollback()] does, unless the given test says to keep
+    /// it once the rollback is about to run, e.g. a rollback for a lost lease that a writer opened since has
+    /// claimed again.
+    ///
+    /// @param keep Says whether to keep the writer, checked holding the slot's lock, so it must be quick.
+    /// @return As [#requestRollback()]. Completes with false if the writer was kept.
+    CompletableFuture<Boolean> requestRollbackUnless(final BooleanSupplier keep) {
+        return requestClose(new Close(null, null, keep, true));
+    }
+
     /// Offers a close of an idle writer: one not in use and not used since the given time, which the caller
     /// read with [#getLastUsedMs()] when it judged the writer idle. An offer does not make the slot busy, and
     /// is dropped if the slot is used before it runs.
@@ -468,6 +486,10 @@ final class ShardSlot {
                 // In its place: nothing is opened, so there is nothing to close.
                 cancelOpenAwaitingPermit();
                 return CompletableFuture.completedFuture(true);
+            }
+            if (running == Operation.OPEN && close.isOffer()) {
+                // Dropped, as the writer being opened was asked for by a use, which would find it closed.
+                return CompletableFuture.completedFuture(false);
             }
             if (running == Operation.OPEN) {
                 // Closes what the open opens.
@@ -620,6 +642,26 @@ final class ShardSlot {
         }
     }
 
+    /// Opens a shard found corrupt at its last open once more, if nothing else has and the last open's result
+    /// is no longer kept, so that it is marked CORRUPT, or cleared, without waiting for a use.
+    ///
+    /// @return True while such an open is due or under way, so the slot is to be kept.
+    boolean openAgainIfCorruptOnce() {
+        lock.lock();
+        try {
+            if (!corruptOnce || retired) {
+                return false;
+            }
+            if (state == State.CLOSED && running == null && waiting == null && !isLastOpenKept()
+                && !operations.isStopping()) {
+                startOpen();
+            }
+            return true;
+        } finally {
+            unlock();
+        }
+    }
+
     /// @return True if the shard's files are in use here: a writer open, or being opened, flushed, closed or
     /// pruned. A close that is only being recorded no longer uses them.
     boolean hasWriter() {
@@ -748,11 +790,13 @@ final class ShardSlot {
         }
     }
 
-    /// @return True if the writer is open and has been used since its last flush began.
+    /// @return True if the writer is open and has been written to or purged since its last flush began.
     boolean hasUnflushedUse() {
         lock.lock();
         try {
-            return state == State.OPEN && closeResult == null && lastUsedMs >= lastFlushedMs;
+            return state == State.OPEN
+                   && closeResult == null
+                   && (lastUsedMs >= lastFlushedMs || lastPurgedMs >= lastFlushedMs);
         } finally {
             unlock();
         }
@@ -884,7 +928,13 @@ final class ShardSlot {
     // Called holding the lock. The work queued for the permit gives it back when it is given one. A flush asked
     // for while the offer waited runs in its place.
     private void dropOfferAwaitingPermit() {
-        LOGGER.debug("Dropped the offered close of index shard {} as it is in use", indexShardId);
+        dropOffer("it is in use");
+    }
+
+    // Called holding the lock, with an offered close running that hasn't begun its work. A flush asked for while
+    // the offer waited runs in its place.
+    private void dropOffer(final String reason) {
+        LOGGER.debug("Dropped the offered close of index shard {} as {}", indexShardId, reason);
         final CompletableFuture<Boolean> result = closeResult;
         final boolean flushJoined = closeFlushJoined;
         ticket++;
@@ -1096,6 +1146,13 @@ final class ShardSlot {
             } else {
                 corruptOnce = opened.markCorrupt() != null;
                 record = opened.undo();
+                if (corruptOnce) {
+                    // Opened again once the last open's result is no longer kept, without waiting for a use.
+                    // The sweep asks again if this one finds the slot busy, e.g. still recording.
+                    afterUnlock.add(() -> CompletableFuture.runAsync(this::openAgainIfCorruptOnce,
+                            CompletableFuture.delayedExecutor(LAST_OPEN_KEPT.plusMillis(100).toMillis(),
+                                    TimeUnit.MILLISECONDS)));
+                }
             }
             LOGGER.debug(() -> LogUtil.message("Unable to open index shard {}: {}",
                     indexShardId, LogUtil.exceptionMessage(opened.failure())));
@@ -1201,6 +1258,17 @@ final class ShardSlot {
             if (!beginPermitted(workTicket, permits)) {
                 return;
             }
+            if (leased && operations.isLeaseUntrusted(indexShardId)) {
+                // Skipped while the lease is too old to trust, as its commit would be refused and roll back
+                // what has been added. The documents are kept for the next flush (D4).
+                LOGGER.debug("Not flushing index shard {} as this node's lease on it is too old to trust",
+                        indexShardId);
+                releaseAfterUnlock(permits);
+                flushResult = null;
+                result.complete(false);
+                endOperation();
+                return;
+            }
             if (waiting != null
                 && waiting.operation() == Operation.CLOSE
                 && !waiting.close().isOffer()
@@ -1302,6 +1370,12 @@ final class ShardSlot {
         lock.lock();
         try {
             if (!beginPermitted(workTicket, permits)) {
+                return;
+            }
+            if (runningClose.isOffer() && leased && operations.isLeaseUntrusted(indexShardId)) {
+                // Dropped, as an offer is while the lease is too old to trust, keeping the documents (D4).
+                releaseAfterUnlock(permits);
+                dropOffer("this node's lease on it is too old to trust");
                 return;
             }
             close = runningClose;

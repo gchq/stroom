@@ -308,7 +308,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         final ShardSlot slot = slots.get(indexShardId);
         if (slot != null && !indexShardLeases.isHeld(indexShardId)) {
             // Checked again once any open under way has ended, as the writer it opens has a lease of its own.
-            slot.requestCloseUnless(() -> indexShardLeases.isHeld(indexShardId));
+            // A rollback, as nothing may be committed without the lease, so it needs no commit permit and takes
+            // the place of a commit waiting for one (D8).
+            slot.requestRollbackUnless(() -> indexShardLeases.isHeld(indexShardId));
         }
     }
 
@@ -405,7 +407,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
             boolean retry = false;
             try {
                 slot.useWithoutWriting(writer -> {
-                    purge.accept(writer);
+                    // Recorded as an uncommitted change, so that the sweep flushes it if the close below is
+                    // dropped.
+                    slot.purge(() -> purge.accept(writer));
                     return null;
                 });
                 return true;
@@ -1034,12 +1038,14 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
     }
 
     @Override
-    public void flush(final long indexShardId) {
+    public boolean flush(final long indexShardId) {
         final ShardSlot slot = slots.get(indexShardId);
-        if (slot != null) {
-            LOGGER.debug(() -> "Flush index shard " + indexShardId);
-            awaitResult(slot.requestFlush(), "the flush");
+        if (slot == null) {
+            // Nothing open here to commit.
+            return true;
         }
+        LOGGER.debug(() -> "Flush index shard " + indexShardId);
+        return awaitResult(slot.requestFlush(), "the flush");
     }
 
     @Override
@@ -1108,7 +1114,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                         slot.requestFlush();
                     }
                 }
-            } else {
+            } else if (!slot.openAgainIfCorruptOnce()) {
                 slots.computeIfPresent(indexShardId, (k, v) -> v == slot && slot.retire()
                         ? null
                         : v);
@@ -1159,13 +1165,22 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
     private void askCeilingCloses() {
         if (ceilingCloseAsks.getAndIncrement() == 0) {
             final boolean queued = runInBackground("Closing index shard writers for waiting opens", () -> {
-                do {
-                    try {
-                        closeForWaitingOpens(indexWriterConfigProvider.get());
-                    } catch (final RuntimeException e) {
-                        LOGGER.error(e::getMessage, e);
+                boolean done = false;
+                try {
+                    do {
+                        try {
+                            closeForWaitingOpens(indexWriterConfigProvider.get());
+                        } catch (final RuntimeException e) {
+                            LOGGER.error(e::getMessage, e);
+                        }
+                    } while (ceilingCloseAsks.decrementAndGet() > 0);
+                    done = true;
+                } finally {
+                    if (!done) {
+                        // E.g. an Error, after which the next waiting open starts the closes again.
+                        ceilingCloseAsks.set(0);
                     }
-                } while (ceilingCloseAsks.decrementAndGet() > 0);
+                }
             });
             if (!queued) {
                 ceilingCloseAsks.set(0);
@@ -1175,9 +1190,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
 
     // Asks for one close of an open writer for each open waiting for a writer permit, less the closes already
     // asked for, so that each waiting open closes one writer (D4). The writer used least lately with no uses is
-    // closed, whatever its idle time, leaving out those whose work has hung and those on a volume with no free
-    // commit permit, so that a hung volume's idle writers don't take the closes. The close is not an offer, so it
-    // isn't dropped if the writer is used.
+    // closed, whatever its idle time, leaving out those whose work has hung, those on a suspect volume and those
+    // on a volume with no free commit permit, so that a hung volume's idle writers don't take the closes. The
+    // close is not an offer, so it isn't dropped if the writer is used.
     private void closeForWaitingOpens(final IndexWriterConfig config) {
         final long waitingOpens = countSlots(ShardSlot::isOpenAwaitingPermit);
         if (waitingOpens == 0) {
@@ -1194,6 +1209,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         if (needed <= 0) {
             return;
         }
+        final Set<Integer> suspectVolumeIds = getSuspectVolumeIds();
         final List<LastUse> leastUsedFirst = slots.values()
                 .stream()
                 .filter(slot -> slot.getState() == State.OPEN
@@ -1201,6 +1217,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                                 && !isClosing(slot)
                                 && !slot.isInUse()
                                 && !slot.isHung(nowNanos, ActiveShards.DEFAULT_BUSY_SHARD_WAIT, syncLimit)
+                                && !isOnSuspectVolume(slot, suspectVolumeIds)
                                 && hasFreeCommitPermit(slot))
                 .map(slot -> new LastUse(slot, slot.getLastUsedMs()))
                 .sorted(Comparator.comparingLong(LastUse::lastUsedMs))
@@ -1214,6 +1231,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
             lastUse.slot().requestClose();
             needed--;
         }
+    }
+
+    private static boolean isOnSuspectVolume(final ShardSlot slot, final Set<Integer> suspectVolumeIds) {
+        final Integer volumeId = slot.getVolumeId();
+        return volumeId != null && suspectVolumeIds.contains(volumeId);
     }
 
     private boolean hasFreeCommitPermit(final ShardSlot slot) {
@@ -1447,6 +1469,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         int closed = 0;
         if (excess > 0) {
             LOGGER.debug("Closing {} writers as more than {} are open", excess, maxOpenWriters);
+            final long nowMs = clock.getAsLong();
+            // Only a writer with no writes for idleFlush is closed, so that writers in active use don't close
+            // and open again in turn (D5).
+            final long idleFlushMs = indexWriterConfigProvider.get().getIdleFlush().toMillis();
             // Sorted on a copy of when each was last used, as uses change it meanwhile, and a sort whose
             // order changes under it may fail.
             final List<LastUse> leastUsedFirst = open.stream()
@@ -1458,21 +1484,25 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                     break;
                 }
                 final ShardSlot slot = lastUse.slot();
+                if (nowMs - lastUse.lastUsedMs() < idleFlushMs) {
+                    // The rest were used later still.
+                    break;
+                }
                 if (!slot.isInUse() && !isClosing(slot) && offered.add(slot)) {
                     // Dropped if used meanwhile, to be closed by a later sweep if still over the limit.
                     slot.offerClose(null, lastUse.lastUsedMs());
                     closed++;
                 }
             }
-            final long nowMs = clock.getAsLong();
             final long warnedMs = overLimitWarnedMs.get();
             if (closed < excess
                 && (nowMs - warnedMs >= CEILING_WARNING_INTERVAL.toMillis() || warnedMs > nowMs)
                 && overLimitWarnedMs.compareAndSet(warnedMs, nowMs)) {
                 final int stillOpen = openCount - closed;
-                LOGGER.warn("{} index shard writers are open, more than the most allowed of {}, as the others are "
-                            + "in use. Configure this with property stroom.index.writer.maxOpenWriters",
-                        stillOpen, maxOpenWriters);
+                LOGGER.warn("{} index shard writers are open, more than the most allowed of {}, as the others have "
+                            + "been written to within {}. Configure this with property "
+                            + "stroom.index.writer.maxOpenWriters",
+                        stillOpen, maxOpenWriters, Duration.ofMillis(idleFlushMs));
             }
         }
         return closed;

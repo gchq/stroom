@@ -344,7 +344,11 @@ public class IndexShardManager {
 
     private void flush(final IndexShard indexShard) {
         LOGGER.debug("flush() - indexShard: {}", indexShard);
-        indexShardWriterCache.flush(indexShard.getId());
+        if (!indexShardWriterCache.flush(indexShard.getId())) {
+            // Counted as an error, so the user is not told that it was flushed.
+            throw new IndexException("Unable to flush index shard " + indexShard.getId()
+                                     + " as its commit failed or had not finished within flushTimeout");
+        }
     }
 
     private void delete(final IndexShard indexShard) {

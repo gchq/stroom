@@ -98,11 +98,13 @@ public interface IndexShardWriterCache {
         });
     }
 
-    /// Commits a shard's writer now if it is open, and waits for the commit. Not a use, so it does not keep
-    /// an idle writer open.
+    /// Commits a shard's writer now if it is open, and waits for the commit, for up to `flushTimeout`. Not a
+    /// use, so it does not keep an idle writer open.
     ///
     /// @param indexShardId The id of the shard.
-    void flush(long indexShardId);
+    /// @return True if committed, or nothing here was open to commit. False if the commit failed or had not
+    /// finished within `flushTimeout`.
+    boolean flush(long indexShardId);
 
     /// Commits a shard's writer, if this node has one open, in the background without waiting. If a flush of
     /// the shard is under way already, one more follows it.
