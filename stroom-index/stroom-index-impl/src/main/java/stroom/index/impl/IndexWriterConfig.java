@@ -64,8 +64,10 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
     private final int maxOpenWriters;
 
     public IndexWriterConfig() {
+        // Room for well over the hundreds of partitions a node may index at once, as an entry evicted while in
+        // use is loaded again beside the one still in use, and each would make shards of its own.
         activeShardCache = CacheConfig.builder()
-                .maximumSize(100L)
+                .maximumSize(1000L)
                 .expireAfterWrite(StroomDuration.ofHours(1))
                 .build();
         slowIndexWriteWarningThreshold = StroomDuration.ofSeconds(1);

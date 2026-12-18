@@ -707,7 +707,7 @@ appConfig:
       activeShardCache:
         expireAfterAccess: null
         expireAfterWrite: "PT1H"
-        maximumSize: 100
+        maximumSize: 1000
         refreshAfterWrite: null
         statisticsMode: "INTERNAL"
       flushTimeout: "PT5M"

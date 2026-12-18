@@ -38,4 +38,13 @@ public interface ActiveShardsCache {
 
     /// Drops the shards in use for every partition of every index.
     void clear();
+
+    /// Has the shards of a partition chosen again soon, if it is in use, e.g. as one of its shards has been
+    /// deleted.
+    ///
+    /// @param indexUuid The index.
+    /// @param partition The partition's name.
+    default void chooseAgain(final String indexUuid, final String partition) {
+        // Nothing is in use.
+    }
 }

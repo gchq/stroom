@@ -95,6 +95,20 @@ class TestActiveShardsCacheImpl {
                 .isHealthy()).isTrue();
     }
 
+    @Test
+    void testChooseAgain_onlyThePartitionAsked() {
+        final ActiveShards asked = Mockito.mock(ActiveShards.class);
+        final ActiveShards otherIndex = Mockito.mock(ActiveShards.class);
+        final ActiveShardsCacheImpl cache = createCache(Map.of(
+                new IndexShardKey("asked", AllPartition.INSTANCE), asked,
+                new IndexShardKey("other", AllPartition.INSTANCE), otherIndex));
+
+        cache.chooseAgain("asked", AllPartition.INSTANCE.getLabel());
+
+        Mockito.verify(asked).chooseAgain();
+        Mockito.verify(otherIndex, Mockito.never()).chooseAgain();
+    }
+
     @SuppressWarnings("unchecked")
     private ActiveShardsCacheImpl createCache(final Map<IndexShardKey, ActiveShards> partitions) {
         final LoadingStroomCache<IndexShardKey, ActiveShards> loadingCache = Mockito.mock(LoadingStroomCache.class);

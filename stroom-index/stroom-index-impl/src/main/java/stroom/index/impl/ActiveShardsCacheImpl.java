@@ -107,6 +107,16 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache, HasHealthCheck 
         cache.clear();
     }
 
+    @Override
+    public void chooseAgain(final String indexUuid, final String partition) {
+        cache.forEach((indexShardKey, activeShards) -> {
+            if (indexShardKey.getIndexUuid().equals(indexUuid)
+                && Objects.equals(indexShardKey.getPartition().getLabel(), partition)) {
+                activeShards.chooseAgain();
+            }
+        });
+    }
+
     /// The health of indexing into this node's partitions: unhealthy while any partition can't have a shard made
     /// that it needs, as it is at its cap or past its allowance for field type clashes, so that its tasks fail
     /// and are tried again until an operator fixes the cause, naming each with its CORRUPT shards to delete.

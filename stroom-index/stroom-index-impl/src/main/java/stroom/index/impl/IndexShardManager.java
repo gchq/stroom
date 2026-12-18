@@ -85,6 +85,7 @@ public class IndexShardManager {
     private final Provider<Executor> executorProvider;
     private final IndexShardResponsibility indexShardResponsibility;
     private final IndexVolumeDao indexVolumeDao;
+    private final Provider<ActiveShardsCache> activeShardsCacheProvider;
 
     @Inject
     IndexShardManager(final IndexStore indexStore,
@@ -97,7 +98,8 @@ public class IndexShardManager {
                       final PathCreator pathCreator,
                       final Provider<Executor> executorProvider,
                       final IndexShardResponsibility indexShardResponsibility,
-                      final IndexVolumeDao indexVolumeDao) {
+                      final IndexVolumeDao indexVolumeDao,
+                      final Provider<ActiveShardsCache> activeShardsCacheProvider) {
         this.indexStore = indexStore;
         this.indexShardDao = indexShardDao;
         this.indexShardWriterCache = indexShardWriterCache;
@@ -109,6 +111,7 @@ public class IndexShardManager {
         this.executorProvider = executorProvider;
         this.indexShardResponsibility = indexShardResponsibility;
         this.indexVolumeDao = indexVolumeDao;
+        this.activeShardsCacheProvider = activeShardsCacheProvider;
     }
 
     // Finds the shards this node looks after: the ones it owns on local volumes, and its share of the ones
@@ -360,6 +363,10 @@ public class IndexShardManager {
             // Counted as an error, so the user is not told that it was deleted. Retention tries again itself.
             throw new IndexException("Unable to delete index shard " + indexShard.getId()
                                      + " as another node is writing to it, or it no longer exists");
+        } else {
+            // E.g. a partition at its cap, whose CORRUPT shards an operator deletes, can make a shard at once.
+            // Other nodes see the delete at their next refresh.
+            activeShardsCacheProvider.get().chooseAgain(indexShard.getIndexUuid(), indexShard.getPartition());
         }
     }
 

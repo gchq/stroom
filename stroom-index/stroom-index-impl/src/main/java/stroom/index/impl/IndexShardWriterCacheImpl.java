@@ -609,6 +609,17 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
         }
     }
 
+    // A lease held by another node means this node can't write the shard, so it leaves this node's chosen
+    // shards without counting (D8). One that is only not closed, e.g. this node's row left OPEN, is waited for.
+    private RuntimeException claimRefused(final long indexShardId) {
+        if (indexShardDao.isLeased(indexShardId)) {
+            return new ShardOfAnotherNodeException("Unable to claim the lease on index shard " + indexShardId
+                                                   + " as another node holds it");
+        }
+        return new ShardBusyException("Unable to claim the lease on index shard " + indexShardId
+                                      + " as it is not closed");
+    }
+
     // Only its own node can reach a shard on a local volume. Another node's is refused, so that the shard leaves
     // this node's working set and is replaced without counting, as nothing is wrong with it.
     private void checkReachable(final IndexShard indexShard) {
@@ -654,8 +665,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache, HasHeal
                 leased = isOnSharedVolume(indexShard);
                 if (leased) {
                     if (!indexShardLeases.claim(indexShardId)) {
-                        throw new ShardBusyException("Unable to claim the lease on index shard " + indexShardId
-                                                     + " as it is not closed or another node holds it");
+                        throw claimRefused(indexShardId);
                     }
                 } else if (!indexShardDao.setStatus(indexShardId, IndexShardStatus.OPENING)) {
                     // E.g. still marked as open after a restart, until it is reset, so it is waited for.

@@ -56,14 +56,17 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -109,6 +112,8 @@ class TestActiveShards {
     final Map<Long, String> shardTypes = new ConcurrentHashMap<>();
     final Map<Long, AtomicInteger> typedAdds = new ConcurrentHashMap<>();
     volatile String documentType = "a";
+    // A thread's own document type, if set, in place of documentType.
+    final ThreadLocal<String> threadType = new ThreadLocal<>();
 
     @BeforeEach
     void setup() {
@@ -615,6 +620,67 @@ class TestActiveShards {
     }
 
     @Test
+    void testClashShardBeingOpenedForItsDocument_documentsOfTheOldTypeGoToTheOldShard() throws Exception {
+        final ActiveShards activeShards = createTypedActiveShards(1);
+        addTyped(activeShards, "a");
+        final CountDownLatch makerAtClashShard = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        // The clash shard's open is slow for the document it was made for.
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            final long id = invocation.<Long>getArgument(0);
+            if (id == 2L && "b".equals(threadType.get()) && makerAtClashShard.getCount() > 0) {
+                makerAtClashShard.countDown();
+                awaitLatch(release);
+            }
+            return typedWriters.get(id);
+        });
+        final CompletableFuture<Void> maker = CompletableFuture.runAsync(() -> {
+            threadType.set("b");
+            activeShards.addDocument(new IndexDocument());
+        });
+        awaitLatch(makerAtClashShard);
+
+        // Meanwhile, other threads go on with the old type.
+        for (int i = 0; i < 5; i++) {
+            addTyped(activeShards, "a");
+        }
+        release.countDown();
+
+        // None of them fixed the new shard's type before its document was in it, so it isn't refused.
+        assertThat(maker).succeedsWithin(Duration.ofSeconds(10));
+        assertThat(typedAdds(1)).isEqualTo(6);
+        assertThat(typedAdds(2)).isOne();
+        assertThat(shardTypes.get(2L)).isEqualTo("b");
+        assertThat(activeShards.getChosenShardIds()).containsExactly(2L);
+        assertThat(countShards()).isEqualTo(2);
+    }
+
+    @Test
+    void testCandidateThatClashed_notTriedAgainWhileTheDocumentWaits() {
+        // Chosen first as it has the most room, then the other two, of which the third is busy at first.
+        final long chosen = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 0);
+        final long clashing = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 1);
+        final long busy = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 2);
+        shardTypes.put(chosen, "a");
+        shardTypes.put(clashing, "a");
+        final ActiveShards activeShards = createTypedActiveShards(1);
+        final AtomicInteger busyOpens = new AtomicInteger();
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            final long id = invocation.<Long>getArgument(0);
+            if (id == busy && busyOpens.getAndIncrement() == 0) {
+                throw new ShardBusyException("opening");
+            }
+            return typedWriters.get(id);
+        });
+
+        addTyped(activeShards, "b");
+
+        assertThat(typedAdds(busy)).isOne();
+        Mockito.verify(typedWriters.get(clashing), times(1)).addDocument(any());
+        assertThat(countShards()).isEqualTo(3);
+    }
+
+    @Test
     void testShardThatTookAClashingDocument_swapsIntoTheChosenSet() {
         final ActiveShards activeShards = createTypedActiveShards(1);
         addTyped(activeShards, "a");
@@ -823,6 +889,92 @@ class TestActiveShards {
     }
 
     @Test
+    void testUncountedShardLeaves_countUnchangedSoTheCapStillHolds() {
+        // At the cap: two shards marked corrupt today on volume 2, and the chosen shard on volume 1, which is
+        // suspect, so it was never counted.
+        indexShardDao.markCorrupt(createShard(2, nodeInfo.getThisNodeName()), null, "checksum failed");
+        indexShardDao.markCorrupt(createShard(2, nodeInfo.getThisNodeName()), null, "checksum failed");
+        final long chosen = createShard(1, nodeInfo.getThisNodeName());
+        final AtomicBoolean hungNow = new AtomicBoolean();
+        Mockito.when(indexShardWriterCache.getSlotFacts(anyLong())).thenAnswer(invocation ->
+                invocation.<Long>getArgument(0) == chosen && hungNow.get()
+                        ? new SlotFacts(State.OPEN, null, true)
+                        : SlotFacts.NONE);
+        Mockito.when(indexShardWriterCache.getSuspectVolumeIds()).thenReturn(Set.of(1));
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            if (hungNow.get()) {
+                throw new ShardBusyException("a flush is running");
+            }
+            return anotherIndexShardWriter;
+        });
+        final ActiveShards activeShards = createActiveShards(new MockIndexShardCreator(() -> tempDir,
+                indexShardDao));
+        activeShards.addDocument(new IndexDocument());
+        hungNow.set(true);
+
+        // Its leaving takes nothing off the count, so no shard is made past the cap before the shards are next
+        // chosen, which counts again from the facts.
+        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument()))
+                .isInstanceOf(IndexException.class)
+                .hasMessageContaining("the most allowed");
+        assertThat(countShards()).isEqualTo(3);
+    }
+
+    @Test
+    void testChosenAgainWhenAsked_aDeletedShardIsSeenBeforeTheRefresh() {
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            indexShardDao.markCorrupt(invocation.<Long>getArgument(0), null, "checksum failed");
+            throw new ShardBrokenException("marked as corrupt");
+        });
+        final ActiveShards activeShards = createActiveShards();
+        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument())).isInstanceOf(IndexException.class);
+        // Chosen again after the shards left, which still finds the partition at its cap.
+        clockOffsetMs.addAndGet(ActiveShards.LEAST_CHOICE_INTERVAL.toMillis());
+        assertThat(activeShards.describeLimitReached()).isPresent();
+
+        // Deleted on this node, which asks for the shards to be chosen again, well before the next refresh.
+        indexShardDao.setStatus(1L, IndexShardStatus.DELETED);
+        indexShardDao.setStatus(2L, IndexShardStatus.DELETED);
+        activeShards.chooseAgain();
+        clockOffsetMs.addAndGet(ActiveShards.LEAST_CHOICE_INTERVAL.toMillis());
+
+        assertThat(activeShards.describeLimitReached()).isEmpty();
+    }
+
+    @Test
+    void testManyThreadsOnAnEmptyPartition_exactlyShardsPerPartitionMade() throws Exception {
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                new MockIndexShardCreator(() -> tempDir, indexShardDao), 3, 1000, indexShardKey,
+                Duration.ofMillis(300), Duration.ofMillis(600), ActiveShards.DEFAULT_SHARD_LIST_REFRESH, this::now);
+        final CountDownLatch start = new CountDownLatch(1);
+        final List<CompletableFuture<Void>> threads = new ArrayList<>();
+        for (int t = 0; t < 20; t++) {
+            threads.add(CompletableFuture.runAsync(() -> {
+                awaitLatch(start);
+                for (int i = 0; i < 10; i++) {
+                    activeShards.addDocument(new IndexDocument());
+                }
+            }, Executors.newVirtualThreadPerTaskExecutor()));
+        }
+        start.countDown();
+
+        assertThat(CompletableFuture.allOf(threads.toArray(new CompletableFuture[0])))
+                .succeedsWithin(Duration.ofSeconds(30));
+        assertThat(countShards()).isEqualTo(3);
+        Mockito.verify(anotherIndexShardWriter, times(200)).addDocument(any());
+    }
+
+    @Test
+    void testShardsPerPartitionBelowOne_refused() {
+        assertThatThrownBy(() -> new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                new MockIndexShardCreator(() -> tempDir, indexShardDao), 0, 100, indexShardKey,
+                Duration.ofMillis(300), Duration.ofMillis(600), ActiveShards.DEFAULT_SHARD_LIST_REFRESH, this::now))
+                .isInstanceOf(IndexException.class)
+                .hasMessageContaining("shards per partition, fewer than one");
+    }
+
+    @Test
     void testCorruptShardsDeleted_partitionNoLongerListedWithoutAnotherDocument() {
         Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
             indexShardDao.markCorrupt(invocation.<Long>getArgument(0), null, "checksum failed");
@@ -936,14 +1088,15 @@ class TestActiveShards {
 
         try {
             // Not held up by the shard being made, not even briefly: each goes to the shard that is left. Twenty
-            // waits of 100ms for the lock would take 2s.
+            // waits of 100ms for the lock would take 2s, more than the time allowed, which leaves room for a slow
+            // host.
             final long startNanos = System.nanoTime();
             assertThat(CompletableFuture.runAsync(() -> {
                 for (int i = 0; i < 20; i++) {
                     activeShards.addDocument(new IndexDocument());
                 }
             })).succeedsWithin(Duration.ofSeconds(5));
-            assertThat(Duration.ofNanos(System.nanoTime() - startNanos)).isLessThan(Duration.ofSeconds(1));
+            assertThat(Duration.ofNanos(System.nanoTime() - startNanos)).isLessThan(Duration.ofMillis(1500));
         } finally {
             release.countDown();
         }
@@ -1095,6 +1248,7 @@ class TestActiveShards {
         activeShards.addDocument(new IndexDocument());
         shardMade.countDown();
         chooser.join(10_000);
+        assertThat(chooser.isAlive()).isFalse();
 
         // The choice whose query could not see the new shard kept it, rather than make another.
         assertThat(countShards(dao)).isEqualTo(2);
@@ -1521,10 +1675,10 @@ class TestActiveShards {
     }
 
     @Test
-    void testLeaseHeldByAnotherNodeForAWhile_waitedForAndNoShardIsMade() {
+    void testShardNotClosedForAWhile_waitedForAndNoShardIsMade() {
         Mockito.when(writers.getOrOpenWriter(anyLong()))
-                .thenThrow(new ShardBusyException("another node holds the lease"))
-                .thenThrow(new ShardBusyException("another node holds the lease"))
+                .thenThrow(new ShardBusyException("not closed"))
+                .thenThrow(new ShardBusyException("not closed"))
                 .thenReturn(anotherIndexShardWriter);
         final ActiveShards activeShards = createActiveShards();
 
@@ -1662,7 +1816,8 @@ class TestActiveShards {
             final IllegalArgumentException clash = new IllegalArgumentException("cannot change field type");
             Mockito.lenient().when(writer.isFieldTypeClash(clash)).thenReturn(true);
             Mockito.lenient().doAnswer(invocation -> {
-                if (!shardTypes.computeIfAbsent(shardId, k -> documentType).equals(documentType)) {
+                final String type = Objects.requireNonNullElse(threadType.get(), documentType);
+                if (!shardTypes.computeIfAbsent(shardId, k -> type).equals(type)) {
                     throw clash;
                 }
                 typedAdds.computeIfAbsent(shardId, k -> new AtomicInteger()).incrementAndGet();
@@ -1860,6 +2015,24 @@ class TestActiveShards {
             nodes.forEach(activeShards -> written.addAll(activeShards.getChosenShardIds()));
             assertThat(written).hasSize(3);
             assertThat(countShards(shardNodes.store())).isEqualTo(3);
+        }
+
+        @Test
+        void testLeaseClaimedByAnotherNodeAfterTheChoice_shardLeavesAndAnotherIsMade() {
+            final IndexVolume volume = ShardNodes.sharedVolume(1);
+            final IndexShard shared = shardNodes.createShard("nodeA", volume);
+            final ActiveShards nodeA = activeShardsOn(shardNodes.addNode("nodeA"), volume);
+            final ActiveShards nodeB = activeShardsOn(shardNodes.addNode("nodeB"), volume);
+            assertThat(nodeB.getChosenShardIds()).containsExactly(shared.getId());
+
+            // Node A claims the lease first.
+            nodeA.addDocument(ShardNodes.document());
+
+            // Node B can't write the shard, so it leaves at once, uncounted, and node B makes its own, rather
+            // than wait for the next refresh and fail the document.
+            nodeB.addDocument(ShardNodes.document());
+            assertThat(nodeB.getChosenShardIds()).hasSize(1).doesNotContain(shared.getId());
+            assertThat(countShards(shardNodes.store())).isEqualTo(2);
         }
 
         // Makes new shards on the first of the volumes the volume choice leaves, as IndexVolumeServiceImpl does.

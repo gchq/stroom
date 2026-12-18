@@ -143,6 +143,19 @@ class TestIndexingFilter extends AbstractProcessIntegrationTest {
     }
 
     @Test
+    void testRunEnds_shardWrittenToIsCommitted() {
+        final List<LuceneIndexField> indexFields = IndexFields.createStreamIndexFields();
+        indexFields.add(LuceneIndexField.createField("sid"));
+
+        final List<IndexDocument> documents = doTest("TestIndexDocumentFilter/SimpleDocuments.xml", indexFields);
+
+        // A run with no processor task, as here, commits the shards it wrote to as its pipeline ends.
+        assertThat(documents).hasSize(3);
+        assertThat(indexShardWriterCache.getFlushedInBackground())
+                .isEqualTo(indexShardWriterCache.getWriters().keySet());
+    }
+
+    @Test
     void testDuplicateFields() {
         final List<LuceneIndexField> indexFields = IndexFields.createStreamIndexFields();
         indexFields.add(LuceneIndexField.createField("sid"));

@@ -72,8 +72,8 @@ final class ShardAdds {
         } catch (final DocumentRefusedException e) {
             return ShardAddResult.of(AddOutcome.REFUSED, e);
         } catch (final ShardBusyException e) {
-            // Nothing is wrong with the shard, e.g. another node holds its lease, so it is kept and waited for,
-            // for longer while it waits for a permit.
+            // Nothing is wrong with the shard, e.g. its writer is opening, so it is kept and waited for, for
+            // longer while it waits for a permit.
             LOGGER.debug(e::getMessage, e);
             return ShardAddResult.busy(e, e.isAwaitingPermit());
         } catch (final UncheckedLockObtainException e) {
@@ -85,7 +85,8 @@ final class ShardAdds {
             final boolean noFault = e instanceof ShardFullException || e instanceof ShardDeletedException;
             return ShardAddResult.leaves(e, !noFault);
         } catch (final ShardOfAnotherNodeException e) {
-            // This node can never write to it. The shard itself is fine.
+            // This node can't write to it, as it is on another node's local volume or another node holds
+            // its lease. The shard itself is fine.
             LOGGER.debug(e::getMessage, e);
             return ShardAddResult.leaves(e, false);
         } catch (final RuntimeException e) {

@@ -24,6 +24,7 @@ import jakarta.inject.Singleton;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -36,6 +37,7 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     private final Map<Long, IndexShardWriter> openWritersByShardId = new ConcurrentHashMap<>();
     // How many documents each shard holds, kept when its writer closes.
     private final Map<Long, AtomicInteger> documentCounts = new ConcurrentHashMap<>();
+    private final Set<Long> flushedInBackground = ConcurrentHashMap.newKeySet();
 
     @Inject
     MockIndexShardWriterCache() {
@@ -85,7 +87,13 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     @Override
     public void flushInBackground(final long indexShardId) {
         // Tests want to see the commit at once.
+        flushedInBackground.add(indexShardId);
         flush(indexShardId);
+    }
+
+    /// @return The shards a flush in the background was asked for, since writers were last closed.
+    public Set<Long> getFlushedInBackground() {
+        return Set.copyOf(flushedInBackground);
     }
 
     @Override
@@ -112,6 +120,7 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
 
     @Override
     public void closeAll() {
+        flushedInBackground.clear();
         openWritersByShardId.values().parallelStream().forEach(this::closeIfCurrent);
     }
 

@@ -113,6 +113,9 @@ public class ActiveShards {
     private final Deque<String> recentFailures = new ArrayDeque<>();
     // The shards made since the latest choice began, which its query may not have seen. Guarded by this object.
     private final Map<Long, IndexShard> madeSinceChoice = new LinkedHashMap<>();
+    // Guarded by this object. Shards made for a field type clash whose document is not yet in them, kept out
+    // of the chosen set so that no document of the old type can fix their field types first.
+    private final Set<Long> heldBack = new HashSet<>();
     // When a choice was last tried, whether or not its query worked.
     private volatile long choiceTriedMs;
     // A chosen shard has left, so the shards are chosen again soon.
@@ -204,6 +207,12 @@ public class ActiveShards {
         this.permitWait = permitWait;
         this.shardListRefresh = shardListRefresh;
         this.clock = clock;
+        if (shardsPerPartition == null || shardsPerPartition < 1) {
+            // No shard would ever be chosen, so every document would wait and fail.
+            throw new IndexException(LogUtil.message("Unable to write to {} as its index has {} shards per "
+                                                     + "partition, fewer than one", indexShardKey,
+                    shardsPerPartition));
+        }
         if (maxDocsPerShard == null || maxDocsPerShard < 1) {
             // Every shard would be full at once, and full shards don't count towards the cap.
             throw new IndexException(LogUtil.message("Unable to write to {} as its index allows {} documents per "
@@ -248,38 +257,71 @@ public class ActiveShards {
         }
     }
 
+    /// Has the shards chosen again soon, e.g. as one of the partition's shards has been deleted on this node, so
+    /// that a partition at its cap can make a shard at once rather than wait for the next refresh.
+    public void chooseAgain() {
+        choiceWanted = true;
+    }
+
     // Tries the chosen shards again, acting on each outcome, until one takes the document or the wait is over.
     // No lock is held while adding or waiting, so that a document waiting, or one whose add is slow, holds up
     // no other document of the partition.
     private void addDocumentWithRetries(final IndexDocument document, final IndexRunTracker tracker) {
-        // A shard made for this document's field type clash.
-        Long madeForClash = null;
+        // A shard made for this document's field type clash, which it tries first until it is in it.
+        ClashOutcome madeForClash = null;
+        // The unchosen shards that refused it for a clash, which it doesn't try again.
+        final Set<Long> clashedIds = new HashSet<>();
         final long startMs = clock.getAsLong();
-        while (true) {
-            final Choice seen = getChoice();
-            final Tries tries = tryChosen(document, tracker, seen);
-            if (tries.outcome() == Attempt.ADDED) {
-                return;
-            }
-            throwIfMadeShardRefused(madeForClash, tries);
-            if (tries.outcome() == Attempt.CLASHED) {
-                final ClashOutcome clash = resolveClash(document, tracker, seen, tries);
-                if (clash.added()) {
+        try {
+            while (true) {
+                if (madeForClash != null) {
+                    final IndexShard made = madeForClash.madeShard();
+                    final Tries tries = new Tries();
+                    if (tryShard(document, tracker, made, tries)) {
+                        takeInClashShard(made, madeForClash.refuserId());
+                        madeForClash = null;
+                        return;
+                    }
+                    throwIfMadeShardRefused(made.getId(), tries);
+                    if (tries.anyBusy) {
+                        // E.g. still opening.
+                        waitOrFail(startMs, tries);
+                        continue;
+                    }
+                    // It left, e.g. its volume failed, so the document goes on as any other.
+                    releaseClashShard(made);
+                    madeForClash = null;
+                }
+                final Choice seen = getChoice();
+                final Tries tries = tryChosen(document, tracker, seen);
+                if (tries.outcome() == Attempt.ADDED) {
                     return;
                 }
-                if (clash.madeShardId() != null) {
-                    madeForClash = clash.madeShardId();
+                if (tries.outcome() == Attempt.CLASHED) {
+                    final ClashOutcome clash = resolveClash(document, tracker, seen, tries, clashedIds);
+                    if (clash.added()) {
+                        return;
+                    }
+                    if (clash.madeShard() != null) {
+                        madeForClash = clash;
+                        continue;
+                    }
+                } else if (topUp(seen)) {
+                    // A shard was made, or the choice moved on: its shards are tried at once.
                     continue;
                 }
-            } else if (topUp(seen)) {
-                // A shard was made, or the choice moved on: its shards are tried at once.
-                continue;
+                if (seen != choice) {
+                    // E.g. a shard left: the shards chosen in its place are tried before waiting.
+                    continue;
+                }
+                waitOrFail(startMs, tries);
             }
-            if (seen != choice) {
-                // E.g. a shard left: the shards chosen in its place are tried before waiting.
-                continue;
+        } finally {
+            if (madeForClash != null) {
+                // The document failed, or its task was stopped, before it went in: the shard becomes an
+                // ordinary candidate.
+                releaseClashShard(madeForClash.madeShard());
             }
-            waitOrFail(startMs, tries);
         }
     }
 
@@ -315,10 +357,8 @@ public class ActiveShards {
 
     // A field type clash with a shard made for this document, e.g. as other documents of the old type have
     // gone into it meanwhile, is not tried in yet another shard.
-    private static void throwIfMadeShardRefused(final Long madeForClash, final Tries tries) {
-        final RuntimeException refusal = madeForClash == null
-                ? null
-                : tries.clashes.get(madeForClash);
+    private static void throwIfMadeShardRefused(final long madeForClash, final Tries tries) {
+        final RuntimeException refusal = tries.clashes.get(madeForClash);
         if (refusal != null) {
             // Even the new shard refused it, so no more shards are made for it.
             throw new DocumentRefusedException("Unable to index a document: " + refusal.getMessage(), refusal);
@@ -387,13 +427,19 @@ public class ActiveShards {
     private ClashOutcome resolveClash(final IndexDocument document,
                                       final IndexRunTracker tracker,
                                       final Choice seen,
-                                      final Tries tries) {
+                                      final Tries tries,
+                                      final Set<Long> clashedIds) {
         final long refuserId = tries.clashes.keySet().iterator().next();
         for (final IndexShard candidate : seen.candidates()) {
-            if (!seen.isChosen(candidate.getId())) {
+            final long candidateId = candidate.getId();
+            if (!seen.isChosen(candidateId) && !clashedIds.contains(candidateId)) {
                 if (tryShard(document, tracker, candidate, tries)) {
                     swap(refuserId, candidate);
                     return ClashOutcome.ADDED;
+                }
+                if (tries.clashes.containsKey(candidateId)) {
+                    // Not tried again while this document waits, e.g. for a busy shard.
+                    clashedIds.add(candidateId);
                 }
             }
         }
@@ -438,10 +484,10 @@ public class ActiveShards {
             final IndexShard indexShard = createShard(seen);
             synchronized (this) {
                 clashAllowanceReachedMs = null;
-                // It takes the place of the shard that refused, so the chosen set keeps its size.
-                addMadeShard(indexShard, refuserId);
+                // Held back until the document is in it, when it takes the place of the shard that refused.
+                addMadeShard(indexShard, true);
             }
-            return new ClashOutcome(false, indexShard.getId());
+            return new ClashOutcome(false, indexShard, refuserId);
         } finally {
             makingLock.unlock();
         }
@@ -449,6 +495,8 @@ public class ActiveShards {
 
     // A shard that took a document the chosen shard refused takes its place in the chosen set.
     private synchronized void swap(final long refuserId, final IndexShard taker) {
+        // A shard made for another document's clash that took this one has a document of the new type.
+        heldBack.remove(taker.getId());
         if (!choice.isChosen(refuserId)
             || choice.isChosen(taker.getId())
             || !containsId(choice.candidates(), taker.getId())) {
@@ -462,6 +510,37 @@ public class ActiveShards {
         LOGGER.debug(() -> LogUtil.message("Index shard {} of {} takes the place of {} for a field type clash",
                 taker.getId(), indexShardKey, refuserId));
         choice = choice.next(choice.candidates(), chosen, choice.counted());
+    }
+
+    // A shard made for a field type clash, now holding the document it was made for, takes the place of the
+    // chosen shard that refused it, or joins the chosen set if it has room, e.g. as the refuser has left.
+    private synchronized void takeInClashShard(final IndexShard made, final long refuserId) {
+        final long madeId = made.getId();
+        heldBack.remove(madeId);
+        if (choice.isChosen(madeId) || !containsId(choice.candidates(), madeId)) {
+            // E.g. another document of its type swapped it in, or a choice made meanwhile found it unusable.
+            return;
+        }
+        final List<IndexShard> chosen = new ArrayList<>(choice.chosen());
+        if (choice.isChosen(refuserId)) {
+            chosen.replaceAll(shard -> shard.getId() == refuserId
+                    ? made
+                    : shard);
+        } else if (chosen.size() < shardsPerPartition) {
+            chosen.add(made);
+        } else {
+            // A candidate, which later clashing documents find, and swap in.
+            return;
+        }
+        LOGGER.debug(() -> LogUtil.message("Index shard {} of {} takes the place of {} for a field type clash",
+                madeId, indexShardKey, refuserId));
+        choice = choice.next(choice.candidates(), chosen, choice.counted());
+    }
+
+    // A shard made for a field type clash whose document never went in, e.g. as its task was stopped, becomes
+    // an ordinary candidate.
+    private synchronized void releaseClashShard(final IndexShard made) {
+        heldBack.remove(made.getId());
     }
 
     // Takes a shard out of the chosen set at once, puts the next usable shard in its place, and chooses again
@@ -485,7 +564,9 @@ public class ActiveShards {
         final List<IndexShard> chosen = new ArrayList<>(choice.chosen());
         chosen.removeIf(shard -> shard.getId() == id);
         for (final IndexShard candidate : candidates) {
-            if (chosen.size() < shardsPerPartition && !containsId(chosen, candidate.getId())) {
+            if (chosen.size() < shardsPerPartition
+                && !containsId(chosen, candidate.getId())
+                && !heldBack.contains(candidate.getId())) {
                 chosen.add(candidate);
             }
         }
@@ -495,7 +576,8 @@ public class ActiveShards {
             corruptVolumeIds.add(volumeId);
             faultVolumesMs.put(volumeId, clock.getAsLong());
         }
-        choice = choice.next(candidates, chosen, stillCounted
+        // A shard the choice didn't count, e.g. on a volume already suspect, is not taken off the count.
+        choice = choice.next(candidates, chosen, stillCounted || choice.uncountedIds().contains(id)
                 ? choice.counted()
                 : Math.max(0, choice.counted() - 1), corruptVolumeIds);
     }
@@ -567,7 +649,7 @@ public class ActiveShards {
             }
             synchronized (this) {
                 topUpRefusal = null;
-                addMadeShard(indexShard, null);
+                addMadeShard(indexShard, false);
             }
             return true;
         } finally {
@@ -578,24 +660,19 @@ public class ActiveShards {
     // Called holding this object. Adds a shard just made to the candidates and counts it, unless a choice made
     // since its row was written has it, and counted it, already. A choice made while it was made may have
     // counted more shards than the cap check saw, so the cap may be passed by this one shard, which is accepted
-    // as each make is checked against it. It joins the chosen set in place of the shard
-    // that refused a document for a field type clash, if any, or else if the set has room, e.g. not refilled
-    // while it was made. Kept for the next choice too, whose query may not see it.
-    private void addMadeShard(final IndexShard indexShard, final Long refuserId) {
+    // as each make is checked against it. A shard made for a field type clash is held back from the chosen set
+    // until its document is in it; any other joins the set if it has room, e.g. not refilled while it was made.
+    // Kept for the next choice too, whose query may not see it.
+    private void addMadeShard(final IndexShard indexShard, final boolean forClash) {
         final long id = indexShard.getId();
         madeSinceChoice.put(id, indexShard);
         // E.g. a choice made while it was made loaded its row, and counted it, and it may have left since.
         final boolean known = choice.loadedIds().contains(id) || containsId(choice.candidates(), id);
         final List<IndexShard> chosen = new ArrayList<>(choice.chosen());
-        if (!containsId(chosen, id)) {
-            if (refuserId != null && containsId(chosen, refuserId)) {
-                chosen.replaceAll(shard -> shard.getId() == refuserId
-                        ? indexShard
-                        : shard);
-            } else if (chosen.size() < shardsPerPartition) {
-                chosen.add(indexShard);
-            }
-            // Otherwise only a candidate, which the clashing document finds among them, and swaps in.
+        if (forClash) {
+            heldBack.add(id);
+        } else if (!containsId(chosen, id) && chosen.size() < shardsPerPartition) {
+            chosen.add(indexShard);
         }
         choice = choice.next(
                 known
@@ -739,6 +816,7 @@ public class ActiveShards {
         faultVolumesMs.values().removeIf(faultMs -> nowMs - faultMs >= CORRUPT_COUNTED_FOR.toMillis());
         corruptVolumeIds.addAll(faultVolumesMs.keySet());
         int counted = 0;
+        final Set<Long> uncountedIds = new HashSet<>();
         for (final IndexShard indexShard : shards.values()) {
             final SlotFacts slotFacts = getSlotFacts(indexShard.getId());
             facts.put(indexShard.getId(), slotFacts);
@@ -747,6 +825,8 @@ public class ActiveShards {
             documentCounts.put(indexShard.getId(), documentCount);
             if (isCounted(indexShard, documentCount, nowMs, suspectVolumeIds)) {
                 counted++;
+            } else {
+                uncountedIds.add(indexShard.getId());
             }
             if (isUsable(indexShard, documentCount, slotFacts)) {
                 usable.add(indexShard);
@@ -766,12 +846,16 @@ public class ActiveShards {
                 .thenComparingLong(indexShard -> isOnSharedVolume(indexShard)
                         ? shuffleKey(thisNodeName, indexShard.getId())
                         : documentCounts.get(indexShard.getId())));
-        final List<IndexShard> chosen = List.copyOf(usable.subList(0, Math.min(shardsPerPartition, usable.size())));
+        // A shard held back for a clash whose document is not yet in it is left for that document to take in.
+        final List<IndexShard> chosen = usable.stream()
+                .filter(indexShard -> !heldBack.contains(indexShard.getId()))
+                .limit(shardsPerPartition)
+                .toList();
         final long number = previous == null
                 ? 0
                 : previous.number() + 1;
         final Choice made = new Choice(number, List.copyOf(usable), chosen, counted, Set.copyOf(corruptVolumeIds),
-                List.copyOf(corruptShardIds), Set.copyOf(shards.keySet()));
+                List.copyOf(corruptShardIds), Set.copyOf(shards.keySet()), Set.copyOf(uncountedIds));
         LOGGER.debug(() -> LogUtil.message("Chose shards {} of {}, from {} usable, with {} counted",
                 idsOf(chosen), indexShardKey, usable.size(), made.counted()));
         return made;
@@ -977,10 +1061,10 @@ public class ActiveShards {
 
     // What came of a field type clash: the document was added, or a shard was made for it, or neither, e.g. as
     // a shard that might take it is busy.
-    private record ClashOutcome(boolean added, Long madeShardId) {
+    private record ClashOutcome(boolean added, IndexShard madeShard, Long refuserId) {
 
-        private static final ClashOutcome ADDED = new ClashOutcome(true, null);
-        private static final ClashOutcome NONE = new ClashOutcome(false, null);
+        private static final ClashOutcome ADDED = new ClashOutcome(true, null, null);
+        private static final ClashOutcome NONE = new ClashOutcome(false, null, null);
     }
 
 
@@ -990,14 +1074,16 @@ public class ActiveShards {
     // One choice of the partition's shards: the usable shards, ranked, the first of which are written to, how
     // many shards count towards the cap, the volumes on which a shard of the partition was lately found
     // corrupt, which new shards avoid, the CORRUPT shards, for the health check, and the ids of every shard
-    // its query loaded, usable or not. Each change makes a new choice with the next number.
+    // its query loaded, usable or not, and of those it didn't count. Each change makes a new choice with the
+    // next number.
     private record Choice(long number,
                           List<IndexShard> candidates,
                           List<IndexShard> chosen,
                           int counted,
                           Set<Integer> corruptVolumeIds,
                           List<Long> corruptShardIds,
-                          Set<Long> loadedIds) {
+                          Set<Long> loadedIds,
+                          Set<Long> uncountedIds) {
 
         private boolean isChosen(final long id) {
             return containsId(chosen, id);
@@ -1012,7 +1098,7 @@ public class ActiveShards {
                             final int counted,
                             final Set<Integer> corruptVolumeIds) {
             return new Choice(number + 1, List.copyOf(candidates), List.copyOf(chosen), counted,
-                    Set.copyOf(corruptVolumeIds), corruptShardIds, loadedIds);
+                    Set.copyOf(corruptVolumeIds), corruptShardIds, loadedIds, uncountedIds);
         }
     }
 }

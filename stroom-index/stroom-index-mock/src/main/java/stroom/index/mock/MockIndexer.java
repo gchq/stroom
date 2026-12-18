@@ -18,6 +18,7 @@ package stroom.index.mock;
 
 import stroom.index.impl.DocumentRefusedException;
 import stroom.index.impl.IndexDocument;
+import stroom.index.impl.IndexRunTracker;
 import stroom.index.impl.IndexShardCreator;
 import stroom.index.impl.IndexShardWriterCache;
 import stroom.index.impl.Indexer;
@@ -48,6 +49,13 @@ public class MockIndexer implements Indexer {
 
     @Override
     public void addDocument(final IndexShardKey key, final IndexDocument document) {
+        addDocument(key, document, IndexRunTracker.NONE);
+    }
+
+    /// Adds the document to the partition's one shard, telling the run which shard it went to, as a real
+    /// add does.
+    @Override
+    public void addDocument(final IndexShardKey key, final IndexDocument document, final IndexRunTracker tracker) {
         if (document.getValues()
                 .stream()
                 .anyMatch(fieldValue -> REFUSED_VALUE.equals(fieldValue.value().toString()))) {
@@ -56,7 +64,9 @@ public class MockIndexer implements Indexer {
         final IndexShard indexShard = indexShardMap.computeIfAbsent(key, k ->
                 indexShardCreator.createIndexShard(k, null));
         indexShardWriterCache.withWriter(indexShard.getId(), indexShardWriter -> {
+            tracker.beforeAdd(indexShard.getId(), indexShardWriter);
             indexShardWriter.addDocument(document);
+            tracker.added(indexShard.getId(), indexShardWriter.getWriterId());
             return null;
         });
     }
