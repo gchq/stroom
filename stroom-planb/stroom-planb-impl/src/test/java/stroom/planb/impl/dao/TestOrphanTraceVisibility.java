@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.pathways.shared.FindTraceCriteria;
 import stroom.pathways.shared.TracesResultPage;
 import stroom.pathways.shared.otel.trace.Trace;
@@ -62,8 +60,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TestOrphanTraceVisibility {
 
-    private static final ByteBufferFactoryImpl BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     private static final Instant CUTOFF = Instant.parse("2024-02-01T00:00:00.000Z");
     private static final Instant OLD = Instant.parse("2024-01-15T12:00:00.000Z");
@@ -85,11 +81,11 @@ class TestOrphanTraceVisibility {
         final Path archiveBaseDir = Files.createDirectory(tempDir.resolve("archive"));
         final PlanBDoc doc = buildSharedDoc(shared);
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.merge(batchWithOrphanSpan(tempDir, doc));
             db.mergeComplete();
         }
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             assertThat(db.publish(CUTOFF, archiveBaseDir))
                     .as("the orphan's spans are swept by insert time")
                     .isGreaterThanOrEqualTo(1);
@@ -101,13 +97,13 @@ class TestOrphanTraceVisibility {
 
         // What publish stages carries no trace-root entry of its own.
         try (final TraceDb delta = TraceDb.create(
-                staged.getFirst(), BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+                staged.getFirst(), doc, true)) {
             assertThat(roots(delta)).as("the staged delta has no root entry").isEmpty();
         }
 
         // pushArchive does not use NodeInfo, so null is fine here.
         final SharedFileStorePublisher publisher = new SharedFileStorePublisher(
-                null, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, new PlanBPaths(tempDir.resolve("local_state")));
+                null, new PlanBPaths(tempDir.resolve("local_state")));
         publisher.pushArchive(doc, 0, new StagedArchive(OLD_DAY, staged.getFirst()));
 
         final Path bucket = shared
@@ -115,7 +111,7 @@ class TestOrphanTraceVisibility {
                 .resolve(doc.getUuid())
                 .resolve(PlanBConstants.formatShardIndex(0))
                 .resolve(OLD_DAY);
-        try (final TraceDb archive = TraceDb.create(bucket, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb archive = TraceDb.create(bucket, doc, true)) {
             final List<TraceRoot> found = roots(archive);
             assertThat(found).as("the published bucket must list the orphan").hasSize(1);
             assertThat(found.getFirst().getTraceId()).isEqualTo(TRACE_A);
@@ -135,7 +131,7 @@ class TestOrphanTraceVisibility {
     // never get the synthesized root this test is about.
     private static Path batchWithOrphanSpan(final Path tempDir, final PlanBDoc doc) throws IOException {
         final Path batch = Files.createDirectory(tempDir.resolve("batch_" + UUID.randomUUID()));
-        try (final TraceDb db = TraceDb.create(batch, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(batch, doc, false)) {
             db.write(writer -> db.insert(writer, new SpanKV(childKey(), span(OLD, OLD))));
         }
         return batch;

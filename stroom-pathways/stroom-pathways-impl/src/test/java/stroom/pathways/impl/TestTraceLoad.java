@@ -16,9 +16,6 @@
 
 package stroom.pathways.impl;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.pathways.shared.FindTraceCriteria;
 import stroom.pathways.shared.FindTracesWithHistogramCriteria;
 import stroom.pathways.shared.GetSpansRequest;
@@ -46,8 +43,6 @@ import java.util.UUID;
 
 public class TestTraceLoad {
 
-    private static final ByteBufferFactory BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     @Test
     void testLmdb(@TempDir final Path tempDir) {
@@ -57,7 +52,7 @@ public class TestTraceLoad {
                 .settings(new TraceSettings.Builder().build())
                 .build();
         try (final TraceDb traceDb = TraceDb
-                .create(tempDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, planBDoc, false)) {
+                .create(tempDir, planBDoc, false)) {
             final TracePersistence tracesStore = new TracePersistence() {
                 @Override
                 public ResultPage<TraceRoot> findTraces(final FindTraceCriteria criteria) {

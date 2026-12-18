@@ -17,7 +17,6 @@
 package stroom.pathways.impl;
 
 import stroom.cluster.lock.api.ClusterLockService;
-import stroom.docref.DocRef;
 import stroom.docstore.api.Store;
 import stroom.docstore.api.StoreFactory;
 import stroom.pathways.shared.TracesDoc;

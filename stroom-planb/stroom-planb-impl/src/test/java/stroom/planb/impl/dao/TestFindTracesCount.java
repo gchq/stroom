@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.pathways.shared.FindTraceCriteria;
 import stroom.pathways.shared.TracesResultPage;
 import stroom.planb.impl.dao.trace.NanoTimeUtil;
@@ -59,8 +57,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TestFindTracesCount {
 
-    private static final ByteBufferFactoryImpl BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     private static final String ROOT_SPAN = "1111111111111111";
 
@@ -74,7 +70,7 @@ class TestFindTracesCount {
         final PlanBDoc doc = buildDoc();
 
         // 5 traces, one per day 2024-01-10 .. 2024-01-14 at 09:00.
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 for (int day = 10; day <= 14; day++) {
                     insertRoot(db, writer, traceId(day),
@@ -83,7 +79,7 @@ class TestFindTracesCount {
             });
         }
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             final TracesResultPage page = db.findTraces(criteria(
                     new PageRequest(0, 2),                                 // page smaller than 5
                     null,
@@ -103,7 +99,7 @@ class TestFindTracesCount {
         final Path dbDir = Files.createDirectory(tempDir.resolve("db"));
         final PlanBDoc doc = buildDoc();
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 for (int day = 10; day <= 14; day++) {
                     insertRoot(db, writer, traceId(day),
@@ -112,7 +108,7 @@ class TestFindTracesCount {
             });
         }
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             // Window covers the 10th, 11th, 12th only (13th 09:00 falls after the 'to' bound).
             final TracesResultPage page = db.findTraces(criteria(
                     new PageRequest(0, 2),
@@ -133,7 +129,7 @@ class TestFindTracesCount {
         final Path dbDir = Files.createDirectory(tempDir.resolve("db"));
         final PlanBDoc doc = buildDoc();
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 for (int day = 10; day <= 14; day++) {
                     insertRoot(db, writer, traceId(day),
@@ -142,7 +138,7 @@ class TestFindTracesCount {
             });
         }
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             final TracesResultPage page = db.findTraces(criteria(
                     new PageRequest(0, 2),
                     List.of(new CriteriaFieldSort(TraceRootField.TRACE_ID, false, false)),
@@ -161,7 +157,7 @@ class TestFindTracesCount {
         final Path dbDir = Files.createDirectory(tempDir.resolve("db"));
         final PlanBDoc doc = buildDoc();
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, false)) {
             db.write(writer -> {
                 for (int day = 10; day <= 14; day++) {
                     insertRoot(db, writer, traceId(day),
@@ -170,7 +166,7 @@ class TestFindTracesCount {
             });
         }
 
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, true)) {
+        try (final TraceDb db = TraceDb.create(dbDir, doc, true)) {
             final TracesResultPage page = db.findTraces(criteria(
                     new PageRequest(0, 2), null, null));
 

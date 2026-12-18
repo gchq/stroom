@@ -16,22 +16,27 @@
 
 package stroom.planb.impl.serde.hash;
 
-import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.SegmentHashing;
+import stroom.lmdb.segment.SegmentWriter;
 
 import net.openhft.hashing.LongHashFunction;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
 public class LongHashFactory implements HashFactory {
 
     @Override
     public Hash create(final byte[] bytes) {
-        return new LongHash(LongHashFunction.xx3().hashBytes(bytes));
+        return create(LongHashFunction.xx3().hashBytes(bytes));
     }
 
     @Override
-    public Hash create(final ByteBuffer byteBuffer) {
-        return create(ByteBufferUtils.toBytes(byteBuffer));
+    public Hash create(final MemorySegment segment) {
+        return create(SegmentHashing.xx3(segment));
+    }
+
+    private Hash create(final long hash) {
+        return new LongHash(hash);
     }
 
     @Override
@@ -40,6 +45,7 @@ public class LongHashFactory implements HashFactory {
     }
 
     private static class LongHash implements Hash {
+
         private final long hash;
 
         public LongHash(final long hash) {
@@ -47,8 +53,8 @@ public class LongHashFactory implements HashFactory {
         }
 
         @Override
-        public void write(final ByteBuffer byteBuffer) {
-            byteBuffer.putLong(hash);
+        public void write(final SegmentWriter writer) {
+            writer.writeLong(hash);
         }
 
         @Override

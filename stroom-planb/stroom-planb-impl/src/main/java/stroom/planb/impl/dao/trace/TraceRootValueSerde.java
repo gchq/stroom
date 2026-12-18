@@ -16,32 +16,24 @@
 
 package stroom.planb.impl.dao.trace;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferPoolOutput;
+import stroom.lmdb.segment.SegmentKryo;
 import stroom.pathways.shared.otel.trace.NanoTime;
 import stroom.pathways.shared.otel.trace.TraceRoot;
 import stroom.planb.impl.serde.trace.HexStringUtil;
 
-import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.function.Consumer;
 
 public class TraceRootValueSerde {
 
-    protected final ByteBufferFactory byteBufferFactory;
     private int bufferSize = 128;
 
-    public TraceRootValueSerde(final ByteBufferFactory byteBufferFactory) {
-        this.byteBufferFactory = byteBufferFactory;
-    }
-
     public void write(final TraceRoot traceRoot,
-                      final Consumer<ByteBuffer> consumer) {
-        try (final ByteBufferPoolOutput output =
-                new ByteBufferPoolOutput(byteBufferFactory, bufferSize, -1)) {
+                      final Consumer<MemorySegment> consumer) {
+        try (final Output output = new Output(bufferSize, -1)) {
             output.write(HexStringUtil.decode(traceRoot.getTraceId()));
             output.writeString(traceRoot.getName());
             writeNanoTime(output, traceRoot.getStartTime());
@@ -54,15 +46,14 @@ public class TraceRootValueSerde {
             output.writeBoolean(traceRoot.isOrphan());
             output.writeBoolean(traceRoot.isError());
             output.writeBoolean(traceRoot.isTruncated());
-            final ByteBuffer byteBuffer = output.getByteBuffer();
-            byteBuffer.flip();
-            consumer.accept(byteBuffer);
-            bufferSize = Math.max(bufferSize, byteBuffer.capacity());
+            // Kryo writes the same bytes to a heap Output as it did to a ByteBufferOutput.
+            consumer.accept(MemorySegment.ofArray(output.getBuffer()).asSlice(0, output.position()));
+            bufferSize = Math.max(bufferSize, output.position());
         }
     }
 
-    public TraceRoot read(final ByteBuffer byteBuffer) {
-        try (final Input input = new ByteBufferInput(byteBuffer)) {
+    public TraceRoot read(final MemorySegment segment) {
+        try (final Input input = SegmentKryo.input(segment)) {
             final byte[] traceId = new byte[16];
             input.readBytes(traceId);
             final String name = input.readString();

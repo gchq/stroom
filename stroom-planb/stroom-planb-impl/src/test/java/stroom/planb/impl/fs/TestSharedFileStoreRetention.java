@@ -149,8 +149,6 @@ class TestSharedFileStoreRetention {
         when(docCache.get(doc.getName())).thenReturn(doc);
 
         final ShardManager shardManager = new ShardManager(
-                null,
-                null,
                 docCache,
                 null,
                 null,

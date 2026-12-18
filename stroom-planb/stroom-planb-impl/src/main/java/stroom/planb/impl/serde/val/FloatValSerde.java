@@ -16,22 +16,23 @@
 
 package stroom.planb.impl.serde.val;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValFloat;
 
-import java.nio.ByteBuffer;
 
 public class FloatValSerde extends SimpleValSerde {
 
     @Override
-    Val readVal(final ByteBuffer byteBuffer) {
-        final float f = byteBuffer.getFloat();
+    Val readVal(final SegmentReader reader) {
+        final float f = reader.readFloat();
         return ValFloat.create(f);
     }
 
     @Override
-    void writeVal(final ByteBuffer byteBuffer, final Val val) {
-        ValSerdeUtil.writeFloat(val, byteBuffer);
+    void writeVal(final SegmentWriter writer, final Val val) {
+        ValSerdeUtil.writeFloat(val, writer);
     }
 
     @Override

@@ -16,11 +16,11 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.ByteBufferUtils;
+import stroom.lmdb.segment.Segments;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
 public class KeyLength {
 
@@ -30,14 +30,17 @@ public class KeyLength {
         // Util
     }
 
-    public static void check(final ByteBuffer byteBuffer, final int max) {
+    /// @param segment The bytes of a key.
+    /// @param max     The most bytes a key may have.
+    /// @throws KeyLengthException If the key is too long.
+    public static void check(final MemorySegment segment, final int max) {
         try {
-            check(byteBuffer.remaining(), max);
+            check(Math.toIntExact(segment.byteSize()), max);
         } catch (final KeyLengthException e) {
             LOGGER.debug(e::getMessage, e);
             LOGGER.trace(() -> e.getMessage() +
                                "\n\n" +
-                               ByteBufferUtils.byteBufferToHexAll(byteBuffer.duplicate()), e);
+                               Segments.info(segment), e);
             throw e;
         }
     }

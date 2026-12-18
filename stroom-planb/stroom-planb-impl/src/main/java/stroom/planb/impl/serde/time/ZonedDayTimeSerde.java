@@ -16,12 +16,13 @@
 
 package stroom.planb.impl.serde.time;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDuration;
 
-import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -40,23 +41,23 @@ public class ZonedDayTimeSerde implements TimeSerde {
     }
 
     @Override
-    public void write(final ByteBuffer byteBuffer, final Instant instant) {
+    public void write(final SegmentWriter writer, final Instant instant) {
         final LocalDate localDate = LocalDate.ofInstant(instant, zone);
-        writeLocalDate(byteBuffer, localDate);
+        writeLocalDate(writer, localDate);
     }
 
-    public void writeLocalDate(final ByteBuffer byteBuffer, final LocalDate localDate) {
-        UNSIGNED_BYTES.put(byteBuffer, localDate.toEpochDay());
+    public void writeLocalDate(final SegmentWriter writer, final LocalDate localDate) {
+        writer.writeUnsigned(localDate.toEpochDay(), UNSIGNED_BYTES.length());
     }
 
     @Override
-    public Instant read(final ByteBuffer byteBuffer) {
-        final LocalDate localDate = readLocalDate(byteBuffer);
+    public Instant read(final SegmentReader reader) {
+        final LocalDate localDate = readLocalDate(reader);
         return localDate.atStartOfDay(zone).toInstant();
     }
 
-    public LocalDate readLocalDate(final ByteBuffer byteBuffer) {
-        return LocalDate.ofEpochDay(UNSIGNED_BYTES.get(byteBuffer));
+    public LocalDate readLocalDate(final SegmentReader reader) {
+        return LocalDate.ofEpochDay(reader.readUnsigned(UNSIGNED_BYTES.length()));
     }
 
     @Override

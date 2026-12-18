@@ -16,12 +16,14 @@
 
 package stroom.planb.impl.dao;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.serde.valtime.InsertTimeSerde;
 import stroom.util.date.DateUtil;
 
 import org.junit.jupiter.api.Test;
 
-import java.nio.ByteBuffer;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,19 +33,17 @@ public class TestInsertTimeSerde {
     @Test
     void test() {
         final InsertTimeSerde serde = new InsertTimeSerde();
-        final ByteBuffer byteBuffer = ByteBuffer.allocateDirect(serde.getSize());
         Instant in = DateUtil.parseNormalDateTimeStringToInstant("2025-01-01T00:00:00.000Z");
-        serde.write(byteBuffer, in);
-        byteBuffer.flip();
-        Instant out = serde.read(byteBuffer);
+        SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, serde.getSize());
+        serde.write(writer, in);
+        assertThat(writer.toSegment().byteSize()).isEqualTo(serde.getSize());
+        Instant out = serde.read(new SegmentReader(writer.toSegment()));
         assertThat(out).isEqualTo(in);
 
-        byteBuffer.clear();
-
         in = DateUtil.parseNormalDateTimeStringToInstant("2026-01-01T00:00:00.000Z");
-        serde.write(byteBuffer, in);
-        byteBuffer.flip();
-        out = serde.read(byteBuffer);
+        writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, serde.getSize());
+        serde.write(writer, in);
+        out = serde.read(new SegmentReader(writer.toSegment()));
         assertThat(out).isEqualTo(in);
     }
 }

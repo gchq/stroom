@@ -16,7 +16,6 @@
 
 package stroom.planb.impl.dao.metric;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
@@ -74,7 +73,7 @@ import stroom.util.logging.LogUtil;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -94,7 +93,6 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
     private final MergeStatusDb mergeStatusDb;
 
     private MetricDb(final PlanBEnv env,
-                     final ByteBuffers byteBuffers,
                      final PlanBDocument doc,
                      final MetricSettings settings,
                      final TemporalResolution temporalResolution,
@@ -102,7 +100,6 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
                      final CountValuesSerde<Metric> valuesSerde,
                      final HashClashCommitRunnable hashClashCommitRunnable) {
         super(env,
-                byteBuffers,
                 doc,
                 settings.overwrite(),
                 hashClashCommitRunnable,
@@ -118,11 +115,10 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
         // a merge double counting. Sources are opened read only and never need the status db.
         this.mergeStatusDb = env.isReadOnly()
                 ? null
-                : new MergeStatusDb(env, byteBuffers);
+                : new MergeStatusDb(env);
     }
 
     public static MetricDb create(final Path path,
-                                  final ByteBuffers byteBuffers,
                                   final PlanBDocument doc,
                                   final boolean readOnly) {
         // Ensure all settings are non null.
@@ -151,7 +147,6 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
                     settings.getValueSchema());
             final TemporalIndex temporalIndex = getTemporalIndex(settings.getKeySchema().getTemporalResolution());
             final CountValuesSerde<Metric> valueSerde = new CountValuesSerdeImpl<>(
-                    byteBuffers,
                     countSerde,
                     insertTimeSerde,
                     zoneId,
@@ -163,13 +158,11 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
                     settings.getKeySchema().getKeyType(),
                     settings.getKeySchema().getHashLength(),
                     env,
-                    byteBuffers,
                     keyTimeSerde,
                     hashClashCommitRunnable);
 
             return new MetricDb(
                     env,
-                    byteBuffers,
                     doc,
                     settings,
                     settings.getKeySchema().getTemporalResolution(),
@@ -230,14 +223,14 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
     @Override
     public void insert(final LmdbWriter writer, final KV<TemporalKey, Long> kv) {
         final Instant time = kv.key().getTime();
-        keySerde.write(writer.getWriteTxn(), kv.key(), keyByteBuffer -> {
-            final ByteBuffer existingValueByteBuffer = dbi.get(writer.getWriteTxn(), keyByteBuffer);
-            if (existingValueByteBuffer == null) {
-                valuesSerde.newSingleValue(time, kv.val(), valueByteBuffer ->
-                        dbi.put(writer.getWriteTxn(), keyByteBuffer, valueByteBuffer));
+        keySerde.write(writer.getWriteTxn(), kv.key(), keySegment -> {
+            final MemorySegment existingValueSegment = dbi.get(writer.getWriteTxn(), keySegment);
+            if (existingValueSegment == null) {
+                valuesSerde.newSingleValue(time, kv.val(), valueSegment ->
+                        dbi.put(writer.getWriteTxn(), keySegment, valueSegment));
             } else {
-                valuesSerde.addSingleValue(existingValueByteBuffer, time, kv.val(), valueByteBuffer ->
-                        dbi.put(writer.getWriteTxn(), keyByteBuffer, valueByteBuffer));
+                valuesSerde.addSingleValue(existingValueSegment, time, kv.val(), valueSegment ->
+                        dbi.put(writer.getWriteTxn(), keySegment, valueSegment));
             }
         });
         writer.tryCommit();
@@ -247,7 +240,7 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
     public void merge(final Path source) {
         env.write(writer -> {
             try {
-                try (final MetricDb sourceDb = MetricDb.create(source, byteBuffers, doc, true)) {
+                try (final MetricDb sourceDb = MetricDb.create(source, doc, true)) {
                     // Validate that the source DB has the same schema.
                     validateSchema(schemaInfo, sourceDb.getSchemaInfo());
 
@@ -261,15 +254,15 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
                         // Merge.
                         sourceDb.env.read(readTxn -> {
                             sourceDb.iterate(readTxn, tracker.wrap((key, val) -> {
-                                final Txn<ByteBuffer> writeTxn = writer.getWriteTxn();
+                                final Txn writeTxn = writer.getWriteTxn();
                                 final TemporalKey temporalKey = sourceDb.keySerde.read(readTxn, key);
-                                keySerde.write(writeTxn, temporalKey, keyByteBuffer -> {
-                                    final ByteBuffer existingValueByteBuffer = dbi.get(writeTxn, keyByteBuffer);
-                                    if (existingValueByteBuffer == null) {
-                                        dbi.put(writeTxn, keyByteBuffer, val);
+                                keySerde.write(writeTxn, temporalKey, keySegment -> {
+                                    final MemorySegment existingValueSegment = dbi.get(writeTxn, keySegment);
+                                    if (existingValueSegment == null) {
+                                        dbi.put(writeTxn, keySegment, val);
                                     } else {
-                                        valuesSerde.merge(val, existingValueByteBuffer, valueByteBuffer ->
-                                                dbi.put(writeTxn, keyByteBuffer, valueByteBuffer));
+                                        valuesSerde.merge(val, existingValueSegment, valueSegment ->
+                                                dbi.put(writeTxn, keySegment, valueSegment));
                                     }
                                 });
                             }));
@@ -302,13 +295,13 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
 
     @Override
     public Long get(final TemporalKey key) {
-        return env.read(readTxn -> keySerde.toBufferForGet(readTxn, key, optionalKeyByteBuffer ->
-                optionalKeyByteBuffer.map(keyByteBuffer -> {
-                    final ByteBuffer valueByteBuffer = dbi.get(readTxn, keyByteBuffer);
-                    if (valueByteBuffer == null) {
+        return env.read(readTxn -> keySerde.toKeyForGet(readTxn, key, optionalKeySegment ->
+                optionalKeySegment.map(keySegment -> {
+                    final MemorySegment valueSegment = dbi.get(readTxn, keySegment);
+                    if (valueSegment == null) {
                         return null;
                     }
-                    return valuesSerde.getVal(key.getTime(), valueByteBuffer);
+                    return valuesSerde.getVal(key.getTime(), valueSegment);
                 }).orElse(null)));
     }
 
@@ -403,7 +396,7 @@ public class MetricDb extends AbstractDb<TemporalKey, Long> {
         return env.read(readTxn -> {
             final Count changeCount = new Count();
             iterate(readTxn, (key, val) -> {
-                final TemporalKey temporalKey = keySerde.read(readTxn, key.duplicate());
+                final TemporalKey temporalKey = keySerde.read(readTxn, key);
                 final Instant time;
                 if (useStateTime) {
                     time = temporalKey.getTime();

@@ -16,9 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.entity.shared.ExpressionCriteria;
@@ -83,7 +80,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -97,7 +93,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestStateDb {
 
     private static final int ITERATIONS = 100;
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(new ByteBufferFactoryImpl());
     private static final StateSettings BASIC_SETTINGS = new StateSettings
             .Builder()
             .maxStoreSize(ByteSize.ofGibibytes(100).getBytes())
@@ -214,7 +209,7 @@ class TestStateDb {
         final Function<Integer, Val> valueFunction2 = i -> ValString.create("test2" + i);
         testWrite(dbPath2, BASIC_SETTINGS, 100, keyFunction2, valueFunction2);
 
-        try (final StateDb db = StateDb.create(dbPath1, BYTE_BUFFERS, DOC, false)) {
+        try (final StateDb db = StateDb.create(dbPath1, DOC, false)) {
             db.merge(dbPath2);
         }
     }
@@ -228,12 +223,12 @@ class TestStateDb {
         final Function<Integer, Val> valueFunction = i -> ValString.create("test" + i);
         testWrite(dbPath, BASIC_SETTINGS, 100, keyFunction, valueFunction);
 
-        try (final StateDb db = StateDb.create(dbPath, BYTE_BUFFERS, DOC, false)) {
+        try (final StateDb db = StateDb.create(dbPath, DOC, false)) {
             db.compact(compactedPath);
         }
 
         assertThat(compactedPath.resolve("data.mdb")).exists();
-        try (final StateDb db = StateDb.create(compactedPath, BYTE_BUFFERS, DOC, true)) {
+        try (final StateDb db = StateDb.create(compactedPath, DOC, true)) {
             assertThat(db.count()).isEqualTo(100);
         }
     }
@@ -260,11 +255,8 @@ class TestStateDb {
 
         final String path = rootDir.toAbsolutePath().toString();
         final PlanBConfig planBConfig = new PlanBConfig(path);
-        final ByteBufferFactory byteBufferFactory = new ByteBufferFactoryImpl();
 
         final ShardManager shardManager = new ShardManager(
-                new ByteBuffers(byteBufferFactory),
-                byteBufferFactory,
                 planBDocCache,
                 planBDocStore,
                 null,
@@ -343,7 +335,7 @@ class TestStateDb {
     }
 
     private long shardEnvEntryCount(final ShardManager shardManager) {
-        return shardManager.get(MAP_NAME, db -> ((AbstractDb<?, ?>) db).getInfo().env().stat().entries);
+        return shardManager.get(MAP_NAME, db -> ((AbstractDb<?, ?>) db).getInfo().env().stat().entries());
     }
 
     @Test
@@ -361,7 +353,7 @@ class TestStateDb {
         final AtomicBoolean writeComplete = new AtomicBoolean();
         final List<CompletableFuture<?>> list = new ArrayList<>();
 
-        try (final StateDb db1 = StateDb.create(source, BYTE_BUFFERS, DOC, false)) {
+        try (final StateDb db1 = StateDb.create(source, DOC, false)) {
             list.add(CompletableFuture.runAsync(() -> {
                 // Flag set in a finally so a writer failure still stops the zip loop below —
                 // otherwise it would spin forever and the join would hang with the env open,
@@ -395,7 +387,6 @@ class TestStateDb {
                             // Read.
                             try (final StateDb db2 = StateDb.create(
                                     target,
-                                    BYTE_BUFFERS,
                                     DOC,
                                     true)) {
                                 assertThat(db2.count()).isGreaterThanOrEqualTo(0);
@@ -421,7 +412,6 @@ class TestStateDb {
 
         try (final StateDb db = StateDb.create(
                 tempDir,
-                BYTE_BUFFERS,
                 DOC,
                 true)) {
             assertThat(db.count()).isEqualTo(1);
@@ -776,7 +766,7 @@ class TestStateDb {
                            final int insertRows,
                            final Function<Integer, KeyPrefix> keyFunction,
                            final Function<Integer, Val> valueFunction) {
-        try (final StateDb db = StateDb.create(dbDir, BYTE_BUFFERS, getDoc(settings), false)) {
+        try (final StateDb db = StateDb.create(dbDir, getDoc(settings), false)) {
             insertData(db, insertRows, keyFunction, valueFunction);
         }
     }
@@ -787,7 +777,7 @@ class TestStateDb {
                           final Function<Integer, KeyPrefix> keyFunction,
                           final Function<Integer, Val> valueFunction) {
         final Val expectedVal = valueFunction.apply(insertRows - 1);
-        try (final StateDb db = StateDb.create(tempDir, BYTE_BUFFERS, getDoc(settings), false)) {
+        try (final StateDb db = StateDb.create(tempDir, getDoc(settings), false)) {
             assertThat(db.count()).isEqualTo(1);
             final KeyPrefix key = keyFunction.apply(0);
             final Val value = db.get(key);
@@ -822,7 +812,7 @@ class TestStateDb {
                                 final int rows,
                                 final Function<Integer, KeyPrefix> keyFunction,
                                 final Function<Integer, Val> valueFunction) {
-        try (final StateDb db = StateDb.create(tempDir, BYTE_BUFFERS, getDoc(settings), false)) {
+        try (final StateDb db = StateDb.create(tempDir, getDoc(settings), false)) {
             for (int i = 0; i < rows; i++) {
                 final KeyPrefix key = keyFunction.apply(i);
                 final Val value = db.get(key);

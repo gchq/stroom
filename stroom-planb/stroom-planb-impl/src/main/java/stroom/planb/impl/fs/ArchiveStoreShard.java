@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.fs;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.PlanBConfig;
 import stroom.planb.impl.PlanBConstants;
 import stroom.planb.impl.PlanBPaths;
@@ -68,14 +66,12 @@ public class ArchiveStoreShard extends AbstractStoreShard {
     private final String copiedVersion;
     private volatile long lastStaleCheckTimeMs = 0;
 
-    public ArchiveStoreShard(final ByteBuffers byteBuffers,
-                             final ByteBufferFactory byteBufferFactory,
-                             final Provider<PlanBConfig> configProvider,
+    public ArchiveStoreShard(final Provider<PlanBConfig> configProvider,
                              final PlanBPaths planBPaths,
                              final PlanBDocument doc,
                              final int shardIndex,
                              final ArchiveShardRef ref) {
-        super(byteBuffers, byteBufferFactory, configProvider, doc, shardIndex,
+        super(configProvider, doc, shardIndex,
                 planBPaths.getArchiveCacheDir()
                         .resolve(doc.getUuid() + "_" + shardIndex + "_" + ref.dateLabel())
                         .resolve(newGeneration()),

@@ -79,6 +79,22 @@ public final class SegmentWriter {
         return this;
     }
 
+    /// Writes a float as its raw IEEE 754 bits, big-endian, as [java.nio.ByteBuffer#putFloat] does.
+    ///
+    /// @param value The float.
+    /// @return This writer.
+    public SegmentWriter writeFloat(final float value) {
+        return writeInt(Float.floatToRawIntBits(value));
+    }
+
+    /// Writes a double as its raw IEEE 754 bits, big-endian, as [java.nio.ByteBuffer#putDouble] does.
+    ///
+    /// @param value The double.
+    /// @return This writer.
+    public SegmentWriter writeDouble(final double value) {
+        return writeLong(Double.doubleToRawLongBits(value));
+    }
+
     /// Writes an unsigned big-endian number of 0 to 8 bytes, as [stroom.lmdb.serde.UnsignedBytes]
     /// does.
     ///

@@ -16,9 +16,6 @@
 
 package stroom.planb.impl.data;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.cluster.lock.api.ClusterLockService;
 import stroom.docstore.api.DocumentActionHandler;
 import stroom.docstore.api.DocumentTypeName;
@@ -92,8 +89,6 @@ class TestSharedFileStoreMerge {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestSharedFileStoreMerge.class);
 
-    private static final ByteBufferFactory BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     @TempDir
     Path tempDir;
@@ -207,8 +202,6 @@ class TestSharedFileStoreMerge {
         // Instantiate PlanBStreamWriterFactory and write sharded staging batches to shared store
         final BatchDestination batchPublisher = new DefaultBatchDestination();
         final PlanBStreamWriterFactory shardWriters = new PlanBStreamWriterFactory(
-                BYTE_BUFFERS,
-                BYTE_BUFFER_FACTORY,
                 planBPaths,
                 batchPublisher,
                 new SharedFileStorePartDestination(),
@@ -229,8 +222,6 @@ class TestSharedFileStoreMerge {
 
         // 2. Instantiate real ShardManager and SharedFileStoreMergeProcessor
         final ShardManager realShardManager = new ShardManager(
-                BYTE_BUFFERS,
-                BYTE_BUFFER_FACTORY,
                 planBDocCache,
                 null,
                 nodeInfo,
@@ -243,12 +234,10 @@ class TestSharedFileStoreMerge {
         );
 
         final SharedFileStorePublisher publisher =
-                new SharedFileStorePublisher(nodeInfo, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, planBPaths);
+                new SharedFileStorePublisher(nodeInfo, planBPaths);
         // This doc is a STATE store given a shared file store, so map the holding strategy onto
         // STATE rather than TRACE.
         final MergeStrategy holdingStrategy = new HoldingAreaMergeStrategy(
-                BYTE_BUFFERS,
-                BYTE_BUFFER_FACTORY,
                 () -> planBConfig,
                 planBPaths,
                 publisher,
@@ -307,7 +296,7 @@ class TestSharedFileStoreMerge {
                         .resolve(PlanBConstants.DATA_FILE_NAME),
                 localDir.resolve(PlanBConstants.DATA_FILE_NAME));
         try (final Db<?, ?> db = PlanBDb.open(
-                doc, localDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, true, true)) {
+                doc, localDir, true, true)) {
             return ((StateDb) db).getState(new StateRequest(KeyPrefix.create(key))).val().toString();
         }
     }

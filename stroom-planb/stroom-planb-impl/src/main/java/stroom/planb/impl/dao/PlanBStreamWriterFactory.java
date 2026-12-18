@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.meta.shared.Meta;
 import stroom.planb.impl.PlanBPaths;
 import stroom.planb.impl.fs.SharedFileStorePartDestination;
@@ -51,22 +49,16 @@ public class PlanBStreamWriterFactory {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PlanBStreamWriterFactory.class);
 
-    private final ByteBuffers byteBuffers;
-    private final ByteBufferFactory byteBufferFactory;
     private final PlanBPaths planBPaths;
     private final BatchDestination batchPublisher;
     private final SharedFileStorePartDestination sharedFsDestination;
     private final RestPartDestination restDestination;
 
     @Inject
-    public PlanBStreamWriterFactory(final ByteBuffers byteBuffers,
-                                    final ByteBufferFactory byteBufferFactory,
-                                    final PlanBPaths planBPaths,
+    public PlanBStreamWriterFactory(final PlanBPaths planBPaths,
                                     final BatchDestination batchPublisher,
                                     final SharedFileStorePartDestination sharedFsDestination,
                                     final RestPartDestination restDestination) {
-        this.byteBuffers = byteBuffers;
-        this.byteBufferFactory = byteBufferFactory;
         this.planBPaths = planBPaths;
         this.batchPublisher = batchPublisher;
         this.sharedFsDestination = sharedFsDestination;
@@ -90,8 +82,6 @@ public class PlanBStreamWriterFactory {
             throw new UncheckedIOException(e);
         }
         return new PlanBStreamWriter(
-                byteBuffers,
-                byteBufferFactory,
                 batchPublisher,
                 sharedFsDestination,
                 restDestination,

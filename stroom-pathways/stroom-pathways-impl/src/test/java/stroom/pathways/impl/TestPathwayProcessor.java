@@ -16,9 +16,6 @@
 
 package stroom.pathways.impl;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.pathways.shared.FindTraceCriteria;
 import stroom.pathways.shared.FindTracesWithHistogramCriteria;
 import stroom.pathways.shared.GetSpansRequest;
@@ -50,8 +47,6 @@ import java.util.UUID;
 
 public class TestPathwayProcessor {
 
-    private static final ByteBufferFactory BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestPathwayProcessor.class);
 
     @Test
@@ -63,7 +58,7 @@ public class TestPathwayProcessor {
                 .settings(new TraceSettings.Builder().build())
                 .build();
         try (final TraceDb traceDb = TraceDb
-                .create(traceDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, planBDoc, false)) {
+                .create(traceDir, planBDoc, false)) {
             final TracePersistence tracesStore = new TracePersistence() {
                 @Override
                 public ResultPage<TraceRoot> findTraces(final FindTraceCriteria criteria) {
@@ -112,7 +107,7 @@ public class TestPathwayProcessor {
             // Load pathways DB for doc. Try-with-resources so its env is closed before JUnit
             // deletes the @TempDir.
             try (final PathwaysDb pathwaysDb = PathwaysDb
-                    .create(pathwaysDir, BYTE_BUFFERS, false)) {
+                    .create(pathwaysDir, false)) {
 
                 // Insert traces
                 new TraceLoader().load(tracesStore);
@@ -141,7 +136,7 @@ public class TestPathwayProcessor {
 
         try (final LmdbWriter writer = pathwaysDb.createWriter()) {
             final TraceProcessor traceProcessor =
-                    new TraceProcessor(BYTE_BUFFERS, new PathwaySerde(BYTE_BUFFER_FACTORY));
+                    new TraceProcessor(new PathwaySerde());
             traceDb.iterateTraces((traceId, ignored) ->
                     traceProcessor.processTrace(writer,
                             pathwaysDb,

@@ -18,7 +18,8 @@ package stroom.planb.impl.dao;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+
 
 public class UidLookupRecorder implements UsedLookupsRecorder {
 
@@ -32,19 +33,16 @@ public class UidLookupRecorder implements UsedLookupsRecorder {
     }
 
     @Override
-    public void recordUsed(final LmdbWriter writer, final ByteBuffer byteBuffer) {
-        usedLookupsDb.record(writer, byteBuffer);
+    public void recordUsed(final LmdbWriter writer, final MemorySegment segment) {
+        usedLookupsDb.record(writer, segment);
     }
 
     public void recordUsed(final LmdbWriter writer, final long uid) {
-        uidLookupDb.uidToByteBuffer(uid, byteBuffer -> {
-            usedLookupsDb.record(writer, byteBuffer);
-            return null;
-        });
+        usedLookupsDb.record(writer, uidLookupDb.uidToSegment(uid));
     }
 
     @Override
-    public void deleteUnused(final Txn<ByteBuffer> readTxn, final LmdbWriter writer) {
+    public void deleteUnused(final Txn readTxn, final LmdbWriter writer) {
         uidLookupDb.forEachUid(readTxn, uid -> {
             if (usedLookupsDb.isUnused(writer.getWriteTxn(), uid)) {
                 uidLookupDb.deleteByUid(writer.getWriteTxn(), uid);

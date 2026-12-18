@@ -16,9 +16,6 @@
 
 package stroom.planb.impl.data.shard;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.PlanBConfig;
 import stroom.planb.impl.PlanBPaths;
 import stroom.planb.impl.dao.Db;
@@ -260,11 +257,8 @@ class TestStoreShard {
     }
 
     private RestStoreShard createShard(final PlanBPaths statePaths, final PlanBDoc doc) {
-        final ByteBufferFactory byteBufferFactory = new ByteBufferFactoryImpl();
         final PlanBConfig config = PlanBConfig.builder().build();
         return new RestStoreShard(
-                new ByteBuffers(byteBufferFactory),
-                byteBufferFactory,
                 () -> config,
                 statePaths,
                 doc);

@@ -16,7 +16,6 @@
 
 package stroom.planb.impl.serde.valtime;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.dao.HashClashCommitRunnable;
 import stroom.planb.impl.dao.HashLookupDb;
 import stroom.planb.impl.dao.PlanBEnv;
@@ -32,7 +31,6 @@ public class ValTimeSerdeFactory {
     public static ValTimeSerde createValueSerde(final StateValueType stateValueType,
                                                  final HashLength hashLength,
                                                  final PlanBEnv env,
-                                                 final ByteBuffers byteBuffers,
                                                  final HashClashCommitRunnable hashClashCommitRunnable) {
         final InsertTimeSerde timeSerde = new InsertTimeSerde();
         return switch (stateValueType) {
@@ -43,37 +41,33 @@ public class ValTimeSerdeFactory {
             case LONG -> new LongValTimeSerde(timeSerde);
             case FLOAT -> new FloatValTimeSerde(timeSerde);
             case DOUBLE -> new DoubleValTimeSerde(timeSerde);
-            case STRING -> new StringValTimeSerde(byteBuffers, timeSerde);
+            case STRING -> new StringValTimeSerde(timeSerde);
             case UID_LOOKUP -> {
                 final UidLookupDb uidLookupDb = new UidLookupDb(
                         env,
-                        byteBuffers,
                         VALUE_LOOKUP_DB_NAME);
-                yield new UidLookupValTimeSerde(uidLookupDb, byteBuffers, timeSerde);
+                yield new UidLookupValTimeSerde(uidLookupDb, timeSerde);
             }
             case HASH_LOOKUP -> {
                 final HashFactory valueHashFactory = HashFactoryFactory.create(hashLength);
                 final HashLookupDb hashLookupDb = new HashLookupDb(
                         env,
-                        byteBuffers,
                         valueHashFactory,
                         hashClashCommitRunnable,
                         VALUE_LOOKUP_DB_NAME);
-                yield new HashLookupValTimeSerde(hashLookupDb, byteBuffers, timeSerde);
+                yield new HashLookupValTimeSerde(hashLookupDb, timeSerde);
             }
             case VARIABLE -> {
                 final HashFactory valueHashFactory = HashFactoryFactory.create(hashLength);
                 final UidLookupDb uidLookupDb = new UidLookupDb(
                         env,
-                        byteBuffers,
                         VALUE_LOOKUP_DB_NAME);
                 final HashLookupDb hashLookupDb = new HashLookupDb(
                         env,
-                        byteBuffers,
                         valueHashFactory,
                         hashClashCommitRunnable,
                         VALUE_LOOKUP_DB_NAME);
-                yield new VariableValTimeSerde(uidLookupDb, hashLookupDb, byteBuffers, timeSerde);
+                yield new VariableValTimeSerde(uidLookupDb, hashLookupDb, timeSerde);
             }
         };
     }

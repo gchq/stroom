@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.meta.shared.Meta;
 import stroom.planb.impl.data.value.RangeState;
 import stroom.planb.impl.data.value.Session;
@@ -67,8 +65,6 @@ public class PlanBStreamWriter implements AutoCloseable {
     /** Sentinel value meaning this doc is not sharded — one LMDB env covers all keys. */
     static final int UNSHARDED = -1;
 
-    private final ByteBuffers byteBuffers;
-    private final ByteBufferFactory byteBufferFactory;
     private final BatchDestination batchDestination;
     private final PartDestination sharedFsDestination;
     private final PartDestination restDestination;
@@ -77,15 +73,11 @@ public class PlanBStreamWriter implements AutoCloseable {
 
     private final Map<WriterKey, WriterInstance> writers = new HashMap<>();
 
-    PlanBStreamWriter(final ByteBuffers byteBuffers,
-                      final ByteBufferFactory byteBufferFactory,
-                      final BatchDestination batchDestination,
+    PlanBStreamWriter(final BatchDestination batchDestination,
                       final PartDestination sharedFsDestination,
                       final PartDestination restDestination,
                       final Path dir,
                       final Meta meta) {
-        this.byteBuffers = byteBuffers;
-        this.byteBufferFactory = byteBufferFactory;
         this.batchDestination = batchDestination;
         this.sharedFsDestination = sharedFsDestination;
         this.restDestination = restDestination;
@@ -185,7 +177,7 @@ public class PlanBStreamWriter implements AutoCloseable {
         // per-stream writer env is only ever written here and then merged elsewhere, so nothing would read
         // them.
         final Db<?, ?> lmdb = PlanBDb.open(
-                doc, localWriterDir, byteBuffers, byteBufferFactory, false, false);
+                doc, localWriterDir, false, false);
         return new WriterInstance(lmdb, synchroniseMerge, localWriterDir, destination);
     }
 

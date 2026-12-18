@@ -16,9 +16,6 @@
 
 package stroom.pathways.impl;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.pathways.shared.TracesDoc;
 import stroom.pathways.shared.otel.trace.Span;
 import stroom.planb.impl.dao.LmdbWriter;
@@ -57,8 +54,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TestPathwaysIntegration {
 
-    private static final ByteBufferFactory BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     @TempDir
     Path tempDir;
@@ -126,7 +121,7 @@ class TestPathwaysIntegration {
                 "00f067aa0ba902b7",
                 rootEnd);
 
-        try (final TraceDb db = TraceDb.create(dbPath, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbPath, doc, false)) {
             try (final LmdbWriter writer = db.createWriter()) {
                 db.insert(writer, rootSpan);
                 writer.commit();
@@ -154,7 +149,7 @@ class TestPathwaysIntegration {
                 "a2fb4a1d1a96d312",
                 "00f067aa0ba902b7");
 
-        try (final TraceDb db = TraceDb.create(dbPath, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbPath, doc, false)) {
             try (final LmdbWriter writer = db.createWriter()) {
                 db.insert(writer, childSpan);
                 writer.commit();
@@ -197,7 +192,7 @@ class TestPathwaysIntegration {
                 "5555666677778888",
                 Instant.now().minusSeconds(30));
 
-        try (final TraceDb db = TraceDb.create(dbPath, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false)) {
+        try (final TraceDb db = TraceDb.create(dbPath, doc, false)) {
             try (final LmdbWriter writer = db.createWriter()) {
                 db.insert(writer, rootA);
                 db.insert(writer, rootB);

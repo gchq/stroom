@@ -16,12 +16,14 @@
 
 package stroom.planb.impl.serde.hash;
 
-import java.nio.ByteBuffer;
+import stroom.lmdb.segment.SegmentWriter;
 
+/// The hash of some bytes, as stored in a key.
 public interface Hash {
 
-    void write(ByteBuffer byteBuffer);
+    /// @param writer Where to write the hash, at its offset.
+    void write(SegmentWriter writer);
 
+    /// @return How many bytes the hash takes.
     int len();
-
 }

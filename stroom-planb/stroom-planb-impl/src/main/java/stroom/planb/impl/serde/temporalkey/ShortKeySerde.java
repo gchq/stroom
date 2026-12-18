@@ -16,28 +16,28 @@
 
 package stroom.planb.impl.serde.temporalkey;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.planb.impl.serde.time.TimeSerde;
 import stroom.planb.impl.serde.val.ValSerdeUtil;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValShort;
 
-import java.nio.ByteBuffer;
 
 public class ShortKeySerde extends SimpleTemporalKeySerde {
 
-    public ShortKeySerde(final ByteBuffers byteBuffers, final TimeSerde timeSerde) {
-        super(byteBuffers, timeSerde, Short.BYTES);
+    public ShortKeySerde(final TimeSerde timeSerde) {
+        super(timeSerde, Short.BYTES);
     }
 
     @Override
-    Val readPrefix(final ByteBuffer byteBuffer) {
-        final short s = byteBuffer.getShort();
+    Val readPrefix(final SegmentReader reader) {
+        final short s = reader.readShort();
         return ValShort.create(s);
     }
 
     @Override
-    void writePrefix(final TemporalKey key, final ByteBuffer byteBuffer) {
-        ValSerdeUtil.writeShort(key.getPrefix().getVal(), byteBuffer);
+    void writePrefix(final TemporalKey key, final SegmentWriter writer) {
+        ValSerdeUtil.writeShort(key.getPrefix().getVal(), writer);
     }
 }

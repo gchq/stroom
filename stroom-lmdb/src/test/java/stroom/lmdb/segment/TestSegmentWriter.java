@@ -58,6 +58,34 @@ class TestSegmentWriter {
     }
 
     @Test
+    void testFloatsAndDoublesMatchByteBuffer() {
+        final float[] floats = {0F, -0F, 1.5F, -7.25F, Float.MIN_VALUE, Float.MAX_VALUE, Float.NaN,
+                Float.intBitsToFloat(0x7fc00001), Float.NEGATIVE_INFINITY};
+        final double[] doubles = {0D, -0D, 2.125D, -11.5D, Double.MIN_VALUE, Double.MAX_VALUE, Double.NaN,
+                Double.longBitsToDouble(0x7ff8000000000001L), Double.POSITIVE_INFINITY};
+        final ByteBuffer expected = ByteBuffer.allocate(floats.length * Float.BYTES + doubles.length * Double.BYTES);
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, 4);
+        for (int i = 0; i < floats.length; i++) {
+            expected.putFloat(floats[i]).putDouble(doubles[i]);
+            writer.writeFloat(floats[i]).writeDouble(doubles[i]);
+        }
+        expected.flip();
+
+        assertThat(Segments.toBytes(writer.toSegment()))
+                .isEqualTo(expected.array());
+
+        final SegmentReader reader = new SegmentReader(writer.toSegment());
+        for (int i = 0; i < floats.length; i++) {
+            assertThat(Float.floatToRawIntBits(reader.readFloat()))
+                    .isEqualTo(Float.floatToRawIntBits(floats[i]));
+            assertThat(Double.doubleToRawLongBits(reader.readDouble()))
+                    .isEqualTo(Double.doubleToRawLongBits(doubles[i]));
+        }
+        assertThat(reader.hasRemaining())
+                .isFalse();
+    }
+
+    @Test
     void testGrowsKeepingWhatWasWritten() {
         try (final Arena arena = Arena.ofConfined()) {
             final SegmentWriter writer = new SegmentWriter(arena, 1);

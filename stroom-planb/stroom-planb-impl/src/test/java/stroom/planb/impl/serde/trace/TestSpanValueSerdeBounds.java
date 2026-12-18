@@ -16,7 +16,8 @@
 
 package stroom.planb.impl.serde.trace;
 
-import stroom.bytebuffer.impl6.SimpleByteBufferFactory;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.Segments;
 import stroom.pathways.shared.otel.trace.AnyValue;
 import stroom.pathways.shared.otel.trace.KeyValue;
 import stroom.pathways.shared.otel.trace.NanoTime;
@@ -25,8 +26,10 @@ import stroom.pathways.shared.otel.trace.SpanLink;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -126,10 +129,10 @@ class TestSpanValueSerdeBounds {
     private SpanValue writeAndRead(final SpanValue in, final String description) {
         // A serde remembers the largest buffer it has needed, so each case gets its own — otherwise an
         // earlier case's growth would move the boundary this one is trying to land on.
-        final SpanValueSerde serde = new SpanValueSerde(new SimpleByteBufferFactory(), new MockLookupSerde());
+        final SpanValueSerde serde = new SpanValueSerde(new MockLookupSerde());
         final SpanValue[] holder = new SpanValue[1];
         try {
-            serde.write(null, in, byteBuffer -> holder[0] = serde.read(null, byteBuffer.duplicate()));
+            serde.write(null, in, segment -> holder[0] = serde.read(null, segment));
         } catch (final RuntimeException e) {
             fail("Failed to write " + description + ": " + e, e);
         }
@@ -143,16 +146,14 @@ class TestSpanValueSerdeBounds {
 
     @Test
     void acceptsACountTheBufferCouldSupply() {
-        final ByteBuffer buffer = ByteBuffer.allocate(Integer.BYTES + 3);
-        buffer.putInt(3).put(new byte[3]).flip();
-        assertThat(SpanValueSerde.readCount(buffer, "attributes")).isEqualTo(3);
+        final SegmentReader reader = countFollowedBy(3, 3);
+        assertThat(SpanValueSerde.readCount(reader, "attributes")).isEqualTo(3);
     }
 
     @Test
     void acceptsAnEmptyList() {
-        final ByteBuffer buffer = ByteBuffer.allocate(Integer.BYTES);
-        buffer.putInt(0).flip();
-        assertThat(SpanValueSerde.readCount(buffer, "attributes")).isZero();
+        final SegmentReader reader = countFollowedBy(0, 0);
+        assertThat(SpanValueSerde.readCount(reader, "attributes")).isZero();
     }
 
     /**
@@ -161,9 +162,8 @@ class TestSpanValueSerdeBounds {
      */
     @Test
     void rejectsANegativeCount() {
-        final ByteBuffer buffer = ByteBuffer.allocate(Integer.BYTES + 10);
-        buffer.putInt(-1).flip();
-        assertThatThrownBy(() -> SpanValueSerde.readCount(buffer, "attributes"))
+        final SegmentReader reader = countFollowedBy(-1, 0);
+        assertThatThrownBy(() -> SpanValueSerde.readCount(reader, "attributes"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("-1");
     }
@@ -174,9 +174,8 @@ class TestSpanValueSerdeBounds {
      */
     @Test
     void rejectsACountLargerThanTheBufferCouldSupply() {
-        final ByteBuffer buffer = ByteBuffer.allocate(Integer.BYTES + 2);
-        buffer.putInt(Integer.MAX_VALUE).flip();
-        assertThatThrownBy(() -> SpanValueSerde.readCount(buffer, "events"))
+        final SegmentReader reader = countFollowedBy(Integer.MAX_VALUE, 0);
+        assertThatThrownBy(() -> SpanValueSerde.readCount(reader, "events"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("events");
     }
@@ -189,15 +188,17 @@ class TestSpanValueSerdeBounds {
      */
     private static final int ATTRIBUTE_COUNT_OFFSET = 33;
 
+    // A big-endian count followed by the given number of zero bytes, as SpanValueSerde lays a list out.
+    private static SegmentReader countFollowedBy(final int count, final int trailingBytes) {
+        final byte[] bytes = new byte[Integer.BYTES + trailingBytes];
+        ByteBuffer.wrap(bytes).putInt(count);
+        return new SegmentReader(MemorySegment.ofArray(bytes));
+    }
+
     private byte[] serialise(final SpanValue in, final int expectedAttributeCount) {
-        final SpanValueSerde serde = new SpanValueSerde(new SimpleByteBufferFactory(), new MockLookupSerde());
+        final SpanValueSerde serde = new SpanValueSerde(new MockLookupSerde());
         final byte[][] holder = {new byte[0]};
-        serde.write(null, in, byteBuffer -> {
-            final ByteBuffer duplicate = byteBuffer.duplicate();
-            final byte[] bytes = new byte[duplicate.remaining()];
-            duplicate.get(bytes);
-            holder[0] = bytes;
-        });
+        serde.write(null, in, segment -> holder[0] = Segments.toBytes(segment));
         final byte[] bytes = holder[0];
         assertThat(ByteBuffer.wrap(bytes).getInt(ATTRIBUTE_COUNT_OFFSET))
                 .as("the attribute count is no longer at offset " + ATTRIBUTE_COUNT_OFFSET
@@ -207,10 +208,10 @@ class TestSpanValueSerdeBounds {
     }
 
     private static SpanValue readCorrupted(final byte[] record, final int attributeCount) {
-        final ByteBuffer buffer = ByteBuffer.wrap(record.clone());
-        buffer.putInt(ATTRIBUTE_COUNT_OFFSET, attributeCount);
-        final SpanValueSerde serde = new SpanValueSerde(new SimpleByteBufferFactory(), new MockLookupSerde());
-        return serde.read(null, buffer);
+        final byte[] corrupted = record.clone();
+        ByteBuffer.wrap(corrupted).putInt(ATTRIBUTE_COUNT_OFFSET, attributeCount);
+        final SpanValueSerde serde = new SpanValueSerde(new MockLookupSerde());
+        return serde.read(null, MemorySegment.ofArray(corrupted));
     }
 
     /**
@@ -251,21 +252,15 @@ class TestSpanValueSerdeBounds {
                 .links(List.of(new SpanLink("", "", "", List.of(), 1)))
                 .build();
 
-        final SpanValueSerde serde = new SpanValueSerde(new SimpleByteBufferFactory(), new MockLookupSerde());
+        final SpanValueSerde serde = new SpanValueSerde(new MockLookupSerde());
         final byte[][] holder = {new byte[0]};
-        serde.write(null, in, byteBuffer -> {
-            final ByteBuffer duplicate = byteBuffer.duplicate();
-            final byte[] bytes = new byte[duplicate.remaining()];
-            duplicate.get(bytes);
-            holder[0] = bytes;
-        });
+        serde.write(null, in, segment -> holder[0] = Segments.toBytes(segment));
 
         final byte[] full = holder[0];
         assertThat(full).isNotEmpty();
 
         for (int length = 0; length < full.length; length++) {
-            final ByteBuffer truncated = ByteBuffer.allocate(length);
-            truncated.put(full, 0, length).flip();
+            final MemorySegment truncated = MemorySegment.ofArray(Arrays.copyOf(full, length));
             try {
                 serde.read(null, truncated);
                 // Some prefixes parse, because the reader treats a missing trailing field as absent

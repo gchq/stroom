@@ -16,9 +16,7 @@
 
 package stroom.planb.impl.serde.temporalkey;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.dao.HashClashCommitRunnable;
 import stroom.planb.impl.dao.HashLookupDb;
 import stroom.planb.impl.dao.LmdbWriter;
@@ -47,7 +45,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -73,7 +71,6 @@ public class TestVariableKeySerde {
     }
 
     private void testDir(final Path dbPath) {
-        final ByteBuffers byteBuffers = new ByteBuffers(new ByteBufferFactoryImpl());
         // A few keys are written per run, so the env doesn't need the default 10GiB map size,
         // especially as this test opens the env 100 times.
         final TemporalStateSettings settings = new TemporalStateSettings.Builder()
@@ -89,11 +86,9 @@ public class TestVariableKeySerde {
             final HashFactory valueHashFactory = HashFactoryFactory.create(settings.getKeySchema().getHashLength());
             final UidLookupDb uidLookupDb = new UidLookupDb(
                     env,
-                    byteBuffers,
                     KEY_LOOKUP_DB_NAME);
             final HashLookupDb hashLookupDb = new HashLookupDb(
                     env,
-                    byteBuffers,
                     valueHashFactory,
                     hashClashCommitRunnable,
                     KEY_LOOKUP_DB_NAME);
@@ -101,10 +96,9 @@ public class TestVariableKeySerde {
                     PlanBDoc.builder().uuid(UUID.randomUUID().toString()).build(),
                     uidLookupDb,
                     hashLookupDb,
-                    byteBuffers,
                     timeSerde);
 
-            final Map<ByteBuffer, TemporalKey> keys = new HashMap<>();
+            final Map<MemorySegment, TemporalKey> keys = new HashMap<>();
             env.write((Function<LmdbWriter, Object>) writer -> {
 
                 // Test short keys.
@@ -121,7 +115,7 @@ public class TestVariableKeySerde {
             });
 
             env.read(readTxn -> {
-                for (final Entry<ByteBuffer, TemporalKey> entry : keys.entrySet()) {
+                for (final Entry<MemorySegment, TemporalKey> entry : keys.entrySet()) {
                     final TemporalKey temporalKey = variableKeySerde.read(readTxn, entry.getKey());
                     assertThat(temporalKey).isEqualTo(entry.getValue());
                 }
@@ -138,7 +132,7 @@ public class TestVariableKeySerde {
             });
 
             env.read(readTxn -> {
-                for (final Entry<ByteBuffer, TemporalKey> entry : keys.entrySet()) {
+                for (final Entry<MemorySegment, TemporalKey> entry : keys.entrySet()) {
                     try {
                         final TemporalKey temporalKey = variableKeySerde.read(readTxn, entry.getKey());
                         // Only short keys should remain valid as the lookup recorder should have deleted the lookups
@@ -159,14 +153,14 @@ public class TestVariableKeySerde {
     private void write(final LmdbWriter writer,
                        final VariableKeySerde variableKeySerde,
                        final String prefix,
-                       final Map<ByteBuffer, TemporalKey> keys) {
+                       final Map<MemorySegment, TemporalKey> keys) {
         for (int i = 0; i < 1000; i++) {
             final Val val = ValString.create(prefix + i);
             // We need a time at ms precision as that is how it will be stored and our equality won't work otherwise.
             final Instant time = Instant.ofEpochMilli(System.currentTimeMillis());
             final TemporalKey key = new TemporalKey(KeyPrefix.create(val), time);
             variableKeySerde.write(writer.getWriteTxn(), key, keyBuffer -> {
-                keys.put(ByteBufferUtils.copyToDirectBuffer(keyBuffer), key);
+                keys.put(Segments.heapCopy(keyBuffer), key);
             });
         }
     }

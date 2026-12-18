@@ -16,7 +16,6 @@
 
 package stroom.planb.impl.dao.state;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.lmdb2.KV;
 import stroom.planb.impl.dao.AbstractDb;
@@ -56,7 +55,7 @@ import stroom.util.shared.NullSafe;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.function.Function;
@@ -71,14 +70,12 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
     private final UsedLookupsRecorder valueRecorder;
 
     private StateDb(final PlanBEnv env,
-                    final ByteBuffers byteBuffers,
                     final PlanBDocument doc,
                     final StateSettings settings,
                     final KeySerde<KeyPrefix> keySerde,
                     final ValTimeSerde valueSerde,
                     final HashClashCommitRunnable hashClashCommitRunnable) {
         super(env,
-                byteBuffers,
                 doc,
                 settings.overwrite(),
                 hashClashCommitRunnable,
@@ -93,7 +90,6 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
     }
 
     public static StateDb create(final Path path,
-                                 final ByteBuffers byteBuffers,
                                  final PlanBDocument doc,
                                  final boolean readOnly) {
         // Ensure all settings are non null.
@@ -115,17 +111,14 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
                     settings.getKeySchema().getKeyType(),
                     settings.getKeySchema().getHashLength(),
                     env,
-                    byteBuffers,
                     hashClashCommitRunnable);
             final ValTimeSerde valueSerde = ValTimeSerdeFactory.createValueSerde(
                     settings.getValueSchema().getStateValueType(),
                     settings.getValueSchema().getHashLength(),
                     env,
-                    byteBuffers,
                     hashClashCommitRunnable);
             return new StateDb(
                     env,
-                    byteBuffers,
                     doc,
                     settings,
                     keySerde,
@@ -144,17 +137,17 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
 
     @Override
     public void insert(final LmdbWriter writer, final KV<KeyPrefix, Val> kv) {
-        final Txn<ByteBuffer> writeTxn = writer.getWriteTxn();
-        keySerde.write(writeTxn, kv.key(), keyByteBuffer ->
-                valueSerde.write(writeTxn, new ValTime(kv.val(), Instant.now()), valueByteBuffer ->
-                        dbi.put(writeTxn, keyByteBuffer, valueByteBuffer, putFlags)));
+        final Txn writeTxn = writer.getWriteTxn();
+        keySerde.write(writeTxn, kv.key(), keySegment ->
+                valueSerde.write(writeTxn, new ValTime(kv.val(), Instant.now()), valueSegment ->
+                        dbi.put(writeTxn, keySegment, valueSegment, putFlags)));
         writer.tryCommit();
     }
 
     @Override
     public void merge(final Path source) {
         env.write(writer -> {
-            try (final StateDb sourceDb = StateDb.create(source, byteBuffers, doc, true)) {
+            try (final StateDb sourceDb = StateDb.create(source, doc, true)) {
                 // Validate that the source DB has the same schema.
                 validateSchema(schemaInfo, sourceDb.getSchemaInfo());
 
@@ -184,13 +177,13 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
 
     @Override
     public Val get(final KeyPrefix key) {
-        return env.read(readTxn -> keySerde.toBufferForGet(readTxn, key, optionalKeyByteBuffer ->
-                optionalKeyByteBuffer.map(keyByteBuffer -> {
-                    final ByteBuffer valueByteBuffer = dbi.get(readTxn, keyByteBuffer);
-                    if (valueByteBuffer == null) {
+        return env.read(readTxn -> keySerde.toKeyForGet(readTxn, key, optionalKeySegment ->
+                optionalKeySegment.map(keySegment -> {
+                    final MemorySegment valueSegment = dbi.get(readTxn, keySegment);
+                    if (valueSegment == null) {
                         return null;
                     }
-                    return NullSafe.get(valueSerde.read(readTxn, valueByteBuffer), ValTime::val);
+                    return NullSafe.get(valueSerde.read(readTxn, valueSegment), ValTime::val);
                 }).orElse(null)));
     }
 
@@ -218,12 +211,12 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
         });
     }
 
-    private Function<Context, KeyPrefix> getKeyExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> keySerde.read(readTxn, context.key().duplicate());
+    private Function<Context, KeyPrefix> getKeyExtractionFunction(final Txn readTxn) {
+        return context -> keySerde.read(readTxn, context.key());
     }
 
-    private Function<Context, Val> getValExtractionFunction(final Txn<ByteBuffer> readTxn) {
-        return context -> NullSafe.get(valueSerde.read(readTxn, context.val().duplicate()), ValTime::val);
+    private Function<Context, Val> getValExtractionFunction(final Txn readTxn) {
+        return context -> NullSafe.get(valueSerde.read(readTxn, context.val()), ValTime::val);
     }
 
     public State getState(final StateRequest request) {
@@ -281,7 +274,7 @@ public class StateDb extends AbstractDb<KeyPrefix, Val> {
         return env.read(readTxn -> {
             final Count changeCount = new Count();
             iterate(readTxn, (key, val) -> {
-                final ValTime value = valueSerde.read(readTxn, val.duplicate());
+                final ValTime value = valueSerde.read(readTxn, val);
 
                 if (value.insertTime().isBefore(deleteBefore)) {
                     // If this is data we no longer want to retain then delete it.

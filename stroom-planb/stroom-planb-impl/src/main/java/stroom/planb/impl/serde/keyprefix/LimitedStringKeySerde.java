@@ -16,8 +16,7 @@
 
 package stroom.planb.impl.serde.keyprefix;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
 import stroom.planb.impl.dao.Db;
 import stroom.planb.impl.dao.KeyLength;
 import stroom.planb.impl.serde.val.ValSerdeUtil;
@@ -26,53 +25,40 @@ import stroom.query.language.functions.ValString;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 public class LimitedStringKeySerde implements KeyPrefixSerde {
 
-    private final ByteBuffer reusableWriteBuffer;
-    private final ByteBuffers byteBuffers;
     private final int limit;
 
-    public LimitedStringKeySerde(final ByteBuffers byteBuffers) {
-        this.byteBuffers = byteBuffers;
+    public LimitedStringKeySerde() {
         this.limit = Db.MAX_KEY_LENGTH;
-        reusableWriteBuffer = ByteBuffer.allocateDirect(limit);
     }
 
     @Override
-    public KeyPrefix read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        // Read via lookup.
-        final Val val = ValString.create(ByteBufferUtils.toString(byteBuffer));
+    public KeyPrefix read(final Txn txn, final MemorySegment segment) {
+        final Val val = ValString.create(new SegmentReader(segment).readUtf8Rest());
         return KeyPrefix.create(val);
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final KeyPrefix key, final Consumer<ByteBuffer> consumer) {
-        final byte[] bytes = ValSerdeUtil.getBytes(key.getVal());
-        KeyLength.check(bytes.length, limit);
-
-        // We are in a single write transaction so should be able to reuse the same buffer again and again.
-        reusableWriteBuffer.clear();
-        reusableWriteBuffer.put(bytes);
-        reusableWriteBuffer.flip();
-        consumer.accept(reusableWriteBuffer);
+    public void write(final Txn txn, final KeyPrefix key, final Consumer<MemorySegment> consumer) {
+        consumer.accept(toSegment(key));
     }
 
     @Override
-    public <R> R toBufferForGet(final Txn<ByteBuffer> txn,
-                                final KeyPrefix key,
-                                final Function<Optional<ByteBuffer>, R> function) {
+    public <R> R toKeyForGet(final Txn txn,
+                             final KeyPrefix key,
+                             final Function<Optional<MemorySegment>, R> function) {
+        return function.apply(Optional.of(toSegment(key)));
+    }
+
+    private MemorySegment toSegment(final KeyPrefix key) {
         final byte[] bytes = ValSerdeUtil.getBytes(key.getVal());
         KeyLength.check(bytes.length, limit);
-
-        return byteBuffers.use(bytes.length, byteBuffer -> {
-            byteBuffer.put(bytes);
-            byteBuffer.flip();
-            return function.apply(Optional.of(byteBuffer));
-        });
+        return MemorySegment.ofArray(bytes);
     }
 }

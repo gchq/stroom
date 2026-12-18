@@ -16,9 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.planb.impl.PlanBConfig;
@@ -62,7 +59,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -74,8 +70,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 public class TestTraceDb {
 
-    private static final ByteBufferFactory BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
     private static final TraceSettings BASIC_SETTINGS = new TraceSettings
             .Builder()
             .maxStoreSize(ByteSize.ofGibibytes(100).getBytes())
@@ -144,7 +138,7 @@ public class TestTraceDb {
         testWrite(dbPath1, BASIC_SETTINGS);
         testWrite(dbPath2, BASIC_SETTINGS);
 
-        try (final TraceDb db = TraceDb.create(dbPath1, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, DOC, false)) {
+        try (final TraceDb db = TraceDb.create(dbPath1, DOC, false)) {
             db.merge(dbPath2);
         }
     }
@@ -171,11 +165,8 @@ public class TestTraceDb {
 
         final String path = rootDir.toAbsolutePath().toString();
         final PlanBConfig planBConfig = new PlanBConfig(path);
-        final ByteBufferFactory byteBufferFactory = new ByteBufferFactoryImpl();
 
         final ShardManager shardManager = new ShardManager(
-                new ByteBuffers(byteBufferFactory),
-                byteBufferFactory,
                 planBDocCache,
                 planBDocStore,
                 null,
@@ -254,7 +245,7 @@ public class TestTraceDb {
     }
 
     private long shardEnvEntryCount(final ShardManager shardManager) {
-        return shardManager.get(MAP_NAME, db -> ((AbstractDb<?, ?>) db).getInfo().env().stat().entries);
+        return shardManager.get(MAP_NAME, db -> ((AbstractDb<?, ?>) db).getInfo().env().stat().entries());
     }
 
     @Test
@@ -265,8 +256,6 @@ public class TestTraceDb {
 
         try (final TraceDb db = TraceDb.create(
                 tempDir,
-                BYTE_BUFFERS,
-                BYTE_BUFFER_FACTORY,
                 DOC,
                 true)) {
             assertThat(db.count()).isEqualTo(166);
@@ -445,7 +434,7 @@ public class TestTraceDb {
 
     private void testWrite(final Path dbDir,
                            final TraceSettings settings) {
-        try (final TraceDb db = TraceDb.create(dbDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, getDoc(settings), false)) {
+        try (final TraceDb db = TraceDb.create(dbDir, getDoc(settings), false)) {
             SpanDataLoaderTestUtil.load(span -> {
                 insertData(db);
             });
@@ -456,7 +445,7 @@ public class TestTraceDb {
                           final TraceSettings settings,
                           final Function<Integer, SpanKey> keyFunction,
                           final Function<Integer, SpanValue> valueFunction) {
-        try (final TraceDb db = TraceDb.create(tempDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, getDoc(settings), false)) {
+        try (final TraceDb db = TraceDb.create(tempDir, getDoc(settings), false)) {
             assertThat(db.count()).isEqualTo(166);
 
             // Test deleting data.
@@ -469,7 +458,7 @@ public class TestTraceDb {
                                 final int rows,
                                 final Function<Integer, SpanKey> keyFunction,
                                 final Function<Integer, SpanValue> valueFunction) {
-        try (final TraceDb db = TraceDb.create(tempDir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, getDoc(settings), false)) {
+        try (final TraceDb db = TraceDb.create(tempDir, getDoc(settings), false)) {
             for (int i = 0; i < rows; i++) {
                 final SpanKey key = keyFunction.apply(i);
                 final SpanValue value = db.get(key);

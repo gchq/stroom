@@ -16,47 +16,48 @@
 
 package stroom.planb.impl.serde.valtime;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.serde.time.TimeSerde;
 import stroom.query.language.functions.Val;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.time.Instant;
 import java.util.function.Consumer;
 
 public abstract class SimpleValTimeSerde implements ValTimeSerde {
 
     final TimeSerde timeSerde;
-    private final ByteBuffer reusableWriteBuffer;
+    private final int totalSize;
 
     public SimpleValTimeSerde(final TimeSerde timeSerde) {
         this.timeSerde = timeSerde;
-        final int totalSize = size() + timeSerde.getSize();
-        reusableWriteBuffer = ByteBuffer.allocateDirect(totalSize);
+        totalSize = size() + timeSerde.getSize();
     }
 
     @Override
-    public final ValTime read(final Txn<ByteBuffer> txn,
-                              final ByteBuffer byteBuffer) {
-        final Val val = readVal(byteBuffer);
-        final Instant insertTime = this.timeSerde.read(byteBuffer);
+    public final ValTime read(final Txn txn,
+                              final MemorySegment segment) {
+        final SegmentReader reader = new SegmentReader(segment);
+        final Val val = readVal(reader);
+        final Instant insertTime = this.timeSerde.read(reader);
         return new ValTime(val, insertTime);
     }
 
     @Override
-    public final void write(final Txn<ByteBuffer> txn, final ValTime value, final Consumer<ByteBuffer> consumer) {
-        // We are in a single write transaction so should be able to reuse the same buffer again and again.
-        reusableWriteBuffer.clear();
-        writeVal(reusableWriteBuffer, value.val());
-        timeSerde.write(reusableWriteBuffer, value.insertTime());
-        reusableWriteBuffer.flip();
-        consumer.accept(reusableWriteBuffer);
+    public final void write(final Txn txn, final ValTime value, final Consumer<MemorySegment> consumer) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, totalSize);
+        writeVal(writer, value.val());
+        timeSerde.write(writer, value.insertTime());
+        consumer.accept(writer.toSegment());
     }
 
-    abstract Val readVal(ByteBuffer byteBuffer);
+    abstract Val readVal(SegmentReader reader);
 
-    abstract void writeVal(ByteBuffer byteBuffer, Val val);
+    abstract void writeVal(SegmentWriter writer, Val val);
 
     abstract int size();
 }

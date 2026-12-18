@@ -22,9 +22,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lmdbjava.Env;
 import org.lmdbjava.Env.AlreadyClosedException;
 import org.lmdbjava.Env.EnvInUseException;
+import org.lmdbjava.SystemProperties;
 
 import java.io.File;
 import java.net.URL;
@@ -43,14 +43,14 @@ class TestPlanBEnv {
 
     @BeforeEach
     void saveProperties() {
-        originalRange = System.getProperty(Env.RANGE_THRESHOLD_PROP);
-        originalPrefix = System.getProperty(Env.PREFIX_THRESHOLD_PROP);
+        originalRange = System.getProperty(SystemProperties.RANGE_THRESHOLD);
+        originalPrefix = System.getProperty(SystemProperties.PREFIX_THRESHOLD);
     }
 
     @AfterEach
     void restoreProperties() {
-        restore(Env.RANGE_THRESHOLD_PROP, originalRange);
-        restore(Env.PREFIX_THRESHOLD_PROP, originalPrefix);
+        restore(SystemProperties.RANGE_THRESHOLD, originalRange);
+        restore(SystemProperties.PREFIX_THRESHOLD, originalPrefix);
     }
 
     /// Loading PlanBEnv must apply Stroom's lmdbjava defaults (stroom.lmdb.LmdbJavaDefaults), so
@@ -58,8 +58,8 @@ class TestPlanBEnv {
     /// loader, so its static initialiser runs even if this JVM has loaded it already.
     @Test
     void testAppliesLmdbJavaDefaults() throws Exception {
-        System.clearProperty(Env.RANGE_THRESHOLD_PROP);
-        System.clearProperty(Env.PREFIX_THRESHOLD_PROP);
+        System.clearProperty(SystemProperties.RANGE_THRESHOLD);
+        System.clearProperty(SystemProperties.PREFIX_THRESHOLD);
 
         final List<URL> urls = new ArrayList<>();
         for (final String entry : System.getProperty("java.class.path").split(File.pathSeparator)) {
@@ -71,8 +71,8 @@ class TestPlanBEnv {
             assertThat(planBEnv.getClassLoader()).isSameAs(classLoader);
         }
 
-        assertThat(System.getProperty(Env.RANGE_THRESHOLD_PROP)).isEqualTo("0");
-        assertThat(System.getProperty(Env.PREFIX_THRESHOLD_PROP)).isEqualTo("0");
+        assertThat(System.getProperty(SystemProperties.RANGE_THRESHOLD)).isEqualTo("0");
+        assertThat(System.getProperty(SystemProperties.PREFIX_THRESHOLD)).isEqualTo("0");
     }
 
     /// lmdbjava refuses to close an env with a transaction open, and leaves it open and usable.

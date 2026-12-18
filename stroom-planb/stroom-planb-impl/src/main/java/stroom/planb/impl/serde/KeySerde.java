@@ -18,11 +18,22 @@ package stroom.planb.impl.serde;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.Optional;
 import java.util.function.Function;
 
+/// A [Serde] for keys, which can also make a key for a lookup without writing to any lookup tables.
+///
+/// @param <T> The type of the keys.
 public interface KeySerde<T> extends Serde<T> {
 
-    <R> R toBufferForGet(Txn<ByteBuffer> txn, T value, Function<Optional<ByteBuffer>, R> function);
+    /// Makes the bytes of a key to look up, without adding to any lookup tables it uses.
+    ///
+    /// @param txn      The transaction.
+    /// @param value    The key.
+    /// @param function Receives the bytes, a heap segment, or empty if the key cannot be in the store
+    ///                 because a lookup table does not hold it.
+    /// @param <R>      The type of the result.
+    /// @return What the function returns.
+    <R> R toKeyForGet(Txn txn, T value, Function<Optional<MemorySegment>, R> function);
 }

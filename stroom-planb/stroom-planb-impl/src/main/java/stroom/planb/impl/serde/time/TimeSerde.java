@@ -16,18 +16,26 @@
 
 package stroom.planb.impl.serde.time;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.query.language.functions.Val;
 
-import java.nio.ByteBuffer;
 import java.time.Instant;
 
+/// Writes and reads times in a fixed number of bytes.
 public interface TimeSerde {
 
-    void write(ByteBuffer byteBuffer, Instant instant);
+    /// @param writer  Where to write the time, at its offset.
+    /// @param instant The time.
+    void write(SegmentWriter writer, Instant instant);
 
-    Instant read(ByteBuffer byteBuffer);
+    /// @param reader Where to read the time from, at its offset.
+    /// @return The time.
+    Instant read(SegmentReader reader);
 
+    /// @return How many bytes a time takes.
     int getSize();
 
+    /// @return The resolution times are stored to.
     Val getTemporalResolution();
 }

@@ -16,8 +16,6 @@
 
 package stroom.pathways.impl;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.cluster.lock.api.ClusterLockService;
 import stroom.docref.DocRef;
 import stroom.node.api.NodeInfo;
@@ -85,8 +83,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class TestPathwaysDiscoversPublishedTraces {
 
-    private static final ByteBufferFactoryImpl BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     private static final String NODE = "node1";
     private static final String TRACE_INLINE = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -141,7 +137,7 @@ class TestPathwaysDiscoversPublishedTraces {
         final Path deltaBase = Files.createDirectory(tempDir.resolve("delta"));
 
         try (final TraceDb db = TraceDb.create(
-                holding, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, tracesDoc, false, false)) {
+                holding, tracesDoc, false, false)) {
             db.write(writer -> {
                 db.insert(writer, new SpanKV(rootKey(TRACE_INLINE), span(SHORT_NAME, now)));
                 db.insert(writer, new SpanKV(childKey(TRACE_INLINE), span(SHORT_NAME, now)));
@@ -151,7 +147,7 @@ class TestPathwaysDiscoversPublishedTraces {
         }
         // Publish everything: a cut-off after the spans selects both traces.
         try (final TraceDb db = TraceDb.create(
-                holding, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, tracesDoc, false, false)) {
+                holding, tracesDoc, false, false)) {
             db.publish(now.plusSeconds(60), deltaBase);
         }
 
@@ -160,8 +156,7 @@ class TestPathwaysDiscoversPublishedTraces {
         assertThat(deltaDir).as("both traces staged into today's bucket").isDirectory();
 
         // pushArchive does not use NodeInfo, so null is fine here.
-        new SharedFileStorePublisher(null, BYTE_BUFFERS, BYTE_BUFFER_FACTORY,
-                new PlanBPaths(tempDir.resolve("local_state")))
+        new SharedFileStorePublisher(null, new PlanBPaths(tempDir.resolve("local_state")))
                 .pushArchive(tracesDoc, 0, new StagedArchive(dayLabel, deltaDir));
 
         assertThat(bucketDir(shared, tracesDoc, dayLabel).resolve(PlanBConstants.VERSION_FILE_NAME))
@@ -191,7 +186,7 @@ class TestPathwaysDiscoversPublishedTraces {
                     final Function<stroom.planb.impl.dao.Db<?, ?>, Object> function =
                             invocation.getArgument(3);
                     try (final TraceDb archive = TraceDb.create(
-                            ref.dir(), BYTE_BUFFERS, BYTE_BUFFER_FACTORY, tracesDoc, true)) {
+                            ref.dir(), tracesDoc, true)) {
                         return function.apply(archive);
                     }
                 });
@@ -210,8 +205,7 @@ class TestPathwaysDiscoversPublishedTraces {
                 pathwaysStore,
                 messageReceiverFactory,
                 pathCreator,
-                BYTE_BUFFERS,
-                new PathwaySerde(BYTE_BUFFER_FACTORY),
+                new PathwaySerde(),
                 shardManager,
                 nodeInfo,
                 clusterLockService,

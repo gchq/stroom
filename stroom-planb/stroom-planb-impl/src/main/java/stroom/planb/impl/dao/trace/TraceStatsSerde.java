@@ -16,15 +16,13 @@
 
 package stroom.planb.impl.dao.trace;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferPoolOutput;
+import stroom.lmdb.segment.SegmentKryo;
 import stroom.pathways.shared.otel.trace.NanoTime;
 
-import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.function.Consumer;
 
 /**
@@ -32,16 +30,10 @@ import java.util.function.Consumer;
  */
 public class TraceStatsSerde {
 
-    private final ByteBufferFactory byteBufferFactory;
     private int bufferSize = 64;
 
-    public TraceStatsSerde(final ByteBufferFactory byteBufferFactory) {
-        this.byteBufferFactory = byteBufferFactory;
-    }
-
-    public void write(final TraceStats stats, final Consumer<ByteBuffer> consumer) {
-        try (final ByteBufferPoolOutput output =
-                new ByteBufferPoolOutput(byteBufferFactory, bufferSize, -1)) {
+    public void write(final TraceStats stats, final Consumer<MemorySegment> consumer) {
+        try (final Output output = new Output(bufferSize, -1)) {
             output.writeLong(stats.spanCount());
             output.writeInt(stats.serviceCount());
             writeNanoTime(output, stats.maxEnd());
@@ -50,15 +42,14 @@ public class TraceStatsSerde {
             output.writeLong(stats.spanCountAtLastDepth());
             output.writeBoolean(stats.hasError());
             output.writeBoolean(stats.truncated());
-            final ByteBuffer byteBuffer = output.getByteBuffer();
-            byteBuffer.flip();
-            consumer.accept(byteBuffer);
-            bufferSize = Math.max(bufferSize, byteBuffer.capacity());
+            // Kryo writes the same bytes to a heap Output as it did to a ByteBufferOutput.
+            consumer.accept(MemorySegment.ofArray(output.getBuffer()).asSlice(0, output.position()));
+            bufferSize = Math.max(bufferSize, output.position());
         }
     }
 
-    public TraceStats read(final ByteBuffer byteBuffer) {
-        try (final Input input = new ByteBufferInput(byteBuffer)) {
+    public TraceStats read(final MemorySegment segment) {
+        try (final Input input = SegmentKryo.input(segment)) {
             final long spanCount = input.readLong();
             final int serviceCount = input.readInt();
             final NanoTime maxEnd = readNanoTime(input);

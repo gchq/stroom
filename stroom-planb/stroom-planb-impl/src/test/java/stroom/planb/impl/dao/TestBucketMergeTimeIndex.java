@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.PlanBConstants;
 import stroom.planb.impl.PlanBPaths;
 import stroom.planb.impl.dao.trace.NanoTimeUtil;
@@ -62,8 +60,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TestBucketMergeTimeIndex {
 
-    private static final ByteBufferFactoryImpl BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     private static final Instant CUTOFF = Instant.parse("2024-02-01T00:00:00.000Z");
     private static final Instant ROOT_TIME = Instant.parse("2024-01-10T09:00:00.000Z");
@@ -99,7 +95,7 @@ class TestBucketMergeTimeIndex {
             throws IOException {
         final Path bucket = publishAndPush(tempDir, SHORT_NAME);
 
-        try (final TraceDb archive = TraceDb.create(bucket, BYTE_BUFFERS, BYTE_BUFFER_FACTORY,
+        try (final TraceDb archive = TraceDb.create(bucket,
                 buildSharedDoc(tempDir.resolve("shared")), true)) {
             assertThat(spanCount(archive))
                     .as("the bucket holds the trace's spans")
@@ -115,7 +111,7 @@ class TestBucketMergeTimeIndex {
             throws IOException {
         final Path bucket = publishAndPush(tempDir, LONG_NAME);
 
-        try (final TraceDb archive = TraceDb.create(bucket, BYTE_BUFFERS, BYTE_BUFFER_FACTORY,
+        try (final TraceDb archive = TraceDb.create(bucket,
                 buildSharedDoc(tempDir.resolve("shared")), true)) {
             assertThat(spanCount(archive))
                     .as("the bucket holds the trace's spans")
@@ -147,7 +143,7 @@ class TestBucketMergeTimeIndex {
         assertThat(deltaDir).as("one bucket, the root's start day").isDirectory();
 
         // pushArchive does not use NodeInfo, so null is fine here.
-        new SharedFileStorePublisher(null, BYTE_BUFFERS, BYTE_BUFFER_FACTORY,
+        new SharedFileStorePublisher(null,
                 new PlanBPaths(tempDir.resolve("local_state")))
                 .pushArchive(doc, 0, new StagedArchive(DAY_LABEL, deltaDir));
 
@@ -169,7 +165,7 @@ class TestBucketMergeTimeIndex {
 
     // A holding shard is opened without its sort indexes, as HoldingShard does.
     private static TraceDb openHolding(final Path dir, final PlanBDoc doc) {
-        return TraceDb.create(dir, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, doc, false, false);
+        return TraceDb.create(dir, doc, false, false);
     }
 
     private static List<String> mergeTimeTraceIds(final TraceDb db) {

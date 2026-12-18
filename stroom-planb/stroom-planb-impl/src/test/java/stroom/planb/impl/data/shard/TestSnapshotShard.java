@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.data.shard;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.lmdb2.KV;
 import stroom.node.api.NodeCallException;
@@ -83,8 +81,6 @@ class TestSnapshotShard {
     private static final DbFactory DB_FACTORY = (
             doc,
             dbDir,
-            byteBuffers,
-            byteBufferFactory,
             readOnly) ->
             new TestDb();
     private static ExecutorService executorService;
@@ -92,10 +88,6 @@ class TestSnapshotShard {
     @TempDir
     Path tempDir;
 
-    @Mock
-    private ByteBuffers byteBuffers;
-    @Mock
-    private ByteBufferFactory byteBufferFactory;
     @Mock
     private FileTransferClient fileTransferClient;
 
@@ -149,8 +141,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -203,8 +193,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -251,8 +239,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -308,8 +294,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -415,8 +399,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -441,8 +423,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -474,8 +454,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -497,13 +475,11 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
                 doc,
-                (planBDoc, dbDir, buffers, bufferFactory, readOnly) -> new TestDb(true),
+                (planBDoc, dbDir, readOnly) -> new TestDb(true),
                 executorService);
         // Waits for the first fetch.
         shard.get(db -> "read");
@@ -523,8 +499,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -551,8 +525,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -581,8 +553,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -678,8 +648,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -725,8 +693,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -907,8 +873,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -952,8 +916,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -994,8 +956,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1025,8 +985,6 @@ class TestSnapshotShard {
                 .thenReturn(Instant.now());
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1106,8 +1064,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1144,8 +1100,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1182,8 +1136,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1223,8 +1175,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1253,8 +1203,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1281,8 +1229,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1314,8 +1260,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1350,8 +1294,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1394,8 +1336,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1438,8 +1378,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1482,8 +1420,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1520,8 +1456,6 @@ class TestSnapshotShard {
                 .thenThrow(new RuntimeException("404 Not Found - No snapshot has been created yet"));
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,
@@ -1554,8 +1488,6 @@ class TestSnapshotShard {
                 });
 
         final SnapshotShard shard = new SnapshotShard(
-                byteBuffers,
-                byteBufferFactory,
                 () -> config,
                 planBPaths,
                 fileTransferClient,

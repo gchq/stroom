@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.fs;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.PlanBConfig;
 import stroom.planb.impl.PlanBConstants;
 import stroom.planb.impl.PlanBPaths;
@@ -77,8 +75,6 @@ class TestHoldingAreaMergeStrategy {
         publisher = mock(SharedFileStorePublisher.class);
         final PlanBPaths planBPaths = new PlanBPaths(tempDir.resolve("local_state"));
         strategy = new HoldingAreaMergeStrategy(
-                mock(ByteBuffers.class),
-                mock(ByteBufferFactory.class),
                 () -> PlanBConfig.builder().build(),
                 planBPaths,
                 publisher,

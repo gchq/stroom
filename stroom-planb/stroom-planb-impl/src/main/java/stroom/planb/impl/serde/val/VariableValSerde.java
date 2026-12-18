@@ -16,7 +16,9 @@
 
 package stroom.planb.impl.serde.val;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.dao.Db;
 import stroom.planb.impl.dao.HashLookupDb;
 import stroom.planb.impl.dao.PlanBEnv;
@@ -28,7 +30,8 @@ import stroom.query.language.functions.Val;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.util.function.Consumer;
 
 public class VariableValSerde implements ValSerde {
@@ -38,86 +41,85 @@ public class VariableValSerde implements ValSerde {
 
     private final UidLookupDb uidLookupDb;
     private final HashLookupDb hashLookupDb;
-    private final ByteBuffers byteBuffers;
 
     public VariableValSerde(final UidLookupDb uidLookupDb,
-                            final HashLookupDb hashLookupDb,
-                            final ByteBuffers byteBuffers) {
+                            final HashLookupDb hashLookupDb) {
         this.uidLookupDb = uidLookupDb;
         this.hashLookupDb = hashLookupDb;
-        this.byteBuffers = byteBuffers;
     }
 
     @Override
-    public Val read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
+    public Val read(final Txn txn, final MemorySegment segment) {
         // Read the variable type.
-        final VariableValType valType = VariableValType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(byteBuffer.get());
+        final SegmentReader reader = new SegmentReader(segment);
+        final VariableValType valType = VariableValType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(
+                reader.readByte());
         return switch (valType) {
             case DIRECT -> {
                 // Read direct.
-                yield ValSerdeUtil.read(byteBuffer);
+                yield ValSerdeUtil.read(reader);
             }
             case UID_LOOKUP -> {
                 // Read via UID lookup.
-                final ByteBuffer valueByteBuffer = uidLookupDb.getValue(txn, byteBuffer);
-                yield ValSerdeUtil.read(valueByteBuffer);
+                final MemorySegment value = uidLookupDb.getValue(txn, reader.readRest());
+                yield ValSerdeUtil.read(value);
             }
             case HASH_LOOKUP -> {
                 // Read via hash lookup.
-                final ByteBuffer valueByteBuffer = hashLookupDb.getValue(txn, byteBuffer);
-                yield ValSerdeUtil.read(valueByteBuffer);
+                final MemorySegment value = hashLookupDb.getValue(txn, reader.readRest());
+                yield ValSerdeUtil.read(value);
             }
         };
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final Val val, final Consumer<ByteBuffer> consumer) {
-        final Addition prefix = new Addition(1, bb -> bb.put(VariableValType.DIRECT.getPrimitiveValue()));
+    public void write(final Txn txn, final Val val, final Consumer<MemorySegment> consumer) {
+        final Addition prefix = new Addition(1, writer -> writer.writeByte(VariableValType.DIRECT.getPrimitiveValue()));
         final Addition suffix = Addition.NONE;
 
-        ValSerdeUtil.write(val, byteBuffers, valueByteBuffer -> {
-            if (valueByteBuffer.remaining() > USE_HASH_LOOKUP_THRESHOLD) {
+        ValSerdeUtil.write(val, value -> {
+            if (value.byteSize() > USE_HASH_LOOKUP_THRESHOLD) {
                 // We are going to store as a lookup so take off the variable type prefix.
-                final ByteBuffer valueSlice = getValueSlice(valueByteBuffer);
-                hashLookupDb.put(txn, valueSlice, idByteBuffer -> {
-                    byteBuffers.use(idByteBuffer.remaining() + 1, prefixedBuffer -> {
-                        // Add the variable type prefix to the lookup id.
-                        prefixedBuffer.put(VariableValType.HASH_LOOKUP.getPrimitiveValue());
-                        prefixedBuffer.put(idByteBuffer);
-                        prefixedBuffer.flip();
-                        consumer.accept(prefixedBuffer);
-                    });
+                hashLookupDb.put(txn, getValueSlice(value), id -> {
+                    // Add the variable type prefix to the lookup id.
+                    consumer.accept(prefixedId(VariableValType.HASH_LOOKUP, id));
                     return null;
                 });
-            } else if (valueByteBuffer.remaining() > USE_UID_LOOKUP_THRESHOLD) {
+            } else if (value.byteSize() > USE_UID_LOOKUP_THRESHOLD) {
                 // We are going to store as a lookup so take off the variable type prefix.
-                final ByteBuffer valueSlice = getValueSlice(valueByteBuffer);
-                uidLookupDb.put(txn, valueSlice, idByteBuffer -> {
-                    byteBuffers.use(idByteBuffer.remaining() + 1, prefixedBuffer -> {
-                        // Add the variable type prefix to the lookup id.
-                        prefixedBuffer.put(VariableValType.UID_LOOKUP.getPrimitiveValue());
-                        prefixedBuffer.put(idByteBuffer);
-                        prefixedBuffer.flip();
-                        consumer.accept(prefixedBuffer);
-                    });
+                uidLookupDb.put(txn, getValueSlice(value), id -> {
+                    // Add the variable type prefix to the lookup id.
+                    consumer.accept(prefixedId(VariableValType.UID_LOOKUP, id));
                     return null;
                 });
             } else {
-                // We have already added the direct variable prefix so just use the byte buffer.
-                consumer.accept(valueByteBuffer);
+                // We have already added the direct variable prefix so just use the value.
+                consumer.accept(value);
             }
             return null;
         }, prefix, suffix);
     }
 
-    private ByteBuffer getValueSlice(final ByteBuffer byteBuffer) {
-        return byteBuffer.slice(1, byteBuffer.remaining() - 1);
+    /// @param valType The kind of lookup.
+    /// @param id      The lookup id.
+    /// @return The variable type followed by the lookup id, in a heap segment.
+    private static MemorySegment prefixedId(final VariableValType valType, final MemorySegment id) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, id.byteSize() + 1);
+        writer.writeByte(valType.getPrimitiveValue());
+        writer.writeBytes(id);
+        return writer.toSegment();
+    }
+
+    private MemorySegment getValueSlice(final MemorySegment segment) {
+        // Take off the variable type prefix.
+        return segment.asSlice(1);
     }
 
     @Override
-    public boolean usesLookup(final ByteBuffer byteBuffer) {
+    public boolean usesLookup(final MemorySegment segment) {
         // Read the variable type.
-        final VariableValType valType = VariableValType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(byteBuffer.get(0));
+        final VariableValType valType = VariableValType.PRIMITIVE_VALUE_CONVERTER
+                .fromPrimitiveValue(segment.get(ValueLayout.JAVA_BYTE, 0));
         return !VariableValType.DIRECT.equals(valType);
     }
 

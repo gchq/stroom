@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.planb.impl.InstantRange;
 import stroom.planb.impl.dao.StateKeyTestUtil.ValueFunction;
@@ -71,7 +69,6 @@ class TestSessionDb {
             .maxStoreSize(ByteSize.ofGibibytes(100).getBytes())
             .build();
     private static final PlanBDoc DOC = getDoc(BASIC_SETTINGS);
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(new ByteBufferFactoryImpl());
 
     @Test
     void test(@TempDir final Path tempDir) {
@@ -84,7 +81,6 @@ class TestSessionDb {
 
         try (final SessionDb db = SessionDb.create(
                 tempDir,
-                BYTE_BUFFERS,
                 DOC,
                 true)) {
             assertThat(db.count()).isEqualTo(109);
@@ -137,7 +133,7 @@ class TestSessionDb {
                         .keyType(KeyType.STRING)
                         .build())
                 .build());
-        try (final SessionDb db = SessionDb.create(tempDir, BYTE_BUFFERS, doc, false)) {
+        try (final SessionDb db = SessionDb.create(tempDir, doc, false)) {
             db.write(writer -> {
                 // "a" sorts just below "b" and "c" just above it, and both span every time used.
                 insertSession(db, writer, "a", t0, 0, 10);
@@ -148,7 +144,7 @@ class TestSessionDb {
             });
         }
 
-        try (final SessionDb db = SessionDb.create(tempDir, BYTE_BUFFERS, doc, true)) {
+        try (final SessionDb db = SessionDb.create(tempDir, doc, true)) {
             // Before, between and after the key's sessions: nothing, not a neighbour's session.
             assertThat(getStateHours(db, "b", t0, 0.5)).isNull();
             assertThat(getStateHours(db, "b", t0, 2.5)).isNull();
@@ -204,7 +200,7 @@ class TestSessionDb {
         final Instant refTime = Instant.parse("2025-12-01T00:00:00.000Z");
         // Outer try so the dir (created outside @TempDir) is deleted after the db
         // try-with-resources has closed the env
-        try (final SessionDb db = SessionDb.create(dbDir, BYTE_BUFFERS, DOC, false)) {
+        try (final SessionDb db = SessionDb.create(dbDir, DOC, false)) {
             db.write(writer -> {
                 Instant day = refTime;
                 for (int i = 0; i < 9; i++) {
@@ -338,7 +334,7 @@ class TestSessionDb {
                            final int insertRows,
                            final Function<Integer, KeyPrefix> valueFunction,
                            final Instant refTime) {
-        try (final SessionDb db = SessionDb.create(dbDir, BYTE_BUFFERS, getDoc(settings), false)) {
+        try (final SessionDb db = SessionDb.create(dbDir, getDoc(settings), false)) {
             insertData(db, valueFunction, refTime, insertRows, 0);
         }
     }
@@ -348,7 +344,7 @@ class TestSessionDb {
                                 final int rows,
                                 final Function<Integer, KeyPrefix> valueFunction,
                                 final Instant time) {
-        try (final SessionDb db = SessionDb.create(dbDir, BYTE_BUFFERS, getDoc(settings), true)) {
+        try (final SessionDb db = SessionDb.create(dbDir, getDoc(settings), true)) {
             for (int i = 0; i < rows; i++) {
                 final KeyPrefix key = valueFunction.apply(i);
                 final Session session = db.getState(new SessionRequest(key, time));
@@ -369,7 +365,7 @@ class TestSessionDb {
         testWrite(dbPath1);
         testWrite(dbPath2);
 
-        try (final SessionDb db = SessionDb.create(dbPath1, BYTE_BUFFERS, DOC, false)) {
+        try (final SessionDb db = SessionDb.create(dbPath1, DOC, false)) {
             db.merge(dbPath2);
         }
     }
@@ -381,7 +377,7 @@ class TestSessionDb {
 
         testWrite(dbPath);
 
-        try (final SessionDb db = SessionDb.create(dbPath, BYTE_BUFFERS, DOC, false)) {
+        try (final SessionDb db = SessionDb.create(dbPath, DOC, false)) {
             assertThat(db.count()).isEqualTo(109);
             db.condense(Instant.now());
             db.runRetention(Instant.MIN, true);
@@ -396,7 +392,7 @@ class TestSessionDb {
     void testCondenseKeepsTheEndOfASessionWithOneNestedInIt(@TempDir final Path rootDir) {
         final KeyPrefix prefix = KeyPrefix.create("User1");
         final Instant refTime = Instant.parse("2025-12-01T00:00:00.000Z");
-        try (final SessionDb db = SessionDb.create(rootDir, BYTE_BUFFERS, DOC, false)) {
+        try (final SessionDb db = SessionDb.create(rootDir, DOC, false)) {
             db.write(writer -> {
                 db.insert(writer, session(prefix, refTime, 0, 10));
                 db.insert(writer, session(prefix, refTime, 2, 5));
@@ -414,7 +410,7 @@ class TestSessionDb {
     void testCondenseMergesASessionInsideTheMergedOne(@TempDir final Path rootDir) {
         final KeyPrefix prefix = KeyPrefix.create("User1");
         final Instant refTime = Instant.parse("2025-12-01T00:00:00.000Z");
-        try (final SessionDb db = SessionDb.create(rootDir, BYTE_BUFFERS, DOC, false)) {
+        try (final SessionDb db = SessionDb.create(rootDir, DOC, false)) {
             db.write(writer -> {
                 db.insert(writer, session(prefix, refTime, 0, 10));
                 db.insert(writer, session(prefix, refTime, 2, 5));
@@ -447,7 +443,7 @@ class TestSessionDb {
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
         final InstantRange highRange;
         final InstantRange lowRange;
-        try (final SessionDb db = SessionDb.create(dbDir, BYTE_BUFFERS, DOC, false)) {
+        try (final SessionDb db = SessionDb.create(dbDir, DOC, false)) {
             highRange = insertData(db, i -> key, refTime, 100, 10);
             lowRange = insertData(db, i -> key, refTime, 10, -10);
         }

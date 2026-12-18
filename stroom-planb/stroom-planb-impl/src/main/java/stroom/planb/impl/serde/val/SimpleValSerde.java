@@ -16,34 +16,33 @@
 
 package stroom.planb.impl.serde.val;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.query.language.functions.Val;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.function.Consumer;
 
 public abstract class SimpleValSerde implements ValSerde {
 
-    private final ByteBuffer reusableWriteBuffer = ByteBuffer.allocateDirect(size());
-
     @Override
-    public final Val read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        return readVal(byteBuffer);
+    public final Val read(final Txn txn, final MemorySegment segment) {
+        return readVal(new SegmentReader(segment));
     }
 
     @Override
-    public final void write(final Txn<ByteBuffer> txn, final Val value, final Consumer<ByteBuffer> consumer) {
-        // We are in a single write transaction so should be able to reuse the same buffer again and again.
-        reusableWriteBuffer.clear();
-        writeVal(reusableWriteBuffer, value);
-        reusableWriteBuffer.flip();
-        consumer.accept(reusableWriteBuffer);
+    public final void write(final Txn txn, final Val value, final Consumer<MemorySegment> consumer) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, size());
+        writeVal(writer, value);
+        consumer.accept(writer.toSegment());
     }
 
-    abstract Val readVal(ByteBuffer byteBuffer);
+    abstract Val readVal(SegmentReader reader);
 
-    abstract void writeVal(ByteBuffer byteBuffer, Val val);
+    abstract void writeVal(SegmentWriter writer, Val val);
 
     abstract int size();
 }

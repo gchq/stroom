@@ -16,13 +16,19 @@
 
 package stroom.planb.impl.serde.hash;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 
+/// Hashes bytes with xxHash3 into hashes of a fixed length.
 public interface HashFactory {
 
+    /// @param bytes The bytes to hash.
+    /// @return The hash.
     Hash create(byte[] bytes);
 
-    Hash create(ByteBuffer byteBuffer);
+    /// @param segment The bytes to hash.
+    /// @return The hash, the same as [#create(byte[])] gives for the same bytes.
+    Hash create(MemorySegment segment);
 
+    /// @return How many bytes a hash takes.
     int hashLength();
 }

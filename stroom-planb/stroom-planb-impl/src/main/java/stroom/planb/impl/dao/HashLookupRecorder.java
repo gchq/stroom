@@ -18,7 +18,8 @@ package stroom.planb.impl.dao;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+
 
 public class HashLookupRecorder implements UsedLookupsRecorder {
 
@@ -32,12 +33,12 @@ public class HashLookupRecorder implements UsedLookupsRecorder {
     }
 
     @Override
-    public void recordUsed(final LmdbWriter writer, final ByteBuffer byteBuffer) {
-        usedLookupsDb.record(writer, byteBuffer);
+    public void recordUsed(final LmdbWriter writer, final MemorySegment segment) {
+        usedLookupsDb.record(writer, segment);
     }
 
     @Override
-    public void deleteUnused(final Txn<ByteBuffer> readTxn, final LmdbWriter writer) {
+    public void deleteUnused(final Txn readTxn, final LmdbWriter writer) {
         hashLookupDb.forEachHash(readTxn, hash -> {
             if (usedLookupsDb.isUnused(writer.getWriteTxn(), hash)) {
                 hashLookupDb.deleteByHash(writer.getWriteTxn(), hash);

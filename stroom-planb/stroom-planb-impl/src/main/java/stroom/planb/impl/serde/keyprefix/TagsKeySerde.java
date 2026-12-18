@@ -16,7 +16,9 @@
 
 package stroom.planb.impl.serde.keyprefix;
 
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
 import stroom.planb.impl.dao.LmdbWriter;
@@ -30,7 +32,7 @@ import stroom.query.language.functions.ValString;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -43,38 +45,34 @@ public class TagsKeySerde implements KeyPrefixSerde {
     private final UnsignedBytes uidUnsignedBytes = UnsignedBytesInstances.FOUR;
 
     private final UidLookupDb uidLookupDb;
-    private final ByteBuffers byteBuffers;
 
-    public TagsKeySerde(final UidLookupDb uidLookupDb,
-                        final ByteBuffers byteBuffers) {
+    public TagsKeySerde(final UidLookupDb uidLookupDb) {
         this.uidLookupDb = uidLookupDb;
-        this.byteBuffers = byteBuffers;
     }
 
     @Override
-    public KeyPrefix read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
+    public KeyPrefix read(final Txn txn, final MemorySegment segment) {
+        final SegmentReader reader = new SegmentReader(segment);
         final List<Tag> tags = new ArrayList<>();
         // The first 4 bytes gives us a lookup to the tag combination uid.
-        final long tagSetUid = getUid(byteBuffer);
-        final ByteBuffer tagSetByteBuffer = uidLookupDb.getValue(txn, tagSetUid);
+        final long tagSetUid = getUid(reader);
+        final SegmentReader tagSetReader = new SegmentReader(uidLookupDb.getValue(txn, tagSetUid));
 
         // Decompose the tag combination down into tag names.
         final List<Long> tagNameUids = new ArrayList<>();
-        while (tagSetByteBuffer.remaining() > 0) {
-            final long tagNameUid = getUid(tagSetByteBuffer);
+        while (tagSetReader.hasRemaining()) {
+            final long tagNameUid = getUid(tagSetReader);
             tagNameUids.add(tagNameUid);
         }
 
         // Read all the tag values.
         int i = 0;
-        while (byteBuffer.remaining() > 0) {
+        while (reader.hasRemaining()) {
             final long tagNameUid = tagNameUids.get(i);
-            final ByteBuffer tagNameByteBuffer = uidLookupDb.getValue(txn, tagNameUid);
-            final Val tagName = ValSerdeUtil.read(tagNameByteBuffer);
+            final Val tagName = ValSerdeUtil.read(uidLookupDb.getValue(txn, tagNameUid));
 
-            final long tagValueUid = getUid(byteBuffer);
-            final ByteBuffer tagValueByteBuffer = uidLookupDb.getValue(txn, tagValueUid);
-            final Val tagValue = ValSerdeUtil.read(tagValueByteBuffer);
+            final long tagValueUid = getUid(reader);
+            final Val tagValue = ValSerdeUtil.read(uidLookupDb.getValue(txn, tagValueUid));
             final Tag tag = new Tag(tagName.toString(), tagValue);
             tags.add(tag);
             i++;
@@ -92,111 +90,82 @@ public class TagsKeySerde implements KeyPrefixSerde {
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final KeyPrefix key, final Consumer<ByteBuffer> consumer) {
+    public void write(final Txn txn, final KeyPrefix key, final Consumer<MemorySegment> consumer) {
         final List<Tag> tags = sortTags(key);
 
         // Get a UID for the combination of tag names.
-        final long tagSetUid = byteBuffers.use(tags.size() * Integer.BYTES, tagSetByteBuffer -> {
-            for (final Tag tag : tags) {
-                final Val tagName = ValString.create(tag.getTagName());
-                ValSerdeUtil.write(tagName, byteBuffers, byteBuffer -> {
-                    uidLookupDb.put(txn, byteBuffer, uidByteBuffer -> {
-                        final long uid = UnsignedBytesInstances.ofLength(uidByteBuffer.remaining()).get(uidByteBuffer);
-                        putUid(tagSetByteBuffer, uid);
-                        return null;
-                    });
+        final SegmentWriter tagSetWriter = new SegmentWriter(Segments.HEAP_ALLOCATOR, tags.size() * Integer.BYTES);
+        for (final Tag tag : tags) {
+            final Val tagName = ValString.create(tag.getTagName());
+            ValSerdeUtil.write(tagName, value -> {
+                uidLookupDb.put(txn, value, uid -> {
+                    putUid(tagSetWriter, toUid(uid));
                     return null;
                 });
-            }
-            tagSetByteBuffer.flip();
+                return null;
+            });
+        }
 
-            // Get a UID for the tag combination.
-            return uidLookupDb.put(txn, tagSetByteBuffer, uidByteBuffer ->
-                    UnsignedBytesInstances.ofLength(uidByteBuffer.remaining()).get(uidByteBuffer));
-        });
+        // Get a UID for the tag combination.
+        final long tagSetUid = uidLookupDb.put(txn, tagSetWriter.toSegment(), TagsKeySerde::toUid);
 
-        byteBuffers.use(Integer.BYTES + (tags.size() * Integer.BYTES), keyByteBuffer -> {
-            putUid(keyByteBuffer, tagSetUid);
-            for (final Tag tag : tags) {
-                final Val tagValue = tag.getTagValue();
-                ValSerdeUtil.write(tagValue, byteBuffers, byteBuffer -> {
-                    uidLookupDb.put(txn, byteBuffer, uidByteBuffer -> {
-                        final long uid = UnsignedBytesInstances.ofLength(uidByteBuffer.remaining()).get(uidByteBuffer);
-                        putUid(keyByteBuffer, uid);
-                        return null;
-                    });
+        final SegmentWriter keyWriter = new SegmentWriter(Segments.HEAP_ALLOCATOR,
+                Integer.BYTES + (tags.size() * Integer.BYTES));
+        putUid(keyWriter, tagSetUid);
+        for (final Tag tag : tags) {
+            final Val tagValue = tag.getTagValue();
+            ValSerdeUtil.write(tagValue, value -> {
+                uidLookupDb.put(txn, value, uid -> {
+                    putUid(keyWriter, toUid(uid));
                     return null;
                 });
-            }
+                return null;
+            });
+        }
 
-            keyByteBuffer.flip();
-            consumer.accept(keyByteBuffer);
-        });
+        consumer.accept(keyWriter.toSegment());
     }
 
     @Override
-    public <R> R toBufferForGet(final Txn<ByteBuffer> txn,
-                                final KeyPrefix key,
-                                final Function<Optional<ByteBuffer>, R> function) {
+    public <R> R toKeyForGet(final Txn txn,
+                             final KeyPrefix key,
+                             final Function<Optional<MemorySegment>, R> function) {
         try {
             final List<Tag> tags = sortTags(key);
 
             // Get a UID for the combination of tag names.
-            final long tagSetUid = byteBuffers.use(tags.size() * Integer.BYTES,
-                    tagSetByteBuffer -> {
-                        for (final Tag tag : tags) {
-                            final Val tagName = ValString.create(tag.getTagName());
-                            ValSerdeUtil.write(tagName, byteBuffers, byteBuffer -> {
-                                uidLookupDb.get(txn, byteBuffer, optionalUidByteBuffer -> {
-                                    final ByteBuffer uidByteBuffer = optionalUidByteBuffer
-                                            .orElseThrow(KeyNotFoundException::new);
-                                    final long uid = UnsignedBytesInstances.ofLength(uidByteBuffer.remaining())
-                                            .get(uidByteBuffer);
-                                    putUid(tagSetByteBuffer, uid);
-                                    return null;
-                                });
-                                return null;
-                            });
-                        }
-                        tagSetByteBuffer.flip();
+            final SegmentWriter tagSetWriter = new SegmentWriter(Segments.HEAP_ALLOCATOR,
+                    tags.size() * Integer.BYTES);
+            for (final Tag tag : tags) {
+                final Val tagName = ValString.create(tag.getTagName());
+                putUid(tagSetWriter, getExistingUid(txn, tagName));
+            }
 
-                        // Get a UID for the tag combination.
-                        return uidLookupDb.get(txn, tagSetByteBuffer, optionalUidByteBuffer -> {
-                            final ByteBuffer uidByteBuffer = optionalUidByteBuffer
-                                    .orElseThrow(KeyNotFoundException::new);
-                            return UnsignedBytesInstances.ofLength(uidByteBuffer.remaining())
-                                    .get(uidByteBuffer);
-                        });
-                    });
+            // Get a UID for the tag combination.
+            final long tagSetUid = uidLookupDb.get(txn, tagSetWriter.toSegment(), optionalUid ->
+                    toUid(optionalUid.orElseThrow(KeyNotFoundException::new)));
 
-            return byteBuffers.use(Integer.BYTES + (tags.size() * Integer.BYTES),
-                    keyByteBuffer -> {
-                        putUid(keyByteBuffer, tagSetUid);
-                        for (final Tag tag : tags) {
-                            final Val tagValue = tag.getTagValue();
-                            ValSerdeUtil.write(tagValue, byteBuffers, byteBuffer -> {
-                                uidLookupDb.get(txn, byteBuffer, optionalUidByteBuffer -> {
-                                    final ByteBuffer uidByteBuffer = optionalUidByteBuffer
-                                            .orElseThrow(KeyNotFoundException::new);
-                                    final long uid = UnsignedBytesInstances.ofLength(uidByteBuffer.remaining())
-                                            .get(uidByteBuffer);
-                                    putUid(keyByteBuffer, uid);
-                                    return null;
-                                });
-                                return null;
-                            });
-                        }
+            final SegmentWriter keyWriter = new SegmentWriter(Segments.HEAP_ALLOCATOR,
+                    Integer.BYTES + (tags.size() * Integer.BYTES));
+            putUid(keyWriter, tagSetUid);
+            for (final Tag tag : tags) {
+                putUid(keyWriter, getExistingUid(txn, tag.getTagValue()));
+            }
 
-                        keyByteBuffer.flip();
-                        return function.apply(Optional.of(keyByteBuffer));
-                    });
+            return function.apply(Optional.of(keyWriter.toSegment()));
         } catch (final KeyNotFoundException e) {
             return function.apply(Optional.empty());
         }
     }
 
+    private long getExistingUid(final Txn txn, final Val val) {
+        return ValSerdeUtil.write(val, value ->
+                uidLookupDb.get(txn, value, optionalUid ->
+                        toUid(optionalUid.orElseThrow(KeyNotFoundException::new))));
+    }
+
     @Override
-    public boolean usesLookup(final ByteBuffer byteBuffer) {
+    public boolean usesLookup(final MemorySegment segment) {
         return true;
     }
 
@@ -206,22 +175,27 @@ public class TagsKeySerde implements KeyPrefixSerde {
             final UidLookupRecorder uidLookupRecorder = new UidLookupRecorder(env, uidLookupDb);
 
             @Override
-            public void recordUsed(final LmdbWriter writer, final ByteBuffer byteBuffer) {
+            public void recordUsed(final LmdbWriter writer, final MemorySegment segment) {
+                // Copy the key first: recording puts in the write txn, which would end the life of
+                // LMDB's own memory.
+                final SegmentReader reader = new SegmentReader(Segments.heapCopy(segment));
+
                 // The first 4 bytes gives us a lookup to the tag combination uid.
-                final long tagSetUid = getUid(byteBuffer);
+                final long tagSetUid = getUid(reader);
                 uidLookupRecorder.recordUsed(writer, tagSetUid);
 
-                final ByteBuffer tagSetByteBuffer = uidLookupDb.getValue(writer.getWriteTxn(), tagSetUid);
+                final SegmentReader tagSetReader = new SegmentReader(
+                        Segments.heapCopy(uidLookupDb.getValue(writer.getWriteTxn(), tagSetUid)));
 
                 // Remember each tag name used.
-                while (tagSetByteBuffer.remaining() > 0) {
-                    final long tagNameUid = getUid(tagSetByteBuffer);
+                while (tagSetReader.hasRemaining()) {
+                    final long tagNameUid = getUid(tagSetReader);
                     uidLookupRecorder.recordUsed(writer, tagNameUid);
                 }
 
                 // Remember all the tag values.
-                while (byteBuffer.remaining() > 0) {
-                    final long tagValueUid = getUid(byteBuffer);
+                while (reader.hasRemaining()) {
+                    final long tagValueUid = getUid(reader);
                     uidLookupRecorder.recordUsed(writer, tagValueUid);
                 }
 
@@ -229,18 +203,22 @@ public class TagsKeySerde implements KeyPrefixSerde {
             }
 
             @Override
-            public void deleteUnused(final Txn<ByteBuffer> readTxn, final LmdbWriter writer) {
+            public void deleteUnused(final Txn readTxn, final LmdbWriter writer) {
                 uidLookupRecorder.deleteUnused(readTxn, writer);
             }
         };
     }
 
-    private void putUid(final ByteBuffer byteBuffer, final long uid) {
-        uidUnsignedBytes.put(byteBuffer, uid);
+    private void putUid(final SegmentWriter writer, final long uid) {
+        writer.writeUnsigned(uid, uidUnsignedBytes.length());
     }
 
-    private long getUid(final ByteBuffer byteBuffer) {
-        return uidUnsignedBytes.get(byteBuffer);
+    private long getUid(final SegmentReader reader) {
+        return reader.readUnsigned(uidUnsignedBytes.length());
+    }
+
+    private static long toUid(final MemorySegment uid) {
+        return Segments.getUnsigned(uid, 0, Math.toIntExact(uid.byteSize()));
     }
 
     private static class KeyNotFoundException extends RuntimeException {

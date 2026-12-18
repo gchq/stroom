@@ -16,9 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.meta.shared.Meta;
 import stroom.planb.impl.PlanBConstants;
 import stroom.planb.impl.PlanBDocCache;
@@ -59,8 +56,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestStage1PipelineRouting {
 
-    private static final ByteBufferFactory BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     @Test
     void testShardKeyRouter() {
@@ -138,8 +133,6 @@ class TestStage1PipelineRouting {
         // Instantiate PlanBStreamWriterFactory
         final BatchDestination batchPublisher = new DefaultBatchDestination();
         final PlanBStreamWriterFactory shardWriters = new PlanBStreamWriterFactory(
-                BYTE_BUFFERS,
-                BYTE_BUFFER_FACTORY,
                 planBPaths,
                 batchPublisher,
                 new SharedFileStorePartDestination(),
@@ -208,8 +201,6 @@ class TestStage1PipelineRouting {
 
         final BatchDestination batchPublisher = new DefaultBatchDestination();
         final PlanBStreamWriterFactory shardWriters = new PlanBStreamWriterFactory(
-                BYTE_BUFFERS,
-                BYTE_BUFFER_FACTORY,
                 planBPaths,
                 batchPublisher,
                 new SharedFileStorePartDestination(),
@@ -253,8 +244,6 @@ class TestStage1PipelineRouting {
 
         final BatchDestination batchPublisher = new DefaultBatchDestination();
         final PlanBStreamWriterFactory shardWriters = new PlanBStreamWriterFactory(
-                BYTE_BUFFERS,
-                BYTE_BUFFER_FACTORY,
                 planBPaths,
                 batchPublisher,
                 new SharedFileStorePartDestination(),
@@ -298,8 +287,6 @@ class TestStage1PipelineRouting {
 
         final FileTransferClient fileTransferClient = Mockito.mock(FileTransferClient.class);
         new PlanBStreamWriterFactory(
-                BYTE_BUFFERS,
-                BYTE_BUFFER_FACTORY,
                 planBPaths,
                 new DefaultBatchDestination(),
                 new SharedFileStorePartDestination(),

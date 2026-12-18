@@ -16,8 +16,9 @@
 
 package stroom.planb.impl.serde.valtime;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.serde.time.TimeSerde;
 import stroom.planb.impl.serde.val.ValSerdeUtil;
 import stroom.query.language.functions.Val;
@@ -25,39 +26,33 @@ import stroom.query.language.functions.ValString;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.time.Instant;
 import java.util.function.Consumer;
 
 public class StringValTimeSerde implements ValTimeSerde {
 
-    private final ByteBuffers byteBuffers;
     private final TimeSerde timeSerde;
 
-    public StringValTimeSerde(final ByteBuffers byteBuffers,
-                              final TimeSerde timeSerde) {
-        this.byteBuffers = byteBuffers;
+    public StringValTimeSerde(final TimeSerde timeSerde) {
         this.timeSerde = timeSerde;
     }
 
     @Override
-    public ValTime read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        final ByteBuffer valSlice = byteBuffer.slice(0, byteBuffer.remaining() - timeSerde.getSize());
-        final ByteBuffer timeSlice = byteBuffer.slice(byteBuffer.remaining() - timeSerde.getSize(),
-                timeSerde.getSize());
-        final Val val = ValString.create(ByteBufferUtils.toString(valSlice));
-        final Instant insertTime = timeSerde.read(timeSlice);
+    public ValTime read(final Txn txn, final MemorySegment segment) {
+        final long valLength = segment.byteSize() - timeSerde.getSize();
+        final Val val = ValString.create(new SegmentReader(segment.asSlice(0, valLength)).readUtf8Rest());
+        final Instant insertTime = timeSerde.read(new SegmentReader(segment.asSlice(valLength,
+                timeSerde.getSize())));
         return new ValTime(val, insertTime);
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final ValTime value, final Consumer<ByteBuffer> consumer) {
+    public void write(final Txn txn, final ValTime value, final Consumer<MemorySegment> consumer) {
         final byte[] bytes = ValSerdeUtil.getBytes(value.val());
-        byteBuffers.use(bytes.length + timeSerde.getSize(), byteBuffer -> {
-            byteBuffer.put(bytes);
-            timeSerde.write(byteBuffer, value.insertTime());
-            byteBuffer.flip();
-            consumer.accept(byteBuffer);
-        });
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, bytes.length + timeSerde.getSize());
+        writer.writeBytes(bytes);
+        timeSerde.write(writer, value.insertTime());
+        consumer.accept(writer.toSegment());
     }
 }

@@ -16,9 +16,6 @@
 
 package stroom.planb.impl.fs;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.cluster.lock.api.ClusterLockService;
 import stroom.meta.shared.Meta;
 import stroom.node.api.NodeInfo;
@@ -96,8 +93,6 @@ import static org.mockito.Mockito.when;
  */
 class TestSharedFileStoreTraceRoundTrip {
 
-    private static final ByteBufferFactory BYTE_BUFFER_FACTORY = new ByteBufferFactoryImpl();
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(BYTE_BUFFER_FACTORY);
 
     private static final int SHARD_COUNT = 2;
     private static final String NODE_NAME = "test-node";
@@ -291,8 +286,6 @@ class TestSharedFileStoreTraceRoundTrip {
 
     private void writeStream(final PlanBDoc doc, final Consumer<PlanBStreamWriter> work) {
         final PlanBStreamWriterFactory factory = new PlanBStreamWriterFactory(
-                BYTE_BUFFERS,
-                BYTE_BUFFER_FACTORY,
                 planBPaths,
                 new DefaultBatchDestination(),
                 new SharedFileStorePartDestination(),
@@ -307,10 +300,8 @@ class TestSharedFileStoreTraceRoundTrip {
         when(planBDocCache.getAll()).thenReturn(List.of(doc));
 
         final SharedFileStorePublisher publisher =
-                new SharedFileStorePublisher(nodeInfo, BYTE_BUFFERS, BYTE_BUFFER_FACTORY, planBPaths);
+                new SharedFileStorePublisher(nodeInfo, planBPaths);
         final MergeStrategy holdingStrategy = new HoldingAreaMergeStrategy(
-                BYTE_BUFFERS,
-                BYTE_BUFFER_FACTORY,
                 () -> planBConfig,
                 planBPaths,
                 publisher,
@@ -352,8 +343,6 @@ class TestSharedFileStoreTraceRoundTrip {
     private ShardManager shardManager() {
         if (shardManager == null) {
             shardManager = new ShardManager(
-                    BYTE_BUFFERS,
-                    BYTE_BUFFER_FACTORY,
                     planBDocCache,
                     null,
                     nodeInfo,

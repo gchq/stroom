@@ -16,9 +16,6 @@
 
 package stroom.planb.impl.data.shard;
 
-import stroom.bytebuffer.impl6.ByteBufferFactory;
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentNotFoundException;
 import stroom.planb.impl.PlanBConfig;
@@ -74,10 +71,7 @@ class TestShardManager {
                 .build();
         final PlanBDocCache planBDocCache = Mockito.mock(PlanBDocCache.class);
         Mockito.when(planBDocCache.get(Mockito.any(String.class))).thenReturn(doc);
-        final ByteBufferFactory byteBufferFactory = new ByteBufferFactoryImpl();
         final ShardManager shardManager = new ShardManager(
-                new ByteBuffers(byteBufferFactory),
-                byteBufferFactory,
                 planBDocCache,
                 Mockito.mock(PlanBDocStore.class),
                 null,
@@ -195,10 +189,7 @@ class TestShardManager {
     private ShardManager createShardManager(final Path tempDir,
                                             final PlanBDocStore docStore,
                                             final PlanBDocCache planBDocCache) {
-        final ByteBufferFactory byteBufferFactory = new ByteBufferFactoryImpl();
         return new ShardManager(
-                new ByteBuffers(byteBufferFactory),
-                byteBufferFactory,
                 planBDocCache,
                 docStore,
                 null,

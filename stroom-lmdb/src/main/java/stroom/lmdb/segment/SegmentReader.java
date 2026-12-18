@@ -97,6 +97,16 @@ public final class SegmentReader {
         return value;
     }
 
+    /// @return The next four bytes as a big-endian float, as [java.nio.ByteBuffer#getFloat] reads it.
+    public float readFloat() {
+        return Float.intBitsToFloat(readInt());
+    }
+
+    /// @return The next eight bytes as a big-endian double, as [java.nio.ByteBuffer#getDouble] reads it.
+    public double readDouble() {
+        return Double.longBitsToDouble(readLong());
+    }
+
     /// Reads an unsigned big-endian number of 0 to 8 bytes, as
     /// [stroom.lmdb.serde.UnsignedBytes] writes them.
     ///

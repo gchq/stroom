@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.entity.shared.ExpressionCriteria;
@@ -83,7 +81,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -95,7 +92,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestTemporalStateDb {
 
     private static final int ITERATIONS = 100;
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(new ByteBufferFactoryImpl());
     private static final TemporalStateSettings BASIC_SETTINGS = new TemporalStateSettings
             .Builder()
             .maxStoreSize(ByteSize.ofGibibytes(100).getBytes())
@@ -166,7 +162,6 @@ class TestTemporalStateDb {
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
         try (final TemporalStateDb db = TemporalStateDb.create(
                 tempDir,
-                BYTE_BUFFERS,
                 DOC,
                 true)) {
             assertThat(db.count()).isEqualTo(100);
@@ -225,11 +220,8 @@ class TestTemporalStateDb {
 
         final String path = rootDir.toAbsolutePath().toString();
         final PlanBConfig planBConfig = new PlanBConfig(path);
-        final ByteBufferFactoryImpl byteBufferFactory = new ByteBufferFactoryImpl();
 
         final ShardManager shardManager = new ShardManager(
-                new ByteBuffers(byteBufferFactory),
-                byteBufferFactory,
                 planBDocCache,
                 planBDocStore,
                 null,
@@ -308,7 +300,7 @@ class TestTemporalStateDb {
     }
 
     private long shardEnvEntryCount(final ShardManager shardManager) {
-        return shardManager.get(MAP_NAME, db -> ((AbstractDb<?, ?>) db).getInfo().env().stat().entries);
+        return shardManager.get(MAP_NAME, db -> ((AbstractDb<?, ?>) db).getInfo().env().stat().entries());
     }
 
     private void writePart(final MergeProcessor mergeProcessor, final KeyPrefix keyName) {
@@ -338,7 +330,7 @@ class TestTemporalStateDb {
     void testGetState(@TempDir final Path tempDir) {
         final KeyPrefix name = KeyPrefix.create("test");
         final Instant effectiveTime = Instant.parse("2000-01-01T00:00:00.000Z");
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, DOC, false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, DOC, false)) {
             db.write(writer -> {
                 final TemporalKey k = TemporalKey
                         .builder()
@@ -352,7 +344,6 @@ class TestTemporalStateDb {
 
         try (final TemporalStateDb db = TemporalStateDb.create(
                 tempDir,
-                BYTE_BUFFERS,
                 DOC,
                 true)) {
             assertThat(db.count()).isEqualTo(1);
@@ -372,7 +363,7 @@ class TestTemporalStateDb {
                         .keyType(KeyType.TERMINATED_STRING)
                         .build())
                 .build());
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc, false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc, false)) {
             db.write(writer -> {
                 // "a" sorts just below "b" and has entries at every time; "c" just above it.
                 for (int hour = 0; hour <= 5; hour++) {
@@ -387,7 +378,7 @@ class TestTemporalStateDb {
             });
         }
 
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, doc, true)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, doc, true)) {
             // Before the key's first entry: nothing, not "a"'s entry just below.
             assertThat(getStateValue(db, "b", t0)).isNull();
             assertThat(getStateValue(db, "b", t0.plusSeconds(3599))).isNull();
@@ -503,7 +494,7 @@ class TestTemporalStateDb {
         testWrite(dbPath1);
         testWrite(dbPath2);
 
-        try (final TemporalStateDb db = TemporalStateDb.create(dbPath1, BYTE_BUFFERS, DOC, false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(dbPath1, DOC, false)) {
             db.merge(dbPath2);
         }
     }
@@ -515,7 +506,7 @@ class TestTemporalStateDb {
 
         testWrite(dbPath);
 
-        try (final TemporalStateDb db = TemporalStateDb.create(dbPath, BYTE_BUFFERS, DOC, false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(dbPath, DOC, false)) {
             assertThat(db.count()).isEqualTo(100);
             db.condense(Instant.now());
             db.runRetention(Instant.MIN, true);
@@ -532,7 +523,7 @@ class TestTemporalStateDb {
         Files.createDirectory(dbPath);
 
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
-        try (final TemporalStateDb db = TemporalStateDb.create(dbPath, BYTE_BUFFERS, DOC, false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(dbPath, DOC, false)) {
             insertData(db, refTime, KeyPrefix.create("TEST_KEY"), "test", 100, 60 * 60 * 24);
             insertData(db, refTime, KeyPrefix.create("TEST_KEY2"), "test2", 100, 60 * 60 * 24);
             insertData(db, refTime, KeyPrefix.create("TEST_KEY"), "test", 10, -60 * 60 * 24);
@@ -556,7 +547,7 @@ class TestTemporalStateDb {
         Files.createDirectory(dbPath);
 
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
-        try (final TemporalStateDb db = TemporalStateDb.create(dbPath, BYTE_BUFFERS, DOC, false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(dbPath, DOC, false)) {
             final String prefix = StringUtils.repeat('T', 400);
             for (int i = 0; i < 10000; i++) {
                 insertData(db, refTime, KeyPrefix.create(prefix + i), "test", 100, 60 * 60 * 24);
@@ -576,7 +567,7 @@ class TestTemporalStateDb {
         Files.createDirectory(dbPath);
 
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
-        try (final TemporalStateDb db = TemporalStateDb.create(dbPath, BYTE_BUFFERS, DOC, false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(dbPath, DOC, false)) {
 
             for (int i = 0; i < 10000; i++) {
                 final String prefix = StringUtils.repeat('T', i);
@@ -605,7 +596,7 @@ class TestTemporalStateDb {
 //
 //        for (int j = 0; j < 100; j++) {
 //            Files.createDirectories(src);
-//            try (final TemporalStateDb db = TemporalStateDb.create(src, BYTE_BUFFERS, DOC, false)) {
+//            try (final TemporalStateDb db = TemporalStateDb.create(src, DOC, false)) {
 //                for (int i = 100; i < 400; i++) {
 //                    final String prefix = StringUtils.repeat('T', i);
 //                    insertData(db, refTime1, KeyPrefix.create(prefix + i), prefix, 100, 60 * 60 * 24);
@@ -615,7 +606,7 @@ class TestTemporalStateDb {
 //            }
 //
 //            Files.createDirectories(dest);
-//            try (final TemporalStateDb db = TemporalStateDb.create(dest, BYTE_BUFFERS, DOC, false)) {
+//            try (final TemporalStateDb db = TemporalStateDb.create(dest, DOC, false)) {
 //                db.merge(src);
 //
 //                for (int i = 0; i < 100; i++) {
@@ -636,7 +627,7 @@ class TestTemporalStateDb {
 //    }
     private void testWrite(final Path dbDir) {
         final Instant refTime = Instant.parse("2000-01-01T00:00:00.000Z");
-        try (final TemporalStateDb db = TemporalStateDb.create(dbDir, BYTE_BUFFERS, DOC, false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(dbDir, DOC, false)) {
             insertData(db, refTime, KeyPrefix.create("TEST_KEY"), "test", 100, 10);
         }
     }
@@ -646,7 +637,7 @@ class TestTemporalStateDb {
                            final int insertRows,
                            final Function<Integer, TemporalKey> keyFunction,
                            final Function<Integer, Val> valueFunction) {
-        try (final TemporalStateDb db = TemporalStateDb.create(dbDir, BYTE_BUFFERS, getDoc(settings), false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(dbDir, getDoc(settings), false)) {
             insertData(db, insertRows, keyFunction, valueFunction);
         }
     }
@@ -669,7 +660,7 @@ class TestTemporalStateDb {
                                 final int rows,
                                 final Function<Integer, TemporalKey> keyFunction,
                                 final Function<Integer, Val> valueFunction) {
-        try (final TemporalStateDb db = TemporalStateDb.create(dbDir, BYTE_BUFFERS, getDoc(settings), true)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(dbDir, getDoc(settings), true)) {
             for (int i = 0; i < rows; i++) {
                 final TemporalKey key = keyFunction.apply(i);
                 final TemporalState temporalState = db.getState(new TemporalStateRequest(key));

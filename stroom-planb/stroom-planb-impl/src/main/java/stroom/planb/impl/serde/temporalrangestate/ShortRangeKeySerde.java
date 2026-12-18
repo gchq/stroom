@@ -16,8 +16,9 @@
 
 package stroom.planb.impl.serde.temporalrangestate;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
 import stroom.planb.impl.data.value.TemporalRangeState.Key;
@@ -25,7 +26,7 @@ import stroom.planb.impl.serde.time.TimeSerde;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -35,68 +36,59 @@ public class ShortRangeKeySerde implements TemporalRangeKeySerde {
 
     private static final UnsignedBytes UNSIGNED_BYTES = UnsignedBytesInstances.ofLength(2);
 
-    private final ByteBuffer reusableWriteBuffer;
-    private final ByteBuffers byteBuffers;
     private final TimeSerde timeSerde;
     private final int length;
 
-    public ShortRangeKeySerde(final ByteBuffers byteBuffers, final TimeSerde timeSerde) {
-        this.byteBuffers = byteBuffers;
+    public ShortRangeKeySerde(final TimeSerde timeSerde) {
         this.timeSerde = timeSerde;
         length = Short.BYTES + Short.BYTES + timeSerde.getSize();
-        reusableWriteBuffer = ByteBuffer.allocateDirect(length);
     }
 
     @Override
-    public Key read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
-        final long start = UNSIGNED_BYTES.get(byteBuffer);
-        final long end = UNSIGNED_BYTES.get(byteBuffer);
-        final Instant effectiveTime = timeSerde.read(byteBuffer);
+    public Key read(final Txn txn, final MemorySegment segment) {
+        final SegmentReader reader = new SegmentReader(segment);
+        final long start = reader.readUnsigned(UNSIGNED_BYTES.length());
+        final long end = reader.readUnsigned(UNSIGNED_BYTES.length());
+        final Instant effectiveTime = timeSerde.read(reader);
         return new Key(start, end, effectiveTime);
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final Key key, final Consumer<ByteBuffer> consumer) {
-//        byteBuffers.use(Byte.BYTES, byteBuffer -> {
-//            byteBuffer.put(getByte(value));
-//            byteBuffer.flip();
-//            consumer.accept(byteBuffer);
-//        });
-
-        // We are in a single write transaction so should be able to reuse the same buffer again and again.
-        reusableWriteBuffer.clear();
-        writeShort(key.getKeyStart(), reusableWriteBuffer);
-        writeShort(key.getKeyEnd(), reusableWriteBuffer);
-        timeSerde.write(reusableWriteBuffer, key.getTime());
-        reusableWriteBuffer.flip();
-        consumer.accept(reusableWriteBuffer);
+    public void write(final Txn txn, final Key key, final Consumer<MemorySegment> consumer) {
+        consumer.accept(toSegment(key));
     }
 
     @Override
-    public <R> R toBufferForGet(final Txn<ByteBuffer> txn,
-                                final Key key,
-                                final Function<Optional<ByteBuffer>, R> function) {
-        return byteBuffers.use(length, byteBuffer -> {
-            writeShort(key.getKeyStart(), byteBuffer);
-            writeShort(key.getKeyEnd(), byteBuffer);
-            timeSerde.write(byteBuffer, key.getTime());
-            byteBuffer.flip();
-            return function.apply(Optional.of(byteBuffer));
-        });
+    public <R> R toKeyForGet(final Txn txn,
+                             final Key key,
+                             final Function<Optional<MemorySegment>, R> function) {
+        return function.apply(Optional.of(toSegment(key)));
     }
 
     @Override
-    public <R> R toKeyStart(final long key, final Function<ByteBuffer, R> function) {
-        return byteBuffers.use(length, byteBuffer -> {
-            writeShort(key, byteBuffer);
-            // Fill the end and time slots with 0xFF so the key sorts after every stored key with this start.
-            ByteBufferUtils.padMax(byteBuffer, Short.BYTES + timeSerde.getSize());
-            byteBuffer.flip();
-            return function.apply(byteBuffer);
-        });
+    public <R> R toKeyStart(final long key, final Function<MemorySegment, R> function) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, length);
+        writeShort(key, writer);
+        // Fill the end and time slots with 0xFF so the key sorts after every stored key with this start.
+        padMax(writer, Short.BYTES + timeSerde.getSize());
+        return function.apply(writer.toSegment());
     }
 
-    private void writeShort(final long l, final ByteBuffer byteBuffer) {
-        UNSIGNED_BYTES.put(byteBuffer, l);
+    private MemorySegment toSegment(final Key key) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR, length);
+        writeShort(key.getKeyStart(), writer);
+        writeShort(key.getKeyEnd(), writer);
+        timeSerde.write(writer, key.getTime());
+        return writer.toSegment();
+    }
+
+    private void writeShort(final long l, final SegmentWriter writer) {
+        writer.writeUnsigned(l, UNSIGNED_BYTES.length());
+    }
+
+    private static void padMax(final SegmentWriter writer, final int length) {
+        for (int i = 0; i < length; i++) {
+            writer.writeByte((byte) 0xFF);
+        }
     }
 }

@@ -34,7 +34,7 @@ import org.lmdbjava.Dbi;
 import org.lmdbjava.KeyRange;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -42,14 +42,14 @@ import java.util.function.Predicate;
 
 public class PlanBSearchHelper {
 
-    public static void search(final Txn<ByteBuffer> readTxn,
+    public static void search(final Txn readTxn,
                               final ExpressionCriteria criteria,
                               final FieldIndex fieldIndex,
                               final DateTimeSettings dateTimeSettings,
                               final ExpressionPredicateFactory expressionPredicateFactory,
                               final ValuesConsumer consumer,
                               final ValuesExtractor valuesExtractor,
-                              final Dbi<ByteBuffer> dbi) {
+                              final Dbi dbi) {
         // Ensure we have fields for all expression criteria.
         final List<String> fields = ExpressionUtil.fields(criteria.getExpression());
         fields.forEach(fieldIndex::create);
@@ -78,7 +78,7 @@ public class PlanBSearchHelper {
         };
     }
 
-    public record Context(Txn<ByteBuffer> readTxn, ByteBuffer key, ByteBuffer val) {
+    public record Context(Txn readTxn, MemorySegment key, MemorySegment val) {
 
     }
 
@@ -120,6 +120,6 @@ public class PlanBSearchHelper {
 
     public interface ValuesExtractor {
 
-        Values apply(Txn<ByteBuffer> readTxn, ByteBuffer key, ByteBuffer value);
+        Values apply(Txn readTxn, MemorySegment key, MemorySegment value);
     }
 }

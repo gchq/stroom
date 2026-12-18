@@ -22,7 +22,6 @@ import stroom.util.logging.LambdaLoggerFactory;
 import org.lmdbjava.Env;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
@@ -30,16 +29,16 @@ public class LmdbWriter implements AutoCloseable {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LmdbWriter.class);
 
-    private final Env<ByteBuffer> env;
+    private final Env env;
     private final ReentrantLock dbCommitLock;
-    private final Consumer<Txn<ByteBuffer>> commitListener;
+    private final Consumer<Txn> commitListener;
     private final ReentrantLock writeTxnLock;
-    private Txn<ByteBuffer> writeTxn;
+    private Txn writeTxn;
     private int changeCount = 0;
 
-    public LmdbWriter(final Env<ByteBuffer> env,
+    public LmdbWriter(final Env env,
                       final ReentrantLock dbCommitLock,
-                      final Consumer<Txn<ByteBuffer>> commitListener,
+                      final Consumer<Txn> commitListener,
                       final ReentrantLock writeTxnLock) {
         this.env = env;
         this.dbCommitLock = dbCommitLock;
@@ -59,7 +58,7 @@ public class LmdbWriter implements AutoCloseable {
      * {@code Txn$NotReadyException}. A loop that commits per item must therefore call this again on
      * each iteration rather than hoisting it.</p>
      */
-    public Txn<ByteBuffer> getWriteTxn() {
+    public Txn getWriteTxn() {
         if (writeTxn == null) {
             writeTxn = env.txnWrite();
         }

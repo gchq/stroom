@@ -16,8 +16,9 @@
 
 package stroom.planb.impl.serde.temporalkey;
 
-import stroom.bytebuffer.ByteBufferUtils;
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.dao.Db;
 import stroom.planb.impl.dao.HashLookupDb;
 import stroom.planb.impl.dao.PlanBEnv;
@@ -37,7 +38,8 @@ import stroom.util.logging.LambdaLoggerFactory;
 
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Optional;
@@ -54,121 +56,113 @@ public class VariableKeySerde implements TemporalKeySerde {
     private final int uidLookupThreshold;
     private final UidLookupDb uidLookupDb;
     private final HashLookupDb hashLookupDb;
-    private final ByteBuffers byteBuffers;
     private final TimeSerde timeSerde;
 
     public VariableKeySerde(final PlanBDocument doc,
                             final UidLookupDb uidLookupDb,
                             final HashLookupDb hashLookupDb,
-                            final ByteBuffers byteBuffers,
                             final TimeSerde timeSerde) {
         this.doc = doc;
         this.uidLookupDb = uidLookupDb;
         this.hashLookupDb = hashLookupDb;
-        this.byteBuffers = byteBuffers;
         this.timeSerde = timeSerde;
         uidLookupThreshold = 32 + timeSerde.getSize();
     }
 
     @Override
-    public TemporalKey read(final Txn<ByteBuffer> txn, final ByteBuffer byteBuffer) {
+    public TemporalKey read(final Txn txn, final MemorySegment segment) {
         try {
-            // Make sure the buffer we are reading contains what we expect it to.
+            // Make sure the segment we are reading contains what we expect it to.
             // TODO : We can remove this code when we have diagnosed the issue.
-            checkBuffer(byteBuffer.duplicate());
+            checkSegment(segment);
 
-            // Slice off the end to get the effective time.
-            final ByteBuffer timeSlice = byteBuffer.slice(byteBuffer.remaining() - timeSerde.getSize(),
-                    timeSerde.getSize());
-            final Instant time = timeSerde.read(timeSlice);
+            // The time is at the end.
+            final Instant time = timeSerde.read(new SegmentReader(segment)
+                    .offset(segment.byteSize() - timeSerde.getSize()));
 
             // Slice off the name.
-            final ByteBuffer nameSlice = getPrefixSlice(byteBuffer);
+            final SegmentReader nameReader = new SegmentReader(getPrefixSlice(segment));
 
             // Read the variable type.
             final VariableValType valType =
-                    VariableValType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(nameSlice.get());
+                    VariableValType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(nameReader.readByte());
             final Val val = switch (valType) {
                 case DIRECT -> {
                     // Read direct.
-                    yield ValSerdeUtil.read(nameSlice);
+                    yield ValSerdeUtil.read(nameReader);
                 }
                 case UID_LOOKUP -> {
                     // Read via UID lookup.
-                    final ByteBuffer valueByteBuffer = uidLookupDb.getValue(txn, nameSlice);
-                    yield ValSerdeUtil.read(valueByteBuffer);
+                    final MemorySegment value = uidLookupDb.getValue(txn, nameReader.readRest());
+                    yield ValSerdeUtil.read(value);
                 }
                 case HASH_LOOKUP -> {
                     // Read via hash lookup.
-                    final ByteBuffer valueByteBuffer = hashLookupDb.getValue(txn, nameSlice);
-                    yield ValSerdeUtil.read(valueByteBuffer);
+                    final MemorySegment value = hashLookupDb.getValue(txn, nameReader.readRest());
+                    yield ValSerdeUtil.read(value);
                 }
             };
 
             return new TemporalKey(KeyPrefix.create(val), time);
         } catch (final RuntimeException e) {
             throw new RuntimeException("Unexpected " + e.getMessage() + " reading " +
-                                       Arrays.toString(ByteBufferUtils.getBytes(byteBuffer)), e);
+                                       Arrays.toString(Segments.toBytes(segment)), e);
         }
     }
 
-    private ByteBuffer getPrefixSlice(final ByteBuffer byteBuffer) {
+    private MemorySegment getPrefixSlice(final MemorySegment segment) {
         // Slice off the name.
-        return byteBuffer.slice(0, byteBuffer.remaining() - timeSerde.getSize());
+        return segment.asSlice(0, segment.byteSize() - timeSerde.getSize());
     }
 
     @Override
-    public void write(final Txn<ByteBuffer> txn, final TemporalKey key, final Consumer<ByteBuffer> consumer) {
-        final Addition prefix = new Addition(1, bb -> bb.put(VariableValType.DIRECT.getPrimitiveValue()));
-        final Addition suffix = new Addition(timeSerde.getSize(), bb -> timeSerde.write(bb, key.getTime()));
+    public void write(final Txn txn, final TemporalKey key, final Consumer<MemorySegment> consumer) {
+        final Addition prefix = new Addition(1, writer -> writer.writeByte(VariableValType.DIRECT.getPrimitiveValue()));
+        final Addition suffix = new Addition(timeSerde.getSize(), writer -> timeSerde.write(writer, key.getTime()));
 
-        ValSerdeUtil.write(key.getPrefix().getVal(), byteBuffers, valueByteBuffer -> {
-            if (valueByteBuffer.remaining() > USE_HASH_LOOKUP_THRESHOLD) {
+        ValSerdeUtil.write(key.getPrefix().getVal(), value -> {
+            if (value.byteSize() > USE_HASH_LOOKUP_THRESHOLD) {
                 // We are going to store as a lookup so take off the variable type prefix.
-                final ByteBuffer valueSlice = getValueSlice(valueByteBuffer);
-                hashLookupDb.put(txn, valueSlice, idByteBuffer -> {
-                    byteBuffers.use(1 + idByteBuffer.remaining() + timeSerde.getSize(), prefixedBuffer -> {
-                        // Add the variable type prefix to the lookup id.
-                        prefixedBuffer.put(VariableValType.HASH_LOOKUP.getPrimitiveValue());
-                        prefixedBuffer.put(idByteBuffer);
-                        timeSerde.write(prefixedBuffer, key.getTime());
-                        prefixedBuffer.flip();
-                        consumer.accept(checkBuffer(prefixedBuffer));
-                    });
+                hashLookupDb.put(txn, getValueSlice(value), id -> {
+                    consumer.accept(checkSegment(prefixedId(VariableValType.HASH_LOOKUP, id, key)));
                     return null;
                 });
-            } else if (valueByteBuffer.remaining() > uidLookupThreshold) {
+            } else if (value.byteSize() > uidLookupThreshold) {
                 // We are going to store as a lookup so take off the variable type prefix.
-                final ByteBuffer valueSlice = getValueSlice(valueByteBuffer);
-                uidLookupDb.put(txn, valueSlice, idByteBuffer -> {
-                    byteBuffers.use(1 + idByteBuffer.remaining() + timeSerde.getSize(), prefixedBuffer -> {
-                        // Add the variable type prefix to the lookup id.
-                        prefixedBuffer.put(VariableValType.UID_LOOKUP.getPrimitiveValue());
-                        prefixedBuffer.put(idByteBuffer);
-                        timeSerde.write(prefixedBuffer, key.getTime());
-                        prefixedBuffer.flip();
-                        consumer.accept(checkBuffer(prefixedBuffer));
-                    });
+                uidLookupDb.put(txn, getValueSlice(value), id -> {
+                    consumer.accept(checkSegment(prefixedId(VariableValType.UID_LOOKUP, id, key)));
                     return null;
                 });
             } else {
-                // We have already added the direct variable prefix so just use the byte buffer.
-                consumer.accept(checkBuffer(valueByteBuffer));
+                // We have already added the direct variable prefix so just use the segment.
+                consumer.accept(checkSegment(value));
             }
             return null;
         }, prefix, suffix);
     }
 
-    private ByteBuffer checkBuffer(final ByteBuffer bb) {
+    // The variable type, then the lookup id, then the time.
+    private MemorySegment prefixedId(final VariableValType valType,
+                                     final MemorySegment id,
+                                     final TemporalKey key) {
+        final SegmentWriter writer = new SegmentWriter(Segments.HEAP_ALLOCATOR,
+                1 + id.byteSize() + timeSerde.getSize());
+        writer.writeByte(valType.getPrimitiveValue());
+        writer.writeBytes(id);
+        timeSerde.write(writer, key.getTime());
+        return writer.toSegment();
+    }
+
+    private MemorySegment checkSegment(final MemorySegment segment) {
         // TODO : We can remove this code when we have diagnosed the issue.
-        if (bb.remaining() > 0) {
-            if (bb.get(0) == VariableValType.UID_LOOKUP.getPrimitiveValue()) {
-                if (bb.remaining() - 1 - timeSerde.getSize() > 8) {
+        if (segment.byteSize() > 0) {
+            if (segment.get(ValueLayout.JAVA_BYTE, 0) == VariableValType.UID_LOOKUP.getPrimitiveValue()) {
+                if (segment.byteSize() - 1 - timeSerde.getSize() > 8) {
                     try {
                         throw new IllegalStateException("Unexpected lookup value for '" +
                                                         doc.asDocRef() +
                                                         "' : " +
-                                                        Arrays.toString(ByteBufferUtils.toBytes(bb.duplicate())));
+                                                        Arrays.toString(Segments.toBytes(segment)));
                     } catch (final RuntimeException e) {
                         LOGGER.error(e::getMessage, e);
                         throw e;
@@ -176,64 +170,47 @@ public class VariableKeySerde implements TemporalKeySerde {
                 }
             }
         }
-        return bb;
+        return segment;
     }
 
     @Override
-    public <R> R toBufferForGet(final Txn<ByteBuffer> txn,
-                                final TemporalKey key,
-                                final Function<Optional<ByteBuffer>, R> function) {
-        final Addition prefix = new Addition(1, bb -> bb.put(VariableValType.DIRECT.getPrimitiveValue()));
-        final Addition suffix = new Addition(timeSerde.getSize(), bb -> timeSerde.write(bb, key.getTime()));
+    public <R> R toKeyForGet(final Txn txn,
+                             final TemporalKey key,
+                             final Function<Optional<MemorySegment>, R> function) {
+        final Addition prefix = new Addition(1, writer -> writer.writeByte(VariableValType.DIRECT.getPrimitiveValue()));
+        final Addition suffix = new Addition(timeSerde.getSize(), writer -> timeSerde.write(writer, key.getTime()));
 
-        return ValSerdeUtil.write(key.getPrefix().getVal(), byteBuffers, valueByteBuffer -> {
-            if (valueByteBuffer.remaining() > USE_HASH_LOOKUP_THRESHOLD) {
+        return ValSerdeUtil.write(key.getPrefix().getVal(), value -> {
+            if (value.byteSize() > USE_HASH_LOOKUP_THRESHOLD) {
                 // We are going to store as a lookup so take off the variable type prefix.
-                final ByteBuffer valueSlice = getValueSlice(valueByteBuffer);
-                return hashLookupDb.get(txn, valueSlice, optionalIdByteBuffer ->
-                        optionalIdByteBuffer
-                                .map(idByteBuffer ->
-                                        byteBuffers.use(idByteBuffer.remaining() + 1 + timeSerde.getSize(),
-                                                prefixedBuffer -> {
-                                                    // Add the variable type prefix to the lookup id.
-                                                    prefixedBuffer.put(VariableValType.HASH_LOOKUP.getPrimitiveValue());
-                                                    prefixedBuffer.put(idByteBuffer);
-                                                    timeSerde.write(prefixedBuffer, key.getTime());
-                                                    prefixedBuffer.flip();
-                                                    return function.apply(Optional.of(prefixedBuffer));
-                                                }))
+                return hashLookupDb.get(txn, getValueSlice(value), optionalId ->
+                        optionalId
+                                .map(id -> function.apply(Optional.of(
+                                        prefixedId(VariableValType.HASH_LOOKUP, id, key))))
                                 .orElse(null));
-            } else if (valueByteBuffer.remaining() > uidLookupThreshold) {
+            } else if (value.byteSize() > uidLookupThreshold) {
                 // We are going to store as a lookup so take off the variable type prefix.
-                final ByteBuffer valueSlice = getValueSlice(valueByteBuffer);
-                return uidLookupDb.get(txn, valueSlice, optionalIdByteBuffer ->
-                        optionalIdByteBuffer
-                                .map(idByteBuffer ->
-                                        byteBuffers.use(idByteBuffer.remaining() + 1 + timeSerde.getSize(),
-                                                prefixedBuffer -> {
-                                                    // Add the variable type prefix to the lookup id.
-                                                    prefixedBuffer.put(VariableValType.UID_LOOKUP.getPrimitiveValue());
-                                                    prefixedBuffer.put(idByteBuffer);
-                                                    timeSerde.write(prefixedBuffer, key.getTime());
-                                                    prefixedBuffer.flip();
-                                                    return function.apply(Optional.of(prefixedBuffer));
-                                                }))
+                return uidLookupDb.get(txn, getValueSlice(value), optionalId ->
+                        optionalId
+                                .map(id -> function.apply(Optional.of(
+                                        prefixedId(VariableValType.UID_LOOKUP, id, key))))
                                 .orElse(null));
             } else {
-                // We have already added the direct variable prefix so just use the byte buffer.
-                return function.apply(Optional.of(valueByteBuffer));
+                // We have already added the direct variable prefix so just use the segment.
+                return function.apply(Optional.of(value));
             }
         }, prefix, suffix);
     }
 
-    private ByteBuffer getValueSlice(final ByteBuffer byteBuffer) {
-        return byteBuffer.slice(1, byteBuffer.remaining() - 1 - timeSerde.getSize());
+    private MemorySegment getValueSlice(final MemorySegment segment) {
+        return segment.asSlice(1, segment.byteSize() - 1 - timeSerde.getSize());
     }
 
     @Override
-    public boolean usesLookup(final ByteBuffer byteBuffer) {
+    public boolean usesLookup(final MemorySegment segment) {
         // Read the variable type.
-        final VariableValType valType = VariableValType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(byteBuffer.get(0));
+        final VariableValType valType = VariableValType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(
+                segment.get(ValueLayout.JAVA_BYTE, 0));
         return !VariableValType.DIRECT.equals(valType);
     }
 

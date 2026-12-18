@@ -16,10 +16,14 @@
 
 package stroom.planb.impl.dao.histogram;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
+import stroom.lmdb.segment.Segments;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.planb.impl.serde.count.CountSerde;
 
-import java.nio.ByteBuffer;
+import java.lang.foreign.MemorySegment;
+
 
 public class HistogramCountSerde implements CountSerde<Long> {
 
@@ -29,42 +33,38 @@ public class HistogramCountSerde implements CountSerde<Long> {
         this.unsignedBytes = unsignedBytes;
     }
 
-    private void put(final ByteBuffer byteBuffer, final long value) {
-        unsignedBytes.put(byteBuffer, Math.min(unsignedBytes.maxValue(), value));
+    private long cap(final long value) {
+        return Math.min(unsignedBytes.maxValue(), value);
     }
 
     @Override
-    public void put(final ByteBuffer byteBuffer, final int position, final long value) {
-        byteBuffer.position(position);
-        put(byteBuffer, value);
+    public void put(final MemorySegment segment, final long offset, final long value) {
+        Segments.putUnsigned(segment, offset, unsignedBytes.length(), cap(value));
     }
 
     @Override
-    public void add(final ByteBuffer byteBuffer, final int position, final long value) {
-        byteBuffer.position(position);
-        final long currentValue = unsignedBytes.get(byteBuffer);
-        final long newValue = currentValue + value;
-        byteBuffer.position(position);
-        put(byteBuffer, newValue);
+    public void add(final MemorySegment segment, final long offset, final long value) {
+        final long currentValue = Segments.getUnsigned(segment, offset, unsignedBytes.length());
+        put(segment, offset, currentValue + value);
     }
 
     @Override
-    public long getVal(final ByteBuffer byteBuffer) {
-        return get(byteBuffer);
+    public long getVal(final SegmentReader reader) {
+        return get(reader);
     }
 
     @Override
-    public Long get(final ByteBuffer byteBuffer) {
-        return unsignedBytes.get(byteBuffer);
+    public Long get(final SegmentReader reader) {
+        return reader.readUnsigned(unsignedBytes.length());
     }
 
-    public void merge(final ByteBuffer buffer1,
-                      final ByteBuffer buffer2,
-                      final ByteBuffer output) {
-        final long value1 = unsignedBytes.get(buffer1);
-        final long value2 = unsignedBytes.get(buffer2);
-        final long total = value1 + value2;
-        put(output, total);
+    @Override
+    public void merge(final SegmentReader reader1,
+                      final SegmentReader reader2,
+                      final SegmentWriter output) {
+        final long value1 = reader1.readUnsigned(unsignedBytes.length());
+        final long value2 = reader2.readUnsigned(unsignedBytes.length());
+        output.writeUnsigned(cap(value1 + value2), unsignedBytes.length());
     }
 
     @Override

@@ -16,8 +16,6 @@
 
 package stroom.planb.impl.dao;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
 import stroom.planb.impl.dao.temporalstate.TemporalStateDb;
 import stroom.planb.impl.dao.temporalstate.TemporalStateRequest;
 import stroom.planb.impl.data.value.TemporalState;
@@ -56,7 +54,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestStateLookupImpl {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestStateLookupImpl.class);
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(new ByteBufferFactoryImpl());
     private static final TemporalStateSettings BASIC_SETTINGS = new TemporalStateSettings
             .Builder()
             .maxStoreSize(ByteSize.ofGibibytes(100).getBytes())
@@ -85,7 +82,7 @@ class TestStateLookupImpl {
         final Map<Integer, List<String>> mapNamesMap = new HashMap<>(refStreamDefCount);
         final List<Instant> lookupTimes = new ArrayList<>(refStreamDefCount);
 
-        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, BYTE_BUFFERS, DOC, false)) {
+        try (final TemporalStateDb db = TemporalStateDb.create(tempDir, DOC, false)) {
             db.write(writer -> {
                 for (int refStrmIdx = 0; refStrmIdx < refStreamDefCount; refStrmIdx++) {
                     final List<String> mapNames = mapNamesMap.computeIfAbsent(refStrmIdx,
@@ -116,7 +113,6 @@ class TestStateLookupImpl {
 
         try (final TemporalStateDb db = TemporalStateDb.create(
                 tempDir,
-                BYTE_BUFFERS,
                 DOC,
                 true)) {
             final Random random = new Random(892374809);

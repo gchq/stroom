@@ -16,8 +16,7 @@
 
 package stroom.planb.impl.serde;
 
-import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
-import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.lmdb.segment.Segments;
 import stroom.planb.impl.dao.session.SessionDb;
 import stroom.planb.impl.serde.keyprefix.KeyPrefix;
 import stroom.planb.impl.serde.keyprefix.KeyPrefixSerdeFactory;
@@ -51,19 +50,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class TestTerminatedStringKeySerde {
 
-    private static final ByteBuffers BYTE_BUFFERS = new ByteBuffers(new ByteBufferFactoryImpl());
     private static final Instant TIME = Instant.parse("2026-01-01T00:00:00.000Z");
 
     private static TerminatedStringKeySerde serde() {
-        return new TerminatedStringKeySerde(BYTE_BUFFERS, new MillisecondTimeSerde());
+        return new TerminatedStringKeySerde(new MillisecondTimeSerde());
     }
 
     /** The encoded bytes of a key, copied to the heap so they outlive the serde's buffer. */
     private static byte[] encode(final String key) {
         final byte[][] holder = new byte[1][];
         serde().write(null, temporalKey(key), buffer -> {
-            final byte[] bytes = new byte[buffer.remaining()];
-            buffer.duplicate().get(bytes);
+            final byte[] bytes = Segments.toBytes(buffer);
             holder[0] = bytes;
         });
         return holder[0];
@@ -133,7 +130,7 @@ class TestTerminatedStringKeySerde {
     @Test
     void roundTripsKeyAndTime() {
         serde().write(null, temporalKey("door10"), buffer -> {
-            final TemporalKey read = serde().read(null, buffer.duplicate());
+            final TemporalKey read = serde().read(null, buffer);
             assertThat(read.getPrefix().getVal().toString()).isEqualTo("door10");
             assertThat(read.getTime()).isEqualTo(TIME);
         });
@@ -142,7 +139,7 @@ class TestTerminatedStringKeySerde {
     @Test
     void roundTripsAKeyThatIsEmpty() {
         serde().write(null, temporalKey(""), buffer -> {
-            final TemporalKey read = serde().read(null, buffer.duplicate());
+            final TemporalKey read = serde().read(null, buffer);
             assertThat(read.getPrefix().getVal().toString()).isEmpty();
             assertThat(read.getTime()).isEqualTo(TIME);
         });
@@ -177,7 +174,7 @@ class TestTerminatedStringKeySerde {
     @Test
     void theEncodingIsRefusedWhereNothingWouldSeek() {
         assertThatThrownBy(() -> KeyPrefixSerdeFactory.createKeySerde(
-                KeyType.TERMINATED_STRING, null, null, BYTE_BUFFERS, null))
+                KeyType.TERMINATED_STRING, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("temporal state");
     }
@@ -205,7 +202,7 @@ class TestTerminatedStringKeySerde {
                         .build())
                 .build();
 
-        assertThatThrownBy(() -> SessionDb.create(tempDir, BYTE_BUFFERS, sessionDoc, false))
+        assertThatThrownBy(() -> SessionDb.create(tempDir, sessionDoc, false))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("temporal state");
     }

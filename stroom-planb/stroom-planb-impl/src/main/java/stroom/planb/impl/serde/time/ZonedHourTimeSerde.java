@@ -16,12 +16,13 @@
 
 package stroom.planb.impl.serde.time;
 
+import stroom.lmdb.segment.SegmentReader;
+import stroom.lmdb.segment.SegmentWriter;
 import stroom.lmdb.serde.UnsignedBytes;
 import stroom.lmdb.serde.UnsignedBytesInstances;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDuration;
 
-import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -42,20 +43,20 @@ public class ZonedHourTimeSerde implements TimeSerde {
     }
 
     @Override
-    public void write(final ByteBuffer byteBuffer, final Instant instant) {
+    public void write(final SegmentWriter writer, final Instant instant) {
         final ZonedDateTime zonedDateTime = ZonedDateTime.ofInstant(instant, zone);
         // Write date
-        zonedDayTimeSerde.writeLocalDate(byteBuffer, zonedDateTime.toLocalDate());
+        zonedDayTimeSerde.writeLocalDate(writer, zonedDateTime.toLocalDate());
         // Write hour
-        UNSIGNED_BYTES.put(byteBuffer, zonedDateTime.getHour());
+        writer.writeUnsigned(zonedDateTime.getHour(), UNSIGNED_BYTES.length());
     }
 
     @Override
-    public Instant read(final ByteBuffer byteBuffer) {
+    public Instant read(final SegmentReader reader) {
         // Read date
-        final LocalDate localDate = zonedDayTimeSerde.readLocalDate(byteBuffer);
+        final LocalDate localDate = zonedDayTimeSerde.readLocalDate(reader);
         // Read hour
-        final long hour = UNSIGNED_BYTES.get(byteBuffer);
+        final long hour = reader.readUnsigned(UNSIGNED_BYTES.length());
         return localDate.atStartOfDay(zone).plusHours(hour).toInstant();
     }
 

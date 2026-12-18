@@ -34,7 +34,6 @@ import org.lmdbjava.LmdbException;
 import org.lmdbjava.Stat;
 import org.lmdbjava.Txn;
 
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
@@ -59,7 +58,7 @@ public class PlanBEnv implements AutoCloseable {
             EnvFlags.MDB_NOLOCK,
             EnvFlags.MDB_RDONLY_ENV);
     private final Semaphore concurrentReaderSemaphore;
-    protected final Env<ByteBuffer> env;
+    protected final Env env;
     private final ReentrantLock writeTxnLock = new ReentrantLock();
     private final ReentrantLock dbCommitLock = new ReentrantLock();
     private final Path path;
@@ -95,7 +94,7 @@ public class PlanBEnv implements AutoCloseable {
                 .open(lmdbEnvDir.getEnvDir());
     }
 
-    public Dbi<ByteBuffer> openDbi(final String name, final DbiFlagSet flags) {
+    public Dbi openDbi(final String name, final DbiFlagSet flags) {
         return env.dbiBuilder()
                 .name(name.getBytes(StandardCharsets.UTF_8))
                 .defaultComparator()
@@ -118,7 +117,7 @@ public class PlanBEnv implements AutoCloseable {
         }
     }
 
-    public final <T> T readAndWrite(final BiFunction<Txn<ByteBuffer>, LmdbWriter, T> function) {
+    public final <T> T readAndWrite(final BiFunction<Txn, LmdbWriter, T> function) {
         try (final LmdbWriter writer = createWriter()) {
             try {
                 return env.readValue(readTxn -> function.apply(readTxn, writer));
@@ -193,7 +192,7 @@ public class PlanBEnv implements AutoCloseable {
         }
     }
 
-    public final <R> R read(final Function<Txn<ByteBuffer>, R> function) {
+    public final <R> R read(final Function<Txn, R> function) {
         try {
             concurrentReaderSemaphore.acquire();
             try {
@@ -232,8 +231,8 @@ public class PlanBEnv implements AutoCloseable {
      */
     public Usage getUsage() {
         final EnvInfo info = env.info();
-        final long usedBytes = (info.lastPageNumber + 1) * env.stat().pageSize;
-        return new Usage(usedBytes, info.mapSize);
+        final long usedBytes = (info.lastPageNumber() + 1) * env.stat().pageSize();
+        return new Usage(usedBytes, info.mapSize());
     }
 
     public EnvInf getInfo() {
