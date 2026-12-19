@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -302,7 +303,16 @@ final class EventSourceStep {
                 withNames = suggested.withNamesEach(names.get());
             }
         }
-        final EventSourceForm.Proposals proposals = withNames;
+        // Each source type's product name where the agent gave none (decided by the user 2026-12-20, chat 246): offered
+        // in the form of their names, the agent's own first.
+        final Map<String, String> agentsNames = withNames.namesEach();
+        final Map<String, String> productNames = eachNamed == null
+                ? Map.of()
+                : ToolDeadline.paused(() -> SourceTypeProductNames.missing(context.sideCalls(), build,
+                        eachNamed.names(), agentsNames));
+        final EventSourceForm.Proposals proposals = productNames.isEmpty()
+                ? withNames
+                : withNames.withNamesEach(productNames);
         // The agent's standardised values: given now (kept for the build, checked once the rows are worked out),
         // else kept from an earlier draft (decided by the user 2026-12-17).
         final Object standardGiven = ToolArgs.raw(call, EventSourceStandard.ARG);

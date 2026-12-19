@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.draft.RuleFill;
@@ -1285,6 +1286,39 @@ class TestDraftTranslationMappingTool {
                 "default='Acme Web' (suggested)").doesNotContain("Same as System/Name");
         assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping")))
                 .containsEntry("map", Map.of("db", "Acme DB", "web", "Acme Web"));
+    }
+
+    @Test
+    void eachSourceTypesProductNameIsSuggestedByASideCallWhereTheAgentGaveNone() {
+        // Decided by the user 2026-12-20; seen in chat 246: the agent named neither ExchangeOnline nor MicrosoftTeams,
+        // so the user typed "Exchange Online" and "Microsoft Teams".
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+        world.sideCalls = new ModelSideCalls() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public String via() {
+                return "product-names";
+            }
+
+            @Override
+            public Answer ask(final Question question) {
+                return new Answer(question.system().equals(SourceTypeProductNames.SYSTEM)
+                        ? "{\"db\": \"Acme DB\", \"web\": \"Acme Web\"}"
+                        : "{}", 0, 0);
+            }
+        };
+
+        world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1", EventSourceForm.PROPOSALS_ARG,
+                Map.of()));
+
+        assertThat(formShown(NAMES_EACH_FORM)).contains("default='Acme DB' (suggested)",
+                "default='Acme Web' (suggested)");
     }
 
     @Test

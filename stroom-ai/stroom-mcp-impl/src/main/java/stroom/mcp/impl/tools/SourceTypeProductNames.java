@@ -1,0 +1,124 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.tools.ModelSideCalls;
+import stroom.ai.impl.tools.ToolText;
+import stroom.util.json.JsonUtil;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.NullSafe;
+
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/// The names a reader knows each source type's product by, asked of a side call for the per-source-type System/Name
+/// form (decided by the user 2026-12-20; seen in chat 246: the agent gave no name for ExchangeOnline and
+/// MicrosoftTeams though asked to, so the form offered only the records' own values and the user typed "Exchange
+/// Online" and "Microsoft Teams"). Only for the source types the agent named none for: its own names come first.
+final class SourceTypeProductNames {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SourceTypeProductNames.class);
+
+    static final String SYSTEM = "You name software products for an audit log's EventSource/System/Name. Given the "
+                                 + "source types of one log feed (the names its records give them), give for each "
+                                 + "the product's name as its users know it, in its vendor's usual spelling and "
+                                 + "spacing (e.g. ExchangeOnline: Exchange Online). Leave out any source type you "
+                                 + "don't recognise as a product rather than guess. Answer with one JSON object and "
+                                 + "nothing else: {<source type>: <product name>, ...}, or {} if none.";
+    // The longest name kept: a product's name, not a sentence.
+    private static final int LONGEST = 60;
+    private static final int MOST_TOKENS = 400;
+    private static final Pattern JSON_OBJECT = Pattern.compile("\\{[\\s\\S]*}");
+    private static final SideCallCache<Map<String, String>> ASKED = new SideCallCache<>();
+
+    private SourceTypeProductNames() {
+    }
+
+    /// @param sideCalls The session's side calls, or null.
+    /// @param build     The build, scoping the answers kept.
+    /// @param types     The group's source types, or null.
+    /// @param named     The names the agent gave already, by source type.
+    /// @return A name for each source type the agent gave none for, where the side call knows it: none where there are
+    ///         no side calls, no source type is left, or the answer can't be read.
+    static Map<String, String> missing(final ModelSideCalls sideCalls,
+                                       final String build,
+                                       final Collection<String> types,
+                                       final Map<String, String> named) {
+        if (sideCalls == null || !sideCalls.available() || NullSafe.isEmptyCollection(types)) {
+            return Map.of();
+        }
+        final List<String> left = types.stream()
+                .filter(type -> NullSafe.isBlankString(NullSafe.get(named, map -> map.get(type))))
+                .sorted(ToolText::compare)
+                .toList();
+        if (left.isEmpty()) {
+            return Map.of();
+        }
+        final String question = "Source types: " + String.join(", ", left);
+        final Map<String, String> answer = ASKED.get(sideCalls.via() + "\n" + build + "\n" + question,
+                key -> ask(sideCalls, question));
+        if (answer == null) {
+            return Map.of();
+        }
+        final Map<String, String> out = new LinkedHashMap<>();
+        left.forEach(type -> NullSafe.consume(answer.get(type), name -> out.put(type, name)));
+        return out;
+    }
+
+    /// @param text The side call's answer.
+    /// @param types The source types asked.
+    /// @return Each asked source type's name: one line, not blank and at most [#LONGEST] characters; others dropped.
+    static Map<String, String> read(final String text, final Collection<String> types) {
+        final Matcher matcher = JSON_OBJECT.matcher(NullSafe.string(text));
+        if (!matcher.find()) {
+            return Map.of();
+        }
+        final Map<?, ?> json;
+        try {
+            json = JsonUtil.readValue(matcher.group(), Map.class);
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unreadable product names: {}", e.getMessage());
+            return Map.of();
+        }
+        final Map<String, String> out = new LinkedHashMap<>();
+        json.forEach((type, name) -> {
+            final String said = name instanceof final String string
+                    ? string.strip()
+                    : "";
+            if (types.contains(String.valueOf(type)) && !said.isEmpty() && said.length() <= LONGEST
+                && said.lines().count() == 1) {
+                out.put(String.valueOf(type), said);
+            }
+        });
+        return out;
+    }
+
+    private static Map<String, String> ask(final ModelSideCalls sideCalls, final String question) {
+        try {
+            final List<String> types = List.of(question.substring(question.indexOf(':') + 1).strip().split(", "));
+            return read(sideCalls.ask(new ModelSideCalls.Question(SYSTEM, question, MOST_TOKENS)).text(), types);
+        } catch (final RuntimeException e) {
+            LOGGER.debug("No product names: {}", e.getMessage());
+            return null;
+        }
+    }
+}

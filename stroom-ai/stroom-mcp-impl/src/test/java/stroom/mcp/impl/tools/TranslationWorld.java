@@ -22,6 +22,7 @@ import stroom.ai.impl.ElicitationSchema;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.ChatModelNames;
 import stroom.ai.impl.tools.ChatPlace;
+import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.NeedsShowing;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -157,6 +158,8 @@ final class TranslationWorld {
     // The call each form was shown for, in order.
     final List<String> askedFor = new ArrayList<>();
     boolean forms;
+    /// The side calls a call may ask (none by default).
+    ModelSideCalls sideCalls = ModelSideCalls.NONE;
     // The forms, by their message's or title's start, that can't be shown, so fail the call as Stroom's chat does.
     final Set<String> unshowable = new HashSet<>();
     // The forms, by their message's or title's start, the user declines.
@@ -355,6 +358,7 @@ final class TranslationWorld {
                     }
                 })
                 .chatPlace(chatPlace)
+                .sideCalls(sideCalls)
                 .workspace(new SessionWorkspace(chatWorkspace, 1))
                 .progress(progress::add)
                 .userWorkspace(userWorkspace
