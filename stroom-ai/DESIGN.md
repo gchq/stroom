@@ -8788,6 +8788,29 @@ followed the schema's wording (Authorise: "adding and removing user and system a
 "one of the objects" line (408 prompts, Haiku) found no wording better: 73.3% as is, "elements" 73.6%, with an
 example 71.4%; left as is.
 
+**Labels and checks after chat 246 (2026-12-20).** A strong-model judge (Sonnet, $0.66) labelled the 229 distinct
+placements applied for the agent in chat 246 and eval cases 170 and 175: 246 had 17 right, 8 doubtful, 2 wrong
+(ClientAppId -> Outcome/AuthService/Id, TeamName -> View/Object/Name); 175 5, 11, 8; 170's two runs 66, 67, 45, 31 of
+the wrong ones `Item_Id` (arguable in that synthetic data). Not yet spot-checked by hand, and the runs don't record
+whether the look or the review proposed each placement, which tuning the low-confidence flags needs. Overrides were
+then tested at tool level: a fixed outcome the agent removed was applied again from the side call's kept answer and
+the removal never recorded (fixed: one applied is never applied again). A forked schema's own action element (the
+test fork's Charge) is said to the review with its own documentation. A synthetic set (opt-in harness, not in the
+repository) ran the real look and review over five small sources through the Claude Code CLI: chat 246's doubtful
+three (ClientAppId, AADSessionId, a meeting's TeamName), a proxy's `user_agent` and `domain`, logons beside failed
+logons, and a status of four values for Outcome/Success. On Haiku twice and Sonnet three times (about $0.55 in all)
+every check held: ClientAppId and AADSessionId never placed, TeamName never the meeting's Object/Name, `user_agent`
+to Resource/UserAgent and `domain` never User/Domain, no fixed true anywhere, the failed logon's Success false in
+every run, and each status map covering all four values. It found three defects, each fixed: a review path without
+its Outcome parent ("Permitted") or under the action element's name ("Send/Outcome/Success") passed the fixed-true
+rule; Sonnet's look gave "Chat/SessionId" for Payload/Chat/SessionId, all three of the type's placements held back
+(resolved now to the shallowest place the path fits below the action element, only where that place is the only one
+that shallow: the schema's name index is six levels deep); and a suggestion at a path the type writes replaced the
+agent's own placement there. A wide ERP-like type (150 fields, about 30 an audit reads; Sonnet, one run) took four
+side calls, $0.23 and 82 seconds, and applied six placements; the look's answer cap didn't bite (it names only what it
+places). Two of the six were doubtful (a changed field's old and new values as Before/After Object/Name), the kind
+the low-confidence flags are for.
+
 **Left open.** SecretServer's `Folder` kept as Data under E1 (the answer is arguable: View takes one object);
 a boolean placed without a map (the check should ask for one: to confirm in the end-to-end runs); the choice between
 like objects (Group or Object, Document or File), the sweep's largest remaining error; EventSource's booleans not yet
@@ -8849,6 +8872,8 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-20 | A look or review placement at a path the event type already writes is not applied (seen in a 150-field synthetic ERP type: OBJECTID replaced the agent's own EBELN at After/Object/Id) | Placements applied for the agent |
+| 2026-12-20 | A side call's path is read below the type's action element as the schema has it: Outcome's children without Outcome/, the action element's own name left off, and a path without its parents taken as the shallowest place it fits where only one is that shallow (seen in the synthetic placement eval: "Permitted", "Send/Outcome/Success" and "Chat/SessionId" each held back, the first two fixed trues the never-true rule missed) | Placements applied for the agent |
 | 2026-12-20 | A placement applied for the agent from the look or the review is never applied again in the build: one the agent or the user removes stays removed (eval #6: the side call's cached answer put a removed fixed outcome straight back, so the removal was never recorded) | Placements applied for the agent |
 | 2026-12-20 | A source type the agent gave no System/Name is offered its product's name from a side call, shown as the EventSource form's suggested default (approved by the user after chat 246: ExchangeOnline and MicrosoftTeams had no suggestion); with no side calls (/mcp without sampling) the row asks as before, never refused | Translation (EventSource values) |
 | 2026-12-20 | Low-confidence placements from the look and review are to be flagged to the user, not applied silently (to build, after tuning on labelled placements): flagged by checkable signals (look and review disagree, a value not from the data, a placement only the field's name supports), ranked by the element's weight; shown as a headed "Placements to check" section above the catalogue confirmation's table, no extra form; accepting leaves them as Data unless the user keeps them; at most 5 a set, the rest said in a line; a kind the user rejects is neither flagged nor applied in later sets of the build. Labels for tuning from a strong-model judge | Placements applied for the agent |
