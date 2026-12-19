@@ -55,6 +55,8 @@ class TestEventSourceForm {
                     .doesNotContainIgnoringCase("assistant");
         }
         assertThat(EventSourceForm.title(EventSourceForm.NAMES_EACH)).doesNotContain(" of ");
+        assertThat(EventSourceForm.keepOneOf(List.of())).isEmpty();
+        assertThat(EventSourceForm.keepOneOf(List.of("Device"))).isEqualTo(" Keep at least one Device value.");
         assertThat(EventSourceForm.NAMES_EACH_INTRO).doesNotStartWith(EventSourceForm.title(EventSourceForm.NAMES_EACH))
                 .contains("EventSource/System/Name");
         assertThat(EventSourceForm.OPTIONAL_INTRO).doesNotStartWith(EventSourceForm.OPTIONAL_FORM_TITLE)

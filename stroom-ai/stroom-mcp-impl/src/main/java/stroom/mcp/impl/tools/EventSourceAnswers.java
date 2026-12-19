@@ -336,7 +336,7 @@ final class EventSourceAnswers {
             final Optional<Map<String, Consent.OpenAnswer>> form;
             try {
                 form = consent.chooseAndTypeEach(call, context.formTitled(EventSourceForm.title(group)), action,
-                        intro(group, refusedBefore), questions,
+                        intro(group, setsOf(askingNow), refusedBefore), questions,
                         round);
             } catch (final Consent.Declined e) {
                 declined(build, context, askingNow.stream().map(EventSourceForm.Row::element).toList(), null);
@@ -1062,9 +1062,16 @@ final class EventSourceAnswers {
         }
     }
 
+    // The sets of values the rows asked belong to, at least one value of each needed (e.g. Device).
+    private static Set<String> setsOf(final List<EventSourceForm.Row> rows) {
+        final Set<String> sets = new LinkedHashSet<>();
+        rows.stream().map(EventSourceForm.Row::set).filter(Objects::nonNull).forEach(sets::add);
+        return sets;
+    }
+
     // A group's form's message, with the reasons earlier answers were refused.
-    private static String intro(final String group, final Map<String, String> refused) {
-        final String intro = EventSourceForm.intro(group);
+    private static String intro(final String group, final Set<String> sets, final Map<String, String> refused) {
+        final String intro = EventSourceForm.intro(group) + EventSourceForm.keepOneOf(sets);
         return refused.isEmpty()
                 ? intro
                 : intro + " Asked again: " + String.join(" ", new LinkedHashSet<>(refused.values()));

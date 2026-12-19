@@ -227,6 +227,10 @@ class TestEventSourceGroups {
                 .hasSize(2);
         assertThat(world.asked).anySatisfy(intro -> assertThat(intro).contains("Asked again:",
                 "not every Device question can be left out"));
+        // Said up front too, from the first asking (decided by the user 2026-12-20, chat 246).
+        assertThat(world.asked).filteredOn(intro -> intro.contains("Device value of the events' EventSource"))
+                .hasSize(2)
+                .allSatisfy(intro -> assertThat(intro).contains("Keep at least one Device value."));
         assertThat(String.valueOf(refused.get("error"))).contains("refused again", EventSourceForm.CHOICES_ARG);
 
         // Not asked again until the user says something new.

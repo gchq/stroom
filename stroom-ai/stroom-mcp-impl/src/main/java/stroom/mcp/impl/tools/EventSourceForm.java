@@ -664,6 +664,17 @@ final class EventSourceForm {
         return "Choose where each required " + group + " value of the events' EventSource " + INTRO;
     }
 
+    /// Says up front that a set's values can't all be left out (decided by the user 2026-12-20: in chat 246 the Device
+    /// form gave no warning, the rule only said once every value was left out).
+    ///
+    /// @param sets The sets of values the form asks, at least one of each needed, e.g. `Device`.
+    /// @return A sentence for the form's message, e.g. ` Keep at least one Device value.`, or "" with none.
+    static String keepOneOf(final Collection<String> sets) {
+        return sets.isEmpty()
+                ? ""
+                : " Keep at least one " + String.join(" and one ", sets) + " value.";
+    }
+
     /// @param form The form, e.g. `System` or [#NAMES_EACH]. No "n of m": a choice can add a form, so the count
     ///             changed as the user went (seen in chat 234; decided by the user 2026-12-17).
     /// @return An EventSource form's title, e.g. `EventSource System`.
