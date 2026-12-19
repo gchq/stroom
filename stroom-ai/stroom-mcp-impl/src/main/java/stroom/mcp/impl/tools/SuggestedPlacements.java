@@ -91,8 +91,10 @@ final class SuggestedPlacements {
             }
             // One a path: the look's first, then the review's moves, then its fixed values.
             final Map<String, Map<String, Object>> byPath = new LinkedHashMap<>();
-            for (final Map<String, Object> placement : placements) {
-                final String path = String.valueOf(placement.get("path"));
+            for (final Map<String, Object> given : placements) {
+                final String path = FocusedLooks.pathUnder(schema, detail, given.get("path"));
+                final Map<String, Object> placement = new LinkedHashMap<>(given);
+                placement.put("path", path);
                 if (!byPath.containsKey(path)
                     && mapped(sideCalls, build, typeId, detail, placement, schema,
                         valuesOf(check, typeId, placement))) {

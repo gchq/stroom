@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -146,6 +147,38 @@ final class FocusedLooks {
                 ? given.get("path")
                 : to;
         return DETAIL_PREFIX.matcher(String.valueOf(path).strip()).replaceFirst("");
+    }
+
+    /// A side call's path as the schema has it below the action element (seen in the synthetic placement eval
+    /// 2026-12-20: "Chat/SessionId" for Payload/Chat/SessionId and "Send/Outcome/Success", each held back by the
+    /// check): the action element's own name left off, and a path it has no place for taken as the one path below
+    /// the action element that ends with it, where there is exactly one.
+    ///
+    /// @param schema The build's schema; null where not known (the path is then as [#pathOf] gives it).
+    /// @param detail The type's action element, e.g. `Send`.
+    /// @param to     The side call's path, or an object with one.
+    /// @return The path below the action element.
+    static String pathUnder(final EventSchema schema, final String detail, final Object to) {
+        final String path = pathOf(to);
+        if (schema == null || detail == null || path.isBlank() || schema.hasPath(below(detail, path))) {
+            return path;
+        }
+        final String own = detail + "/";
+        if (path.startsWith(own) && schema.hasPath(below(detail, path.substring(own.length())))) {
+            return path.substring(own.length());
+        }
+        final String base = "Event/" + below(detail, "");
+        final List<String> ending = schema.pathsNamed(path.substring(path.lastIndexOf('/') + 1)).stream()
+                .filter(candidate -> candidate.startsWith(base) && candidate.endsWith("/" + path))
+                .map(candidate -> candidate.substring(base.length()))
+                .toList();
+        return ending.size() == 1
+                ? ending.getFirst()
+                : path;
+    }
+
+    private static String below(final String detail, final String path) {
+        return "EventDetail/" + detail + "/" + path;
     }
 
     // By event type, each field the look places (not as Data) to where: asked in parallel, one side call a type, the

@@ -69,6 +69,20 @@ class TestSuggestedPlacements {
     }
 
     @Test
+    void aPathGivenWithTheActionElementOrWithoutItsParentsIsTheSchemasWhereItIsTheOnlyOne() {
+        // Seen in the synthetic placement eval (2026-12-20): "Chat/SessionId" for Payload/Chat/SessionId, held back by
+        // the check as no child of Send.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"Result\": \"Authenticate/Outcome/Description\", \"FailureReason\": \"Description\", "
+                      + "\"Host\": \"Location/Building\"}"));
+
+        // Description is the name of several of Authenticate's elements: left as given, for the check to say so.
+        assertThat(SuggestedPlacements.of(sideCalls, "build-paths", catalogue(), check(Map.of()), SCHEMA))
+                .extracting(SuggestedPlacements.Suggested::said)
+                .contains(TYPE_ID + ": Result -> Outcome/Description", TYPE_ID + ": FailureReason -> Description");
+    }
+
+    @Test
     void aPlacementIntoATrueOrFalseElementWithNoMapToBeHadIsLeftOut() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
                 LOOK, "{\"Result\": \"Outcome/Success\", \"FailureReason\": \"Outcome/Description\"}",

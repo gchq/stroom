@@ -201,7 +201,7 @@ final class FocusedJudge {
                 if (!(item instanceof final Map<?, ?> gap) || !HIGH.equals(gap.get("confidence"))) {
                     continue;
                 }
-                final String path = outcomePath(FocusedLooks.pathOf(gap.get("path")));
+                final String path = outcomePath(FocusedLooks.pathUnder(schema, type.eventDetail(), gap.get("path")));
                 final String value = String.valueOf(gap.get("value")).strip().toLowerCase(Locale.ROOT);
                 if (path.isBlank() || written.contains(path) || !("true".equals(value) || "false".equals(value))
                     || !outcomeSettled(type, path, value)) {
