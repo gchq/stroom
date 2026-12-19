@@ -188,6 +188,35 @@ class TestMappingChanges {
     }
 
     @Test
+    void aChangeToARuleNamedByItsTypeIdIsRefusedNamingTheRuleNotAddedAsANewRule() {
+        // Seen in chat 246 (2026-12-20): the agent named the rule by its catalogue TypeId; its one entry removal was
+        // added as a new rule and refused by validation as "events[8].fields[0]: ... (none given)".
+        final Map<String, Object> base = json("{\"events\": [{\"name\": \"send_teams_message\", \"when\": [{"
+                                              + "\"field\": \"Operation\", \"equals\": \"MessageSent\"}], \"fields\": ["
+                                              + "{\"path\": \"EventDetail/TypeId\", \"value\": \"Send-TeamsMessage\"}, "
+                                              + "{\"path\": \"EventDetail/Send/Outcome/Success\", "
+                                              + "\"value\": \"true\"}]}]}");
+
+        assertThatThrownBy(() -> MappingChanges.applyChanges(base, json(
+                "{\"events\": [{\"name\": \"Send-TeamsMessage\", \"fields\": [{\"path\": \"Outcome/Success\", "
+                + "\"remove\": true}]}]}")))
+                .hasMessage("changes.events has no rule 'Send-TeamsMessage' (the rule writing event type "
+                            + "Send-TeamsMessage is 'send_teams_message'), and it removes entries, which a new rule "
+                            + "doesn't have: change a rule by its name (its rules: ['send_teams_message']), or add a "
+                            + "rule with its own fields");
+        assertThatThrownBy(() -> MappingChanges.applyChanges(base, json(
+                "{\"events\": [{\"name\": \"other\", \"fields\": [{\"path\": \"x\", \"remove\": true}]}]}")))
+                .hasMessage("changes.events has no rule 'other', and it removes entries, which a new rule doesn't "
+                            + "have: change a rule by its name (its rules: ['send_teams_message']), or add a rule "
+                            + "with its own fields");
+        // A whole new rule is still added.
+        final MappingChanges.Applied added = MappingChanges.applyChanges(base, json(
+                "{\"events\": [{\"name\": \"other\", \"when\": [{\"field\": \"x\", \"equals\": \"y\"}], "
+                + "\"fields\": [{\"path\": \"EventDetail/TypeId\", \"value\": \"Other\"}]}]}"));
+        assertThat(added.done()).containsExactly("rule 'other' added after the others");
+    }
+
+    @Test
     void aRuleOrExtractRemovedByAnEarlierCallIsSaidAndAWrongNameRefused() {
         // Seen in testing: changes build on the mapping last sent, even by a refused call, so a removal sent again
         // was refused four times as "which the mapping does not have". Only what the mapping from before had is

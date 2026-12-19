@@ -341,6 +341,16 @@ public final class MappingChanges {
                     done.add("rule '" + str(name) + "' removed");
                 }
             } else if (at < 0) {
+                // A change to a rule the mapping lacks is a new rule only when it is one (decided by the user
+                // 2026-12-20; seen in chat 246: the agent named a rule by its catalogue TypeId, Send-TeamsMessage,
+                // where the rule is send_teams_message, so its one entry removal was added as a ninth rule and
+                // refused as "events[8].fields[0]: ... (none given)", which the agent read as a wrong path).
+                notANewRule(named).ifPresent(why -> {
+                    throw new ToolRefusal("changes.events has no rule '" + str(name) + "'"
+                                          + ruleOfTypeId(rules, str(name)) + ", and " + why + ": change a rule "
+                                          + "by its name (its rules: " + names(rules) + "), or add a rule with its "
+                                          + "own fields");
+                });
                 final Object last = rules.isEmpty()
                         ? null
                         : rules.getLast();
@@ -401,6 +411,34 @@ public final class MappingChanges {
     }
 
     // Whether a rule takes every record the rules before it leave: one with no conditions (when), the catch-all.
+    // Why a change naming no rule of the mapping isn't a new rule: it removes entries, which a new rule doesn't have.
+    private static Optional<String> notANewRule(final Map<?, ?> named) {
+        final List<?> fields = named.get("fields") instanceof final List<?> list
+                ? list
+                : List.of();
+        return fields.stream().anyMatch(entry -> entry instanceof final Map<?, ?> map
+                                                 && JsonValues.truthy(map.get("remove")))
+                ? Optional.of("it removes entries, which a new rule doesn't have")
+                : Optional.empty();
+    }
+
+    // The rules writing the name given as their event type (EventDetail/TypeId), said where it is one.
+    private static String ruleOfTypeId(final List<Object> rules, final String typeId) {
+        final List<String> writing = new ArrayList<>();
+        for (final Object rule : rules) {
+            if (rule instanceof final Map<?, ?> map && map.get("fields") instanceof final List<?> fields
+                && fields.stream().anyMatch(entry -> entry instanceof final Map<?, ?> field
+                                                     && "EventDetail/TypeId".equals(ToolText.strip(
+                                                             str(field.get("path")), "/"))
+                                                     && typeId.equalsIgnoreCase(str(field.get("value"))))) {
+                writing.add("'" + str(map.get("name")) + "'");
+            }
+        }
+        return writing.isEmpty()
+                ? ""
+                : " (the rule writing event type " + typeId + " is " + String.join(" or ", writing) + ")";
+    }
+
     private static boolean takesTheRest(final Object rule) {
         return rule instanceof final Map<?, ?> map
                && (!(map.get("when") instanceof final Collection<?> when) || when.isEmpty());
