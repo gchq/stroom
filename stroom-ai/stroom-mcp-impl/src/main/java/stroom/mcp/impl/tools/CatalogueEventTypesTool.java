@@ -260,6 +260,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static final String NOT_RECORDED = "proposals_not_recorded";
     // The placements applied for the agent so far, each `<TypeId> <path>`: never applied again.
     static final String APPLIED_FOR_AGENT = "applied_for_agent";
+    // Where each placement applied for the agent came from, by `<TypeId> <path>` (look, review, both).
+    static final String APPLIED_ORIGIN = "applied_origin";
     private static final String WHY = "why";
     // What the agent is asked of the Data fields it hasn't accounted for (decided by the user 2026-12-01, decision 6,
     // restating 2026-11-23: typing pressure put fields in elements meaning something else, chat 187; so keeping a
@@ -1362,6 +1364,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Set<String> appliedBefore = new LinkedHashSet<>(JsonValues.strings(confirming(calling.notesNow())
                 .get(APPLIED_FOR_AGENT)));
         final Map<String, String> keyBySaid = new HashMap<>();
+        final Map<String, String> originBySaid = new HashMap<>();
         if (attempt.brought().isEmpty()) {
             final Attempt agents = attempt;
             // One applied before is never applied again (eval #6, 2026-12-20: removed by the agent or the user, the
@@ -1371,7 +1374,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     notes.schemaOrNull(calling.context(), calling.build()))).stream()
                     .filter(one -> !appliedBefore.contains(one.key()))
                     .toList();
-            suggested.forEach(one -> keyBySaid.put(one.said(), one.key()));
+            suggested.forEach(one -> {
+                keyBySaid.put(one.said(), one.key());
+                originBySaid.put(one.said(), one.origin());
+            });
             final Optional<Attempt> withSuggested = withSuggested(calling, proposals, suggested, read, before,
                     withheld, appliedForAgent, heldBack);
             if (withSuggested.isPresent()) {
@@ -1413,6 +1419,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             final Set<String> appliedEver = new LinkedHashSet<>(appliedBefore);
             appliedForAgent.forEach(said -> NullSafe.consume(keyBySaid.get(said), appliedEver::add));
             confirmingNow.put(APPLIED_FOR_AGENT, List.copyOf(appliedEver));
+            // Where each came from, for tuning the low-confidence flags: kept, never shown to the agent.
+            final Object originsBefore = confirmingNow.get(APPLIED_ORIGIN);
+            final Map<String, Object> origins = originsBefore instanceof final Map<?, ?> originsMap
+                    ? new LinkedHashMap<>(JsonValues.map(originsMap))
+                    : new LinkedHashMap<>();
+            appliedForAgent.forEach(said -> NullSafe.consume(keyBySaid.get(said), key ->
+                    origins.put(key, originBySaid.get(said))));
+            confirmingNow.put(APPLIED_ORIGIN, origins);
         }
         if (marked) {
             // Marked, a decline of the catch-all's form says so too: proposals refused alone leave its form as it is.

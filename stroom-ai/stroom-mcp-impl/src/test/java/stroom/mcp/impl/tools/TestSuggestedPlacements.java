@@ -192,6 +192,22 @@ class TestSuggestedPlacements {
     }
 
     @Test
+    void eachPlacementSaysWhereItCameFrom() {
+        // For tuning the low-confidence flags (decided by the user 2026-12-20).
+        final Map<String, Object> placement = Map.of("field", "Result", "path", "Outcome/Description");
+        assertThat(SuggestedPlacements.origin(placement, Map.of("Result", "Outcome/Description"), Map.of()))
+                .isEqualTo("look");
+        assertThat(SuggestedPlacements.origin(placement, Map.of(), Map.of("Result", "Outcome/Description")))
+                .isEqualTo("review");
+        assertThat(SuggestedPlacements.origin(placement, Map.of("Result", "Outcome/Description"),
+                Map.of("Result", "Outcome/Description"))).isEqualTo("look and review");
+        assertThat(SuggestedPlacements.origin(placement, Map.of("Result", "Outcome/Description"),
+                Map.of("Result", "Outcome/Reason"))).isEqualTo("look Outcome/Description, review Outcome/Reason");
+        assertThat(SuggestedPlacements.origin(Map.of("path", "Outcome/Success", "value", "false"), Map.of(),
+                Map.of())).isEqualTo("review: fixed value");
+    }
+
+    @Test
     void nothingIsSuggestedWithNoModelToCall() {
         assertThat(SuggestedPlacements.of(ModelSideCalls.NONE, "build-5", catalogue(), check(), SCHEMA)).isEmpty();
     }

@@ -162,7 +162,8 @@ class TestFocusedJudge {
                 + "{\"path\": \"Authenticate/Outcome/Success\", \"value\": \"false\", \"confidence\": \"high\"}]}"));
         final String failed = "Authenticate-LogonFailed";
 
-        assertThat(FocusedJudge.fixedValues(sideCalls, "build-action-named", catalogue(type(failed, "Authenticate")), check(),
+        assertThat(FocusedJudge.fixedValues(sideCalls, "build-action-named", catalogue(type(failed, "Authenticate")),
+                check(),
                 SCHEMA)).isEqualTo(Map.of(failed, List.of(Map.of("path", "Outcome/Success", "value", "false"))));
     }
 
@@ -175,7 +176,8 @@ class TestFocusedJudge {
                 + "{\"path\": \"Success\", \"value\": \"false\", \"confidence\": \"high\"}]}"));
         final String failed = "Authenticate-LogonFailed";
 
-        assertThat(FocusedJudge.fixedValues(sideCalls, "build-bare-outcome", catalogue(type(failed, "Authenticate")), check(),
+        assertThat(FocusedJudge.fixedValues(sideCalls, "build-bare-outcome", catalogue(type(failed, "Authenticate")),
+                check(),
                 null)).isEqualTo(Map.of(failed, List.of(Map.of("path", "Outcome/Success", "value", "false"))));
     }
 

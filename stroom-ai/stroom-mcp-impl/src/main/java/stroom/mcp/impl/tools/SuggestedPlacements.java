@@ -28,6 +28,7 @@ import stroom.util.logging.LambdaLoggerFactory;
 import org.w3c.dom.Element;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -73,9 +74,13 @@ final class SuggestedPlacements {
             return List.of();
         }
         final Map<String, List<Map<String, Object>>> byType = new LinkedHashMap<>();
-        FocusedLooks.placements(sideCalls, build, catalogue, check).forEach((typeId, placements) ->
+        final Map<String, List<Map<String, Object>>> looked = FocusedLooks.placements(sideCalls, build, catalogue,
+                check);
+        final Map<String, List<Map<String, Object>>> moved = FocusedJudge.moves(sideCalls, build, catalogue, check,
+                schema);
+        looked.forEach((typeId, placements) ->
                 byType.computeIfAbsent(typeId, key -> new ArrayList<>()).addAll(placements));
-        FocusedJudge.moves(sideCalls, build, catalogue, check, schema).forEach((typeId, placements) ->
+        moved.forEach((typeId, placements) ->
                 byType.computeIfAbsent(typeId, key -> new ArrayList<>()).addAll(placements));
         FocusedJudge.fixedValues(sideCalls, build, catalogue, check, schema).forEach((typeId, placements) ->
                 byType.computeIfAbsent(typeId, key -> new ArrayList<>()).addAll(placements));
@@ -115,9 +120,45 @@ final class SuggestedPlacements {
                 change.put("placements", List.of(placement));
                 out.add(new Suggested(change, typeId + ": " + (placement.containsKey(VALUE)
                         ? "the fixed value " + placement.get(VALUE)
-                        : placement.get("field")) + " -> " + placement.get("path")));
+                        : placement.get("field")) + " -> " + placement.get("path"), origin(placement,
+                        pathsByField(looked.get(typeId), schema, detail),
+                        pathsByField(moved.get(typeId), schema, detail))));
             });
         });
+        return out;
+    }
+
+    // Where a placement came from, for tuning the low-confidence flags (decided by the user 2026-12-20): the look,
+    // the review, both at its path, or both at different paths (each said), or the review's fixed value.
+    static String origin(final Map<String, Object> placement,
+                         final Map<String, String> byLook,
+                         final Map<String, String> byReview) {
+        if (placement.containsKey(VALUE)) {
+            return "review: fixed value";
+        }
+        final String field = String.valueOf(placement.get("field"));
+        final String path = String.valueOf(placement.get("path"));
+        final String look = byLook.get(field);
+        final String review = byReview.get(field);
+        if (look != null && review != null) {
+            return look.equals(review)
+                    ? "look and review"
+                    : "look " + look + ", review " + review;
+        }
+        return look != null && look.equals(path)
+                ? "look"
+                : "review";
+    }
+
+    // Each field's path as the side call placed it, resolved below the action element.
+    private static Map<String, String> pathsByField(final List<Map<String, Object>> placements,
+                                                    final EventSchema schema,
+                                                    final String detail) {
+        final Map<String, String> out = new HashMap<>();
+        if (placements != null) {
+            placements.forEach(placement -> out.putIfAbsent(String.valueOf(placement.get("field")),
+                    FocusedLooks.pathUnder(schema, detail, placement.get("path"))));
+        }
         return out;
     }
 
@@ -212,7 +253,8 @@ final class SuggestedPlacements {
     ///
     /// @param change The change proposal: `{op: change, type_id, placements: [one]}`.
     /// @param said   What it places (`<TypeId>: <field> -> <path>`).
-    record Suggested(Map<String, Object> change, String said) {
+    /// @param origin Where it came from: the look, the review, both (agreeing or not), or the review's fixed value.
+    record Suggested(Map<String, Object> change, String said, String origin) {
 
         /// Copies the change.
         Suggested {
