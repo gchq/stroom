@@ -1083,7 +1083,7 @@ public class EventVersions {
                                          final Map<String, String> shortLabels,
                                          final String detail) {
         final boolean shortForm = shortLabels.size() == longLabels.size()
-                                  && ShownAgain.shownInChat(call, context, detail);
+                                  && ShownAgain.shownInChat(call, context.formTitled(title), detail);
         return consent.choose(call, context.formTitled(title), action, question, shortForm
                         ? List.copyOf(shortLabels.keySet())
                         : longLabels, null)

@@ -176,7 +176,8 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
                                                                            + "'", details)
                 .boundTo(table);
         // In Stroom AI's chat the form's details under the table, one message (decided by the user 2026-12-17).
-        if (!ShownAgain.shownInChat(call, context, consent.withDetailsInChat(call, context, table, request))
+        if (!ShownAgain.shownInChat(call, context.formTitled("Kinds of event"), consent.withDetailsInChat(call,
+                context, table, request))
             && !confirming(call)) {
             // Marked as shown: confirm=true made next asks its form, the table in view.
             ShownAgain.markShown(call, context, consent, table);

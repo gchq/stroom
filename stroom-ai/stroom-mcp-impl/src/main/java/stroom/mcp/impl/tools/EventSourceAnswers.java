@@ -265,7 +265,7 @@ final class EventSourceAnswers {
             optionalFallbacks.forEach((element, placeholder) -> questions.put(FALLBACK_OF + element,
                     fallbackQuestion(element).withPlaceholder(placeholder)));
             if (table != null) {
-                ShownAgain.shownInChat(call, context, table);
+                ShownAgain.shownInChat(call, context.formTitled(EventSourceForm.OPTIONAL_FORM_TITLE), table);
             }
             optionalAnswer = askOptional(call, context.formTitled(EventSourceForm.OPTIONAL_FORM_TITLE), action, build,
                     EventSourceForm.OPTIONAL_INTRO, questions, asking);

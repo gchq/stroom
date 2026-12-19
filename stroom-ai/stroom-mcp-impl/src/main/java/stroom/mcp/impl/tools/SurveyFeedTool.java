@@ -2942,7 +2942,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             consent.showAgain(context, NAME, SOURCE_FIELD_QUESTION);
         }
         if (context.userQuestions().canAsk()) {
-            SourceFieldForm.shownBeforeForm(call, context, buildRecords.get(), request.build(), feed, table,
+            SourceFieldForm.shownBeforeForm(call, context.formTitled(SourceFieldForm.TITLE), buildRecords.get(),
+                    request.build(), feed, table,
                     keyedBy);
         }
         final Optional<String> answer = consent.answer(call, context.formTitled(SourceFieldForm.TITLE), NAME,

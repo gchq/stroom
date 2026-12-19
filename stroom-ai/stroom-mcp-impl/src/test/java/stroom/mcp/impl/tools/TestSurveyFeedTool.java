@@ -2152,8 +2152,10 @@ class TestSurveyFeedTool {
 
         // The table first, the form straight after it, each once though the call was made again with the answer.
         assertThat(user.chat()).hasSize(2);
-        assertThat(user.chat().getFirst()).isEqualTo(ChatTableUser.TABLE
-                                                     + "| Field | Values (share of 60 records) | Told apart by |");
+        // Headed by its form's title (decided by the user 2026-12-20).
+        assertThat(user.chat().getFirst()).isEqualTo(ChatTableUser.TABLE + "**" + SourceFieldForm.TITLE + "**");
+        assertThat(user.tables().getFirst()).startsWith("**" + SourceFieldForm.TITLE + "**\n\n"
+                                                        + "| Field | Values (share of 60 records) | Told apart by |");
         assertThat(user.chat().get(1)).startsWith(ChatTableUser.FORM);
         assertThat(user.tables()).singleElement().asString()
                 .contains("| source | Security 33%, Database 33%, Integration 33% | ",
@@ -2273,7 +2275,8 @@ class TestSurveyFeedTool {
                 user::context));
 
         assertThat(past).hasMessage(PAST_SOURCE_FORM);
-        assertThat(user.tables()).filteredOn(table -> table.startsWith("| Field |")).hasSize(1);
+        final String headed = "**" + SourceFieldForm.TITLE + "**\n\n| Field |";
+        assertThat(user.tables()).filteredOn(table -> table.startsWith(headed)).hasSize(1);
         assertThat(world.records().sourceTypeAnswer("acme-v1", "ACME-VPN")).containsEntry("field", "source");
     }
 

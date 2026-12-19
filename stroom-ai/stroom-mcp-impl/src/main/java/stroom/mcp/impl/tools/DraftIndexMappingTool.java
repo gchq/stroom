@@ -531,7 +531,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             // user 2026-12-16: seen in chats 220 and 223, the agent given a table to show ended its turn before its
             // form).
             // The form's details under the plan, one message (decided by the user 2026-12-17).
-            ShownAgain.shownInChat(call, context, consent.withDetails(call, context, plans.showWhole(plan),
+            ShownAgain.shownInChat(call, context.formTitled("Index plan"), consent.withDetails(call, context,
+                    plans.showWhole(plan),
                     planRequest(indexName, plan, context, table, accept)));
         } else if (!plans.inViewForForm(plan, call.id())) {
             // Shown long ago, or changed since: shown whole again, right before its form.

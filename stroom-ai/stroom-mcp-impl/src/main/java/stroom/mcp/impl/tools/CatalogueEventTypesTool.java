@@ -3088,7 +3088,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             marks.put(RecordSourceNotesTool.RECORDS, CatalogueTables.recordsOf(check));
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), catalogue, marks);
         }
-        ShownAgain.shownInChat(calling.call(), calling.context(), table);
+        // Headed as its form is titled (decided by the user 2026-12-20).
+        ShownAgain.shownInChat(calling.call(), calling.context().formTitled(SHOWN.equals(key)
+                ? "Event types"
+                : "Event type roles"), table);
         return true;
     }
 

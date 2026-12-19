@@ -205,7 +205,7 @@ final class WrapperChoice {
             return Optional.empty();
         }
         final String table = table(candidate);
-        if (!ShownAgain.shownInChat(call, context, table)) {
+        if (!ShownAgain.shownInChat(call, context.formTitled("Wrapper field"), table)) {
             // The call asking, kept with the table's mark: made again with the answer, however long the user takes,
             // the table is in view for it still.
             final String digest = digest(build, table);

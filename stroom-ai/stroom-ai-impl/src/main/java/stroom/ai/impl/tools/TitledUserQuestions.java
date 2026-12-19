@@ -18,6 +18,7 @@ package stroom.ai.impl.tools;
 
 import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.McpElicitations;
+import stroom.util.shared.NullSafe;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 
@@ -60,14 +61,34 @@ final class TitledUserQuestions implements UserQuestions {
         return questions.canShow();
     }
 
+    /// Shows the content as the other does, headed by the form's title where it has no heading of its own (decided by
+    /// the user 2026-12-20: in chat 246 a table and two confirmations shown above their forms said nothing of what
+    /// they were about).
     @Override
     public boolean show(final String toolName, final String callId, final String key, final String markdown) {
-        return questions.show(toolName, callId, key, markdown);
+        return questions.show(toolName, callId, key, headed(title, markdown));
     }
 
     @Override
     public Optional<AiChatRunManager.WaitingForUserException> waitingForUser() {
         return questions.waitingForUser();
+    }
+
+    /// @param title    A heading, e.g. `Start processing`, or null.
+    /// @param markdown Content shown above a form.
+    /// @return The content, with the heading as a bold first line where its first line isn't one already: a Markdown
+    /// heading, a line wholly bold, or a line ending in a colon (`Values longer than ... keeps:`).
+    static String headed(final String title, final String markdown) {
+        if (NullSafe.isBlankString(title) || NullSafe.isBlankString(markdown)) {
+            return markdown;
+        }
+        final String first = markdown.strip().lines().findFirst().orElse("").strip();
+        final boolean hasHeading = first.startsWith("#")
+                                   || (first.length() > 4 && first.startsWith("**") && first.endsWith("**"))
+                                   || first.endsWith(":");
+        return hasHeading
+                ? markdown
+                : "**" + title.strip() + "**\n\n" + markdown;
     }
 
     @Override
