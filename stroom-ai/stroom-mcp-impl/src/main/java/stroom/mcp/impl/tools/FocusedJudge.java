@@ -201,7 +201,7 @@ final class FocusedJudge {
                 if (!(item instanceof final Map<?, ?> gap) || !HIGH.equals(gap.get("confidence"))) {
                     continue;
                 }
-                final String path = FocusedLooks.pathOf(gap.get("path"));
+                final String path = outcomePath(FocusedLooks.pathOf(gap.get("path")));
                 final String value = String.valueOf(gap.get("value")).strip().toLowerCase(Locale.ROOT);
                 if (path.isBlank() || written.contains(path) || !("true".equals(value) || "false".equals(value))
                     || !outcomeSettled(type, path, value)) {
@@ -226,6 +226,15 @@ final class FocusedJudge {
             return true;
         }
         return "false".equals(value) && namesAFailure(type);
+    }
+
+    // An outcome given without its Outcome parent ("Permitted", seen in the synthetic placement eval 2026-12-20) read
+    // as the outcome; any other path as given.
+    private static String outcomePath(final String path) {
+        final String underOutcome = "Outcome/" + path;
+        return DEFAULT_TRUE.contains(underOutcome)
+                ? underOutcome
+                : path;
     }
 
     // The type's name says it failed (Authenticate-LogonFailed), or each way it is told has a condition whose values

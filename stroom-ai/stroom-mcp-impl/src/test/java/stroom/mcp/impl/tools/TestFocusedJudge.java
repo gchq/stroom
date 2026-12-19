@@ -142,6 +142,19 @@ class TestFocusedJudge {
     }
 
     @Test
+    void anOutcomeGivenWithoutItsOutcomeParentIsReadAsTheOutcome() {
+        // Seen in the synthetic placement eval (2026-12-20): the review gave "Permitted", a fixed true passed as no
+        // outcome and held back by the check (View has no child 'Permitted'), said to the agent as a problem.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "{\"missing\": ["
+                + "{\"path\": \"Permitted\", \"value\": \"true\", \"confidence\": \"high\"}, "
+                + "{\"path\": \"Success\", \"value\": \"false\", \"confidence\": \"high\"}]}"));
+        final String failed = "Authenticate-LogonFailed";
+
+        assertThat(FocusedJudge.fixedValues(sideCalls, "build-11", catalogue(type(failed, "Authenticate")), check(),
+                null)).isEqualTo(Map.of(failed, List.of(Map.of("path", "Outcome/Success", "value", "false"))));
+    }
+
+    @Test
     void noFixedOutcomeIsGivenWhereTheTypeGivesItsOwn() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "{\"missing\": [{\"path\": "
                 + "\"Outcome/Success\", \"value\": \"false\", \"confidence\": \"high\"}]}"));
