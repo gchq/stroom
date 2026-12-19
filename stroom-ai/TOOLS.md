@@ -6719,7 +6719,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   by name a failure. One
   the check finds a problem in is held back (the one its `placement '<path>'` names, else the type's suggestions),
   never the agent's own proposal. `applied_by_review`: `about` (undo by a change: placements
-  `[{path, remove: true}]`, or kept_as_data with why), `applied` and `held_back` (with the problem), one
+  `[{path, remove: true}]`, or kept_as_data with why; one applied is never applied again in the build, kept in the
+  confirmation's `applied_for_agent` as `<TypeId> <path>`), `applied` and `held_back` (with the problem), one
   `<TypeId>: <field> -> <path>` a line, at most 80 each. Then raised, never blocking: `focused_look` (`by_type`,
   `open`: the fields the look places still open) and `placement_review` (`findings`, at most 30, 4 a type: a change of action
   element as a question, what nothing writes, moves). All three are kept whole in an outline (`LargeResults.ACT_ON`).
@@ -8663,7 +8664,9 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   the System/Name note; from 2026-12-16 `A name for each source type`, each then asked in a form of its own, below): one
   name for the group, the feed's System Name proposed, or each source type's typed as `type=name, ...` (`SourceTypeSystemNames.typed`, checked as `system_name` is; refused, asked again once with the
   reason), kept as the build's `system_name` per source type; without forms, the note's row says the same and
-  `event_source_choices={"System/Name": "db=Acme DB, web=Acme Web"}` takes it;
+  `event_source_choices={"System/Name": "db=Acme DB, web=Acme Web"}` takes it. A source type the agent gave no name
+  is offered one from a side call (`SourceTypeProductNames`: the product's name, at most 60 characters a line, cached by
+  the build and question), shown as the form's suggested default; with no side calls the row asks as before;
   `event_source_headers` (the agent's proposal of which EventSource element each stream meta header of
   `meta_headers` fills, `{"Environment": "System/Environment", "Hostname": "Device/HostName"}`, `{}` for none;
   kept with the build; `meta_headers` is never cut when a large draft is outlined, a header of more than 10 values
