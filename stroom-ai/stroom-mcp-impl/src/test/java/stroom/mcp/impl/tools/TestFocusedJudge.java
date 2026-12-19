@@ -142,6 +142,19 @@ class TestFocusedJudge {
     }
 
     @Test
+    void aPathWithoutItsParentsIsTheShallowestPlaceItFitsWhereThatIsTheOnlyOne() {
+        // Seen in the synthetic placement eval (2026-12-20): Sonnet's look gave Chat/SessionId for a Send, held back
+        // by the check; Chat is also deeper (Payload/Association/Objects/Chat).
+        assertThat(FocusedLooks.pathUnder(SCHEMA, "Send", "Chat/SessionId")).isEqualTo("Payload/Chat/SessionId");
+        assertThat(FocusedLooks.pathUnder(SCHEMA, "Send", "Send/Outcome/Success")).isEqualTo("Outcome/Success");
+        assertThat(FocusedLooks.pathUnder(SCHEMA, "View", "Permitted")).isEqualTo("Outcome/Permitted");
+        assertThat(FocusedLooks.pathUnder(SCHEMA, "Send", "Payload/Chat/Id")).isEqualTo("Payload/Chat/Id");
+        // Several as shallow: left as given, for the check to say where it fits.
+        assertThat(FocusedLooks.pathUnder(SCHEMA, "Authenticate", "Description")).isEqualTo("Description");
+        assertThat(FocusedLooks.pathUnder(null, "Send", "Chat/SessionId")).isEqualTo("Chat/SessionId");
+    }
+
+    @Test
     void anOutcomeGivenUnderTheActionElementsNameIsNeverAFixedTrue() {
         // Seen in the synthetic placement eval (2026-12-20): "Send/Outcome/Success" true, passed as no outcome.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "{\"missing\": ["

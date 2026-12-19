@@ -152,7 +152,7 @@ final class FocusedLooks {
     /// A side call's path as the schema has it below the action element (seen in the synthetic placement eval
     /// 2026-12-20: "Chat/SessionId" for Payload/Chat/SessionId and "Send/Outcome/Success", each held back by the
     /// check): the action element's own name left off, and a path it has no place for taken as the one path below
-    /// the action element that ends with it, where there is exactly one.
+    /// the action element its first step starts, the shallowest where only one is that shallow.
     ///
     /// @param schema The build's schema; null where not known (the path is then as [#pathOf] gives it).
     /// @param detail The type's action element, e.g. `Send`.
@@ -167,14 +167,33 @@ final class FocusedLooks {
         if (path.startsWith(own) && schema.hasPath(below(detail, path.substring(own.length())))) {
             return path.substring(own.length());
         }
+        // Where its first step is, the shallowest place the whole path fits, if only one is that shallow
+        // (Payload/Chat over Payload/Association/Objects/Chat).
         final String base = "Event/" + below(detail, "");
-        final List<String> ending = schema.pathsNamed(path.substring(path.lastIndexOf('/') + 1)).stream()
-                .filter(candidate -> candidate.startsWith(base) && candidate.endsWith("/" + path))
-                .map(candidate -> candidate.substring(base.length()))
+        final int slash = path.indexOf('/');
+        final String first = slash < 0
+                ? path
+                : path.substring(0, slash);
+        final String rest = slash < 0
+                ? ""
+                : path.substring(slash);
+        final List<String> fitting = schema.pathsNamed(first).stream()
+                .filter(candidate -> candidate.startsWith(base))
+                .map(candidate -> candidate.substring(base.length()) + rest)
+                .filter(candidate -> schema.hasPath(below(detail, candidate)))
                 .toList();
-        return ending.size() == 1
-                ? ending.getFirst()
+        if (fitting.isEmpty()) {
+            return path;
+        }
+        final long shallowest = fitting.stream().mapToLong(FocusedLooks::depth).min().orElseThrow();
+        final List<String> shallow = fitting.stream().filter(candidate -> depth(candidate) == shallowest).toList();
+        return shallow.size() == 1
+                ? shallow.getFirst()
                 : path;
+    }
+
+    private static long depth(final String path) {
+        return path.chars().filter(c -> c == '/').count();
     }
 
     private static String below(final String detail, final String path) {
