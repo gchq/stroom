@@ -4401,7 +4401,11 @@ User's view: `how-it-works/trust.md`.
   the chat and over `/mcp`; its detail is never inside it. In the chat the detail is shown right above the form in
   the same call; over `/mcp` the call answers `needs_showing` with the detail, and the form follows on the call
   made again within 90 seconds. A confirmation's or approval's details are shown so too, its form the action's one
-  line and "Details are in the chat above.", one bound to what was shown too (its binding kept). Where there
+  line and "Details are in the chat above.", one bound to what was shown too (its binding kept). What is shown starts
+  with a heading (decided by the user 2026-12-20; seen in chat 246: a survey table, a catalogue table and two
+  confirmations shown with nothing saying what they were about): shown through its form's titled context
+  (`ToolCallContext.formTitled`), it is headed by the form's title in bold where its first line isn't a heading
+  already (a Markdown heading, a wholly bold line, or a line ending in a colon). Where there
   is no build to keep the mark, the MCP session keeps it, never seen from another session. Forms the user answered
   in a call a later form's detail stopped are not asked again when the same call is made again within 90 seconds
   (the same session, tool and arguments), then forgotten.
@@ -6545,9 +6549,14 @@ problem then:
   written with no outcome, which a map passes silently in the check (an unmapped value with no default writes
   nothing).
 * **Fixes an outcome** the review says nothing writes (decided by the user 2026-12-20): a confident true or false at
-  an element that takes just those (`Outcome/Success`, `Outcome/Permitted`), applied as a placement's fixed value
-  (`{path, value}`), never where a placement writes the path or the type gives its own success (seen in eval case
-  175: a failed logon's Success, false by the review, never written as only moves were applied).
+  an element that takes just those, applied as a placement's fixed value (`{path, value}`), never where a placement
+  writes the path or the type gives its own success (seen in eval case 175: a failed logon's Success, false by the
+  review, never written as only moves were applied). At `Outcome/Success` and `Outcome/Permitted` never true, the
+  schema's own default where Outcome is omitted ("If omitted it is assumed that the event was successful and was
+  permitted"), and false only where the type says it failed: its TypeId, or every way it is told by a condition whose
+  values all do, holds a failure word (fail, deni, deny, reject, block, error; field names and `not` conditions not
+  read). Seen in chat 246: Success=true fixed on Teams messages, mail moves and sent mail, none of whose records say
+  an outcome; the user had it removed, and the agent's removal took three calls (`FocusedJudge.outcomeSettled`).
 * **Applies** the suggestions after the agent's proposals (`SuggestedPlacements`), a change a placement. A problem is
   put down to a proposal by its TypeId alone, so it is narrowed to the suggestion whose placement it names (the check
   says `placement '<path>'`), else held against all of the type's suggestions; never against the agent's own proposal
@@ -8840,6 +8849,11 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-20 | Low-confidence placements from the look and review are to be flagged to the user, not applied silently (to build, after tuning on labelled placements): flagged by checkable signals (look and review disagree, a value not from the data, a placement only the field's name supports), ranked by the element's weight; shown as a headed "Placements to check" section above the catalogue confirmation's table, no extra form; accepting leaves them as Data unless the user keeps them; at most 5 a set, the rest said in a line; a kind the user rejects is neither flagged nor applied in later sets of the build. Labels for tuning from a strong-model judge | Placements applied for the agent |
+| 2026-12-20 | A fixed outcome from the review is never true at Outcome/Success or Outcome/Permitted (the schema's default where omitted), and false only where the type's TypeId or every way it is told names a failure (seen in chat 246: Success=true on Teams messages and mail moves, removed by the user) | Placements applied for the agent |
+| 2026-12-20 | A mapping change naming a rule the mapping lacks that removes entries is refused, naming the rule that writes that event type where one does, never added as a new rule (seen in chat 246: Send-TeamsMessage given for send_teams_message, its removal added as a ninth rule and refused by validation as "events[8].fields[0]: ... (none given)", which the agent read as a wrong path) | TOOLS.md (build_translation_xslt changes) |
+| 2026-12-20 | Content shown above a form is headed by the form's title where it has no heading of its own (seen in chat 246: a survey table, a catalogue table, the create_pipeline details and the processor filter's, all headless) | Forms (one short text, its detail shown first) |
+| 2026-12-20 | An EventSource form asking a set of values, at least one of which is required (Device), says so from its first asking ("Keep at least one Device value."), the refusal of all left out kept (asked by the user after chat 246) | Translation (EventSource values) |
 | 2026-12-20 | The review is told the build's schema's action elements, each with the first sentence of its own documentation, its Action values and children, in place of a hand-written list for event-logging 4 (asked for by the user: a forked schema's are right; a replay on cases 170, 175 and 176 moved 6 of 8 group membership types' groups to AddGroups/RemoveGroups against 2 of 8 with the old list, and RDS reconnects to Authenticate rather than Network) | Placements applied for the agent (decided by the user 2026-12-19) |
 | 2026-12-20 | The review's confident true or false for an element nothing writes (Outcome/Success, Outcome/Permitted) is applied as a fixed value, never over a placement or the type's own success (seen in eval case 175) | Placements applied for the agent (decided by the user 2026-12-19) |
 | 2026-12-20 | A value map applied for the agent covers every value the field holds in the type's records, or gives a default where it holds more than 12; the check keeps the values, never in its JSON (seen in eval case 170: "Partial Success" left unmapped) | Placements applied for the agent (decided by the user 2026-12-19) |

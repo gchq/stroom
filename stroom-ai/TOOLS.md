@@ -6714,7 +6714,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   after the agent's own, a change a placement; a placement into an element that takes set values (true or false, a
   listed value) with no map gets one asked of a side call and is left out without one (a map's values strings,
   covering every value the field holds in the type's records, else a default); the review's confident true or false
-  for an element nothing writes is applied as a fixed value (`{path, value}`). One
+  for an element nothing writes is applied as a fixed value (`{path, value}`), at Outcome/Success and
+  Outcome/Permitted never true (the schema's default) and false only where the type's TypeId or the values it is told
+  by name a failure. One
   the check finds a problem in is held back (the one its `placement '<path>'` names, else the type's suggestions),
   never the agent's own proposal. `applied_by_review`: `about` (undo by a change: placements
   `[{path, remove: true}]`, or kept_as_data with why), `applied` and `held_back` (with the problem), one
@@ -12396,7 +12398,9 @@ functions and URI-qualified names (`Q{uri}name`) are errors, so such an expressi
 the whole mapping (or index plan): a rule changed by name (each key given replacing its own, and its `fields`
 changed entry by entry by path and Data name, as common entries are; `"replace": true` replaces it whole), a common
 entry by its path (and Data name), an extract entry by the fields it extracts (`names`), any other key whole,
-`{"remove": true}` to remove a rule or an entry. A new rule is added after the others, or before the last rule where
+`{"remove": true}` to remove a rule or an entry. A change naming no rule of the mapping that removes entries is
+refused, naming the rule that writes that event type where one does (seen in chat 246: a TypeId given for the rule's
+name was added as a new rule). A new rule is added after the others, or before the last rule where
 that has no `when` (the catch-all, which a rule after would never reach): seen in testing, a new rule appended after
 the catch-all was refused, and the agent removed the catch-all, added the rule, then added the catch-all back. Seen
 in testing: `changes.extract` replaced the whole list, so the
