@@ -17,16 +17,21 @@
 package stroom.query.impl;
 
 import stroom.docref.DocRef;
+import stroom.index.shared.IndexFieldImpl;
+import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.TimeRange;
+import stroom.query.api.datasource.AnalyzerType;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.datasource.QueryFieldProvider;
 import stroom.query.check.SavedQueryContent;
 import stroom.query.check.SavedQueryContentProvider;
 import stroom.query.common.v2.ExpressionContextFactory;
+import stroom.query.common.v2.IndexFieldCache;
 import stroom.query.impl.StroomQLChecker.DataSourceFields;
 import stroom.query.impl.StroomQLChecker.Finding;
 import stroom.query.impl.StroomQLChecker.Fix;
@@ -201,7 +206,7 @@ class TestStroomQLChecker {
     /// Terms of fields that aren't dates, disabled terms, terms with a parameter and literals aren't read as dates.
     @Test
     void testTermsNotRead() {
-        assertThat(check(tree(term("UserId", Condition.EQUALS, "yesterday")))).isEmpty();
+        assertThat(check(tree(term("UserId", Condition.EQUALS, "12345")))).isEmpty();
         assertThat(check(tree(ExpressionTerm.builder()
                 .field("EventTime")
                 .condition(Condition.EQUALS)
@@ -451,11 +456,14 @@ class TestStroomQLChecker {
                 fieldsOfDataSources, fixes);
         checker.check(fixed, fieldsOfDataSources, findings);
 
+        // Once the quotes are off, 9c's typing makes the terms that read typed.
         assertThat(fixed.tree()).isEqualTo(ExpressionOperator.builder()
-                .addTerm(term("EventTime", Condition.EQUALS, "2024-01-01T00:00:00Z"))
+                .addTerm(term("EventTime", Condition.EQUALS, null).copy().literal("2024-01-01T00:00:00Z").build())
                 .addOperator(ExpressionOperator.builder()
                         .op(Op.OR)
-                        .addTerm(term("EventTime", Condition.BETWEEN, "day() - 1d, day()"))
+                        .addTerm(term("EventTime", Condition.BETWEEN, null).copy()
+                                .literal("(day() - 1d, day())")
+                                .build())
                         .addTerm(term("EventTime", Condition.EQUALS, "'yesterday'"))
                         .build())
                 .addTerm(disabled)
@@ -465,7 +473,11 @@ class TestStroomQLChecker {
         assertThat(fixes).containsExactly(
                 new Fix(DOC, "filter", "EventTime = '2024-01-01T00:00:00Z'", "EventTime = 2024-01-01T00:00:00Z"),
                 new Fix(DOC, "filter", "EventTime between \"day() - 1d\",day()",
-                        "EventTime between day() - 1d, day()"));
+                        "EventTime between day() - 1d, day()"),
+                new Fix(DOC, "filter", "EventTime = 2024-01-01T00:00:00Z",
+                        "EventTime = 2024-01-01T00:00:00Z (typed)"),
+                new Fix(DOC, "filter", "EventTime between day() - 1d, day()",
+                        "EventTime between (day() - 1d, day()) (typed)"));
         assertThat(findings).extracting(Finding::message).singleElement().asString().contains("'yesterday'");
     }
 
@@ -474,7 +486,7 @@ class TestStroomQLChecker {
     void testFixNothing() {
         final StroomQLChecker checker = checker(Set.of(), criteria -> ResultPage.createUnboundedList(FIELDS));
         final List<Fix> fixes = new ArrayList<>();
-        final SavedQueryContent content = tree(term("EventTime", Condition.EQUALS, "day()"));
+        final SavedQueryContent content = tree(term("EventTime", Condition.EQUALS, "${from}"));
         assertThat(checker.fixed(content, new HashMap<>(), fixes)).isSameAs(content);
         final SavedQueryContent noFields = SavedQueryContent.tree(DOC, null, ExpressionOperator.builder()
                 .addTerm(term("EventTime", Condition.EQUALS, "'day()'"))
@@ -496,6 +508,44 @@ class TestStroomQLChecker {
 
         assertThat(fixed.timeRange()).isEqualTo(new TimeRange("Range", "day() - 1w", "now()"));
         assertThat(fixes).containsExactly(new Fix(DOC, "time range", "from 'day() - 1w'", "from day() - 1w"));
+    }
+
+    /// The old terms of a tree are typed where the typed term finds the same rows, and those that are left, as a
+    /// `!=` and `=` on an analysed field of the index, are listed with why.
+    @Test
+    void testFixTypesOldTerms() {
+        final ExpressionOperator tree = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.equals("Count", "10"))
+                .addTerm(ExpressionTerm.equals("Message", "failed login"))
+                .addTerm(ExpressionTerm.builder().field("Count").condition(Condition.NOT_EQUALS).value("5").build())
+                .build();
+        final List<SavedQueryContent> given = new ArrayList<>();
+        final SavedQueryContentProvider provider = rewriter ->
+                given.add(rewriter.apply(SavedQueryContent.tree(DOC, "expression", tree, DATA_SOURCE)));
+        final StroomQLChecker checker = checker(Set.of(provider),
+                criteria -> ResultPage.createUnboundedList(List.of(
+                        QueryField.createLong("Count"),
+                        QueryField.createText("Message"))),
+                (docRef, fieldName) -> DATA_SOURCE.equals(docRef) && "Message".equals(fieldName)
+                        ? IndexFieldImpl.builder()
+                                .fldName("Message")
+                                .fldType(FieldType.TEXT)
+                                .analyzerType(AnalyzerType.STANDARD)
+                                .build()
+                        : null);
+
+        final Report report = checker.fix(true);
+
+        assertThat(report.fixes()).extracting(Fix::now).containsExactly("Count = 10 (typed)");
+        final List<ExpressionItem> children = given.getFirst().tree().getChildren();
+        assertThat(((ExpressionTerm) children.get(0)).getLiteral()).isEqualTo("10");
+        assertThat(((ExpressionTerm) children.get(1)).hasLiteral()).isFalse();
+        assertThat(((ExpressionTerm) children.get(2)).hasLiteral()).isFalse();
+        assertThat(report.findings()).extracting(Finding::severity).containsOnly(Severity.WARNING);
+        assertThat(report.findings()).extracting(Finding::message).satisfiesExactly(
+                message -> assertThat(message).startsWith("'Message = failed login' is left").contains("use has"),
+                message -> assertThat(message).startsWith("'Count != 5' is left"));
+        assertThat(report.complete()).isTrue();
     }
 
     /// A query and an expression have their text fixed, and are found to be right as fixed.
@@ -607,9 +657,15 @@ class TestStroomQLChecker {
         return findings;
     }
 
-    @SuppressWarnings("unchecked")
     private static StroomQLChecker checker(final Set<SavedQueryContentProvider> providers,
                                            final QueryFieldProvider queryFieldProvider) {
+        return checker(providers, queryFieldProvider, (docRef, fieldName) -> null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static StroomQLChecker checker(final Set<SavedQueryContentProvider> providers,
+                                           final QueryFieldProvider queryFieldProvider,
+                                           final IndexFieldCache indexFieldCache) {
         final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
         Mockito.when(securityContext.asProcessingUserResult(Mockito.any()))
                 .thenAnswer(invocation -> ((Supplier<Object>) invocation.getArgument(0)).get());
@@ -624,6 +680,6 @@ class TestStroomQLChecker {
                 () -> queryFieldProvider,
                 securityContext);
         return new StroomQLChecker(providers, searchRequestFactory, new ExpressionContextFactory(),
-                () -> queryFieldProvider, QUERY_STORE, securityContext);
+                () -> queryFieldProvider, () -> indexFieldCache, QUERY_STORE, securityContext);
     }
 }

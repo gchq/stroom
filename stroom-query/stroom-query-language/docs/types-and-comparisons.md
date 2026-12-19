@@ -2189,6 +2189,34 @@ content can change its meaning, so the branch isn't run against real content unt
      duplicate check columns saved with the query still find its column; and a comparison with `null()` in `where`,
      `having` or `filter` is left, as the old reader refused a function there, so it never ran and has no meaning to
      keep.
+   - **How 9c was built**, 2026-12-18: `StroomQLTermTyping` types the old terms of a tree, after 9a's quotes are
+     taken off, where the typed term finds the rows that the old one did, and says why each that is left would find
+     others once typed (`notes`), as a warning of the check. A term of a number, ID, datetime, duration, boolean or
+     IP address field (`TYPED_FIELD_TYPES`), of `=`, `<`, `<=`, `>`, `>=`, `between` or `in`, whose value the old
+     reader took (`Long.parseLong`, `Integer.parseInt`, `Double.parseDouble`, and a `between` whose ends are in
+     order) and that `TermLiterals` writes as the field's type, becomes a typed term of that literal, the values of
+     `between` and `in` split as the old term split them, those of dates by `DateExpressionParser`. On an index, one
+     is typed only where `IndexSearchPlan` would search the typed term exactly, as one that the index narrows, or
+     leaves to Stroom, needs the field's value to be fetched, so a search that runs could be refused: a float or a
+     decimal compared by order, an IP address, written as text, and a datetime with a part of a millisecond are so
+     left on an index. The plan is the general one, not each source's own, which only changes its own conditions.
+     A term that is disabled, or has a parameter, a document, options of a source's own search or a quote in its
+     value, which was read as part of it, is left, as is a term of a day field, as an old one compared any datetime
+     with the day's midnight. Decided 2026-12-18: a term of `!=`, or under a `not` at any depth, is left and
+     listed, as some sources found the rows with no value of the field that a typed one never finds, and the note
+     says to add `is null` to find them too; text terms are left too, rather than typed where they would mean the
+     same, as digits only would, since a typed `=` on text can need the value to be fetched, and those whose case
+     or wildcards would be read otherwise once typed are listed with the editor's note
+     (`TermLiterals.noteForOldTerm`). Decided in review, 2026-12-18: an old `=` on an analysed field of an index,
+     text or a keyword whose analyser isn't the keyword analyser, as `IndexSearchPlan` tells one by
+     `IndexFieldCache`, is left and listed with a note to use `has`, rather than made `has` as stage 9's decision
+     said, as its value went through Lucene's query parser, so `AND`, `OR`, `field:value` and the like were query
+     syntax, and a hyphenated word became an `or` of its parts, and the field's analyser can drop every word of it,
+     when a `has` is refused where the old `=` was dropped, which the checker can't tell without running the
+     analyser. A datetime typed is compared to the nanosecond where the old term was compared in milliseconds,
+     which differs only for a value with a part of a millisecond at the edge of a term, as stage 6 decided. Each fix
+     is logged with its old value and its new, marked `(typed)`, as a typed value can be written as the old one
+     was.
 
 Left for later, in no stage yet:
 

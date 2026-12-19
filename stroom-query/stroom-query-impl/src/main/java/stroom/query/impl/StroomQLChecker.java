@@ -30,6 +30,7 @@ import stroom.query.api.TableSettings;
 import stroom.query.api.TimeRange;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.FindFieldCriteria;
+import stroom.query.api.datasource.IndexField;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.datasource.QueryFieldProvider;
 import stroom.query.check.SavedQueryContent;
@@ -37,6 +38,7 @@ import stroom.query.check.SavedQueryContent.Kind;
 import stroom.query.check.SavedQueryContentProvider;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.ExpressionContextFactory;
+import stroom.query.common.v2.IndexFieldCache;
 import stroom.query.impl.StroomQLFixes.FixListener;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
@@ -66,6 +68,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /// Reads every query, expression, expression tree and time range that is saved by the grammar of StroomQL, as they
 /// are read when they are used, and lists each that doesn't read, with why, and each that reads but may mean
@@ -81,6 +84,7 @@ public class StroomQLChecker {
     private final SearchRequestFactory searchRequestFactory;
     private final ExpressionContextFactory expressionContextFactory;
     private final Provider<QueryFieldProvider> queryFieldProviderProvider;
+    private final Provider<IndexFieldCache> indexFieldCacheProvider;
     private final QueryStore queryStore;
     private final SecurityContext securityContext;
 
@@ -95,12 +99,14 @@ public class StroomQLChecker {
                            final SearchRequestFactory searchRequestFactory,
                            final ExpressionContextFactory expressionContextFactory,
                            final Provider<QueryFieldProvider> queryFieldProviderProvider,
+                           final Provider<IndexFieldCache> indexFieldCacheProvider,
                            final QueryStore queryStore,
                            final SecurityContext securityContext) {
         this.providers = providers;
         this.searchRequestFactory = searchRequestFactory;
         this.expressionContextFactory = expressionContextFactory;
         this.queryFieldProviderProvider = queryFieldProviderProvider;
+        this.indexFieldCacheProvider = indexFieldCacheProvider;
         this.queryStore = queryStore;
         this.securityContext = securityContext;
     }
@@ -231,7 +237,10 @@ public class StroomQLChecker {
                     if (types == null) {
                         yield content;
                     }
-                    final ExpressionOperator tree = StroomQLFixes.unquoteDateTerms(content.tree(), types, listener);
+                    final ExpressionOperator unquoted = StroomQLFixes.unquoteDateTerms(content.tree(), types,
+                            listener);
+                    final ExpressionOperator tree = StroomQLTermTyping.type(unquoted, types,
+                            indexFields(content), listener);
                     yield tree == content.tree()
                             ? content
                             : content.withTree(tree);
@@ -423,7 +432,29 @@ public class StroomQLChecker {
                                                   + fields.error()));
         } else if (fields.types() != null) {
             checkItem(content, content.tree(), fields.types(), findings);
+            StroomQLTermTyping.notes(content.tree(), fields.types(), indexFields(content))
+                    .forEach(note -> findings.add(Finding.warning(content, note)));
         }
+    }
+
+    // Gives the field of a name of the index that a tree searches, or null if the tree's data source isn't an index,
+    // hasn't got the field, or its field can't be looked up.
+    private Function<String, IndexField> indexFields(final SavedQueryContent content) {
+        final DocRef dataSource = content.fields() != null
+                ? null
+                : dataSourceOfTree(content);
+        if (dataSource == null) {
+            return field -> null;
+        }
+        final Map<String, IndexField> looked = new HashMap<>();
+        return field -> looked.computeIfAbsent(field, name -> {
+            try {
+                return indexFieldCacheProvider.get().get(dataSource, name);
+            } catch (final RuntimeException e) {
+                LOGGER.debug(e::getMessage, e);
+                return null;
+            }
+        });
     }
 
     // The types of the fields that the terms of a tree are of. They aren't known if there is no data source, when no
