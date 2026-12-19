@@ -121,7 +121,6 @@ class TestShardSlot {
         startOpen();
 
         assertThatThrownBy(() -> slot.use(Function.identity())).isInstanceOf(ShardBusyException.class);
-        assertThat(slot.isBusy()).isTrue();
         gate.countDown();
         awaitState(State.OPEN);
         assertThat(operations.opens.get()).isOne();
@@ -183,7 +182,6 @@ class TestShardSlot {
         slot.use(Function.identity());
 
         assertThat(slot.getLastUsedMs()).isEqualTo(nowMs.get());
-        assertThat(slot.isBusy()).isFalse();
     }
 
     @Test
@@ -200,7 +198,6 @@ class TestShardSlot {
         flush.awaitInFlight(1);
         assertThat(slot.getRunning()).isEqualTo(Operation.FLUSH);
         // A flush never makes the slot busy.
-        assertThat(slot.isBusy()).isFalse();
         slot.use(Function.identity());
 
         flush.release();
@@ -410,7 +407,6 @@ class TestShardSlot {
         awaitRunning(Operation.RECORD);
 
         assertThatThrownBy(() -> slot.use(Function.identity())).isInstanceOf(ShardBusyException.class);
-        assertThat(slot.isBusy()).isTrue();
         // The close is still to be recorded, so a flush and another close wait for it.
         assertThat(slot.requestFlush()).isSameAs(close);
         assertThat(slot.requestClose()).isSameAs(close);
@@ -451,10 +447,9 @@ class TestShardSlot {
         slot.requestFlush();
         flush.awaitInFlight(1);
         final long lastUsedMs = slot.getLastUsedMs();
-        final CompletableFuture<Boolean> offer = slot.offerClose(null, lastUsedMs);
+        final CompletableFuture<Boolean> offer = slot.offerClose(lastUsedMs);
 
         // An offer doesn't make the slot busy.
-        assertThat(slot.isBusy()).isFalse();
         nowMs.addAndGet(1_000);
         slot.use(Function.identity());
 
@@ -481,7 +476,7 @@ class TestShardSlot {
             return null;
         }));
         await(inUse);
-        final CompletableFuture<Boolean> offer = slot.offerClose(null, slot.getLastUsedMs());
+        final CompletableFuture<Boolean> offer = slot.offerClose(slot.getLastUsedMs());
         final CompletableFuture<Boolean> flushed = slot.requestFlush();
         nowMs.addAndGet(1_000);
         endUse.countDown();
@@ -500,7 +495,7 @@ class TestShardSlot {
     void testOffer_closesAnIdleWriter() throws Exception {
         openSlot();
 
-        assertThat(slot.offerClose(null, slot.getLastUsedMs()).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(slot.offerClose(slot.getLastUsedMs()).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
         assertThat(slot.getState()).isEqualTo(State.CLOSED);
     }
@@ -512,7 +507,7 @@ class TestShardSlot {
         nowMs.addAndGet(1_000);
         slot.use(Function.identity());
 
-        assertThat(slot.offerClose(null, lastUsedMs).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
+        assertThat(slot.offerClose(lastUsedMs).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
 
         assertThat(slot.getState()).isEqualTo(State.OPEN);
     }
@@ -534,21 +529,22 @@ class TestShardSlot {
         final CountDownLatch gate = operations.holdOpen();
         startOpen();
         // E.g. a close for a lost lease that the writer being opened claims again, then the shard is deleted.
-        final CompletableFuture<Boolean> lostLease = slot.requestCloseUnless(() -> true);
+        final CompletableFuture<Boolean> lostLease = slot.requestRollbackUnless(() -> true);
 
         final CompletableFuture<Boolean> delete = slot.requestClose();
 
         assertThat(delete).isSameAs(lostLease);
         gate.countDown();
-        assertThat(delete.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        // Still a rollback, which commits nothing, but no longer one the writer's claim can keep.
+        assertThat(delete.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
         assertThat(slot.getState()).isEqualTo(State.CLOSED);
     }
 
     @Test
-    void testCloseUnless_keptWriterLeftOpen() throws Exception {
+    void testRollbackUnless_keptWriterLeftOpen() throws Exception {
         openSlot();
 
-        assertThat(slot.requestCloseUnless(() -> true).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
+        assertThat(slot.requestRollbackUnless(() -> true).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
 
         assertThat(slot.getState()).isEqualTo(State.OPEN);
     }
@@ -720,7 +716,7 @@ class TestShardSlot {
         flush.awaitInFlight(1);
 
         // An offer may be dropped, so it is not counted.
-        slot.offerClose(null, slot.getLastUsedMs());
+        slot.offerClose(slot.getLastUsedMs());
         assertThat(slot.isCloseQueued()).isFalse();
         final CompletableFuture<Boolean> closed = slot.requestClose();
         assertThat(slot.isCloseQueued()).isTrue();
@@ -881,7 +877,6 @@ class TestShardSlot {
         // E.g. a late close of a writer closed before this open was asked for, or one that its keep says to
         // leave, which must not cancel the open.
         assertThat(slot.requestCloseIfCurrent(Mockito.mock(IndexShardWriter.class))).isCompletedWithValue(false);
-        assertThat(slot.requestCloseUnless(() -> true)).isCompletedWithValue(false);
         assertThat(slot.requestRollbackUnless(() -> true)).isCompletedWithValue(false);
         assertThat(slot.getRunning()).isEqualTo(Operation.OPEN);
 
@@ -948,7 +943,7 @@ class TestShardSlot {
         final CompletableFuture<Boolean> flush = slot.requestFlush();
         assertThat(slot.getPermitWaitSinceMs()).isNotNull();
         // A flush waiting for its permit makes no use busy.
-        assertThat(slot.isBusy()).isFalse();
+        slot.use(Function.identity());
         final CompletableFuture<Boolean> close = slot.requestClose();
 
         operations.commitPermits.release();
@@ -1012,13 +1007,12 @@ class TestShardSlot {
     void testCloseOfAReplacedWriter_leavesAnOfferWaitingForItsPermitAsItIs() {
         openSlot();
         operations.commitPermits = takenPermits(1);
-        slot.offerClose(null, slot.getLastUsedMs());
+        slot.offerClose(slot.getLastUsedMs());
         final IndexShardWriter other = Mockito.mock(IndexShardWriter.class);
 
         slot.requestCloseIfCurrent(other);
 
         // Still an offer, so a use drops it.
-        assertThat(slot.isBusy()).isFalse();
         slot.use(Function.identity());
         operations.commitPermits.release();
         waitFor(() -> operations.commitPermits.getFree() == 1);
@@ -1030,7 +1024,7 @@ class TestShardSlot {
         operations.writerPermits = takenPermits(1);
         startOpen();
 
-        assertThat(slot.offerClose(null, slot.getLastUsedMs())).isCompletedWithValue(false);
+        assertThat(slot.offerClose(slot.getLastUsedMs())).isCompletedWithValue(false);
 
         assertThat(slot.isOpenAwaitingPermit()).isTrue();
         operations.writerPermits.release();
@@ -1038,20 +1032,11 @@ class TestShardSlot {
     }
 
     @Test
-    void testRequestOpen_refusedOnceStopping() {
-        operations.stopping.set(true);
-
-        assertThat(slot.requestOpen()).isCompletedWithValue(false);
-        assertThat(slot.getRunning()).isNull();
-    }
-
-    @Test
     void testOfferWaitingForACommitPermit_droppedByAUse() {
         openSlot();
         operations.commitPermits = takenPermits(1);
-        final CompletableFuture<Boolean> offer = slot.offerClose(null, slot.getLastUsedMs());
+        final CompletableFuture<Boolean> offer = slot.offerClose(slot.getLastUsedMs());
         assertThat(slot.getPermitWaitSinceMs()).isNotNull();
-        assertThat(slot.isBusy()).isFalse();
 
         slot.use(Function.identity());
 
@@ -1067,7 +1052,7 @@ class TestShardSlot {
     void testOfferWaitingForACommitPermit_flushAskedMeanwhileRunsIfItIsDropped() {
         openSlot();
         operations.commitPermits = takenPermits(1);
-        slot.offerClose(null, slot.getLastUsedMs());
+        slot.offerClose(slot.getLastUsedMs());
         final CompletableFuture<Boolean> flush = slot.requestFlush();
 
         slot.use(Function.identity());
@@ -1169,20 +1154,6 @@ class TestShardSlot {
 
         assertThat(slot.retire()).isTrue();
         assertThatThrownBy(() -> slot.use(Function.identity())).isInstanceOf(SlotRetiredException.class);
-        assertThat(slot.requestOpen()).isCompletedWithValue(false);
-    }
-
-    // The open asked for by a caller that wants the writer briefly.
-
-    @Test
-    void testRequestOpen_opensWithoutCountingAsAUse() throws Exception {
-        final long lastUsedMs = slot.getLastUsedMs();
-        nowMs.addAndGet(1_000);
-
-        assertThat(slot.requestOpen().get(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
-
-        assertThat(slot.getState()).isEqualTo(State.OPEN);
-        assertThat(slot.getLastUsedMs()).isEqualTo(lastUsedMs);
     }
 
     // Kinds of close.
@@ -1251,7 +1222,7 @@ class TestShardSlot {
         operations.leaseUntrusted.set(true);
 
         // Its commit would be refused, so the writer is left as it is.
-        assertThat(slot.offerClose(null, slot.getLastUsedMs()).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
+        assertThat(slot.offerClose(slot.getLastUsedMs()).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
         assertThat(slot.getState()).isEqualTo(State.OPEN);
 
         assertThat(slot.requestClose().get(WAIT.toSeconds(), TimeUnit.SECONDS)).isFalse();
@@ -1287,7 +1258,7 @@ class TestShardSlot {
 
         assertThat(slot.getLastUsedMs()).isEqualTo(lastUsedMs);
         // So a close offered afterwards still finds it idle.
-        assertThat(slot.offerClose(null, lastUsedMs).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(slot.offerClose(lastUsedMs).get(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
         assertThat(slot.getState()).isEqualTo(State.CLOSED);
     }
 
@@ -1508,7 +1479,7 @@ class TestShardSlot {
             if (result != null) {
                 return result.get();
             }
-            return OpenResult.opened(lucene.forNode("node").createIndexShardWriter(SHARD, 100, fileCalls), true);
+            return OpenResult.opened(lucene.forNode("node").createIndexShardWriter(SHARD, 100, fileCalls), true, null);
         }
 
         @Override

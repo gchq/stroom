@@ -23,7 +23,6 @@ import stroom.index.shared.IndexShard.IndexShardStatus;
 import stroom.index.shared.IndexShardKey;
 import stroom.index.shared.IndexVolume;
 import stroom.index.shared.IndexVolume.VolumeUseState;
-import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.api.NodeInfo;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.logging.LambdaLogger;
@@ -844,8 +843,8 @@ public class ActiveShards {
                 .comparingInt((IndexShard indexShard) ->
                         previousRank.getOrDefault(indexShard.getId(), Integer.MAX_VALUE))
                 .thenComparing(indexShard -> facts.get(indexShard.getId()).state() != State.OPEN)
-                .thenComparing(ActiveShards::isOnSharedVolume)
-                .thenComparingLong(indexShard -> isOnSharedVolume(indexShard)
+                .thenComparing(IndexShardUtil::isOnSharedVolume)
+                .thenComparingLong(indexShard -> IndexShardUtil.isOnSharedVolume(indexShard)
                         ? shuffleKey(thisNodeName, indexShard.getId())
                         : documentCounts.get(indexShard.getId())));
         // A shard held back for a clash whose document is not yet in it is left for that document to take in.
@@ -870,7 +869,7 @@ public class ActiveShards {
         final IndexShardStatus status = indexShard.getStatus();
         return status != IndexShardStatus.CORRUPT
                && status != IndexShardStatus.DELETED
-               && isCurrentVersion(indexShard)
+               && IndexShardUtil.isCurrentVersion(indexShard)
                && isVolumeUsable(indexShard.getVolume())
                && documentCount < maxDocsPerShard
                && !slotFacts.replaceable();
@@ -884,7 +883,7 @@ public class ActiveShards {
                               final int documentCount,
                               final long nowMs,
                               final Set<Integer> suspectVolumeIds) {
-        return isCurrentVersion(indexShard)
+        return IndexShardUtil.isCurrentVersion(indexShard)
                && isVolumeUsable(indexShard.getVolume())
                && !suspectVolumeIds.contains(indexShard.getVolume().getId())
                && documentCount < maxDocsPerShard
@@ -984,20 +983,6 @@ public class ActiveShards {
     /// @return The ids of the shards chosen to write to, in the order they were ranked.
     List<Long> getChosenShardIds() {
         return idsOf(choice.chosen());
-    }
-
-    private static boolean isOnSharedVolume(final IndexShard indexShard) {
-        return NullSafe.test(indexShard.getVolume(), IndexVolume::isShared);
-    }
-
-    private static boolean isCurrentVersion(final IndexShard indexShard) {
-        try {
-            return LuceneVersionUtil.CURRENT_LUCENE_VERSION.equals(
-                    LuceneVersionUtil.getLuceneVersion(indexShard.getIndexVersion()));
-        } catch (final RuntimeException e) {
-            LOGGER.debug(e::getMessage, e);
-            return false;
-        }
     }
 
     private static List<Long> idsOf(final List<IndexShard> indexShards) {

@@ -80,12 +80,6 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     }
 
     @Override
-    public boolean commit(final long indexShardId) {
-        flush(indexShardId);
-        return true;
-    }
-
-    @Override
     public void flushInBackground(final long indexShardId) {
         // Tests want to see the commit at once.
         flushedInBackground.add(indexShardId);

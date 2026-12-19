@@ -135,8 +135,14 @@ class TestShardNodes {
         return ShardNodes.add(node, shard);
     }
 
+    // Parks until the time has passed, as a park may return early.
     private static void waitOutLastOpen() {
-        LockSupport.parkNanos(ShardSlot.LAST_OPEN_KEPT.plusMillis(50).toNanos());
+        final long deadlineNanos = System.nanoTime() + ShardSlot.LAST_OPEN_KEPT.plusMillis(50).toNanos();
+        long leftNanos = deadlineNanos - System.nanoTime();
+        while (leftNanos > 0) {
+            LockSupport.parkNanos(leftNanos);
+            leftNanos = deadlineNanos - System.nanoTime();
+        }
     }
 
     private static void closeWriter(final Node node, final IndexShard shard) {

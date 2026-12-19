@@ -220,13 +220,13 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
-    void testCommit_flushFails_saysItWasNotCommitted() {
+    void testFlush_flushFails_saysItWasNotCommitted() {
         Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt(), any())).thenReturn(firstWriter);
         open(writerCache, SHARD);
         Mockito.when(firstWriter.isLastFlushFailed()).thenReturn(true);
 
         // So that the purges are known to be still waiting.
-        assertThat(writerCache.commit(SHARD)).isFalse();
+        assertThat(writerCache.flush(SHARD)).isFalse();
     }
 
     @Test
@@ -241,7 +241,7 @@ class TestIndexShardWriterCacheImpl {
 
         // The search holds no use, so an idle close doesn't wait for it, and the search keeps its reader.
         assertThat(writerCache.getSlot(SHARD).getLastUsedMs()).isEqualTo(lastUsedMs);
-        assertThat(writerCache.getSlot(SHARD).offerClose(null, lastUsedMs)).succeedsWithin(HANG_LIMIT);
+        assertThat(writerCache.getSlot(SHARD).offerClose(lastUsedMs)).succeedsWithin(HANG_LIMIT);
         Mockito.verify(firstWriter).close();
         assertThat(writerCache.getIfPresent(SHARD)).isEmpty();
     }
@@ -991,6 +991,13 @@ class TestIndexShardWriterCacheImpl {
         }
     }
 
+    // Whether a flush of the shard is running or waiting.
+    private static boolean isFlushing(final IndexShardWriterCacheImpl cache, final long indexShardId) {
+        final ShardSlot slot = cache.getSlot(indexShardId);
+        return slot != null
+               && (slot.getRunning() == Operation.FLUSH || slot.getWaiting() == Operation.FLUSH);
+    }
+
 
     // --------------------------------------------------------------------------------
 
@@ -1049,11 +1056,10 @@ class TestIndexShardWriterCacheImpl {
             return cache.withWriter(indexShardId, Function.identity());
         }
 
-        // Commits on another thread, running the given number of queued operations it waits for: the open of a
-        // closed shard and the flush.
-        private boolean commit(final long indexShardId, final int operations) throws Exception {
+        // Flushes an open shard on another thread, running the given number of queued operations it waits for.
+        private boolean flush(final long indexShardId, final int operations) throws Exception {
             final CompletableFuture<Boolean> result = CompletableFuture.supplyAsync(() ->
-                    queuedWriterCache.commit(indexShardId));
+                    queuedWriterCache.flush(indexShardId));
             for (int i = 0; i < operations; i++) {
                 runQueuedTask();
             }
@@ -1144,7 +1150,7 @@ class TestIndexShardWriterCacheImpl {
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
             becomeUnusableWhenFlushed(writer, new IllegalStateException("cannot flush"));
 
-            assertThat(commit(SHARD, 1)).isFalse();
+            assertThat(flush(SHARD, 1)).isFalse();
             runQueuedTask();
 
             Mockito.verify(writer).close();
@@ -1276,18 +1282,6 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
-        void testCommit_brokenShard_saysItWasNotCommitted() throws Exception {
-            Mockito.doThrow(new ShardBrokenException("unreadable index"))
-                    .when(luceneProvider).createIndexShardWriter(any(), anyInt(), any());
-
-            // So that the purges are known to be still waiting.
-            assertThat(commit(SHARD, 1)).isFalse();
-            // The last open's failure is given without opening it again.
-            assertThat(commit(SHARD, 0)).isFalse();
-            Mockito.verify(luceneProvider, Mockito.times(1)).createIndexShardWriter(any(), anyInt(), any());
-        }
-
-        @Test
         void testOpen_eachOpeningHasAWriterIdOfItsOwn() throws InterruptedException {
             final IndexShardWriter first = open(queuedWriterCache, SHARD);
             queuedWriterCache.closeIfCurrent(first);
@@ -1399,41 +1393,10 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
-        void testCommit_closedShard_openedCommittedAndClosedAgain() throws Exception {
-            assertThat(commit(SHARD, 2)).isTrue();
-
-            Mockito.verify(writers.getFirst()).flush();
-            runQueuedTask();
-            assertThat(queuedWriterCache.getState(SHARD)).isEqualTo(State.CLOSED);
-        }
-
-        @Test
-        void testCommit_joiningAnOpenAUseAskedFor_leftOpenForTheUse() throws Exception {
-            // A use asks for the open, and tries again once it has ended.
-            assertThatThrownBy(() -> queuedWriterCache.withWriter(SHARD, Function.identity()))
-                    .isInstanceOf(ShardBusyException.class);
-            final AtomicReference<Boolean> committed = new AtomicReference<>();
-            final Thread commit = new Thread(() -> committed.set(queuedWriterCache.commit(SHARD)));
-            commit.start();
-            waitFor(() -> commit.getState() != Thread.State.NEW && commit.getState() != Thread.State.RUNNABLE);
-            assertThat(commit.getState()).isIn(Thread.State.WAITING, Thread.State.TIMED_WAITING);
-
-            // The open, then the commit's flush.
-            runQueuedTask();
-            runQueuedTask();
-            commit.join(HANG_LIMIT.toMillis());
-
-            assertThat(committed.get()).isTrue();
-            // Not closed for the use to open it again.
-            assertNothingQueued();
-            assertThat(queuedWriterCache.getState(SHARD)).isEqualTo(State.OPEN);
-        }
-
-        @Test
-        void testCommit_openShard_committedAndLeftOpen() throws Exception {
+        void testFlush_openShard_committedAndLeftOpen() throws Exception {
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
 
-            assertThat(commit(SHARD, 1)).isTrue();
+            assertThat(flush(SHARD, 1)).isTrue();
 
             Mockito.verify(writer).flush();
             // Opened by an indexing task, so left open for it.
@@ -1574,27 +1537,6 @@ class TestIndexShardWriterCacheImpl {
 
             endUse.countDown();
             assertThat(use).succeedsWithin(HANG_LIMIT);
-        }
-
-        @Test
-        void testCommit_usedByIndexingMeanwhile_leftOpen() throws Exception {
-            Mockito.doAnswer(invocation -> {
-                final IndexShardWriter writer = createWriter(invocation.<IndexShard>getArgument(0).getId());
-                Mockito.doAnswer(flush -> {
-                    // A document for the shard arrives while it is committed.
-                    nowMs.addAndGet(1);
-                    queuedWriterCache.withWriter(SHARD, Function.identity());
-                    return null;
-                }).when(writer).flush();
-                return writer;
-            }).when(luceneProvider).createIndexShardWriter(any(), anyInt(), any());
-
-            assertThat(commit(SHARD, 2)).isTrue();
-            // The close the commit offers is not made, as the writer has been used since.
-            assertNothingQueued();
-
-            Mockito.verify(writers.getFirst(), Mockito.never()).close();
-            assertThat(queuedWriterCache.getState(SHARD)).isEqualTo(State.OPEN);
         }
 
         @Test
@@ -1826,11 +1768,11 @@ class TestIndexShardWriterCacheImpl {
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
             queuedWriterCache.closeIfCurrent(writer);
             runQueuedTask();
-            assertThat(queuedWriterCache.hasSlot(SHARD)).isTrue();
+            assertThat(queuedWriterCache.getSlot(SHARD)).isNotNull();
 
             queuedWriterCache.sweep();
 
-            assertThat(queuedWriterCache.hasSlot(SHARD)).isFalse();
+            assertThat(queuedWriterCache.getSlot(SHARD)).isNull();
             assertThat(open(queuedWriterCache, SHARD)).isSameAs(writers.getLast());
             assertThat(writers).hasSize(2);
         }
@@ -1935,12 +1877,12 @@ class TestIndexShardWriterCacheImpl {
                 assertThat(CompletableFuture.runAsync(() -> indexShardWriterCache.flushInBackground(1)))
                         .succeedsWithin(HANG_LIMIT);
                 waitFor(() -> stuckWriter.flushCount.get() == 1);
-                assertThat(indexShardWriterCache.isFlushing(1)).isTrue();
+                assertThat(isFlushing(indexShardWriterCache, 1)).isTrue();
             } finally {
                 stuckWriter.release.countDown();
             }
 
-            waitFor(() -> !indexShardWriterCache.isFlushing(1));
+            waitFor(() -> !isFlushing(indexShardWriterCache, 1));
             assertThat(stuckWriter.flushCount.get())
                     .isEqualTo(1);
         }
@@ -1963,7 +1905,7 @@ class TestIndexShardWriterCacheImpl {
 
             // One more flush, not one for each request.
             waitFor(() -> stuckWriter.flushCount.get() == 2);
-            waitFor(() -> !indexShardWriterCache.isFlushing(1));
+            waitFor(() -> !isFlushing(indexShardWriterCache, 1));
             assertThat(stuckWriter.flushCount.get())
                     .isEqualTo(2);
         }
@@ -1981,7 +1923,7 @@ class TestIndexShardWriterCacheImpl {
 
             indexShardWriterCache.flushInBackground(1);
             waitFor(() -> failingWriter.flushCount.get() == 1);
-            waitFor(() -> !indexShardWriterCache.isFlushing(1));
+            waitFor(() -> !isFlushing(indexShardWriterCache, 1));
 
             // So the next one flushes it again.
             indexShardWriterCache.flushInBackground(1);
@@ -1992,7 +1934,7 @@ class TestIndexShardWriterCacheImpl {
         void testFlushInBackground_noWriter_doesNothing() {
             indexShardWriterCache.flushInBackground(1);
 
-            assertThat(indexShardWriterCache.isFlushing(1)).isFalse();
+            assertThat(isFlushing(indexShardWriterCache, 1)).isFalse();
             assertThat(writers).isEmpty();
         }
 
@@ -2535,7 +2477,7 @@ class TestIndexShardWriterCacheImpl {
             final ShardSlot slot = nodeA.writerCache().getSlot(shard.getId());
 
             // E.g. the purge sweep giving up as the open took too long, while a document waits for it.
-            final CompletableFuture<Boolean> offer = slot.offerClose(null, slot.getLastUsedMs());
+            final CompletableFuture<Boolean> offer = slot.offerClose(slot.getLastUsedMs());
             assertThat(offer).isCompletedWithValue(false);
 
             open.release();
@@ -2562,7 +2504,7 @@ class TestIndexShardWriterCacheImpl {
             volume1.forEach(shard -> nodeA.writerCache().getSlot(shard.getId()).requestClose());
             close.awaitInFlight(IndexShardWriterCacheImpl.COMMIT_PERMITS_PER_VOLUME);
             final ShardSlot slot = nodeA.writerCache().getSlot(idle.getId());
-            final CompletableFuture<Boolean> offer = slot.offerClose(null, slot.getLastUsedMs());
+            final CompletableFuture<Boolean> offer = slot.offerClose(slot.getLastUsedMs());
             waitFor(() -> slot.getPermitWaitSinceMs() != null);
             shardNodes.dao().method("renewLeases").fail(FaultyIndexShardDao::databaseUnreachable);
             waitFor(() -> nodeA.leases().isUntrusted(idle.getId()));

@@ -984,7 +984,7 @@ class TestIndexShardIO extends StroomUnitTest {
         final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
         // E.g. a RAM buffer size of zero, which Lucene refuses once its writer is open.
         assertThatThrownBy(() -> new LuceneIndexShardWriter(
-                null, new IndexConfig(), indexShard, 0, pathCreator, MAX_DOCS, fieldFactory))
+                null, new IndexConfig(), indexShard, 0, pathCreator, MAX_DOCS, fieldFactory, new FileCalls()))
                 .isInstanceOf(IllegalArgumentException.class);
 
         // Lucene's lock on the shard was let go.
@@ -1022,7 +1022,7 @@ class TestIndexShardIO extends StroomUnitTest {
 
     private IndexShardWriter createWriter(final IndexShardDao indexShardDao, final IndexShard indexShard) {
         return new LuceneIndexShardWriter(
-                indexShardDao, new IndexConfig(), indexShard, pathCreator, MAX_DOCS, fieldFactory);
+                indexShardDao, new IndexConfig(), indexShard, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
     }
 
     private int countCommittedDocuments(final IndexShard indexShard) throws IOException {
@@ -1071,7 +1071,7 @@ class TestIndexShardIO extends StroomUnitTest {
         final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
 
         final IndexShardWriter writer = new LuceneIndexShardWriter(
-                null, new IndexConfig(), indexShard, pathCreator, MAX_DOCS, fieldFactory);
+                null, new IndexConfig(), indexShard, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
         try {
             writer.addDocument(buildDocument(1));
             writer.flush();
@@ -1104,7 +1104,7 @@ class TestIndexShardIO extends StroomUnitTest {
 
         for (int i = 1; i <= 10; i++) {
             final IndexShardWriter writer = new LuceneIndexShardWriter(
-                    null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory);
+                    null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
             writer.flush();
             writer.addDocument(buildDocument(i));
             writer.flush();
@@ -1132,7 +1132,7 @@ class TestIndexShardIO extends StroomUnitTest {
 
         for (int i = 1; i <= 10; i++) {
             final IndexShardWriter writer = new LuceneIndexShardWriter(
-                    null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory);
+                    null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
             writer.addDocument(buildDocument(i));
             writer.close();
             assertThat(writer.getDocumentCount()).isEqualTo(i);
@@ -1307,7 +1307,7 @@ class TestIndexShardIO extends StroomUnitTest {
         FileUtil.deleteDir(dir);
 
         final IndexShardWriter writer = new LuceneIndexShardWriter(
-                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory);
+                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
 
         for (int i = 1; i <= 10; i++) {
             writer.addDocument(buildDocument(i));
@@ -1336,7 +1336,7 @@ class TestIndexShardIO extends StroomUnitTest {
         FileUtil.deleteDir(dir);
 
         final IndexShardWriter writer = new LuceneIndexShardWriter(
-                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory);
+                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
 
         for (int i = 1; i <= 10; i++) {
             writer.addDocument(buildDocument(i));
@@ -1362,7 +1362,7 @@ class TestIndexShardIO extends StroomUnitTest {
         final IndexShard idx1 = createShard(index, volume);
 
         final IndexShardWriter writer = new LuceneIndexShardWriter(
-                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory);
+                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory, new FileCalls());
 
         Long lastSize = null;
 

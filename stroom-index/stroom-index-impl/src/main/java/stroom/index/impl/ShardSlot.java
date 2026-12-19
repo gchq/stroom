@@ -112,8 +112,6 @@ final class ShardSlot {
     private long runningSinceMs;
     // The request waiting behind the running operation, if any.
     private Request waiting;
-    // What a caller waiting for the open under way gets: whether it opened.
-    private CompletableFuture<Boolean> openResult;
     // What a caller waiting for the flush under way gets: whether it committed.
     private CompletableFuture<Boolean> flushResult;
     // What a caller waiting for the close under way, from its start until it is recorded, gets: whether it
@@ -321,33 +319,6 @@ final class ShardSlot {
         }
     }
 
-    /// Asks for the writer to be opened, if the slot is CLOSED with nothing running or waiting, for a caller
-    /// that wants it briefly, e.g. to commit the shard once. Not a use, so it does not count as a write.
-    ///
-    /// @return Completes with true once the writer is open, false if it could not be opened, or at once with
-    /// true if it is open already and false if the slot is busy.
-    CompletableFuture<Boolean> requestOpen() {
-        lock.lock();
-        try {
-            if (retired || (state == State.CLOSED && running == null && operations.isStopping())) {
-                return CompletableFuture.completedFuture(false);
-            }
-            if (state == State.OPEN && running == null && waiting == null) {
-                return CompletableFuture.completedFuture(true);
-            }
-            if (running == Operation.OPEN) {
-                openWantedMs = clock.getAsLong();
-                return openResult;
-            }
-            if (state != State.CLOSED || running != null || waiting != null || isLastOpenKept()) {
-                return CompletableFuture.completedFuture(false);
-            }
-            return startOpen();
-        } finally {
-            unlock();
-        }
-    }
-
     /// Asks for a flush, which commits what has been added. Flushes run alongside uses, and never make the
     /// slot busy. One more waits behind a flush that is running.
     ///
@@ -418,15 +389,6 @@ final class ShardSlot {
         return requestClose(new Close(expected, null, null, false));
     }
 
-    /// Asks for the writer to be closed as [#requestClose()] does, unless the given test says to keep it once
-    /// the close is about to run, e.g. a close for a lost lease that a writer opened since has claimed again.
-    ///
-    /// @param keep Says whether to keep the writer, checked holding the slot's lock, so it must be quick.
-    /// @return As [#requestClose()]. Completes with false if the writer was kept.
-    CompletableFuture<Boolean> requestCloseUnless(final BooleanSupplier keep) {
-        return requestClose(new Close(null, null, keep, false));
-    }
-
     /// Asks for the writer to be rolled back as [#requestRollback()] does, unless the given test says to keep
     /// it once the rollback is about to run, e.g. a rollback for a lost lease that a writer opened since has
     /// claimed again.
@@ -441,12 +403,11 @@ final class ShardSlot {
     /// read with [#getLastUsedMs()] when it judged the writer idle. An offer does not make the slot busy, and
     /// is dropped if the slot is used before it runs.
     ///
-    /// @param expected   The writer to close, or null for whichever is open.
     /// @param lastUsedMs When the writer was last used, as the caller found it.
     /// @return As [#requestClose()]. Completes with false if the offer was dropped as it came to run. One
     ///         dropped while waiting behind a flush is replaced by a flush, whose result it gives.
-    CompletableFuture<Boolean> offerClose(final IndexShardWriter expected, final long lastUsedMs) {
-        return requestClose(new Close(expected, lastUsedMs, null, false));
+    CompletableFuture<Boolean> offerClose(final long lastUsedMs) {
+        return requestClose(new Close(null, lastUsedMs, null, false));
     }
 
     private CompletableFuture<Boolean> requestClose(final Close close) {
@@ -715,20 +676,6 @@ final class ShardSlot {
         }
     }
 
-    /// Says whether a use would answer busy: an open, a close other than an offer, a prune or a record running,
-    /// or a close other than an offer waiting. A flush never makes the slot busy, nor does a CLOSED slot with
-    /// nothing running, as a use would ask for its open.
-    ///
-    /// @return True if busy.
-    boolean isBusy() {
-        lock.lock();
-        try {
-            return isBusyLocked();
-        } finally {
-            unlock();
-        }
-    }
-
     /// Says whether the slot's work has hung: one of the calls to the shard's files made by a writer it made,
     /// for an open, a use, a flush, a close, a second look, a prune or a search, has been in flight for longer
     /// than its limit. Whatever waits behind it on this slot is part of the hang (D2).
@@ -855,7 +802,7 @@ final class ShardSlot {
             }
             if (state == State.OPEN && isOfferAwaitingPermit()) {
                 // An offer that has not begun, dropped as the slot is used.
-                dropOfferAwaitingPermit();
+                dropOffer("it is in use");
             }
             if (state == State.OPEN && (running == null || running == Operation.FLUSH) && !isCloseWaiting()) {
                 if (leased && operations.isLeaseUntrusted(indexShardId)) {
@@ -919,15 +866,6 @@ final class ShardSlot {
         return lastOpenFailure != null && clock.getAsLong() - lastOpenEndMs < LAST_OPEN_KEPT.toMillis();
     }
 
-    // Called holding the lock.
-    private boolean isBusyLocked() {
-        return running == Operation.OPEN
-               || (running == Operation.CLOSE && !isOfferAwaitingPermit())
-               || running == Operation.PRUNE
-               || running == Operation.RECORD
-               || isCloseWaiting();
-    }
-
     // Called holding the lock. A close other than an offer waiting.
     private boolean isCloseWaiting() {
         return waiting != null && waiting.operation() == Operation.CLOSE && !waiting.close().isOffer();
@@ -947,10 +885,6 @@ final class ShardSlot {
 
     // Called holding the lock. The work queued for the permit gives it back when it is given one. A flush asked
     // for while the offer waited runs in its place.
-    private void dropOfferAwaitingPermit() {
-        dropOffer("it is in use");
-    }
-
     // Called holding the lock, with an offered close running that hasn't begun its work. A flush asked for while
     // the offer waited runs in its place.
     private void dropOffer(final String reason) {
@@ -976,9 +910,6 @@ final class ShardSlot {
     private void cancelOpenAwaitingPermit() {
         ticket++;
         awaitingPermit = false;
-        final CompletableFuture<Boolean> result = openResult;
-        openResult = null;
-        result.complete(false);
         endOperation();
     }
 
@@ -1113,21 +1044,18 @@ final class ShardSlot {
     }
 
     // Called holding the lock.
-    private CompletableFuture<Boolean> startOpen() {
+    private void startOpen() {
         setRunning(Operation.OPEN);
-        final CompletableFuture<Boolean> result = new CompletableFuture<>();
-        openResult = result;
         openWantedMs = clock.getAsLong();
         final Permits permits = operations.getWriterPermits();
         if (startWithPermit("Opening index shard " + indexShardId, permits,
-                workTicket -> runOpen(result, workTicket, permits))) {
+                workTicket -> runOpen(workTicket, permits))) {
             // So that a writer is closed to make way for it, once the lock is let go.
             afterUnlock.add(operations::onWaitingForWriterPermit);
         }
-        return result;
     }
 
-    private void runOpen(final CompletableFuture<Boolean> result, final long workTicket, final Permits permits) {
+    private void runOpen(final long workTicket, final Permits permits) {
         lock.lock();
         try {
             if (!beginPermitted(workTicket, permits)) {
@@ -1141,7 +1069,6 @@ final class ShardSlot {
         lock.lock();
         try {
             lastOpenEndMs = clock.getAsLong();
-            openResult = null;
             if (opened.writer() != null) {
                 writer = opened.writer();
                 leased = opened.leased();
@@ -1151,7 +1078,6 @@ final class ShardSlot {
                 lastOpenFailure = null;
                 corruptOnce = false;
                 answeredErrors = 0;
-                result.complete(true);
                 endOperation();
                 return;
             }
@@ -1176,7 +1102,6 @@ final class ShardSlot {
             }
             LOGGER.debug(() -> LogUtil.message("Unable to open index shard {}: {}",
                     indexShardId, LogUtil.exceptionMessage(opened.failure())));
-            result.complete(false);
             if (record != null) {
                 startRecord(record, null);
             } else {
@@ -1439,23 +1364,15 @@ final class ShardSlot {
         }
     }
 
-    // Called holding the lock. The record runs on a thread of its own, unless the caller is already the
-    // operation's own thread, as for a close or an open.
+    // Called holding the lock, on the thread of the close, open or prune whose record it is, on which the record
+    // goes on, so that a record never waits for a thread (D4).
     private void startRecord(final Record record, final Runnable onRecorded) {
-        // A close's, an open's or a prune's record goes on on its thread.
-        final boolean sameThread = running == Operation.CLOSE
-                                   || running == Operation.OPEN
-                                   || running == Operation.PRUNE;
         setRunning(Operation.RECORD);
-        if (sameThread) {
-            unlock();
-            try {
-                runRecord(record, onRecorded);
-            } finally {
-                lock.lock();
-            }
-        } else {
-            start("Recording index shard " + indexShardId, () -> runRecord(record, onRecorded));
+        unlock();
+        try {
+            runRecord(record, onRecorded);
+        } finally {
+            lock.lock();
         }
     }
 
@@ -1727,13 +1644,6 @@ final class ShardSlot {
                       Throwable failure,
                       Record undo,
                       Record markCorrupt) {
-
-        /// @param writer The writer.
-        /// @param leased True if it holds the shard's lease.
-        /// @return An open that succeeded, on a volume not known.
-        static OpenResult opened(final IndexShardWriter writer, final boolean leased) {
-            return new OpenResult(writer, leased, null, null, null, null);
-        }
 
         /// @param writer   The writer.
         /// @param leased   True if it holds the shard's lease.

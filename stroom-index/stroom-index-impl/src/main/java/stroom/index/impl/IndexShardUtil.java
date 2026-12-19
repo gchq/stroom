@@ -17,8 +17,11 @@
 package stroom.index.impl;
 
 import stroom.index.shared.IndexShard;
+import stroom.index.shared.IndexVolume;
+import stroom.index.shared.LuceneVersionUtil;
 import stroom.util.io.PathCreator;
 import stroom.util.io.PathSegmentUtil;
+import stroom.util.shared.NullSafe;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -47,6 +50,27 @@ public class IndexShardUtil {
             return path;
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    /// @param indexShard The shard.
+    /// @return True if the shard is on a shared volume, so that writing to it needs its lease (D8).
+    public static boolean isOnSharedVolume(final IndexShard indexShard) {
+        return NullSafe.test(indexShard.getVolume(), IndexVolume::isShared);
+    }
+
+    /// Shards of older Lucene versions, e.g. 5.5.3, are only read. Nothing writes, purges or prunes them, and
+    /// they are never chosen, as only shards of the current version are written to by tasks.
+    ///
+    /// @param indexShard The shard.
+    /// @return True if the shard is of the current Lucene version, false if it is of an older one or of a
+    ///         version that is not supported at all.
+    public static boolean isCurrentVersion(final IndexShard indexShard) {
+        try {
+            return LuceneVersionUtil.CURRENT_LUCENE_VERSION.equals(
+                    LuceneVersionUtil.getLuceneVersion(indexShard.getIndexVersion()));
+        } catch (final RuntimeException e) {
+            return false;
         }
     }
 }

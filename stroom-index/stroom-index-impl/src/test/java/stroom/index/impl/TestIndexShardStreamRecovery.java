@@ -260,7 +260,6 @@ class TestIndexShardStreamRecovery {
         // Purged in one run, which does not count as a write.
         Mockito.verify(indexShardWriterCache).purgeInOneRun(eq(1L), any(), eq(ActiveShards.DEFAULT_BUSY_SHARD_WAIT));
         Mockito.verify(indexShardWriterCache, Mockito.never()).purgeInOneRun(eq(2L), any(), any());
-        Mockito.verify(indexShardWriterCache, Mockito.never()).commit(anyLong());
         Mockito.verify(indexShardWriterCache, Mockito.never()).withWriter(anyLong(), any());
     }
 

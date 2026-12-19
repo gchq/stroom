@@ -151,24 +151,6 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     private final FieldFactory fieldFactory;
     private final FileCalls fileCalls;
 
-    /**
-     * Convenience constructor used in tests.
-     */
-    LuceneIndexShardWriter(final IndexShardDao indexShardDao,
-                           final IndexConfig indexConfig,
-                           final IndexShard indexShard,
-                           final PathCreator pathCreator,
-                           final int maxDocumentCount,
-                           final FieldFactory fieldFactory) {
-        this(indexShardDao,
-                indexConfig,
-                indexShard,
-                pathCreator,
-                maxDocumentCount,
-                fieldFactory,
-                new FileCalls());
-    }
-
     LuceneIndexShardWriter(final IndexShardDao indexShardDao,
                            final IndexConfig indexConfig,
                            final IndexShard indexShard,
@@ -184,23 +166,6 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                 maxDocumentCount,
                 fieldFactory,
                 fileCalls);
-    }
-
-    LuceneIndexShardWriter(final IndexShardDao indexShardDao,
-                           final IndexConfig indexConfig,
-                           final IndexShard indexShard,
-                           final int ramBufferSizeMB,
-                           final PathCreator pathCreator,
-                           final int maxDocumentCount,
-                           final FieldFactory fieldFactory) {
-        this(indexShardDao,
-                indexConfig,
-                indexShard,
-                ramBufferSizeMB,
-                pathCreator,
-                maxDocumentCount,
-                fieldFactory,
-                new FileCalls());
     }
 
     // fileCalls: where every call to the shard's files is recorded while in flight, so that its slot sees one
