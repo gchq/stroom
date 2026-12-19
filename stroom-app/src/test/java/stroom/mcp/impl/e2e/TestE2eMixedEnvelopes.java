@@ -120,7 +120,8 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
         // Each source type's envelope shown with its profile; the delimited one chosen for this build's group.
         final Map<String, Object> shown = json("record_source_types", args("build", BUILD, "feed", FEED));
         assertThat(shown).containsEntry("status", "needs_review");
-        assertThat(String.valueOf(shown.get("table"))).contains("delimited envelope", "json array envelope");
+        // Each source type's record format in its own column (since 2026-12-18).
+        assertThat(String.valueOf(shown.get("table"))).contains("| Delimited |", "| JSON array |");
         final String sapRow = rowName(shown, SAP);
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(List.of(sapRow), null));
         final Map<String, Object> written = json("record_source_types", args("build", BUILD, "feed", FEED, "reviewed",

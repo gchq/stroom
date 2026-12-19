@@ -167,9 +167,9 @@ class TestE2eHeaderSourceTypes extends AbstractE2eTest {
                 .filter(form -> form.message().contains(FORM))
                 .findFirst()
                 .orElseThrow();
-        final Map<String, Object> answer = (Map<String, Object>) ((Map<String, Object>) asked.requestedSchema()
-                .get("properties")).get("answer");
-        return (List<String>) answer.get("examples");
+        // Offered as choices since 4b84fad66ae (a last Another field option showing a box), no longer examples.
+        return McpTestClient.choices((Map<?, ?>) ((Map<?, ?>) asked.requestedSchema().get("properties"))
+                .get("answer"));
     }
 
     // The feed made, promoted, and its streams sent: a stream of parts each.
