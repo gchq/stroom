@@ -27,14 +27,23 @@ import stroom.data.store.impl.fs.shared.FsVolumeType;
 import stroom.data.store.impl.fs.shared.ValidationResult;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.SimpleMeta;
+import stroom.task.api.TaskContext;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * Interface for the various implementations of Stream Store, i.e. traditional FS, S3, etc.
  */
 public interface StreamStore {
+
+    LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(StreamStore.class);
 
     /**
      * Open a new target (i.e. new file) based on some meta data
@@ -53,12 +62,63 @@ public interface StreamStore {
                                            final Progress progress);
 
     /**
+     * Finds files that are not associated with a Meta record.
+     *
+     * @param volume         the volume to scan
+     * @param orphanConsumer called for each orphan file
+     * @param oldestFileTime files newer than this time must not be reported as orphans
+     * @param taskContext    the task context for the scan
+     */
+    default void findOrphanFiles(final FsVolume volume,
+                                 final Consumer<Path> orphanConsumer,
+                                 final Instant oldestFileTime,
+                                 final TaskContext taskContext) {
+        // No-op for stores that do not expose a filesystem.
+    }
+
+//    /**
+//     * Scans a batch of meta records to identify ones where the data is missing.
+//     * orphanConsumer is called for each meta record where the data is missing.
+//     *
+//     * @param minId          the minimum meta ID to scan from.
+//     * @param maxId          the maximum meta ID in the DB when the process was started.
+//     * @param orphanConsumer the consumer to call for each orphaned meta
+//     * @param progress       the progress of the overall orphan meta scan
+//     * @param taskContext    the task context for the scan
+//     * @return the minimum meta ID for the next batch, or {@code -1} when complete
+//     */
+//    long findOrphanMeta(long minId,
+//                        long maxId,
+//                        Consumer<SimpleMeta> orphanConsumer,
+//                        OrphanMetaFinderProgress progress,
+//                        TaskContext taskContext);
+
+    /**
+     * Scans a batch of {@link DataVolume}s to identify ones where the data is missing.
+     * orphanConsumer is called for each meta record where the data is missing.
+     * The implementation is responsible for calling {@link OrphanMetaFinderProgress#setId(long)}
+     * as it progresses through the batch.
+     *
+     * @param dataVolumes    the batch of {@link DataVolume}s to check.
+     * @param orphanConsumer the consumer to call for each orphaned meta
+     * @param progress       the progress of the overall orphan meta scan
+     * @param taskContext    the task context for the scan
+     * @return the minimum meta ID for the next batch, or {@code -1} when complete
+     */
+    void findOrphanMeta(List<DataVolume> dataVolumes,
+                        BiConsumer<SimpleMeta, String> orphanConsumer,
+                        OrphanMetaFinderProgress progress,
+                        TaskContext taskContext);
+
+    /**
      * After physicallyDelete is run, implementations may need to do clean up operations, e.g. removing
      * empty directories.
      */
     default void clean(final List<PhysicalDeleteOutcome> ignoredPhysicalDeleteOutcomes,
                        final Instant deleteThreshold,
                        final Progress progress) {
+        LOGGER.debug(() -> LogUtil.message("clean() called for stream store {}. A no-op",
+                this.getClass().getSimpleName()));
         // no-op
     }
 

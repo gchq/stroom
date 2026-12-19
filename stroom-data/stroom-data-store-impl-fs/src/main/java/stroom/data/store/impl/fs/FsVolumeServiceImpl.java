@@ -628,7 +628,6 @@ public class FsVolumeServiceImpl implements FsVolumeService {
             || optMinUpdateTimeEpochMs.get() < updateTimeCutOffEpochMs) {
             for (final FsVolume volume : dbVolumes) {
                 final FsVolumeType volumeType = volume.getVolumeType();
-                final String groupName = groupIdToNameMap.get(volume.getVolumeGroupId());
 
                 final FsVolume updatedVol;
                 if (FsVolumeType.STANDARD == volumeType) {

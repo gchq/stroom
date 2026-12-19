@@ -60,6 +60,11 @@ public class FsOrphanedMetaTracker extends TableImpl<FsOrphanedMetaTrackerRecord
      */
     public final TableField<FsOrphanedMetaTrackerRecord, Long> MIN_META_ID = createField(DSL.name("min_meta_id"), SQLDataType.BIGINT.nullable(false).defaultValue(DSL.inline("0", SQLDataType.BIGINT)), this, "");
 
+    /**
+     * The column <code>stroom.fs_orphaned_meta_tracker.volume_type</code>.
+     */
+    public final TableField<FsOrphanedMetaTrackerRecord, Integer> VOLUME_TYPE = createField(DSL.name("volume_type"), SQLDataType.INTEGER.nullable(false), this, "");
+
     private FsOrphanedMetaTracker(Name alias, Table<FsOrphanedMetaTrackerRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }

@@ -24,7 +24,6 @@ import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.aws.s3.shared.S3Location;
 import stroom.cache.api.TemplateCache;
 import stroom.meta.api.AttributeMap;
-import stroom.meta.shared.Meta;
 import stroom.meta.shared.SimpleMeta;
 import stroom.util.collections.CollectionUtil;
 import stroom.util.logging.LambdaLogger;
@@ -107,7 +106,7 @@ public class S3Manager {
 
     /**
      * Create an S3 bucket name the bucketName from the s3ClientConfig.
-     * {@link Meta} is used to provide values for the templated bucket name.
+     * {@link SimpleMeta} is used to provide values for the templated bucket name.
      */
     public String createBucketName(final SimpleMeta meta, final TimeBasis timeBasis) {
         return createBucketName(null, meta, timeBasis);
@@ -115,7 +114,7 @@ public class S3Manager {
 
     /**
      * Create an S3 bucket name using either the supplied bucketNamePattern or the bucketName from
-     * the s3ClientConfig. {@link Meta} is used to provide values for the templated bucket name.
+     * the s3ClientConfig. {@link SimpleMeta} is used to provide values for the templated bucket name.
      *
      * @param bucketNamePattern If null, it will use the bucketName from the s3ClientConfig.
      */
@@ -145,7 +144,7 @@ public class S3Manager {
 
     /**
      * Create an S3 key using the keyPattern from the s3ClientConfig.
-     * {@link Meta} is used to provide values for the templated key.
+     * {@link SimpleMeta} is used to provide values for the templated key.
      */
     public String createKey(final SimpleMeta meta, final TimeBasis timeBasis) {
         return createKey(null, meta, null, timeBasis);
@@ -153,7 +152,7 @@ public class S3Manager {
 
     /**
      * Create an S3 key using either the supplied keyPattern or the keyPattern from
-     * the s3ClientConfig. {@link Meta} is used to provide values for the templated key.
+     * the s3ClientConfig. {@link SimpleMeta} is used to provide values for the templated key.
      *
      * @param keyPattern If null, it will use the keyPattern from the s3ClientConfig.
      */
@@ -177,7 +176,7 @@ public class S3Manager {
 
     /**
      * Create an S3 key using either the supplied keyPattern or the keyPattern from
-     * the s3ClientConfig. {@link Meta} is used to provide values for the templated key.
+     * the s3ClientConfig. {@link SimpleMeta} is used to provide values for the templated key.
      *
      * @param keyPattern If null, it will use the keyPattern from the s3ClientConfig.
      */
@@ -264,7 +263,7 @@ public class S3Manager {
         }
     }
 
-    public PutObjectResponse upload(final Meta meta,
+    public PutObjectResponse upload(final SimpleMeta meta,
                                     final AttributeMap attributeMap,
                                     final Path source,
                                     final TimeBasis timeBasis,
@@ -280,7 +279,7 @@ public class S3Manager {
                 allowOverwrite);
     }
 
-    public PutObjectResponse upload(final Meta meta,
+    public PutObjectResponse upload(final SimpleMeta meta,
                                     final Map<CIKey, String> s3MetaData,
                                     final Path source,
                                     final TimeBasis timeBasis,
@@ -308,7 +307,7 @@ public class S3Manager {
      */
     public PutObjectResponse upload(final String bucketName,
                                     final String key,
-                                    final Meta meta,
+                                    final SimpleMeta meta,
                                     final AttributeMap attributeMap,
                                     final S3UploadProperties uploadProperties,
                                     final Path source,
@@ -338,7 +337,7 @@ public class S3Manager {
      */
     public PutObjectResponse upload(final String bucketName,
                                     final String key,
-                                    final Meta meta,
+                                    final SimpleMeta meta,
                                     final Map<CIKey, String> s3MetaData,
                                     final S3UploadProperties uploadProperties,
                                     final Path source,
@@ -358,7 +357,7 @@ public class S3Manager {
 
     public PutObjectResponse upload(final String bucketNamePattern,
                                     final String keyNamePattern,
-                                    final Meta meta,
+                                    final SimpleMeta meta,
                                     final Map<CIKey, String> s3MetaData,
                                     final S3UploadProperties uploadProperties,
                                     final Path source,
@@ -396,7 +395,7 @@ public class S3Manager {
 
 //    private PutObjectResponse tryUpload(final String bucketName,
 //                                        final String key,
-//                                        final Meta meta,
+//                                        final SimpleMeta meta,
 //                                        final AttributeMap attributeMap,
 //                                        final Path source) {
 //        final PutObjectRequest request = createPutObjectRequest(bucketName, key, meta, attributeMap, source);
@@ -494,11 +493,11 @@ public class S3Manager {
     /**
      * Get part of an S3 object, defined by a contiguous byte range.
      *
-     * @param meta      The {@link Meta} the object belongs to.
+     * @param meta      The {@link SimpleMeta} the object belongs to.
      * @param byteRange The range of bytes to fetch.
      * @return The repose containing the byte range.
      */
-    public ResponseInputStream<GetObjectResponse> getObject(final Meta meta,
+    public ResponseInputStream<GetObjectResponse> getObject(final SimpleMeta meta,
                                                             final Range<Long> byteRange,
                                                             final TimeBasis timeBasis) {
         Objects.requireNonNull(meta);
@@ -518,12 +517,12 @@ public class S3Manager {
     /**
      * Get part of an S3 object, defined by a contiguous byte range.
      *
-     * @param meta            The {@link Meta} the object belongs to.
+     * @param meta            The {@link SimpleMeta} the object belongs to.
      * @param childStreamType The child stream type, or null if this is not a child stream.
      * @param byteRange       The range of bytes to fetch.
      * @return The repose containing the byte range.
      */
-    public ResponseInputStream<GetObjectResponse> getByteRange(final Meta meta,
+    public ResponseInputStream<GetObjectResponse> getByteRange(final SimpleMeta meta,
                                                                final String childStreamType,
                                                                final Range<Long> byteRange,
                                                                final TimeBasis timeBasis) {
@@ -533,12 +532,12 @@ public class S3Manager {
     /**
      * Get part of an S3 object, defined by a contiguous byte range.
      *
-     * @param meta            The {@link Meta} the object belongs to.
+     * @param meta            The {@link SimpleMeta} the object belongs to.
      * @param childStreamType The child stream type, or null if this is not a child stream.
      * @param byteRange       The range of bytes to fetch.
      * @return The repose containing the byte range.
      */
-    public ResponseInputStream<GetObjectResponse> getByteRange(final Meta meta,
+    public ResponseInputStream<GetObjectResponse> getByteRange(final SimpleMeta meta,
                                                                final String childStreamType,
                                                                final String keyNamePattern,
                                                                final Range<Long> byteRange,
@@ -550,13 +549,13 @@ public class S3Manager {
         return s3ClientHelper.getObjectByteRange(bucketName, key, byteRange);
     }
 
-    public long getFileSize(final Meta meta,
+    public long getFileSize(final SimpleMeta meta,
                             final String childStreamType,
                             final TimeBasis timeBasis) {
         return getFileSize(meta, childStreamType, getKeyNamePattern(), timeBasis);
     }
 
-    public long getFileSize(final Meta meta,
+    public long getFileSize(final SimpleMeta meta,
                             final String childStreamType,
                             final String keyNamePattern,
                             final TimeBasis timeBasis) {
@@ -566,7 +565,28 @@ public class S3Manager {
         return s3ClientHelper.getFileSize(bucketName, key);
     }
 
-    public S3ObjectInfo getObjectInfo(final Meta meta,
+    public boolean keyExists(final S3Location s3Location,
+                             final String expectedEtag) {
+        Objects.requireNonNull(s3Location);
+        return s3ClientHelper.keyExists(
+                s3Location.getRegionName(),
+                s3Location.getBucketName(),
+                s3Location.getKey(),
+                expectedEtag);
+    }
+
+    public boolean keyExists(final SimpleMeta meta,
+                             final String keyNamePattern,
+                             final String expectedEtag,
+                             final TimeBasis timeBasis) {
+        Objects.requireNonNull(meta);
+        final String bucketName = createBucketName(getBucketNamePattern(), meta, timeBasis);
+        final String key = createKey(keyNamePattern, meta, timeBasis);
+        final String region = getRegion();
+        return s3ClientHelper.keyExists(region, bucketName, key, expectedEtag);
+    }
+
+    public S3ObjectInfo getObjectInfo(final SimpleMeta meta,
                                       final String keyNamePattern,
                                       final String expectedEtag,
                                       final TimeBasis timeBasis) {
@@ -575,50 +595,6 @@ public class S3Manager {
         final String key = createKey(keyNamePattern, meta, timeBasis);
         final String region = getRegion();
         return s3ClientHelper.getObjectInfo(region, bucketName, key, expectedEtag);
-
-//        final HeadObjectRequest request = HeadObjectRequest.builder()
-//                .bucket(bucketName)
-//                .key(key)
-//                .build();
-//
-//        logRequest("HEAD: ", bucketName, key, request);
-//
-//        try (final PooledClient<S3Client> pooledClient = getSyncClient()) {
-//            final HeadObjectResponse headObjectResponse = LOGGER.logDurationIfDebugEnabled(
-//                    () -> pooledClient.getClient().headObject(request),
-//                    () -> LogUtil.message("getObjectInfo() - bucket: '{}', key: '{}'",
-//                            bucketName, key));
-//
-//            final Map<String, String> metadata = headObjectResponse.metadata();
-//            final long contentLength = Objects.requireNonNullElse(
-//                    headObjectResponse.contentLength(),
-//                    0L);
-//
-//            final AttributeMap manifest;
-//            final List<AttributeMap> attributeMaps;
-//            if (NullSafe.hasEntries(metadata)) {
-//                manifest = readManifest(metadata);
-//                attributeMaps = readMeta(metadata);
-//            } else {
-//                manifest = new AttributeMap();
-//                attributeMaps = Collections.emptyList();
-//            }
-//
-//            return new S3ObjectInfo(
-//                    bucketName,
-//                    key,
-//                    contentLength,
-//                    attributeMaps,
-//                    manifest,
-//                    false);
-//        } catch (final NoSuchKeyException e) {
-//            error("Error getting object info: ", bucketName, key, e);
-//            throw new RuntimeException(LogUtil.message("No data found for meta: {} using key: {}, bucket: {}",
-//                    meta, key, bucketName), e);
-//        } catch (final RuntimeException e) {
-//            error("Error getting object info: ", bucketName, key, e);
-//            throw e;
-//        }
     }
 
     private List<AttributeMap> readMeta(final Map<String, String> metadata) {
@@ -689,7 +665,7 @@ public class S3Manager {
         return str;
     }
 
-    public GetObjectResponse download(final Meta meta,
+    public GetObjectResponse download(final SimpleMeta meta,
                                       final Path dest,
                                       final TimeBasis timeBasis) {
         return download(meta,
@@ -701,7 +677,7 @@ public class S3Manager {
                 timeBasis);
     }
 
-    public GetObjectResponse download(final Meta meta,
+    public GetObjectResponse download(final SimpleMeta meta,
                                       final String childStreamType,
                                       final String bucketName,
                                       final String key,
@@ -714,7 +690,7 @@ public class S3Manager {
         return s3ClientHelper.download(bucketName, key, dest, allowAsync);
     }
 
-    public GetObjectResponse download(final Meta meta,
+    public GetObjectResponse download(final SimpleMeta meta,
                                       final String childStreamType,
                                       final String bucketNamePattern,
                                       final String keyNamePattern,
@@ -729,7 +705,7 @@ public class S3Manager {
         return s3ClientHelper.download(bucketName, key, dest, allowAsync);
     }
 
-    public List<String> listKeys(final Meta meta,
+    public List<String> listKeys(final SimpleMeta meta,
                                  final String childStreamType,
                                  final String keyNamePattern,
                                  final TimeBasis timeBasis) {
@@ -739,12 +715,12 @@ public class S3Manager {
         return s3ClientHelper.listKeys(bucketName, key);
     }
 
-    public DeleteObjectResponse delete(final Meta meta,
+    public DeleteObjectResponse delete(final SimpleMeta meta,
                                        final TimeBasis timeBasis) {
         return delete(meta, getBucketNamePattern(), getKeyNamePattern(), timeBasis);
     }
 
-    public DeleteObjectResponse delete(final Meta meta,
+    public DeleteObjectResponse delete(final SimpleMeta meta,
                                        final String bucketNamePattern,
                                        final String keyNamePattern,
                                        final TimeBasis timeBasis) {
@@ -763,7 +739,7 @@ public class S3Manager {
         return s3ClientHelper.delete(s3Locations);
     }
 
-    private Map<String, String> createS3TagsFromMeta(final Meta meta) {
+    private Map<String, String> createS3TagsFromMeta(final SimpleMeta meta) {
         Objects.requireNonNull(meta);
         return Map.of(
                 S3ClientHelper.FEED_TAG_KEY, meta.getFeedName(),
@@ -834,7 +810,7 @@ public class S3Manager {
 //     * s3://region/bucket/key
 //     * </pre>
 //     */
-//    public String toS3PathString(final Meta meta, final String keyNamePattern) {
+//    public String toS3PathString(final SimpleMeta meta, final String keyNamePattern) {
 //        final String bucketName = createBucketName(getBucketNamePattern(), meta);
 //        final String keyName = createKey(
 //                Objects.requireNonNullElseGet(keyNamePattern, this::getKeyNamePattern),
@@ -847,7 +823,7 @@ public class S3Manager {
 //                keyName);
 //    }
 
-//    public DeleteObjectResponse delete(final Meta meta) {
+//    public DeleteObjectResponse delete(final SimpleMeta meta) {
 //        final String bucketName = createBucketName(getBucketNamePattern(), meta);
 //        final String key = createKey(getKeyNamePattern(), meta);
 //        final DeleteObjectRequest request = DeleteObjectRequest.builder()
@@ -877,7 +853,7 @@ public class S3Manager {
 //        return response;
 //    }
 //
-//    private Tagging createTags(final Meta meta) {
+//    private Tagging createTags(final SimpleMeta meta) {
 //        return Tagging.builder()
 //                .tagSet(
 //                        Tag.builder().key("feed").value(meta.getFeedName()).build(),
@@ -887,7 +863,7 @@ public class S3Manager {
 //                .build();
 //    }
 //
-//    public String createKey(final String keyPattern, final Meta meta) {
+//    public String createKey(final String keyPattern, final SimpleMeta meta) {
 //        String keyName = keyPattern;
 //        final ZonedDateTime zonedDateTime =
 //                ZonedDateTime.ofInstant(Instant.ofEpochMilli(meta.getCreateMs()), ZoneOffset.UTC);
@@ -921,7 +897,7 @@ public class S3Manager {
 //     * s3://region/bucket/key
 //     * </pre>
 //     */
-//    public String toS3PathString(final Meta meta, final String keyNamePattern) {
+//    public String toS3PathString(final SimpleMeta meta, final String keyNamePattern) {
 //        final String bucketName = createBucketName(getBucketNamePattern(), meta);
 //        final String key = createKey(getKeyNamePattern(), meta);
 //        final DeleteObjectRequest request = DeleteObjectRequest.builder()
@@ -951,7 +927,7 @@ public class S3Manager {
 //        return response;
 //    }
 //
-//    private Tagging createTags(final Meta meta) {
+//    private Tagging createTags(final SimpleMeta meta) {
 //        return Tagging.builder()
 //                .tagSet(
 //                        Tag.builder().key("feed").value(meta.getFeedName()).build(),
@@ -961,7 +937,7 @@ public class S3Manager {
 //                .build();
 //    }
 
-//    public String createKey(final String keyPattern, final Meta meta) {
+//    public String createKey(final String keyPattern, final SimpleMeta meta) {
 //        String keyName = keyPattern;
 //        final ZonedDateTime zonedDateTime =
 //                ZonedDateTime.ofInstant(Instant.ofEpochMilli(meta.getCreateMs()), ZoneOffset.UTC);
@@ -1014,7 +990,7 @@ public class S3Manager {
 
 //    private PutObjectRequest createPutObjectRequest(final String bucketName,
 //                                                    final String key,
-//                                                    final Meta meta,
+//                                                    final SimpleMeta meta,
 //                                                    final AttributeMap attributeMap,
 //                                                    final S3UploadProperties uploadProperties) {
 //        final Map<String, String> metadata = attributeMap
@@ -1062,7 +1038,7 @@ public class S3Manager {
 
 //    private PutObjectRequest createPutObjectRequest(final String bucketName,
 //                                                    final String key,
-//                                                    final Meta meta,
+//                                                    final SimpleMeta meta,
 //                                                    final AttributeMap attributeMap,
 //                                                    final Path source) {
 //

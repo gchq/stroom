@@ -131,6 +131,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static stroom.meta.impl.db.jooq.tables.Meta.META;
 import static stroom.meta.impl.db.jooq.tables.MetaFeed.META_FEED;
@@ -2158,6 +2159,29 @@ public class MetaDaoImpl implements MetaDao {
                 LOGGER.debug("Find SQL:\n{}", select);
 
                 return new HashSet<>(select.fetch(META_M.ID));
+            });
+        }
+    }
+
+    @Override
+    public Set<SimpleMeta> getSimpleMetas(final Collection<Long> metaIds) {
+        if (NullSafe.isEmptyCollection(metaIds)) {
+            return Set.of();
+        } else {
+            return JooqUtil.contextResult(metaDbConnProvider, context -> {
+                @SuppressWarnings("VariableTypeCanBeExplicit") final var select = context
+                        .select(SIMPLE_META_SELECT_FIELDS)
+                        .from(META_M)
+                        .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
+                        .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
+                        .where(META_M.ID.in(metaIds));
+
+                LOGGER.debug("getSimpleMetas SQL:\n{}", select);
+                try (final Stream<Record> recordStream = select.stream()) {
+                    return recordStream
+                            .map(this::mapToSimpleMeta)
+                            .collect(Collectors.toCollection(() -> new HashSet<>(metaIds.size())));
+                }
             });
         }
     }
