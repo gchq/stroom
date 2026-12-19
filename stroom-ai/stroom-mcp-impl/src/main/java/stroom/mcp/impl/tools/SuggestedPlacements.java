@@ -28,11 +28,12 @@ import stroom.util.logging.LambdaLoggerFactory;
 import org.w3c.dom.Element;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /// The placements applied for the agent after its own proposals (decided by the user 2026-12-19): the focused look's
 /// for fields not yet accounted for ([FocusedLooks]) and the review's confident moves into typed elements
@@ -80,22 +81,27 @@ final class SuggestedPlacements {
                 byType.computeIfAbsent(typeId, key -> new ArrayList<>()).addAll(placements));
         final List<Suggested> out = new ArrayList<>();
         byType.forEach((typeId, placements) -> {
-            final String detail = catalogue.eventTypes().stream()
-                    .filter(type -> typeId.equals(type.typeId()))
-                    .map(EventType::eventDetail)
-                    .filter(Objects::nonNull)
+            final EventType type = catalogue.eventTypes().stream()
+                    .filter(one -> typeId.equals(one.typeId()))
                     .findFirst()
                     .orElse(null);
+            final String detail = type == null
+                    ? null
+                    : type.eventDetail();
             if (detail == null) {
                 return;
             }
+            // Never over a path the type writes (seen in the synthetic placement eval 2026-12-20: the review's
+            // OBJECTID -> After/Object/Id replaced the agent's own EBELN there, a path taking one placement).
+            final Set<String> written = new HashSet<>();
+            type.placements().forEach(placement -> written.add(String.valueOf(placement.entry().get("path"))));
             // One a path: the look's first, then the review's moves, then its fixed values.
             final Map<String, Map<String, Object>> byPath = new LinkedHashMap<>();
             for (final Map<String, Object> given : placements) {
                 final String path = FocusedLooks.pathUnder(schema, detail, given.get("path"));
                 final Map<String, Object> placement = new LinkedHashMap<>(given);
                 placement.put("path", path);
-                if (!byPath.containsKey(path)
+                if (!written.contains(path) && !byPath.containsKey(path)
                     && mapped(sideCalls, build, typeId, detail, placement, schema,
                         valuesOf(check, typeId, placement))) {
                     byPath.put(path, placement);

@@ -178,6 +178,20 @@ class TestSuggestedPlacements {
     }
 
     @Test
+    void nothingIsSuggestedAtAPathTheTypeWrites() {
+        // Seen in the synthetic placement eval (2026-12-20): the review's OBJECTID -> After/Object/Id replaced the
+        // agent's own EBELN there.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"Result\": \"Outcome/Description\", \"FailureReason\": \"Outcome/Reason\"}",
+                MAP, "{\"map\": {\"Unknown user name or bad password.\": \"IncorrectUsernameOrPassword\"}}"));
+
+        assertThat(SuggestedPlacements.of(sideCalls, "build-written", catalogue(List.of(Map.of("path",
+                "Outcome/Description", "field", "Placed"))), check(), SCHEMA))
+                .extracting(SuggestedPlacements.Suggested::said)
+                .containsExactly(TYPE_ID + ": FailureReason -> Outcome/Reason");
+    }
+
+    @Test
     void nothingIsSuggestedWithNoModelToCall() {
         assertThat(SuggestedPlacements.of(ModelSideCalls.NONE, "build-5", catalogue(), check(), SCHEMA)).isEmpty();
     }
@@ -193,7 +207,14 @@ class TestSuggestedPlacements {
     }
 
     private static Catalogue catalogue() {
+        return catalogue(List.of());
+    }
+
+    private static Catalogue catalogue(final List<Map<String, Object>> placements) {
         final Map<String, Object> type = new LinkedHashMap<>();
+        if (!placements.isEmpty()) {
+            type.put("placements", placements);
+        }
         type.put("type_id", TYPE_ID);
         type.put("title", "Logon failed");
         type.put("description", "A logon failed.");
