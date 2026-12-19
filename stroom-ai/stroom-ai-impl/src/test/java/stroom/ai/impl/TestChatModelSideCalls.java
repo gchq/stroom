@@ -29,7 +29,9 @@ import stroom.task.api.TaskTerminatedException;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.exception.HttpException;
 import dev.langchain4j.exception.InvalidRequestException;
+import dev.langchain4j.exception.ModelNotFoundException;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
@@ -42,10 +44,12 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -297,6 +301,91 @@ class TestChatModelSideCalls {
 
         final List<ChatRequest> requests = requests(4);
         assertThat(requests.get(3).responseFormat()).isNotNull();
+    }
+
+    @Test
+    void anUnavailableSideCallModelIsPassedOverForTheChatsModelAWhileAndViaSaysWhy() {
+        // Asked by the user 2026-12-20: a model on vLLM isn't always loaded, a paid endpoint isn't always running.
+        final AtomicLong now = new AtomicLong(1_000_000L);
+        final ChatModelSideCalls clocked = new ChatModelSideCalls(aiService, modelStreamer, () -> runManager,
+                () -> securityContext, () -> aiConfig, () -> modelStore, now::get, Duration.ofSeconds(60));
+        final StreamingChatModel sideStreaming = sideModel();
+        Mockito.when(modelStreamer.callUnseen(Mockito.isNull(), Mockito.same(sideStreaming), Mockito.any(),
+                Mockito.anyInt(), Mockito.any())).thenThrow(new ModelNotFoundException("model not loaded"));
+        Mockito.when(modelStreamer.callUnseen(Mockito.same(chatModel), Mockito.isNull(), Mockito.any(),
+                Mockito.anyInt(), Mockito.any())).thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("{}"))
+                .build());
+
+        final ModelSideCalls calls = clocked.forRun(7, run());
+        assertThat(calls.ask(new ModelSideCalls.Question("s", "u", 10)).text()).isEqualTo("{}");
+        assertThat(calls.via()).startsWith("the chat's model (Model chat), as the side-call model (Model side) is "
+                                           + "unavailable: ");
+
+        // Passed over by the next run too, without being asked again, until DOWN_FOR has passed.
+        final ModelSideCalls next = clocked.forRun(8, run());
+        next.ask(new ModelSideCalls.Question("s", "u", 10));
+        assertThat(next.via()).contains("is unavailable");
+        Mockito.verify(modelStreamer, Mockito.times(1)).callUnseen(Mockito.isNull(), Mockito.same(sideStreaming),
+                Mockito.any(), Mockito.anyInt(), Mockito.any());
+        now.addAndGet(ChatModelSideCalls.DOWN_FOR.toMillis());
+        assertThat(clocked.forRun(9, run()).via()).isEqualTo("the side-call model (Model side)");
+    }
+
+    @Test
+    void aSideCallModelGivingNoFirstAnswerInTimeIsPassedOver() {
+        // A paused paid endpoint may take minutes to start.
+        final ChatModelSideCalls quick = new ChatModelSideCalls(aiService, modelStreamer, () -> runManager,
+                () -> securityContext, () -> aiConfig, () -> modelStore, System::currentTimeMillis,
+                Duration.ofMillis(200));
+        final StreamingChatModel sideStreaming = sideModel();
+        Mockito.when(modelStreamer.callUnseen(Mockito.isNull(), Mockito.same(sideStreaming), Mockito.any(),
+                Mockito.anyInt(), Mockito.any())).thenAnswer(invocation -> {
+                    Thread.sleep(5_000);
+                    return ChatResponse.builder().aiMessage(AiMessage.from("late")).build();
+                });
+        Mockito.when(modelStreamer.callUnseen(Mockito.same(chatModel), Mockito.isNull(), Mockito.any(),
+                Mockito.anyInt(), Mockito.any())).thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("{}"))
+                .build());
+        current.set(Mockito.mock(UserIdentity.class));
+        final ModelSideCalls calls;
+        try {
+            calls = quick.forRun(7, run());
+        } finally {
+            current.remove();
+        }
+
+        assertThat(calls.ask(new ModelSideCalls.Question("s", "u", 10)).text()).isEqualTo("{}");
+        assertThat(calls.via()).endsWith("is unavailable: no answer within 0 seconds");
+    }
+
+    @Test
+    void aFailureOfTheQuestionItselfIsNoReasonToPassTheSideCallModelOver() {
+        final StreamingChatModel sideStreaming = sideModel();
+        Mockito.when(modelStreamer.callUnseen(Mockito.isNull(), Mockito.same(sideStreaming), Mockito.any(),
+                Mockito.anyInt(), Mockito.any())).thenThrow(new IllegalStateException("unreadable"));
+        final ModelSideCalls calls = sideCalls.forRun(7, run());
+
+        assertThatThrownBy(() -> calls.ask(new ModelSideCalls.Question("s", "u", 10)))
+                .isInstanceOf(ModelSideCalls.SideCallException.class);
+        assertThat(calls.via()).isEqualTo("the side-call model (Model side)");
+        assertThat(ChatModelSideCalls.unavailable(new RuntimeException(new java.net.ConnectException("refused"))))
+                .isTrue();
+        assertThat(ChatModelSideCalls.unavailable(new HttpException(503, "paused"))).isTrue();
+        assertThat(ChatModelSideCalls.unavailable(new HttpException(400, "bad"))).isFalse();
+    }
+
+    // The side-call model set, readable, and streaming.
+    private StreamingChatModel sideModel() {
+        final OpenAIModelDoc side = model("side", null);
+        sideCallsConfig(new DocRef(OpenAIModelDoc.TYPE, "side", "Model side"), null);
+        Mockito.when(modelStore.readDocument(Mockito.any())).thenReturn(side);
+        final StreamingChatModel sideStreaming = Mockito.mock(StreamingChatModel.class);
+        Mockito.when(aiService.getStreamingChatModel(side)).thenReturn(sideStreaming);
+        return sideStreaming;
+    }
+
+    private ToolRunContext run() {
+        return new ToolRunContext(chatModel, model("chat", null), () -> false);
     }
 
     // A security context holding the user per thread, as Stroom's does: asUserResult sets it for the work.

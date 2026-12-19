@@ -27,12 +27,20 @@ import stroom.security.api.UserIdentity;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.exception.AuthenticationException;
+import dev.langchain4j.exception.HttpException;
+import dev.langchain4j.exception.InternalServerException;
 import dev.langchain4j.exception.InvalidRequestException;
+import dev.langchain4j.exception.ModelNotFoundException;
+import dev.langchain4j.exception.RateLimitException;
+import dev.langchain4j.exception.TimeoutException;
+import dev.langchain4j.exception.UnresolvedModelServerException;
 import dev.langchain4j.exception.UnsupportedFeatureException;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
@@ -48,9 +56,20 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
+import java.net.ConnectException;
+import java.net.UnknownHostException;
+import java.net.http.HttpTimeoutException;
+import java.time.Duration;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /// A chat's side calls ([ModelSideCalls]): to the side-call model where one is set ([AiSideCallsConfig]), else
 /// the run's configured model, as step and compaction summaries are ([ModelStreamer#callUnseen]), so a stop is seen
@@ -60,6 +79,11 @@ import java.util.concurrent.ConcurrentHashMap;
 /// doesn't reason may refuse the parameter), else for temperature 0; and for the answer's JSON schema where the
 /// question has one. A model that refuses the request (an invalid request) is asked again plainly, without the
 /// schema or the temperature, and is asked plainly from then on for the node's life (by its model doc).
+///
+/// A side-call model that is unavailable (not reachable, not loaded, paused, failing, or no answer to its first
+/// call within [#FIRST_ANSWER]) is passed over for [#DOWN_FOR], the calls going to the chat's model meanwhile and
+/// [ModelSideCalls#via] saying why (asked by the user 2026-12-20: a local model on vLLM isn't always loaded, and a
+/// paid endpoint isn't always running; each such side call had failed silently, after up to four minutes).
 ///
 /// Each call runs as the user whose run it is, whichever thread makes it: a tool may make its side calls on worker
 /// threads of its own (an activity timeline's characterisation classifies its batches in parallel), which carry no
@@ -73,6 +97,12 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
     private static final String SCHEMA_NAME = "answer";
     // The model of a run with no model doc, for the plain requests remembered.
     private static final String NO_DOC = "";
+    /// How long a side-call model not known to answer has to give its first answer.
+    static final Duration FIRST_ANSWER = Duration.ofSeconds(60);
+    /// How long a side-call model found unavailable is passed over.
+    static final Duration DOWN_FOR = Duration.ofMinutes(5);
+    // How long a side-call model that answered is known to answer.
+    private static final Duration ANSWERS_FOR = Duration.ofMinutes(10);
 
     private final AiService aiService;
     private final ModelStreamer modelStreamer;
@@ -82,6 +112,12 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
     private final Provider<OpenAIModelStore> modelStoreProvider;
     // The model docs (by uuid) that refused a structured or temperature request: asked plainly for the node's life.
     private final Set<String> plainOnly = ConcurrentHashMap.newKeySet();
+    // The side-call model docs (by uuid) found unavailable: until when they are passed over, and why.
+    private final Map<String, Down> down = new ConcurrentHashMap<>();
+    // The side-call model docs (by uuid) that answered: when they last did.
+    private final Map<String, Long> answeredAt = new ConcurrentHashMap<>();
+    private final LongSupplier nowMs;
+    private final Duration firstAnswer;
 
     /// @param aiService               Gives a model as one that streams.
     /// @param modelStreamer           Calls the model unseen, as summaries are.
@@ -96,6 +132,21 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
                        final Provider<SecurityContext> securityContextProvider,
                        final Provider<AiConfig> configProvider,
                        final Provider<OpenAIModelStore> modelStoreProvider) {
+        this(aiService, modelStreamer, runManagerProvider, securityContextProvider, configProvider,
+                modelStoreProvider, System::currentTimeMillis, FIRST_ANSWER);
+    }
+
+    // For tests: the clock, and how long a first answer may take.
+    ChatModelSideCalls(final AiService aiService,
+                       final ModelStreamer modelStreamer,
+                       final Provider<AiChatRunManager> runManagerProvider,
+                       final Provider<SecurityContext> securityContextProvider,
+                       final Provider<AiConfig> configProvider,
+                       final Provider<OpenAIModelStore> modelStoreProvider,
+                       final LongSupplier nowMs,
+                       final Duration firstAnswer) {
+        this.nowMs = nowMs;
+        this.firstAnswer = firstAnswer;
         this.aiService = aiService;
         this.modelStreamer = modelStreamer;
         this.runManagerProvider = runManagerProvider;
@@ -114,10 +165,16 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
         final UserIdentity user = securityContext.getUserIdentity();
         final AiSideCallsConfig config = sideCallsConfig();
         final OpenAIModelDoc sideDoc = sideCallModel(config, run.getModelDoc());
-        final Target target = sideDoc != null
-                ? new Target(null, sideDoc, "the side-call model (" + sideDoc.getName() + ")")
-                : new Target(run.getChatModel(), run.getModelDoc(), "the chat's model"
-                        + NullSafe.getOrElse(run.getModelDoc(), doc -> " (" + doc.getName() + ")", ""));
+        final Target chat = new Target(run.getChatModel(), run.getModelDoc(), "the chat's model"
+                + NullSafe.getOrElse(run.getModelDoc(), doc -> " (" + doc.getName() + ")", ""));
+        final String downWhy = sideDoc == null
+                ? null
+                : downWhy(sideDoc);
+        final AtomicReference<Target> target = new AtomicReference<>(sideDoc == null
+                ? chat
+                : downWhy != null
+                        ? passedOver(chat, sideDoc, downWhy)
+                        : new Target(null, sideDoc, "the side-call model (" + sideDoc.getName() + ")"));
         final String effort = config.getReasoningEffort();
         return new ModelSideCalls() {
             @Override
@@ -127,16 +184,120 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
 
             @Override
             public String via() {
-                return target.via();
+                return target.get().via();
             }
 
             @Override
             public Answer ask(final Question question) {
-                return user == null
-                        ? call(chatId, run, target, effort, question)
-                        : securityContext.asUserResult(user, () -> call(chatId, run, target, effort, question));
+                final Target now = target.get();
+                if (sideDoc == null || now.modelDoc() != sideDoc) {
+                    return asUser(securityContext, user, () -> call(chatId, run, now, effort, question));
+                }
+                try {
+                    final Answer answer = user == null || answersNow(sideDoc)
+                            ? asUser(securityContext, user, () -> call(chatId, run, now, effort, question))
+                            : withinFirstAnswer(() -> asUser(securityContext, user,
+                                    () -> call(chatId, run, now, effort, question)));
+                    answeredAt.put(sideDoc.getUuid(), nowMs.getAsLong());
+                    return answer;
+                } catch (final ModelSideCalls.SideCallException e) {
+                    if (!unavailable(e)) {
+                        throw e;
+                    }
+                    passOver(sideDoc, e.getMessage());
+                    final Target instead = passedOver(chat, sideDoc, e.getMessage());
+                    target.set(instead);
+                    return asUser(securityContext, user, () -> call(chatId, run, instead, effort, question));
+                }
             }
         };
+    }
+
+    private static ModelSideCalls.Answer asUser(final SecurityContext securityContext,
+                                                final UserIdentity user,
+                                                final Supplier<ModelSideCalls.Answer> call) {
+        return user == null
+                ? call.get()
+                : securityContext.asUserResult(user, call);
+    }
+
+    // The answer, given up on as unavailable if not had within the first answer's time (seen with a paused paid
+    // endpoint, which may take minutes to start). The call itself ends with its own timeout or the run's stop.
+    private ModelSideCalls.Answer withinFirstAnswer(final Supplier<ModelSideCalls.Answer> call) {
+        final CompletableFuture<ModelSideCalls.Answer> future = new CompletableFuture<>();
+        Thread.ofVirtual().name("ai-side-call-first").start(() -> {
+            try {
+                future.complete(call.get());
+            } catch (final RuntimeException e) {
+                future.completeExceptionally(e);
+            }
+        });
+        try {
+            return future.get(firstAnswer.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (final java.util.concurrent.TimeoutException e) {
+            throw new ModelSideCalls.SideCallException("no answer within " + firstAnswer.toSeconds() + " seconds",
+                    e);
+        } catch (final ExecutionException e) {
+            if (e.getCause() instanceof final RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new ModelSideCalls.SideCallException(String.valueOf(e.getCause()), e.getCause());
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TaskTerminatedException();
+        }
+    }
+
+    // Why the side-call model is passed over now; null where it isn't.
+    private String downWhy(final OpenAIModelDoc sideDoc) {
+        final Down known = down.get(sideDoc.getUuid());
+        if (known == null) {
+            return null;
+        }
+        if (known.untilMs() <= nowMs.getAsLong()) {
+            down.remove(sideDoc.getUuid(), known);
+            return null;
+        }
+        return known.why();
+    }
+
+    private boolean answersNow(final OpenAIModelDoc sideDoc) {
+        final Long at = answeredAt.get(sideDoc.getUuid());
+        return at != null && nowMs.getAsLong() - at < ANSWERS_FOR.toMillis();
+    }
+
+    private void passOver(final OpenAIModelDoc sideDoc, final String why) {
+        down.put(sideDoc.getUuid(), new Down(nowMs.getAsLong() + DOWN_FOR.toMillis(), why));
+        answeredAt.remove(sideDoc.getUuid());
+        LOGGER.info(() -> LogUtil.message("The side-call model {} is unavailable ({}): side calls go to each chat's "
+                                          + "own model for {}", sideDoc.getName(), why, DOWN_FOR));
+    }
+
+    private static Target passedOver(final Target chat, final OpenAIModelDoc sideDoc, final String why) {
+        return new Target(chat.chatModel(), chat.modelDoc(), chat.via() + ", as the side-call model ("
+                                                             + sideDoc.getName() + ") is unavailable: " + why);
+    }
+
+    /// @param e A side call's failure.
+    /// @return True where the model couldn't be had (not reachable, not loaded, failing, limited, not allowed, or
+    ///         no answer in time), rather than refusing or misreading this question.
+    static boolean unavailable(final Throwable e) {
+        Throwable cause = e;
+        for (int depth = 0; cause != null && depth < 10; depth++) {
+            if (cause instanceof ModelNotFoundException || cause instanceof InternalServerException
+                || cause instanceof TimeoutException || cause instanceof RateLimitException
+                || cause instanceof UnresolvedModelServerException || cause instanceof AuthenticationException
+                || cause instanceof ConnectException || cause instanceof UnknownHostException
+                || cause instanceof HttpTimeoutException || cause instanceof java.util.concurrent.TimeoutException
+                || (cause instanceof final HttpException http
+                    && (http.statusCode() == 404 || http.statusCode() >= 500))) {
+                return true;
+            }
+            cause = cause.getCause() == cause
+                    ? null
+                    : cause.getCause();
+        }
+        return false;
     }
 
     private AiSideCallsConfig sideCallsConfig() {
@@ -300,6 +461,11 @@ class ChatModelSideCalls implements ModelSideCalls.ForChat {
     // Where a run's side calls go: a chat model (the run's own) or null to build one from the doc, the doc, and what
     // via() says.
     private record Target(ChatModel chatModel, OpenAIModelDoc modelDoc, String via) {
+
+    }
+
+    // A side-call model found unavailable: passed over until then, and why.
+    private record Down(long untilMs, String why) {
 
     }
 }
