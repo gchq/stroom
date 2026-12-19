@@ -187,6 +187,22 @@ class TestFocusedJudge {
     }
 
     @Test
+    void aForkedSchemasOwnActionElementsAreSaidFromItsOwnNamespace() {
+        // Eval #10 (2026-12-20): the action lines come from the build's schema, so a fork's own activity (Charge)
+        // is said, with its own documentation, and the shared ones still are, in a namespace of the fork's own.
+        final String lines = FocusedJudge.actionLines(EventSchema.parse(TranslationWorld.resource(
+                "test-fork-events.xsd")));
+
+        assertThat(lines.lines())
+                .anySatisfy(line -> assertThat(line).startsWith("Charge (The fork's own activity: a charge made to an "
+                                                                + "account.)"))
+                .anySatisfy(line -> assertThat(line).startsWith("Authorise (All events related to account "
+                                                                + "management"))
+                .anySatisfy(line -> assertThat(line).startsWith("Authenticate ("));
+        assertThat(FocusedJudge.actionLines(SCHEMA)).doesNotContain("Charge (");
+    }
+
+    @Test
     void theReviewIsToldTheSchemasActionElements() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, VERDICT));
 
