@@ -157,9 +157,9 @@ class Structures {
 
                         Several joins can follow `from`, and a later join's keys can use an earlier
                         join's fields. Keys match as rows are grouped: text with case, and numbers by
-                        value, so `5` matches `5.0`. Values of different kinds never match: text `'5'` and
-                        number `5`, a date and a datetime, or a duration and a period, so cast one side, as
-                        in `toLong(x)`. Keys of different kinds are refused where both types are known, and
+                        value, so `5` matches `5.0`, and a period of days the duration of its length, so
+                        `1d` matches `24h`. Values of different kinds never match: text `'5'` and number `5`,
+                        or a date and a datetime, so cast one side, as in `toLong(x)`. Keys of different kinds are refused where both types are known, and
                         a warning says so where they aren't. Blank text is a value, so matches blank text,
                         but a null never matches.
 
@@ -272,8 +272,8 @@ class Structures {
                         A field with no value is neither equal nor not equal to a value, so it matches neither
                         `UserId = 'bob'` nor `UserId != 'bob'`. Ask for one with `is null` or `is not null`.
                         A value is only compared with one of its own kind: cast text to compare it with a
-                        number, as in `toLong(Port) = 80`, and make a period of days a duration to compare it
-                        with one, as in `Age > toDuration(1d)`. A condition that isn't a field compared with a
+                        number, as in `toLong(Port) = 80`. A period of days is compared with a duration as
+                        24 hours a day, as in `Age > 1d`. A condition that isn't a field compared with a
                         value, such as `lowerCase(UserId) = 'bob'`, is worked out by Stroom for each row that
                         the rest of the conditions find.
 
@@ -289,8 +289,9 @@ class Structures {
 
                         A date with no time, such as `2024-07-03`, is its midnight. A date or time with no
                         offset, such as `2024-07-03T09:00:00`, and times such as `day()` are in the time zone of
-                        the query. Times can be moved by numbers with the units `ms`, `s`, `m` (minutes), `h`,
-                        `d`, `w`, `M` (months) and `y`, e.g. `now() - 1d - 2h`. Units are case-sensitive. Days,
+                        the query. Times can be moved by numbers with the units `ms`, `s`, `m` (minutes),
+                        `h`, `d`, `w`, `M` or `mon` (months) and `y`, e.g. `now() - 1d - 2h`. Units are
+                        case-sensitive. Days,
                         weeks, months and years follow the calendar, so `day() - 1d` is midnight yesterday even
                         when the clocks have changed.
                         """,
@@ -338,7 +339,7 @@ class Structures {
                                                 
                         Use brackets to group logical sub expressions, e.g.
                                                 
-                        ```stroomsql
+                        ```stroomql
                         where user = "bob"
                         and (feed = "my feed" or feed = "other feed")
                         ```
@@ -351,13 +352,14 @@ class Structures {
                         eval Late = timeOfDay(EventTime) > 18h
                         ```
 
-                        A number with a unit is an exact duration (`ms`, `s`, `m` for minutes, and `h`) or a
-                        period on the calendar (`d`, `w`, `M` for months, and `y`). Units are case-sensitive.
-                        `EventTime + 1d` is the same local time on the next day, and `EventTime + 24h` is
-                        exactly 24 hours later. Where a length is needed, as in `Elapsed > 1d`, a day is 24
-                        hours, but months and years have no fixed length so can't be used. A period and a
-                        duration don't add, so write `EventTime + 1d + 2h`, or `toDuration(1d) + 2h` for a
-                        length of 26 hours, rather than `1d2h`.
+                        A number with a unit is an exact duration (`ns`, `us`, `ms`, `s`, `m` for minutes, and
+                        `h`) or a period on the calendar (`d`, `w`, `M` or `mon` for months, and `y`). Units
+                        are case-sensitive. `EventTime + 1d` is the same local time on the next day, and
+                        `EventTime + 24h` is exactly 24 hours later. A period of days is compared with a
+                        duration as 24 hours a day, as in `Elapsed > 1d`, but months and years have no fixed
+                        length so can't be. A period and a duration don't add, so write
+                        `EventTime + 1d + 2h`, or `toDuration(1d) + 2h` for a length of 26 hours, rather than
+                        `1d2h`.
 
                         A date and time is written as `2024-07-03T09:00:00Z`, and a day as `2024-07-03`. With
                         no offset they are in the time zone of the query. A day is a date, and becomes its
@@ -532,15 +534,15 @@ class Structures {
                         ```stroomql
                         having count() > lag(count(), 1) * 2
                         ```
-                        A name on the right is a column if there is one of that name, and text if not.
+                        A word on the right is a name: the column of that name, or else the field. Text is
+                        written in quotes.
                         A row is kept only if the comparison is true, so a row with nothing to compare
                         with is left out. To keep the first window, give `lag` a value to use, as in
                         `lag(count(), 1, 0)`.
 
-                        To compare an expression with a duration use `parseDuration`, as a value can't be
-                        a duration such as `1h`, e.g.
+                        A duration is written as it is in `eval`, e.g.
                         ```stroomql
-                        having max(Elapsed) > parseDuration('1h')
+                        having max(Elapsed) > 1h
                         ```
                         """,
                 "having ${1:field} ${2:=} ${3:value}\n$0");

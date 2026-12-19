@@ -330,7 +330,7 @@ class TestDateArithmetic {
             "1h / 0|Result of 1h / 0 is not a number",
             "5 % 0|Can't divide by zero",
             "1d > '1M'|A period has no order",
-            "1h = 1M|Can't compare a duration and a period",
+            "1h = 1M|A period of months or years has no fixed length",
             "1M > 1h|A period has no order",
             "1M < 31d|A period has no order",
             "1y <= 12M|A period has no order",
@@ -349,15 +349,12 @@ class TestDateArithmetic {
             "inRange(12M, 1y, 2y)|A period has no order",
             "inRange(2024-01-01T00:00:00Z, 1d, 7d)|A period has no order",
             "inRange(1M, 1h, 2h)|A period has no order",
-            "inRange(1h, 1m, 1M)|A period has no order",
+            "inRange(1h, 1m, 1M)|A period of months or years has no fixed length",
             "inRange(2024-07-03T10:00:00Z, '2024-07-01', '2024-07-31')|Can't compare a datetime and a string",
             "inRange(1h, 'now', '2h')|Can't compare a duration and a string",
             "inRange(true(), '0', '2')|A value of type boolean has no order",
-            // A period of days is not a duration, and has no order.
-            "25h > 1d|A period has no order",
-            "24h = 1d|Can't compare a duration and a period",
+            // Two periods have no order, even of days.
             "1d < 1w|A period has no order",
-            "inRange(2h, 1h, 1d)|A period has no order",
             "1M < ${field}|A period has no order",
             // Text is only read as a datetime or a duration by a cast.
             "inRange(2024-07-03T10:00:00Z, '2024-07-03T09:00:00Z', '2024-07-03T12:00:00+01:00')|Can't compare a "
@@ -388,6 +385,15 @@ class TestDateArithmetic {
             "inRange(2h, 1h, toDuration(1d))|true",
             "inRange(toDuration(2d), 1h, toDuration(1d))|false",
             "inRange(toDuration(2d), toDuration(1d), toDuration(1w))|true",
+            // A period of days is compared with a duration as 24 hours a day.
+            "25h > 1d|true",
+            "24h = 1d|true",
+            "1d != 24h|false",
+            "1w = 168h|true",
+            "1d <= 23h|false",
+            "inRange(2h, 1h, 1d)|true",
+            "1h in (1d, 60m)|true",
+            "24h is distinct from 1d|false",
             // Two texts are only text.
             "equals('1M', 'P1M')|false",
             "inRange(2024-07-03T10:00:00Z, toDateTime('2024-07-03T09:00:00Z'), "
@@ -414,12 +420,10 @@ class TestDateArithmetic {
         assertThat(eval("1M = ${field}")).isEqualTo(ValNull.INSTANCE);
     }
 
-    // A period of days can be made a duration, which helps only where the other value is a duration.
+    /// A period of days is compared with a duration, and a period with anything else is refused without the advice
+    /// to make it a duration, which wouldn't help.
     @Test
     void theAdviceToCastAPeriodIsOnlyForADuration() {
-        assertThatThrownBy(() -> eval("1h = 1d"))
-                .hasMessageContaining("Can't compare a duration and a period. A period of days can be made a "
-                                      + "duration, as in toDuration(x)");
         assertThatThrownBy(() -> eval("5 = 1d"))
                 .hasMessageContaining("Can't compare a long and a period")
                 .hasMessageNotContaining("toDuration");

@@ -40,8 +40,8 @@ import java.util.function.Supplier;
                                 description = "The date string, e.g. '2014-02-22'"),
                         description = "Parse dateString as an ISO 8601 date with an optional time " +
                                 "and offset, e.g. '2014-02-22T12:12:12.888Z' or '2014-02-22'. " +
-                                DateReader.TEXT_HELP + " Put dates in quotes, as 2014-02-22 without them is a " +
-                                "subtraction. A number is milliseconds since the epoch."),
+                                DateReader.TEXT_HELP + " A date such as 2014-02-22 is its midnight. A number is " +
+                                "refused: give it its unit, as in fromEpoch(x, 'ms')."),
                 @FunctionSignature(
                         args = {
                                 @FunctionArg(
@@ -144,7 +144,8 @@ class ParseDate extends AbstractFunction {
         }
     }
 
-    // Reads a value as a date. Without a pattern it can be a date or a number of milliseconds. A pattern is of text.
+    // Reads a value as a date. Without a pattern it can be text or a date, and a number is refused. A pattern is of
+    // text.
     private static Val parse(final Val val,
                              final DateTimeFormatter formatter,
                              final Supplier<ZoneId> zone) {

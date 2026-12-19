@@ -37,7 +37,7 @@ import java.util.function.Supplier;
                         @FunctionArg(
                                 name = "amount",
                                 argType = {ValDuration.class, ValPeriod.class},
-                                description = "The duration or period, e.g. 2h or 1M. Text is cast first, as in "
+                                description = "The duration or period, e.g. 2h or 1M. Cast text first, as in "
                                               + "toDuration(x).")}))
 class Ago extends AbstractCalendarFunction {
 

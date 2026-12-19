@@ -35,14 +35,14 @@ import java.util.function.Supplier;
                         args = @FunctionArg(
                                 name = "value",
                                 argType = ValDuration.class,
-                                description = "The duration. Text is cast first, as in toDuration(x).")),
+                                description = "The duration. Cast text first, as in toDuration(x).")),
                 @FunctionSignature(
                         description = "Formats the supplied duration as a string using the supplied pattern.",
                         args = {
                                 @FunctionArg(
                                         name = "value",
                                         argType = ValDuration.class,
-                                        description = "The duration. Text is cast first, as in toDuration(x)."),
+                                        description = "The duration. Cast text first, as in toDuration(x)."),
                                 @FunctionArg(
                                         name = "pattern",
                                         argType = ValString.class,

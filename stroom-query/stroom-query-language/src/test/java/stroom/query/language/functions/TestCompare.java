@@ -81,8 +81,10 @@ class TestCompare {
         assertThat(equal(ValPeriod.create(0, 1, 0), ValPeriod.create(0, 0, 30))).isEqualTo(ValBoolean.FALSE);
         assertThat(Compare.notComparable(ValPeriod.create(0, 1, 0), ValPeriod.create(0, 2, 0), true).toString())
                 .contains("A period has no order");
-        assertThat(Compare.notComparable(ValPeriod.create(0, 0, 1), ValDuration.create(86_400_000L), false)
-                .toString()).contains("Can't compare a period and a duration");
+        // A period of days is a length of 24 hours a day, but one of months has none.
+        assertThat(equal(ValPeriod.create(0, 0, 1), ValDuration.create(86_400_000L))).isEqualTo(ValBoolean.TRUE);
+        assertThat(Compare.notComparable(ValPeriod.create(0, 1, 0), ValDuration.create(86_400_000L), false)
+                .toString()).contains("A period of months or years has no fixed length");
     }
 
     // A time zone of the query that can't be used is an error for the row, not one that ends the search.

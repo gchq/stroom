@@ -116,6 +116,19 @@ class TestConditionColumns {
         assertThat(tableSettings.getAggregateFilter().toString()).contains("having_1 > 3");
     }
 
+    /// A duration is written in `having` as it is in `eval`, so a length of time compares with one, as its help says.
+    @Test
+    void havingComparesWithADuration() {
+        final TableSettings tableSettings = table("""
+                from events
+                group by UserId
+                having max(EventTime) - min(EventTime) > 1h
+                select UserId""");
+
+        assertThat(column(tableSettings, "having_1").getExpression()).isEqualTo("max(${EventTime})-min(${EventTime})");
+        assertThat(tableSettings.getAggregateFilter().toString()).contains("having_1 > 1h");
+    }
+
     @Test
     void badHavingExpressionIsReported() {
         assertRefused("from events group by UserId having nosuch(1) > 3 select UserId", "Unknown function");

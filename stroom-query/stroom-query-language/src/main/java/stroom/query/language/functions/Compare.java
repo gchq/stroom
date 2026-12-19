@@ -18,14 +18,15 @@ package stroom.query.language.functions;
 
 import java.math.BigDecimal;
 import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.function.Supplier;
 
 /// Compares two values as `=`, `<` and the like do in an expression: exactly, whatever their types, and only values
 /// of one kind. A number is compared by its exact value, text by its code points, a date with a datetime as its
-/// midnight in the time zone of the query, a period only for equality by its months and its days, and an IP address
-/// by its bytes, IPv4 before IPv6.
+/// midnight in the time zone of the query, a period only for equality by its months and its days, a period of only
+/// days with a duration as 24 hours a day, and an IP address by its bytes, IPv4 before IPv6.
 final class Compare {
 
     private Compare() {
@@ -48,9 +49,13 @@ final class Compare {
             return ValNull.INSTANCE;
         }
         final String refusal = StaticTypes.comparisonRefusal(a.type(), b.type(), ordering);
-        return refusal == null
-                ? null
-                : ValErr.create(refusal);
+        if (refusal != null) {
+            return ValErr.create(refusal);
+        } else if (isMonths(a) && b instanceof ValDuration || a instanceof ValDuration && isMonths(b)) {
+            // A period of months or years has no fixed length.
+            return ValErr.create(StaticTypes.MONTHS_HAVE_NO_LENGTH);
+        }
+        return null;
     }
 
     /// Tells whether two values are equal, as `=` does: true or false, or null or an error as
@@ -80,9 +85,7 @@ final class Compare {
     /// @return True if they are equal.
     static boolean isEqual(final Val a, final Val b, final Supplier<ZoneId> zone) {
         final Type kind = StaticTypes.kind(a.type());
-        if (kind == Type.PERIOD) {
-            final ValPeriod first = (ValPeriod) a;
-            final ValPeriod second = (ValPeriod) b;
+        if (a instanceof final ValPeriod first && b instanceof final ValPeriod second) {
             return first.getMonths() == second.getMonths() && first.getDays() == second.getDays();
         } else if (kind == Type.BOOLEAN) {
             return a.toBoolean().equals(b.toBoolean());
@@ -132,7 +135,8 @@ final class Compare {
             case LONG, DOUBLE, DECIMAL -> compareNumbers(a, b);
             case STRING -> compareText(a.toString(), b.toString());
             case DATE, DATETIME -> instantOf(a, zone).compareTo(instantOf(b, zone));
-            case DURATION -> ((ValDuration) a).toDuration().compareTo(((ValDuration) b).toDuration());
+            // A period here is one of only days, with a duration.
+            case DURATION, PERIOD -> lengthOf(a).compareTo(lengthOf(b));
             case IP -> ((ValIp) a).compareAddress((ValIp) b);
             default -> throw new IllegalArgumentException("A " + a.type() + " has no order");
         };
@@ -182,6 +186,25 @@ final class Compare {
             j += Character.charCount(second);
         }
         return Boolean.compare(i < a.length(), j < b.length());
+    }
+
+    /// Tells whether a value is a length of time: a duration, or a period of only days, which is 24 hours a day.
+    ///
+    /// @param value A value.
+    /// @return True if it is a duration or a period of only days.
+    static boolean isLength(final Val value) {
+        return value instanceof ValDuration || value instanceof final ValPeriod period && period.hasOnlyDays();
+    }
+
+    private static boolean isMonths(final Val value) {
+        return value instanceof final ValPeriod period && !period.hasOnlyDays();
+    }
+
+    // The length of a duration, or of a period of only days.
+    private static Duration lengthOf(final Val value) {
+        return value instanceof final ValDuration duration
+                ? duration.toDuration()
+                : Duration.ofDays(((ValPeriod) value).getDays());
     }
 
     private static BigDecimal exactly(final Val number) {

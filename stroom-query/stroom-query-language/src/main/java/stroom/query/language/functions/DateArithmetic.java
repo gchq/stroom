@@ -92,7 +92,8 @@ final class DateArithmetic {
         }
     }
 
-    // A period follows the calendar and a duration doesn't, so they don't add: toDuration(1d) says a day is 24 hours.
+    // A period follows the calendar and a duration doesn't, so they don't add, though a period of days compares with
+    // a duration: toDuration(1d) says a day is 24 hours.
     private static void refuseMix(final Val left, final Val right) {
         if ((isPeriod(left) && isDuration(right)) || (isDuration(left) && isPeriod(right))) {
             throw new DateTimeException(MIXED);

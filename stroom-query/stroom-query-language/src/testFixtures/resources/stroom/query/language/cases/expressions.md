@@ -139,7 +139,9 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `12M = 1y` | `true` | boolean | 4 |
 | `7d = 1w` | `true` | boolean | 4 |
 | `1M = 30d` | `false` | boolean | 4 |
-| `25h > 1d` | `A period of days can be made a duration, as in toDuration(x)` | refused | 4 |
+| `25h > 1d` | `true` | boolean | 4 |
+| `24h = 1d` | `true` | boolean | 4 |
+| `1h < 1M` | `A period of months or years has no fixed length` | refused | 4 |
 | `25h > toDuration(1d)` | `true` | boolean | 4 |
 | `toDuration(1d) = 24h` | `true` | boolean | 4 |
 | `'5' = 5` | `Cast the text, as in toLong(x)` | refused | 4 |

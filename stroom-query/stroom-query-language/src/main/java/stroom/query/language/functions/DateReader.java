@@ -44,9 +44,9 @@ final class DateReader {
                                     + "expression, and in UTC if it comes from a field, unless a time zone is "
                                     + "given.";
     /// What the help of a function that takes a date or a datetime, other than a cast, says of them.
-    static final String DAY_HELP = "A date is its midnight in the time zone that the function counts in. Text is "
-                                   + "cast first, as in toDateTime(x), and a number of milliseconds is given its "
-                                   + "unit, as in fromEpoch(x, 'ms').";
+    static final String DAY_HELP = "A date is its midnight in the time zone that the function counts in. Cast "
+                                   + "text first, as in toDateTime(x), and give a number of milliseconds its unit, "
+                                   + "as in fromEpoch(x, 'ms').";
     /// What the help of floor, ceiling and round says of an origin.
     static final String ORIGIN_HELP = "An origin is a date or a datetime. A date is a local midnight in the time "
                                       + "zone that multiples are counted in, as a fiscal year starts on 1 April "

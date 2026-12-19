@@ -202,6 +202,10 @@ final class StaticTypes {
         };
     }
 
+    /// Why a duration can't be compared with a period of months or years.
+    static final String MONTHS_HAVE_NO_LENGTH = "A period of months or years has no fixed length, so can't be "
+                                                + "compared with a duration. A day is 24 hours and a week 7 days";
+
     /// Says whether a function's argument of this type is the same as one of another type, as the kinds that `=`
     /// compares: numbers with numbers, dates with datetimes, and durations with periods of days.
     ///
@@ -220,19 +224,30 @@ final class StaticTypes {
     /// @throws ParseException If two values are of different kinds, or have no order and it is asked for.
     static void checkComparable(final Param[] params, final boolean ordering) throws ParseException {
         Type first = null;
+        boolean duration = false;
+        boolean months = false;
         for (final Param param : params) {
             final Type type = valueOf(param);
             if (type != null) {
-                final String refusal = comparisonRefusal(first != null
-                        ? first
-                        : type, type, ordering);
+                // A period of days may be compared with a duration, so its order is refused only with a value
+                // that isn't one, but one of months has no order with anything.
+                final String refusal = first != null
+                        ? comparisonRefusal(first, type, ordering)
+                        : type != Type.PERIOD || isMonths(param)
+                                ? comparisonRefusal(type, type, ordering)
+                                : null;
                 if (refusal != null) {
                     throw new ParseException(refusal, 0);
                 }
                 if (first == null) {
                     first = type;
                 }
+                duration |= type == Type.DURATION;
+                months |= isMonths(param);
             }
+        }
+        if (duration && months) {
+            throw new ParseException(MONTHS_HAVE_NO_LENGTH, 0);
         }
     }
 
@@ -250,9 +265,11 @@ final class StaticTypes {
         }
     }
 
-    /// Says why two values can't be compared, as values of different kinds, a period with anything but a period,
-    /// XML, or an order of values that have none, as booleans and periods. The same reason is given when an
-    /// expression is compiled and, for values whose types weren't known then, for the row.
+    /// Says why two values can't be compared, as values of different kinds, a period with anything but a period or
+    /// a duration, XML, or an order of values that have none, as booleans and a period with anything but a duration.
+    /// The same reason is given when an expression is compiled and, for values whose types weren't known then, for
+    /// the row. Whether a period compared with a duration is one of only days is up to the caller, which has the
+    /// value.
     ///
     /// @param first    The type of a value, which is a value.
     /// @param second   The type of another, which is a value.
@@ -268,17 +285,24 @@ final class StaticTypes {
                 return "A list has no order, so can't be compared with '<', '>' or the like";
             } else if (ordering && type == Type.BOOLEAN) {
                 return "A value of type boolean has no order, so can't be compared with '<', '>' or the like";
-            } else if (ordering && type == Type.PERIOD) {
-                return "A period has no order, as its length depends on the date it is added to, so can't be "
-                       + "compared with '<', '>' or the like. A period of days can be made a duration, as in "
-                       + "toDuration(x)";
             }
         }
-        if (!sameKind(first, second) || (first == Type.PERIOD) != (second == Type.PERIOD)) {
+        if (ordering && (first == Type.PERIOD && second != Type.DURATION
+                         || second == Type.PERIOD && first != Type.DURATION)) {
+            return "A period has no order, as its length depends on the date it is added to, so can't be "
+                   + "compared with '<', '>' or the like. A period of days can be made a duration, as in "
+                   + "toDuration(x)";
+        }
+        if (!sameKind(first, second)) {
             return "Can't compare " + Casts.lowerArticle(first) + " and " + Casts.lowerArticle(second)
                    + comparisonAdvice(first, second);
         }
         return null;
+    }
+
+    // A period of months or years written in the expression, which has no fixed length.
+    private static boolean isMonths(final Param param) {
+        return param instanceof final ValPeriod period && !period.hasOnlyDays();
     }
 
     // How to make one of two values of different kinds the kind of the other.
@@ -317,9 +341,6 @@ final class StaticTypes {
             return ". Make a number a datetime with its unit, as in fromEpoch(x, 'ms')";
         } else if (number == Type.DURATION) {
             return ". Make a number a duration with its unit, as in x * 1ms";
-        } else if ((first == Type.PERIOD && second == Type.DURATION)
-                   || (first == Type.DURATION && second == Type.PERIOD)) {
-            return ". A period of days can be made a duration, as in toDuration(x)";
         }
         return "";
     }

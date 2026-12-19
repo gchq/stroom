@@ -35,7 +35,7 @@ import java.util.function.Supplier;
                         args = @FunctionArg(
                                 name = "value",
                                 argType = ValDuration.class,
-                                description = "The duration. Text is cast first, as in toDuration(x)."))
+                                description = "The duration. Cast text first, as in toDuration(x)."))
         })
 class FormatISODuration extends AbstractFunction {
 

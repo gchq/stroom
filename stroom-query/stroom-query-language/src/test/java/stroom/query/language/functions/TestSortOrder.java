@@ -18,6 +18,7 @@ package stroom.query.language.functions;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -93,6 +94,21 @@ class TestSortOrder {
                 ValList.create(Type.LONG, List.of(ValLong.create(1))),
                 ValList.create(Type.LONG, List.of(ValLong.create(1), ValLong.create(2))),
                 ValList.ofAny(List.of(ValLong.create(1), ValString.create("a")))));
+    }
+
+    /// A period of only days is among the durations by its length, 24 hours a day, as `<` puts it, and one of months
+    /// is after them.
+    @Test
+    void periodsOfDaysAreAmongDurations() {
+        assertSorted(CASE_SENSITIVE, List.of(
+                ValDuration.create(Duration.ofHours(23)),
+                ValPeriod.create(0, 0, 1),
+                ValDuration.create(Duration.ofHours(25)),
+                ValPeriod.create(0, 0, 7),
+                ValDuration.create(Duration.ofDays(8)),
+                ValPeriod.create(0, 1, 0)));
+        assertThat(CASE_SENSITIVE.compare(ValPeriod.create(0, 0, 1), ValDuration.create(Duration.ofHours(24))))
+                .isZero();
     }
 
     @Test

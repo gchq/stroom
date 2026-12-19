@@ -26,10 +26,10 @@ import java.util.function.Supplier;
 /// Puts values in the order of a sort, ascending. Values are in order as `<` puts them: numbers by their exact
 /// values, text by its code points, a date with a datetime at its midnight in the time zone of the query, and so on.
 /// Values that have no `<` still have a place: false is before true, periods are by months and then days, lists are
-/// by their values, one by one, a list that starts another first, and JSON and XML are by their text. Values of
-/// different kinds are in order of kind: boolean, number, date, duration, period, IP address, text, list, JSON and
-/// XML. Nulls are first, as if they were the smallest value, and errors last, by their messages. A descending sort
-/// is the reverse of this.
+/// by their values, one by one, a list that starts another first, and JSON and XML are by their text. A period of
+/// only days is among the durations, by its length of 24 hours a day, as `<` puts it. Values of different kinds are
+/// in order of kind: boolean, number, date, duration, period, IP address, text, list, JSON and XML. Nulls are first,
+/// as if they were the smallest value, and errors last, by their messages. A descending sort is the reverse of this.
 public final class SortOrder implements Comparator<Val> {
 
     private final Supplier<ZoneId> zone;
@@ -77,6 +77,9 @@ public final class SortOrder implements Comparator<Val> {
 
     // The place of a value's kind among the kinds of a column of any.
     private static int kindOf(final Val value) {
+        if (Compare.isLength(value)) {
+            return 3;
+        }
         final Type type = StaticTypes.kind(value.type());
         return switch (type) {
             case BOOLEAN -> 0;
@@ -97,7 +100,9 @@ public final class SortOrder implements Comparator<Val> {
         final Type type = StaticTypes.kind(a.type());
         return switch (type) {
             case BOOLEAN -> Boolean.compare(a.toBoolean(), b.toBoolean());
-            case PERIOD -> comparePeriods((ValPeriod) a, (ValPeriod) b);
+            case PERIOD -> a instanceof final ValPeriod first && b instanceof final ValPeriod second
+                    ? comparePeriods(first, second)
+                    : Compare.order(a, b, zone);
             case STRING -> compareText(a.toString(), b.toString());
             case LIST -> compareLists(((ValList) a).getValues(), ((ValList) b).getValues());
             case JSON -> Compare.compareText(((ValJson) a).getText(), ((ValJson) b).getText());

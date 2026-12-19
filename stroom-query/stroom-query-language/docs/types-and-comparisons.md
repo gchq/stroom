@@ -193,7 +193,8 @@ trimmed first and blank text is null.
 
 Text in another form is read by a function that is told the form: `parseDate(text, pattern)`,
 `parseDateTime(text[, pattern[, zone]])`, `parseDuration(text[, pattern])`, `parsePeriod(text)`, `parseJson(text)` and
-`parseXml(text)`. They give null for text that can't be read too. They read data with no offset as UTC, as casts do,
+`parseXml(text)`. Unlike the casts, they give an error, with the reason, for text that can't be read, as the author
+has named the form that they expect (decided 2026-12-19). They read data with no offset as UTC, as casts do,
 and text with no offset that is written in the expression in the time zone of the query, unless they are given a
 zone.
 
@@ -326,8 +327,11 @@ which keep the narrower type, are deprecated. Decided 2026-11-27.
   1 February. The part can be in any case, and a week begins on a Monday for `datetime_diff` too, unlike Kusto's.
   Decided 2026-11-27.
 - Adding months to a day that the month doesn't have gives its last day: `2024-01-31 + 1M` is `2024-02-29`.
-- A period and a duration don't add or compare: `toDuration(1d) + 2h` says that a day is 24 hours. `Time + 1d + 2h` is
-  allowed, as each is added to a datetime.
+- A period and a duration don't add: `toDuration(1d) + 2h` says that a day is 24 hours. `Time + 1d + 2h` is
+  allowed, as each is added to a datetime. A period of only days is compared with a duration as 24 hours a day, so
+  `Age > 1d` and `24h = 1d` are true where they would be with `toDuration(1d)`, and is grouped, sorted and matched
+  as a join key with the duration of its length; a period of months or years has no fixed length, so is refused
+  against a duration. Decided 2026-12-19, as a term of a duration field always read a period of days so.
 
 **Functions** are the same. Each says what types it takes, and text is only read by `to…()` and `parse…()`. Those that
 take any type include `toString()`, `concat()` and `count()`. Decided 2026-11-28:
@@ -2217,6 +2221,27 @@ content can change its meaning, so the branch isn't run against real content unt
      which differs only for a value with a part of a millisecond at the edge of a term, as stage 6 decided. Each fix
      is logged with its old value and its new, marked `(typed)`, as a typed value can be written as the old one
      was.
+   - **How 9d was built**, 2026-12-19: decided then, the docs are written in this repository and not yet in the
+     Stroom docs site. The user's guide is `stroom-query-common/docs/stroom_ql.md`, rewritten from the rules here
+     and `BREAKING_CHANGES.md`, with the draft of the dates page of 2026-11-26 corrected where later stages changed
+     it: its clauses, values and types, casts, operators, conditions, dates, durations and periods, sorting,
+     grouping and joining, and the upgrade of saved queries, with what is fixed, what is left and what to review.
+     The design of dates and durations, which was online, is `stroom-query/DATE_TIME_DESIGN.md`, beside the
+     designs of joins and windows, and is changed there from now on; where it and this record differ, this record
+     holds. `BREAKING_CHANGES.md` says what the fixes of saved queries make, when, by the `stroomql` command too,
+     and what they leave. The help that was out of date is corrected: `having` takes a duration as `eval` does,
+     and a word on its right is the column of that name or else the field; the units of `where` and `eval`
+     include `mon`, and those of `eval` `ns` and `us`, which a date term would cut to milliseconds; `parseDate()`
+     takes a date as its midnight and refuses a number; `parseDuration()` keeps nanoseconds without a pattern;
+     and the help of a date or duration argument says to cast text, which is refused, rather than that it is
+     cast. Decided in review, 2026-12-19: a period of only days compares with a duration as 24 hours a day in
+     expressions too, as terms of duration fields always read one (`ConditionReader.period`), rather than being
+     refused there and accepted in terms; `Compare` orders the two by length, `SortOrder` puts such a period
+     among the durations, and `GroupValues` keys it as the duration of its length, so grouping, distinct counts
+     and joins agree with `=`, as stage 8 decided they should; a period of months or years against a duration is
+     refused, with the reason, when the expression is compiled or for the row; arithmetic of the two is still
+     refused. And the parse functions give an error, with the reason, for text that they can't read, as they
+     did, rather than null as this record said, as the author has named the form that they expect.
 
 Left for later, in no stage yet:
 

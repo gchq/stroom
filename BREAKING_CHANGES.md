@@ -12,15 +12,16 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   `0.1 + 0.2 = 0.3` is false, text by its characters, with case, so `'10' < '9'` and `'Z' < 'a'`, and a date with a
   datetime as its midnight in the time zone of the query. Values of two kinds, such as text and a number, are refused
   when the expression is compiled, with the cast to use, or are an error for the row where their types aren't known
-  until then, so `'5' = 5`, which was true, is now refused. A period and a duration are of two kinds, so
-  `Age > 1d`, where `Age` is a duration, such as the task manager's, is refused: write `Age > toDuration(1d)`, a
-  day of 24 hours. A period and a boolean have no order, so `1M < 2M` and `true < false` are refused. The types of
+  until then, so `'5' = 5`, which was true, is now refused. A period of days is compared with a duration as 24
+  hours a day, so `Age > 1d`, where `Age` is a duration, such as the task manager's, still works, but a period of
+  months or years has no fixed length, so `Age > 1M` is refused. A period and a boolean have no order, so
+  `1M < 2M` and `true < false` are refused. The types of
   fields are those that each data source declares, and a value of a field used as a type that it isn't, such as a
   text field used as a number, is refused when the expression is compiled, as is a query parameter, `param('x')`,
   where a type other than text is needed.
 
-  **Review expressions and `where` conditions that compare durations with periods**, e.g. change `Age > 1d` to
-  `Age > toDuration(1d)`, and those that compare text with numbers, e.g. change `x = 5` of a text field to
+  **Review expressions and `where` conditions that compare durations with months or years**, e.g. change
+  `Age > 1M` to `Age > 30d`, and those that compare text with numbers, e.g. change `x = 5` of a text field to
   `toLong(x) = 5`.
 
 * A comparison with a null is null, as in SQL, and a condition that is null keeps no row. A comparison with a written
@@ -412,6 +413,35 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   `type:`, `area:`, `group:`) and of a group (`name:`, `type:`, `id:`). Where these took the whole text as one value
   to contain, `a b` now finds what contains both, `or` and `not` are words of the filter, and a mistake is said at
   the box.
+
+* Saved queries, expressions, rules and filters are fixed where the fix is certain, so that what is saved means the
+  same under the rules above. The fixes are made once, by the first node to start after the upgrade, as the
+  processing user, while the other nodes wait; if anything couldn't be read or saved, such as an index whose data
+  source was down, they are tried again at the next start. An administrator can run them at any time, without
+  starting the application, with the new `stroomql` command: `stroomql <config file> --check` lists what is found and
+  each fix that would be made, and `--fix` makes them; content imported after the upgrade is fixed this way. Each fix
+  is logged with the document, where in it, the old text and the new, so that it can be put back by hand. The fixes
+  are:
+
+  * a date term, or an end of a time range, in quotes has its quotes taken off where it reads without them;
+  * `a and b or c` is given the brackets that say how it was read, `(a and b) or c`;
+  * the multiple of `floorTime()`, `ceilingTime()` or `roundTime()` written as text, as `'PT1H'`, is cast, as
+    `toDuration('PT1H')`, and a column named by its text keeps its old name;
+  * `x = null()` becomes `x is null`, and `x != null()` becomes `x is not null`, other than in `where`, `having` and
+    `filter`, where they were refused;
+  * an old term of a number, ID, datetime, duration, boolean or IP address field, whose value reads as that type, is
+    typed, where the typed term finds the same rows; on an index, only where the index searches the typed term
+    exactly.
+
+  What can't be fixed with certainty is left as it was saved, so it still finds what it found, and is listed, by the
+  command and by System Info's `stroomql-checker`, as it is typed, and so can find other rows, once it is edited:
+  a term of `!=`, or under a `not`, as a typed one doesn't find the rows that have no value of the field (add
+  `is null` to find them too); a text term whose case or wildcards would be read otherwise; an `=` on an analysed
+  field of an index, which found words, where a typed `=` compares the whole value (use `has` to find words); a term
+  of a day field, which compared a datetime with the midnight of each row's day; and whatever no longer reads.
+
+  **After upgrading, review what the `stroomql-checker` lists**, or run `stroomql <config file> --check`, and change
+  the queries and rules it names by hand.
 
 ## [v7.14]
 

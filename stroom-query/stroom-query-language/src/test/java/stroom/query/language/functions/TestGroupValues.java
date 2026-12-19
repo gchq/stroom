@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,6 +66,24 @@ class TestGroupValues {
         assertThat(GroupValues.keyForm(text)).isSameAs(text);
         assertThat(GroupValues.keyForm(ValNull.INSTANCE)).isSameAs(ValNull.INSTANCE);
         assertThat(GroupValues.keyForm(null)).isNull();
+    }
+
+    /// A period of only days is keyed as the duration that it equals, so they group and join together, but one of
+    /// months keeps its own key.
+    @Test
+    void periodsOfDaysAreKeyedAsDurations() {
+        final Val day = ValPeriod.create(0, 0, 1);
+        final Val hours = ValDuration.create(Duration.ofHours(24));
+        assertThat(GroupValues.keyForm(day)).isEqualTo(hours);
+        assertThat(GroupValues.joinKey(day)).isEqualTo(GroupValues.joinKey(hours));
+        assertThat(GroupValues.joinKey(ValPeriod.create(0, 0, 7)))
+                .isEqualTo(GroupValues.joinKey(ValDuration.create(Duration.ofDays(7))));
+        final Val month = ValPeriod.create(0, 1, 0);
+        assertThat(GroupValues.keyForm(month)).isSameAs(month);
+        assertThat(GroupValues.joinKey(month)).isNotEqualTo(GroupValues.joinKey(ValDuration.create(
+                Duration.ofDays(30))));
+        assertThat(GroupValues.joinRefusal(Type.DURATION, Type.PERIOD)).isNull();
+        assertThat(GroupValues.joinRefusal(Type.DATETIME, Type.PERIOD)).contains("must be of one kind");
     }
 
     // A list is of the key forms of its values.
