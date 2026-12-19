@@ -3440,6 +3440,30 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void aPlacementAppliedForTheAgentThatItRemovesIsNotAppliedAgain() {
+        // Eval #6 (2026-12-20): an override sticks. The side call's answer is kept by its question, so unless the
+        // removal is remembered the next check would apply the same placement again.
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("undo model", question ->
+                question.system().startsWith("You review")
+                        ? "{\"missing\": [{\"path\": \"Outcome/Success\", \"how\": \"a fixed value\", "
+                          + "\"value\": \"false\", \"confidence\": \"high\"}]}"
+                        : "{}");
+        call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-LogonFailed", "Authenticate", "high", "login"), "action",
+                        "Logon"))),
+                withSideCalls(sideCalls));
+
+        final Map<String, Object> undone = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(Map.of("op", "change", "type_id", "Authenticate-LogonFailed", "placements",
+                        List.of(Map.of("path", "Outcome/Success", "remove", true))))),
+                withSideCalls(sideCalls));
+
+        assertThat(undone).containsEntry("recorded", true);
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-LogonFailed").placements())
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Success"));
+    }
+
+    @Test
     void aSuggestedPlacementBringingAProblemHoldsBackNoOtherOfItsEventType() {
         // Seen in an eval run (2026-12-19): a problem is put down to a proposal by its TypeId, so one bad suggested
         // placement held back every suggestion of its event type, the good ones too.

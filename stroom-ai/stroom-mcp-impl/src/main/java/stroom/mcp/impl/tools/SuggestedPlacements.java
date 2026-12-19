@@ -210,5 +210,15 @@ final class SuggestedPlacements {
         Suggested {
             change = Map.copyOf(change);
         }
+
+        /// @return What it places, for telling it applied before: `<TypeId> <path>`.
+        String key() {
+            final Object placements = change.get("placements");
+            final Object path = placements instanceof final List<?> list && !list.isEmpty()
+                                && list.getFirst() instanceof final Map<?, ?> placement
+                    ? placement.get("path")
+                    : null;
+            return change.get("type_id") + " " + path;
+        }
     }
 }
