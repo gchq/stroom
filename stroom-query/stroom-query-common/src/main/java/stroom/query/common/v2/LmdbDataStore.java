@@ -98,6 +98,11 @@ public class LmdbDataStore implements DataStore {
     // Grouped rows wait in memory to be merged, so commit them at least this often for searches
     // that never reach the put limit to show them.
     private static final long PENDING_COMMIT_FREQUENCY_MS = 1000;
+    // Sorted top level rows are cached this many past the page asked for, so the pages after it are
+    // served from the cache, growing to twice as many as last time when paging runs past them, and
+    // never more than the maximum, to bound the memory held.
+    private static final int PAGE_CACHE_MIN_ROWS = 1_000;
+    private static final int PAGE_CACHE_MAX_ROWS = 100_000;
     private static final long WAIT_WARN_FREQUENCY_MS = 30_000;
     private static final long SYNC_CHECK_FREQUENCY_MS = 100;
     private static final int MAX_LIST_SIZE = 10_000;
@@ -162,6 +167,11 @@ public class LmdbDataStore implements DataStore {
     // Grouped rows merged in memory, by row key, until the next commit writes each once. Only the
     // transfer thread uses it.
     private final Map<RowKey, PendingRow> pendingRows = new HashMap<>();
+    // Goes up after every commit that may change the stored rows, so a cached page order can tell
+    // whether it still holds. Readers take it before opening their read transaction.
+    private final AtomicLong dataVersion = new AtomicLong();
+    // The sorted top level rows of the last cacheable fetch. Only used while holding this monitor.
+    private SortedRowCache sortedRowCache;
     private final CurrentDbStateFactory currentDbStateFactory;
 
     private final StoredValueKeyFactory storedValueKeyFactory;
@@ -685,6 +695,7 @@ public class LmdbDataStore implements DataStore {
                                         db,
                                         false,
                                         storedWindowExtent.getWrittenSpan());
+                                dataVersion.incrementAndGet();
                                 // The payload takes the rows out of the store.
                                 storedWindowExtent.committed(true);
 
@@ -737,6 +748,7 @@ public class LmdbDataStore implements DataStore {
                                     db,
                                     true,
                                     storedWindowExtent.getWrittenSpan());
+                            dataVersion.incrementAndGet();
                         }
                         // Make sure we end with an empty payload to indicate completion.
                         // Adding a final empty payload to the queue ensures that a consuming node will have to request
@@ -780,6 +792,7 @@ public class LmdbDataStore implements DataStore {
                         });
                     }
                     writeTxn.commit();
+                    dataVersion.incrementAndGet();
                     storedWindowExtent.committed(rowsDeleted[0]);
                 });
     }
@@ -790,6 +803,7 @@ public class LmdbDataStore implements DataStore {
         putCurrentDbState(writeTxn, currentDbState);
         storedWindowExtent.beginCommit();
         writeTxn.commit();
+        dataVersion.incrementAndGet();
         storedWindowExtent.committed(false);
     }
 
@@ -1011,6 +1025,7 @@ public class LmdbDataStore implements DataStore {
         LOGGER.trace(() -> "close()", new RuntimeException("close"));
         if (shutdown.compareAndSet(false, true)) {
             SearchProgressLog.increment(queryKey, SearchPhase.LMDB_DATA_STORE_CLEAR);
+            sortedRowCache = null;
 
             // Let the transfer loop know it should stop ASAP.
             transferState.terminate();
@@ -1271,13 +1286,25 @@ public class LmdbDataStore implements DataStore {
     }
 
     @Override
+    public void fetch(final List<Column> columns,
+                      final OffsetRange range,
+                      final OpenGroups openGroups,
+                      final TimeFilter timeFilter,
+                      final ItemMapper mapper,
+                      final Consumer<Item> resultConsumer,
+                      final Consumer<Long> totalRowCountConsumer) {
+        fetch(columns, range, openGroups, timeFilter, mapper, resultConsumer, totalRowCountConsumer, null);
+    }
+
+    @Override
     public synchronized void fetch(final List<Column> columns,
                                    final OffsetRange range,
                                    final OpenGroups openGroups,
                                    final TimeFilter timeFilter,
                                    final ItemMapper mapper,
                                    final Consumer<Item> resultConsumer,
-                                   final Consumer<Long> totalRowCountConsumer) {
+                                   final Consumer<Long> totalRowCountConsumer,
+                                   final Object pageCacheKey) {
         // Update our sort columns if needed.
         compiledSorters.update(columns);
 
@@ -1302,6 +1329,8 @@ public class LmdbDataStore implements DataStore {
             readTxnLock.lock();
             try {
                 final StoredWindowExtent.Snapshot windowExtentBeforeRead = storedWindowExtent.snapshot();
+                // Taken before the read transaction, so rows cached with it are never newer than it says.
+                final long versionBeforeRead = dataVersion.get();
                 env.read(readTxn ->
                         SimpleMetrics.measure("fetch", () -> {
                             try {
@@ -1309,6 +1338,10 @@ public class LmdbDataStore implements DataStore {
                                 fetchState.countRows = totalRowCountConsumer != null;
                                 fetchState.reachedRowLimit = fetchState.length >= enforcedRange.getLength();
                                 fetchState.keepGoing = fetchState.justCount || !fetchState.reachedRowLimit;
+                                fetchState.pageCacheKey = pageCacheKey == null
+                                        ? null
+                                        : new PageCacheKey(pageCacheKey, columns, timeFilter);
+                                fetchState.dataVersion = versionBeforeRead;
 
                                 final LmdbReadContext readContext = new LmdbReadContext(
                                         LmdbDataStore.this,
@@ -1561,47 +1594,55 @@ public class LmdbDataStore implements DataStore {
             final long lengthRemaining = range.getOffset() + range.getLength() - fetchState.length;
             final int trimmedSize = (int) Math.max(Math.min(Math.min(limit, lengthRemaining), maxSortedItems), 0);
 
-            int maxSize = trimmedSize * 2;
-            maxSize = Math.max(maxSize, 1_000);
+            final Iterable<Item> sortedItems;
+            final boolean cacheable = fetchState.pageCacheKey != null && depth == 0 && !trimTop;
+            final SortedRowCache cache = sortedRowCache;
+            if (cacheable
+                && cache != null
+                && cache.serves(fetchState.pageCacheKey, fetchState.dataVersion, trimmedSize)) {
+                sortedItems = cache.items(readContext, compiledColumns.getCompiledColumns(), mapper);
+                fetchState.totalRowCount += Math.min(cache.totalRowCount(), limit);
 
-            final SortedItems sortedItems = new SortedItems(64, maxSize, trimmedSize, trimTop, sorter);
-            readContext.read(keyRange, iterator -> {
-                final AtomicLong totalRowCount = new AtomicLong();
-                while (iterator.hasNext()
-                       && !Thread.currentThread().isInterrupted()) {
-                    final KeyVal keyVal = iterator.next();
-
-                    final MemorySegment rowKey = keyVal.key();
-                    final Input valueInput = SegmentKryo.input(keyVal.val());
-                    boolean isFirstValue = true;
-                    // It is possible to have no actual values, e.g. if you have just one col of
-                    // 'currentUser()' so we still need to create and add an empty storedValues
-                    while (!valueInput.end() || isFirstValue) {
-                        isFirstValue = false;
-
-                        final Stream<StoredValues> stream = readRows(valueInput);
-                        stream.forEach(storedValues -> {
-                            final Key key = lmdbRowKeyFactory.createKey(parentKey, storedValues, rowKey);
-                            final LmdbItem item = new LmdbItem(
-                                    readContext,
-                                    key,
-                                    compiledColumns.getCompiledColumns(),
-                                    storedValues);
-                            mapper.create(item).forEach(row -> {
-                                totalRowCount.incrementAndGet();
-                                sortedItems.add(row);
-                            });
-                        });
+            } else if (cacheable) {
+                // Sort more rows than this page needs, so the pages after it come from the cache.
+                final int previousSize = cache != null && cache.key().equals(fetchState.pageCacheKey)
+                        ? cache.sortedSize()
+                        : 0;
+                final int cachedSize = (int) Math.min(
+                        Math.min(Math.max(trimmedSize + (long) PAGE_CACHE_MIN_ROWS, previousSize * 2L), limit),
+                        Math.min(maxSortedItems, PAGE_CACHE_MAX_ROWS));
+                if (cachedSize >= trimmedSize) {
+                    final SortedItems sorted = sortChildren(readContext, parentKey, keyRange, cachedSize,
+                            false, sorter, mapper, true, limit, fetchState);
+                    final List<CachedRow> rows = new ArrayList<>();
+                    final List<Item> mappedItems = new ArrayList<>();
+                    for (final Item item : sorted.getIterable()) {
+                        final CacheableItem cacheableItem = (CacheableItem) item;
+                        rows.add(new CachedRow(cacheableItem.raw().key, cacheableItem.raw().storedValues));
+                        mappedItems.add(cacheableItem.mapped());
                     }
+                    final long totalRowCount = sorted.addedCount();
+                    sortedRowCache = new SortedRowCache(
+                            fetchState.pageCacheKey,
+                            fetchState.dataVersion,
+                            cachedSize,
+                            totalRowCount <= cachedSize,
+                            totalRowCount,
+                            rows);
+                    sortedItems = mappedItems;
+                } else {
+                    sortedItems = sortChildren(readContext, parentKey, keyRange, trimmedSize, false, sorter, mapper,
+                            false, limit, fetchState).getIterable();
                 }
 
-                // If there is a limit then pretend that the total row count is constrained.
-                fetchState.totalRowCount += Math.min(totalRowCount.get(), limit);
-            });
+            } else {
+                sortedItems = sortChildren(readContext, parentKey, keyRange, trimmedSize, trimTop, sorter, mapper,
+                        false, limit, fetchState).getIterable();
+            }
 
             // Finally transfer the sorted items to the result.
             long childCount = 0;
-            for (final Item item : sortedItems.getIterable()) {
+            for (final Item item : sortedItems) {
                 if (childCount >= limit) {
                     break;
                 }
@@ -1642,6 +1683,56 @@ public class LmdbDataStore implements DataStore {
                 }
             }
         });
+    }
+
+    /// Reads the rows of a key range into sorted items trimmed to a size.
+    ///
+    /// @param keepRaw True to wrap each mapped item with the row it was made from, so the sorted
+    ///                rows can be cached. Only for a mapper that makes one item of each row.
+    private SortedItems sortChildren(final LmdbReadContext readContext,
+                                     final Key parentKey,
+                                     final KeyRange keyRange,
+                                     final int trimmedSize,
+                                     final boolean trimTop,
+                                     final CompiledSorter<Item> sorter,
+                                     final ItemMapper mapper,
+                                     final boolean keepRaw,
+                                     final long limit,
+                                     final FetchState fetchState) {
+        final int maxSize = Math.max(trimmedSize * 2, 1_000);
+        final SortedItems sortedItems = new SortedItems(64, maxSize, trimmedSize, trimTop, sorter);
+        readContext.read(keyRange, iterator -> {
+            while (iterator.hasNext()
+                   && !Thread.currentThread().isInterrupted()) {
+                final KeyVal keyVal = iterator.next();
+
+                final MemorySegment rowKey = keyVal.key();
+                final Input valueInput = SegmentKryo.input(keyVal.val());
+                boolean isFirstValue = true;
+                // It is possible to have no actual values, e.g. if you have just one col of
+                // 'currentUser()' so we still need to create and add an empty storedValues
+                while (!valueInput.end() || isFirstValue) {
+                    isFirstValue = false;
+
+                    final Stream<StoredValues> stream = readRows(valueInput);
+                    stream.forEach(storedValues -> {
+                        final Key key = lmdbRowKeyFactory.createKey(parentKey, storedValues, rowKey);
+                        final LmdbItem item = new LmdbItem(
+                                readContext,
+                                key,
+                                compiledColumns.getCompiledColumns(),
+                                storedValues);
+                        mapper.create(item).forEach(row -> sortedItems.add(keepRaw
+                                ? new CacheableItem(row, item)
+                                : row));
+                    });
+                }
+            }
+        });
+
+        // If there is a limit then pretend that the total row count is constrained.
+        fetchState.totalRowCount += Math.min(sortedItems.addedCount(), limit);
+        return sortedItems;
     }
 
     // Reads the next stored values from a value, which can hold several, one after another.
@@ -1850,6 +1941,14 @@ public class LmdbDataStore implements DataStore {
          * Set to false if we don't want to keep looking through the store.
          */
         boolean keepGoing;
+        /**
+         * What the sorted top level rows may be cached under, or null if they may not be.
+         */
+        PageCacheKey pageCacheKey;
+        /**
+         * The data version that the read transaction sees, or a later one.
+         */
+        long dataVersion;
     }
 
     // Package private for tests.
@@ -1866,6 +1965,7 @@ public class LmdbDataStore implements DataStore {
         // Once the items have been trimmed to the size wanted, the kept item that is worst for the
         // way they are trimmed. An item that would sort past it can't be kept, so isn't added.
         private Item boundary;
+        private long addedCount;
 
         public SortedItems(final int minArraySize,
                            final int maxArraySize,
@@ -1936,6 +2036,7 @@ public class LmdbDataStore implements DataStore {
         }
 
         void add(final Item item) {
+            addedCount++;
             if (cannotBeKept(item)) {
                 return;
             }
@@ -1950,6 +2051,11 @@ public class LmdbDataStore implements DataStore {
             if (size >= maxArraySize) {
                 sortAndTrim();
             }
+        }
+
+        /// @return How many items have been offered, kept or not.
+        long addedCount() {
+            return addedCount;
         }
 
         public Iterable<Item> getIterable() {
@@ -2107,5 +2213,91 @@ public class LmdbDataStore implements DataStore {
     /// One group's values, merged with every row of the group since the last commit.
     private record PendingGroup(Val[] groupValues, StoredValues storedValues) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What a page's sorted rows depend on besides the stored rows: the caller's key for how rows are
+    /// mapped, the columns, which hold the sort, and the time filter.
+    private record PageCacheKey(Object mapperKey, List<Column> columns, TimeFilter timeFilter) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A top level row, kept decoded in sorted order.
+    private record CachedRow(Key key, StoredValues storedValues) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The sorted top level rows of a fetch, for the pages after it.
+    ///
+    /// @param key           What the rows were sorted and mapped for.
+    /// @param dataVersion   The data version they were read at.
+    /// @param sortedSize    How many rows were sorted for: the rows of any page that ends within it.
+    /// @param allRows       True if the rows are every row there is, so any page can be served.
+    /// @param totalRowCount How many rows there are in all.
+    /// @param rows          The rows, in sorted order.
+    private record SortedRowCache(PageCacheKey key,
+                                  long dataVersion,
+                                  int sortedSize,
+                                  boolean allRows,
+                                  long totalRowCount,
+                                  List<CachedRow> rows) {
+
+        boolean serves(final PageCacheKey pageCacheKey, final long version, final int trimmedSize) {
+            return key.equals(pageCacheKey)
+                   && dataVersion == version
+                   && (allRows || trimmedSize <= sortedSize);
+        }
+
+        /// @return The rows as the mapper makes them, in this read.
+        Iterable<Item> items(final LmdbReadContext readContext,
+                             final CompiledColumn[] compiledColumns,
+                             final ItemMapper mapper) {
+            return () -> rows.stream()
+                    .flatMap(row -> mapper.create(new LmdbItem(
+                            readContext,
+                            row.key(),
+                            compiledColumns,
+                            row.storedValues())))
+                    .iterator();
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A mapped item, with the row it was made from, so the row can be cached once sorted.
+    private record CacheableItem(Item mapped, LmdbItem raw) implements Item {
+
+        @Override
+        public Key getKey() {
+            return mapped.getKey();
+        }
+
+        @Override
+        public Val getValue(final int index) {
+            return mapped.getValue(index);
+        }
+
+        @Override
+        public int size() {
+            return mapped.size();
+        }
+
+        @Override
+        public Val[] toArray() {
+            return mapped.toArray();
+        }
     }
 }

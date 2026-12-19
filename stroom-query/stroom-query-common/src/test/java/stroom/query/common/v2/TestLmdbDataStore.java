@@ -293,6 +293,69 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
         assertThat(pagedValues).isEqualTo(expected);
     }
 
+    // Later pages come from the sorted rows of the page before. Rows added since, or a different
+    // sort, must not be served from them.
+    @Test
+    void cachedPagesFollowNewRowsAndSortChanges() {
+        final TableSettings descending = sortedValueTable(SortDirection.DESCENDING);
+        final TableSettings ascending = sortedValueTable(SortDirection.ASCENDING);
+        final LmdbDataStore dataStore = (LmdbDataStore) createUnlimitedDataStore(descending);
+
+        for (int i = 0; i < 3_000; i++) {
+            dataStore.accept(Val.of(ValLong.create(i), ValLong.create(i)));
+        }
+        dataStore.sync();
+        assertThat(pageValues(dataStore, descending, 0, 3)).containsExactly(2999L, 2998L, 2997L);
+        assertThat(pageValues(dataStore, descending, 10, 3)).containsExactly(2989L, 2988L, 2987L);
+
+        // Rows added after the first pages sort first.
+        dataStore.accept(Val.of(ValLong.create(5_000L), ValLong.create(5_000L)));
+        dataStore.accept(Val.of(ValLong.create(4_000L), ValLong.create(4_000L)));
+        dataStore.sync();
+        assertThat(pageValues(dataStore, descending, 0, 3)).containsExactly(5000L, 4000L, 2999L);
+        assertThat(pageValues(dataStore, descending, 10, 3)).containsExactly(2991L, 2990L, 2989L);
+
+        // The other way round.
+        assertThat(pageValues(dataStore, ascending, 0, 3)).containsExactly(0L, 1L, 2L);
+        assertThat(pageValues(dataStore, descending, 0, 3)).containsExactly(5000L, 4000L, 2999L);
+
+        // Beyond the rows cached for the pages so far.
+        assertThat(pageValues(dataStore, descending, 2_990, 20)).containsExactly(
+                11L, 10L, 9L, 8L, 7L, 6L, 5L, 4L, 3L, 2L, 1L, 0L);
+    }
+
+    private TableSettings sortedValueTable(final SortDirection direction) {
+        return TableSettings.builder()
+                .addColumns(Column.builder()
+                        .id("Value")
+                        .name("Value")
+                        .expression(ParamUtil.create("Value"))
+                        .sort(new Sort(0, direction))
+                        .build())
+                .addColumns(Column.builder()
+                        .id("Id")
+                        .name("Id")
+                        .expression(ParamUtil.create("Id"))
+                        .build())
+                .build();
+    }
+
+    private List<Long> pageValues(final DataStore dataStore,
+                                  final TableSettings tableSettings,
+                                  final int offset,
+                                  final int length) {
+        final ResultRequest request = ResultRequest.builder()
+                .componentId("componentX")
+                .addMappings(tableSettings)
+                .requestedRange(new OffsetRange(offset, length))
+                .build();
+        final TableResult page = (TableResult) new TableResultCreator().create(dataStore, request);
+        return page.getRows()
+                .stream()
+                .map(row -> Long.parseLong(row.getValues().getFirst()))
+                .toList();
+    }
+
     // Sorted items leave out items that can't be kept once trimmed. What they keep must be what a
     // stable sort of every item would keep, ties included, whichever end is kept.
     @ParameterizedTest
