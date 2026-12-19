@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
+import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.validation.EventSchema;
 
 import org.assertj.core.api.InstanceOfAssertFactories;
@@ -106,11 +107,38 @@ class TestFocusedJudge {
                 + "{\"path\": \"Outcome/Description\", \"value\": \"it failed\", \"confidence\": \"high\"}, "
                 + "{\"path\": \"Outcome/Description\", \"value\": \"true\", \"confidence\": \"high\"}]}"));
 
-        // Not Reason (medium confidence), Description's words (not true or false) nor Description's true (a
-        // placement writes it).
-        assertThat(FocusedJudge.fixedValues(sideCalls, "build-8", catalogue(), check(), null)).isEqualTo(Map.of(TYPE_ID,
-                List.of(Map.of("path", "Outcome/Success", "value", "false"),
-                        Map.of("path", "Outcome/Permitted", "value", "true"))));
+        // Not Reason (medium confidence), Description's words (not true or false), Description's true (a
+        // placement writes it), nor Permitted's true (the schema's default when omitted).
+        final String failed = "Authenticate-LogonFailed";
+        final Map<String, Object> type = type(failed, "Authenticate");
+        type.put("placements", List.of(Map.of("path", "Outcome/Description", "field", "Placed")));
+        assertThat(FocusedJudge.fixedValues(sideCalls, "build-8", catalogue(type), check(), null))
+                .isEqualTo(Map.of(failed, List.of(Map.of("path", "Outcome/Success", "value", "false"))));
+    }
+
+    @Test
+    void aFixedOutcomeIsNeverTrueAndFalseOnlyWhereTheTypeSaysItFailed() {
+        // Decided by the user 2026-12-20; seen in chat 246: Success=true fixed for Teams messages and mail moves (the
+        // schema's default where Outcome is omitted), which the user had removed.
+        final EventType sent = only(type("Send-TeamsMessage", "Send"));
+        assertThat(FocusedJudge.outcomeSettled(sent, "Outcome/Success", "true")).isFalse();
+        assertThat(FocusedJudge.outcomeSettled(sent, "Outcome/Permitted", "true")).isFalse();
+        assertThat(FocusedJudge.outcomeSettled(sent, "Outcome/Success", "false")).as("nothing says it failed")
+                .isFalse();
+        assertThat(FocusedJudge.outcomeSettled(only(type("Authenticate-LogonFailed", "Authenticate")),
+                "Outcome/Success", "false")).as("its name").isTrue();
+        assertThat(FocusedJudge.outcomeSettled(only(told("Authenticate-Logon", Map.of("field", "Operation",
+                "equals", "UserLoginFailed"))), "Outcome/Success", "false")).as("the value it is told by").isTrue();
+        assertThat(FocusedJudge.outcomeSettled(only(told("Authenticate-Logon", Map.of("field", "FailureReason",
+                "present", true))), "Outcome/Success", "false")).as("a field's name isn't read").isFalse();
+        assertThat(FocusedJudge.outcomeSettled(only(told("Authenticate-Logon", Map.of("field", "Operation",
+                "one_of", List.of("UserLoggedIn", "UserLoginFailed")))), "Outcome/Success", "false"))
+                .as("some of its values succeeded").isFalse();
+        assertThat(FocusedJudge.outcomeSettled(only(told("Authenticate-Logon", Map.of("field", "Status",
+                "equals", "Failed", "not", true))), "Outcome/Success", "false")).as("a test that must not hold")
+                .isFalse();
+        // Another true or false element is as the review gives it.
+        assertThat(FocusedJudge.outcomeSettled(sent, "Payload/Email/Encrypted", "true")).isTrue();
     }
 
     @Test
@@ -201,6 +229,17 @@ class TestFocusedJudge {
                 Catalogue.fromJson(Map.of("event_types", List.of())), List.of(add));
         assertThat(applied.refused()).isEmpty();
         return applied.catalogue();
+    }
+
+    private static EventType only(final Map<String, Object> type) {
+        return catalogue(type).eventTypes().getFirst();
+    }
+
+    // A type told by one condition.
+    private static Map<String, Object> told(final String typeId, final Map<String, Object> condition) {
+        final Map<String, Object> type = type(typeId, "Authenticate");
+        type.put("recognised_by", List.of(Map.of("when", List.of(condition), "names", List.of())));
+        return type;
     }
 
     private static Map<String, Object> type(final String typeId, final String detail) {

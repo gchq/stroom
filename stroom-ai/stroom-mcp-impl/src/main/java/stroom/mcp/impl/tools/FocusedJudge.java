@@ -22,10 +22,12 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.Placement;
+import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.NullSafe;
 
 import org.w3c.dom.Element;
 
@@ -86,6 +88,12 @@ final class FocusedJudge {
             + "\"how\": \"a field, by a map, or a fixed value\", \"value\": \"<the fixed value, where it is one>\", "
             + "\"why\": \"...\", \"confidence\": \"high|medium\"}]}";
     private static final String OUTCOME_SUCCESS = "Outcome/Success";
+    // The outcome elements the schema takes as true when omitted ("If omitted it is assumed that the event was
+    // successful and was permitted").
+    private static final Set<String> DEFAULT_TRUE = Set.of(OUTCOME_SUCCESS, "Outcome/Permitted");
+    // A word saying an event failed, in an event type's name or the values its records are told by.
+    private static final Pattern FAILURE_WORD = Pattern.compile("fail|deni|deny|reject|block|error",
+            Pattern.CASE_INSENSITIVE);
     private static final String EVENT_DETAIL = "EventDetail";
     private static final String ACTION = "Action";
     private static final String VALUE_MAP_SYSTEM = "You map a log source field's values onto the values an "
@@ -195,7 +203,8 @@ final class FocusedJudge {
                 }
                 final String path = FocusedLooks.pathOf(gap.get("path"));
                 final String value = String.valueOf(gap.get("value")).strip().toLowerCase(Locale.ROOT);
-                if (path.isBlank() || written.contains(path) || !("true".equals(value) || "false".equals(value))) {
+                if (path.isBlank() || written.contains(path) || !("true".equals(value) || "false".equals(value))
+                    || !outcomeSettled(type, path, value)) {
                     continue;
                 }
                 written.add(path);
@@ -206,6 +215,40 @@ final class FocusedJudge {
             }
         });
         return out;
+    }
+
+    // Whether a fixed outcome is one the type settles (decided by the user 2026-12-20; seen in chat 246: Success=true
+    // fixed for Teams messages and mail moves, the schema's own default, which the user had removed): never true, the
+    // schema's default when omitted; false only where the type's name, or every way it is told, says it failed.
+    // Other true or false elements are as the review gives them.
+    static boolean outcomeSettled(final EventType type, final String path, final String value) {
+        if (!DEFAULT_TRUE.contains(path)) {
+            return true;
+        }
+        return "false".equals(value) && namesAFailure(type);
+    }
+
+    // The type's name says it failed (Authenticate-LogonFailed), or each way it is told has a condition whose values
+    // all do (Operation equals UserLoginFailed): field names aren't read, nor a condition that must not hold.
+    private static boolean namesAFailure(final EventType type) {
+        if (FAILURE_WORD.matcher(NullSafe.string(type.typeId())).find()) {
+            return true;
+        }
+        return !type.recognisedBy().isEmpty() && type.recognisedBy().stream().allMatch(way -> way.when().stream()
+                .anyMatch(FocusedJudge::conditionNamesAFailure));
+    }
+
+    private static boolean conditionNamesAFailure(final Condition condition) {
+        if (condition.not()) {
+            return false;
+        }
+        final List<String> values = new ArrayList<>();
+        NullSafe.consume(condition.equalTo(), values::add);
+        NullSafe.forEach(condition.oneOf(), values::add);
+        NullSafe.consume(condition.startsWith(), values::add);
+        NullSafe.consume(condition.contains(), values::add);
+        NullSafe.consume(condition.matches(), values::add);
+        return !values.isEmpty() && values.stream().allMatch(value -> FAILURE_WORD.matcher(value).find());
     }
 
     /// The value map for a field placed in an element that takes set values (decided by the user 2026-12-19: a move

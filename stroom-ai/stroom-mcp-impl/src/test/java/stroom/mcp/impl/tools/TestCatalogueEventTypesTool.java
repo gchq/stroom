@@ -3427,13 +3427,14 @@ class TestCatalogueEventTypesTool {
                         : "{}");
 
         final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
-                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                List.of(withKeys(type("Authenticate-LogonFailed", "Authenticate", "high", "login"), "action",
+                        "Logon"))),
                 withSideCalls(sideCalls));
 
         assertThat(checked).containsEntry("recorded", true);
         assertThat(map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW)).get("applied"))
-                .isEqualTo(List.of("Authenticate-Logon: the fixed value false -> Outcome/Success"));
-        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
+                .isEqualTo(List.of("Authenticate-LogonFailed: the fixed value false -> Outcome/Success"));
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-LogonFailed").placements())
                 .anySatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Success")
                         .containsEntry("value", "false"));
     }
