@@ -64,8 +64,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /// The checks of an event type's typed placements ([Placement]) against the schema and the records, as the
 /// catalogue reads them (decided by the user 2026-11-21), and what the schema requires of its action element:
@@ -110,11 +112,15 @@ final class PlacementCheck {
     // What could be typed: the longest example, the most groups of the schema's elements, and the most elements in
     // one (every Data field is listed: the result shown cuts a long list, CatalogueCheckResult.DataToAccount).
     private static final int EXAMPLE_LENGTH = 30;
-    private static final int HOME_GROUPS = 6;
     private static final int HOMES_SHOWN = 14;
-    // The most groups said for elements nested in those groups (a Source's Device), and the most elements in one.
-    private static final int NESTED_GROUPS = 4;
+    // The most elements said for one nested in another (a Source's Device).
     private static final int NESTED_LEAVES_SHOWN = 8;
+    private static final String BOOLEAN = "boolean";
+    private static final List<String> BOOLEAN_VALUES = List.of("true", "false");
+    // How deep the elements below an object are said in check.objects_all.
+    private static final int OBJECT_DEPTH = 3;
+    // The key in check.objects_all of what every object has.
+    private static final String EVERY_OBJECT = "(every object)";
     // EventSource's objects listed (those partly written first), and the most leaves of each.
     private static final int SOURCE_GROUPS = 4;
     private static final int SOURCE_LEAVES_SHOWN = 8;
@@ -142,6 +148,8 @@ final class PlacementCheck {
     private static final Pattern SPACES = Pattern.compile("\\s+");
 
     private final EventSchema schema;
+    // Each action element's objects with their leaves (check.objects_all), worked out once per action element.
+    private final Map<String, Map<String, String>> objectLinesByDetail = new HashMap<>();
     private final RecordIndex index;
     private final UnaryOperator<String> missing;
     private final Set<String> common;
@@ -1480,9 +1488,24 @@ final class PlacementCheck {
         worthALook.addAll(nameNotes.notes(type, detail, toAccount, field -> wordy(field, recognised)));
         final DataToAccount account = toAccount.isEmpty()
                 ? null
-                : new DataToAccount(dataFields(toAccount, codes, recognised), homes(detail, written, sourceWritten),
-                        arraysOfObjects(type, detail, toAccount, codes, recognised));
-        return new Typing(typedCount, data.size(), fill, kept, account);
+                : new DataToAccount(dataFields(toAccount, codes, recognised), sourceHomes(sourceWritten),
+                        arraysOfObjects(type, detail, toAccount, codes, recognised), detail, elementLines(detail),
+                        objectLinesByDetail.computeIfAbsent(detail, this::objectLines));
+        final Set<String> valued = new LinkedHashSet<>(data);
+        typed.stream().filter(names::contains).forEach(valued::add);
+        return new Typing(typedCount, data.size(), fill, kept, account, fieldValues(valued, recognised));
+    }
+
+    // Each field's distinct values in the records, at most Typing.MOST_VALUES and one more where it holds more.
+    private Map<String, List<String>> fieldValues(final Set<String> fields, final BitSet recognised) {
+        final Map<String, List<String>> out = new LinkedHashMap<>();
+        for (final String field : fields) {
+            final List<String> values = values(field, recognised, true);
+            if (!values.isEmpty()) {
+                out.put(field, values.subList(0, Math.min(values.size(), Typing.MOST_VALUES + 1)));
+            }
+        }
+        return out;
     }
 
     // Whether a field's values in the records hold words: not only numbers or true/false (a count or a flag).
@@ -2059,65 +2082,218 @@ final class PlacementCheck {
                 : one.substring(0, EXAMPLE_LENGTH) + "…";
     }
 
-    // Where the schema has homes below the action element: the elements under each object the event type writes
-    // (the element holding a leaf written, e.g. Source/Folder for Source/Folder/Id), then the action element's other
-    // children (an element holding others with its own, the objects of a collection by name only).
-    private List<String> homes(final String detail, final List<String> written, final Set<String> sourceWritten) {
-        final String at = EVENT_DETAIL + detail;
-        final Element action = schema.resolve(at).getLast().decl();
-        final Set<String> objects = new LinkedHashSet<>();
-        final Set<String> tops = new HashSet<>();
-        for (final String path : written) {
-            final String[] steps = path.split("/");
-            if (path.isBlank() || DATA.equals(steps[0])) {
-                continue;
-            }
-            tops.add(steps[0]);
-            final List<Child> chain;
-            try {
-                chain = schema.resolve(at + "/" + path);
-            } catch (final IllegalArgumentException e) {
-                continue;
-            }
-            final int holding = schema.isLeaf(chain.getLast().decl())
-                    ? steps.length - 1
-                    : steps.length;
-            if (holding > 0) {
-                objects.add(String.join("/", Arrays.copyOfRange(steps, 0, holding)));
-            }
+    // The action element's children, one line each in the schema's order (placement eval 2026-12-18: the former
+    // groups per event type, each object of a Source or Destination by its Id alone and cut after the first few, hid
+    // Outcome and an object's Path and Name; one line a child boxed 94% of fields against 72% on Sonnet, 86% against
+    // 64% on Haiku). Said once per action element, not per event type.
+    private List<String> elementLines(final String detail) {
+        final Element action;
+        try {
+            action = schema.resolve(EVENT_DETAIL + detail).getLast().decl();
+        } catch (final IllegalArgumentException e) {
+            return List.of();
         }
         final List<String> out = new ArrayList<>();
-        final List<String> nested = new ArrayList<>();
-        for (final String object : objects) {
-            if (out.size() < HOME_GROUPS) {
-                out.add(object + ": " + homesIn(object, schema.resolve(at + "/" + object).getLast().decl(),
-                        nested));
+        final List<Child> objects = new ArrayList<>();
+        for (final Child child : schema.children(action)) {
+            if (DATA.equals(child.name()) || "Meta".equals(child.name())) {
+                continue;
+            }
+            if (child.choice() != null && schema.isObject(child.decl())) {
+                objects.add(child);
+            } else {
+                out.add(childLine(child));
             }
         }
+        if (!objects.isEmpty()) {
+            out.addFirst("one of the objects " + objectsSaid(objects));
+        }
+        return out;
+    }
+
+    // A child of the action element: its name, whether it must be given or repeats, then what it holds.
+    private String childLine(final Child child) {
+        final List<String> flags = new ArrayList<>();
+        if (child.required()) {
+            flags.add("required");
+        }
+        if (child.repeatable()) {
+            flags.add("repeats");
+        }
+        final String said = flags.isEmpty()
+                ? child.name()
+                : child.name() + " (" + String.join(", ", flags) + ")";
+        if (schema.isLeaf(child.decl())) {
+            final List<String> values = valuesOf(child.decl());
+            return values.isEmpty()
+                    ? said
+                    : said + ": one of " + String.join("|", values);
+        }
+        return said + ": " + holds(child.decl());
+    }
+
+    // What an element holds: its leaves (with their values where the schema lists them), the elements below it by
+    // their leaves, and the objects it may hold named once.
+    private String holds(final Element decl) {
         final List<String> leaves = new ArrayList<>();
-        final List<String> alternatives = new ArrayList<>();
-        for (final Child child : schema.children(action)) {
-            if (DATA.equals(child.name()) || "Meta".equals(child.name()) || tops.contains(child.name())) {
+        final List<String> nested = new ArrayList<>();
+        final List<Child> objects = new ArrayList<>();
+        for (final Child child : schema.children(decl)) {
+            if (DATA.equals(child.name()) || "Meta".equals(child.name())) {
                 continue;
             }
             if (schema.isLeaf(child.decl())) {
-                leaves.add(child.name());
+                leaves.add(leafSaid(child));
             } else if (schema.isObject(child.decl())) {
-                alternatives.add(child.name());
-            } else if (out.size() < HOME_GROUPS) {
-                out.add(child.name() + ": " + homesIn(child.name(), child.decl(), nested));
+                objects.add(child);
+            } else {
+                final List<String> inner = leavesOf(child.decl());
+                if (!inner.isEmpty()) {
+                    nested.add(child.name() + "/{" + String.join(", ", inner) + "}");
+                }
             }
         }
-        out.removeIf(group -> group.endsWith(": "));
-        out.addAll(nested.subList(0, Math.min(NESTED_GROUPS, nested.size())));
+        final List<String> parts = new ArrayList<>();
         if (!leaves.isEmpty()) {
-            out.add(detail + ": " + capped(leaves));
+            parts.add(String.join(", ", leaves));
         }
-        if (!alternatives.isEmpty()) {
-            out.add("other objects: " + capped(alternatives));
+        if (!nested.isEmpty()) {
+            parts.add(String.join(", ", nested));
         }
-        out.addAll(sourceHomes(sourceWritten));
+        if (!objects.isEmpty()) {
+            parts.add("one or more of the objects " + objectsSaid(objects));
+        }
+        return String.join("; ", parts);
+    }
+
+    // Objects named once: each one's leaves are said once for the whole check, in check.objects_all.
+    private String objectsSaid(final List<Child> objects) {
+        return String.join(", ", objects.stream().map(Child::name).toList()) + " (each with its own leaves, in check."
+               + CatalogueCheckResult.OBJECTS_ALL + ")";
+    }
+
+    // The objects the action element may hold, each with its own leaves, and first what every one of them has
+    // (schema sweep 2026-12-18, Haiku: with only File's leaves given, the leaves of the other objects were boxed 30%
+    // of the time against 90% for those shown; with each object's own leaves said once, 88%). Said once per check.
+    private Map<String, String> objectLines(final String detail) {
+        final Element action;
+        try {
+            action = schema.resolve(EVENT_DETAIL + detail).getLast().decl();
+        } catch (final IllegalArgumentException e) {
+            return Map.of();
+        }
+        final Map<String, Element> objects = new LinkedHashMap<>();
+        objectsBelow(action, objects, 0);
+        if (objects.isEmpty()) {
+            return Map.of();
+        }
+        final List<String> shared = new ArrayList<>(schema.children(objects.values().iterator().next()).stream()
+                .map(Child::name)
+                .toList());
+        objects.values().forEach(decl -> shared.retainAll(schema.children(decl).stream().map(Child::name).toList()));
+        final Map<String, String> kinds = new HashMap<>();
+        objects.forEach((name, decl) -> kinds.putIfAbsent(Objects.requireNonNullElse(schema.typeName(decl), name),
+                name));
+        final Map<String, String> out = new LinkedHashMap<>();
+        if (!shared.isEmpty()) {
+            out.put(EVERY_OBJECT, described(objects.values().iterator().next(), shared::contains, Set.of(), kinds, 0));
+        }
+        final Set<String> sharedSet = Set.copyOf(shared);
+        // The groups every object has (Classification, Groups, Permissions, Tags): left out below the first level too.
+        final Set<String> sharedGroups = schema.children(objects.values().iterator().next()).stream()
+                .filter(child -> sharedSet.contains(child.name()) && !schema.isLeaf(child.decl()))
+                .map(Child::name)
+                .collect(Collectors.toUnmodifiableSet());
+        objects.forEach((name, decl) -> {
+            final String own = described(decl, child -> !sharedSet.contains(child), sharedGroups, kinds, 0);
+            out.put(name, own.isEmpty()
+                    ? "only what every object has"
+                    : own);
+        });
         return out;
+    }
+
+    // The objects an element may hold as one of a choice, looking through the elements holding them (Source,
+    // Destination, Results) but not into the objects themselves.
+    private void objectsBelow(final Element decl, final Map<String, Element> out, final int depth) {
+        for (final Child child : schema.children(decl)) {
+            if (DATA.equals(child.name()) || "Meta".equals(child.name()) || schema.isLeaf(child.decl())) {
+                continue;
+            }
+            if (child.choice() != null && schema.isObject(child.decl())) {
+                out.putIfAbsent(child.name(), child.decl());
+            } else if (!schema.isObject(child.decl()) && depth < OBJECT_DEPTH) {
+                objectsBelow(child.decl(), out, depth + 1);
+            }
+        }
+    }
+
+    // What an element holds, in full: its leaves (with their values where the schema lists them), an object it holds
+    // by its kind (`From (a User)`), elements holding objects as such, and the elements below it by what they hold;
+    // below the first level, the groups every object has (skip) are left out, being said once.
+    private String described(final Element decl, final Predicate<String> keep, final Set<String> skip,
+                             final Map<String, String> kinds, final int depth) {
+        final List<String> parts = new ArrayList<>();
+        for (final Child child : schema.children(decl)) {
+            if (DATA.equals(child.name()) || "Meta".equals(child.name()) || !keep.test(child.name())
+                || (depth > 0 && skip.contains(child.name()))) {
+                continue;
+            }
+            final String kind = kinds.get(schema.typeName(child.decl()));
+            if (kind != null && !schema.isLeaf(child.decl())) {
+                parts.add(child.name() + " (a " + kind + ")");
+                continue;
+            }
+            if (schema.isLeaf(child.decl())) {
+                parts.add(leafSaid(child));
+            } else if (schema.isObject(child.decl())) {
+                parts.add(child.name() + " (a " + kindOf(child) + ")");
+            } else if (schema.children(child.decl()).stream()
+                    .anyMatch(inner -> inner.choice() != null && schema.isObject(inner.decl()))) {
+                parts.add(child.name() + " (objects)");
+            } else if (depth < OBJECT_DEPTH) {
+                final String inner = described(child.decl(), ignored -> true, skip, kinds, depth + 1);
+                if (!inner.isEmpty()) {
+                    parts.add(child.name() + "/{" + inner + "}");
+                }
+            }
+        }
+        return String.join(", ", parts);
+    }
+
+    // A leaf by its name, with the values it takes where there are few: `Reason{IncorrectPassword|...}`,
+    // `Success{true|false}`.
+    private String leafSaid(final Child child) {
+        final List<String> values = valuesOf(child.decl());
+        return values.isEmpty()
+                ? child.name()
+                : child.name() + "{" + String.join("|", values) + "}";
+    }
+
+    // The values a leaf takes: those the schema lists, or true and false for a boolean (field comparison 2026-12-18:
+    // with Success shown bare, a source's Result went to Outcome/Description as text, Haiku 27 times in 36; shown as
+    // Success{true|false}, none on Haiku or Sonnet). None for any other leaf.
+    private List<String> valuesOf(final Element decl) {
+        final List<String> values = NullSafe.list(schema.enumeration(decl));
+        if (values.isEmpty() && BOOLEAN.equals(schema.baseType(decl))) {
+            return BOOLEAN_VALUES;
+        }
+        return values;
+    }
+
+    // An object's kind: its schema type's name without the ComplexType ending, else its own name.
+    private String kindOf(final Child child) {
+        final String type = schema.typeName(child.decl());
+        return NullSafe.isNonBlankString(type)
+                ? type.replaceFirst("ComplexType$", "")
+                : child.name();
+    }
+
+    private List<String> leavesOf(final Element decl) {
+        return schema.children(decl).stream()
+                .filter(child -> !DATA.equals(child.name()) && schema.isLeaf(child.decl()))
+                .map(Child::name)
+                .toList();
     }
 
     // EventSource's elements nothing writes yet for the event type (2026-11-22; chat 183: the client application's

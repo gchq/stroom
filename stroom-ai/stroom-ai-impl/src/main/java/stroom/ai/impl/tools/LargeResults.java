@@ -76,7 +76,9 @@ public final class LargeResults {
     /// verify_index's checks that didn't pass), read from 130 lines of the saved result.
     public static final List<String> ACT_ON = List.of("error", "refused", "notes", "user_chose", "problems",
             "failed", "unplaced", "check.problems", "check.unplaced", "schema_check.problems", "schema_check.unfilled",
-            "check.elements_all", "check.typing", "warnings", "schema_check.warnings", "user_actions", "review_id");
+            "applied_by_review", "focused_look", "focused_look.open", "placement_review", "check.elements_all",
+            "check.elements_by_detail", "check.objects_all", "check.typing", "warnings", "schema_check.warnings",
+            "user_actions", "review_id");
     /// By a result's status, the further parts it says to act on: a `needs_descriptions` round's fields to describe
     /// (write_documentation's, which its hint says to describe; a result's `fields` is otherwise often only an
     /// inventory).
@@ -90,6 +92,8 @@ public final class LargeResults {
     private static final int NOTE_ROOM = 1_200;
     // The most times the rest is cut, each by half.
     private static final int MOST_CUTS = 10;
+    // Room kept beside a list's first entries for saying how many more there are.
+    private static final int MORE_ROOM = 160;
     // Lists are cut to no fewer entries than this, texts to no fewer characters.
     private static final int FEWEST_ENTRIES = 3;
     private static final int FEWEST_CHARS = 300;
@@ -178,6 +182,70 @@ public final class LargeResults {
         cutsTheRest = true;
         steps.add(new Step(null, this::cut));
         return this;
+    }
+
+    /// A part kept ([#keep]) shortened as a last resort, after [#cutTheRest], while the result is still past the
+    /// limit: so that a result is not given past it while what it keeps can be shortened (seen in eval case 170 on
+    /// Haiku, 2026-12-18: catalogue checks of 51,000 to 60,000 characters whose kept parts alone were past the limit,
+    /// which the client gave the agent as a preview of their first 2,000 characters).
+    ///
+    /// @param path     The part, by its dotted path (`check.unplaced`).
+    /// @param outliner Gives the part shortened, keeping what the agent acts on first.
+    /// @return This.
+    public LargeResults lastResort(final String path, final Outliner outliner) {
+        steps.add(new Step(path, (result, room) -> {
+            final String[] keys = path.split("\\.");
+            Map<String, Object> parent = result;
+            for (int i = 0; i < keys.length - 1; i++) {
+                if (!(parent.get(keys[i]) instanceof final Map<?, ?> map)) {
+                    return false;
+                }
+                final Map<String, Object> copy = new LinkedHashMap<>();
+                map.forEach((k, v) -> copy.put(String.valueOf(k), v));
+                parent.put(keys[i], copy);
+                parent = copy;
+            }
+            final String last = keys[keys.length - 1];
+            final Object value = parent.get(last);
+            if (value == null) {
+                return false;
+            }
+            final Object shortened = outliner.outline(value, room.forPart(length(value)));
+            if (Objects.equals(shortened, value)) {
+                return false;
+            }
+            parent.put(last, shortened);
+            return true;
+        }));
+        return this;
+    }
+
+    /// @param path The part, a list, by its dotted path (`check.unplaced`), as jq reads it in the saved result.
+    /// @return An outliner giving the list's first entries, each whole, so far as they fit the room the part has (the
+    ///         first always), then how many more there are and how to read them.
+    public static Outliner firstEntries(final String path) {
+        return (value, room) -> {
+            if (!(value instanceof final List<?> list) || list.size() <= 1) {
+                return value;
+            }
+            final List<Object> shown = new ArrayList<>();
+            int used = "[]".length() + MORE_ROOM;
+            for (final Object entry : list) {
+                final int entryChars = length(entry) + 1;
+                if (!shown.isEmpty() && used + entryChars > room.target()) {
+                    break;
+                }
+                shown.add(entry);
+                used += entryChars;
+            }
+            final int more = list.size() - shown.size();
+            if (more == 0) {
+                return value;
+            }
+            shown.add("(" + more + " more in the saved file: read them with jq, query='." + path + "["
+                      + shown.size() + ":][]', path as whole_result says)");
+            return shown;
+        };
     }
 
     /// Gives the result in outline when the caller is a client outside Stroom and the result is past the limit: the

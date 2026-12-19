@@ -83,6 +83,12 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     /// The compact form's key for the schema's elements every event type with Data fields to account for has open
     /// (`schema`), said once in place of in each one's `to_account.schema`.
     public static final String ELEMENTS_ALL = "elements_all";
+    /// The compact form's key for each action element's children, one line each, said once for the event types of
+    /// that action element in place of in each one's `to_account` (placement eval 2026-12-18).
+    public static final String ELEMENTS_BY_DETAIL = "elements_by_detail";
+    /// The compact form's key for the objects the action elements may hold, each with its own leaves, and first what
+    /// every object has: said once for the whole check (schema sweep 2026-12-18).
+    public static final String OBJECTS_ALL = "objects_all";
     /// The key of an event type's Data fields to account for, in its typing.
     public static final String TO_ACCOUNT = "to_account";
     /// The most Data fields to account for the compact form lists whole: past it, the first [#DATA_FIELDS_CUT] and
@@ -264,11 +270,29 @@ public record CatalogueCheckResult(Map<String, Count> counts,
                             + "in each one's " + TO_ACCOUNT + ".schema.");
             out.put(ELEMENTS_ALL, all);
         }
+        final Map<String, Object> byDetail = new LinkedHashMap<>();
+        shown.values().stream()
+                .map(Typing::toAccount)
+                .filter(account -> account != null && account.detail() != null && !account.elements().isEmpty())
+                .forEach(account -> byDetail.putIfAbsent(account.detail(), account.elements()));
+        if (!byDetail.isEmpty()) {
+            out.put(ELEMENTS_BY_DETAIL, byDetail);
+        }
         final Set<String> saidOnce = Set.copyOf(shared);
         final Map<String, Object> typed = new LinkedHashMap<>();
         shown.forEach((typeId, one) -> typed.put(typeId, one.toJson(typeId, saidOnce, full)));
         if (!typed.isEmpty()) {
             out.put("typing", typed);
+        }
+        // After the typing (field comparison 2026-12-18: said before it, the event types' own outcomes were boxed
+        // less often on Haiku).
+        final Map<String, String> objects = new LinkedHashMap<>();
+        shown.values().stream()
+                .map(Typing::toAccount)
+                .filter(Objects::nonNull)
+                .forEach(account -> account.objects().forEach(objects::putIfAbsent));
+        if (!objects.isEmpty()) {
+            out.put(OBJECTS_ALL, objects);
         }
         out.put("order", order);
         return out;
@@ -792,11 +816,38 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     /// @param toAccount The Data fields not yet accounted for (placed, or kept as Data with why: decision 6,
     ///                  2026-12-01), with the schema's elements, or null when every one is: told to the agent in the
     ///                  check's result, never to the user, and never refusing anything.
-    public record Typing(int typed, int data, Map<String, String> fill, int kept, DataToAccount toAccount) {
+    /// @param values    Each of the type's fields' distinct values in its records (placed and Data), at most
+    ///                  [#MOST_VALUES] and one more where it holds more: what a value map must cover (decided by the
+    ///                  user 2026-12-20; seen in eval case 170: a map asked from one example left a value the records
+    ///                  hold, "Partial Success", unmapped, and its events without an outcome). Never in the JSON.
+    public record Typing(int typed, int data, Map<String, String> fill, int kept, DataToAccount toAccount,
+                         Map<String, List<String>> values) {
 
-        /// Copies the fill rates, in order.
+        /// The most distinct values a field's are kept by; one more says it holds more.
+        public static final int MOST_VALUES = 12;
+
+        /// Copies the fill rates and values, in order.
         public Typing {
             fill = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNullElse(fill, Map.of())));
+            final Map<String, List<String>> copied = new LinkedHashMap<>();
+            Objects.requireNonNullElse(values, Map.<String, List<String>>of())
+                    .forEach((field, held) -> copied.put(field, List.copyOf(held)));
+            values = Collections.unmodifiableMap(copied);
+        }
+
+        /// As the canonical constructor, with no fields' values.
+        ///
+        /// @param typed     The fields typed.
+        /// @param data      The fields kept as Data.
+        /// @param fill      Each placed field's fill rate.
+        /// @param kept      How many Data fields are kept as Data with why.
+        /// @param toAccount The Data fields not yet accounted for, or null.
+        public Typing(final int typed,
+                      final int data,
+                      final Map<String, String> fill,
+                      final int kept,
+                      final DataToAccount toAccount) {
+            this(typed, data, fill, kept, toAccount, Map.of());
         }
 
         // As JSON, the schema's elements said once for every event type ([#ELEMENTS_ALL]) left out, and a long list of
@@ -835,13 +886,26 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     ///               then its action element's other children (capped), e.g. `Email: Id, Subject, From/EmailAddress`.
     /// @param arrays Those whose values are lists, with their items' keys (capped; chat 184: a team's members), the
     ///               name/value lists with their pairs' names, and the old/new lists with their properties' names.
-    public record DataToAccount(List<String> data, List<String> homes, List<String> arrays) {
+    /// @param detail   Its action element, whose children are said once in [#ELEMENTS_BY_DETAIL].
+    /// @param elements The action element's children, one line each.
+    /// @param objects  The objects the action element may hold, each with its own leaves (said once in [#OBJECTS_ALL]).
+    public record DataToAccount(List<String> data, List<String> homes, List<String> arrays, String detail,
+                                List<String> elements, Map<String, String> objects) {
 
         /// Copies the lists.
         public DataToAccount {
             data = List.copyOf(Objects.requireNonNullElse(data, List.of()));
             homes = List.copyOf(Objects.requireNonNullElse(homes, List.of()));
             arrays = List.copyOf(Objects.requireNonNullElse(arrays, List.of()));
+            elements = List.copyOf(Objects.requireNonNullElse(elements, List.of()));
+            objects = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNullElse(objects, Map.of())));
+        }
+
+        /// @param data   The fields.
+        /// @param homes  The schema's elements in EventSource.
+        /// @param arrays The lists of things.
+        public DataToAccount(final List<String> data, final List<String> homes, final List<String> arrays) {
+            this(data, homes, arrays, null, List.of(), Map.of());
         }
 
         // As JSON, the elements said once for every event type left out (and the schema with them, when that is
@@ -855,6 +919,14 @@ public record CatalogueCheckResult(Map<String, Count> counts,
                 cut.add("… " + (data.size() - DATA_FIELDS_CUT) + " more: the saved listing (the result's listing, or "
                         + "proposed_listing) lists every one at check.typing." + typeId + "." + TO_ACCOUNT + ".data");
                 out.put("data", cut);
+            }
+            if (detail != null && !elements.isEmpty()) {
+                out.put("event_detail", detail + " (its elements: " + (full
+                        ? String.join("; ", elements)
+                        : "check." + ELEMENTS_BY_DETAIL + "." + detail) + ")");
+                if (full && !objects.isEmpty()) {
+                    out.put(OBJECTS_ALL, objects);
+                }
             }
             final List<String> own = homes.stream()
                     .filter(home -> !saidOnce.contains(home))

@@ -1,0 +1,260 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.tools.ModelSideCalls;
+import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
+import stroom.ai.impl.tools.validation.EventSchema;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class TestSuggestedPlacements {
+
+    private static final String LOOK = "You place";
+    private static final String REVIEW = "You review";
+    private static final String MAP = "You map";
+    private static final String TYPE_ID = "Authenticate-LogonFailed";
+    private static final EventSchema SCHEMA = schema();
+    private static final List<String> DATA = List.of("Result (10/10, e.g. 'Failed')",
+            "FailureReason (10/10, e.g. 'Unknown user name or bad password.')");
+
+    @Test
+    void aPlacementIntoATrueOrFalseElementIsAppliedWithTheMapASideCallGives() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"Result\": \"Outcome/Success\", \"FailureReason\": \"Outcome/Description\"}",
+                MAP, "{\"map\": {\"Success\": true, \"Failed\": false}, \"default\": false}"));
+
+        final List<SuggestedPlacements.Suggested> suggested = SuggestedPlacements.of(sideCalls, "build-1",
+                catalogue(), check(), SCHEMA);
+
+        // A change a placement, so that one the check refuses holds back no other.
+        assertThat(suggested).extracting(SuggestedPlacements.Suggested::said).containsExactly(
+                TYPE_ID + ": Result -> Outcome/Success", TYPE_ID + ": FailureReason -> Outcome/Description");
+        assertThat(suggested.getFirst().change()).containsEntry("op", "change").containsEntry("type_id", TYPE_ID)
+                .containsEntry("placements", List.of(Map.of("path", "Outcome/Success", "field", "Result", "map",
+                        Map.of("Success", "true", "Failed", "false"), "default", "false")));
+        assertThat(suggested.getLast().change()).containsEntry("placements", List.of(Map.of("path",
+                "Outcome/Description", "field", "FailureReason")));
+        // A value map asked only for the element that takes set values.
+        assertThat(sideCalls.calls(MAP)).isEqualTo(1);
+    }
+
+    @Test
+    void aPlacementIntoATrueOrFalseElementWithNoMapToBeHadIsLeftOut() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"Result\": \"Outcome/Success\", \"FailureReason\": \"Outcome/Description\"}",
+                MAP, "{}"));
+
+        assertThat(SuggestedPlacements.of(sideCalls, "build-2", catalogue(), check(), SCHEMA))
+                .extracting(SuggestedPlacements.Suggested::said)
+                .containsExactly(TYPE_ID + ": FailureReason -> Outcome/Description");
+    }
+
+    @Test
+    void aPlacementWithAMapOfItsOwnIsAppliedAsItIs() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Failed\": false}}}"));
+
+        assertThat(SuggestedPlacements.of(sideCalls, "build-3", catalogue(), check(), SCHEMA))
+                .extracting(SuggestedPlacements.Suggested::said)
+                .containsExactly(TYPE_ID + ": Result -> Outcome/Success");
+        assertThat(sideCalls.calls(MAP)).isZero();
+    }
+
+    @Test
+    void aMapThatLeavesOutAValueTheRecordsHoldIsAskedAgainWithEveryValue() {
+        // Decided by the user 2026-12-20; seen in eval case 170: the look's {"Success": true} applied, and the
+        // records' "Partial Success" written with no outcome.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Success\": true}}}",
+                MAP, "{\"map\": {\"Success\": true, \"Partial Success\": true}}"));
+
+        final List<SuggestedPlacements.Suggested> suggested = SuggestedPlacements.of(sideCalls, "build-6",
+                catalogue(), check(Map.of("Result", List.of("Success", "Partial Success"))), SCHEMA);
+
+        assertThat(suggested).singleElement().satisfies(one -> assertThat(one.change()).containsEntry("placements",
+                List.of(Map.of("path", "Outcome/Success", "field", "Result", "map",
+                        Map.of("Success", "true", "Partial Success", "true")))));
+        assertThat(sideCalls.questions(MAP)).singleElement().asString()
+                .contains("each to be mapped: 'Success', 'Partial Success'");
+    }
+
+    @Test
+    void aMapAnsweredWithoutEveryValueTheRecordsHoldIsLeftOut() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"Result\": \"Outcome/Success\"}",
+                MAP, "{\"map\": {\"Success\": true}}"));
+
+        assertThat(SuggestedPlacements.of(sideCalls, "build-7", catalogue(),
+                check(Map.of("Result", List.of("Success", "Partial Success"))), SCHEMA)).isEmpty();
+    }
+
+    @Test
+    void aMapCoversTheValuesWithADefaultOrEachValueAndMoreValuesThanAreKeptNeedADefault() {
+        final List<String> many = IntStream.rangeClosed(0, CatalogueCheckResult.Typing.MOST_VALUES)
+                .mapToObj(n -> "v" + n)
+                .toList();
+        assertThat(SuggestedPlacements.covers(Map.of("map", Map.of("a", "true")), List.of("a", "b"))).isFalse();
+        assertThat(SuggestedPlacements.covers(Map.of("map", Map.of("a", "true", "b", "false")), List.of("a", "b")))
+                .isTrue();
+        assertThat(SuggestedPlacements.covers(Map.of("map", Map.of("a", "true"), "default", "false"),
+                List.of("a", "b"))).isTrue();
+        assertThat(SuggestedPlacements.covers(Map.of("map", Map.of("a", "true")), null)).isTrue();
+        assertThat(SuggestedPlacements.covers(Map.of("map", Map.of("v0", "true")), many)).isFalse();
+        assertThat(SuggestedPlacements.covers(Map.of(), List.of("a"))).isFalse();
+    }
+
+    @Test
+    void theReviewsFixedTrueOrFalseValueIsAppliedOnlyWhereTheElementTakesJustThose() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                REVIEW, "{\"missing\": [{\"path\": \"Outcome/Success\", \"value\": \"false\", "
+                        + "\"confidence\": \"high\"}, {\"path\": \"Outcome/Description\", \"value\": \"true\", "
+                        + "\"confidence\": \"high\"}]}"));
+
+        final List<SuggestedPlacements.Suggested> suggested = SuggestedPlacements.of(sideCalls, "build-8",
+                catalogue(), check(), SCHEMA);
+
+        assertThat(suggested).singleElement().satisfies(one -> {
+            assertThat(one.said()).isEqualTo(TYPE_ID + ": the fixed value false -> Outcome/Success");
+            assertThat(one.change()).containsEntry("placements", List.of(Map.of("path", "Outcome/Success",
+                    "value", "false")));
+        });
+        assertThat(sideCalls.calls(MAP)).isZero();
+    }
+
+    @Test
+    void theLooksPlacementAtAPathComesBeforeTheReviews() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"FailureReason\": \"Outcome/Description\"}",
+                REVIEW, "{\"fields\": [{\"field\": \"Result\", \"should_be\": \"Outcome/Description\", "
+                        + "\"confidence\": \"high\"}]}"));
+
+        assertThat(SuggestedPlacements.of(sideCalls, "build-4", catalogue(), check(), SCHEMA))
+                .extracting(SuggestedPlacements.Suggested::said)
+                .containsExactly(TYPE_ID + ": FailureReason -> Outcome/Description");
+    }
+
+    @Test
+    void nothingIsSuggestedWithNoModelToCall() {
+        assertThat(SuggestedPlacements.of(ModelSideCalls.NONE, "build-5", catalogue(), check(), SCHEMA)).isEmpty();
+    }
+
+    @Test
+    void theSetValuesAnElementTakesAreSaid() {
+        assertThat(SuggestedPlacements.setValues(SCHEMA.resolve("EventDetail/Authenticate/Outcome/Success")
+                .getLast().decl(), SCHEMA)).contains("true or false");
+        assertThat(SuggestedPlacements.setValues(SCHEMA.resolve("EventDetail/Authenticate/Action").getLast().decl(),
+                SCHEMA)).hasValueSatisfying(takes -> assertThat(takes).startsWith("one of ").contains("Logon"));
+        assertThat(SuggestedPlacements.setValues(SCHEMA.resolve("EventDetail/Authenticate/Outcome/Description")
+                .getLast().decl(), SCHEMA)).isEmpty();
+    }
+
+    private static Catalogue catalogue() {
+        final Map<String, Object> type = new LinkedHashMap<>();
+        type.put("type_id", TYPE_ID);
+        type.put("title", "Logon failed");
+        type.put("description", "A logon failed.");
+        type.put("event_detail", "Authenticate");
+        type.put("action", "Logon");
+        type.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "EventID", "equals", "4625")),
+                "names", List.of())));
+        type.put("basis", "agent_knowledge");
+        type.put("confidence", "high");
+        type.put("op", "add");
+        final CatalogueProposals.Applied applied = CatalogueProposals.apply(
+                Catalogue.fromJson(Map.of("event_types", List.of())), List.of(type));
+        assertThat(applied.refused()).isEmpty();
+        return applied.catalogue();
+    }
+
+    private static CatalogueCheckResult check() {
+        return check(Map.of());
+    }
+
+    private static CatalogueCheckResult check(final Map<String, List<String>> values) {
+        final CatalogueCheckResult.DataToAccount toAccount = new CatalogueCheckResult.DataToAccount(DATA, List.of(),
+                List.of(), "Authenticate", List.of("Outcome (Success, Reason, Description)"), Map.of());
+        return new CatalogueCheckResult(Map.of(), List.of(), CatalogueCheckResult.Uncatalogued.NONE,
+                CatalogueCheckResult.Unparsed.NONE, List.of(), List.of(), List.of(), List.of(), List.of(),
+                Map.of(TYPE_ID, new CatalogueCheckResult.Typing(0, DATA.size(), Map.of(), 0, toAccount, values)));
+    }
+
+    private static EventSchema schema() {
+        try (final InputStream in = TestSuggestedPlacements.class.getResourceAsStream("event-logging-v4.1.0.xsd")) {
+            return EventSchema.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    // Side calls answering by the question's instructions (its system prompt's start), counting the calls of each.
+    private static final class StubSideCalls implements ModelSideCalls {
+
+        private final Map<String, String> answers;
+        private final Map<String, AtomicInteger> calls = new ConcurrentHashMap<>();
+        private final Map<String, List<String>> questions = new ConcurrentHashMap<>();
+
+        private StubSideCalls(final Map<String, String> answers) {
+            this.answers = answers;
+        }
+
+        @Override
+        public boolean available() {
+            return true;
+        }
+
+        @Override
+        public String via() {
+            return "the test model";
+        }
+
+        @Override
+        public Answer ask(final Question question) {
+            for (final Map.Entry<String, String> entry : answers.entrySet()) {
+                if (question.system().startsWith(entry.getKey())) {
+                    calls.computeIfAbsent(entry.getKey(), key -> new AtomicInteger()).incrementAndGet();
+                    questions.computeIfAbsent(entry.getKey(), key -> new CopyOnWriteArrayList<>()).add(question.user());
+                    return new Answer(entry.getValue(), 0, 0);
+                }
+            }
+            return new Answer("{}", 0, 0);
+        }
+
+        private int calls(final String kind) {
+            return calls.getOrDefault(kind, new AtomicInteger()).get();
+        }
+
+        private List<String> questions(final String kind) {
+            return questions.getOrDefault(kind, List.of());
+        }
+    }
+}

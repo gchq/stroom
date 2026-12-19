@@ -1,0 +1,268 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.tools.ModelSideCalls;
+import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
+import stroom.ai.impl.tools.validation.EventSchema;
+
+import org.assertj.core.api.InstanceOfAssertFactories;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class TestFocusedJudge {
+
+    private static final EventSchema SCHEMA = schema();
+    private static final String REVIEW = "You review";
+    private static final String MAP = "You map";
+    private static final String TYPE_ID = "Authorise-GroupMemberAdded";
+    private static final String VERDICT = "{\"action_element\": {\"verdict\": \"change\", \"should_be\": "
+            + "\"Authenticate\", \"why\": \"a logon\"}, \"fields\": ["
+            + "{\"field\": \"TargetUserName\", \"should_be\": \"EventDetail/Authorise/AddGroups/Group/Name\", "
+            + "\"why\": \"the group\", \"confidence\": \"high\"}, "
+            + "{\"field\": \"Medium\", \"should_be\": \"Outcome/Reason\", \"why\": \"?\", "
+            + "\"confidence\": \"medium\"}, "
+            + "{\"field\": \"ToData\", \"should_be\": \"Data\", \"why\": \"noise\", \"confidence\": \"high\"}, "
+            + "{\"field\": \"Placed\", \"should_be\": \"Outcome/Description\", \"why\": \"same\", "
+            + "\"confidence\": \"high\"}, "
+            + "{\"field\": \"Kept\", \"should_be\": \"Group/Id\", \"why\": \"an id\", \"confidence\": \"high\"}], "
+            + "\"missing\": [{\"path\": \"Outcome/Success\", \"how\": \"a fixed value\", \"why\": "
+            + "\"it worked\", \"confidence\": \"high\"}]}";
+
+    @Test
+    void onlyConfidentMovesIntoTypedElementsAreMovesAndAFieldTheAgentKeptAsDataIsLeftToIt() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, VERDICT));
+
+        final Map<String, List<Map<String, Object>>> moves = FocusedJudge.moves(sideCalls, "build-1", catalogue(),
+                check(), null);
+
+        // Not Medium (medium confidence), ToData (to Data), Placed (already there) or Kept (kept as Data).
+        assertThat(moves).isEqualTo(Map.of(TYPE_ID, List.of(Map.of("path", "AddGroups/Group/Name", "field",
+                "TargetUserName"))));
+    }
+
+    @Test
+    void theFindingsRaisedAskOfTheActionElementThenSayWhatNothingWritesThenTheMoves() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, VERDICT));
+
+        final Map<String, Object> review = FocusedJudge.of(sideCalls, "build-2", catalogue(), check(), null)
+                .orElseThrow();
+
+        assertThat(review.get("findings")).asInstanceOf(InstanceOfAssertFactories.list(String.class)).containsExactly(
+                TYPE_ID + ": is Authenticate a better action element than Authorise? a logon",
+                TYPE_ID + ": nothing writes Outcome/Success (a fixed value; it worked)",
+                TYPE_ID + ": TargetUserName -> EventDetail/Authorise/AddGroups/Group/Name (the group)",
+                TYPE_ID + ": Kept -> Group/Id (an id)");
+    }
+
+    @Test
+    void aValueMapIsTheAnswersMapAndDefaultAsTextAndNoneWithoutAMap() {
+        assertThat(FocusedJudge.valueMap(new StubSideCalls(Map.of(MAP, "{\"map\": {\"Success\": true, "
+                + "\"Failed\": false}, \"default\": false}")), "build-3", TYPE_ID, "Result", "Outcome/Success",
+                "true or false", null))
+                .contains(Map.of("map", Map.of("Success", "true", "Failed", "false"), "default", "false"));
+        assertThat(FocusedJudge.valueMap(new StubSideCalls(Map.of(MAP, "{}")), "build-4", TYPE_ID, "Result",
+                "Outcome/Success", "true or false", null)).isEmpty();
+        assertThat(FocusedJudge.valueMap(new StubSideCalls(Map.of(MAP, "no idea")), "build-5", TYPE_ID, "Result",
+                "Outcome/Success", "true or false", null)).isEmpty();
+        assertThat(FocusedJudge.valueMap(ModelSideCalls.NONE, "build-6", TYPE_ID, "Result", "Outcome/Success",
+                "true or false", null)).isEmpty();
+    }
+
+    @Test
+    void theConfidentFixedTrueOrFalseValuesForWhatNothingWritesAreFixedValues() {
+        // Decided by the user 2026-12-20; seen in eval case 175: a failed logon's Success, false by the review, never
+        // written.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "{\"missing\": ["
+                + "{\"path\": \"Outcome/Success\", \"how\": \"a fixed value\", \"value\": \"False\", "
+                + "\"confidence\": \"high\"}, "
+                + "{\"path\": \"EventDetail/Authorise/Outcome/Permitted\", \"value\": true, \"confidence\": \"high\"}, "
+                + "{\"path\": \"Outcome/Reason\", \"value\": \"false\", \"confidence\": \"medium\"}, "
+                + "{\"path\": \"Outcome/Description\", \"value\": \"it failed\", \"confidence\": \"high\"}, "
+                + "{\"path\": \"Outcome/Description\", \"value\": \"true\", \"confidence\": \"high\"}]}"));
+
+        // Not Reason (medium confidence), Description's words (not true or false) nor Description's true (a
+        // placement writes it).
+        assertThat(FocusedJudge.fixedValues(sideCalls, "build-8", catalogue(), check(), null)).isEqualTo(Map.of(TYPE_ID,
+                List.of(Map.of("path", "Outcome/Success", "value", "false"),
+                        Map.of("path", "Outcome/Permitted", "value", "true"))));
+    }
+
+    @Test
+    void noFixedOutcomeIsGivenWhereTheTypeGivesItsOwn() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "{\"missing\": [{\"path\": "
+                + "\"Outcome/Success\", \"value\": \"false\", \"confidence\": \"high\"}]}"));
+        final Map<String, Object> type = type(TYPE_ID, "Authorise");
+        type.put("success", "true");
+
+        assertThat(FocusedJudge.fixedValues(sideCalls, "build-9", catalogue(type), check(), null)).isEmpty();
+    }
+
+    @Test
+    void aMovesMapIsAsText() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "{\"fields\": [{\"field\": "
+                + "\"TargetUserName\", \"should_be\": \"Outcome/Success\", \"map\": {\"Domain Admins\": true}, "
+                + "\"confidence\": \"high\"}]}"));
+
+        assertThat(FocusedJudge.moves(sideCalls, "build-10", catalogue(), check(), null).get(TYPE_ID)).containsExactly(
+                Map.of("path", "Outcome/Success", "field", "TargetUserName", "map", Map.of("Domain Admins", "true")));
+    }
+
+    @Test
+    void theActionElementsAreSaidFromTheSchemaEachWithItsActionValuesAndChildren() {
+        // Asked by the user 2026-12-20: the schema's own names, in place of a list written for event-logging 4.
+        final String lines = FocusedJudge.actionLines(SCHEMA);
+
+        assertThat(lines.lines()).anySatisfy(line -> assertThat(line)
+                        .startsWith("Authenticate (Used to record authentication events such as logon and logoff.): "
+                                    + "Action Logon|Logoff|")
+                        .contains("; LogonType; User;")
+                        .contains("; Outcome"))
+                .anySatisfy(line -> assertThat(line)
+                        .isEqualTo("Authorise (All events related to account management such as adding and removing "
+                                   + "user and system accounts.): Action Request|Modify; an object; AddGroups; "
+                                   + "RemoveGroups; Outcome"))
+                // The element's own documentation, not another of the same name's (a disposition's Process).
+                .anySatisfy(line -> assertThat(line).startsWith("Process (Whenever processes such as applications"))
+                .anySatisfy(line -> assertThat(line).startsWith("Send (Used for send events that are at a higher "
+                                                                + "level than a network/send event, e.g. sending an "
+                                                                + "email"))
+                .anySatisfy(line -> assertThat(line).startsWith("(an object: one of Association, Banner,"))
+                .anySatisfy(line -> assertThat(line).startsWith("Network ("))
+                .noneSatisfy(line -> assertThat(line).matches(".*(; Data(;|$)|TypeId|Meta).*"));
+        assertThat(FocusedJudge.actionLines(null)).isEmpty();
+    }
+
+    @Test
+    void theReviewIsToldTheSchemasActionElements() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, VERDICT));
+
+        FocusedJudge.of(sideCalls, "build-11", catalogue(), check(), SCHEMA);
+
+        assertThat(sideCalls.lastUser()).contains("The action elements there are")
+                .contains(FocusedJudge.actionLines(SCHEMA));
+    }
+
+    @Test
+    void noModelToCallReviewsNothing() {
+        assertThat(FocusedJudge.moves(ModelSideCalls.NONE, "build-7", catalogue(), check(), null)).isEmpty();
+        assertThat(FocusedJudge.of(ModelSideCalls.NONE, "build-7", catalogue(), check(), null)).isEmpty();
+    }
+
+    private static EventSchema schema() {
+        try (final InputStream in = TestFocusedJudge.class.getResourceAsStream("event-logging-v4.1.0.xsd")) {
+            return EventSchema.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static Catalogue catalogue() {
+        final Map<String, Object> type = type(TYPE_ID, "Authorise");
+        type.put("placements", List.of(Map.of("path", "Outcome/Description", "field", "Placed")));
+        type.put("kept_as_data", Map.of("Kept", "an internal id"));
+        return catalogue(type);
+    }
+
+    private static CatalogueCheckResult check() {
+        return check(TYPE_ID, "Authorise", List.of("TargetUserName (18/18, e.g. 'Domain Admins')",
+                "Medium (2/18, e.g. 'x')", "ToData (18/18, e.g. 'y')"));
+    }
+
+    private static Catalogue catalogue(final Map<String, Object> type) {
+        final Map<String, Object> add = new LinkedHashMap<>(type);
+        add.put("op", "add");
+        final CatalogueProposals.Applied applied = CatalogueProposals.apply(
+                Catalogue.fromJson(Map.of("event_types", List.of())), List.of(add));
+        assertThat(applied.refused()).isEmpty();
+        return applied.catalogue();
+    }
+
+    private static Map<String, Object> type(final String typeId, final String detail) {
+        final Map<String, Object> type = new LinkedHashMap<>();
+        type.put("type_id", typeId);
+        type.put("title", typeId.replace('-', ' '));
+        type.put("description", "Test: " + typeId);
+        type.put("event_detail", detail);
+        type.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "EventID", "equals", "1")),
+                "names", List.of())));
+        type.put("basis", "agent_knowledge");
+        type.put("confidence", "high");
+        return type;
+    }
+
+    // A check whose typing gives the event type the Data fields to account for.
+    private static CatalogueCheckResult check(final String typeId, final String detail, final List<String> data) {
+        final CatalogueCheckResult.DataToAccount toAccount = new CatalogueCheckResult.DataToAccount(data, List.of(),
+                List.of(), detail, List.of("Outcome (Success, Description)", "Group (Name, Id)"), Map.of());
+        return new CatalogueCheckResult(Map.of(), List.of(), CatalogueCheckResult.Uncatalogued.NONE,
+                CatalogueCheckResult.Unparsed.NONE, List.of(), List.of(), List.of(), List.of(), List.of(),
+                Map.of(typeId, new CatalogueCheckResult.Typing(0, data.size(), Map.of(), 0, toAccount)));
+    }
+
+    // Side calls answering by the question's instructions (its system prompt's start), counting the calls.
+    private static final class StubSideCalls implements ModelSideCalls {
+
+        private final Map<String, String> answers;
+        private final AtomicInteger calls = new AtomicInteger();
+        private volatile String lastUser;
+
+        private StubSideCalls(final Map<String, String> answers) {
+            this.answers = answers;
+        }
+
+        @Override
+        public boolean available() {
+            return true;
+        }
+
+        @Override
+        public String via() {
+            return "the test model";
+        }
+
+        @Override
+        public Answer ask(final Question question) {
+            calls.incrementAndGet();
+            lastUser = question.user();
+            return answers.entrySet().stream()
+                    .filter(entry -> question.system().startsWith(entry.getKey()))
+                    .map(entry -> new Answer(entry.getValue(), 0, 0))
+                    .findFirst()
+                    .orElse(new Answer("{}", 0, 0));
+        }
+
+        private int calls() {
+            return calls.get();
+        }
+
+        private String lastUser() {
+            return lastUser;
+        }
+    }
+}

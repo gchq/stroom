@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.workspace.SessionWorkspace;
 
 import java.util.ArrayList;
@@ -35,12 +36,17 @@ import java.util.Optional;
 /// the set's summary (`table`, [CatalogueSummary]), which the user must be shown whole, is cut last of all, by lines,
 /// saying so and where the rest is. The summary is bounded in rows (at most [CatalogueSummary#MOST_LISTED]) but not
 /// in lines or characters: a group a line for every action element of the set, the TypeIds removed as amended, and
-/// each row's conditions and doubt, as long as the agent wrote them.
+/// each row's conditions and doubt, as long as the agent wrote them. Still past the limit once the rest is cut, the
+/// parts it keeps are shortened in turn, what the agent acts on least first: the event types that may be several but
+/// block nothing (to their TypeIds), the uncatalogued shapes' examples, then the overlaps, the refused proposals and
+/// the unplaced elements (each to its first entries that fit, saying how many more), the summary last (seen in eval
+/// case 170 on Haiku, 2026-12-18: 33 event types, the kept parts alone 51,000 to 60,000 characters).
 final class CatalogueOutline {
 
     private static final String TABLE = "table";
     private static final String EVENT_TYPES = "event_types";
     private static final String STATUS = "status";
+    private static final String EXAMPLES = "examples";
     // The most characters of TypeIds listed in an outline.
     private static final int TYPE_ID_CHARS = 1_500;
     // Room kept beside a cut summary for what is said of it.
@@ -66,14 +72,69 @@ final class CatalogueOutline {
         return LargeResults.of(CatalogueEventTypesTool.NAME, build)
                 .keep(TABLE, "recorded", "not_recorded", "refused", "source_notes", "listing", "proposed_listing",
                         "survey", "carried", "since_promoted", "amendments", "amended", "check.problems",
-                        "check.overlaps", "check.several", "check.not_checked", "check.uncatalogued", "check.unparsed")
+                        "check.overlaps", "check.several", "check.not_checked", "check.uncatalogued", "check.unparsed",
+                        "check." + CatalogueCheckResult.ELEMENTS_BY_DETAIL, "check." + CatalogueCheckResult.OBJECTS_ALL)
                 .outline("not_in_sample", CatalogueOutline::notInSample)
                 .outline("check", CatalogueOutline::check)
                 .outline("catalogue", CatalogueOutline::catalogue)
                 .outline("confirmed_now", (value, room) -> typeIds(JsonValues.strings(value), "confirmed now"))
                 .cutTheRest()
+                // Still past the limit: what it keeps, what the agent acts on least first (eval case 170).
+                .lastResort("check.several", CatalogueOutline::severalBlocking)
+                .lastResort("check.uncatalogued", CatalogueOutline::uncataloguedWithoutExamples)
+                .lastResort("check.overlaps", LargeResults.firstEntries("check.overlaps"))
+                .lastResort("refused", LargeResults.firstEntries("refused"))
+                .lastResort("check.unplaced", LargeResults.firstEntries("check.unplaced"))
                 .outline(TABLE, CatalogueOutline::table)
                 .apply(caller, workspace, result, limit);
+    }
+
+    // The event types that may be several: those blocking confirmation whole, the others by their TypeIds (seen in
+    // eval case 170: 33 such, none blocking, each with its field's 8 values, 10,500 characters).
+    private static Object severalBlocking(final Object value, final LargeResults.Room room) {
+        final List<Object> shown = new ArrayList<>();
+        final List<String> notBlocking = new ArrayList<>();
+        for (final Map<String, Object> several : JsonValues.maps(value)) {
+            if (JsonValues.truthy(several.get("blocking"))) {
+                shown.add(several);
+            } else {
+                notBlocking.add(ToolText.str(several.get("type_id")));
+            }
+        }
+        if (notBlocking.isEmpty()) {
+            return value;
+        }
+        shown.add(typeIds(notBlocking, "may be several, none blocking confirmation (each with its field's values in "
+                                       + "the saved file)"));
+        return shown;
+    }
+
+    // The uncatalogued records without their shapes' example records (the rest in the saved file).
+    private static Object uncataloguedWithoutExamples(final Object value, final LargeResults.Room room) {
+        final Map<String, Object> uncatalogued = JsonValues.map(value);
+        if (uncatalogued == null) {
+            return value;
+        }
+        final List<Object> shapes = new ArrayList<>();
+        boolean cut = false;
+        for (final Object shape : JsonValues.listOrEmpty(uncatalogued.get("shapes"))) {
+            if (shape instanceof final Map<?, ?> map && map.containsKey(EXAMPLES)) {
+                final Map<String, Object> copy = new LinkedHashMap<>();
+                map.forEach((k, v) -> copy.put(String.valueOf(k), v));
+                copy.remove(EXAMPLES);
+                shapes.add(copy);
+                cut = true;
+            } else {
+                shapes.add(shape);
+            }
+        }
+        if (!cut) {
+            return value;
+        }
+        final Map<String, Object> outlined = new LinkedHashMap<>(uncatalogued);
+        outlined.put("shapes", shapes);
+        outlined.put(EXAMPLES, "left out of each shape here: in the saved file");
+        return outlined;
     }
 
     // "Create-Account: not in the sample (kept, and said so in the review)", each: counted, their TypeIds listed.

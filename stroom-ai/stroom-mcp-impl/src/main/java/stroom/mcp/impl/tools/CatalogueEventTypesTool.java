@@ -53,6 +53,7 @@ import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
@@ -69,6 +70,7 @@ import jakarta.inject.Provider;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -163,6 +165,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String READING_ARG = "reading";
     private static final String PROPOSALS_ARG = "proposals";
     static final String CONFIRM_ARG = "confirm";
+    /// A proposals result's key for the placements applied for the agent ([SuggestedPlacements]).
+    static final String APPLIED_BY_REVIEW = "applied_by_review";
+    /// A result's key for the fields the focused look places that are still open ([FocusedLooks]).
+    static final String FOCUSED_LOOK = "focused_look";
+    /// A result's key for the review's confident findings ([FocusedJudge]).
+    static final String REVIEW = "placement_review";
+    // The most of the placements applied for the agent said in one result.
+    private static final int MOST_APPLIED_SAID = 80;
     static final String CATCH_ALL_ARG = "catch_all";
     static final String TRANSLATION = "translation";
     private static final String REVIEWED_ARG = "reviewed";
@@ -1343,6 +1353,21 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             withheld.putAll(bringing);
             attempt = attempt(calling, proposals, read, before, Set.copyOf(withheld.keySet()));
         }
+        // The focused look's and the review's placements applied after the agent's own (decided by the user
+        // 2026-12-19: raised as advice, the agent seldom acted on them).
+        final List<String> appliedForAgent = new ArrayList<>();
+        final List<String> heldBack = new ArrayList<>();
+        if (attempt.brought().isEmpty()) {
+            final Attempt agents = attempt;
+            final List<SuggestedPlacements.Suggested> suggested = ToolDeadline.paused(() -> SuggestedPlacements.of(
+                    calling.context().sideCalls(), calling.build(), agents.applied().catalogue(), agents.check(),
+                    notes.schemaOrNull(calling.context(), calling.build())));
+            final Optional<Attempt> withSuggested = withSuggested(calling, proposals, suggested, read, before,
+                    withheld, appliedForAgent, heldBack);
+            if (withSuggested.isPresent()) {
+                attempt = withSuggested.get();
+            }
+        }
         final CatalogueProposals.Applied applied = attempt.applied();
         final CatalogueCheckResult check = attempt.check();
         final List<String> brought = attempt.brought();
@@ -1351,7 +1376,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Catalogue kept = recorded
                 ? applied.catalogue()
                 : calling.catalogue();
-        final List<CatalogueProposals.Refused> refused = refused(proposals, applied, withheld);
+        // Only the agent's own proposals are said as refused: a suggested change refused is said in held_back.
+        final List<CatalogueProposals.Refused> refused = refused(proposals, applied, withheld).stream()
+                .filter(refusal -> refusal.index() < proposals.size())
+                .toList();
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, CHECKED);
         result.put("recorded", recorded);
@@ -1420,6 +1448,22 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             result.put("refused", refused.stream().map(CatalogueProposals.Refused::toJson).toList());
         }
         result.put("check", check.toJson());
+        if (!appliedForAgent.isEmpty() || !heldBack.isEmpty()) {
+            final Map<String, Object> byReview = new LinkedHashMap<>();
+            byReview.put("about", "Applied for you from the focused look and the review, one placement at a time "
+                                  + "(as the check allowed): undo any you disagree with by a change (placements "
+                                  + "[{path, remove: true}], or kept_as_data with why).");
+            byReview.put("applied", appliedForAgent.subList(0, Math.min(MOST_APPLIED_SAID, appliedForAgent.size())));
+            if (!heldBack.isEmpty()) {
+                byReview.put("held_back", heldBack.subList(0, Math.min(MOST_APPLIED_SAID, heldBack.size())));
+            }
+            result.put(APPLIED_BY_REVIEW, byReview);
+        }
+        ToolDeadline.paused(() -> FocusedLooks.of(calling.context().sideCalls(), calling.build(), kept, check))
+                .ifPresent(looks -> result.put(FOCUSED_LOOK, looks));
+        ToolDeadline.paused(() -> FocusedJudge.of(calling.context().sideCalls(), calling.build(), kept, check,
+                        notes.schemaOrNull(calling.context(), calling.build())))
+                .ifPresent(review -> result.put(REVIEW, review));
         final List<String> notInSample = CatalogueTables.notInSample(check);
         if (!notInSample.isEmpty()) {
             result.put("not_in_sample", notInSample.stream()
@@ -1463,6 +1507,109 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                                    + "its table shown in the chat, then a short form")
                 : next(calling.build(), Map.of(PROPOSALS_ARG, "<corrections>"), "checks the catalogue again"));
         return result;
+    }
+
+    // The agent's proposals with the suggested changes after them: what each applied places added to applied, and
+    // each held back with the problem it brings to held. A suggested change the check finds a problem in is held
+    // back, never the agent's own proposal: a problem is put down to a proposal by its TypeId, so an agent's add of a
+    // type could otherwise be held for what only the suggested change of that type brought (seen in an eval run,
+    // 2026-12-19: the adds held silently, the catalogue never had them). Empty when no suggested change can be
+    // applied.
+    private Optional<Attempt> withSuggested(final Calling calling,
+                                            final List<Map<?, ?>> proposals,
+                                            final List<SuggestedPlacements.Suggested> suggested,
+                                            final CatalogueReading.Records read,
+                                            final Set<String> before,
+                                            final Map<Integer, List<String>> withheld,
+                                            final List<String> applied,
+                                            final List<String> held) {
+        if (suggested.isEmpty()) {
+            return Optional.empty();
+        }
+        final List<Map<?, ?>> combined = new ArrayList<>(proposals);
+        suggested.forEach(one -> combined.add(one.change()));
+        final Map<Integer, List<String>> holding = new LinkedHashMap<>(withheld);
+        Attempt attempt = attempt(calling, combined, read, before, Set.copyOf(holding.keySet()));
+        for (int round = 0; round < combined.size() && !attempt.brought().isEmpty(); round++) {
+            boolean heldMore = false;
+            for (final Map.Entry<Integer, List<String>> entry : attempt.byProposal().entrySet()) {
+                for (final int index : named(entry.getValue(), suggestedFor(entry.getKey(), proposals, combined),
+                        combined)) {
+                    heldMore |= holding.putIfAbsent(index, entry.getValue()) == null;
+                }
+            }
+            if (!heldMore) {
+                break;
+            }
+            attempt = attempt(calling, combined, read, before, Set.copyOf(holding.keySet()));
+        }
+        if (!attempt.brought().isEmpty()) {
+            return Optional.empty();
+        }
+        // A suggested change the proposals refuse (a path the schema hasn't, say) is held back too.
+        final Map<Integer, String> refusedWhy = new HashMap<>();
+        attempt.applied().refused().forEach(refusal -> refusedWhy.putIfAbsent(refusal.index(), refusal.why()));
+        final List<String> appliedNow = new ArrayList<>();
+        for (int index = proposals.size(); index < combined.size(); index++) {
+            final String said = suggested.get(index - proposals.size()).said();
+            final List<String> problems = holding.get(index);
+            if (refusedWhy.containsKey(index)) {
+                held.add(said + " (" + refusedWhy.get(index) + ")");
+            } else if (problems == null) {
+                appliedNow.add(said);
+            } else {
+                held.add(said + " (" + (problems.isEmpty()
+                        ? "the check refused it"
+                        : problems.getFirst()) + ")");
+            }
+        }
+        if (appliedNow.isEmpty()) {
+            return Optional.empty();
+        }
+        applied.addAll(appliedNow);
+        return Optional.of(attempt);
+    }
+
+    // Of the suggested changes, those whose placement the problems name (the check says a placement's problem as
+    // "placement '<path>'"), else all of them. A problem is put down to a proposal by its TypeId alone, so without
+    // this one bad placement held back every suggestion of its event type (seen in an eval run, 2026-12-19: an
+    // AuthService/Id placement the action element hasn't held back the type's five good ones).
+    private static List<Integer> named(final List<String> problems,
+                                       final List<Integer> suggested,
+                                       final List<Map<?, ?>> combined) {
+        final List<Integer> named = suggested.stream()
+                .filter(index -> placementPath(combined.get(index))
+                        .map(path -> "placement '" + path + "'")
+                        .filter(said -> problems.stream().anyMatch(problem -> problem.contains(said)))
+                        .isPresent())
+                .toList();
+        return named.isEmpty()
+                ? suggested
+                : named;
+    }
+
+    // The path of a suggested change's one placement.
+    private static Optional<String> placementPath(final Map<?, ?> change) {
+        return change.get("placements") instanceof final List<?> placements
+               && placements.size() == 1
+               && placements.getFirst() instanceof final Map<?, ?> placement
+                ? Optional.ofNullable(ToolText.str(placement.get("path")))
+                : Optional.empty();
+    }
+
+    // The suggested changes a problem put down to a proposal stands for: those of the proposal's event type, whether
+    // the agent's proposal or a suggested change (a problem is put down to every proposal of its TypeId).
+    private static List<Integer> suggestedFor(final int index,
+                                              final List<Map<?, ?>> proposals,
+                                              final List<Map<?, ?>> combined) {
+        final String typeId = ToolText.str(combined.get(index).get("type_id"));
+        final List<Integer> out = new ArrayList<>();
+        for (int other = proposals.size(); other < combined.size(); other++) {
+            if (typeId != null && typeId.equals(ToolText.str(combined.get(other).get("type_id")))) {
+                out.add(other);
+            }
+        }
+        return out;
     }
 
     // The proposals applied over the catalogue, those left out aside, and checked: the problems they bring.
@@ -1791,10 +1938,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     Math.min(5, toAccount.size()))) + (toAccount.size() > 5
                     ? " (and " + (toAccount.size() - 5) + " more)"
                     : "") + " (check.typing.<TypeId>." + CatalogueCheckResult.TO_ACCOUNT + ": each field with its "
-                     + "fill rate and an example, the schema's elements below the action element and in "
-                     + "EventSource, the lists of things, the name/value lists with their pairs' names and the "
-                     + "old/new lists with their properties' names; the elements every one of them has open said "
-                     + "once, in check." + CatalogueCheckResult.ELEMENTS_ALL + "). " + ACCOUNT_FOR_DATA
+                     + "fill rate and an example, its event_detail, whose children are said once, one line each, "
+                     + "in check." + CatalogueCheckResult.ELEMENTS_BY_DETAIL + " (the objects' own leaves said once "
+                     + "in check." + CatalogueCheckResult.OBJECTS_ALL + "), EventSource's elements, the lists of "
+                     + "things, the name/value lists with their pairs' names and the old/new lists with their "
+                     + "properties' names; the elements every one of them has open said once, in check."
+                     + CatalogueCheckResult.ELEMENTS_ALL + "). " + ACCOUNT_FOR_DATA
                      + typingExample(toAccount.getFirst()));
         }
         if (check.uncatalogued().records() > 0) {

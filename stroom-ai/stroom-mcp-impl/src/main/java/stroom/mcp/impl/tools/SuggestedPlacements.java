@@ -1,0 +1,214 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.tools.ModelSideCalls;
+import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
+import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.catalogue.Placement;
+import stroom.ai.impl.tools.validation.EventSchema;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+
+import org.w3c.dom.Element;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+
+/// The placements applied for the agent after its own proposals (decided by the user 2026-12-19): the focused look's
+/// for fields not yet accounted for ([FocusedLooks]) and the review's confident moves into typed elements
+/// ([FocusedJudge]). Raised as advice, the agent seldom acted on them; applied, the group changes of eval case 176
+/// were placed in every run (6 of 6, against 1 of 6 raised or left to the agent). Each placement is a change of its
+/// own, so that one the check refuses holds back no other. A placement into an element that
+/// takes set values (true or false, a listed value) with no value map gets one asked of a side call, and is left out
+/// without one: placed unmapped, a field's values aren't the element's, and nothing is written (eval case 170).
+final class SuggestedPlacements {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SuggestedPlacements.class);
+
+    /// The op of a change proposal.
+    static final String CHANGE = "change";
+    private static final String BOOLEAN = "boolean";
+    private static final String MAP = "map";
+    private static final String DEFAULT = "default";
+    private static final String VALUE = Placement.VALUE;
+    private static final String TRUE_OR_FALSE = "true or false";
+
+    private SuggestedPlacements() {
+    }
+
+    /// @param sideCalls The session's side calls.
+    /// @param build     The build, scoping the side calls' answers kept.
+    /// @param catalogue The catalogue as the agent's proposals leave it.
+    /// @param check     Its check.
+    /// @param schema    The build's schema; null where it can't be read (no value maps are then asked, and no
+    ///                  placement into an element that takes set values is applied without one).
+    /// @return The changes to apply, one a placement, each with what it places said.
+    static List<Suggested> of(final ModelSideCalls sideCalls,
+                              final String build,
+                              final Catalogue catalogue,
+                              final CatalogueCheckResult check,
+                              final EventSchema schema) {
+        if (sideCalls == null || !sideCalls.available() || catalogue == null || check == null) {
+            return List.of();
+        }
+        final Map<String, List<Map<String, Object>>> byType = new LinkedHashMap<>();
+        FocusedLooks.placements(sideCalls, build, catalogue, check).forEach((typeId, placements) ->
+                byType.computeIfAbsent(typeId, key -> new ArrayList<>()).addAll(placements));
+        FocusedJudge.moves(sideCalls, build, catalogue, check, schema).forEach((typeId, placements) ->
+                byType.computeIfAbsent(typeId, key -> new ArrayList<>()).addAll(placements));
+        FocusedJudge.fixedValues(sideCalls, build, catalogue, check, schema).forEach((typeId, placements) ->
+                byType.computeIfAbsent(typeId, key -> new ArrayList<>()).addAll(placements));
+        final List<Suggested> out = new ArrayList<>();
+        byType.forEach((typeId, placements) -> {
+            final String detail = catalogue.eventTypes().stream()
+                    .filter(type -> typeId.equals(type.typeId()))
+                    .map(EventType::eventDetail)
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .orElse(null);
+            if (detail == null) {
+                return;
+            }
+            // One a path: the look's first, then the review's moves, then its fixed values.
+            final Map<String, Map<String, Object>> byPath = new LinkedHashMap<>();
+            for (final Map<String, Object> placement : placements) {
+                final String path = String.valueOf(placement.get("path"));
+                if (!byPath.containsKey(path)
+                    && mapped(sideCalls, build, typeId, detail, placement, schema,
+                        valuesOf(check, typeId, placement))) {
+                    byPath.put(path, placement);
+                }
+            }
+            // A change a placement, so that one the check refuses holds back no other.
+            byPath.values().forEach(placement -> {
+                final Map<String, Object> change = new LinkedHashMap<>();
+                change.put("op", CHANGE);
+                change.put("type_id", typeId);
+                change.put("placements", List.of(placement));
+                out.add(new Suggested(change, typeId + ": " + (placement.containsKey(VALUE)
+                        ? "the fixed value " + placement.get(VALUE)
+                        : placement.get("field")) + " -> " + placement.get("path")));
+            });
+        });
+        return out;
+    }
+
+    /// @param element An element's declaration.
+    /// @param schema  The schema it is in.
+    /// @return What the element takes where it takes only set values ("true or false", "one of a, b"), else empty.
+    static Optional<String> setValues(final Element element, final EventSchema schema) {
+        final List<String> allowed = schema.enumeration(element);
+        if (allowed != null && !allowed.isEmpty()) {
+            return Optional.of("one of " + String.join(", ", allowed));
+        }
+        if (BOOLEAN.equals(schema.baseType(element))) {
+            return Optional.of("true or false");
+        }
+        return Optional.empty();
+    }
+
+    // The field's distinct values in the type's records, as the check read them; null where not known.
+    private static List<String> valuesOf(final CatalogueCheckResult check,
+                                         final String typeId,
+                                         final Map<String, Object> placement) {
+        final CatalogueCheckResult.Typing typing = check.typing() == null
+                ? null
+                : check.typing().get(typeId);
+        return typing == null
+                ? null
+                : typing.values().get(String.valueOf(placement.get("field")));
+    }
+
+    // Whether the placement can be applied: its element takes any value, or it has a map covering every value its
+    // field holds in the type's records, its own or one a side call gives (put on the placement). Seen in eval case
+    // 170 (2026-12-19): the look's {"Success": true} applied, the records' "Partial Success" written with no outcome.
+    private static boolean mapped(final ModelSideCalls sideCalls,
+                                  final String build,
+                                  final String typeId,
+                                  final String detail,
+                                  final Map<String, Object> placement,
+                                  final EventSchema schema,
+                                  final List<String> values) {
+        if (schema == null) {
+            return true;
+        }
+        final String path = String.valueOf(placement.get("path"));
+        final Optional<String> takes;
+        try {
+            final List<EventSchema.Child> chain = schema.resolve("EventDetail/" + detail + "/" + path);
+            takes = chain.isEmpty()
+                    ? Optional.empty()
+                    : setValues(chain.getLast().decl(), schema);
+        } catch (final RuntimeException e) {
+            // A path the schema doesn't have: left for the check to refuse, and said there.
+            LOGGER.debug("No element at {} for {}: {}", path, typeId, e.getMessage());
+            return true;
+        }
+        if (placement.containsKey(VALUE)) {
+            // A fixed value: only true or false, into an element that takes just those.
+            return takes.filter(TRUE_OR_FALSE::equals).isPresent();
+        }
+        if (takes.isEmpty() || covers(placement, values)) {
+            return true;
+        }
+        placement.remove(MAP);
+        placement.remove(DEFAULT);
+        final Optional<Map<String, Object>> map = FocusedJudge.valueMap(sideCalls, build, typeId,
+                String.valueOf(placement.get("field")), path, takes.get(), values);
+        if (map.isEmpty() || !covers(map.get(), values)) {
+            return false;
+        }
+        placement.putAll(map.get());
+        return true;
+    }
+
+    /// @param mapping A placement, or a value map's answer: its `map` and `default`.
+    /// @param values  The field's distinct values in the records, one more than
+    ///                [CatalogueCheckResult.Typing#MOST_VALUES] where it holds more; null where not known.
+    /// @return Whether its map gives every value an element value: a default does; else each value in the map
+    ///         (where the values aren't known, any map does; where there are more than are kept, only a default).
+    static boolean covers(final Map<String, Object> mapping, final List<String> values) {
+        if (!(mapping.get(MAP) instanceof final Map<?, ?> map) || map.isEmpty()) {
+            return false;
+        }
+        if (mapping.get(DEFAULT) != null || values == null) {
+            return true;
+        }
+        if (values.size() > CatalogueCheckResult.Typing.MOST_VALUES) {
+            return false;
+        }
+        return values.stream().allMatch(value -> map.containsKey(value) || map.containsKey(value.strip()));
+    }
+
+    /// A change applied for the agent: one placement.
+    ///
+    /// @param change The change proposal: `{op: change, type_id, placements: [one]}`.
+    /// @param said   What it places (`<TypeId>: <field> -> <path>`).
+    record Suggested(Map<String, Object> change, String said) {
+
+        /// Copies the change.
+        Suggested {
+            change = Map.copyOf(change);
+        }
+    }
+}

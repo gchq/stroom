@@ -23,6 +23,7 @@ import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.ChatPlace;
 import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ModelSideCalls;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
@@ -644,7 +645,15 @@ class TestCatalogueEventTypesTool {
         assertThat(typing).containsKey("to_account").doesNotContainKeys("worth_a_look", "could_type");
         final Map<String, Object> toAccount = map(typing.get("to_account"));
         assertThat(String.valueOf(toAccount.get("data"))).contains("table (1/1, e.g. 'orders')");
-        assertThat(String.valueOf(toAccount.get("schema"))).startsWith("Object: ").contains("Outcome: ");
+        // Its action element's children are said once for the check, and the objects' own leaves once after the
+        // typing (placement eval 2026-12-18).
+        assertThat(String.valueOf(toAccount.get("event_detail")))
+                .isEqualTo("Delete (its elements: check.elements_by_detail.Delete)");
+        final Map<String, Object> checkPart = map(checked.get("check"));
+        assertThat(String.valueOf(map(checkPart.get("elements_by_detail")).get("Delete")))
+                .contains("one of the objects ", "Outcome: Success{true|false}");
+        assertThat(map(checkPart.get("objects_all"))).containsKeys("(every object)", "Object");
+        assertThat(List.copyOf(checkPart.keySet())).containsSubsequence("elements_by_detail", "typing", "objects_all");
         assertThat(String.valueOf(checked.get("hint"))).contains("Data fields not yet accounted for in Delete-Records",
                 "check.typing.<TypeId>.to_account", "Before confirm=true, account for each",
                 // One test (decided by the user 2026-11-23, chat 187): the element that means it.
@@ -3407,6 +3416,126 @@ class TestCatalogueEventTypesTool {
                 false)), plain());
     }
 
+    @Test
+    void theReviewsFixedOutcomeIsAppliedForTheAgent() {
+        // Decided by the user 2026-12-20; seen in eval case 175: a failed logon's Success, false by the review,
+        // never written as only its moves were applied.
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("fixed-value model", question ->
+                question.system().startsWith("You review")
+                        ? "{\"missing\": [{\"path\": \"Outcome/Success\", \"how\": \"a fixed value\", "
+                          + "\"value\": \"false\", \"confidence\": \"high\"}]}"
+                        : "{}");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+
+        assertThat(checked).containsEntry("recorded", true);
+        assertThat(map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW)).get("applied"))
+                .isEqualTo(List.of("Authenticate-Logon: the fixed value false -> Outcome/Success"));
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
+                .anySatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Success")
+                        .containsEntry("value", "false"));
+    }
+
+    @Test
+    void aSuggestedPlacementBringingAProblemHoldsBackNoOtherOfItsEventType() {
+        // Seen in an eval run (2026-12-19): a problem is put down to a proposal by its TypeId, so one bad suggested
+        // placement held back every suggestion of its event type, the good ones too.
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("same-type model", question ->
+                question.system().startsWith("You place")
+                        ? "{\"level\": \"Outcome/Description\", \"src\": \"NoSuchElement/Name\", "
+                          + "\"object\": \"NoSuchElement/Name\", \"host\": \"NoSuchElement/Name\"}"
+                        : "{}");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+
+        assertThat(checked).containsEntry("recorded", true);
+        final Map<String, Object> byReview = map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW));
+        assertThat(byReview.get("applied")).as(String.valueOf(byReview))
+                .isEqualTo(List.of("Authenticate-Logon: level -> Outcome/Description"));
+        assertThat(String.valueOf(byReview.get("held_back"))).startsWith("[Authenticate-Logon: ")
+                .contains(" -> NoSuchElement/Name (").doesNotContain("level");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
+                .anySatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"))
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "NoSuchElement/Name"));
+    }
+
+    @Test
+    void theFocusedLooksPlacementsAreAppliedForTheAgentAndOneBringingAProblemIsHeldNeverTheAgentsOwnProposal() {
+        // Decided by the user 2026-12-19: placements a focused look makes are applied for the agent, which may undo
+        // them. Seen in an eval run (2026-12-19): a problem a suggested change brought was put down to the agent's
+        // add of that type by its TypeId, the add held silently, and the catalogue never had it.
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("held-test model", question -> {
+            if (!question.system().startsWith("You place")) {
+                return "{}";
+            }
+            return question.user().contains("Authenticate-Logon")
+                    ? "{\"level\": \"Outcome/Description\"}"
+                    : "{\"level\": \"NoSuchElement/Name\"}";
+        });
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"),
+                        type("Export-Report", "Export", "high", "export"))), withSideCalls(sideCalls));
+
+        assertThat(checked).containsEntry("recorded", true).doesNotContainKey("refused");
+        final Map<String, Object> byReview = map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW));
+        assertThat(byReview.get("applied")).isEqualTo(List.of("Authenticate-Logon: level -> Outcome/Description"));
+        assertThat(String.valueOf(byReview.get("held_back")))
+                .startsWith("[Export-Report: level -> NoSuchElement/Name (").contains("NoSuchElement");
+        final Catalogue kept = SourceNotes.catalogue(notes());
+        assertThat(kept.eventTypes()).extracting(EventType::typeId).containsExactly("Authenticate-Logon",
+                "Export-Report");
+        assertThat(kept.eventType("Authenticate-Logon").placements()).anySatisfy(placement ->
+                assertThat(placement.entry()).containsEntry("path", "Outcome/Description").containsEntry("field",
+                        "level"));
+        assertThat(kept.eventType("Export-Report").placements()).noneSatisfy(placement ->
+                assertThat(placement.entry()).containsEntry("path", "NoSuchElement/Name"));
+    }
+
+    @Test
+    void aSuggestedPlacementIntoATrueOrFalseElementIsAppliedWithTheValueMapASideCallGives() {
+        // Decided by the user 2026-12-19 (eval case 170: Result -> Outcome/Success applied unmapped wrote nothing).
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("value-map-test model", question -> {
+            if (question.system().startsWith("You place")) {
+                return "{\"level\": \"Outcome/Success\"}";
+            }
+            return question.system().startsWith("You map")
+                    ? "{\"map\": {\"INFO\": true, \"WARN\": false}}"
+                    : "{}";
+        });
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+
+        assertThat(checked).containsEntry("recorded", true);
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements()).anySatisfy(
+                placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Success")
+                        .containsEntry("map", Map.of("INFO", "true", "WARN", "false")));
+    }
+
+    @Test
+    void withNoModelToCallNothingIsAppliedLookedAtOrReviewed() {
+        final Map<String, Object> checked = propose(List.of(withKeys(type("Authenticate-Logon", "Authenticate",
+                "high", "login"), "action", "Logon")));
+
+        assertThat(checked).containsEntry("recorded", true).doesNotContainKeys(
+                CatalogueEventTypesTool.APPLIED_BY_REVIEW, CatalogueEventTypesTool.FOCUSED_LOOK,
+                CatalogueEventTypesTool.REVIEW);
+    }
+
+    private static ToolCallContext withSideCalls(final ModelSideCalls sideCalls) {
+        return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
+                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                .userQuestions(UserQuestions.NONE)
+                .sideCalls(sideCalls)
+                .build();
+    }
+
     private Map<String, Object> propose(final List<Map<String, Object>> proposals) {
         return call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals", proposals), plain());
     }
@@ -3713,6 +3842,34 @@ class TestCatalogueEventTypesTool {
             return asked == 1
                     ? new ElicitResult(ElicitResult.Action.CANCEL, null, Map.of(McpElicitations.SENT_INSTEAD, typed))
                     : new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true));
+        }
+    }
+
+    // Side calls answering each question as the function given says.
+    private static final class AnsweringSideCalls implements ModelSideCalls {
+
+        private final String name;
+        private final Function<Question, String> answer;
+
+        // The name keeps each test's answers its own: side-call answers are kept by model, build and question.
+        private AnsweringSideCalls(final String name, final Function<Question, String> answer) {
+            this.name = name;
+            this.answer = answer;
+        }
+
+        @Override
+        public boolean available() {
+            return true;
+        }
+
+        @Override
+        public String via() {
+            return name;
+        }
+
+        @Override
+        public Answer ask(final Question question) {
+            return new Answer(answer.apply(question), 0, 0);
         }
     }
 }

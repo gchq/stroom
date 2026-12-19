@@ -360,7 +360,8 @@ list an entry a line, then `… N more` and the jq query for the rest; `ToolOutp
 error, refused, notes, user_chose, problems, `failed` (a failed verify_index's checks that didn't pass, 8,000
 characters, 2026-11-23), unplaced, `check.problems`, `check.unplaced`, `schema_check.problems`,
 `schema_check.unfilled` (a draft's schema check, 2026-11-22; seen in chats 184 to 186: read from the saved draft 17
-times), `check.elements_all`, `check.typing` (with `to_account`), warnings, `schema_check.warnings`, user_actions
+times), `applied_by_review`, `focused_look` (and its `open`), `placement_review`, `check.elements_all`,
+`check.elements_by_detail`, `check.objects_all`, `check.typing` (with `to_account`), warnings, `schema_check.warnings`, user_actions
 and review_id (`LargeResults.ACT_ON`, the same list an outline never cuts, but for notes, warnings, the check's
 typing and the schema check's warnings), and a `needs_descriptions` round's `fields`. A part given in full is left
 out of the outline below it, a part within a part too (`schema_check.problems` from the outline's `schema_check`). Where the tool outlines its large results (the six tools above), it also
@@ -6691,7 +6692,9 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   `unplaced`), `confirmed`, and the documented event types' `needs_documented_choice`, `documented_decided`,
   `documented_searched`, `documented_stopped`, `documented_settled`);
   `catalogue`; listing: `evidence` (`fields`, `in_every_record`, `shapes`, `examples`, `seed`), and with a catalogue `check` and
-  `listing`; proposals: `recorded`, `source_notes`, `refused`, `check`, `not_in_sample`, `listing` (no `table`:
+  `listing`; proposals: `recorded`, `source_notes`, `refused`, `check`, `applied_by_review`, `focused_look`,
+  `placement_review`,
+  `not_in_sample`, `listing` (no `table`:
   only confirm=true's result carries the set the user is shown, decided by the user 2026-11-23 after chats 187 to
   189, where qwen showed the check's table restyled and the confirmation's was shown after it); confirmation: `table` (and `review_id`), `confirmed_now`, `amendments` and `amended`, `check`; `read_with`,
   `scope`, `survey`, `since_promoted`, `carried`, `carried_from_registry`, `other_groups`, `across_groups`,
@@ -6702,6 +6705,22 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   uncatalogued, several kept whole); the set's `table` (its summary, `CatalogueSummary`) cut last, by lines, its first
   line always kept, saying how many lines and how to read the rest for the user (bounded in rows, at most 10, but not
   in lines or characters: a group line an action element, the TypeIds removed, long conditions and doubts). Confirmation goes by `confirm=true` and `review_id`, never the outlined parts.
+* **Placements applied for the agent** (decided by the user 2026-12-19; `SuggestedPlacements`, `FocusedLooks`,
+  `FocusedJudge`): where the session has side calls (Stroom AI's chat: the side-call model, else the chat's own;
+  none on /mcp, whose clients offer no MCP sampling), a proposals call whose proposals bring no problem then asks, one
+  side call an event type (at most 40, in parallel; answers kept by model, build and question, bounded), a focused
+  look at the Data fields not yet accounted for and a review of each drafted type. The look's placements and the
+  review's confident moves into typed elements (none to Data, none of a field the agent kept as Data) are applied
+  after the agent's own, a change a placement; a placement into an element that takes set values (true or false, a
+  listed value) with no map gets one asked of a side call and is left out without one (a map's values strings,
+  covering every value the field holds in the type's records, else a default); the review's confident true or false
+  for an element nothing writes is applied as a fixed value (`{path, value}`). One
+  the check finds a problem in is held back (the one its `placement '<path>'` names, else the type's suggestions),
+  never the agent's own proposal. `applied_by_review`: `about` (undo by a change: placements
+  `[{path, remove: true}]`, or kept_as_data with why), `applied` and `held_back` (with the problem), one
+  `<TypeId>: <field> -> <path>` a line, at most 80 each. Then raised, never blocking: `focused_look` (`by_type`,
+  `open`: the fields the look places still open) and `placement_review` (`findings`, at most 30, 4 a type: a change of action
+  element as a question, what nothing writes, moves). All three are kept whole in an outline (`LargeResults.ACT_ON`).
 * **Refuses**: no build; no survey for the build (naming the `survey_feed` call); no sample streams; a confirm while the
   check refuses the catalogue, or before the user's amendments are proposed; a confirm in Stroom AI's chat with the user
   away; the form declined.

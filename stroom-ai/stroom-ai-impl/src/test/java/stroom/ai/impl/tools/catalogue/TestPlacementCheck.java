@@ -66,6 +66,11 @@ class TestPlacementCheck {
         assertThat(check.typing().get("Send-Mail").fill()).containsEntry("event.UserId", "3 of 3")
                 .containsEntry("event.Subject", "3 of 3");
         assertThat(check.typing().get("Send-Mail").typed()).isEqualTo(3);
+        // Each field's distinct values, placed and Data, for a value map to cover (2026-12-20); never in the JSON.
+        assertThat(check.typing().get("Send-Mail").values())
+                .containsEntry("event.Subject", List.of("Report 0", "Report 1", "Report 2"))
+                .containsEntry("event.ResultStatus", List.of("Succeeded"));
+        assertThat(typingJson(check, "Send-Mail")).doesNotContainKey("values");
     }
 
     @Test
@@ -119,7 +124,8 @@ class TestPlacementCheck {
         final EventType search = type("Search-Mail", "Search", "MailItemsAccessed", List.of(
                 placement("Query/Raw", "event.Subject")));
 
-        assertThat(String.valueOf(toAccount(check(search), "Search-Mail").get("schema"))).contains("Query: ");
+        assertThat(check(search).typing().get("Search-Mail").toAccount().elements())
+                .anySatisfy(line -> assertThat(line).startsWith("Query: "));
     }
 
     @Test
@@ -467,17 +473,17 @@ class TestPlacementCheck {
         // IPAddress, and the addresses were placed in Device/Id.
         final EventType permit = type("Permit-Traffic", "Network/Permit", "Send", List.of());
 
-        final String schema = String.valueOf(toAccount(check(permit), "Permit-Traffic").get("schema"));
+        final List<String> elements = check(permit).typing().get("Permit-Traffic").toAccount().elements();
 
-        assertThat(List.of(schema.split("; "))).as(schema)
-                .contains("Source/Device: Id, Name, HostName, IPAddress, MACAddress, Port, Classification/Text, "
-                          + "Location/Country",
-                        "Destination/Device: Id, Name, HostName, IPAddress, MACAddress, Port, "
-                        + "Classification/Text, Location/Country")
-                .anyMatch(group -> group.startsWith("Source: Application, "));
-        assertThat(schema).doesNotContain("Device/Id");
-        // Bounded: it goes to the model with every check.
-        assertThat(schema.length()).isLessThan(1_200);
+        // One line a child of the action element, Device's leaves all listed in Source's and Destination's.
+        assertThat(elements).as(String.join("\n", elements))
+                .anySatisfy(line -> assertThat(line).startsWith("Source (required): Application, ")
+                        .contains("Device/{Id, Name, HostName, IPAddress, MACAddress, Port}"))
+                .anySatisfy(line -> assertThat(line).startsWith("Destination")
+                        .contains("Device/{Id, Name, HostName, IPAddress, MACAddress, Port}"))
+                .noneMatch(line -> line.contains("Device/Id"));
+        // Bounded: it goes to the model once for each action element a check's event types have.
+        assertThat(String.join("; ", elements).length()).isLessThan(1_200);
     }
 
     @Test
@@ -570,11 +576,18 @@ class TestPlacementCheck {
         assertThat(named.getFirst()).isEqualTo("event.MailboxOwnerUPN");
         assertThat(named.indexOf("event.LogonType")).isLessThan(named.indexOf("event.ClientIP"))
                 .isLessThan(named.indexOf("event.OrganizationId"));
-        assertThat(String.valueOf(toAccount.get("schema")))
-                // The object it writes, then the action element's other children.
-                .startsWith("Email: ")
-                .contains("Subject", "Outcome: ", "Success", "other objects: ")
-                .doesNotContain("Data", "Meta");
+        // Its action element's children, one line each, said once for the check (placement eval 2026-12-18): the
+        // objects named, each one's own leaves said once too, and a boolean leaf with the values it takes.
+        assertThat(String.valueOf(toAccount.get("event_detail")))
+                .isEqualTo("View (its elements: check.elements_by_detail.View)");
+        final CatalogueCheckResult.DataToAccount account = check(view).typing().get("View-MailItems").toAccount();
+        assertThat(account.elements())
+                .anySatisfy(line -> assertThat(line).startsWith("one of the objects ").contains("Email, File"))
+                .anySatisfy(line -> assertThat(line).startsWith("Outcome: Success{true|false}, Permitted{true|false}"))
+                .noneMatch(line -> line.startsWith("Data") || line.startsWith("Meta"));
+        assertThat(account.objects()).containsKeys("(every object)", "Email", "File");
+        assertThat(account.objects().get("Email")).contains("Subject", "From (a User)");
+        assertThat(account.objects().get("(every object)")).startsWith("Type, Id, Name, Description");
     }
 
     @Test
