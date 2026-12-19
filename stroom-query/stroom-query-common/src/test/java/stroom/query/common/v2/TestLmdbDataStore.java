@@ -35,6 +35,8 @@ import stroom.query.api.ResultRequest;
 import stroom.query.api.Row;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.api.SearchRequestSource.SourceType;
+import stroom.query.api.Sort;
+import stroom.query.api.Sort.SortDirection;
 import stroom.query.api.TableResult;
 import stroom.query.api.TableSettings;
 import stroom.query.common.v2.format.FormatterFactory;
@@ -72,7 +74,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -223,6 +228,105 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
         }
         assertThat(windowRows(dataStore, tableSettings, 3))
                 .containsExactlyInAnyOrderElementsOf(expected);
+    }
+
+    // A page is made by sorting rows into a buffer that is trimmed to the rows that can reach it, and
+    // rows that sort past the trimmed buffer are left out as they come. Paging through every row, with
+    // many rows tied on the sort value, must still give each row once and in order.
+    @ParameterizedTest
+    @CsvSource({"ASCENDING", "DESCENDING"})
+    void sortedPagesGiveEveryRowOnceInOrder(final SortDirection direction) {
+        final TableSettings tableSettings = TableSettings.builder()
+                .addColumns(Column.builder()
+                        .id("Value")
+                        .name("Value")
+                        .expression(ParamUtil.create("Value"))
+                        .sort(new Sort(0, direction))
+                        .build())
+                .addColumns(Column.builder()
+                        .id("Id")
+                        .name("Id")
+                        .expression(ParamUtil.create("Id"))
+                        .build())
+                .build();
+        final DataStore dataStore = createUnlimitedDataStore(tableSettings);
+
+        final int rows = 5_000;
+        final int values = 97;
+        for (int i = 0; i < rows; i++) {
+            dataStore.accept(Val.of(ValLong.create((i * 31L) % values), ValLong.create(i)));
+        }
+        try {
+            dataStore.getCompletionState().signalComplete();
+            dataStore.getCompletionState().awaitCompletion();
+        } catch (final InterruptedException e) {
+            throw new RuntimeException(e.getMessage(), e);
+        }
+
+        // Pages that start in the middle of a run of tied rows, and a deep one.
+        final List<Long> pagedValues = new ArrayList<>();
+        final Set<String> pagedIds = new HashSet<>();
+        final int pageLength = 333;
+        for (int offset = 0; offset < rows; offset += pageLength) {
+            final ResultRequest request = ResultRequest.builder()
+                    .componentId("componentX")
+                    .addMappings(tableSettings)
+                    .requestedRange(new OffsetRange(offset, pageLength))
+                    .build();
+            final TableResult page = (TableResult) new TableResultCreator().create(dataStore, request);
+            for (final Row row : page.getRows()) {
+                final long value = Long.parseLong(row.getValues().get(0));
+                final long id = Long.parseLong(row.getValues().get(1));
+                assertThat((id * 31L) % values).isEqualTo(value);
+                pagedValues.add(value);
+                assertThat(pagedIds.add(row.getValues().get(1)))
+                        .as("row %s given twice", id)
+                        .isTrue();
+            }
+        }
+
+        assertThat(pagedIds).hasSize(rows);
+        final List<Long> expected = new ArrayList<>(pagedValues);
+        expected.sort(direction == SortDirection.ASCENDING
+                ? Comparator.naturalOrder()
+                : Comparator.reverseOrder());
+        assertThat(pagedValues).isEqualTo(expected);
+    }
+
+    // Sorted items leave out items that can't be kept once trimmed. What they keep must be what a
+    // stable sort of every item would keep, ties included, whichever end is kept.
+    @ParameterizedTest
+    @CsvSource({
+            "false, 1", "false, 10", "false, 499", "false, 2500",
+            "true, 1", "true, 10", "true, 499", "true, 2500"})
+    void sortedItemsKeepWhatAStableSortOfEveryItemKeeps(final boolean trimTop, final int trimmedSize) {
+        final CompiledSorter<Item> sorter = new CompiledSorter<>() {
+            @Override
+            public int compare(final Item o1, final Item o2) {
+                return Long.compare(o1.getValue(0).toLong(), o2.getValue(0).toLong());
+            }
+        };
+        final int maxSize = Math.max(trimmedSize * 2, 1_000);
+        final LmdbDataStore.SortedItems sortedItems = new LmdbDataStore.SortedItems(
+                64, maxSize, trimmedSize, trimTop, sorter);
+
+        final List<Item> all = new ArrayList<>();
+        final Random random = new Random(42);
+        for (int i = 0; i < 20_000; i++) {
+            // Few values, so most items tie with others.
+            final Item item = new TestItem(ValLong.create(random.nextInt(50)), ValLong.create(i));
+            all.add(item);
+            sortedItems.add(item);
+        }
+
+        final List<Item> sorted = new ArrayList<>(all);
+        sorted.sort(sorter);
+        final List<Item> expected = trimTop
+                ? sorted.subList(sorted.size() - trimmedSize, sorted.size())
+                : sorted.subList(0, trimmedSize);
+        final List<Item> kept = new ArrayList<>();
+        sortedItems.getIterable().forEach(kept::add);
+        assertThat(kept).containsExactlyElementsOf(expected);
     }
 
     @Test
@@ -1468,5 +1572,44 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
     @Test
     void firstLastSelectorTest() {
         super.firstLastSelectorTest();
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// An item of fixed values, compared by identity.
+    private static final class TestItem implements Item {
+
+        private final Val[] values;
+
+        private TestItem(final Val... values) {
+            this.values = values;
+        }
+
+        @Override
+        public Key getKey() {
+            return null;
+        }
+
+        @Override
+        public Val getValue(final int index) {
+            return values[index];
+        }
+
+        @Override
+        public int size() {
+            return values.length;
+        }
+
+        @Override
+        public Val[] toArray() {
+            return values;
+        }
+
+        @Override
+        public String toString() {
+            return Arrays.toString(values);
+        }
     }
 }

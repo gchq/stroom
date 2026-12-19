@@ -1852,7 +1852,8 @@ public class LmdbDataStore implements DataStore {
         boolean keepGoing;
     }
 
-    private static class SortedItems {
+    // Package private for tests.
+    static class SortedItems {
 
         private final int minArraySize;
         private final int maxArraySize;
@@ -1862,6 +1863,9 @@ public class LmdbDataStore implements DataStore {
         private Item[] array;
         private int size;
         private boolean trimmed = true;
+        // Once the items have been trimmed to the size wanted, the kept item that is worst for the
+        // way they are trimmed. An item that would sort past it can't be kept, so isn't added.
+        private Item boundary;
 
         public SortedItems(final int minArraySize,
                            final int maxArraySize,
@@ -1886,6 +1890,24 @@ public class LmdbDataStore implements DataStore {
             }
 
             trimmed = true;
+            if (sorter != null && size == trimmedSize && size > 0) {
+                boundary = trimTop
+                        ? array[0]
+                        : array[size - 1];
+            }
+        }
+
+        /// Tells whether an item can't be kept. The sort is stable, so an item added later than the
+        /// boundary and equal to it sorts after it: it is trimmed when the bottom is kept, but may be
+        /// kept when the top is.
+        private boolean cannotBeKept(final Item item) {
+            if (boundary == null) {
+                return false;
+            }
+            final int comparison = sorter.compare(item, boundary);
+            return trimTop
+                    ? comparison < 0
+                    : comparison >= 0;
         }
 
         private void sort(final CompiledSorter<Item> sorter) {
@@ -1914,6 +1936,9 @@ public class LmdbDataStore implements DataStore {
         }
 
         void add(final Item item) {
+            if (cannotBeKept(item)) {
+                return;
+            }
             if (size == array.length) {
                 final Item[] newArray = new Item[Math.min(maxArraySize, size * 2)];
                 System.arraycopy(array, 0, newArray, 0, array.length);
