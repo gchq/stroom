@@ -2399,14 +2399,16 @@ final class EvalScore {
                                                  final Map<ToolUse, ToolUse> tabled,
                                                  final boolean ordered,
                                                  final double tolerance,
-                                                 final boolean extraRows) {
+                                                 final boolean extraRows,
+                                                 final boolean summed) {
         if (!(answer.get("rows_any_of") instanceof final List<?> ways) || ways.isEmpty()) {
             return rows(answer.get("rows"));
         }
         for (final Object way : ways) {
             final List<List<Object>> rows = rows(way);
             if (accepted.stream()
-                    .anyMatch(call -> rowsMismatch(rows, call, tabled, ordered, tolerance, extraRows) == null)) {
+                    .anyMatch(call -> rowsMismatch(rows, call, tabled, ordered, tolerance, extraRows, summed)
+                                      == null)) {
                 return rows;
             }
         }
@@ -2423,6 +2425,9 @@ final class EvalScore {
     ///   none matches, the problem is said of the closest accepted call (the one holding the most expected rows, in any
     ///   order; the latest of those as close), and the other checks are of it. `extra_rows: true` allows rows besides
     ///   the expected ones; `rows_any_of` lists several right forms, the first an accepted call matches being used.
+    ///   `split_rows_summed: true` (where the order isn't asked for) lets a call's rows split finer than the question
+    ///   asks, by a column it doesn't ask for, match once summed ([#summedOver]): the data the question counts, read
+    ///   in the query, with an extra breakdown the reply adds up;
     ///   A row matches when each expected value
     ///   is one of its values, whatever the columns are called: a string exactly, or as the start of a date
     ///   (`2026-01-02` matches `2026-01-02T00:00:00.000Z`); a number within `tolerance` of it (a fraction of it,
@@ -2505,20 +2510,28 @@ final class EvalScore {
         final boolean ordered = Boolean.TRUE.equals(answer.get("ordered"));
         final Map<ToolUse, ToolUse> tabled = tabled(calls, tool);
         final boolean extraRows = Boolean.TRUE.equals(answer.get("extra_rows"));
-        final List<List<Object>> wanted = wantedRows(answer, accepted, tabled, ordered, tolerance, extraRows);
+        // Rows split finer than the question asks may be summed only where the order isn't asked for.
+        final boolean summed = !ordered && Boolean.TRUE.equals(answer.get("split_rows_summed"));
+        final List<List<Object>> wanted = wantedRows(answer, accepted, tabled, ordered, tolerance, extraRows,
+                summed);
         if (!wanted.isEmpty()) {
             final ToolUse matching = accepted.stream()
-                    .filter(call -> rowsMismatch(wanted, call, tabled, ordered, tolerance, extraRows) == null)
+                    .filter(call -> rowsMismatch(wanted, call, tabled, ordered, tolerance, extraRows, summed)
+                                    == null)
                     .findFirst()
                     .orElse(null);
             if (matching != null) {
                 answerCall = matching;
                 final boolean fromTable = mismatch(wanted,
-                        kept(wanted, rows(matching.result().get("rows")), extraRows, tolerance),
+                        kept(wanted, rows(matching.result().get("rows")), extraRows, summed, tolerance),
                         ordered, tolerance) != null;
+                final boolean split = summed && rowsMismatch(wanted, matching, tabled, ordered, tolerance,
+                        extraRows, false) != null;
                 note("answer rows from " + (fromTable
                         ? "a " + TABLE_TOOL + " call on "
-                        : "") + tool + " call " + (tries.indexOf(matching) + 1) + " of " + tries.size());
+                        : "") + tool + " call " + (tries.indexOf(matching) + 1) + " of " + tries.size() + (split
+                        ? ", its rows split finer than asked and summed"
+                        : ""));
             } else {
                 // The call that came closest is the one whose problem is said, the latest of those as close.
                 ToolUse closest = answerCall;
@@ -2534,7 +2547,8 @@ final class EvalScore {
                 note("no " + tool + " call matched; the closest, call " + (tries.indexOf(closest) + 1) + " of "
                      + tries.size() + ", held " + most + " of " + wanted.size() + " expected rows");
             }
-            final String mismatch = rowsMismatch(wanted, answerCall, tabled, ordered, tolerance, extraRows);
+            final String mismatch = rowsMismatch(wanted, answerCall, tabled, ordered, tolerance, extraRows,
+                    summed);
             questionCheck("answer rows", mismatch == null, "the answer's rows " + mismatch);
         }
         if (Boolean.TRUE.equals(answer.get("uncapped"))) {
@@ -3689,27 +3703,96 @@ final class EvalScore {
                                        final Map<ToolUse, ToolUse> tabled,
                                        final boolean ordered,
                                        final double tolerance,
-                                       final boolean extraRows) {
-        final String own = mismatch(wanted, kept(wanted, rows(call.result().get("rows")), extraRows, tolerance),
-                ordered, tolerance);
+                                       final boolean extraRows,
+                                       final boolean summed) {
+        final String own = mismatch(wanted, kept(wanted, rows(call.result().get("rows")), extraRows, summed,
+                tolerance), ordered, tolerance);
         final ToolUse table = tabled.get(call);
         if (own == null || table == null) {
             return own;
         }
-        return mismatch(wanted, kept(wanted, rows(table.result().get("rows")), extraRows, tolerance), ordered,
-                tolerance);
+        return mismatch(wanted, kept(wanted, rows(table.result().get("rows")), extraRows, summed, tolerance),
+                ordered, tolerance);
     }
 
-    // A call's rows, or where the answer allows extra rows (extra_rows: true, as when an agent looks wider than the
-    // question to be sure), only those that match an expected row.
+    // A call's rows (summed where they are split finer than asked, split_rows_summed: true), or where the answer
+    // allows extra rows (extra_rows: true, as when an agent looks wider than the question to be sure), only those that
+    // match an expected row.
     private static List<List<Object>> kept(final List<List<Object>> wanted,
                                            final List<List<Object>> rows,
                                            final boolean extraRows,
+                                           final boolean summed,
                                            final double tolerance) {
-        return extraRows
-                ? rows.stream().filter(row -> wanted.stream().anyMatch(want -> rowMatches(want, row, tolerance)))
-                        .toList()
+        final List<List<Object>> given = summed
+                ? summedOver(wanted, rows, tolerance)
                 : rows;
+        return extraRows
+                ? given.stream().filter(row -> wanted.stream().anyMatch(want -> rowMatches(want, row, tolerance)))
+                        .toList()
+                : given;
+    }
+
+    /// Rows split finer than the question asks (by a column it doesn't ask for, as allowed and blocked uploads
+    /// counted apart), summed: each row goes to the first expected row whose words (its values that aren't numbers)
+    /// it holds, and the rows that went to one expected row become one, their numbers added column by column (a
+    /// column of words keeps the first row's). A row that goes to no expected row, and rows of differing widths, are
+    /// kept as they are, so they still count as rows of their own.
+    ///
+    /// @param wanted    The expected rows.
+    /// @param rows      A call's rows.
+    /// @param tolerance How near a number must be (as [#mismatch] has it).
+    /// @return The rows, summed.
+    static List<List<Object>> summedOver(final List<List<Object>> wanted,
+                                         final List<List<Object>> rows,
+                                         final double tolerance) {
+        final List<List<List<Object>>> parts = new ArrayList<>();
+        wanted.forEach(want -> parts.add(new ArrayList<>()));
+        final List<List<Object>> summed = new ArrayList<>();
+        for (final List<Object> row : rows) {
+            int to = -1;
+            for (int i = 0; i < wanted.size() && to < 0; i++) {
+                if (holdsWords(wanted.get(i), row, tolerance)) {
+                    to = i;
+                }
+            }
+            if (to < 0) {
+                summed.add(row);
+            } else {
+                parts.get(to).add(row);
+            }
+        }
+        for (final List<List<Object>> part : parts) {
+            if (part.size() == 1 || part.stream().map(List::size).distinct().count() > 1) {
+                summed.addAll(part);
+            } else if (!part.isEmpty()) {
+                summed.add(added(part));
+            }
+        }
+        return summed;
+    }
+
+    // Whether the row holds each of the expected row's words (its values that aren't numbers).
+    private static boolean holdsWords(final List<Object> want, final List<Object> row, final double tolerance) {
+        return want.stream()
+                .filter(value -> !(value instanceof Number))
+                .allMatch(word -> row.stream().anyMatch(value -> valueMatches(word, value, tolerance)));
+    }
+
+    // Rows of one width as one: a column of numbers in every row added, any other column the first row's.
+    private static List<Object> added(final List<List<Object>> part) {
+        final List<Object> sum = new ArrayList<>(part.getFirst());
+        for (int column = 0; column < sum.size(); column++) {
+            final int at = column;
+            final List<Double> numbers = part.stream()
+                    .map(row -> row.get(at) instanceof final Number number
+                            ? Double.valueOf(number.doubleValue())
+                            : parse(row.get(at)))
+                    .toList();
+            if (numbers.stream().allMatch(Objects::nonNull)) {
+                sum.set(column, numbers.stream().mapToDouble(Double::doubleValue).sum());
+            }
+        }
+        return sum;
     }
 
     // The latest accepted table call on the file each accepted call of the tool wrote, after it and before any

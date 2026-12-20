@@ -3764,6 +3764,43 @@ class TestEvalScore {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void rowsSplitByAColumnTheQuestionDoesntAskForMatchOnceSummedWhereTheCaseSaysSo() {
+        // As case 63 on Haiku: the uploads counted by day and domain, and by outcome as well.
+        final List<List<Object>> expected = List.of(List.of("2026-01-02", "box.com", 170, 36451034),
+                List.of("2026-01-03", "box.com", 177, 34937243));
+        final List<List<Object>> split = List.of(
+                List.of(145, 34442805, "2026-01-02T00:00:00.000Z", "box.com", "allowed"),
+                List.of(25, 2008229, "2026-01-02T00:00:00.000Z", "box.com", "blocked"),
+                List.of(159, 30020189, "2026-01-03T00:00:00.000Z", "box.com", "allowed"),
+                List.of(18, 4917054, "2026-01-03T00:00:00.000Z", "box.com", "blocked"));
+        final Map<String, Object> summing = Map.of("kind", "question", "expected", Map.of("answer", Map.of(
+                "split_rows_summed", true, "rows", expected)));
+        final Map<String, Object> strict = Map.of("kind", "question", "expected", Map.of("answer", Map.of(
+                "rows", expected)));
+        final EvalScore.ToolUse query = new EvalScore.ToolUse("esql_query", false, Map.of("rows", split,
+                "truncated", false), "ok");
+
+        final EvalScore summed = new EvalScore("q");
+        summed.scoreQuestion(summing, List.of(query));
+        final EvalScore unsummed = new EvalScore("q");
+        unsummed.scoreQuestion(strict, List.of(query));
+        // A split that doesn't add up still fails, as does a row no expected row's words are in.
+        final EvalScore wrong = new EvalScore("q");
+        wrong.scoreQuestion(summing, List.of(new EvalScore.ToolUse("esql_query", false, Map.of("rows", List.of(
+                List.of(145, 34442805, "2026-01-02", "box.com", "allowed"),
+                List.of(24, 2008229, "2026-01-02", "box.com", "blocked"),
+                List.of(177, 34937243, "2026-01-03", "box.com", "allowed"),
+                List.of(3, 100, "2026-01-03", "dropbox.com", "allowed")), "truncated", false), "ok")));
+
+        assertThat(summed.passed()).as(summed.summary()).isTrue();
+        assertThat((List<String>) summed.toMap().get("notes")).contains("answer rows from esql_query call 1 of 1, its "
+                                                                         + "rows split finer than asked and summed");
+        assertThat(unsummed.summary()).contains("the answer's rows were 4, expected 2");
+        assertThat(wrong.summary()).contains("the answer's rows were 3, expected 2");
+    }
+
+    @Test
     void valuesMatchAsDaysAndRoundedNumbers() {
         assertThat(EvalScore.mismatch(List.of(List.of("2026-01-02", "box.com", 52.8)),
                 List.of(List.of("2026-01-02T00:00:00.000Z", "box.com", 52.83)), true, 0.001)).isNull();

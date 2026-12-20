@@ -16,6 +16,8 @@ expected:
   tools_used: [esql_query]
   answer:
     ordered: false
+    # Every upload counts, allowed or blocked: rows split by the outcome as well are summed over it.
+    split_rows_summed: true
     rows:
       - ["2026-01-02", box.com, 170, 36451034]
       - ["2026-01-02", drive.google.com, 140, 23269693]
