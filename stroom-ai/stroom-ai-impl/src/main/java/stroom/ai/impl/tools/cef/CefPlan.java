@@ -101,8 +101,9 @@ public record CefPlan(String output,
 
     // A namespace prefix on a step (d:Event), not an axis (child::) nor a function's (concat()).
     private static final Pattern KEY_PREFIX = Pattern.compile("(?<![\\w:.-])([A-Za-z_][\\w.-]*):(?![:/])");
-    // The prefixes the CEF XSLT declares, that a key may use (its functions, and XML Schema's types).
-    private static final Set<String> KEY_PREFIXES = Set.of("xs", "cef", "fn", "stroom", "map", "array", "math");
+    // The prefixes a key may use: those CefXslt's stylesheets declare for expressions (XML Schema's types, and the
+    // CEF functions), kept in step by TestCefPlan.aRecordKeyMayUseOnlyThePrefixesTheCefXsltCanRead.
+    private static final Set<String> KEY_PREFIXES = Set.of("xs", "cef");
     private static final String NOT_A_SEVERITY = "is not a CEF severity (0 to 10, or Low, Medium, High, Very-High)";
     private static final Pattern KEY = Pattern.compile("[A-Za-z][A-Za-z0-9]*");
 
@@ -472,9 +473,9 @@ public record CefPlan(String output,
         }
         final Matcher prefix = KEY_PREFIX.matcher(key);
         if (prefix.find() && !KEY_PREFIXES.contains(prefix.group(1))) {
-            out.add("kafka_key '" + key + "': no namespace prefix ('" + prefix.group(1) + ":'): it is read on each "
-                    + "Event with event-logging as the default namespace, so write the path plain, e.g. "
-                    + "EventSource/SessionId");
+            out.add("kafka_key '" + key + "': no namespace prefix ('" + prefix.group(1) + ":'): only xs: and cef: "
+                    + "are declared in the CEF XSLT, and it is read on each Event with event-logging as the default "
+                    + "namespace, so write a path plain, e.g. EventSource/SessionId");
         }
         if (key.strip().startsWith("/")) {
             out.add("kafka_key '" + key + "': a path from the Event, not from the document ('/' or '//', which "

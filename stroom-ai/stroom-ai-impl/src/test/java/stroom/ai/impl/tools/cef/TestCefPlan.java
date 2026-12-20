@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.generation.XmlSerialiser;
 import stroom.ai.impl.tools.generation.XsltStyle;
 import stroom.ai.impl.tools.validation.XmlTrees;
 
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -491,6 +492,29 @@ class TestCefPlan {
         text = plan.markdown(examples, FieldDocs.BY_EVENT_TYPE, given);
         assertThat(text).contains("| The vault folder holding the secret viewed.; labelled 'folder' (cs1Label = "
                                   + "deviceCustomString1Label)");
+    }
+
+    @Test
+    void aRecordKeyMayUseOnlyThePrefixesTheCefXsltCanRead() {
+        // Each prefix taken is one the XSLT declares: the XSLT runs with a key using it.
+        final SoftAssertions soft = new SoftAssertions();
+        for (final String key : List.of("xs:string(EventSource/System/Name)",
+                "cef:h(string(EventSource/System/Name), 40)")) {
+            final CefPlan plan = CefFixtures.drafted().plan().withKafkaKey(key);
+            soft.assertThat(CefPlan.kafkaKeyProblems(key)).as(key).isEmpty();
+            soft.assertThatCode(() -> CefFixtures.run(plan.xslt(), CefFixtures.EVENTS)).as(key)
+                    .doesNotThrowAnyException();
+        }
+        // Prefixes the CEF XSLT doesn't declare: a key using one would fail only once Stroom ran it.
+        for (final String key : List.of("stroom:hash(EventSource/SessionId)", "fn:string(EventSource/SessionId)",
+                "string(math:pi())", "string(map:size(map{}))", "string(array:size([]))")) {
+            final String prefix = key.replaceFirst("^(?:string\\()?([a-z]+):.*", "$1");
+            soft.assertThat(CefPlan.kafkaKeyProblems(key)).as(key)
+                    .anySatisfy(problem -> assertThat(problem).contains("no namespace prefix ('" + prefix + ":')"));
+            soft.assertThatThrownBy(() -> CefFixtures.run(CefFixtures.drafted().plan().withKafkaKey(key).xslt(),
+                    CefFixtures.EVENTS)).as(key).isNotNull();
+        }
+        soft.assertAll();
     }
 
     @Test
