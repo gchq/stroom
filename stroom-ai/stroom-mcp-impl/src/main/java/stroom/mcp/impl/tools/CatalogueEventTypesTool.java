@@ -43,6 +43,7 @@ import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.draft.FieldPlacements;
 import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
+import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.sample.JsonStringValues;
 import stroom.ai.impl.tools.sample.KindFields;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
@@ -486,7 +487,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         .addProperty(READING_ARG, TranslationArgs.object("For a source with no mapping yet: how "
                                                                          + "its records are read, as a mapping's "
                                                                          + "reading keys (" + String.join(", ",
-                                CatalogueReading.READING_KEYS) + ")."))
+                                TranslationMapping.READING_KEYS) + ")."))
                         .addProperty(PROPOSALS_ARG, ArraySchema.builder()
                                 .description("Changes to the catalogue: {op: add|change|remove, type_id, ...the "
                                              + "event type's keys: title, description, event_detail, action, "

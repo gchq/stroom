@@ -653,7 +653,7 @@ class InPlaceInduction {
     static Map<String, Object> reading(final TranslationMapping mapping, final boolean preProcessed) {
         final Map<String, Object> json = mapping.toJson(DumpMode.COMPACT);
         final Map<String, Object> reading = new LinkedHashMap<>();
-        CatalogueReading.READING_KEYS.forEach(key -> {
+        TranslationMapping.READING_KEYS.forEach(key -> {
             if (json.get(key) != null) {
                 reading.put(key, json.get(key));
             }

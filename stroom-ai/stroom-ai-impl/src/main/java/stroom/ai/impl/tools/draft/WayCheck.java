@@ -43,9 +43,6 @@ import java.util.Set;
 /// tells it ([Verdict]).
 final class WayCheck {
 
-    // The mapping keys that say how records are read, kept from the draft's mapping.
-    private static final List<String> READING = List.of("input", "json_layout", "json_fields", "xml_fields",
-            "nil_values", "xml_namespace", "root", "record", "extract", "pairs", "for_each");
 
     private final TranslationMapping mapping;
     // The call's regex matches (the records' pairs the draft found, say).
@@ -79,7 +76,7 @@ final class WayCheck {
     /// @return A check over its records.
     static WayCheck of(final Map<String, Object> draftMapping, final PairMatches matches) {
         final Map<String, Object> json = new LinkedHashMap<>();
-        READING.forEach(key -> {
+        TranslationMapping.READING_KEYS.forEach(key -> {
             if (draftMapping.get(key) != null) {
                 json.put(key, draftMapping.get(key));
             }

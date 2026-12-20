@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.draft.SourceNotes;
+import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
@@ -353,7 +354,7 @@ class InputDigests {
                     .map(kept -> JsonValues.map(kept.payload().get("mapping")));
             if (mapping.isPresent()) {
                 final Map<String, Object> reading = new LinkedHashMap<>();
-                CatalogueReading.READING_KEYS.forEach(key -> {
+                TranslationMapping.READING_KEYS.forEach(key -> {
                     if (mapping.get().get(key) != null) {
                         reading.put(key, mapping.get().get(key));
                     }

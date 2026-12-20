@@ -74,10 +74,6 @@ class CatalogueReading {
     private static final int MAX_SAMPLE_STREAMS = 5;
     // The most checks kept with a reading: the catalogue as it was, as proposed, and a few re-sends.
     private static final int MOST_CHECKS_KEPT = 8;
-    // The keys of a translation mapping that say how a record is read (not how it is translated): what the conditions
-    // are evaluated over.
-    static final List<String> READING_KEYS = List.of("input", "root", "record", "xml_namespace", "json_layout",
-            "json_fields", "xml_fields", "columns", "pairs", "extract", "nil_values", "for_each");
     // A rule for a reading parsed as a mapping, which needs one: never evaluated.
     private static final Map<String, Object> READING_RULE = Map.of("name", "reading", "fields",
             List.of(Map.of("path", "EventDetail/TypeId", "value", "Reading")));
@@ -578,15 +574,16 @@ class CatalogueReading {
         if (given != null) {
             if (!(given instanceof final Map<?, ?> keys)) {
                 throw new ToolRefusal(CatalogueEventTypesTool.READING_ARG + " is an object of a mapping's reading "
-                                      + "keys (" + String.join(", ", READING_KEYS) + ")");
+                                      + "keys (" + String.join(", ", TranslationMapping.READING_KEYS) + ")");
             }
             final List<String> others = keys.keySet().stream()
                     .map(String::valueOf)
-                    .filter(key -> !READING_KEYS.contains(key))
+                    .filter(key -> !TranslationMapping.READING_KEYS.contains(key))
                     .toList();
             if (!others.isEmpty()) {
                 throw new ToolRefusal(CatalogueEventTypesTool.READING_ARG + " takes only how a record is read ("
-                                      + String.join(", ", READING_KEYS) + "), not " + String.join(", ", others));
+                                      + String.join(", ", TranslationMapping.READING_KEYS) + "), not "
+                                      + String.join(", ", others));
             }
             final Map<String, Object> reading = readingKeys(draftMapping);
             keys.forEach((key, value) -> reading.put(String.valueOf(key), value));
@@ -642,7 +639,7 @@ class CatalogueReading {
     // A mapping's reading keys alone.
     private static Map<String, Object> readingKeys(final Map<String, Object> mapping) {
         final Map<String, Object> reading = new LinkedHashMap<>();
-        READING_KEYS.forEach(key -> {
+        TranslationMapping.READING_KEYS.forEach(key -> {
             if (mapping.get(key) != null) {
                 reading.put(key, mapping.get(key));
             }

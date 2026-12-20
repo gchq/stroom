@@ -116,6 +116,11 @@ public record TranslationMapping(String input,
 
     /// The key of the fields read by their names as the records spell them ([#rawNames()]).
     public static final String RAW_NAMES = "raw_names";
+    /// The keys of a mapping that say how a record is read, not how it is translated: what conditions are
+    /// evaluated over. Used where a reading is kept or checked apart from the rules (the catalogue's reading, a
+    /// draft's ways, the inputs' digests); each is read by [#fromJson].
+    public static final List<String> READING_KEYS = List.of("input", "root", "record", "xml_namespace", "json_layout",
+            "json_fields", "xml_fields", "columns", "pairs", "extract", "nil_values", "for_each");
     /// The kinds of input.
     public static final List<String> INPUTS = List.of("data_splitter", "json", "xml", "xml_fragments");
     // What makes for_each an XPath rather than a field: a predicate, a call, a step or a literal.
