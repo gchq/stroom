@@ -288,7 +288,8 @@ class TestLocalCheck extends DraftFixtures {
                 "Value": "True"}]}}""", null);
 
         assertThat(warnings(LocalCheck.checkMapping(mapping, records)))
-                .filteredOn(warning -> warning.contains("fields of their own"))
+                .filteredOn(warning -> warning.contains("fields of their own")
+                                       && warning.startsWith("EventDetail/Update/After/"))
                 .singleElement().asString()
                 .startsWith("EventDetail/Update/After/Configuration/Name: field 'event.Parameters' holds items with "
                             + "fields of their own (Name, Value)")
@@ -310,11 +311,35 @@ class TestLocalCheck extends DraftFixtures {
                 "Value": "True"}]}}""", null);
 
         assertThat(warnings(LocalCheck.checkMapping(mapping, records)))
-                .filteredOn(warning -> warning.contains("fields of their own"))
+                .filteredOn(warning -> warning.contains("fields of their own")
+                                       && warning.startsWith("EventDetail/Update/After/"))
                 .singleElement().asString()
                 .startsWith("EventDetail/Update/After/Configuration/Name: the items of 'event.Parameters' have "
                             + "fields of their own (Name, Value)")
                 .contains("item: true", "{\"path\": \"Name\", \"field\": \"Name\"}");
+    }
+
+    @Test
+    void aDataEntryReadingItemsWithFieldsOfTheirOwnIsWarnedOfWithADataGroupSuggested() {
+        // Eval case 143 (2026-12-20): a sent mail's attachments written as one Data, "export.csvtext/csv519920".
+        final TranslationMapping mapping = mapping(json("""
+                {"input": "json", "json_layout": "lines",
+                 "events": [{"name": "a", "fields": [{"path": "EventDetail/TypeId", "value": "x"},
+                  {"path": "EventDetail/Send/Payload/Email/Data", "data_name": "Attachments",
+                   "field": "event.Attachments"},
+                  {"path": "EventDetail/Send/Data", "data_name": "Names", "field": "event.Names"}]}]}"""));
+        final List<Object> records = records(mapping, """
+                {"event": {"Attachments": [{"Name": "export.csv", "ContentType": "text/csv"}], \
+                "Names": ["a", "b"]}}""", null);
+
+        assertThat(warnings(LocalCheck.checkMapping(mapping, records)))
+                .filteredOn(warning -> warning.contains("fields of their own"))
+                .singleElement().asString()
+                .startsWith("EventDetail/Send/Payload/Email/Data 'Attachments': field 'event.Attachments' holds "
+                            + "items with fields of their own (Name, ContentType)")
+                .contains("run together", "\"data_parent\": \"Attachments\"",
+                        "\"for_each\": {\"array\": \"event.Attachments\"}",
+                        "{\"path\": \"Data\", \"data_name\": \"Name\", \"field\": \"Name\"}");
     }
 
     @Test

@@ -2552,27 +2552,43 @@ public final class LocalCheck {
             return out;
         }
 
-        // A typed entry (not Data, not a group) reading a field whose values are items with fields of their own
-        // (objects): each item would be written as its fields' text run together. Seen in chat 183: an array of
-        // {Name, Value} written to Configuration/Name as "NameFW to personal". A warning: the catalogue's check
-        // refuses such a placement.
+        // An entry (not a group) reading a field whose values are items with fields of their own (objects): each item
+        // would be written as its fields' text run together. Seen in chat 183: an array of {Name, Value} written to
+        // Configuration/Name as "NameFW to personal". A warning: the catalogue's check refuses such a placement. A
+        // Data entry too (decided by the user 2026-12-20: a sent mail's attachments written as one Data,
+        // "export.csvtext/csv519920"), its fields better a Data each.
         private void checkItemFields() {
             for (final FieldMapping entry : mapping.allEntries()) {
                 if (entry.group() != null) {
                     checkGroupItems(entry);
                     continue;
                 }
-                if (!hasText(entry.field()) || hasText(entry.dataName()) || derived.contains(entry.field())) {
+                if (!hasText(entry.field()) || derived.contains(entry.field())) {
                     continue;
                 }
                 final List<String> keys = itemKeys(entry.field(), entry.scope());
-                if (!keys.isEmpty()) {
+                if (!keys.isEmpty() && hasText(entry.dataName())) {
+                    warnings.add(dataItemsWarning(entry, keys));
+                } else if (!keys.isEmpty()) {
                     warnings.add(entry.path() + ": field '" + entry.field() + "' holds items with fields of their "
                                  + "own (" + String.join(", ", keys.stream().limit(6).toList()) + "): each item is "
                                  + "written as its fields' text run together; read them with a for_each group with "
                                  + "fields, or an xpath picking one item");
                 }
             }
+        }
+
+        // A Data entry's warning of items with fields of their own: a Data per field, by a Data group over the items
+        // written in one Data of the entry's name.
+        private String dataItemsWarning(final FieldMapping entry, final List<String> keys) {
+            final String field = entry.field();
+            final String first = keys.getFirst();
+            return entry.path() + " '" + entry.dataKey() + "': field '" + field + "' holds items with fields of "
+                   + "their own (" + String.join(", ", keys.stream().limit(6).toList()) + "): its Data is written "
+                   + "as their text run together; write a Data per field with a Data group, e.g. {\"path\": \""
+                   + entry.path() + "\", \"data_parent\": \"" + entry.dataKey() + "\", \"data_name\": \"Item\", "
+                   + "\"for_each\": {\"array\": \"" + field + "\"}, \"as\": \"item\", \"fields\": [{\"path\": "
+                   + "\"Data\", \"data_name\": \"" + first + "\", \"field\": \"" + first + "\"}, ...]}";
         }
 
         // A group over a record's array whose field reads the item whole (item: true) where the items are objects

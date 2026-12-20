@@ -2886,7 +2886,9 @@
     "problems": [
      "[other] (the rule for records no other rule matches) writes EventDetail/Unknown for 3 of the 3 sample records: host: app01, app02, qa-app9; batch: b1, b2, b3. Give them rules with the action elements these values describe; only if none fits, set allow_unknown on this rule to the reason, which the user confirms."
     ],
-    "warnings": [],
+    "warnings": [
+     "EventDetail/Unknown/Data 'events': field 'events' holds items with fields of their own (ts, user, action, roles): its Data is written as their text run together; write a Data per field with a Data group, e.g. {\"path\": \"EventDetail/Unknown/Data\", \"data_parent\": \"events\", \"data_name\": \"Item\", \"for_each\": {\"array\": \"events\"}, \"as\": \"item\", \"fields\": [{\"path\": \"Data\", \"data_name\": \"ts\", \"field\": \"ts\"}, ...]}"
+    ],
     "fields_seen": [
      "host",
      "batch",
