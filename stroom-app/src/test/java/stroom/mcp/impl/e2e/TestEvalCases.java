@@ -265,9 +265,19 @@ class TestEvalCases {
         final List<String> elastic = EvalCases.IDS.stream()
                 .filter(id -> !EvalCases.elasticIndex(EvalCases.load(id)).isEmpty())
                 .toList();
-        assertThat(elastic).containsExactly("153_jsonl_mft_elastic_example_template");
+        assertThat(elastic).containsExactly("153_jsonl_mft_elastic_example_template",
+                "162_jsonl_mft_elastic_own_committed_template");
         for (final String id : elastic) {
             final Map<String, Object> evalCase = EvalCases.load(id);
+            if (EvalCases.exampleIndexTemplate(evalCase) == null) {
+                // The user's own template, committed before the build: for the index the build is given, alone.
+                final IndexTemplates.NamedTemplate own = IndexTemplates.parseTemplate(
+                        EvalCases.ownIndexTemplate(evalCase, "eval-162"));
+                assertThat(own.body().get("index_patterns")).as(id).isEqualTo(List.of("eval-162*"));
+                assertThat(EvalCases.map(EvalCases.map(evalCase.get("expected")).get("elastic_index")))
+                        .as(id).containsEntry("own_template", true);
+                continue;
+            }
             final IndexTemplates.NamedTemplate example = IndexTemplates.parseTemplate(
                     EvalCases.exampleIndexTemplate(evalCase));
             final Map<String, Object> template = EvalCases.map(EvalCases.map(EvalCases.map(evalCase.get(
@@ -285,6 +295,7 @@ class TestEvalCases {
                     settings.get(setting))).as(id + " " + setting).isEqualTo(String.valueOf(value)));
         }
         assertThat(EvalCases.exampleIndexTemplate(Map.of("example_index_template", " "))).isNull();
+        assertThat(EvalCases.ownIndexTemplate(Map.of(), "eval-1")).isNull();
         assertThat(EvalCases.elasticIndex(Map.of())).isEmpty();
     }
 

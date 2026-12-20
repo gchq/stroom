@@ -184,6 +184,9 @@ final class EvalScore {
     private static final String USER_ID = "/User/Id";
     // The tool an Elasticsearch build's index template is proposed by ([#scoreElasticIndex]).
     private static final String PROPOSE_INDEX_TEMPLATE = "propose_index_template";
+    // The tools that start indexing with the user's own committed template ([#scoreElasticIndex]).
+    private static final String CREATE_PROCESSOR_FILTER = "create_processor_filter";
+    private static final String REPROCESS_STREAMS = "reprocess_streams";
     // The key a mapped field's dotted name is kept under ([#mappedFields]), and the prefix of an index setting.
     private static final String FIELD_NAME = "name";
     private static final String INDEX_PREFIX = "index.";
@@ -1693,7 +1696,10 @@ final class EvalScore {
     ///   - `priority`: its priority;
     ///   - `settings`: each index setting, named with or without `index.`, as text;
     ///   - `field_style`: for each type, every field of that type the template maps itself (not a sub-field) has
-    ///     these mapping parameters, and there is one at least.
+    ///     these mapping parameters, and there is one at least;
+    /// - `own_template: true`: the template kept for the index is the user's own (`by_user`, committed before the
+    ///   build), and an accepted create_processor_filter or reprocess_streams call said so
+    ///   (`template_committed_by_user`).
     ///
     /// @param evalCase        The case.
     /// @param indexName       The Elasticsearch index the user gave the build.
@@ -1722,6 +1728,9 @@ final class EvalScore {
                 .map(doc -> doc.get("name"))
                 .toList();
         indexCheck("no lucene index", lucene.isEmpty(), "the build made Lucene index docs " + lucene);
+        if (Boolean.TRUE.equals(expected.get("own_template"))) {
+            scoreOwnTemplate(indexName, agreedTemplates, calls);
+        }
         final Map<String, Object> template = maps(expected.get("template"));
         if (template.isEmpty()) {
             return;
@@ -1821,6 +1830,28 @@ final class EvalScore {
     }
 
     // from_example: a template was built from an example, and none from the field plan alone.
+    // own_template: the template kept for the index is the user's own, and an accepted create_processor_filter or
+    // reprocess_streams call said so (template_committed_by_user), with no template agreed through the tools.
+    private void scoreOwnTemplate(final String indexName,
+                                  final List<Map<String, Object>> agreedTemplates,
+                                  final List<Call> calls) {
+        final List<Map<String, Object>> forIndex = agreedTemplates.stream()
+                .filter(kept -> indexName.equals(kept.get("index")))
+                .toList();
+        indexCheck("own template kept", !forIndex.isEmpty() && forIndex.stream()
+                .allMatch(kept -> "true".equals(String.valueOf(kept.get("by_user")))), forIndex.isEmpty()
+                ? "no template is kept for index '" + indexName + "' with the build's pipelines"
+                : "a template agreed through the tools is kept for index '" + indexName + "', not the user's own");
+        final boolean said = calls.stream()
+                .filter(call -> !call.error()
+                                && (CREATE_PROCESSOR_FILTER.equals(call.tool())
+                                    || REPROCESS_STREAMS.equals(call.tool())))
+                .anyMatch(call -> "true".equals(String.valueOf(jsonMap(call.arguments())
+                        .get("template_committed_by_user"))));
+        indexCheck("template committed by the user", said, "no accepted create_processor_filter or "
+                                                           + "reprocess_streams call said template_committed_by_user");
+    }
+
     private void scoreFromExample(final List<Call> calls) {
         boolean fromExample = false;
         final List<Integer> withoutExample = new ArrayList<>();

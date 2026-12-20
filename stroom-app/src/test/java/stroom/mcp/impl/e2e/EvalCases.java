@@ -116,7 +116,7 @@ final class EvalCases {
             "155_chat_catalogue_confirmed_in_its_forms", "156_chat_event_source_forms_from_part_headers",
             "157_jsonl_event_source_values_standardised", "158_mixed_formats_told_apart_by_header",
             "159_chat_event_source_names_declined_then_given", "160_chat_long_values_changed_in_the_catalogue",
-            "161_chat_disabled_filter_explained");
+            "161_chat_disabled_filter_explained", "162_jsonl_mft_elastic_own_committed_template");
 
     // The types of a question's columns ([#table]).
     private static final List<String> QUESTION_TYPES = List.of("text", "long", "date");
@@ -269,6 +269,18 @@ final class EvalCases {
     static String exampleIndexTemplate(final Map<String, Object> evalCase) {
         return evalCase.get("example_index_template") instanceof final String example && !example.isBlank()
                 ? example
+                : null;
+    }
+
+    /// The user's own index template for the case's index (`own_index_template`), as their cluster admin committed it
+    /// before the build: a Dev Tools request whose `<INDEX>` is the index's name.
+    ///
+    /// @param evalCase  The case.
+    /// @param indexName The index the build writes to.
+    /// @return The request, or null for a case whose user has none.
+    static String ownIndexTemplate(final Map<String, Object> evalCase, final String indexName) {
+        return evalCase.get("own_index_template") instanceof final String own && !own.isBlank()
+                ? own.replace("<INDEX>", indexName)
                 : null;
     }
 

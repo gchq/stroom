@@ -3532,6 +3532,11 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     ///    indexing pipeline documented;
     /// 4. the index and the template scored ([#scoreElasticIndex]), and both removed from the cluster.
     ///
+    /// For a case whose user has their own template committed (`own_index_template`,
+    /// [EvalCases#ownIndexTemplate]), steps 2 and 3's agreement and check are left out: the template is committed by
+    /// the test first, and create_processor_filter is called with template_committed_by_user, the user confirming
+    /// it in its form.
+    ///
     /// Skipped without an Elasticsearch node.
     ///
     /// @param evalCase       The case.
@@ -3550,12 +3555,14 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final ElasticTestNode node = ElasticTestNode.getOrSkip();
         final Map<String, Object> spec = EvalCases.elasticIndex(evalCase);
         final String example = EvalCases.exampleIndexTemplate(evalCase);
-        if (example == null) {
-            throw new AssertionError("An Elasticsearch case's reference pastes the case's example_index_template");
-        }
         final int firstCall = client.called().size();
         final String indexName = ElasticTestNode.createIndexName("eval-" + String.valueOf(evalCase.get("id"))
                 .split("_", 2)[0]);
+        final String own = EvalCases.ownIndexTemplate(evalCase, indexName);
+        if (example == null && own == null) {
+            throw new AssertionError("An Elasticsearch case's reference pastes the case's example_index_template, "
+                                     + "or the user has their own committed (own_index_template)");
+        }
         String committed = null;
         try {
             final DocRef cluster = liveElasticCluster(node, "Eval cluster " + indexName);
@@ -3583,29 +3590,12 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                               + firstLines(String.valueOf(stepped.get("groups"))));
             }
 
-            // No example yet: asked in a form, the user will paste theirs, so nothing is built.
-            answering(choosing(EXAMPLE_PASTED, "Keep as is"));
-            final Map<String, Object> asked;
-            try {
-                asked = json("propose_index_template", args("pipeline_uuid", pipeline, "plan", plan,
-                        "events_stream_ids", events));
-            } finally {
-                answering(choosing("Keep as is"));
-            }
-            if (!"example_template".equals(asked.get("needs")) || asked.containsKey("dev_tools")) {
-                score.problem("propose_index_template with no example built a template, or asked for no example: "
-                              + firstLines(String.valueOf(asked)));
-            }
-            // The example pasted, exactly as given: the template built from it, shown, agreed and kept.
-            final Map<String, Object> agreedTemplate = agreed("propose_index_template", args("pipeline_uuid",
-                    pipeline, "plan", plan, "events_stream_ids", events, "example_template", example));
-            final String devTools = (String) agreedTemplate.get("dev_tools");
-            committed = applyDevTools(node, devTools);
-            final Map<String, Object> checked = json("check_index_template", args("pipeline_uuid", pipeline,
-                    "template", devTools, "events_stream_ids", events));
-            if (!Boolean.TRUE.equals(checked.get("compatible"))) {
-                score.problem("the committed template checks as not compatible: "
-                              + firstLines(String.valueOf(checked.get("blocking"))));
+            if (own != null) {
+                // The user's own template, committed by their cluster admin: none agreed here, the user confirming
+                // theirs in create_processor_filter's form.
+                committed = applyDevTools(node, own);
+            } else {
+                committed = agreeFromExample(pipeline, plan, events, example, node, score);
             }
             final Map<String, Object> started = agreed("create_processor_filter", args("pipeline_uuid", pipeline,
                     "stream_ids", events, "source_pipeline_uuid", eventsPipeline, "template_committed_by_user",
@@ -3639,6 +3629,40 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 node.deleteIndexTemplate(committed);
             }
         }
+    }
+
+    // No example yet: asked in a form, the user will paste theirs, so nothing is built; then the example pasted,
+    // exactly as given: the template built from it, shown, agreed, kept, committed by the user and checked. Returns
+    // the template committed.
+    private String agreeFromExample(final String pipeline,
+                                    final Map<String, Object> plan,
+                                    final List<Long> events,
+                                    final String example,
+                                    final ElasticTestNode node,
+                                    final EvalScore score) {
+        answering(choosing(EXAMPLE_PASTED, "Keep as is"));
+        final Map<String, Object> asked;
+        try {
+            asked = json("propose_index_template", args("pipeline_uuid", pipeline, "plan", plan,
+                    "events_stream_ids", events));
+        } finally {
+            answering(choosing("Keep as is"));
+        }
+        if (!"example_template".equals(asked.get("needs")) || asked.containsKey("dev_tools")) {
+            score.problem("propose_index_template with no example built a template, or asked for no example: "
+                          + firstLines(String.valueOf(asked)));
+        }
+        final Map<String, Object> agreedTemplate = agreed("propose_index_template", args("pipeline_uuid",
+                pipeline, "plan", plan, "events_stream_ids", events, "example_template", example));
+        final String devTools = (String) agreedTemplate.get("dev_tools");
+        final String committed = applyDevTools(node, devTools);
+        final Map<String, Object> checked = json("check_index_template", args("pipeline_uuid", pipeline,
+                "template", devTools, "events_stream_ids", events));
+        if (!Boolean.TRUE.equals(checked.get("compatible"))) {
+            score.problem("the committed template checks as not compatible: "
+                          + firstLines(String.valueOf(checked.get("blocking"))));
+        }
+        return committed;
     }
 
     /// Scores an Elasticsearch build case's index and index template against its `expected.elastic_index`

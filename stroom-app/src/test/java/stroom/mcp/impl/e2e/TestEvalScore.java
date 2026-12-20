@@ -3523,6 +3523,37 @@ class TestEvalScore {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void anElasticBuildWithTheUsersOwnCommittedTemplateIsScoredOnSayingSo() {
+        final Map<String, Object> evalCase = expecting(Map.of("elastic_index", Map.of("own_template", true)));
+        final List<Map<String, Object>> docs = List.of(Map.of("type", "ElasticIndex", "name", "F",
+                "index_name", "kestrel-v1"));
+        final Map<String, Object> theirs = Map.of("index", "kestrel-v1", "dev_tools", "", "by_user", true);
+        final EvalScore.Call said = new EvalScore.Call("create_processor_filter",
+                "{\"pipeline_uuid\":\"p\",\"template_committed_by_user\":true}", "{\"filter_id\":4}", false);
+        final EvalScore.Call refused = new EvalScore.Call("create_processor_filter",
+                "{\"pipeline_uuid\":\"p\",\"template_committed_by_user\":true}", "No index template agreed", true);
+
+        final EvalScore passing = new EvalScore("c");
+        passing.scoreElasticIndex(evalCase, "kestrel-v1", docs, List.of(theirs), List.of(refused, said));
+        // A template agreed through the tools, and only a refused call saying it was theirs.
+        final EvalScore agreedHere = new EvalScore("c");
+        agreedHere.scoreElasticIndex(evalCase, "kestrel-v1", docs, List.of(agreedTemplate("kestrel-v1", "{}")),
+                List.of(refused));
+        final EvalScore none = new EvalScore("c");
+        none.scoreElasticIndex(evalCase, "kestrel-v1", docs, List.of(), List.of());
+
+        assertThat((List<String>) passing.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) agreedHere.toMap().get("problems")).containsExactly(
+                "own template kept: a template agreed through the tools is kept for index 'kestrel-v1', not the "
+                + "user's own",
+                "template committed by the user: no accepted create_processor_filter or reprocess_streams call said "
+                + "template_committed_by_user");
+        assertThat((List<String>) none.toMap().get("problems")).first().asString().isEqualTo(
+                "own template kept: no template is kept for index 'kestrel-v1' with the build's pipelines");
+    }
+
+    @Test
     void anElasticBuildWithNoTemplateAgreedFromAnExampleIsSaidSo() {
         final Map<String, Object> evalCase = expecting(Map.of("elastic_index", Map.of("template", Map.of(
                 "from_example", true, "field_style", Map.of("keyword", Map.of("ignore_above", 512))))));
