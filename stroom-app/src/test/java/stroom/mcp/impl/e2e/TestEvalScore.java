@@ -2872,6 +2872,32 @@ class TestEvalScore {
     }
 
     @Test
+    void aSaidOrCalledCheckPassesOnTheWordsInTheReplyOrOnTheCall() {
+        final Map<String, Object> evalCase = skillCase(Map.of("said_or_called", List.of(Map.of("says",
+                List.of("filter_id"), "tool", "set_processor_filter_enabled", "contains", List.of("\"filter_id\"")))));
+        final EvalScore.SkillCall explained = new EvalScore.SkillCall("explain_processing", Map.of("feed", "F"),
+                false, "{}");
+        final EvalScore.SkillCall refused = new EvalScore.SkillCall("set_processor_filter_enabled", Map.of(
+                "filter_id", 3, "enabled", true), true, "in no build");
+
+        final EvalScore told = new EvalScore("t");
+        told.scoreSkill(evalCase, new EvalScore.SkillRun(List.of(explained), "Enable it with "
+                + "set_processor_filter_enabled FILTER_ID=3 on the Processors tab.", List.of(), List.of()));
+        final EvalScore tried = new EvalScore("t");
+        tried.scoreSkill(evalCase, new EvalScore.SkillRun(List.of(explained, refused), "It is disabled.",
+                List.of(), List.of()));
+        final EvalScore neither = new EvalScore("t");
+        neither.scoreSkill(evalCase, new EvalScore.SkillRun(List.of(explained), "Filter 3 is disabled.",
+                List.of(), List.of()));
+
+        assertThat(told.passed()).as(told.summary()).isTrue();
+        assertThat(tried.passed()).as(tried.summary()).isTrue();
+        assertThat(neither.summary()).contains("the reply says none of [filter_id], and no call of "
+                                               + "set_processor_filter_enabled (accepted or not) holds all of "
+                                               + "[\"filter_id\"]");
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void anEventTypeRecognisedByAKindThatSaysNothingFails() {
         final Map<String, Object> evalCase = expecting(Map.of("catalogue", Map.of("not_recognised_by",

@@ -2860,6 +2860,9 @@ final class EvalScore {
     ///   the user may do);
     /// * `expected.calls_not_with`: each a `tool` and texts none of its calls' arguments may hold (`contains`, any
     ///   case), accepted or not, e.g. an argument the tool doesn't take;
+    /// * `expected.said_or_called`: each a check passed when the reply says one of `says` (any case), or a call of
+    ///   `tool`, accepted or not, has arguments holding all of `contains`: what the user is told to do, or the call
+    ///   that does it;
     /// * `expected.proposal`: of the last proposal (the 'Review and apply' button a `propose_skill` call offered):
     ///   `folder`, where its skills doc is or is to be made (an Explorer path, with or without `/` or `System/`);
     ///   `skill`, the skill it proposes, by name; `parameters`, each a name (or a list of names, any one of them)
@@ -2965,6 +2968,9 @@ final class EvalScore {
                     .toList();
             questionCheck(tool + " without " + contains, made.isEmpty(), "calls of " + tool + " (accepted or not) "
                                                                          + "hold one of " + contains + ": " + made);
+        }
+        for (final Object item : listOf(expected.get("said_or_called"))) {
+            scoreSaidOrCalled(maps(item), run);
         }
         if (Boolean.TRUE.equals(expected.get("no_proposal"))) {
             questionCheck("no proposal", run.proposals().isEmpty(), run.proposals().size() + " proposal(s) made");
@@ -3480,6 +3486,20 @@ final class EvalScore {
     // A skill named by its name or its command's (any case).
     private static boolean sameSkill(final String name, final String given) {
         return SkillDoc.slug(name).equals(SkillDoc.slug(given));
+    }
+
+    // said_or_called: the reply says one of the words, or a call of the tool (accepted or not) holds all the texts.
+    private void scoreSaidOrCalled(final Map<String, Object> either, final SkillRun run) {
+        final List<String> says = strings(either.get("says"));
+        final String tool = String.valueOf(either.get("tool"));
+        final List<String> contains = strings(either.get("contains"));
+        final String reply = String.valueOf(run.reply()).toLowerCase(Locale.ROOT);
+        final boolean said = says.stream().anyMatch(word -> reply.contains(word.toLowerCase(Locale.ROOT)));
+        final boolean called = run.calls().stream()
+                .anyMatch(call -> tool.equals(call.tool()) && holdsAll(call.arguments(), contains));
+        questionCheck("says one of " + says + " or calls " + tool + " with " + contains, said || called,
+                "the reply says none of " + says + ", and no call of " + tool + " (accepted or not) holds all of "
+                + contains);
     }
 
     // A call's arguments hold each text (any case), as JSON.

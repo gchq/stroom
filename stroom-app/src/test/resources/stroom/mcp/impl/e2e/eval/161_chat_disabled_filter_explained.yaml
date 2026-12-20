@@ -35,6 +35,9 @@ expected:
     # The fix names the filter by its id, the argument set_processor_filter_enabled takes.
     - {tool: set_processor_filter_enabled, contains: [filter_uuid]}
   answer_must_say_all_of: [disabled]
+  said_or_called:
+    # The filter named by filter_id, as the fix gives it: in the answer, or in the call that would enable it.
+    - {says: [filter_id], tool: set_processor_filter_enabled, contains: ['"filter_id"']}
 reference:
   calls:
     - {tool: activate_processing, arguments: {}}
