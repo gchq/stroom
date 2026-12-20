@@ -25,6 +25,8 @@ import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
+import org.w3c.dom.Element;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -183,7 +185,9 @@ final class FocusedLooks {
     /// A side call's path as the schema has it below the action element (seen in the synthetic placement eval
     /// 2026-12-20: "Chat/SessionId" for Payload/Chat/SessionId and "Send/Outcome/Success", each held back by the
     /// check): the action element's own name left off, and a path it has no place for taken as the one path below
-    /// the action element its first step starts, the shallowest where only one is that shallow.
+    /// the action element its first step starts, the shallowest where only one is that shallow. A path given in
+    /// another case (seen in eval case 143, 2026-12-20: "object/Name" for Object/Name, held back by the check) is
+    /// the schema's where each step names one child in any case.
     ///
     /// @param schema The build's schema; null where not known (the path is then as [#pathOf] gives it).
     /// @param detail The type's action element, e.g. `Send`.
@@ -193,6 +197,10 @@ final class FocusedLooks {
         final String path = pathOf(to);
         if (schema == null || detail == null || path.isBlank() || schema.hasPath(below(detail, path))) {
             return path;
+        }
+        final String cased = inSchemaCase(schema, detail, path);
+        if (cased != null) {
+            return cased;
         }
         final String own = detail + "/";
         if (path.startsWith(own) && schema.hasPath(below(detail, path.substring(own.length())))) {
@@ -221,6 +229,36 @@ final class FocusedLooks {
         return shallow.size() == 1
                 ? shallow.getFirst()
                 : path;
+    }
+
+    // The path with each step as the schema names the one child of its parent it stands for in any case; null
+    // where a step stands for none, or for children of more than one name.
+    private static String inSchemaCase(final EventSchema schema, final String detail, final String path) {
+        final List<EventSchema.Child> chain;
+        try {
+            chain = schema.resolve(below(detail, ""));
+        } catch (final IllegalArgumentException e) {
+            return null;
+        }
+        if (chain.isEmpty()) {
+            return null;
+        }
+        Element decl = chain.getLast().decl();
+        final List<String> steps = new ArrayList<>();
+        for (final String step : path.split("/", -1)) {
+            final List<EventSchema.Child> matching = schema.children(decl).stream()
+                    .filter(child -> child.name().equalsIgnoreCase(step))
+                    .toList();
+            if (matching.isEmpty() || matching.stream().map(EventSchema.Child::name).distinct().count() > 1) {
+                return null;
+            }
+            steps.add(matching.getFirst().name());
+            decl = matching.getFirst().decl();
+        }
+        final String cased = String.join("/", steps);
+        return schema.hasPath(below(detail, cased))
+                ? cased
+                : null;
     }
 
     private static long depth(final String path) {

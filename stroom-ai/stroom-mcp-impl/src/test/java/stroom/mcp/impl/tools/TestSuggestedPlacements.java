@@ -181,6 +181,17 @@ class TestSuggestedPlacements {
     }
 
     @Test
+    void aPathGivenInAnotherCaseIsTheSchemasWhereEachStepNamesOneChild() {
+        // Seen in eval case 143 (2026-12-20): the look's "object/Name" for Object/Name, held back by the check as no
+        // child of Authorise, and the team's three placements with it.
+        assertThat(FocusedLooks.pathUnder(SCHEMA, "Authorise", "object/Name")).isEqualTo("Object/Name");
+        assertThat(FocusedLooks.pathUnder(SCHEMA, "Authenticate", "outcome/SUCCESS")).isEqualTo("Outcome/Success");
+        // One already as the schema has it is left alone, and one with no such child in any case is left as given.
+        assertThat(FocusedLooks.pathUnder(SCHEMA, "Authenticate", "Outcome/Success")).isEqualTo("Outcome/Success");
+        assertThat(FocusedLooks.pathUnder(SCHEMA, "Authenticate", "outcome/Nothing")).isEqualTo("outcome/Nothing");
+    }
+
+    @Test
     void aPlacementIntoATrueOrFalseElementWithNoMapToBeHadIsLeftOut() {
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
                 LOOK, "{\"Result\": \"Outcome/Success\", \"FailureReason\": \"Outcome/Description\"}",
