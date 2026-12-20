@@ -29,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -138,12 +139,12 @@ final class PlacementVetting {
             out.append(":\n");
             for (final Asked one : placements) {
                 out.append("id ").append(one.id()).append(": ").append(one.placement().containsKey("value")
-                        ? "fixed value " + one.placement().get("value")
-                        : "field " + one.placement().get("field")).append(" -> ").append(one.placement().get("path"));
+                        ? "fixed value " + one.placement().get("value") + " -> " + one.placement().get("path")
+                        : "field " + SuggestedPlacements.said(one.placement()));
                 if (one.placement().get("map") != null) {
                     out.append(" by the map ").append(JsonUtil.writeValueAsString(one.placement().get("map"), false));
                 }
-                final List<String> values = values(check, typeId, String.valueOf(one.placement().get("field")));
+                final List<String> values = values(check, typeId, SuggestedPlacements.fieldOf(one.placement()));
                 if (!values.isEmpty()) {
                     out.append("; values: ").append(String.join(", ", values));
                 }
@@ -158,21 +159,30 @@ final class PlacementVetting {
         final CatalogueCheckResult.Typing typing = check == null || check.typing() == null
                 ? null
                 : check.typing().get(typeId);
-        if (typing == null) {
+        if (typing == null || field == null) {
             return List.of();
         }
         final List<String> held = typing.values().get(field);
         if (held != null && !held.isEmpty()) {
             return held.stream().limit(MOST_VALUES_SAID).map(PlacementVetting::quoted).toList();
         }
+        if (typing.toAccount() == null) {
+            return List.of();
+        }
+        // A list: what its items hold (their keys, or its pairs' names), as the look was told it.
+        final Optional<String> list = typing.toAccount().arrays().stream()
+                .filter(line -> line.startsWith(field + ": "))
+                .map(line -> line.substring(field.length() + 2).split(" — ", 2)[0])
+                .findFirst();
+        if (list.isPresent()) {
+            return List.of(list.get());
+        }
         // A field the check keeps no values of: its line as the look was told it (its count and an example).
-        return typing.toAccount() == null
-                ? List.of()
-                : typing.toAccount().data().stream()
-                        .filter(line -> line.startsWith(field + " ("))
-                        .map(line -> line.substring(field.length()).strip())
-                        .limit(1)
-                        .toList();
+        return typing.toAccount().data().stream()
+                .filter(line -> line.startsWith(field + " ("))
+                .map(line -> line.substring(field.length()).strip())
+                .limit(1)
+                .toList();
     }
 
     private static String quoted(final String value) {

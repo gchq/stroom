@@ -1261,6 +1261,49 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void theLooksGroupOverAListsItemsAndPairByNameAreAppliedForTheAgent() {
+        // Case 143 (2026-12-20): a team's members and an inbox rule's name, held in lists, stayed Data.
+        final TranslationInputs inputs = Mockito.mock(TranslationInputs.class);
+        final TranslationInputs.At at = new TranslationInputs.At("hand-pipeline", "translationFilter");
+        Mockito.when(inputs.forBuild(BUILD)).thenReturn(Optional.of(at));
+        final List<Map<String, Object>> records = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            records.add(Map.of("kind", "signin", "user", "user" + i,
+                    "Groups", List.of(Map.of("Name", "Admins", "Id", "g1"), Map.of("Name", "Ops", "Id", "g2")),
+                    "Settings", List.of(Map.of("Name", "Reason", "Value", "bad password " + i),
+                            Map.of("Name", "Mode", "Value", "strict"))));
+        }
+        Mockito.when(inputs.texts(Mockito.any(), Mockito.eq(at), Mockito.eq(List.of(7L)), Mockito.anyInt()))
+                .thenReturn(Map.of(7L, new TranslationInputText.Text(ToolJson.dumps(records),
+                        TranslationInputText.Format.JSON, 1)));
+        tool.setTranslationInputs(() -> inputs);
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("list model", question ->
+                question.system().startsWith("You place")
+                        ? "{\"Groups\": {\"each\": \"AddGroups/Group\", \"fields\": {\"Name\": \"Name\", "
+                          + "\"Id\": \"Id\"}}, \"Settings\": {\"pairs\": {\"Reason\": \"Outcome/Description\"}}}"
+                        : "{}");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "reading",
+                Map.of("input", "json"), "proposals", List.of(Map.of("op", "add", "type_id", "Authorise-Groups",
+                        "title", "Groups granted", "description", "A user was granted groups", "event_detail",
+                        "Authorise", "action", "Modify", "basis", "agent_knowledge", "confidence", "high",
+                        "recognised_by", List.of(Map.of("when", List.of(Map.of("field", "kind", "equals",
+                                "signin")), "names", List.of()))))),
+                withSideCalls(sideCalls));
+
+        assertThat(checked).as("checked: %s", checked).containsEntry("recorded", true);
+        assertThat(map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW)).get("applied"))
+                .as(String.valueOf(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW)))
+                .isEqualTo(List.of("Authorise-Groups: Groups[] -> AddGroups/Group (Name -> Name, Id -> Id)",
+                        "Authorise-Groups: Settings[Reason] -> Outcome/Description"));
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authorise-Groups").placements())
+                .anySatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "AddGroups/Group")
+                        .containsEntry("for_each", Map.of("array", "Groups")))
+                .anySatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description")
+                        .containsKey("pair"));
+    }
+
+    @Test
     void aTimelineRoleOutsideTheRolesIsRefused() {
         propose(List.of(type("Export-Report", "Export", "high", "export")));
 

@@ -65,7 +65,10 @@ final class FocusedLooks {
             + "with one JSON object and nothing else: each field, by its name as given, to the path below the action "
             + "element where it goes (e.g. \"User/Id\", \"Outcome/Success\"), or \"Data\"; where the element takes set "
             + "values (true or false, a listed value), {\"path\": ..., \"map\": {<the field's value>: <the "
-            + "element's>, ...}} instead.";
+            + "element's>, ...}} instead. A field under Lists: where its items have fields of their own, {\"each\": "
+            + "<the element written once per item>, \"fields\": {<item key>: <path below that element>, ...}}; "
+            + "where it is a name/value list, {\"pairs\": {<pair name>: <path>, ...}}; keys and pairs left out stay "
+            + "Data.";
 
     private FocusedLooks() {
     }
@@ -107,12 +110,13 @@ final class FocusedLooks {
         final List<String> open = new ArrayList<>();
         looked.forEach((typeId, placed) -> {
             final Map<String, String> paths = new LinkedHashMap<>();
-            placed.forEach((field, to) -> {
-                if (!setAside(setAside, typeId, pathOf(to))) {
-                    paths.put(field, pathOf(to));
-                    open.add(typeId + ": " + field + " -> " + pathOf(to));
+            placed.forEach((field, to) -> asPlacements(field, to).forEach(placement -> {
+                final String path = String.valueOf(placement.get("path"));
+                if (!setAside(setAside, typeId, path)) {
+                    paths.put(SuggestedPlacements.reads(placement), path);
+                    open.add(typeId + ": " + SuggestedPlacements.said(placement));
                 }
-            });
+            }));
             if (!paths.isEmpty()) {
                 byType.put(typeId, paths);
             }
@@ -156,20 +160,95 @@ final class FocusedLooks {
                                                             final Catalogue catalogue,
                                                             final CatalogueCheckResult check) {
         final Map<String, List<Map<String, Object>>> out = new LinkedHashMap<>();
-        looked(sideCalls, build, catalogue, check).forEach((typeId, placed) -> placed.forEach((field, to) -> {
-            final Map<String, Object> placement = new LinkedHashMap<>();
-            placement.put("path", pathOf(to));
-            placement.put("field", field);
-            if (to instanceof final Map<?, ?> given && given.get("map") instanceof final Map<?, ?> map
-                && !map.isEmpty()) {
-                // A map's values as strings, as a placement takes them: a model answers true for "true" (seen in an
-                // eval run, 2026-12-19: each such placement refused, "map.Success: Input should be a valid string").
-                final Map<String, String> asText = new LinkedHashMap<>();
-                map.forEach((from, value) -> asText.put(String.valueOf(from), String.valueOf(value)));
-                placement.put("map", asText);
+        looked(sideCalls, build, catalogue, check).forEach((typeId, placed) -> placed.forEach((field, to) ->
+                out.computeIfAbsent(typeId, key -> new ArrayList<>()).addAll(asPlacements(field, to))));
+        return out;
+    }
+
+    /// @param field The field the look was asked about.
+    /// @param to    Where it places it: a path, `{path, map}`, a list's items `{each, fields}` or a name/value
+    ///              list's pairs `{pairs}`.
+    /// @return The placements it makes, each its path below the action element: `{path, field}` (and `map` where it
+    ///         gave one); a group over the list's items, `{path, for_each: {array}, fields: [{path, field}]}`; or a
+    ///         pair each, `{path, pair: {list, name}}`. None where it keeps the field as Data or can't be read.
+    static List<Map<String, Object>> asPlacements(final String field, final Object to) {
+        if (to instanceof final Map<?, ?> given && given.containsKey("each")) {
+            return group(field, given);
+        }
+        if (to instanceof final Map<?, ?> given && given.containsKey("pairs")) {
+            return pairs(field, given.get("pairs"));
+        }
+        final String path = pathOf(to);
+        if (!placed(path)) {
+            return List.of();
+        }
+        final Map<String, Object> placement = new LinkedHashMap<>();
+        placement.put("path", path);
+        placement.put("field", field);
+        if (to instanceof final Map<?, ?> given && given.get("map") instanceof final Map<?, ?> map
+            && !map.isEmpty()) {
+            // A map's values as strings, as a placement takes them: a model answers true for "true" (seen in an
+            // eval run, 2026-12-19: each such placement refused, "map.Success: Input should be a valid string").
+            final Map<String, String> asText = new LinkedHashMap<>();
+            map.forEach((from, value) -> asText.put(String.valueOf(from), String.valueOf(value)));
+            placement.put("map", asText);
+        }
+        return List.of(placement);
+    }
+
+    // Whether a path the look gives places its field (not Data, not nothing).
+    private static boolean placed(final String path) {
+        return !path.isBlank() && !DATA.equalsIgnoreCase(path) && !"null".equals(path);
+    }
+
+    // A group over the list's items, the element written once per item holding each key placed (a key's path given
+    // in full read below the group's element); none where no key is placed.
+    private static List<Map<String, Object>> group(final String field, final Map<?, ?> given) {
+        final String each = pathOf(given.get("each"));
+        if (!placed(each) || !(given.get("fields") instanceof final Map<?, ?> keys)) {
+            return List.of();
+        }
+        final List<Map<String, Object>> fields = new ArrayList<>();
+        keys.forEach((key, leaf) -> {
+            final String path = pathOf(leaf);
+            final String below = path.startsWith(each + "/")
+                    ? path.substring(each.length() + 1)
+                    : path;
+            if (placed(below)) {
+                final Map<String, Object> one = new LinkedHashMap<>();
+                one.put("path", below);
+                one.put("field", String.valueOf(key));
+                fields.add(one);
             }
-            out.computeIfAbsent(typeId, key -> new ArrayList<>()).add(placement);
-        }));
+        });
+        if (fields.isEmpty()) {
+            return List.of();
+        }
+        final Map<String, Object> placement = new LinkedHashMap<>();
+        placement.put("path", each);
+        placement.put("for_each", new LinkedHashMap<>(Map.of("array", field)));
+        placement.put("fields", fields);
+        return List.of(placement);
+    }
+
+    // A placement for each pair placed, read by its name.
+    private static List<Map<String, Object>> pairs(final String field, final Object given) {
+        if (!(given instanceof final Map<?, ?> byName)) {
+            return List.of();
+        }
+        final List<Map<String, Object>> out = new ArrayList<>();
+        byName.forEach((name, to) -> {
+            final String path = pathOf(to);
+            if (placed(path)) {
+                final Map<String, Object> placement = new LinkedHashMap<>();
+                placement.put("path", path);
+                final Map<String, Object> pair = new LinkedHashMap<>();
+                pair.put("list", field);
+                pair.put("name", String.valueOf(name));
+                placement.put("pair", pair);
+                out.add(placement);
+            }
+        });
         return out;
     }
 
@@ -330,6 +409,16 @@ final class FocusedLooks {
                    + "values to the element's values. A field with no element that fits stays as Data.\n\n"
                    + "Fields (each with how many of the type's records hold it, and its values):\n");
         toAccount.data().forEach(line -> out.append("- ").append(line).append('\n'));
+        // The lists as the check words them, with their items' keys or their pairs' names (case 143, 2026-12-20:
+        // without them the look placed a team's members flat, or nothing, and their values stayed Data).
+        final List<String> lists = toAccount.arrays().stream()
+                .filter(line -> !line.contains(": an old/new list"))
+                .map(line -> line.split(" — ", 2)[0])
+                .toList();
+        if (!lists.isEmpty()) {
+            out.append("\nLists (fields whose values are lists of things):\n");
+            lists.forEach(line -> out.append("- ").append(line).append('\n'));
+        }
         return out.toString();
     }
 
@@ -363,10 +452,7 @@ final class FocusedLooks {
         }
         for (final String field : fields) {
             final Object to = answer.get(field);
-            final String path = to == null
-                    ? null
-                    : pathOf(to);
-            if (path != null && !path.isBlank() && !DATA.equalsIgnoreCase(path) && !"null".equals(path)) {
+            if (to != null && !asPlacements(field, to).isEmpty()) {
                 out.put(field, to);
             }
         }

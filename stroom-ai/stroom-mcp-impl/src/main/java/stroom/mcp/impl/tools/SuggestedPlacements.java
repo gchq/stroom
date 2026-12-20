@@ -16,7 +16,9 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ModelSideCalls;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.EventType;
@@ -175,6 +177,7 @@ final class SuggestedPlacements {
                 final Map<String, Object> placement = new LinkedHashMap<>(given);
                 placement.put("path", path);
                 if (!written.contains(path) && !byPath.containsKey(path)
+                    && leaves(placement).stream().noneMatch(written::contains)
                     && mapped(sideCalls, build, typeId, detail, placement, schema,
                         valuesOf(check, typeId, placement))) {
                     byPath.put(path, placement);
@@ -186,9 +189,7 @@ final class SuggestedPlacements {
                 change.put("op", CHANGE);
                 change.put("type_id", typeId);
                 change.put("placements", List.of(placement));
-                out.add(new Suggested(change, typeId + ": " + (placement.containsKey(VALUE)
-                        ? "the fixed value " + placement.get(VALUE)
-                        : placement.get("field")) + " -> " + placement.get("path"), origin(placement,
+                out.add(new Suggested(change, typeId + ": " + said(placement), origin(placement,
                         pathsByField(looked.get(typeId), schema, detail),
                         pathsByField(moved.get(typeId), schema, detail))));
             });
@@ -204,7 +205,7 @@ final class SuggestedPlacements {
         if (placement.containsKey(VALUE)) {
             return "review: fixed value";
         }
-        final String field = String.valueOf(placement.get("field"));
+        final String field = reads(placement);
         final String path = String.valueOf(placement.get("path"));
         final String look = byLook.get(field);
         final String review = byReview.get(field);
@@ -224,7 +225,7 @@ final class SuggestedPlacements {
                                                     final String detail) {
         final Map<String, String> out = new HashMap<>();
         if (placements != null) {
-            placements.forEach(placement -> out.putIfAbsent(String.valueOf(placement.get("field")),
+            placements.forEach(placement -> out.putIfAbsent(reads(placement),
                     FocusedLooks.pathUnder(schema, detail, placement.get("path"))));
         }
         return out;
@@ -285,6 +286,13 @@ final class SuggestedPlacements {
             // A fixed value: only true or false, into an element that takes just those.
             return takes.filter(TRUE_OR_FALSE::equals).isPresent();
         }
+        if (placement.containsKey(Placement.PAIR)) {
+            // No value map for a pair in this version: one into an element taking set values is left out.
+            return takes.isEmpty();
+        }
+        if (placement.containsKey(Placement.FOR_EACH)) {
+            return groupFieldsFree(typeId, detail, placement, schema);
+        }
         if (takes.isEmpty() || covers(placement, values)) {
             return true;
         }
@@ -297,6 +305,83 @@ final class SuggestedPlacements {
         }
         placement.putAll(map.get());
         return true;
+    }
+
+    // A group's fields left with those whose element takes any value (no value map for a group's field in this
+    // version); whether any is left.
+    private static boolean groupFieldsFree(final String typeId,
+                                           final String detail,
+                                           final Map<String, Object> placement,
+                                           final EventSchema schema) {
+        final String path = String.valueOf(placement.get("path"));
+        final List<Map<String, Object>> free = new ArrayList<>();
+        for (final Map<String, Object> field : JsonValues.maps(placement.get(Placement.FIELDS))) {
+            try {
+                final List<EventSchema.Child> chain = schema.resolve("EventDetail/" + detail + "/" + path + "/"
+                                                                     + field.get("path"));
+                if (chain.isEmpty() || setValues(chain.getLast().decl(), schema).isEmpty()) {
+                    free.add(field);
+                }
+            } catch (final RuntimeException e) {
+                // A path the schema doesn't have: left for the check to refuse, and said there.
+                LOGGER.debug("No element at {}/{} for {}: {}", path, field.get("path"), typeId, e.getMessage());
+                free.add(field);
+            }
+        }
+        placement.put(Placement.FIELDS, free);
+        return !free.isEmpty();
+    }
+
+    /// @param placement A suggested placement.
+    /// @return What it reads, telling it apart from the type's other suggestions: its field; a group's list with
+    ///         `[]` (`event.Members[]`); a pair's list with its name (`event.Parameters[Name]`).
+    static String reads(final Map<String, Object> placement) {
+        if (placement.get(Placement.FOR_EACH) instanceof final Map<?, ?> forEach) {
+            return forEach.get("array") + "[]";
+        }
+        if (placement.get(Placement.PAIR) instanceof final Map<?, ?> pair) {
+            return pair.get("list") + "[" + pair.get("name") + "]";
+        }
+        return String.valueOf(placement.get(Placement.FIELD));
+    }
+
+    /// @param placement A suggested placement.
+    /// @return The field of the records it reads: its field, a group's list or a pair's list; null for a fixed
+    ///         value.
+    static String fieldOf(final Map<String, Object> placement) {
+        if (placement.get(Placement.FOR_EACH) instanceof final Map<?, ?> forEach) {
+            return ToolText.str(forEach.get("array"));
+        }
+        if (placement.get(Placement.PAIR) instanceof final Map<?, ?> pair) {
+            return ToolText.str(pair.get("list"));
+        }
+        return ToolText.str(placement.get(Placement.FIELD));
+    }
+
+    /// @param placement A suggested placement.
+    /// @return It said: `<field> -> <path>`, `the fixed value <value> -> <path>`, a pair's
+    ///         `event.Parameters[Name] -> Configuration/Name`, or a group's with its fields,
+    ///         `event.Members[] -> Add/User (UPN -> EmailAddress, DisplayName -> Name)`.
+    static String said(final Map<String, Object> placement) {
+        final String head = (placement.containsKey(VALUE)
+                ? "the fixed value " + placement.get(VALUE)
+                : reads(placement)) + " -> " + placement.get("path");
+        if (!placement.containsKey(Placement.FOR_EACH)) {
+            return head;
+        }
+        return head + " (" + String.join(", ", JsonValues.maps(placement.get(Placement.FIELDS)).stream()
+                .map(field -> field.get("field") + " -> " + field.get("path"))
+                .toList()) + ")";
+    }
+
+    // A group's leaves below the action element (its element's path and each field's); none for another placement.
+    private static List<String> leaves(final Map<String, Object> placement) {
+        if (!placement.containsKey(Placement.FOR_EACH)) {
+            return List.of();
+        }
+        return JsonValues.maps(placement.get(Placement.FIELDS)).stream()
+                .map(field -> placement.get("path") + "/" + field.get("path"))
+                .toList();
     }
 
     /// @param mapping A placement, or a value map's answer: its `map` and `default`.

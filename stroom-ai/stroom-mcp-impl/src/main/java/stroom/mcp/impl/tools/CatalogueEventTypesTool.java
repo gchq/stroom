@@ -1496,7 +1496,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             toCheck.forEach(one -> checking.put(one.suggested().key(), Map.of(
                     "placement", one.suggested().said(),
                     WHY, one.why(),
-                    FIELD, Objects.requireNonNullElse(ToolText.str(one.suggested().placement().get(FIELD)), ""),
+                    FIELD, Objects.requireNonNullElse(SuggestedPlacements.fieldOf(one.suggested().placement()), ""),
                     REQUIRED, one.required())));
             confirmingNow.put(PLACEMENTS_TO_CHECK, checking);
         }

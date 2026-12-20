@@ -47,6 +47,12 @@ class TestSuggestedPlacements {
     private static final EventSchema SCHEMA = schema();
     private static final List<String> DATA = List.of("Result (10/10, e.g. 'Failed')",
             "FailureReason (10/10, e.g. 'Unknown user name or bad password.')");
+    private static final List<String> LISTED = List.of("Groups (10/10, e.g. 'Adminsg1')",
+            "Settings (10/10, e.g. 'Reasonbad password')", "Changes (10/10, e.g. 'ModeOldNew')");
+    private static final List<String> LISTS = List.of(
+            "Groups: items with Name, Id, Kind — a for_each group on an element the schema repeats types each",
+            "Changes: an old/new list (old values in OldValue, new in NewValue, by the keys' names); properties: Mode",
+            "Settings: a name/value list; names: Reason (10), Ok (10), Mode (10) — its pairs are Data");
 
     @Test
     void aPlacementIntoATrueOrFalseElementIsAppliedWithTheMapASideCallGives() {
@@ -189,6 +195,47 @@ class TestSuggestedPlacements {
         // One already as the schema has it is left alone, and one with no such child in any case is left as given.
         assertThat(FocusedLooks.pathUnder(SCHEMA, "Authenticate", "Outcome/Success")).isEqualTo("Outcome/Success");
         assertThat(FocusedLooks.pathUnder(SCHEMA, "Authenticate", "outcome/Nothing")).isEqualTo("outcome/Nothing");
+    }
+
+    @Test
+    void aListsItemsAreSuggestedAsAGroupAndANameValueListsPairsByName() {
+        // Case 143 (2026-12-20): told the lists, the look places their items' keys or their pairs; without them it
+        // placed a team's members flat (held back) or nothing, and the values stayed Data.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"Groups\": {\"each\": \"Group\", \"fields\": {\"Name\": \"Group/Name\", \"Id\": \"Id\", "
+                      + "\"Kind\": \"Data\"}}, \"Settings\": {\"pairs\": {\"Reason\": \"Outcome/Description\", "
+                      + "\"Ok\": \"Outcome/Success\", \"Mode\": \"Data\"}}}",
+                VET, "[]"));
+
+        final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-lists",
+                catalogue(), check(LISTED, Map.of(), LISTS), SCHEMA);
+
+        assertThat(vetted.applied()).extracting(SuggestedPlacements.Suggested::said).containsExactly(
+                TYPE_ID + ": Groups[] -> Group (Name -> Name, Id -> Id)",
+                // A pair into a true or false element is left out: no value map for a pair yet.
+                TYPE_ID + ": Settings[Reason] -> Outcome/Description");
+        assertThat(vetted.applied().getFirst().placement()).isEqualTo(Map.of("path", "Group", "for_each",
+                Map.of("array", "Groups"), "fields", List.of(Map.of("path", "Name", "field", "Name"),
+                        Map.of("path", "Id", "field", "Id"))));
+        assertThat(vetted.applied().getLast().placement()).isEqualTo(Map.of("path", "Outcome/Description", "pair",
+                Map.of("list", "Settings", "name", "Reason")));
+        // The look is told the lists as the check words them, without the agent's hints, old/new lists left out.
+        assertThat(sideCalls.questions(LOOK)).singleElement().asString()
+                .contains("Lists (fields whose values are lists of things):\n- Groups: items with Name, Id, Kind\n"
+                          + "- Settings: a name/value list; names: Reason (10), Ok (10), Mode (10)\n")
+                .doesNotContain("for_each", "old/new");
+        // The vetting sees a group whole, with what its items hold.
+        assertThat(sideCalls.questions(VET)).singleElement().asString()
+                .contains("field Groups[] -> Group (Name -> Name, Id -> Id); values: items with Name, Id, Kind");
+    }
+
+    @Test
+    void aGroupOverAnElementTheTypeWritesIsNotSuggested() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"Groups\": {\"each\": \"Group\", \"fields\": {\"Name\": \"Name\", \"Id\": \"Id\"}}}"));
+
+        assertThat(SuggestedPlacements.of(sideCalls, "build-lists-written", catalogue(List.of(Map.of("path",
+                "Group/Id", "field", "GroupId"))), check(LISTED, Map.of(), LISTS), SCHEMA)).isEmpty();
     }
 
     @Test
@@ -369,8 +416,14 @@ class TestSuggestedPlacements {
     }
 
     private static CatalogueCheckResult check(final List<String> data, final Map<String, List<String>> values) {
+        return check(data, values, List.of());
+    }
+
+    private static CatalogueCheckResult check(final List<String> data,
+                                              final Map<String, List<String>> values,
+                                              final List<String> lists) {
         final CatalogueCheckResult.DataToAccount toAccount = new CatalogueCheckResult.DataToAccount(data, List.of(),
-                List.of(), "Authenticate", List.of("Outcome (Success, Reason, Description)"), Map.of());
+                lists, "Authenticate", List.of("Outcome (Success, Reason, Description)"), Map.of());
         return new CatalogueCheckResult(Map.of(), List.of(), CatalogueCheckResult.Uncatalogued.NONE,
                 CatalogueCheckResult.Unparsed.NONE, List.of(), List.of(), List.of(), List.of(), List.of(),
                 Map.of(TYPE_ID, new CatalogueCheckResult.Typing(0, data.size(), Map.of(), 0, toAccount, values)));
