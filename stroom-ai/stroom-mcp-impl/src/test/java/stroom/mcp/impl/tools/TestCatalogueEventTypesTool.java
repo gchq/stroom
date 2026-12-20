@@ -1263,10 +1263,15 @@ class TestCatalogueEventTypesTool {
         Mockito.when(inputs.forBuild(BUILD)).thenReturn(Optional.of(at));
         final List<Map<String, Object>> records = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
-            records.add(Map.of("kind", "signin", "user", "user" + i,
-                    "Groups", List.of(Map.of("Name", "Admins", "Id", "g1"), Map.of("Name", "Ops", "Id", "g2")),
-                    "Settings", List.of(Map.of("Name", "Reason", "Value", "bad password " + i),
-                            Map.of("Name", "Mode", "Value", "strict"))));
+            // In the order a source writes its fields (Map.of's order changes from one run to the next, and the
+            // look's placements follow the records' field order).
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("kind", "signin");
+            record.put("user", "user" + i);
+            record.put("Groups", List.of(Map.of("Name", "Admins", "Id", "g1"), Map.of("Name", "Ops", "Id", "g2")));
+            record.put("Settings", List.of(Map.of("Name", "Reason", "Value", "bad password " + i),
+                    Map.of("Name", "Mode", "Value", "strict")));
+            records.add(record);
         }
         Mockito.when(inputs.texts(Mockito.any(), Mockito.eq(at), Mockito.eq(List.of(7L)), Mockito.anyInt()))
                 .thenReturn(Map.of(7L, new TranslationInputText.Text(ToolJson.dumps(records),
