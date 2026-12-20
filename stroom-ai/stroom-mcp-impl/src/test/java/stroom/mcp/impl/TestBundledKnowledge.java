@@ -43,10 +43,12 @@ class TestBundledKnowledge {
 
     // A word that looks like a tool's name: snake_case, a known verb first.
     private static final Pattern TOOL_LIKE = Pattern.compile("\\b([a-z]+_[a-z_]+)\\b");
-    private static final Set<String> VERBS = Set.of("find", "get", "list", "describe", "create", "update", "copy",
+    // The first words of tool names Stroom no longer has, or never had, that hints might still use: with the first
+    // word of every tool's name (toolNames), the words a tool-like word starts with.
+    private static final Set<String> OTHER_VERBS = Set.of("find", "get", "list", "describe", "create", "update", "copy",
             "set", "build", "check", "validate", "step", "compare", "profile", "upload", "record", "start", "write",
             "promote", "reprocess", "wait", "summarise", "survey", "locate", "read", "run", "propose", "draft", "test",
-            "processing", "onboard", "index", "evaluate", "fix", "generate");
+            "processing", "onboard", "index", "evaluate", "fix", "generate", "classify");
     // Words that look like tool names (snake_case, a known verb first) but are not tools: arguments, result fields,
     // settings and the like.
     private static final Set<String> NOT_TOOLS = Set.of("data_splitter", "record_start", "record_end",
@@ -76,7 +78,11 @@ class TestBundledKnowledge {
             "start_detail", "end_detail", "start_ref", "end_ref",
             // Chat tools' arguments: read_file's; the activity tools' (gantt_chart's start_event, activity_timeline's
             // read_events_xml, run_anyway on several).
-            "start_line", "start_event", "read_events_xml", "run_anyway");
+            "start_line", "start_event", "read_events_xml", "run_anyway",
+            // Words that start as a tool does (save_, review_, stream_, document_, search_, server_): arguments,
+            // result keys, an id, an Elasticsearch field type and a naming example.
+            "save_as", "review_id", "stream_id", "stream_coverage", "document_missing_fields", "search_as_you_type",
+            "server_node");
     // Tool names Stroom doesn't have, though hints once named them: Stroom's built-in tools do their work.
     private static final List<String> MERGED = List.of("find_documents", "describe_document", "find_streams",
             "describe_stream", "read_stream", "find_events", "describe_pipeline", "survey_index");
@@ -237,9 +243,13 @@ class TestBundledKnowledge {
 
     // Each text's tool-like words that are no tool's name, by where the text is.
     private static Map<String, Set<String>> unknownTools(final Map<String, String> texts, final Set<String> names) {
+        final Set<String> verbs = new TreeSet<>(OTHER_VERBS);
+        names.stream()
+                .filter(name -> name.contains("_"))
+                .forEach(name -> verbs.add(name.substring(0, name.indexOf('_'))));
         final Map<String, Set<String>> unknown = new TreeMap<>();
         texts.forEach((where, text) -> {
-            final Set<String> words = toolLike(text);
+            final Set<String> words = toolLike(text, verbs);
             words.removeAll(names);
             if (!words.isEmpty()) {
                 unknown.put(where, words);
@@ -248,14 +258,14 @@ class TestBundledKnowledge {
         return unknown;
     }
 
-    private static Set<String> toolLike(final String text) {
+    private static Set<String> toolLike(final String text, final Set<String> verbs) {
         final Set<String> words = new TreeSet<>();
         final Matcher matcher = TOOL_LIKE.matcher(text == null
                 ? ""
                 : text);
         while (matcher.find()) {
             final String word = matcher.group(1);
-            if (VERBS.contains(word.substring(0, word.indexOf('_'))) && !NOT_TOOLS.contains(word)) {
+            if (verbs.contains(word.substring(0, word.indexOf('_'))) && !NOT_TOOLS.contains(word)) {
                 words.add(word);
             }
         }
