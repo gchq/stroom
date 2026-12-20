@@ -37,6 +37,7 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
                                             + "<data name=\"time\" value=\"2026-09-28T10:00:00.000Z\"/>"
                                             + "<data name=\"action\" value=\"x\"/>";
     private static final String DATA_TAIL = "</record></records>";
+    private static final String HELD_XML = "&lt;msg&gt;&lt;sender&gt;a@example.org&lt;/sender&gt;&lt;/msg&gt;";
 
     @Test
     void aRecordsOwnFieldIsUnreadThoughANestedReadSharesItsName() {
@@ -244,6 +245,110 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
     }
 
     @Test
+    void xmlADataSplitterFieldHoldsReadByItsNodesIsNotLogged() {
+        // External report of 2026-12-20: a CSV column held as XML (xml_fields), read through its nodes
+        // (payload/msg/sender), was logged as read by no rule, so a correct parse got an Error stream.
+        final String payload = "&lt;msg&gt;&lt;sender&gt;alice@example.org&lt;/sender&gt;"
+                               + "&lt;subj&gt;Status&lt;/subj&gt;&lt;/msg&gt;";
+        assertThat(run(heldXmlDataMapping(), DATA_HEAD + "<data name=\"payload\" value=\"" + payload + "\"/>"
+                + DATA_TAIL)).isEmpty();
+    }
+
+    @Test
+    void xmlADataSplitterFieldHoldsIsLoggedWhenNoRuleReadsBelowIt() {
+        // Declared in xml_fields but read by no rule: the column itself is logged.
+        final List<String> logged = run(mapping(with("common", BASE.subList(0, 5), "xml_fields", List.of("payload"),
+                        "events", List.of(unknown(List.of(
+                                entry("""
+                                        {"path": "EventDetail/TypeId", "field": "action"}"""),
+                                entry("""
+                                        {"path": "EventDetail/Unknown/Data", "data_name": "a",
+                                         "field": "action"}""")))))),
+                DATA_HEAD + "<data name=\"payload\" value=\"&lt;msg&gt;&lt;subj&gt;s&lt;/subj&gt;&lt;/msg&gt;\"/>"
+                + DATA_TAIL);
+
+        assertThat(logged).containsExactly("payload");
+    }
+
+    @Test
+    void xmlADataSplitterFieldHoldsThatIsNotXmlIsLoggedWhole() {
+        // Decided by the user 2026-12-20: as held JSON that isn't JSON is, nothing can read it.
+        assertThat(run(heldXmlDataMapping(), DATA_HEAD + "<data name=\"payload\" value=\"not xml\"/>" + DATA_TAIL))
+                .containsExactly("payload");
+    }
+
+    @Test
+    void xmlNestedDataHoldsReadByItsNodesIsNotLogged() {
+        assertThat(run(mapping(with("common", BASE.subList(0, 5), "xml_fields", List.of("grp/payload"),
+                        "events", List.of(unknown(List.of(
+                                entry("""
+                                        {"path": "EventDetail/TypeId", "field": "action"}"""),
+                                entry("""
+                                        {"path": "EventDetail/Unknown/Data", "data_name": "from",
+                                         "field": "grp/payload/msg/sender"}"""),
+                                entry("""
+                                        {"path": "EventDetail/Unknown/Data", "data_name": "other",
+                                         "field": "grp/other"}""")))))),
+                DATA_HEAD + "<data name=\"grp\"><data name=\"payload\" value=\"" + HELD_XML + "\"/>"
+                + "<data name=\"other\" value=\"o\"/></data>" + DATA_TAIL)).isEmpty();
+    }
+
+    @Test
+    void xmlAJsonRecordsFieldHoldsIsLoggedOnlyWhenItIsNotXml() {
+        final TranslationMapping mapping = jsonMapping(List.of(
+                        entry("""
+                                {"path": "EventDetail/TypeId", "field": "Operation"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "from",
+                                 "field": "Payload/msg/sender"}""")),
+                "xml_fields", List.of("Payload"));
+
+        assertThat(run(mapping, JSON_HEAD + "<string key=\"Operation\">Set</string>"
+                + "<string key=\"Payload\">" + HELD_XML + "</string>" + JSON_TAIL)).isEmpty();
+        assertThat(run(mapping, JSON_HEAD + "<string key=\"Operation\">Set</string>"
+                + "<string key=\"Payload\">not xml</string>" + JSON_TAIL)).containsExactly("Payload");
+    }
+
+    @Test
+    void xmlAKeyOfHeldJsonHoldsReadByItsNodesIsNotLogged() {
+        // Probe of 2026-12-20: Payload.xml, read as Payload.xml/msg/sender, was logged as read by no rule.
+        final TranslationMapping mapping = jsonMapping(List.of(
+                        entry("""
+                                {"path": "EventDetail/TypeId", "field": "Operation"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "uid", "field": "Payload.user"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "from",
+                                 "field": "Payload.xml/msg/sender"}""")),
+                "json_fields", List.of("Payload"), "xml_fields", List.of("Payload.xml"));
+        final String payload = "{\"user\":\"u1\",\"xml\":\"&lt;msg&gt;&lt;sender&gt;a&lt;/sender&gt;&lt;/msg&gt;\""
+                               + ",\"extra\":\"x\"}";
+
+        assertThat(run(mapping, JSON_HEAD + "<string key=\"Operation\">Set</string><string key=\"Payload\">"
+                + payload + "</string>" + JSON_TAIL)).containsExactly("Payload.extra");
+    }
+
+    @Test
+    void xmlAKeyOfJsonADataSplitterFieldHoldsReadByItsNodesIsNotLogged() {
+        // Probe of 2026-12-20: json.payload, read as json.payload/msg/sender, was logged as read by no rule.
+        final List<String> logged = run(mapping(with("common", BASE.subList(0, 5), "json_fields", List.of("json"),
+                        "xml_fields", List.of("json.payload"),
+                        "events", List.of(unknown(List.of(
+                                entry("""
+                                        {"path": "EventDetail/TypeId", "field": "action"}"""),
+                                entry("""
+                                        {"path": "EventDetail/Unknown/Data", "data_name": "user",
+                                         "field": "json.user"}"""),
+                                entry("""
+                                        {"path": "EventDetail/Unknown/Data", "data_name": "from",
+                                         "field": "json.payload/msg/sender"}""")))))),
+                DATA_HEAD + "<data name=\"json\" value=\"{&quot;user&quot;:&quot;u&quot;,&quot;payload&quot;:"
+                + "&quot;&lt;msg&gt;&lt;sender&gt;a&lt;/sender&gt;&lt;/msg&gt;&quot;}\"/>" + DATA_TAIL);
+
+        assertThat(logged).isEmpty();
+    }
+
+    @Test
     void nothingIsLoggedWithLogUnmappedFieldsOff() {
         assertThat(run(jsonMapping(List.of(
                         entry("""
@@ -287,6 +392,20 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
                 "events", List.of(unknown(fields))));
         overrides.addAll(List.of(extra));
         return mapping(with(overrides.toArray()));
+    }
+
+    // Reads action, and payload's sender and subj, payload holding XML.
+    private static TranslationMapping heldXmlDataMapping() {
+        return mapping(with("common", BASE.subList(0, 5), "xml_fields", List.of("payload"),
+                "events", List.of(unknown(List.of(
+                        entry("""
+                                {"path": "EventDetail/TypeId", "field": "action"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "from",
+                                 "field": "payload/msg/sender"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "subject",
+                                 "field": "payload/msg/subj"}"""))))));
     }
 
     // Reads action, SYSCALL/exe and SYSCALL/pid.

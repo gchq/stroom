@@ -3486,7 +3486,15 @@ public final class XsltGenerator {
                                           final String nils,
                                           final Set<String> paths,
                                           final boolean parsesJson) {
-        final Set<String> partly = ReadPaths.partlyRead(paths);
+        final Set<String> heldXml = heldXmlReadBelow(paths);
+        final Set<String> partly = new TreeSet<>(ReadPaths.partlyRead(paths));
+        // A record's own key held as XML, read below it (Payload/msg/sender is one key to partlyRead): checked too,
+        // so one that isn't XML is logged (heldXmlUnchecked).
+        heldXml.stream()
+                .map(JsonFieldNames::keys)
+                .filter(keys -> keys.size() == 1)
+                .map(List::getFirst)
+                .forEach(partly::add);
         if (partly.isEmpty()) {
             return;
         }
@@ -3500,12 +3508,9 @@ public final class XsltGenerator {
         each.addElement(XSL, "variable", "name", "mcp_path", "select", "replace("
                 + spelledKeys("ancestor-or-self::*[@key][. >> $mcp_record]") + ", '^\\.', '')");
         final XmlElement choose = XmlElement.create(XSL, "choose");
+        heldXmlUnchecked(choose, "$mcp_path", ".", heldXml);
         if (parsesJson) {
-            heldJsonUnread(choose, "$mcp_path", nils, JSON_BELOW);
-        }
-        if (!m.xmlFields().isEmpty()) {
-            choose.addElement(XSL, "when", "test", readBelow("$mcp_path", List.of("/")))
-                    .append(new XmlComment(" XML held as text: not checked "));
+            heldJsonUnread(choose, "$mcp_path", nils, JSON_BELOW, heldXml);
         }
         if (choose.children().isEmpty()) {
             logUnread(each, "$mcp_path", JSON_BELOW);
@@ -3545,20 +3550,58 @@ public final class XsltGenerator {
         each.addElement(XSL, "variable", "name", "mcp_path", "select",
                 "string-join(ancestor-or-self::data/normalize-space(@name), '/')");
         final XmlElement choose = each.addElement(XSL, "choose");
+        final Set<String> heldXml = heldXmlReadBelow(paths);
+        heldXmlUnchecked(choose, "$mcp_path", "@value", heldXml);
         if (parsesJson) {
-            heldJsonUnread(choose, "$mcp_path", nilValues, DATA_BELOW);
+            heldJsonUnread(choose, "$mcp_path", nilValues, DATA_BELOW, heldXml);
         }
         choose.addElement(XSL, "when", "test", "data and (" + readBelow("$mcp_path", DATA_BELOW) + ")")
                 .append(new XmlComment(" its data are checked one by one "));
         logUnread(choose.addElement(XSL, "otherwise"), "$mcp_path", DATA_BELOW);
     }
 
+    // The fields held as XML (xml_fields) that some path reads below, at any depth of held fields: each read in part
+    // through its parsed nodes, so not checked as a field no rule reads (external report of 2026-12-20: a CSV column
+    // held as XML, read as payload/msg/sender, was logged as read by no rule, giving a correct parse an Error stream).
+    private Set<String> heldXmlReadBelow(final Set<String> paths) {
+        final Set<String> out = new TreeSet<>();
+        for (final String path : paths) {
+            MappingFacts.HeldField held = MappingFacts.heldField(m.jsonFields(), m.xmlFields(), path);
+            while (held != null) {
+                if (held.xml()) {
+                    out.add(held.field());
+                }
+                held = MappingFacts.heldField(m.jsonFields(), m.xmlFields(), held.field());
+            }
+        }
+        return out;
+    }
+
+    // The one place a field held as XML is left out of the unread checks (the record's keys, a Data Splitter
+    // record's data, the keys of held JSON): where the path is a held XML field some path reads below
+    // ([#heldXmlReadBelow]) and its value parses as XML, its nodes aren't checked (TOOLS.md: one read below as XML
+    // isn't checked). A value that isn't XML falls through to be logged whole, as held JSON that isn't JSON is (decided
+    // by the user 2026-12-20): nothing can read it.
+    private static void heldXmlUnchecked(final XmlElement choose,
+                                         final String path,
+                                         final String value,
+                                         final Set<String> heldXml) {
+        if (heldXml.isEmpty()) {
+            return;
+        }
+        choose.addElement(XSL, "when", "test", path + " = (" + heldXml.stream().map(XPathText::literal)
+                        .collect(Collectors.joining(", ")) + ") and exists(mcp:parse-xml(" + value + "))")
+                .append(new XmlComment(" XML held as text: not checked "));
+    }
+
     // A leaf some path reads below as JSON's keys: the JSON it holds, parsed, each of its leaves checked by its path
-    // below the leaf's; the leaf itself where it holds no JSON.
+    // below the leaf's (a key holding XML some path reads below left out: heldXmlUnchecked); the leaf itself where it
+    // holds no JSON.
     private void heldJsonUnread(final XmlElement choose,
                                 final String path,
                                 final String nils,
-                                final List<String> below) {
+                                final List<String> below,
+                                final Set<String> heldXml) {
         final XmlElement held = choose.addElement(XSL, "when", "test", readBelow(path, JSON_BELOW));
         held.addElement(XSL, "variable", "name", "mcp_held", "select", "mcp:json-to-xml(" + (below.equals(JSON_BELOW)
                 ? "."
@@ -3568,7 +3611,13 @@ public final class XsltGenerator {
                 .addElement(XSL, "for-each", "select", "$mcp_held//*[not(*)][normalize-space(.)]" + nils);
         keys.addElement(XSL, "variable", "name", "mcp_held_path", "select", "concat(" + path + ", "
                 + spelledKeys("ancestor-or-self::*[@key]") + ")");
-        logUnread(keys, "$mcp_held_path", JSON_BELOW);
+        if (heldXml.isEmpty()) {
+            logUnread(keys, "$mcp_held_path", JSON_BELOW);
+        } else {
+            final XmlElement key = keys.addElement(XSL, "choose");
+            heldXmlUnchecked(key, "$mcp_held_path", ".", heldXml);
+            logUnread(key.addElement(XSL, "otherwise"), "$mcp_held_path", JSON_BELOW);
+        }
         logUnread(parsed.addElement(XSL, "otherwise"), path, below);
     }
 

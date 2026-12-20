@@ -9254,6 +9254,13 @@ joined by `/` (`SYSCALL/uid` with `SYSCALL/exe` read), data holding data some pa
 JSON a data holds checked as above; and data holding only data, with no value, is logged when no rule reads it
 (`grp`). Held JSON is parsed once more for the check, a record each, while logging is on (`log_unmapped_fields`).
 
+A field held as XML (`xml_fields`) that some path reads below isn't checked where its value parses as XML, wherever it
+is: a record's key (`Payload`), a Data Splitter record's data (`payload`, `grp/payload`), or a key of held JSON
+(`Payload.xml`, `json.payload`) (2026-12-20, an external report: a CSV column held as XML, read as
+`payload/msg/sender`, was logged as read by no rule, so a correct parse got an Error stream). One whose value isn't XML
+is logged whole, as held JSON that isn't JSON is: nothing can read it. One no path reads below is logged as any field no
+rule reads.
+
 Every Data Name is written without leading underscores (2026-12-02; `TranslationMapping.withoutLeadingUnderscores`,
 and in the XSLT `mcp:data-name` for the names a Data per pair, per property or an old/new value's nested keys take
 from the records), as Stroom's Elasticsearch indexing drops any key starting with `_`: `_type` is `type`, underscores

@@ -38,6 +38,25 @@
           <xsl:sequence select="stroom:log('WARN', concat('No rule reads field ', @key, ' (map it, or list it in ignored_fields to leave it out)'))"/>
         </xsl:if>
       </xsl:for-each>
+      <xsl:variable name="mcp_record" select="."/>
+      <xsl:variable name="mcp_read" as="xs:string*" select="('payload//User', 'time')"/>
+      <xsl:for-each select="*[normalize-space(@key) = ('payload')]/descendant-or-self::*[not(*)][normalize-space(.)]">
+        <xsl:variable name="mcp_path" select="replace(string-join(for $k in ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/normalize-space(@key) return if ($k = '' or contains($k, '.') or contains($k, '/') or starts-with($k, '[') or contains($k, &quot;['&quot;)) then concat(&quot;['&quot;, replace($k, &quot;'&quot;, &quot;''&quot;), &quot;']&quot;) else concat('.', $k), ''), '^\.', '')"/>
+        <xsl:choose>
+          <xsl:when test="$mcp_path = ('payload') and exists(mcp:parse-xml(.))">
+            <!-- XML held as text: not checked -->
+          </xsl:when>
+          <xsl:otherwise>
+            <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_path = $read or starts-with($mcp_path, concat($read, '.')) or starts-with($mcp_path, concat($read, '['''))))">
+              <xsl:variable name="mcp_unread" select="concat('mcp-unread:', $mcp_path)"/>
+              <xsl:if test="not(string(stroom:get($mcp_unread)))">
+                <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
+                <xsl:sequence select="stroom:log('WARN', concat('No rule reads field ', $mcp_path, ' (map it, or list it in ignored_fields to leave it out)'))"/>
+              </xsl:if>
+            </xsl:if>
+          </xsl:otherwise>
+        </xsl:choose>
+      </xsl:for-each>
     </xsl:if>
   </xsl:template>
   <!-- Rule 'login': every record. Writes an Authenticate event (TypeId x) from payload//User. -->
