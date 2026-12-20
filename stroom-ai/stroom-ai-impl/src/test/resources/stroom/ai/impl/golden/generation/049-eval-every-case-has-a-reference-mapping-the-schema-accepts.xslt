@@ -167,11 +167,10 @@
   </xsl:template>
   <!-- outcome: shared by the rules 'logon', 'failed logon', 'logoff', 'password change' -->
   <xsl:template match="node()" mode="outcome">
-    <xsl:variable name="res" select="data[normalize-space(@name)='res']/@value[normalize-space(.)]"/>
-    <xsl:if test="$res[1] = ('R0', 'R7', 'R9')">
+    <xsl:if test="(data[normalize-space(@name)='res']/@value)[1] = ('R0', 'R7', 'R9')">
       <Outcome>
         <Success>
-          <xsl:value-of select="if ($res[1] = 'R0') then 'true' else if ($res[1] = 'R7') then 'false' else 'false'"/>
+          <xsl:value-of select="if ((data[normalize-space(@name)='res']/@value)[1] = 'R0') then 'true' else 'false'"/>
         </Success>
       </Outcome>
     </xsl:if>

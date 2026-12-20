@@ -645,8 +645,9 @@ final class ReadIdioms {
             return null;
         }
         // Without a default the generator writes the last key's value as the final else, the element guarded by
-        // the keys (oneOfText): that guard naming one key more than the steps is the last key, not a default. A
-        // map of one key is then no steps at all: the value, guarded by its key.
+        // the keys (oneOfText): the keys that guard names beyond the steps are the last key and any key giving the
+        // same value (no test of their own, since chat 248), not a default. A map whose keys all give one value is
+        // then no steps at all: the value, guarded by its keys.
         final KeysListed keys = XsltReader.truthy(guard)
                 ? keysListed(XsltReader.parseOrNull(guard, parser))
                 : null;
@@ -654,10 +655,12 @@ final class ReadIdioms {
             key = keys.input();
             final List<String> extra = keys.listed().stream().filter(listed -> !pairs.containsKey(listed)).toList();
             final Map<String, Object> inner = converted(key);
-            if (inner != null && !inner.isEmpty() && extra.size() == 1
-                && keys.listed().size() == pairs.size() + 1) {
-                final Map<String, String> map = new LinkedHashMap<>(pairs);
-                map.put(extra.getFirst(), rest.valueText());
+            if (inner != null && !inner.isEmpty() && !extra.isEmpty()
+                && keys.listed().size() == pairs.size() + extra.size()) {
+                // In the guard's order, the map's own.
+                final String last = rest.valueText();
+                final Map<String, String> map = new LinkedHashMap<>();
+                keys.listed().forEach(listed -> map.put(listed, pairs.getOrDefault(listed, last)));
                 final Map<String, Object> out = new LinkedHashMap<>(inner);
                 out.put("map", map);
                 return out;

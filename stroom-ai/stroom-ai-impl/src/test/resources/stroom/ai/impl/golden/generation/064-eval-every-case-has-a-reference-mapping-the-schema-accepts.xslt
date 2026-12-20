@@ -232,7 +232,7 @@
           <xsl:variable name="msg_user_parts" select="analyze-string(string($event_data_data[1]), '^[A-Z][a-z]{2} +\d{1,2} \d{4} \d{2}:\d{2}:\d{2} - User: (.+) - \[\[SecretServer\]\] Event: \[([^\]]*)\] Action: \[([^\]]*)\] By User: (\S+)(?: \(Item Id: (\d+)\))?.*$')"/>
           <xsl:variable name="action" select="($msg_user_parts/fn:match//fn:group[@nr=3])[normalize-space(.)]"/>
           <Type>
-            <xsl:value-of select="if ($action[1] = 'Access Denied') then 'Other' else if ($action[1] = 'Heartbeat Failed') then 'Error' else if ($action[1] = 'Password Change Failed') then 'Error' else 'Other'"/>
+            <xsl:value-of select="if ($action[1] = 'Heartbeat Failed') then 'Error' else if ($action[1] = 'Password Change Failed') then 'Error' else 'Other'"/>
           </Type>
           <xsl:sequence select="mcp:data('action', $action)"/>
           <xsl:sequence select="mcp:data('item_id', $msg_user_parts/fn:match//fn:group[@nr=5])"/>

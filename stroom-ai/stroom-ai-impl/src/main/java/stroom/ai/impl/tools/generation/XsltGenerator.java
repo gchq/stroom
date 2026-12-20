@@ -1295,15 +1295,19 @@ public final class XsltGenerator {
         }
         if (entry.hasMap()) {
             final List<Map.Entry<String, String>> mapped = new ArrayList<>(entry.map().entrySet());
-            String expression;
-            if (entry.defaultValue() != null) {
-                expression = XPathText.literal(entry.defaultValue());
-            } else {
-                // Without a default the element is only written when the input is one of the keys, so the last key
-                // needs no test of its own.
-                expression = XPathText.literal(mapped.removeLast().getValue());
-            }
+            // Without a default the element is only written when the input is one of the keys, so the last key
+            // needs no test of its own.
+            final String last = entry.defaultValue() != null
+                    ? entry.defaultValue()
+                    : mapped.removeLast().getValue();
+            String expression = XPathText.literal(last);
             for (int i = mapped.size() - 1; i >= 0; i--) {
+                // A key giving the value the chain ends with needs no test either: the keys are distinct, so it falls
+                // through to that value (seen in chat 248: one System/Name for two source types, written as
+                // "if (... = 'ExchangeOnline') then 'Microsoft 365' else 'Microsoft 365'").
+                if (mapped.get(i).getValue().equals(last)) {
+                    continue;
+                }
                 expression = XPathText.mapStepText(key, mapped.get(i).getKey(), mapped.get(i).getValue(), expression);
             }
             return expression;

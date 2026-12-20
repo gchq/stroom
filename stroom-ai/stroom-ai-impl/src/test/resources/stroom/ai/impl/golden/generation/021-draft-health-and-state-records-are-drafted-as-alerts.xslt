@@ -112,7 +112,7 @@
             <Alert>
               <xsl:if test="$action[1] = ('HIGH_CPU', 'VPN_TUNNEL_DOWN', 'VPN_TUNNEL_UP')">
                 <Type>
-                  <xsl:value-of select="if ($action[1] = 'HIGH_CPU') then 'Other' else if ($action[1] = 'VPN_TUNNEL_DOWN') then 'Network' else 'Network'"/>
+                  <xsl:value-of select="if ($action[1] = 'HIGH_CPU') then 'Other' else 'Network'"/>
                 </Type>
               </xsl:if>
               <xsl:if test="exists($severity_to_severity?($severity[1]))">

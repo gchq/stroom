@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.generation;
 
+import stroom.ai.impl.tools.sample.ToolJson;
+
 import com.sun.management.ThreadMXBean;
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.SaxonApiException;
@@ -245,6 +247,31 @@ class TestXsltGenerator extends XsltRuns {
         assertThat(having(logon, EVT, "Data", "Name", "outcome").getFirst().get("Value")).isEqualTo("false");
         // keepalive isn't a key: the default
         assertThat(having(other, EVT, "Data", "Name", "kind").getFirst().get("Value")).isEqualTo("Other");
+    }
+
+
+    @Test
+    void aMapKeyGivingTheSameValueAsWhatFollowsIsNotTestedOnItsOwn() {
+        // Seen in chat 248 (2026-12-20): two source types given one System/Name were written as
+        // "if (... = 'ExchangeOnline') then 'Microsoft 365' else 'Microsoft 365'".
+        final List<Object> rules = List.of(rule("other", List.of(), json("""
+                [{"path": "EventDetail/TypeId", "field": "action"},
+                 {"path": "EventDetail/Unknown/Data", "data_name": "same", "field": "action",
+                  "map": {"login": "Session", "logout": "Session"}},
+                 {"path": "EventDetail/Unknown/Data", "data_name": "kind", "field": "action",
+                  "map": {"login": "Other", "logout": "Logoff"}, "default": "Other"}]""")));
+        final XsltGenerator.Generated result = generate(mapping(with("events", rules)));
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+        final String xslt = result.xslt();
+
+        // Every key the same value: the value alone, still written only for a key of the map.
+        assertThat(xslt).doesNotContain("then 'Session'").contains("'Session'");
+        // A key giving the default: no test of its own.
+        assertThat(xslt).contains("if ($action[1] = 'logout') then 'Logoff' else 'Other'")
+                .doesNotContain("= 'login') then 'Other'");
+        // Read back with the mapping lost: every key of the map with no default, its guard naming them.
+        final String rebuilt = ToolJson.dumps(XsltReader.rebuild(xslt, null, null).mapping().toJson(DumpMode.ALL));
+        assertThat(rebuilt.replaceAll("\\s+", "")).contains("\"map\":{\"login\":\"Session\",\"logout\":\"Session\"}");
     }
 
     @Test
