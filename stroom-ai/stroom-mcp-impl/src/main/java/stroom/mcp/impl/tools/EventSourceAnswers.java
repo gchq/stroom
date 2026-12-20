@@ -57,6 +57,9 @@ final class EventSourceAnswers {
     /// The build record's elements whose form the user declined, or whose answer was refused twice: each with the
     /// chat's place then (`at`, absent where it isn't known).
     static final String DECLINED = "event_source_declined";
+    /// The build record's declined elements whose form was shown once more for the agent's own value of them: each
+    /// element's value ([#showAgainFor]).
+    static final String SHOWN_AGAIN = "event_source_shown_again";
     /// The build record's fallbacks the user gave with an element's source: each element's value.
     static final String FALLBACKS = "event_source_fallbacks";
 
@@ -760,6 +763,25 @@ final class EventSourceAnswers {
         if (!all.equals(before)) {
             remember(build, PRESELECTED, all);
         }
+    }
+
+    /// Whether a declined element's form is shown once more for the agent's own value of it (its System/Name or
+    /// Environment, given after the user declined the form): only for a value it wasn't shown again for before, so
+    /// declining it again ends it ([#SHOWN_AGAIN]). Kept as shown again for it.
+    ///
+    /// @param build   The build, or null.
+    /// @param element An element below EventSource.
+    /// @param value   The agent's value, as the form pre-selects it.
+    /// @return True if the form is to be shown again for it.
+    boolean showAgainFor(final String build, final String element, final String value) {
+        final Map<String, Object> before = choice(build, SHOWN_AGAIN);
+        if (value == null || value.equals(JsonValues.text(before.get(element)))) {
+            return false;
+        }
+        final Map<String, Object> all = new LinkedHashMap<>(before);
+        all.put(element, value);
+        remember(build, SHOWN_AGAIN, all);
+        return true;
     }
 
     /// @param build   The build, or null.

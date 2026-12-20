@@ -492,7 +492,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 : SourceNotes.withStringCut(SourceNotes.withExistingRules(notesInBuild,
                         builds.latestMapping(context, build).orElse(null)), LongValues.cutLengthOrDefault(
                         buildRecords, build));
-        final SystemGiven system = system(call, build, groupScope);
+        final SystemGiven system = system(call, context, build, groupScope);
         final Map<String, String> bySourceType = SourceTypeSystemNames.of(system.systemName(), groupScope);
         // The spec given, else the build's saved Data Splitter, as catalogue_event_types and the sample check read
         // the records (seen in chat 169: the draft inferred a splitter of its own, and the agent drafted again with
@@ -510,10 +510,17 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final String forEach = SourceNotes.catalogue(sourceNotes) == null
                 ? null
                 : builds.catalogueForEach(context, build).orElse(null);
-        // Named per source type: drafted with one of the names, then written from the source type field.
-        final String draftName = bySourceType.isEmpty()
-                ? SystemNames.single(system.systemName())
-                : bySourceType.values().iterator().next();
+        // Named per source type: drafted with one of the names, then written from the source type field. The agent's
+        // own name or environment, not yet the user's, is not drafted in: only pre-selected in the EventSource forms
+        // (decided by the user 2026-12-20, chat 248), so a form's option never takes it as the draft's own value.
+        final String draftName = system.nameUnconfirmed()
+                ? null
+                : bySourceType.isEmpty()
+                        ? SystemNames.single(system.systemName())
+                        : bySourceType.values().iterator().next();
+        final String draftEnvironment = system.environmentUnconfirmed()
+                ? null
+                : system.environment();
         // An old/new list's old key as the user said for the build, else asked (with forms) and drafted again where
         // the answer isn't the items' key order (decided by the user 2026-11-23).
         final Map<String, String> sides = ChangeSides.kept(build == null
@@ -539,7 +546,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final Map<String, String> renames = new LinkedHashMap<>(FieldNameClashes.given(call, build == null
                 ? null
                 : buildRecords.get(), build));
-        final Map<String, Object> first = drafted(samples, call, draftName, system.environment(),
+        final Map<String, Object> first = drafted(samples, call, draftName, draftEnvironment,
                 NameClashes.withRenames(ChangeSides.withSides(sourceNotes, sides), renames), detailCheck, splitter,
                 forEach, wrappers, join);
         final Map<String, String> renamed = FieldNameClashes.ask(call, context, consent, NAME, build == null
@@ -575,7 +582,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final boolean wrapped = wrapperAnswer.map(answer -> answer.containsValue(true)).orElse(false);
         final Map<String, Object> result = answered.isEmpty() && !wrapped && renamed.isEmpty()
                 ? first
-                : drafted(samples, call, draftName, system.environment(), NameClashes.withRenames(
+                : drafted(samples, call, draftName, draftEnvironment, NameClashes.withRenames(
                         ChangeSides.withSides(sourceNotes, all), renames), detailCheck, splitter, forEach, wrappers,
                         join);
         ChangeSides.noted(result, sides);
@@ -632,8 +639,12 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final List<Object> systemNotes = new ArrayList<>(JsonValues.listOrEmpty(result.get("notes")));
         if (bySourceType.isEmpty()) {
             final String variantField = variantFieldOf(splitter, result.get("splitter"));
-            SystemNames.apply(mapping, variantField, system.systemName(), systemNotes);
-        } else {
+            SystemNames.apply(mapping, variantField, system.nameUnconfirmed()
+                    ? null
+                    : system.systemName(), systemNotes);
+        } else if (!system.nameUnconfirmed()) {
+            // Not the agent's own names, pre-selected in the forms (decided by the user 2026-12-20): written from the
+            // user's answer.
             // Kept on the registry's rows when the group is saved (build_translation_xslt): the draft writes nothing.
             SourceTypeSystemNames.apply(mapping, groupScope, bySourceType);
         }
@@ -719,22 +730,46 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final EventSchema schema = eventSchemaOrNull(context, build, version);
         final String single = SystemNames.single(system.systemName());
         final Map<String, String> given = new LinkedHashMap<>();
+        // The System/Name and Environment given with the call that the user hasn't given the build: the agent's word
+        // (even where it says the user's), pre-selected in the forms, never settled unasked (decided by the user
+        // 2026-12-20; seen in chat 248, its names for each source type taken with no System/Name form shown).
+        final Map<String, EventSourceForm.Answer> unconfirmed = new LinkedHashMap<>();
         if (single != null) {
-            given.put(EventSourceForm.SYSTEM_NAME, single);
+            if (system.nameUnconfirmed()) {
+                // A placeholder given is no value: asked as though none were.
+                if (!EventSourceForm.isPlaceholder(single)) {
+                    unconfirmed.put(EventSourceForm.SYSTEM_NAME, new EventSourceForm.Answer(null, null, single));
+                }
+            } else {
+                given.put(EventSourceForm.SYSTEM_NAME, single);
+            }
         }
         if (NullSafe.isNonBlankString(system.environment())) {
-            given.put(EventSourceForm.ENVIRONMENT, system.environment());
+            if (system.environmentUnconfirmed()) {
+                if (!EventSourceForm.isPlaceholder(system.environment())) {
+                    unconfirmed.put(EventSourceForm.ENVIRONMENT, new EventSourceForm.Answer(null, null,
+                            system.environment()));
+                }
+            } else {
+                given.put(EventSourceForm.ENVIRONMENT, system.environment());
+            }
+        }
+        final boolean namesUnconfirmed = !bySourceType.isEmpty() && system.nameUnconfirmed();
+        if (namesUnconfirmed) {
+            unconfirmed.put(EventSourceForm.SYSTEM_NAME, new EventSourceForm.Answer(null, null,
+                    SourceTypeSystemNames.typedText(bySourceType)));
         }
         // A group's one name given (the agent's word) is suggested in the group's row, a name for each source type
         // still offered after it (decided by the user 2026-12-14, 2026-12-16).
-        final SourceTypeScope eachNamed = bySourceType.isEmpty() && SourceTypeSystemNames.canNameEach(groupScope)
+        final boolean namesAsked = bySourceType.isEmpty() || namesUnconfirmed;
+        final SourceTypeScope eachNamed = namesAsked && SourceTypeSystemNames.canNameEach(groupScope)
                 ? groupScope
                 : null;
-        final Set<String> skipped = bySourceType.isEmpty()
+        final Set<String> skipped = namesAsked
                 ? Set.of()
                 : Set.of(EventSourceForm.SYSTEM_NAME);
-        return eventSource.apply(call, context, build, streamIds, schema, given, skipped, eachNamed, mapping, fill,
-                notes, result, startedMs);
+        return eventSource.apply(call, context, build, streamIds, schema, given, skipped, eachNamed, unconfirmed,
+                mapping, fill, notes, result, startedMs);
     }
 
     // The build's schema, or null where it can't be read: the EventSource candidates are then not checked against it.
@@ -1077,15 +1112,21 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     // changed them (user_changed).
     // A System/Name for each of a group's source types is checked before it is recorded, so a refused one is never
     // kept.
-    private SystemGiven system(final ToolCall call, final String build, final SourceTypeScope scope) {
+    private SystemGiven system(final ToolCall call,
+                               final ToolCallContext context,
+                               final String build,
+                               final SourceTypeScope scope) {
         final Object givenName = ToolArgs.raw(call, SYSTEM_NAME_ARG);
         jsonTextRefusal(givenName, scope).ifPresent(why -> {
             throw new ToolRefusal(SYSTEM_NAME_ARG + ": " + why);
         });
         final String givenEnvironment = stringArg(call, ENVIRONMENT_ARG);
         if (NullSafe.isBlankString(build)) {
-            return new SystemGiven(givenName, givenEnvironment);
+            return new SystemGiven(givenName, givenEnvironment, false, false);
         }
+        // Where forms can be shown, a value given now that the build doesn't keep is the agent's word, pre-selected in
+        // the EventSource forms and kept only once the user answers (decided by the user 2026-12-20, chat 248).
+        final boolean asksUser = context.userQuestions().canAsk();
         final String nameText = nameText(givenName);
         final Map<String, Object> recorded = recordedSystem(build);
         final String recordedName = (String) recorded.get("system_name");
@@ -1103,7 +1144,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                     ? ToolJson.loads(keptName)
                     : keptName, recordedEnvironment != null
                     ? recordedEnvironment
-                    : givenEnvironment);
+                    : givenEnvironment, asksUser && recordedName == null && nameText != null,
+                    asksUser && recordedEnvironment == null && givenEnvironment != null);
         }
         final boolean otherName = nameText != null && recordedName != null && !nameText.equals(recordedName);
         final boolean otherEnvironment = givenEnvironment != null && recordedEnvironment != null
@@ -1129,17 +1171,28 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final Object nameGiven = name != null && name.startsWith("{")
                 ? ToolJson.loads(name)
                 : name;
-        SourceTypeSystemNames.of(nameGiven, scope);
+        final Map<String, String> eachType = SourceTypeSystemNames.of(nameGiven, scope);
+        // A name for each of several products in one stream (variants) has no form of its own: taken as before.
+        final boolean nameAskable = !(nameGiven instanceof Map<?, ?>) || !eachType.isEmpty();
+        final boolean nameUnconfirmed = asksUser && nameAskable && nameText != null && !nameText.equals(recordedName);
+        final boolean environmentUnconfirmed = asksUser && givenEnvironment != null
+                                               && !givenEnvironment.equals(recordedEnvironment);
+        final String keptName = nameUnconfirmed
+                ? recordedName
+                : name;
+        final String keptEnvironment = environmentUnconfirmed
+                ? recordedEnvironment
+                : environment;
         if ((nameText != null || givenEnvironment != null)
-            && (!Objects.equals(name, recordedName) || !Objects.equals(environment, recordedEnvironment))) {
+            && (!Objects.equals(keptName, recordedName) || !Objects.equals(keptEnvironment, recordedEnvironment))) {
             try {
-                buildRecords.get().rememberSystem(build, name, environment);
+                buildRecords.get().rememberSystem(build, keptName, keptEnvironment);
             } catch (final RuntimeException e) {
                 LOGGER.debug(() -> LogUtil.message("Couldn't keep the system in build {}'s record: {}", build,
                         e.getMessage()), e);
             }
         }
-        return new SystemGiven(nameGiven, environment);
+        return new SystemGiven(nameGiven, environment, nameUnconfirmed, environmentUnconfirmed);
     }
 
     /// Refuses a `system_name` given as JSON text (decided by the user 2026-12-16, as an EventSource suggestion or
@@ -1422,8 +1475,12 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     // --------------------------------------------------------------------------------
 
 
-    // The System/Name (one name, or a map of each variant's or source type's) and Environment the draft writes.
-    private record SystemGiven(Object systemName, String environment) {
+    // The System/Name (one name, or a map of each variant's or source type's) and Environment the draft writes, and
+    // whether each is the agent's word, given now and not yet the user's (pre-selected in the forms).
+    private record SystemGiven(Object systemName,
+                               String environment,
+                               boolean nameUnconfirmed,
+                               boolean environmentUnconfirmed) {
 
     }
 }

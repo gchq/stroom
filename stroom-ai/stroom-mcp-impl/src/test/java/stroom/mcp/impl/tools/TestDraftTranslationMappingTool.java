@@ -1335,6 +1335,86 @@ class TestDraftTranslationMappingTool {
     }
 
     @Test
+    void theAgentsOwnSystemNameForEachSourceTypeIsPreselectedInTheFormsNotSettledUnasked() {
+        // Seen in chat 248 (2026-12-20): the agent gave system_name per source type unasked, and no System/Name form
+        // was shown. Decided by the user 2026-12-20: always shown in the form, the value given pre-selected.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+
+        world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1", EventSourceForm.PROPOSALS_ARG, Map.of(),
+                "system_name", Map.of("db", "Acme DB", "web", "Acme Web")));
+
+        assertThat(formShown("EventSource System: ")).contains("title=System/Name", "default=" + EACH_SOURCE_TYPE);
+        assertThat(formShown(NAMES_EACH_FORM)).contains("default='Acme DB' (suggested)",
+                "default='Acme Web' (suggested)");
+        // Kept as the build's once the user answered (the defaults taken).
+        assertThat(world.world.records().system("acme-v1")).hasValueSatisfying(system -> assertThat(system)
+                .containsEntry("system_name", ToolJson.dumpsSortedKeys(Map.of("db", "Acme DB", "web", "Acme Web"))));
+    }
+
+    @Test
+    void theAgentsOwnEnvironmentIsPreselectedInTheFormNotSettledUnasked() {
+        // Decided by the user 2026-12-20 (chat 248): an environment given with the call, as system_name is, is
+        // shown in the form with the value pre-selected, never settled unasked where forms can be shown.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+
+        world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1", EventSourceForm.PROPOSALS_ARG, Map.of(),
+                "environment", "Test"));
+
+        assertThat(formShown("EventSource System: ")).contains("title=Environment", "default='Test' (suggested)");
+        assertThat(world.world.records().system("acme-v1")).hasValueSatisfying(system -> assertThat(system)
+                .containsEntry("environment", "Test"));
+    }
+
+    @Test
+    void theAgentsOwnEnvironmentIsNotKeptForTheBuildUntilTheUserAnswers() {
+        // The form put aside: the agent's value, never the user's, is not kept as the build's, so a later draft
+        // asks it again rather than taking it.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+        world.declined.add("EventSource System");
+
+        world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1", EventSourceForm.PROPOSALS_ARG, Map.of(),
+                "environment", "Test"));
+
+        assertThat(world.world.records().system("acme-v1").map(system -> system.get("environment"))).isEmpty();
+    }
+
+    @Test
+    void theAgentsOwnSystemNamesAfterTheFormWasDeclinedAreShownInItOnceMoreNotSettled() {
+        // Seen in the e2e run of 2026-12-20 (TestE2eSourceTypeGroups): the user declined the System form, then named
+        // each source type's system in the chat. The agent's names, pre-selected rather than settled (decided by the
+        // user 2026-12-20), had no form to be shown in: a declined form is not shown again, so System/Name stayed a
+        // placeholder. Shown once more with the names pre-selected; declined again, not shown again for the same
+        // names.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+        world.declined.add("EventSource System");
+        final Map<String, Object> named = Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                EventSourceForm.PROPOSALS_ARG, Map.of(), "system_name", Map.of("db", "Acme DB", "web", "Acme Web"));
+
+        world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1", EventSourceForm.PROPOSALS_ARG,
+                Map.of()));
+        final long declinedFirst = systemFormsShown();
+        world.call(tool, named);
+        final long shownAgain = systemFormsShown();
+        world.call(tool, named);
+
+        assertThat(declinedFirst).isEqualTo(1);
+        assertThat(shownAgain).isEqualTo(2);
+        assertThat(EventSourceForms.shown(world).lines().filter(line -> line.startsWith("EventSource System: "))
+                .reduce((first, last) -> last)).hasValueSatisfying(form -> assertThat(form)
+                .contains("default=" + EACH_SOURCE_TYPE));
+        assertThat(systemFormsShown()).isEqualTo(shownAgain);
+        assertThat(world.world.records().system("acme-v1").map(system -> system.get("system_name"))).isEmpty();
+    }
+
+    @Test
     void aGroupsSystemNameSuggestedAsJsonIsRefusedWithTheTypeNameFormAndNothingKept() {
         // Seen in Haiku eval 156 (2026-12-16): each source type's name suggested as a string holding JSON was offered
         // as one System/Name and chosen, so the JSON text would be every event's System/Name and the form of each
@@ -1679,6 +1759,13 @@ class TestDraftTranslationMappingTool {
     }
 
     // The first EventSource form shown whose message starts so: its message and fields.
+    // How many System forms were shown so far.
+    private long systemFormsShown() {
+        return EventSourceForms.intros(world).stream()
+                .filter(label -> label.startsWith("EventSource System: "))
+                .count();
+    }
+
     private String formShown(final String intro) {
         return EventSourceForms.shown(world).lines()
                 .filter(line -> line.startsWith(intro))

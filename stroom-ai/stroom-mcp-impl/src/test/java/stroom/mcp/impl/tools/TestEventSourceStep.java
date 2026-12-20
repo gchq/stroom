@@ -487,7 +487,7 @@ class TestEventSourceStep {
 
         assertThat(JsonValues.strings(draft.get("notes"))).anySatisfy(note -> assertThat(note)
                 .isEqualTo("EventSource values from the records: Device/HostName from 'host'."));
-        // Only the System/Name and Generator, the draft's own and not the user's, are asked.
+        // Only the System/Name, Environment and Generator, the draft's own and not the user's, are asked.
         final String shown = EventSourceForms.shown(world);
         assertThat(shown).contains("title=Generator", "'Web shop app' (proposed)", "'Web shop' (suggested)")
                 .doesNotContain("title=Device/HostName", "fallback");
@@ -1058,7 +1058,10 @@ class TestEventSourceStep {
                 EventSourceForm.PROPOSALS_ARG, Map.of()));
 
         final String shown = EventSourceForms.shown(world);
-        assertThat(shown).contains("title=System/Name").doesNotContain("TODO", "(suggested)");
+        // The System/Name row offers nothing but a typed value; the Environment given is the agent's, suggested.
+        assertThat(shown).contains("title=System/Name, description=The name of the system these events come from. "
+                                   + "Nothing in the data says, so type it., default=" + EventSourceForm.OTHER)
+                .doesNotContain("TODO");
         assertThat(common(draft)).contains(Map.of("path", "EventSource/System/Name", "value", "Web shop"));
     }
 

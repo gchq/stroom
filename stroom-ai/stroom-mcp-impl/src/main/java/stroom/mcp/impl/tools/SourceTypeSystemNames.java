@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /// EventSource/System/Name per source type, for a build whose scope is a source type group of several source types
 /// (seen in chat 182: the user answered "as per source type", and only one name could be given). `system_name` is
@@ -128,6 +129,16 @@ final class SourceTypeSystemNames {
                                   + scope.said());
         }
         return Optional.of(names);
+    }
+
+    /// Each source type's name as a System/Name answer is typed, the form [#typed] reads.
+    ///
+    /// @param names Each source type's name.
+    /// @return The names as `type=name, ...`, in the order given.
+    static String typedText(final Map<String, String> names) {
+        return names.entrySet().stream()
+                .map(entry -> entry.getKey() + "=" + entry.getValue())
+                .collect(Collectors.joining(", "));
     }
 
     /// @param scope The build's scope, or null.

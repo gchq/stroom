@@ -196,6 +196,9 @@ final class EventSourceStep {
     /// @param skipped   Elements not asked here (System/Name of a group named each source type's already).
     /// @param eachNamed The scope of a group of several source types given no System/Name whose source types can each
     ///                  be named, or null: its System/Name row takes one name or each source type's.
+    /// @param unconfirmed The agent's own System/Name and Environment given with the call, not the user's yet: where
+    ///                    forms can be shown, pre-selected in them (System/Name for each source type as typed,
+    ///                    `type=name, ...`).
     /// @param mapping   The draft's mapping, its common entries changed in place.
     /// @param fill      What the sample's records hold in each record field, for the fallbacks asked.
     /// @param notes     The draft's notes, changed in place.
@@ -214,6 +217,7 @@ final class EventSourceStep {
                                         final Map<String, String> given,
                                         final Set<String> skipped,
                                         final SourceTypeScope eachNamed,
+                                        final Map<String, EventSourceForm.Answer> unconfirmed,
                                         final Map<String, Object> mapping,
                                         final EventSourceForm.SampleFill fill,
                                         final List<Object> notes,
@@ -276,6 +280,16 @@ final class EventSourceStep {
                 ? answers.unasked(call, build, chosen, mustHave)
                 : Map.of());
         chosen.keySet().removeAll(preselected.keySet());
+        // The agent's own System/Name and Environment given with the call (system_name, environment) settle nothing
+        // where forms can be shown: pre-selected in the forms, as its choices are (decided by the user 2026-12-20;
+        // seen in chat 248, its names for each source type taken with no System/Name form shown).
+        if (asksAgent) {
+            unconfirmed.forEach((element, answer) -> {
+                if (!chosen.containsKey(element)) {
+                    preselected.putIfAbsent(element, answer);
+                }
+            });
+        }
         // The agent's suggestions: given now (checked, and kept for the build), else kept from an earlier draft.
         final Object proposalsGiven = ToolArgs.raw(call, EventSourceForm.PROPOSALS_ARG);
         final EventSourceForm.Proposals suggested;
@@ -394,7 +408,16 @@ final class EventSourceStep {
                 candidates, headers, fill);
         rows.removeIf(row -> EventSourceAnswers.LEFT_OUT.equals(decided.get(row.element())));
         // Declined before, and the user has said nothing since: not asked again.
-        final Set<String> declined = answers.stillDeclined(build, context);
+        final Set<String> declined = new LinkedHashSet<>(answers.stillDeclined(build, context));
+        // But the agent's own System/Name or Environment, new since the form was declined, is shown in it once more,
+        // pre-selected: settled only by the user's answer, it has no other way in (seen in the e2e run of
+        // 2026-12-20, the user naming the systems in the chat after declining the form, and the names left a
+        // placeholder). Declined again with the same value pre-selected, not shown again.
+        unconfirmed.forEach((element, answer) -> {
+            if (asksAgent && declined.contains(element) && answers.showAgainFor(build, element, answer.text())) {
+                declined.remove(element);
+            }
+        });
         final List<String> notAsked = new ArrayList<>(rows.stream()
                 .map(EventSourceForm.Row::element)
                 .filter(declined::contains)

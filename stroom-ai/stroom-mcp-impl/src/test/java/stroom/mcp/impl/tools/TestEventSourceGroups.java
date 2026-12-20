@@ -81,12 +81,12 @@ class TestEventSourceGroups {
         world.call(tool, Map.of("stream_ids", List.of(8), "build", BUILD, "system_name", "Shop", "environment",
                 "Prod", "source_name", "Shop app", EventSourceForm.PROPOSALS_ARG, Map.of()));
 
-        // The System/Name given (the agent's, so suggested), the Generator drafted (not the user's) and the Device
-        // nothing fills; the Environment given asks nothing.
+        // The System/Name and Environment given (the agent's, so suggested and pre-selected, decided by the user
+        // 2026-12-20), the Generator drafted (not the user's) and the Device nothing fills.
         assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(':')))
                 .containsExactly("EventSource System", "EventSource Generator",
                         "EventSource Device");
-        assertThat(EventSourceForms.shown(world)).doesNotContain("title=Environment");
+        assertThat(EventSourceForms.shown(world)).contains("title=Environment", "default='Prod' (suggested)");
     }
 
     @Test

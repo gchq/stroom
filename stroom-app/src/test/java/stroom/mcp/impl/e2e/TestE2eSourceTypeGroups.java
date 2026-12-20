@@ -325,10 +325,15 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
                 "Type another name for PegaDB");
         assertThat(jsonOf(unnamed.get("notes"))).contains("The user declined to give System/Name")
                 .doesNotContain("event_source_headers", "Ask the user which; give system_name");
+        // The names the user gave in the chat, sent by the agent: not settled by it, but shown in the declined form
+        // once more, pre-selected, and settled by the user's answer (decided by the user 2026-12-20).
+        final int formsBeforeNamed = client.forms().size();
         final Map<String, Object> named = json("draft_translation_mapping", args("build", NAMES_BUILD,
                 "stream_ids", List.of(stream), "schema_version", VERSION, "system_name",
                 Map.of("PegaSecurityEvent", "PEGA Security", "PegaDB", "PEGA DB")));
         dump("draft_translation_mapping named per source type", named);
+        assertThat(formsText(formsSince(formsBeforeNamed))).contains(SYSTEM_FORM, "A name for each source type",
+                "PEGA Security", "PEGA DB");
         final Map<String, Object> nameEntry = list(map(named, "mapping"), "common").stream()
                 .filter(entry -> "EventSource/System/Name".equals(entry.get("path")))
                 .findFirst()
