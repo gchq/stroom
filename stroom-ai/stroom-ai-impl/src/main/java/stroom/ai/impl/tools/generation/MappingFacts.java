@@ -35,6 +35,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /// What a translation mapping says, as the generator, checks and documentation work it out: the action element a rule
 /// writes, which rules are kept as Unknown, what the xpaths read and call, and a mapping's mistakes the schema can't
@@ -77,8 +79,10 @@ public final class MappingFacts {
     private static final Pattern LAST_WORD = Pattern.compile("([\\w.-]+)$", Pattern.UNICODE_CHARACTER_CLASS);
     private static final Pattern ROOTED = Pattern.compile("/+(?:[^\\s,()\\[\\]]|\\[[^\\[\\]]*\\])*",
             Pattern.UNICODE_CHARACTER_CLASS);
-    private static final Set<String> OPERATORS = Set.of("and", "or", "return", "then", "else", "in", "satisfies",
-            "eq", "ne", "lt", "le", "gt", "ge", "is", "union", "intersect", "except", "to", "div", "mod");
+    // The words after which a `/` starts a path: XPath's word operators (XPathTreeParser's), and the keywords a
+    // clause ends with.
+    private static final Set<String> OPERATORS = Stream.concat(XPathTreeParser.WORD_OPERATORS.stream(),
+            Stream.of("return", "then", "else", "in", "satisfies")).collect(Collectors.toUnmodifiableSet());
     // The fields entry's keys that may lose the value it reads ([#keepsOriginal(Map)]).
     private static final String TRANSFORM = "transform";
     private static final String MAP = "map";

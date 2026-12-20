@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.cef;
 
+import stroom.ai.impl.tools.generation.XPathTreeParser;
 import stroom.ai.impl.tools.validation.XmlTrees;
 import stroom.ai.impl.tools.validation.XsltChecks;
 import stroom.ai.impl.tools.validation.XsltVersionHistory;
@@ -34,6 +35,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /// The intermediate form a CEF forwarder of two stages hands its CEF lines on in: its own XSLT (the flattener) writes
 /// each Event's CEF line into it, and a shared XSLT the pipeline inherits from its template turns that into
@@ -77,9 +80,10 @@ public record CefHandoff(String namespace,
     private static final Pattern PREDICATE = Pattern.compile(
             "@(" + NAME + ")(?:\\s*(?:=|eq)\\s*(?:'([^']*)'|\"([^\"]*)\"))?");
     private static final Pattern AVT = Pattern.compile("\\{([^{}]*)}");
-    private static final Set<String> WORDS = Set.of("and", "or", "div", "mod", "eq", "ne", "lt", "le", "gt", "ge",
-            "is", "to", "in", "return", "for", "some", "every", "satisfies", "if", "then", "else", "instance", "of",
-            "cast", "castable", "as", "treat", "union", "intersect", "except", "let");
+    // The words of XPath that are never an element read: its word operators (XPathTreeParser's), and its keywords.
+    private static final Set<String> WORDS = Stream.concat(XPathTreeParser.WORD_OPERATORS.stream(),
+            Stream.of("in", "return", "for", "some", "every", "satisfies", "if", "then", "else", "of", "as", "let"))
+            .collect(Collectors.toUnmodifiableSet());
     private static final String GAP = "**";
 
     /// Copies the path.

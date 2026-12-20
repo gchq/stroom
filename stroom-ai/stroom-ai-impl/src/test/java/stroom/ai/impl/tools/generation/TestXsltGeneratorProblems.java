@@ -432,7 +432,9 @@ class TestXsltGeneratorProblems extends XsltRuns {
                 Arguments.of("data[@name='a']//b", null),
                 Arguments.of("$record//data", null),
                 Arguments.of("concat('//', data, ' / ')", null),
-                Arguments.of("count(data) div 2", null));
+                Arguments.of("count(data) div 2", null),
+                Arguments.of("count(data) idiv /records/@size", "/records/@size"),
+                Arguments.of("count(data) mod /records/@size", "/records/@size"));
     }
 
     @ParameterizedTest

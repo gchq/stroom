@@ -77,6 +77,22 @@ class TestCefHandoff {
     }
 
     @Test
+    void anOperatorWordIsNotReadAsAnElement() {
+        // idiv, as div, is an operator: not an element the value reads.
+        final String shared = "<xsl:stylesheet " + XSL + " xmlns=\"kafka-records:1\"><xsl:template match=\"/\">"
+                              + "<kafkaRecords><xsl:apply-templates select=\"//line[@kind='cef']\"/></kafkaRecords>"
+                              + "</xsl:template><xsl:template match=\"line[@kind='cef']\"><kafkaRecord topic=\"t\">"
+                              + "<value><xsl:value-of select=\"if (string-length(.) idiv 2 gt 0) then . else ''\"/>"
+                              + "</value></kafkaRecord></xsl:template></xsl:stylesheet>";
+
+        final CefHandoff.Inferred inferred = CefHandoff.infer(shared).orElseThrow();
+
+        assertThat(inferred.checked()).isTrue();
+        assertThat(inferred.handoff()).isEqualTo(new CefHandoff("", List.of(CefHandoff.ANY_ROOT, "line"), "kind",
+                "cef", null));
+    }
+
+    @Test
     void anItemOfAnyNamespaceTakesItsWrappersNamespace() {
         // `*:data` matches data in any namespace, not the default one (here none): the form is in the namespace
         // its wrappers are read in.

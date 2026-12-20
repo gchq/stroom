@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /// Parses the XPath expressions of one stylesheet, with its namespace bindings, into trees of [XPathNode], strictly
 /// as XPath 3.1. Each node is given the text its tokens' positions give it, so an expression read back is written as
@@ -75,6 +76,12 @@ public final class XPathTreeParser {
     private static final Set<String> COMPARISONS = Set.of("=", "!=", "<", "<=", ">", ">=", "eq", "ne", "lt",
             "le", "gt", "ge", "is", "<<", ">>");
     private static final Map<String, Integer> BINDING = bindingPowers();
+    /// The XPath operators written as words (`and`, `div`, `idiv`, `mod`, `eq`, `to`, `union`, `instance`,
+    /// `cast`...): those of this parser's binding power table, so a reader telling an operator from an element name
+    /// (MappingFacts, CefHandoff) knows the same ones the parser does.
+    public static final Set<String> WORD_OPERATORS = BINDING.keySet().stream()
+            .filter(symbol -> symbol.chars().allMatch(Character::isLetter))
+            .collect(Collectors.toUnmodifiableSet());
     private static final Set<String> STEP_SYMBOLS = Set.of("*", "@", "..", ".", "(", "{", "Q{", "$");
     // The tokens a path step may be, by symbol.
     private static final Set<String> STEP_TOKENS = Set.of("(integer)", "(string)", "(float)", "(decimal)", "(name)",
