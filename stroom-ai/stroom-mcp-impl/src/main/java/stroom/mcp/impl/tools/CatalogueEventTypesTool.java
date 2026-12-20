@@ -564,6 +564,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         .addEnumProperty(LongValues.ARG, LongValues.CHOICES, "The user's answer to the long "
                                                                              + "values question, where the result "
                                                                              + "asks it without a form.")
+                        // Taken as the draft takes it: a long_values answer other than the one recorded is refused
+                        // without it (the tool-argument audit of 2026-12-20: the refusal named it, this tool didn't
+                        // take it, and the call was refused again and again).
+                        .addBooleanProperty(DraftTranslationMappingTool.USER_CHANGED_ARG, "With long_values: true "
+                                                                                          + "when the user has "
+                                                                                          + "changed the answer they "
+                                                                                          + "gave earlier for this "
+                                                                                          + "build.")
                         .addBooleanProperty(ANSWERED_ARG, "With confirm, after the user wrote a question in the "
                                                           + "form instead of amendments: true once you've "
                                                           + "answered it; the set is put to them again as it is.")

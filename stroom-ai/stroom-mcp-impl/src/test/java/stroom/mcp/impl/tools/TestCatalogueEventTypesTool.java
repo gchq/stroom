@@ -2886,6 +2886,30 @@ class TestCatalogueEventTypesTool {
         assertThat(checked).containsEntry("recorded", true).doesNotContainKey("long_values");
     }
 
+    @Test
+    void aChangedLongValuesAnswerIsTakenWithUserChangedWhichTheCatalogueTakes() {
+        // Seen in the tool-argument audit of 2026-12-20: a long_values answer other than the one recorded was refused
+        // with "call again with user_changed=true", which catalogue_event_types didn't take, so the call was refused
+        // again and again.
+        withCutSourceType();
+        final Map<String, Object> cut = new LinkedHashMap<>(cutSourceTypeProposal());
+        cut.put("long_values", "cut");
+        call(cut, plain());
+        final Map<String, Object> whole = new LinkedHashMap<>(cutSourceTypeProposal());
+        whole.put("long_values", "whole");
+
+        final String refused = text(whole, plain());
+        whole.put(DraftTranslationMappingTool.USER_CHANGED_ARG, true);
+        final Map<String, Object> changed = call(whole, plain());
+
+        assertThat(refused).contains("call again with user_changed=true");
+        assertThat(tool.definition().parameters().properties())
+                .containsKey(DraftTranslationMappingTool.USER_CHANGED_ARG);
+        assertThat(changed).doesNotContainKey("error");
+        assertThat(world.records().longValues(BUILD)).hasValueSatisfying(kept -> assertThat(kept)
+                .containsEntry("choice", "whole"));
+    }
+
     // A group of two source types told by a key of the JSON the event field holds, one of whose logons holds a
     // message past the JSON parser's cut: processing can't read that record's source type.
     private void withCutSourceType() {
