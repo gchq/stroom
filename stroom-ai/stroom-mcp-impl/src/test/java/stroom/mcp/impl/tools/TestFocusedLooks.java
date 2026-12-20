@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -62,6 +63,25 @@ class TestFocusedLooks {
 
         assertThat(look.get("by_type")).isEqualTo(Map.of(TYPE_ID, Map.of("TargetUserName", "AddGroups/Group/Name")));
         assertThat((String) look.get("open")).contains("(1): " + TYPE_ID + ": TargetUserName -> AddGroups/Group/Name.");
+    }
+
+    @Test
+    void aPlacementTheVettingSetAsideIsNotSaidToActOn() {
+        // Chat 247 (2026-12-20): the open list told the agent to place one the user had been asked about. Left out
+        // by its key as the look gave the path or as it was resolved below the action element.
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK,
+                "{\"TargetUserName\": \"AddGroups/Group/Name\", \"Result\": \"Group/Id\", "
+                + "\"Extra\": \"Outcome/Description\"}"));
+
+        final Map<String, Object> look = FocusedLooks.of(sideCalls, "build-set-aside",
+                catalogue(type(TYPE_ID, "Authorise")), check(TYPE_ID, "Authorise", DATA),
+                Set.of(TYPE_ID + " AddGroups/Group/Name", TYPE_ID + " AddGroups/Group/Id")).orElseThrow();
+
+        assertThat(look.get("by_type")).isEqualTo(Map.of(TYPE_ID, Map.of("Extra", "Outcome/Description")));
+        assertThat((String) look.get("open")).contains("(1): " + TYPE_ID + ": Extra -> Outcome/Description.");
+        assertThat(FocusedLooks.of(sideCalls, "build-set-aside", catalogue(type(TYPE_ID, "Authorise")),
+                check(TYPE_ID, "Authorise", DATA), Set.of(TYPE_ID + " AddGroups/Group/Name",
+                        TYPE_ID + " AddGroups/Group/Id", TYPE_ID + " Outcome/Description"))).isEmpty();
     }
 
     @Test

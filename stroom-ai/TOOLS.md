@@ -6725,8 +6725,12 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   placements the review didn't reach on its own are vetted first by a side call: one put to the user is not applied
   and is listed above the set's table as **Placements to check** (at most five a set, the rest applied and counted in one line), placed only if
   they keep it; one rejected is not applied, said to the agent as advice. Neither is suggested again in the build
-  (the confirmation's `vetted_out`). Then raised, never blocking: `focused_look` (`by_type`,
-  `open`: the fields the look places still open) and `placement_review` (`findings`, at most 30, 4 a type: a change of action
+  (the confirmation's `vetted_out`). One to check is first tried on the catalogue: refused by the check, it is held
+  back instead; alone filling an element the schema requires, it is applied and still listed (`to_check` says
+  "applied: the schema requires its element"). The section's table has a Now column: Left as Data, Applied: the
+  schema requires its element, or Placed by the agent (the type writes its field anywhere). Then raised, never
+  blocking: `focused_look` (`by_type`, `open`: the fields the look places still open, those the vetting set aside
+  left out) and `placement_review` (`findings`, at most 30, 4 a type: a change of action
   element as a question, what nothing writes, moves). All three are kept whole in an outline (`LargeResults.ACT_ON`).
 * **Refuses**: no build; no survey for the build (naming the `survey_feed` call); no sample streams; a confirm while the
   check refuses the catalogue, or before the user's amendments are proposed; a confirm in Stroom AI's chat with the user

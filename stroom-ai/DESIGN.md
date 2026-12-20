@@ -6566,8 +6566,14 @@ problem then:
 * **Vets** the look's placements the review didn't reach on its own (`PlacementVetting`, one side call for up to 25):
   each kept, put to the user, or rejected. One put to the user is listed above the set's table as **Placements to
   check** (at most five a set; kept in the confirmation's `placements_to_check`), applied only if the user keeps it;
-  one rejected is said to the agent with the reason. Neither is suggested again (`vetted_out`). An unanswered or
-  unreadable vetting applies them as before.
+  one rejected is said to the agent with the reason. Neither is suggested again (`vetted_out`), nor left in
+  `focused_look`'s open list. An unanswered or unreadable vetting applies them as before. Fixed after chat 247
+  (2026-12-20), where four of five rows had been placed by the agent since but were still said to be left as Data:
+  each one put to the user is first tried on the catalogue as it stands; one the check refuses is held back, never
+  listed; one that alone fills an element the schema requires is applied (left as Data, every event of its type
+  would be invalid) and still listed. Each row says how it stands now: left as Data, applied (the schema requires
+  its element), or placed by the agent (its field written anywhere in the type, decided by the user 2026-12-20);
+  one placed stays unless the user drops it.
 * **Says** `applied_by_review`: `applied`, `held_back` (with the problem), `to_check` and `not_applied` (each
   with the vetting's reason), undone by a change (placements `[{path, remove: true}]`, or `kept_as_data` with why). Then raised, never blocking (decided by the user):
   `focused_look` (the fields the look places that are still open) and `placement_review` (a change of action element

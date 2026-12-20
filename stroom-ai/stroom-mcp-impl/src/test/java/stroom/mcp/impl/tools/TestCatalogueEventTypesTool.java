@@ -3458,7 +3458,7 @@ class TestCatalogueEventTypesTool {
                 Map.of(CatalogueEventTypesTool.PLACEMENTS_TO_CHECK, checking), List.of(logonFailed));
 
         assertThat(section).startsWith("**Placements to check**").endsWith("\n\n")
-                .contains("| Logon-Failed: F1 -> User/Id | Doubt 1 \\| piped |")
+                .contains("| Logon-Failed: F1 -> User/Id | Left as Data | Doubt 1 \\| piped |")
                 .contains("F5 -> User/Id")
                 .doesNotContain("F6")
                 .doesNotContain("Other-Type");
@@ -3468,6 +3468,86 @@ class TestCatalogueEventTypesTool {
                 checking, CatalogueEventTypesTool.DOUBTED_APPLIED, Map.of("Logon-Failed", 2, "Other-Type", 4)),
                 List.of(logonFailed)))
                 .contains("2 more doubtful placements were applied as suggested (at most five are listed a set).");
+    }
+
+    @Test
+    void eachPlacementToCheckSaysHowItStandsNow() {
+        // Chat 247 (2026-12-20): rows the agent had placed since were still said to be left as Data. Placed by the
+        // agent where the event type now writes its field anywhere (decided by the user 2026-12-20).
+        final Map<String, Object> checking = new LinkedHashMap<>();
+        checking.put("Logon-Failed User/Id", Map.of("placement", "Logon-Failed: F1 -> User/Id", "why", "Doubt",
+                "field", "F1", "required", true));
+        checking.put("Logon-Failed User/Name", Map.of("placement", "Logon-Failed: F2 -> User/Name", "why", "Doubt",
+                "field", "F2", "required", false));
+        checking.put("Logon-Failed User/Domain", Map.of("placement", "Logon-Failed: F3 -> User/Domain", "why",
+                "Doubt", "field", "F3", "required", false));
+        final EventType logonFailed = Catalogue.fromJson(Map.of("event_types", List.of(Map.of(
+                "type_id", "Logon-Failed", "title", "Logon failed", "description", "A logon failed.",
+                "event_detail", "Authenticate", "action", "Logon", "recognised_by", List.of(Map.of("when",
+                        List.of(Map.of("field", "EventID", "equals", "4625")), "names", List.of())),
+                "placements", List.of(Map.of("path", "User/EmailAddress", "field", "F2")),
+                "basis", "agent_knowledge", "confidence", "high"))))
+                .eventTypes().getFirst();
+
+        final String section = CatalogueEventTypesTool.placementsToCheck(
+                Map.of(CatalogueEventTypesTool.PLACEMENTS_TO_CHECK, checking), List.of(logonFailed));
+
+        assertThat(section).contains("| Placement | Now | Why it's doubtful |")
+                .contains("| Logon-Failed: F1 -> User/Id | Applied: the schema requires its element | Doubt |")
+                .contains("| Logon-Failed: F2 -> User/Name | Placed by the agent | Doubt |")
+                .contains("| Logon-Failed: F3 -> User/Domain | Left as Data | Doubt |");
+    }
+
+    @Test
+    void aPlacementToCheckTheCheckRefusesIsHeldBackNotPutToTheUser() {
+        // Chat 247 (2026-12-20): a path the schema hasn't was put to the user, who couldn't have kept it.
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("refused-check model", question -> {
+            if (question.system().startsWith("You place")) {
+                return "{\"level\": \"NoSuchElement/Name\"}";
+            }
+            return question.system().startsWith("You vet")
+                    ? "[{\"id\": 1, \"verdict\": \"check\", \"reason\": \"Unsure\"}]"
+                    : "{}";
+        });
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+
+        final Map<String, Object> byReview = map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW));
+        assertThat(byReview).doesNotContainKey("to_check");
+        assertThat(String.valueOf(byReview.get("held_back")))
+                .startsWith("[Authenticate-Logon: level -> NoSuchElement/Name (");
+        assertThat(CatalogueEventTypesTool.placementsToCheck(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
+                List.of(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon")))).isEmpty();
+    }
+
+    @Test
+    void aPlacementToCheckThatAloneFillsARequiredElementIsAppliedAndStillPutToTheUser() {
+        // Chat 247 (2026-12-20): Send's required Source was filled only by a doubted placement; left as Data every
+        // event of the type would be invalid, so the agent placed it anyway, the user told it was left as Data.
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("required-check model", question -> {
+            if (question.system().startsWith("You place")) {
+                return "{\"object\": \"Object/Id\"}";
+            }
+            return question.system().startsWith("You vet")
+                    ? "[{\"id\": 1, \"verdict\": \"check\", \"reason\": \"Maybe the object\"}]"
+                    : "{}";
+        });
+        final Map<String, Object> view = type("View-Thing", "View", "high", "login");
+        view.remove("placements");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(view)), withSideCalls(sideCalls));
+
+        assertThat(map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW))).containsEntry("to_check", List.of(
+                "View-Thing: object -> Object/Id (Maybe the object), applied: the schema requires its element"));
+        assertThat(SourceNotes.catalogue(notes()).eventType("View-Thing").placements())
+                .anySatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Object/Id"));
+        assertThat(CatalogueEventTypesTool.placementsToCheck(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
+                List.of(SourceNotes.catalogue(notes()).eventType("View-Thing"))))
+                .contains("| View-Thing: object -> Object/Id | Applied: the schema requires its element | Maybe "
+                          + "the object |");
     }
 
     @Test
@@ -3512,7 +3592,8 @@ class TestCatalogueEventTypesTool {
                 .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
         assertThat(CatalogueEventTypesTool.placementsToCheck(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
                 List.of(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon"))))
-                .contains("| Authenticate-Logon: level -> Outcome/Description | A level, not a description |");
+                .contains("| Authenticate-Logon: level -> Outcome/Description | Left as Data | A level, not a "
+                          + "description |");
 
         final Map<String, Object> again = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
                 List.of(Map.of("op", "change", "type_id", "Authenticate-Logon", "description", "A logon."))),

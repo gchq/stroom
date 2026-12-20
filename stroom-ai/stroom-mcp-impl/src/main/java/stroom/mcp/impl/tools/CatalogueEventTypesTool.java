@@ -77,6 +77,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongSupplier;
@@ -270,6 +271,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // Where each placement applied for the agent came from, by `<TypeId> <path>` (look, review, both).
     static final String APPLIED_ORIGIN = "applied_origin";
     private static final String WHY = "why";
+    private static final String FIELD = "field";
+    private static final String REQUIRED = "required";
     // What the agent is asked of the Data fields it hasn't accounted for (decided by the user 2026-12-01, decision 6,
     // restating 2026-11-23: typing pressure put fields in elements meaning something else, chat 187; so keeping a
     // field as Data is as good an answer as placing it, worded neutrally, and nothing is refused for them).
@@ -1409,6 +1412,35 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (withSuggested.isPresent()) {
                 attempt = withSuggested.get();
             }
+            // Each placement to check tried on the catalogue as it now stands (chat 247, 2026-12-20): one the check
+            // refuses is held back, never put to the user; one that alone fills an element the schema requires is
+            // applied (left as Data, every event of its type would be invalid) and still put to the user.
+            final List<Map<?, ?>> base = new ArrayList<>(proposals);
+            suggested.stream()
+                    .filter(one -> appliedForAgent.contains(one.said()))
+                    .forEach(one -> base.add(one.change()));
+            final List<SuggestedPlacements.Doubted> tried = new ArrayList<>();
+            for (final SuggestedPlacements.Doubted one : toCheck) {
+                final List<Map<?, ?>> trial = new ArrayList<>(base);
+                trial.add(one.suggested().change());
+                final Attempt tryIt = attempt(calling, trial, read, before, Set.copyOf(withheld.keySet()));
+                final String refusedWhy = refusedWhy(tryIt, trial.size() - 1);
+                final Set<String> ofType = Set.of(one.suggested().typeId());
+                if (refusedWhy != null) {
+                    heldBack.add(one.suggested().said() + " (" + refusedWhy + ")");
+                } else if (tryIt.check().unplacedOf(ofType).size() < attempt.check().unplacedOf(ofType).size()) {
+                    base.add(one.suggested().change());
+                    attempt = tryIt;
+                    appliedForAgent.add(one.suggested().said());
+                    keyBySaid.put(one.suggested().said(), one.suggested().key());
+                    originBySaid.put(one.suggested().said(), one.suggested().origin());
+                    tried.add(new SuggestedPlacements.Doubted(one.suggested(), one.why(), true));
+                } else {
+                    tried.add(one);
+                }
+            }
+            toCheck.clear();
+            toCheck.addAll(tried);
         }
         final CatalogueProposals.Applied applied = attempt.applied();
         final CatalogueCheckResult check = attempt.check();
@@ -1463,7 +1495,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     confirmingNow.get(PLACEMENTS_TO_CHECK)));
             toCheck.forEach(one -> checking.put(one.suggested().key(), Map.of(
                     "placement", one.suggested().said(),
-                    WHY, one.why())));
+                    WHY, one.why(),
+                    FIELD, Objects.requireNonNullElse(ToolText.str(one.suggested().placement().get(FIELD)), ""),
+                    REQUIRED, one.required())));
             confirmingNow.put(PLACEMENTS_TO_CHECK, checking);
         }
         if (recorded && !over.isEmpty()) {
@@ -1546,13 +1580,17 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 byReview.put("not_applied", saidWithWhy(rejected));
             }
             if (!toCheck.isEmpty() || !rejected.isEmpty()) {
-                byReview.put("vetted", "to_check: doubtful, not applied, listed for the user above the set's table "
-                                       + "as Placements to check; place one only if they keep it. not_applied: "
-                                       + "rejected, with why; place one only if you're sure it is right.");
+                byReview.put("vetted", "to_check: doubtful, listed for the user above the set's table as Placements "
+                                       + "to check; not applied, so place one only if they keep it, except one "
+                                       + "marked applied (the schema requires its element), which stays unless they "
+                                       + "drop it. not_applied: rejected, with why; place one only if you're sure "
+                                       + "it is right.");
             }
             result.put(APPLIED_BY_REVIEW, byReview);
         }
-        ToolDeadline.paused(() -> FocusedLooks.of(calling.context().sideCalls(), calling.build(), kept, check))
+        final Set<String> vettedOut = Set.copyOf(JsonValues.strings(confirmingNow.get(VETTED_OUT)));
+        ToolDeadline.paused(() -> FocusedLooks.of(calling.context().sideCalls(), calling.build(), kept, check,
+                        vettedOut))
                 .ifPresent(looks -> result.put(FOCUSED_LOOK, looks));
         ToolDeadline.paused(() -> FocusedJudge.of(calling.context().sideCalls(), calling.build(), kept, check,
                         notes.schemaOrNull(calling.context(), calling.build())))
@@ -1612,10 +1650,28 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static List<String> saidWithWhy(final List<SuggestedPlacements.Doubted> doubted) {
         return doubted.stream()
                 .limit(MOST_APPLIED_SAID)
-                .map(one -> one.why().isBlank()
-                        ? one.suggested().said()
-                        : one.suggested().said() + " (" + one.why() + ")")
+                .map(one -> one.suggested().said() + (one.why().isBlank()
+                        ? ""
+                        : " (" + one.why() + ")") + (one.required()
+                        ? ", applied: the schema requires its element"
+                        : ""))
                 .toList();
+    }
+
+    // Why the trial's last proposal (a placement to check) is refused, or brings problems; null where neither.
+    private static String refusedWhy(final Attempt attempt, final int index) {
+        for (final CatalogueProposals.Refused refusal : attempt.applied().refused()) {
+            if (refusal.index() == index) {
+                return refusal.why();
+            }
+        }
+        if (attempt.brought().isEmpty()) {
+            return null;
+        }
+        final List<String> problems = attempt.byProposal().get(index);
+        return problems == null || problems.isEmpty()
+                ? attempt.brought().getFirst()
+                : problems.getFirst();
     }
 
     private Optional<Attempt> withSuggested(final Calling calling,
@@ -3329,40 +3385,58 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     /// The placements put to the user for the set, above its table (decided by the user 2026-12-20): the look's that
-    /// the vetting doubted, each with why, at most [SuggestedPlacements#MOST_TO_CHECK_A_SET]; none applied unless the
-    /// user keeps it. Doubted ones past the cap, applied, are counted in one line.
+    /// the vetting doubted, each with why, at most [SuggestedPlacements#MOST_TO_CHECK_A_SET]. Each says how it stands
+    /// now (chat 247, 2026-12-20: rows the agent had placed since were still said to be left as Data): left as Data,
+    /// applied because the schema requires its element, or placed by the agent (its field written anywhere in the
+    /// event type, decided by the user 2026-12-20). Doubted ones past the cap, applied, are counted in one line.
     ///
     /// @param confirming The confirmation's marks.
-    /// @param set        The event types put to the user.
+    /// @param set        The event types put to the user, as they stand.
     /// @return The section, with the blank line after it; empty where there are none.
     static String placementsToCheck(final Map<String, Object> confirming, final List<EventType> set) {
-        final Set<String> inSet = typeIds(set);
+        final Map<String, EventType> inSet = new LinkedHashMap<>();
+        set.forEach(type -> inSet.put(type.typeId(), type));
         final List<String> rows = new ArrayList<>();
         JsonValues.mapOrEmpty(confirming.get(PLACEMENTS_TO_CHECK)).forEach((key, value) -> {
             final String typeId = key.contains(" ")
                     ? key.substring(0, key.indexOf(' '))
                     : key;
-            if (inSet.contains(typeId) && rows.size() < SuggestedPlacements.MOST_TO_CHECK_A_SET) {
+            if (inSet.containsKey(typeId) && rows.size() < SuggestedPlacements.MOST_TO_CHECK_A_SET) {
                 final Map<String, Object> one = JsonValues.mapOrEmpty(value);
                 rows.add("| " + CatalogueTables.cell(ToolText.str(one.get("placement"))) + " | "
+                         + standing(one, inSet.get(typeId)) + " | "
                          + CatalogueTables.cell(ToolText.str(one.get(WHY))) + " |");
             }
         });
         final int applied = JsonValues.mapOrEmpty(confirming.get(DOUBTED_APPLIED)).entrySet().stream()
-                .filter(entry -> inSet.contains(entry.getKey()) && entry.getValue() instanceof Number)
+                .filter(entry -> inSet.containsKey(entry.getKey()) && entry.getValue() instanceof Number)
                 .mapToInt(entry -> ((Number) entry.getValue()).intValue())
                 .sum();
         if (rows.isEmpty()) {
             return "";
         }
-        return "**Placements to check** (left as Data unless you keep them: say which in your answer)\n\n"
-               + "| Placement | Why it's doubtful |\n| --- | --- |\n" + String.join("\n", rows)
+        return "**Placements to check** (say in your answer which to keep or drop: one left as Data is placed only "
+               + "if you keep it; one placed stays unless you drop it)\n\n"
+               + "| Placement | Now | Why it's doubtful |\n| --- | --- | --- |\n" + String.join("\n", rows)
                + (applied > 0
                 ? "\n\n" + applied + " more doubtful placement" + (applied == 1
                         ? " was"
                         : "s were") + " applied as suggested (at most five are listed a set)."
                 : "")
                + "\n\n";
+    }
+
+    // How a placement to check stands in its event type now.
+    private static String standing(final Map<String, Object> toCheck, final EventType type) {
+        if (Boolean.TRUE.equals(toCheck.get(REQUIRED))) {
+            return "Applied: the schema requires its element";
+        }
+        final String field = ToolText.str(toCheck.get(FIELD));
+        final boolean placed = field != null && !field.isBlank() && type.allPlacements().stream()
+                .anyMatch(placement -> field.equals(placement.field()) || placement.inputs().contains(field));
+        return placed
+                ? "Placed by the agent"
+                : "Left as Data";
     }
 
     // The TypeIds of the catalogue's event types confirmed already, none of the set, in its order: said in the set's

@@ -110,9 +110,9 @@ final class SuggestedPlacements {
         for (final Suggested one : all) {
             final PlacementVetting.Verdict verdict = verdictOf(verdicts, one);
             if (verdict != null && verdict.kind() == PlacementVetting.Kind.REJECT) {
-                rejected.add(new Doubted(one, verdict.reason()));
+                rejected.add(new Doubted(one, verdict.reason(), false));
             } else if (verdict != null && verdict.kind() == PlacementVetting.Kind.CHECK) {
-                toCheck.add(new Doubted(one, verdict.reason()));
+                toCheck.add(new Doubted(one, verdict.reason(), false));
             } else {
                 applied.add(one);
             }
@@ -376,7 +376,9 @@ final class SuggestedPlacements {
     ///
     /// @param suggested The suggestion.
     /// @param why       Why, in the side call's words.
-    record Doubted(Suggested suggested, String why) {
+    /// @param required  True where it alone fills an element the schema requires, so it is applied and still put to
+    ///                  the user (chat 247, 2026-12-20: left as Data, every event of its type would be invalid).
+    record Doubted(Suggested suggested, String why, boolean required) {
 
     }
 }

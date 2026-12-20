@@ -30,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -81,16 +82,38 @@ final class FocusedLooks {
                                             final String build,
                                             final Catalogue catalogue,
                                             final CatalogueCheckResult check) {
+        return of(sideCalls, build, catalogue, check, Set.of());
+    }
+
+    /// As [#of(ModelSideCalls, String, Catalogue, CatalogueCheckResult)], leaving out the placements the vetting set
+    /// aside: put to the user or rejected, they are not for the agent to place as the look says (chat 247,
+    /// 2026-12-20: the look's open list told the agent to place one the user had been asked about).
+    ///
+    /// @param sideCalls The session's side calls.
+    /// @param build     The build, scoping the answers kept.
+    /// @param catalogue The catalogue checked.
+    /// @param check     Its check.
+    /// @param setAside  The placements the vetting set aside, each `<TypeId> <path>` (its path as resolved).
+    /// @return As the other.
+    static Optional<Map<String, Object>> of(final ModelSideCalls sideCalls,
+                                            final String build,
+                                            final Catalogue catalogue,
+                                            final CatalogueCheckResult check,
+                                            final Set<String> setAside) {
         final Map<String, Map<String, Object>> looked = looked(sideCalls, build, catalogue, check);
         final Map<String, Object> byType = new LinkedHashMap<>();
         final List<String> open = new ArrayList<>();
         looked.forEach((typeId, placed) -> {
             final Map<String, String> paths = new LinkedHashMap<>();
             placed.forEach((field, to) -> {
-                paths.put(field, pathOf(to));
-                open.add(typeId + ": " + field + " -> " + pathOf(to));
+                if (!setAside(setAside, typeId, pathOf(to))) {
+                    paths.put(field, pathOf(to));
+                    open.add(typeId + ": " + field + " -> " + pathOf(to));
+                }
             });
-            byType.put(typeId, paths);
+            if (!paths.isEmpty()) {
+                byType.put(typeId, paths);
+            }
         });
         if (byType.isEmpty()) {
             return Optional.empty();
@@ -109,6 +132,14 @@ final class FocusedLooks {
                 : "")
                         + ". For each: place it as the look says (or better), or keep it as Data with why.");
         return Optional.of(out);
+    }
+
+    // Whether the vetting set the look's placement aside: its key as the look gave the path, or as it was resolved
+    // (a key ending with the path the look gave, below the action element).
+    private static boolean setAside(final Set<String> setAside, final String typeId, final String path) {
+        final String key = typeId + " " + path;
+        return setAside.contains(key) || setAside.stream()
+                .anyMatch(one -> one.startsWith(typeId + " ") && one.endsWith("/" + path));
     }
 
     /// @param sideCalls The session's side calls.
