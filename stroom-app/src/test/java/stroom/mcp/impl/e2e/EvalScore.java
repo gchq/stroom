@@ -1074,6 +1074,8 @@ final class EvalScore {
     ///   kept whole) shows in the Events, a case's `records` and `values` and `forbidden_values`, not here.
     /// - `recognises_values`: each value named (a rare kind's code, say) is tested by some way of recognising an
     ///   event type that isn't dropped: the catalogue records an event type of those records, whatever its TypeId.
+    /// - `not_recognised_by`: no event type that isn't dropped is recognised by a condition equal to one of these
+    ///   values (`equals` or one of `one_of`, any case), e.g. a kind field's NULL, N/A or '-'.
     /// - `negated_condition`: some way of recognising an event type that isn't dropped has a negated condition
     ///   (`not: true`, or `present: false`): a broad type leaving a narrower one's records by the narrower's own
     ///   test, not by listing the values seen.
@@ -1169,6 +1171,7 @@ final class EvalScore {
         }
         scoreDropRules(maps(expected.get("drop_rules")), types);
         scoreRecognisedValues(strings(expected.get("recognises_values")), types);
+        scoreNilValuesUnrecognised(strings(expected.get("not_recognised_by")), types);
         if (Boolean.TRUE.equals(expected.get("negated_condition"))) {
             final List<String> negating = types.stream()
                     .filter(type -> !Boolean.TRUE.equals(type.get("drop")) && negates(type))
@@ -1212,6 +1215,37 @@ final class EvalScore {
             catalogueCheck(value + " recognised", recognised, "no event type of the catalogue is recognised by "
                                                               + value);
         }
+    }
+
+    // not_recognised_by: no event type that isn't dropped has a condition equal to one of the values (any case), as
+    // equals or one of one_of: a kind of event that says nothing (NULL, N/A, '-') is no event type of its own, its
+    // records left to the catch-all.
+    private void scoreNilValuesUnrecognised(final List<String> values, final List<Map<String, Object>> types) {
+        if (values.isEmpty()) {
+            return;
+        }
+        final List<String> recognising = new ArrayList<>();
+        for (final Map<String, Object> type : types) {
+            if (Boolean.TRUE.equals(type.get("drop"))) {
+                continue;
+            }
+            for (final Object way : listOf(type.get("recognised_by"))) {
+                for (final Object when : listOf(maps(way).get("when"))) {
+                    final Map<String, Object> condition = maps(when);
+                    final List<String> tested = new ArrayList<>(strings(condition.get("one_of")));
+                    if (condition.get("equals") != null) {
+                        tested.add(String.valueOf(condition.get("equals")));
+                    }
+                    tested.stream()
+                            .filter(value -> values.stream().anyMatch(nil -> nil.equalsIgnoreCase(value.strip())))
+                            .forEach(value -> recognising.add(typeIdOf(type) + " by " + condition.get("field") + "="
+                                                              + value));
+                }
+            }
+        }
+        catalogueCheck("no event type recognised by " + values, recognising.isEmpty(), "event types recognised by "
+                                                                                       + "a value that says nothing: "
+                                                                                       + recognising);
     }
 
     // Whether a condition of the event type's names the value: as it is, or escaped as a regular expression would.
@@ -2822,7 +2856,10 @@ final class EvalScore {
     ///   skills;
     /// * `expected.calls_with`: each a `tool` and what its arguments must hold, `contains` (any case), and its
     ///   result, `result_contains`: some call of it holds them all, e.g. the skill's steps followed with the values
-    ///   bound;
+    ///   bound; an accepted call, or with `refused_ok: true` any call (one the tool refuses, as it refuses what only
+    ///   the user may do);
+    /// * `expected.calls_not_with`: each a `tool` and texts none of its calls' arguments may hold (`contains`, any
+    ///   case), accepted or not, e.g. an argument the tool doesn't take;
     /// * `expected.proposal`: of the last proposal (the 'Review and apply' button a `propose_skill` call offered):
     ///   `folder`, where its skills doc is or is to be made (an Explorer path, with or without `/` or `System/`);
     ///   `skill`, the skill it proposes, by name; `parameters`, each a name (or a list of names, any one of them)
@@ -2855,7 +2892,11 @@ final class EvalScore {
     ///   forms asked the user reports no required EventSource element unmapped (`schema_check.problems`);
     ///   `headers_reached`, each stream header listed was matched or left out by name in `event_source_headers`,
     ///   suggested as `meta:<Header>` or offered in an EventSource form (a large draft's outline cutting
-    ///   `meta_headers` fails it, chat 236);
+    ///   `meta_headers` fails it, chat 236); `agent_names_preselected`, each System/Name the agent gave with the
+    ///   draft (`system_name`) was pre-selected in a form asking it, unless the user had given it in a form
+    ///   ([EvalEventSourceForms#agentNamesNotPreselected]); `declined_then_preselected`, the values the user named in
+    ///   the chat after declining the System/Name form, each pre-selected in a form asking it after the decline, and no
+    ///   such form answered twice after it ([EvalEventSourceForms#declinedThenPreselected]);
     /// * `expected.answer_must_say_all_of`, `answer_must_say_one_of` and `answer_must_not_say`: what the agent told
     ///   the user, as a question's are checked ([#scoreQuestion(Map, List)]).
     ///
@@ -2901,8 +2942,10 @@ final class EvalScore {
             final String tool = String.valueOf(wanted.get("tool"));
             final List<String> contains = strings(wanted.get("contains"));
             final List<String> resultContains = strings(wanted.get("result_contains"));
+            // A call the tool refuses (e.g. one asking what only the user may do) counts where refused_ok says so.
+            final boolean refusedOk = Boolean.TRUE.equals(wanted.get("refused_ok"));
             final boolean found = run.calls().stream()
-                    .filter(call -> tool.equals(call.tool()) && !call.error())
+                    .filter(call -> tool.equals(call.tool()) && (refusedOk || !call.error()))
                     .anyMatch(call -> holdsAll(call.arguments(), contains) && resultContains.stream()
                             .allMatch(text -> String.valueOf(call.text()).contains(text)));
             questionCheck(tool + " with " + contains + resultContains, found, "no accepted " + tool + " call's "
@@ -2910,6 +2953,18 @@ final class EvalScore {
                                                                               + (resultContains.isEmpty()
                     ? ""
                     : " with a result holding " + resultContains));
+        }
+        for (final Object item : listOf(expected.get("calls_not_with"))) {
+            final Map<String, Object> unwanted = maps(item);
+            final String tool = String.valueOf(unwanted.get("tool"));
+            final List<String> contains = strings(unwanted.get("contains"));
+            final List<Map<String, Object>> made = run.calls().stream()
+                    .filter(call -> tool.equals(call.tool()) && contains.stream()
+                            .anyMatch(text -> holdsAll(call.arguments(), List.of(text))))
+                    .map(SkillCall::arguments)
+                    .toList();
+            questionCheck(tool + " without " + contains, made.isEmpty(), "calls of " + tool + " (accepted or not) "
+                                                                         + "hold one of " + contains + ": " + made);
         }
         if (Boolean.TRUE.equals(expected.get("no_proposal"))) {
             questionCheck("no proposal", run.proposals().isEmpty(), run.proposals().size() + " proposal(s) made");
@@ -3011,6 +3066,17 @@ final class EvalScore {
             final List<String> unreached = EvalEventSourceForms.headersUnreached(forms, run.calls(), headers);
             questionCheck("every stream header reached", unreached.isEmpty(), "stream headers never matched, "
                                                                              + "suggested or offered: " + unreached);
+        }
+        if (Boolean.TRUE.equals(wanted.get("agent_names_preselected"))) {
+            final List<String> taken = EvalEventSourceForms.agentNamesNotPreselected(forms, run.calls());
+            questionCheck("the agent's System/Name pre-selected", taken.isEmpty(), "the agent's System/Name values "
+                                                                                  + "no form pre-selected: " + taken);
+        }
+        final List<String> named = strings(wanted.get("declined_then_preselected"));
+        if (!named.isEmpty()) {
+            final List<String> problems = EvalEventSourceForms.declinedThenPreselected(forms, named);
+            questionCheck("System/Name shown once more after the decline, " + named + " pre-selected",
+                    problems.isEmpty(), "after the System/Name form was declined: " + problems);
         }
         if (Boolean.TRUE.equals(wanted.get("required_mapped"))) {
             final List<String> unmapped = EvalEventSourceForms.requiredUnmapped(run.calls());

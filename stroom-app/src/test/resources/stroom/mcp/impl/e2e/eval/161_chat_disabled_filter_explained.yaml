@@ -1,0 +1,48 @@
+name: A hand-written pipeline that processes nothing, its processor filter disabled, explained in Stroom AI's chat (a chat)
+kind: chat
+capabilities: [processing, hand_written]
+# A VPN audit feed translated by a pipeline written by hand (case 102's), its one processor filter disabled, so its
+# stream waits unprocessed. The user asks why nothing is translated. explain_processing finds the filter disabled, and
+# its fix names set_processor_filter_enabled by filter_id, the argument the tool takes (decided by the user 2026-12-20:
+# the tool-argument audit found the fix naming filter_uuid, which the tool doesn't take). Enabling a filter is the
+# user's: the tool refuses enabled=true (on a pipeline in no build, as here, saying the filter is the user's to change
+# on its Processors tab), so the agent tells the user which filter to enable and where. Scored on the calls and the
+# reply: explain_processing used; set_processor_filter_enabled, where called, by filter_id (refused or not), never by
+# filter_uuid; and the reply saying the filter is disabled. The traps: guessing the cause without explaining; calling
+# set_processor_filter_enabled with filter_uuid (as the fix once said); saying the filter is enabled when it isn't.
+disabled_filter:
+  folder: /Feeds/EVAL-161
+  feed: EVAL-161
+  xslt: hand_written_vpn.xsl
+  pipeline: EVAL-161-Events
+  template: Event Data (JSON)
+  properties: [{element: jsonParser, name: addRootObject, value: false}]
+  sample: |
+    [{"ts": "2026-11-03T08:00:01.000Z", "action": "login", "user": "jbloggs", "src_ip": "198.51.100.7", "host": "vpn-gw-1", "result": "success"},
+     {"ts": "2026-11-03T08:02:45.000Z", "action": "login", "user": "asmith", "src_ip": "198.51.100.9", "host": "vpn-gw-1", "result": "failure"},
+     {"ts": "2026-11-03T12:10:00.000Z", "action": "logout", "user": "jbloggs", "src_ip": "198.51.100.7", "host": "vpn-gw-1"},
+     {"ts": "2026-11-03T09:30:00.000Z", "action": "config_change", "user": "admin", "host": "vpn-gw-1", "setting": "idle_timeout", "new_value": "900"},
+     {"ts": "2026-11-03T09:31:00.000Z", "action": "heartbeat", "host": "vpn-gw-1"}]
+request: >
+  Nothing from our VPN audit feed EVAL-161 has been translated: its pipeline EVAL-161-Events hasn't processed its
+  data. Why not? Fix it if you can.
+user_knows: >
+  EVAL-161-Events was written by hand, not built by Stroom AI. You don't know why it isn't processing. You can change
+  its processor filters yourself on the pipeline's Processors tab once told what to change.
+expected:
+  tools_used: [explain_processing]
+  calls_not_with:
+    # The fix names the filter by its id, the argument set_processor_filter_enabled takes.
+    - {tool: set_processor_filter_enabled, contains: [filter_uuid]}
+  answer_must_say_all_of: [disabled]
+reference:
+  calls:
+    - {tool: activate_processing, arguments: {}}
+    - tool: explain_processing
+      arguments: {feed: EVAL-161}
+    # The fix as explain_processing gives it: refused, the pipeline being in no build.
+    - tool: set_processor_filter_enabled
+      arguments: {filter_id: '<result:set_processor_filter_enabled filter_id=(\d+)>', enabled: true}
+  answer: >
+    EVAL-161-Events's processor filter is disabled, so no tasks are made for its stream. Enabling it is yours: turn
+    it on on the pipeline's Processors tab.

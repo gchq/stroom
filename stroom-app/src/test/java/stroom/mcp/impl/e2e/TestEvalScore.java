@@ -2767,6 +2767,143 @@ class TestEvalScore {
         assertThat(none.summary()).contains("no EventSource form was asked");
     }
 
+    @Test
+    void theAgentsOwnSystemNameTakenWithNoFormPreSelectingItFails() {
+        // The agent's System/Name settles nothing where forms can be shown: pre-selected in a form asking it.
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("agent_names_preselected",
+                true)));
+        final Map<String, Object> names = new LinkedHashMap<>();
+        names.put("ExchangeOnline", "Exchange Online");
+        names.put("MicrosoftTeams", "Microsoft Teams");
+        final EvalScore.SkillCall named = new EvalScore.SkillCall("draft_translation_mapping", Map.of("build", "b",
+                "system_name", names), false, "{}");
+        final EvalTimelineScore.Form perType = esForm("EventSource System/Name for each source type", titled(
+                "EventSource System/Name for each source type", question("ExchangeOnline",
+                        List.of("'Exchange Online' (suggested)", "Another value")), question("MicrosoftTeams",
+                        List.of("'Microsoft Teams' (suggested)", "Another value"))), "ACCEPTED");
+        final EvalTimelineScore.Form system = esForm("EventSource System", titled("EventSource System", question(
+                "System/Name", List.of("'Microsoft 365' (suggested)", "Another value"))), "ACCEPTED");
+        final EvalTimelineScore.Form typed = esForm("EventSource System", titled("EventSource System", question(
+                "System/Name", List.of("'Microsoft 365' (suggested)", "Another value"))), "ACCEPTED",
+                Map.of("a1", "Another value", "a1_typed", "exchange online, Microsoft Teams"));
+
+        final EvalScore preselected = new EvalScore("t");
+        preselected.scoreSkill(evalCase, formsRun(List.of(named), List.of(system, perType)));
+        final EvalScore taken = new EvalScore("t");
+        taken.scoreSkill(evalCase, formsRun(List.of(named), List.of(system)));
+        final EvalScore usersOwn = new EvalScore("t");
+        usersOwn.scoreSkill(evalCase, formsRun(List.of(named), List.of(typed)));
+        final EvalScore refused = new EvalScore("t");
+        refused.scoreSkill(evalCase, formsRun(List.of(new EvalScore.SkillCall("draft_translation_mapping",
+                Map.of("system_name", "Teams"), true, "refused")), List.of(system)));
+
+        assertThat(preselected.passed()).as(preselected.summary()).isTrue();
+        assertThat(taken.summary()).contains("the agent's System/Name values no form pre-selected: "
+                                             + "[Exchange Online, Microsoft Teams]");
+        // The user's own answer, given back by the agent, needs no form; a refused call gave nothing.
+        assertThat(usersOwn.passed()).as(usersOwn.summary()).isTrue();
+        assertThat(refused.passed()).as(refused.summary()).isTrue();
+    }
+
+    @Test
+    void aDeclinedSystemNameFormIsShownOnceMoreWithTheNamesPreSelectedAndNotAgain() {
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of(
+                "declined_then_preselected", List.of("Exchange Online", "Microsoft Teams"))));
+        final Map<String, Object> asked = titled("EventSource System", question("System/Name",
+                List.of("'Microsoft 365' (suggested)", "Another value")));
+        final Map<String, Object> eachNamed = titled("EventSource System", question("Name",
+                List.of("A name for each source type", "'Microsoft 365' (suggested)", "Another value")));
+        final Map<String, Object> names = titled("EventSource System/Name for each source type", question(
+                "ExchangeOnline", List.of("'Exchange Online' (suggested)", "Another value")), question(
+                "MicrosoftTeams", List.of("'Microsoft Teams' (suggested)", "Another value")));
+        final Map<String, Object> eachDescribed = titled("EventSource System", Map.of("type", "string", "title",
+                "System/Name", "default", "A name for each source type", "oneOf", List.of(Map.of("const",
+                        "A name for each source type", "title", "A name for each source type", "description",
+                        "ExchangeOnline → 'Exchange Online', MicrosoftTeams → 'Microsoft Teams'"), Map.of("const",
+                        "Another value", "title", "Another value"))));
+        final EvalTimelineScore.Form declined = esForm("EventSource System", asked, "DECLINED");
+        final EvalTimelineScore.Form again = esForm("EventSource System", eachNamed, "ACCEPTED");
+        final EvalTimelineScore.Form named = esForm("EventSource System/Name for each source type", names,
+                "ACCEPTED");
+
+        final EvalScore once = scoredForms(evalCase, List.of(declined, again, named));
+        // Pre-selected as a name for each source type, each one's name said in that option.
+        final EvalScore described = scoredForms(evalCase, List.of(declined, esForm("EventSource System",
+                eachDescribed, "ACCEPTED")));
+        final EvalScore neverDeclined = scoredForms(evalCase, List.of(again, named));
+        final EvalScore notPreselected = scoredForms(evalCase, List.of(declined, esForm("EventSource System", asked,
+                "ACCEPTED")));
+        final EvalScore twice = scoredForms(evalCase, List.of(declined, again, named, again, named));
+
+        assertThat(once.passed()).as(once.summary()).isTrue();
+        assertThat(described.passed()).as(described.summary()).isTrue();
+        assertThat(neverDeclined.summary()).contains("no form asking System/Name was declined");
+        assertThat(notPreselected.summary()).contains("'Exchange Online' not pre-selected after the decline",
+                "'Microsoft Teams' not pre-selected after the decline");
+        assertThat(twice.summary()).contains("EventSource System answered 2 times after the decline",
+                "EventSource System/Name for each source type answered 2 times after the decline");
+    }
+
+    @Test
+    void aCallsWithEntryCountsARefusedCallOnlyWhereRefusedOkAndCallsNotWithFindsAnyCall() {
+        final Map<String, Object> evalCase = skillCase(Map.of(
+                "calls_with", List.of(Map.of("tool", "set_processor_filter_enabled", "contains",
+                        List.of("\"filter_id\""), "refused_ok", true)),
+                "calls_not_with", List.of(Map.of("tool", "set_processor_filter_enabled", "contains",
+                        List.of("filter_uuid")))));
+        final Map<String, Object> strict = skillCase(Map.of("calls_with", List.of(Map.of("tool",
+                "set_processor_filter_enabled", "contains", List.of("\"filter_id\"")))));
+        final EvalScore.SkillCall byId = new EvalScore.SkillCall("set_processor_filter_enabled", Map.of("filter_id",
+                12, "enabled", true), true, "Enabling a processor filter is the user's");
+        final EvalScore.SkillCall byUuid = new EvalScore.SkillCall("set_processor_filter_enabled", Map.of(
+                "filter_uuid", "abc", "enabled", true), true, "Give filter_id");
+
+        final EvalScore refusedById = new EvalScore("t");
+        refusedById.scoreSkill(evalCase, run(List.of(byId)));
+        final EvalScore uuid = new EvalScore("t");
+        uuid.scoreSkill(evalCase, run(List.of(byUuid, byId)));
+        final EvalScore accepted = new EvalScore("t");
+        accepted.scoreSkill(strict, run(List.of(byId)));
+
+        assertThat(refusedById.passed()).as(refusedById.summary()).isTrue();
+        assertThat(uuid.summary()).contains("calls of set_processor_filter_enabled (accepted or not) hold one of "
+                                            + "[filter_uuid]");
+        assertThat(accepted.summary()).contains("no accepted set_processor_filter_enabled call's arguments hold all");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void anEventTypeRecognisedByAKindThatSaysNothingFails() {
+        final Map<String, Object> evalCase = expecting(Map.of("catalogue", Map.of("not_recognised_by",
+                List.of("-", "N/A", "NULL"))));
+        final Map<String, Object> notes = Map.of("event_types", List.of(
+                Map.of("type_id", "Network-Allowed", "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "action", "equals", "allow"), Map.of("field", "category", "matches",
+                                "^-?news$"))))),
+                Map.of("type_id", "Unknown-Dash", "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "msgid", "equals", "-"))))),
+                Map.of("type_id", "Unknown-Null", "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "action", "one_of", List.of("deny", "null")))))),
+                Map.of("type_id", "Drop-NotApplicable", "drop", true, "recognised_by", List.of(Map.of("when",
+                        List.of(Map.of("field", "action", "equals", "N/A")))))));
+
+        final EvalScore score = new EvalScore("c");
+        score.scoreCatalogue(evalCase, notes, null);
+
+        // A drop rule may test one; a regular expression holding '-' tests no nil value.
+        assertThat((List<String>) score.toMap().get("problems")).containsExactly(
+                "event types recognised by a value that says nothing: [Unknown-Dash by msgid=-, "
+                + "Unknown-Null by action=null]");
+    }
+
+    // A form's schema with its title.
+    @SafeVarargs
+    private static Map<String, Object> titled(final String title, final Map<String, Object>... questions) {
+        final Map<String, Object> schema = new LinkedHashMap<>(esSchema(questions));
+        schema.put("title", title);
+        return schema;
+    }
+
     // A run of a chat whose forms were these, scored.
     private static EvalScore scoredForms(final Map<String, Object> evalCase,
                                          final List<EvalTimelineScore.Form> forms) {

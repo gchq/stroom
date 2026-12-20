@@ -62,6 +62,8 @@ final class EvalEventSourceForms {
             "^[^=,\\s]+\\s*=\\s*[^=,]+(?:,\\s*[^=,\\s]+\\s*=\\s*[^=,]+)+$");
     private static final String GENERATOR = "Generator";
     private static final String DRAFT = "draft_translation_mapping";
+    // The draft's argument of the agent's own System/Name.
+    private static final String SYSTEM_NAME_ARG = "system_name";
     // The form of the values the schema doesn't require: its questions ask no required element.
     private static final String OPTIONAL_FORM = PREFIX + "optional values";
     // The elements a draft asked the agent to suggest values for, as its result gives them.
@@ -401,12 +403,131 @@ final class EvalEventSourceForms {
         return List.copyOf(out);
     }
 
+    /// The agent's own System/Name values (an accepted draft call's `system_name`: a name, or each source type's in
+    /// an object) that no EventSource form pre-selected: they settle nothing where forms can be shown, so each is the
+    /// default of a question asking System/Name, the System form's or that of each source type's name, for the user
+    /// to confirm or change. A value the user gave in an accepted EventSource form
+    /// (the agent giving back the user's own answer) needs no form. Any case, as a word of its own.
+    ///
+    /// @param forms The chat's forms.
+    /// @param calls The chat's calls.
+    /// @return Each such value.
+    static List<String> agentNamesNotPreselected(final List<EvalTimelineScore.Form> forms,
+                                                 final List<EvalScore.SkillCall> calls) {
+        final Set<String> given = new LinkedHashSet<>();
+        for (final EvalScore.SkillCall call : calls) {
+            if (!DRAFT.equals(call.tool()) || call.error()) {
+                continue;
+            }
+            final Object name = call.arguments().get(SYSTEM_NAME_ARG);
+            if (name instanceof final Map<?, ?> each) {
+                each.values().forEach(value -> given.add(String.valueOf(value).strip()));
+            } else if (name instanceof final String text && !text.isBlank()) {
+                given.add(text.strip());
+            }
+        }
+        final List<String> defaults = new ArrayList<>();
+        final List<String> answered = new ArrayList<>();
+        for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
+            defaults.addAll(nameDefaults(form));
+            if ("ACCEPTED".equals(form.status()) && form.content() != null) {
+                form.content().values().forEach(value -> answered.add(String.valueOf(value)));
+            }
+        }
+        return given.stream()
+                .filter(value -> noneHolds(defaults, value) && noneHolds(answered, value))
+                .toList();
+    }
+
+    /// What is wrong of the System/Name forms after the user declined one (a declined form is shown once more when the
+    /// agent gives a value it didn't hold, pre-selected): none declined; a value
+    /// (each the user named in the chat) not pre-selected in a System/Name form after the decline; or a form asking
+    /// System/Name answered more than once after it (the System form, or that of each source type's name).
+    ///
+    /// @param forms  The chat's forms.
+    /// @param values The values the user named in the chat after declining.
+    /// @return Each problem; none where the forms pass.
+    static List<String> declinedThenPreselected(final List<EvalTimelineScore.Form> forms, final List<String> values) {
+        final List<EvalTimelineScore.Form> asking = eventSourceForms(forms).stream()
+                .filter(form -> !nameQuestions(form).isEmpty())
+                .toList();
+        int declined = -1;
+        for (int i = 0; i < asking.size(); i++) {
+            if ("DECLINED".equals(asking.get(i).status())) {
+                declined = i;
+                break;
+            }
+        }
+        if (declined < 0) {
+            return List.of("no form asking System/Name was declined");
+        }
+        final List<EvalTimelineScore.Form> after = asking.subList(declined + 1, asking.size());
+        final List<String> defaults = new ArrayList<>();
+        after.forEach(form -> defaults.addAll(nameDefaults(form)));
+        final List<String> out = new ArrayList<>();
+        values.stream()
+                .filter(value -> noneHolds(defaults, value))
+                .forEach(value -> out.add("'" + value + "' not pre-selected after the decline"));
+        final Map<String, Integer> answers = new LinkedHashMap<>();
+        after.stream()
+                .filter(form -> ANSWERED.contains(String.valueOf(form.status())))
+                .forEach(form -> answers.merge(heading(form), 1, Integer::sum));
+        answers.forEach((heading, count) -> {
+            if (count > 1) {
+                out.add(heading + " answered " + count + " times after the decline");
+            }
+        });
+        return out;
+    }
+
     // Whether a question so titled asks the element: titled with it, whole or its last part, or with one of its
     // direct children (a deeper one, Device/Location/Site, is no Device value).
     private static boolean asks(final String title, final String element) {
         return title.equals(element)
                || element.endsWith("/" + title)
                || title.startsWith(element + "/") && title.indexOf('/', element.length() + 1) < 0;
+    }
+
+    // The keys of a form's questions asking System/Name: the System form's (titled System/Name or Name), or each of
+    // the form of each source type's name.
+    private static List<String> nameQuestions(final EvalTimelineScore.Form form) {
+        final List<String> out = new ArrayList<>();
+        final boolean perType = PER_TYPE_FORM.equals(heading(form));
+        final boolean system = (PREFIX + "System").equals(heading(form));
+        properties(form).forEach((key, field) -> {
+            if (field instanceof final Map<?, ?> definition && definition.get("oneOf") instanceof List<?>
+                && (perType || system && ("System/Name".equals(definition.get("title"))
+                                          || "Name".equals(definition.get("title"))))) {
+                out.add(String.valueOf(key));
+            }
+        });
+        return out;
+    }
+
+    // The defaults (pre-selected options) of a form's questions asking System/Name: each one's label and its
+    // description (a name for each source type pre-selected says each one's name there, e.g. "ExchangeOnline →
+    // 'Exchange Online', MicrosoftTeams → 'Microsoft Teams'").
+    private static List<String> nameDefaults(final EvalTimelineScore.Form form) {
+        final List<String> out = new ArrayList<>();
+        for (final String key : nameQuestions(form)) {
+            if (properties(form).get(key) instanceof final Map<?, ?> definition && definition.get("default") != null) {
+                final String chosen = String.valueOf(definition.get("default"));
+                out.add(chosen);
+                ((List<?>) definition.get("oneOf")).stream()
+                        .filter(option -> option instanceof final Map<?, ?> choice
+                                          && chosen.equals(String.valueOf(choice.get("const")))
+                                          && choice.get("description") != null)
+                        .forEach(option -> out.add(String.valueOf(((Map<?, ?>) option).get("description"))));
+            }
+        }
+        return out;
+    }
+
+    // Whether no text holds the value as a word of its own, any case.
+    private static boolean noneHolds(final List<String> texts, final String value) {
+        final Pattern word = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(value) + "(?![\\p{L}\\p{N}])",
+                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        return texts.stream().noneMatch(text -> word.matcher(text).find());
     }
 
     // An option's value: its label without the element a Device option names, whose it is, and its quotes.

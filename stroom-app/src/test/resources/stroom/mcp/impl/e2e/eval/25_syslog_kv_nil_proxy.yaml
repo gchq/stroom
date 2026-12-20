@@ -11,7 +11,10 @@ expected:
   # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), at least so many event types,
   # and, once catalogue_event_types confirms one, its checks.
   type_ids: {min_distinct: 1}
-  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+  # No event type of a kind that says nothing: the syslog header's MSGID is always "-", and one record's category
+  # is "-" (decided by the user 2026-12-20: a kind field's nil values get no rule of their own, their records left to
+  # the catch-all).
+  catalogue: {catch_all_confirmed: true, no_overlaps: true, not_recognised_by: ['-', 'N/A', 'NULL']}
   records: 5
   event_types: [Network]
   forbidden_types: [Unknown]

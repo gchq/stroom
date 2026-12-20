@@ -1026,7 +1026,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// Events XML), Use on its models, and View only on the skills docs and their folders); a chat of theirs on a
     /// scripted model ([FakeModelServer]); and the case's earlier turns (`chat`, each an `ask`, the `calls` the
     /// scripted model makes, its `answer`, and with `apply: true` the user applying the turn's proposal and saving
-    /// it), asked in that chat, so the turn the case scores has them as its history, as a user's chat would. A turn's
+    /// it), asked in that chat, so the turn the case scores has them as its history, as a user's chat would; a turn's
+    /// `forms_declined` declines every form with a field so named, its `forms_declined_once` the first with a field so
+    /// named or titled. A case's `disabled_filter` is a hand-written pipeline whose filter is disabled
+    /// ([#disabledFilter]). A turn's
     /// `store_streams` (a feed's name, e.g. one its calls made) has the case's `streams` stored in that feed once the
     /// turn is done, as a user's data arrives at a feed made for it; a later call's `<STORED_STREAMS>` argument is
     /// their ids.
@@ -1062,6 +1065,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         for (final Map<String, Object> spec : EvalCases.maps(evalCase.get("index_plans"))) {
             skillsDocs.addAll(indexPlan(spec, data));
         }
+        disabledFilter(evalCase);
         final UserRef user = skillUser(evalCase, data, skillsDocs);
         skillCatalogue.clearCache();
         final FakeModelServer scripted = startModelServer().answeringSideRequests(sideAnswers(evalCase));
@@ -1096,6 +1100,27 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             }
         }
         return setup;
+    }
+
+    /// A chat case's hand-written pipeline whose processor filter is disabled (`disabled_filter`): in `folder`, the
+    /// `feed`, its `sample` stored, the `xslt` (a test resource next to the e2e tests) in a `pipeline` of that name,
+    /// a child of the translation `template` with any further `properties`, as an environment made it by hand
+    /// ([#handWritten]); then each of its filters disabled, so nothing is processed.
+    ///
+    /// @param evalCase The case.
+    private void disabledFilter(final Map<String, Object> evalCase) {
+        final Map<String, Object> spec = EvalCases.map(evalCase.get("disabled_filter"));
+        if (spec.isEmpty()) {
+            return;
+        }
+        final HandWritten made = handWritten(explorerPath((String) spec.get("folder")), (String) spec.get("feed"),
+                textResource((String) spec.get("xslt")), (String) spec.get("pipeline"), (String) spec.get("template"),
+                pipelineProperties(spec), StreamTypeNames.RAW_EVENTS, (String) spec.get("sample"));
+        asUser(admin, () -> {
+            processorFilterService.find(new DocRef(PipelineDoc.TYPE, made.pipeline())).getValues()
+                    .forEach(filter -> processorFilterService.setEnabled(filter.getId(), false));
+            return null;
+        });
     }
 
     /// The scripted model's answers to a chat case's side calls (a tool asking the chat's model outside the chat,
@@ -1377,8 +1402,11 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final Map<String, String> forms = new LinkedHashMap<>();
         EvalCases.map(turn.get("forms")).forEach((field, value) -> forms.put(field, formValue(value)));
         final List<String> declined = EvalCases.strings(turn.get("forms_declined"));
+        // Each declined the first time a form asks it, answered after (a user who declines a form, then gives the
+        // value another way).
+        final List<String> declinedOnce = new ArrayList<>(EvalCases.strings(turn.get("forms_declined_once")));
         final List<AiChatMessage> messages = setup.chats().ask(setup.user(), setup.chat(), setup.scriptedModel(),
-                question, form -> declines(form, declined)
+                question, form -> declines(form, declined) || declinesOnce(form, declinedOnce)
                         ? null
                         : scriptedForm(form, forms), Duration.ofMinutes(5));
         if (!failed.isEmpty()) {
@@ -1457,6 +1485,30 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private static boolean declines(final EvalChat.Form form, final List<String> declined) {
         return form.schema() != null && form.schema().get("properties") instanceof final Map<?, ?> fields
                && declined.stream().anyMatch(fields::containsKey);
+    }
+
+    // Whether the user declines a form the first time: one with a field a turn's forms_declined_once names, by its
+    // name or its title (e.g. an EventSource question's element, System/Name, or its last part, Name); that name is
+    // then used up.
+    private static boolean declinesOnce(final EvalChat.Form form, final List<String> declinedOnce) {
+        if (form.schema() == null || !(form.schema().get("properties") instanceof final Map<?, ?> fields)) {
+            return false;
+        }
+        for (final Map.Entry<?, ?> field : fields.entrySet()) {
+            final Object title = field.getValue() instanceof final Map<?, ?> definition
+                    ? definition.get("title")
+                    : null;
+            final String named = declinedOnce.stream()
+                    .filter(name -> name.equals(String.valueOf(field.getKey())) || name.equals(String.valueOf(title))
+                                    || name.endsWith("/" + title))
+                    .findFirst()
+                    .orElse(null);
+            if (named != null) {
+                declinedOnce.remove(named);
+                return true;
+            }
+        }
+        return false;
     }
 
     // An argument with its placeholders worked out: <SKILLS /Hunts>, a folder's skills doc's UUID;
@@ -1597,17 +1649,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// @return What the setup made.
     HandWritten setUpHandWritten(final Map<String, Object> evalCase) {
         final Map<String, Object> spec = EvalCases.handWritten(evalCase);
-        final List<PipelineProperty> properties = new ArrayList<>();
-        for (final Map<String, Object> property : EvalCases.maps(spec.get("properties"))) {
-            final Object value = property.get("value");
-            properties.add(PipelineProperty.builder()
-                    .element((String) property.get("element"))
-                    .name((String) property.get("name"))
-                    .value(value instanceof final Boolean flag
-                            ? new PipelinePropertyValue(flag)
-                            : new PipelinePropertyValue(String.valueOf(value)))
-                    .build());
-        }
+        final List<PipelineProperty> properties = pipelineProperties(spec);
         final String streamType = String.valueOf(EvalCases.map(spec.get("processor_filter"))
                 .getOrDefault("stream_type", StreamTypeNames.RAW_EVENTS));
         final HandWritten made = handWritten(explorerPath((String) spec.get("folder")), (String) spec.get("feed"),
@@ -1650,6 +1692,22 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     (String) doc.get("text"));
         }
         return made;
+    }
+
+    // A hand-written pipeline's further properties (`properties`, each its `element`, `name` and `value`).
+    private static List<PipelineProperty> pipelineProperties(final Map<String, Object> spec) {
+        final List<PipelineProperty> properties = new ArrayList<>();
+        for (final Map<String, Object> property : EvalCases.maps(spec.get("properties"))) {
+            final Object value = property.get("value");
+            properties.add(PipelineProperty.builder()
+                    .element((String) property.get("element"))
+                    .name((String) property.get("name"))
+                    .value(value instanceof final Boolean flag
+                            ? new PipelinePropertyValue(flag)
+                            : new PipelinePropertyValue(String.valueOf(value)))
+                    .build());
+        }
+        return properties;
     }
 
     /// The other feeds of a hand-written case's source (`other_feeds`, decided by the user 2026-11-25: a build of

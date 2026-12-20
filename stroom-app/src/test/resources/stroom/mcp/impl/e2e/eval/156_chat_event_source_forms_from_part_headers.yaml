@@ -19,7 +19,8 @@ capabilities: [aggregated_feeds, source_types, stream_meta, event_source, forms]
 # type's name with an option besides another value (chat 229); no option already holding a fallback showing the
 # typed box; no two Device options filling the same element from the same source (chat 230); no Generator that is the
 # translation (chat 230); no option offering JSON or a list of each source type's names as one value, and the form of
-# each source type's name reached (Haiku, 2026-12-16); and no turn ending with a form spoken of that wasn't asked.
+# each source type's name reached (Haiku, 2026-12-16); each System/Name the agent gives with the draft pre-selected in
+# a form, not taken unasked (2026-12-20); and no turn ending with a form spoken of that wasn't asked.
 streams: {resource: eval-1216/event-source-headers/azure-messaging.json}
 chat:
   - ask: Onboard our Microsoft 365 audit log. Make a feed for it, EVAL-156; our collector sends its data there.
@@ -119,6 +120,9 @@ expected:
     # Each required element the agent was asked to suggest values for is asked in a form (Haiku run of 2026-12-16:
     # Device was wanted, the Location header matched to Device/Location/Site, and no form asked Device).
     wanted_asked: true
+    # Each System/Name the agent gives with the draft (system_name, a name or each source type's) is pre-selected in
+    # a form asking it, never taken unasked (decided by the user 2026-12-20).
+    agent_names_preselected: true
     # The draft whose forms asked the user reports no required EventSource element unmapped.
     required_mapped: true
     # Every stream header was matched or left out by name, suggested, or offered in a form (seen in chat 236,
@@ -137,6 +141,8 @@ reference:
       arguments:
         build: m365-messaging
         stream_ids: <STORED_STREAMS>
+        # The agent's own name for each source type's system: pre-selected in the forms, settled by the user's answer.
+        system_name: {ExchangeOnline: Exchange Online, MicrosoftTeams: Microsoft Teams}
         event_source_headers:
           Environment: System/Environment
           SecurityClassification: System/Classification/Text

@@ -107,8 +107,9 @@ class TestEvalCatalogues {
         // Every case but the 23 question cases (62 to 64, 71 to 75, 77 to 87, 113, 124, 125 and 127), the 15 skill
         // cases (88 to 96, 122, 123 and 129 to 132), the 4 instructions cases (98 to 101), the hand-written ones (97
         // and 102 to 109, their translation read back from the pipeline), the CEF forwarder (110, from Events), the
-        // population screen (111, a question) and the 10 chat cases (114 to 121, 126 and 128) drafts a translation.
-        assertThat(built).isEqualTo(EvalCases.IDS.size() - 65);
+        // population screen (111, a question) and the 15 chat cases (114 to 121, 126, 128, 155, 156 and 159 to 161)
+        // drafts a translation.
+        assertThat(built).isEqualTo(EvalCases.IDS.size() - 68);
     }
 
     @Test

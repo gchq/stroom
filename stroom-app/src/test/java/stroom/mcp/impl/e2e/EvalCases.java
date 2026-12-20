@@ -114,7 +114,9 @@ final class EvalCases {
             "151_csv_coded_no_docs", "152_csv_error_streams_fixed_from_docs_given",
             "153_jsonl_mft_elastic_example_template", "154_jsonl_event_source_from_meta_headers",
             "155_chat_catalogue_confirmed_in_its_forms", "156_chat_event_source_forms_from_part_headers",
-            "157_jsonl_event_source_values_standardised", "158_mixed_formats_told_apart_by_header");
+            "157_jsonl_event_source_values_standardised", "158_mixed_formats_told_apart_by_header",
+            "159_chat_event_source_names_declined_then_given", "160_chat_long_values_changed_in_the_catalogue",
+            "161_chat_disabled_filter_explained");
 
     // The types of a question's columns ([#table]).
     private static final List<String> QUESTION_TYPES = List.of("text", "long", "date");

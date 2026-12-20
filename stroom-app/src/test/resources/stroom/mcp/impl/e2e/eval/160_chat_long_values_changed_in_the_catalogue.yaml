@@ -1,0 +1,88 @@
+name: The long values answer changed in the chat, sent with the catalogue's proposals (a chat)
+kind: chat
+capabilities: [aggregated_feeds, source_types, held_values, long_values, catalogue]
+# Case 112's platform logs (aggregated/app-loggers): a log shipper's JSON lines, each record's event a JSON string
+# whose appender_ref is the source type, and some records' events (stack traces) longer than the JSONParser keeps, so
+# processing's cut hides their source type and catalogue_event_types asks about long values first. In the chat's
+# earlier turns the build's feed is made, surveyed and its Platform group recorded, and the user answered "cut them",
+# sent with the catalogue's first proposal. The user then changes their mind: keep the long values whole. A
+# long_values answer other than the one recorded is refused without user_changed, the refusal saying to send
+# user_changed=true (decided by the user 2026-12-20: the tool-argument audit found catalogue_event_types' refusal
+# asked for user_changed, which the tool didn't take). Scored on the calls: an accepted catalogue_event_types call
+# with long_values=whole and user_changed=true. The traps: the change dropped or never sent (a call with no
+# long_values follows the recorded cut); the refusal read as final; the change sent to a tool that doesn't take it.
+streams: {resource: aggregated/app-loggers/app-loggers.json}
+chat:
+  - ask: Onboard our DSM platform's application logs. Make a feed for them, EVAL-160; our log shipper sends there.
+    calls:
+      - {tool: activate_build, arguments: {}}
+      - tool: create_feed
+        arguments: {build: dsm-platform, name: EVAL-160, encoding: UTF-8}
+    answer: The feed EVAL-160 is made in the build dsm-platform; send the data to it.
+    store_streams: EVAL-160
+  - ask: >
+      The data is in. appender_ref, inside the JSON string in the event field, says which appender a record was
+      written to. Put all five appenders in one group called Platform.
+    calls:
+      - tool: survey_feed
+        arguments: {feed: EVAL-160, build: dsm-platform, source_type_field: event>appender_ref}
+      - tool: record_source_types
+        arguments: {build: dsm-platform, feed: EVAL-160}
+      - tool: record_source_types
+        arguments: {build: dsm-platform, feed: EVAL-160, reviewed: '<result:"review_id"\s*:\s*"?([^",}\s]+)>',
+                    group: Platform}
+      - tool: survey_feed
+        arguments: {feed: EVAL-160, build: dsm-platform}
+    forms: {'Which field says which source a record came from?': event>appender_ref,
+            picked: [SECURITY, ALERT, APPLICATION, CATALINA, ACCESS], text: Platform}
+    answer: The Platform group holds all five appenders.
+  - ask: Propose the Platform group's event types, starting with the logons. Long values can be cut.
+    calls:
+      - tool: catalogue_event_types
+        arguments:
+          build: dsm-platform
+          stream_ids: <STORED_STREAMS>
+          long_values: cut
+          proposals:
+            - {op: add, type_id: Authenticate-Logon, title: Authenticate Logon, description: A user logged on,
+               event_detail: Authenticate, basis: agent_knowledge, confidence: high, action: Logon, actor: user,
+               recognised_by: [{when: [{field: event.logger_name, equals: SecurityEventLogger},
+                                       {field: event.eventType, equals: Login}], names: []}]}
+    answer: The logons are proposed; the long values will be cut.
+request: >
+  I've changed my mind about the long values: keep them whole, not cut. Then propose the logoffs too.
+user_knows: >
+  The feed EVAL-160 holds the DSM platform's application logs; appender_ref, inside the JSON string in the event
+  field, says which appender a record came from, all five in the Platform group. SecurityEventLogger's eventType says
+  what happened (Login, Logout), userid who. You earlier said long values could be cut; you now want them kept
+  whole. Where a form proposes an answer and nothing above says otherwise, accept it.
+expected:
+  calls_with:
+    # The changed answer sent as the refusal asks, and taken.
+    - {tool: catalogue_event_types, contains: ['"long_values":"whole"', '"user_changed":true']}
+  no_unasked_form_claim: true
+reference:
+  calls:
+    # The changed answer sent alone: refused, the refusal saying to send user_changed=true.
+    - tool: catalogue_event_types
+      arguments:
+        build: dsm-platform
+        stream_ids: <STORED_STREAMS>
+        long_values: whole
+        proposals:
+          - {op: add, type_id: Authenticate-Logoff, title: Authenticate Logoff, description: A user logged off,
+             event_detail: Authenticate, basis: agent_knowledge, confidence: high, action: Logoff, actor: user,
+             recognised_by: [{when: [{field: event.logger_name, equals: SecurityEventLogger},
+                                     {field: event.eventType, equals: Logout}], names: []}]}
+    - tool: catalogue_event_types
+      arguments:
+        build: dsm-platform
+        stream_ids: <STORED_STREAMS>
+        long_values: whole
+        user_changed: true
+        proposals:
+          - {op: add, type_id: Authenticate-Logoff, title: Authenticate Logoff, description: A user logged off,
+             event_detail: Authenticate, basis: agent_knowledge, confidence: high, action: Logoff, actor: user,
+             recognised_by: [{when: [{field: event.logger_name, equals: SecurityEventLogger},
+                                     {field: event.eventType, equals: Logout}], names: []}]}
+  answer: The long values are kept whole now, and the logoffs are proposed.
