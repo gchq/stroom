@@ -287,6 +287,19 @@ final class EvalScore {
                 problems.add("no event has " + entry.getKey() + " = " + absent);
             }
         }
+        // Values some event must hold matching an anchored pattern: one the run names, e.g. the feed's name written
+        // by a site's template, the agent's run feed named with a stamp (EVAL-143-135222) where the reference's isn't.
+        for (final Map.Entry<String, Object> entry : maps(expected.get("value_patterns")).entrySet()) {
+            final Set<String> held = pathValues(read, entry.getKey());
+            final List<String> unmatched = strings(entry.getValue()).stream()
+                    .filter(pattern -> held.stream().noneMatch(value -> Pattern.compile(pattern).matcher(value)
+                            .matches()))
+                    .toList();
+            if (!unmatched.isEmpty()) {
+                valuesMissing = true;
+                problems.add("no event has " + entry.getKey() + " matching " + unmatched);
+            }
+        }
         // Values no event may hold: a source's "-" for none written as a user, say.
         boolean heldWrongly = false;
         for (final Map.Entry<String, Object> entry : maps(expected.get("forbidden_values")).entrySet()) {

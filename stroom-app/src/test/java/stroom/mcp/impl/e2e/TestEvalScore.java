@@ -670,6 +670,24 @@ class TestEvalScore {
     }
 
     @Test
+    void aValueAPatternGivesIsMatchedWhole() {
+        // Eval case 143 (2026-12-20): the site's template writes the feed's name, which an agent run stamps
+        // (EVAL-143-135222) and the reference doesn't (EVAL-143).
+        final Map<String, Object> expected = new HashMap<>(Map.of("records", 1,
+                "event_types", List.of("Authenticate"), "paths", List.of(),
+                "value_patterns", Map.of("EventDetail/Authenticate/User/Id", List.of("al(ice|an)"))));
+        final EvalScore matched = new EvalScore("c");
+        matched.scoreEvents(expecting(expected), List.of(LOGON), List.of(true), null);
+        expected.put("value_patterns", Map.of("EventDetail/Authenticate/User/Id", List.of("ali")));
+        final EvalScore partly = new EvalScore("c");
+        partly.scoreEvents(expecting(expected), List.of(LOGON), List.of(true), null);
+
+        assertThat((List<String>) matched.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) partly.toMap().get("problems"))
+                .containsExactly("no event has EventDetail/Authenticate/User/Id matching [ali]");
+    }
+
+    @Test
     void aUsersIdWithItsDomainSplitOffHoldsTheWholeId() {
         // Seen in a Sonnet run of case 76 (2026-12-06): "Split the domain off the users' Ids?" answered Split, the
         // events held <User><Id>svc-batch</Id><Domain>contoso.example</Domain>, and the case's check for

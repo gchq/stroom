@@ -77,8 +77,9 @@ expected:
        at: "EventDetail/Send/Payload/Email/Data[@Name='Attachments']/Data[@Name='Attachment']", every: false}
   values:
     EventSource/User/Id: [sam.taylor@contoso.example, svc-batch@contoso.example, anja.michel@contoso.example]
-    # Written by the site's template, from the stream's Feed.
-    EventSource/Device/Name: [EVAL-143]
+  # Written by the site's template, from the stream's Feed: the reference's EVAL-143, an agent run's stamped.
+  value_patterns:
+    EventSource/Device/Name: ["EVAL-143(-[0-9]+)?"]
   # The other workloads' operations: their records are passed over, never translated.
   forbidden_values:
     EventSource/Generator: [SharePoint, OneDrive, AzureActiveDirectory]
