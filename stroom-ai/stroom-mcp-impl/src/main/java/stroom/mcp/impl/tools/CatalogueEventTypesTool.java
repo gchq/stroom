@@ -2375,8 +2375,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 if (!catchAll) {
                     // Called again with nothing sent: what the user wrote is said again, as when they wrote it, not
                     // refused (refused, the agent would fall back on asking the user itself).
-                    return amendedSet(calling, catalogue, set, digest, confirming, amendments,
-                            rolesChangeAsked(confirming));
+                    final Map<String, Object> again = amendedSet(calling, catalogue, set, digest, confirming,
+                            amendments, rolesChangeAsked(confirming));
+                    again.put(HINT, "Called again with nothing sent, so what the user wrote stands, as below. "
+                                    + again.get(HINT));
+                    return again;
                 }
                 throw new ToolRefusal("The user wrote in this set's form: \"" + amendments + "\". If it asks "
                                       + "for changes, send them first, as proposals (op: change, or add and remove), "
@@ -3138,15 +3141,18 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             result.put(HINT, rolesAmendedHint(set, amendments));
         } else {
             result.put(HINT, "The user wrote in the form of the " + confidenceOf(set) + "-confidence event types: \""
-                             + amendments + "\". Nothing of the set is confirmed. Read it: changes they ask for "
+                             + amendments + "\". Not confirmed yet: " + String.join(", ", typeIds(set))
+                             + ". Read it: changes they ask for "
                              + "you send as proposals (op: change; add or remove where they split or reject one; "
                              + "drop: true only where they said to drop one), in one call, then "
                              + ToolName.CATALOGUE_EVENT_TYPES.id()
                              + " confirm=true: the set is put to them again. A question about any of them (examples, "
                              + "what one means, how it is recognised, why they are grouped so) you answer in the chat "
                              + "(" + EXPLAIN_ARG + "=<TypeIds or action elements>), then confirm=true " + ANSWERED_ARG
-                             + "=true puts the set to them again as it is. Ask them in the chat if you can't tell "
-                             + "which." + (TimelineRoles.unsettled(set).isEmpty()
+                             + "=true puts the set to them again as it is; so does an answer that accepts them as "
+                             + "they are, though worded so it wasn't taken for an acceptance (say, 'do not leave "
+                             + "any out'), once you have replied to it in the chat. Ask them in the chat if you "
+                             + "can't tell which." + (TimelineRoles.unsettled(set).isEmpty()
                     ? ""
                     : " Timeline roles they give you propose as " + EventType.TIMELINE_ROLE + " (op: change): "
                       + TimelineRoles.roleNames()));

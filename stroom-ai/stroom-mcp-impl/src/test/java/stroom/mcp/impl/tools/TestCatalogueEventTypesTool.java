@@ -2041,6 +2041,35 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void anAcceptanceWordedSoItIsNotTakenForOneCanBePutAgainAsItIs() {
+        // An acceptance with a "not" in it is the agent's to read; the agent must be told how to put the set to them
+        // again, or, called again with nothing sent, it hears the same answer each time and loops.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final String typed = "Accept it as it is. Do not leave out Authenticate-Logon.";
+        final List<String> answers = new ArrayList<>(List.of(typed));
+        // The set's form ("Accept the 1 event type, ..."), not the catch-all's.
+        final Answering user = new Answering(form -> form.startsWith("Accept ") && !answers.isEmpty()
+                ? Map.of("amendments", answers.removeFirst())
+                : Map.of("value", true));
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+        final Map<String, Object> written = call(Map.of("build", BUILD, "confirm", true), user.context());
+        assertThat(written).containsEntry("status", "needs_confirmation");
+        assertThat(String.valueOf(written.get("hint")))
+                .contains(typed, "Not confirmed yet: Authenticate-Logon.", "accepts them as they are",
+                        "confirm=true answered=true")
+                .doesNotContain("Nothing of the set is confirmed");
+
+        final Map<String, Object> repeated = call(Map.of("build", BUILD, "confirm", true), user.context());
+        assertThat(String.valueOf(repeated.get("hint"))).startsWith("Called again with nothing sent")
+                .contains(typed, "confirm=true answered=true");
+
+        assertThat(call(Map.of("build", BUILD, "confirm", true, "answered", true), user.context()))
+                .containsEntry("status", "needs_showing");
+        assertThat(call(Map.of("build", BUILD, "confirm", true), user.context())).containsEntry("confirmed_now",
+                List.of("Authenticate-Logon"));
+    }
+
+    @Test
     void aFormShownLongAfterItsTableShowsTheTableAgainFirst() {
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
