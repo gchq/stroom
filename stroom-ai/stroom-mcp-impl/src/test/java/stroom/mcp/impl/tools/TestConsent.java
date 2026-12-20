@@ -474,7 +474,7 @@ class TestConsent {
         // One field: the suggested answer as a button, the user's own words in the box under it.
         final Questions accepted = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
                 Map.of("answer", " Accept all 3 ")));
-        assertThat(consent.answer(CALL, accepted.context(), "classify_kinds", "Review them.", "Accept all 3, or "
+        assertThat(consent.answer(CALL, accepted.context(), "catalogue_event_types", "Review them.", "Accept all 3, or "
                                                                                               + "type amendments",
                 "Accept all 3")).contains("Accept all 3");
         final Map<?, ?> properties = (Map<?, ?>) accepted.forms.getFirst().get("properties");
@@ -484,13 +484,14 @@ class TestConsent {
         assertThat(accepted.forms.getFirst().get("required")).isEqualTo(List.of("answer"));
         // Declined, or sent empty: the call stops.
         assertThatThrownBy(() -> consent.answer(CALL, new Questions(new ElicitResult(ElicitResult.Action.DECLINE,
-                null)).context(), "classify_kinds", "Review them.", "Accept?", "Accept"))
+                null)).context(), "catalogue_event_types", "Review them.", "Accept?", "Accept"))
                 .hasMessage("The user declined: Accept?");
         assertThatThrownBy(() -> consent.answer(CALL, new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
-                Map.of("answer", "  "))).context(), "classify_kinds", "Review them.", "Accept?", "Accept"))
+                Map.of("answer", "  "))).context(), "catalogue_event_types", "Review them.", "Accept?", "Accept"))
                 .isInstanceOf(ToolRefusal.class);
         // Without a form, the agent asks.
-        assertThat(consent.answer(CALL, textOnly(), "classify_kinds", "Review them.", "Accept?", "Accept")).isEmpty();
+        assertThat(consent.answer(CALL, textOnly(), "catalogue_event_types", "Review them.", "Accept?", "Accept"))
+                .isEmpty();
     }
 
     @Test

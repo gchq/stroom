@@ -284,7 +284,7 @@ class TestToolCallGuard {
     @Test
     void aChoiceWithStrayPunctuationIsReadAsTheChoice() {
         // E.g. an agent sending converter_type ",XML_FRAGMENT" again and again, refused each time.
-        final StroomTool tool = tool("create_text_converter", ObjectSchema.builder()
+        final StroomTool tool = tool("save_text_converter", ObjectSchema.builder()
                 .addEnumProperty("converter_type", List.of("DATA_SPLITTER", "XML_FRAGMENT"), "The type.")
                 .addEnumProperty("mode", List.of("a", "b"), "The mode.")
                 .build(), call -> ToolResult.text("made"));

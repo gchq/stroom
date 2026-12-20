@@ -5,9 +5,9 @@ contract (arguments, results, refusals), the checks it makes, the classes that i
 it does where that isn't obvious. How to use Stroom AI is in the user and administrator documentation
 (stroom-docs), not here.
 
-There are 126 tools, in two modules:
+There are 128 tools, in two modules:
 
-* **Built-in tools** (67): `stroom-ai/stroom-ai-impl`, package `stroom.ai.impl.tools` (the tool framework) and its
+* **Built-in tools** (69): `stroom-ai/stroom-ai-impl`, package `stroom.ai.impl.tools` (the tool framework) and its
   subpackages by area (`chat`, `config`, `documents`, `instructions`, `processing`, `propose`, `query`, `sequence`,
   `skills`, `streams`, `time`, `timeline`, `workspace`), bound in `BuiltInToolsModule`. Documents, search, streams
   and processing diagnosis, administration, the chat's workspace, and proposals the user applies with a button.
@@ -291,6 +291,7 @@ document in a build folder also needs Create there.
 | `find_reference_data` | Every reference data map that can be looked up, and where it is loaded from | core | yes | | | Manage Processors | View | |
 | `get_field_conventions` | The field naming conventions for indexes, and the environment's indexing templates | indexing | yes | indexing | | | View | |
 | `locate_event` | Traces a stream or event back to its raw record, pipeline and XSLTs, and steps it | processing | yes | processing | View Data, Stepping | | View | slot |
+| `measure_records` | Measures the longest record of whole raw streams, and the Data Splitter bufferSize that holds it | processing | yes | build | | View Data | | |
 | `processing_status` | A pipeline's processor filters and their progress | processing | yes | processing | Manage Processors | | View | |
 | `profile_sample` | Profiles raw sample data: format, fields and timestamps | processing | yes | build | | View Data | View | |
 | `promote_build` | Moves a build into place, with backups, once the user approves the layout | content | no | build | | Manage Processors | View, Edit, Delete | confirms |

@@ -112,8 +112,7 @@ public class ToolCallGuard {
     // Answered from the last failure only where the same arguments give the same answer: the mapping and drafting
     // tools. Another tool's call may succeed once the user has changed something in Stroom.
     private static final Set<String> SAME_ANSWER = Set.of("build_translation_xslt", "draft_translation_mapping",
-            "build_data_splitter", "profile_sample", "check_xslt", "check_events", "validate_events",
-            "create_text_converter", "save_text_converter");
+            "build_data_splitter", "profile_sample", "check_xslt", "check_events", "save_text_converter");
     // Reads whose answer to the same arguments can't change until something is written: the workspace's file
     // tools, and a data source's fields. (A tool's read-only marker isn't enough: it says the tool changes nothing in
     // Stroom, and a query's answer changes as data arrives.)
