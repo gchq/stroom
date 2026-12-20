@@ -43,7 +43,8 @@ class TestCutHeldDrops {
         assertThat(CutHeldDrops.warnings(checked, CUT)).containsExactly("drop rule drop_when 'noise': 'event' is "
                 + "longer than stringTruncateLength (10,000 characters) on 1 sample record(s), so in processing none "
                 + "of its keys can be read there (the cut text isn't JSON): the rule drops them read whole, but in "
-                + "processing doesn't. Raise the pipeline's stringTruncateLength (long_values=whole), or test a "
+                + "processing doesn't. Raise the pipeline's stringTruncateLength (draft_translation_mapping "
+                + "long_values=whole), or test a "
                 + "field outside 'event'");
     }
 

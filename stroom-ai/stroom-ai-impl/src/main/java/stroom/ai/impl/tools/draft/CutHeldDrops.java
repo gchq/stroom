@@ -131,7 +131,7 @@ public final class CutHeldDrops {
                 : "only its first " + String.format("%,d", cut) + " characters are tested: ") + (droppedWhole
                 ? "the rule drops them read whole, but in processing doesn't"
                 : "the rule keeps them read whole, but in processing drops them") + ". Raise the pipeline's "
-                           + "stringTruncateLength (long_values=whole), or test " + (heldCut
+                           + "stringTruncateLength (draft_translation_mapping long_values=whole), or test " + (heldCut
                 ? "a field outside '" + cutField + "'"
                 : "another field"));
     }
