@@ -161,6 +161,10 @@ public final class FakeModelServer implements AutoCloseable {
         exchange.sendResponseHeaders(200, 0);
         final OutputStream out = exchange.getResponseBody();
         if (reply.containsKey("tool")) {
+            if (reply.get("said") instanceof final String said) {
+                // Said alongside the call, before it, as a model explaining what it does next.
+                send(out, chunk(Map.of("role", "assistant", "content", said), null));
+            }
             send(out, chunk(Map.of("role", "assistant", "tool_calls", List.of(Map.of(
                     "index", 0,
                     "id", "call_" + agentRequests.size(),
@@ -187,6 +191,9 @@ public final class FakeModelServer implements AutoCloseable {
         message.put("role", "assistant");
         final String finishReason;
         if (reply.containsKey("tool")) {
+            if (reply.get("said") instanceof final String said) {
+                message.put("content", said);
+            }
             message.put("tool_calls", List.of(Map.of(
                     "id", "call_" + agentRequests.size(),
                     "type", "function",
@@ -242,27 +249,40 @@ public final class FakeModelServer implements AutoCloseable {
     // --------------------------------------------------------------------------------
 
 
-    /// An agent turn's reply: an answer, or a call of a tool.
+    /// An agent turn's reply: an answer, or a call of a tool, with or without something said to the user alongside it.
     ///
     /// @param answer        The answer, or null for a call.
     /// @param tool          The tool called, or null for an answer.
     /// @param argumentsJson The call's arguments, as JSON, or null for an answer.
-    public record Reply(String answer, String tool, String argumentsJson) {
+    /// @param said          What is said to the user alongside the call, or null.
+    public record Reply(String answer, String tool, String argumentsJson, String said) {
 
         /// @param text The answer.
         /// @return The reply.
         public static Reply answered(final String text) {
-            return new Reply(text, null, null);
+            return new Reply(text, null, null, null);
         }
 
         /// @param tool          The tool.
         /// @param argumentsJson Its arguments, as JSON.
         /// @return The reply.
         public static Reply called(final String tool, final String argumentsJson) {
-            return new Reply(null, tool, argumentsJson);
+            return new Reply(null, tool, argumentsJson, null);
+        }
+
+        /// @param said          What is said to the user alongside the call, as a model does saying what it does
+        ///                      next (stored in the chat as an interim response).
+        /// @param tool          The tool.
+        /// @param argumentsJson Its arguments, as JSON.
+        /// @return The reply.
+        public static Reply calledSaying(final String said, final String tool, final String argumentsJson) {
+            return new Reply(null, tool, argumentsJson, said);
         }
 
         private Map<String, Object> toMap() {
+            if (tool != null && said != null) {
+                return Map.of("tool", tool, "arguments", Objects.requireNonNullElse(argumentsJson, "{}"), "said", said);
+            }
             return tool != null
                     ? Map.of("tool", tool, "arguments", Objects.requireNonNullElse(argumentsJson, "{}"))
                     : Map.of("answer", Objects.requireNonNullElse(answer, DEFAULT_ANSWER));

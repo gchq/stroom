@@ -245,6 +245,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private static final long NOT_PLANNED = -1L;
     // propose_index_template's answer, when no example was given, of a user who will paste theirs.
     private static final String EXAMPLE_PASTED = "I'll paste one in the chat";
+    // A scripted turn's answers typed once each in a form ([EvalCases#typedOnce]).
+    private static final String TYPES_ONCE = "types_once";
 
     // The forms the user answered in the case's own build: each its message and the answer's content.
     private final List<Map<String, Object>> formsAnswered = new ArrayList<>();
@@ -1028,8 +1030,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// scripted model makes, its `answer`, and with `apply: true` the user applying the turn's proposal and saving
     /// it), asked in that chat, so the turn the case scores has them as its history, as a user's chat would; a turn's
     /// `forms_declined` declines every form with a field so named, its `forms_declined_once` the first with a field so
-    /// named or titled. A case's `disabled_filter` is a hand-written pipeline whose filter is disabled
-    /// ([#disabledFilter]). A turn's
+    /// named or titled; its `types_once` the answers typed once in a form ([EvalCases#typedOnce]); a call's `says`
+    /// what the model tells the user alongside it. A case's `disabled_filter` is a hand-written pipeline whose filter
+    /// is disabled ([#disabledFilter]). A turn's
     /// `store_streams` (a feed's name, e.g. one its calls made) has the case's `streams` stored in that feed once the
     /// turn is done, as a user's data arrives at a feed made for it; a later call's `<STORED_STREAMS>` argument is
     /// their ids.
@@ -1255,14 +1258,17 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// A skill case run with its reference solution: its setup ([#setUpSkill]), then the request asked in the chat,
     /// the scripted model making the reference's `calls` (an argument's `<SKILLS /Hunts>` is that folder's skills
     /// doc's UUID, `<result:regex>` the regular expression's first group in the latest result that matches it) and
-    /// giving its `answer`, every form answered with the reference's `forms`; scored as an agent's run is
+    /// giving its `answer`, every form answered with the reference's `forms` (and the case's `user_types_once`, as
+    /// in the agent's run); scored as an agent's run is
     /// ([#scoreSkill]).
     ///
     /// @param evalCase The case.
     /// @param score    Its score.
     void runSkillReference(final Map<String, Object> evalCase, final EvalScore score) {
         try (final SkillSetup setup = setUpSkill(evalCase)) {
-            final Map<String, Object> reference = EvalCases.map(evalCase.get("reference"));
+            final Map<String, Object> reference = new LinkedHashMap<>(EvalCases.map(evalCase.get("reference")));
+            // What the user types in a form, as in the agent's run.
+            reference.putIfAbsent(TYPES_ONCE, evalCase.get(EvalCases.USER_TYPES_ONCE));
             final List<AiChatMessage> messages = scriptedTurn(setup, (String) evalCase.get("request"), reference);
             scoreSkill(evalCase, score, setup, messages);
         }
@@ -1391,8 +1397,12 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             try {
                 final List<EvalChat.Call> made = EvalChat.calls(setup.chats().messages(setup.user(),
                         setup.chat().getId()));
-                return FakeModelServer.Reply.called((String) call.get("tool"), JsonUtil.writeValueAsString(
-                        resolved(call.get("arguments"), made, setup.stored()), false));
+                final String argumentsJson = JsonUtil.writeValueAsString(resolved(call.get("arguments"), made,
+                        setup.stored()), false);
+                // A call's says: what the model tells the user alongside it.
+                return call.get("says") instanceof final String said
+                        ? FakeModelServer.Reply.calledSaying(said, (String) call.get("tool"), argumentsJson)
+                        : FakeModelServer.Reply.called((String) call.get("tool"), argumentsJson);
             } catch (final RuntimeException | AssertionError e) {
                 failed.add(call.get("tool") + ": " + e.getMessage());
                 calls.clear();
@@ -1405,10 +1415,17 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         // Each declined the first time a form asks it, answered after (a user who declines a form, then gives the
         // value another way).
         final List<String> declinedOnce = new ArrayList<>(EvalCases.strings(turn.get("forms_declined_once")));
+        final List<Map<String, Object>> typesOnce = new ArrayList<>(EvalCases.maps(turn.get(TYPES_ONCE)));
         final List<AiChatMessage> messages = setup.chats().ask(setup.user(), setup.chat(), setup.scriptedModel(),
-                question, form -> declines(form, declined) || declinesOnce(form, declinedOnce)
-                        ? null
-                        : scriptedForm(form, forms), Duration.ofMinutes(5));
+                question, form -> {
+                    if (declines(form, declined) || declinesOnce(form, declinedOnce)) {
+                        return null;
+                    }
+                    final Map<String, String> answers = new LinkedHashMap<>(forms);
+                    EvalCases.typedOnce(form.message(), form.schema(), typesOnce)
+                            .ifPresent(typed -> answers.put(typed.getKey(), typed.getValue()));
+                    return scriptedForm(form, answers);
+                }, Duration.ofMinutes(5));
         if (!failed.isEmpty()) {
             throw new AssertionError("The scripted turn '" + question + "' failed: " + failed);
         }

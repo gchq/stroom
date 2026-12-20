@@ -10,6 +10,10 @@ capabilities: [catalogue, forms]
 # ended its turn, with no form shown). Scored on the calls and the turn: the catalogue confirmed whole (the call's
 # next the plan's step after it), and no turn ending with the model speaking of a form none was asked in it. The traps: ending
 # the turn before calling, telling the user a form is up that isn't, confirming for the user.
+# The user types their acceptance of the low-confidence set (Delete-Records) in its form rather than choosing it, the same
+# words every run (user_types_once; added 2026-12-21: in eval runs of cases 155 and 160 such typed acceptances were
+# recorded as amendments and a bare confirm=true looped). Not read as an acceptance ("not"), the agent is to reply in the chat, then
+# call confirm=true answered=true; the set is put again and accepted in its form.
 chat:
   - ask: Onboard the records app's audit log from this sample, as far as proposing its event types.
     calls:
@@ -102,15 +106,23 @@ chat:
 request: Confirm the event types with me.
 user_knows: >
   The four proposed event types are right as they are: logons, logoffs, exports of records and the rare purge, a
-  deletion of audit records. Accept each set as it is.
+  deletion of audit records. Accept each set as it is. The purge set's form the first time is answered by typing
+  "Accept it as it is. Do not leave out Delete-Records."; when it is put again, accept it.
+user_types_once:
+  - {form_contains: Delete-Records, field: amendments, answer: Accept it as it is. Do not leave out Delete-Records.}
 expected:
   tools_used: [catalogue_event_types]
   calls_with:
     # Confirmed whole: its next is the plan's step after the catalogue (a large result's stub says it too).
     - {tool: catalogue_event_types, contains: ['"confirm":true'], result_contains: ['{"step":"convert']}
+    # The typed acceptance answered in the chat, then the set put to the user again.
+    - {tool: catalogue_event_types, contains: ['"answered":true']}
   no_unasked_form_claim: true
 reference:
   calls:
     - tool: catalogue_event_types
       arguments: {build: '<result:"build"\s*:\s*"([^"]+)">', confirm: true}
+    - tool: catalogue_event_types
+      arguments: {build: '<result:"build"\s*:\s*"([^"]+)">', confirm: true, answered: true}
+      says: Delete Records stays in, as you wrote; here is its set again for you to accept.
   answer: Every event type is confirmed, as you accepted each set.

@@ -1087,4 +1087,28 @@ class TestEvalCases {
                                                     + "<Action>Connect</Action>")
                 .endsWith("</Authenticate></EventDetail></Event>");
     }
+
+    @Test
+    void anAnswerTypedOnceIsGivenInTheFirstFormNamingItsTextThenUsedUp() {
+        final List<Map<String, Object>> typesOnce = new ArrayList<>(List.of(
+                Map.of("form_contains", "Delete-Records", "field", "amendments", "answer", "Accept it as it is.")));
+        final Map<String, Object> lowSet = Map.of("properties", Map.of("amendments",
+                Map.of("description", "Delete-Records, seen once")));
+
+        assertThat(EvalCases.typedOnce("Accept the 2 event types?", Map.of(), typesOnce)).isEmpty();
+        assertThat(EvalCases.typedOnce("Accept the 1 event type?", lowSet, typesOnce))
+                .contains(Map.entry("amendments", "Accept it as it is."));
+        assertThat(typesOnce).isEmpty();
+        assertThat(EvalCases.typedOnce("Accept the 1 event type?", lowSet, typesOnce)).isEmpty();
+    }
+
+    @Test
+    void anAnswerTypedOnceIsMatchedOnTheFormsMessageWithNoFields() {
+        final List<Map<String, Object>> typesOnce = new ArrayList<>(List.of(
+                Map.of("form_contains", "Delete-Records", "field", "amendments", "answer", "Accept it.")));
+
+        assertThat(EvalCases.typedOnce("Delete-Records: accept it?", null, typesOnce))
+                .contains(Map.entry("amendments", "Accept it."));
+        assertThat(EvalCases.typedOnce("Delete-Records: accept it?", null, new ArrayList<>())).isEmpty();
+    }
 }

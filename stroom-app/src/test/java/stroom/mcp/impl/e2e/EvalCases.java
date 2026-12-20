@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /// The evaluation set (the `eval` resources, a YAML file a case): each case's sample, request, reference solution
 /// and what its Events must hold.
@@ -138,6 +139,8 @@ final class EvalCases {
     /// A known tool limit ([#toolLimits]): the event type catalogue's check refuses the case's reference catalogue
     /// over the case's own records.
     static final String CATALOGUE_REFUSED = "reference_catalogue_refused";
+    /// A case's answers its user types once each in a form ([#typedOnce]), in its reference's run and its agent's.
+    static final String USER_TYPES_ONCE = "user_types_once";
     /// The known tool limits a case may list.
     static final List<String> TOOL_LIMITS = List.of(MAPPING_REFUSED, CATALOGUE_REFUSED);
     // The receipt header a stream's planned create time is in, and how long before now the newest stream falls.
@@ -324,6 +327,34 @@ final class EvalCases {
         return value instanceof final List<?> list
                 ? list.stream().map(String::valueOf).toList()
                 : List.of();
+    }
+
+    /// The answer the user types in a form, once: the first of the answers still to type whose `form_contains` text
+    /// the form's message or fields have (e.g. a set's event type), its `field` and the `answer` typed for it; that
+    /// answer is then used up. A case's `user_types_once` gives them, e.g. an acceptance the user types in a set's
+    /// form in place of choosing it.
+    ///
+    /// @param message   The form's message.
+    /// @param schema    Its fields, as a JSON schema, or null.
+    /// @param typesOnce The answers still to type, each a map of `form_contains`, `field` and `answer`; the one
+    ///                  given is removed.
+    /// @return The field and the answer typed in it, or empty if none is for this form.
+    static Optional<Map.Entry<String, String>> typedOnce(final String message,
+                                                         final Map<String, Object> schema,
+                                                         final List<Map<String, Object>> typesOnce) {
+        final String shown = message + "\n" + (schema == null
+                ? ""
+                : JsonUtil.writeValueAsString(schema, false));
+        synchronized (typesOnce) {
+            for (final Map<String, Object> typed : typesOnce) {
+                if (shown.contains(String.valueOf(typed.get("form_contains")))) {
+                    typesOnce.remove(typed);
+                    return Optional.of(Map.entry(String.valueOf(typed.get("field")),
+                            String.valueOf(typed.get("answer"))));
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     /// @param value A list of maps in a case, or null.
