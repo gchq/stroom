@@ -336,7 +336,7 @@ named. In an `alternatives` spec, with CEF lines beside others (`2026-11-16T00:0
    "names": ["time", "host", "program", "pid", "message"]}]}
 ```
 
-Seen going wrong in testing (some twelve tries, then the inferred spec copied):
+Easy to get wrong in a spec written by hand (the inferred spec avoids each, so copy it):
 - `{"kind": "cef"}` written by hand, with no `body`: the CEF fields are read, but the header's `time` and `host` are
   lost. Only an inferred spec adds the header's `body` itself.
 - CEF as the `body` of a `regex` or `syslog` part (`{"kind": "regex", ..., "body": {"kind": "cef"}}`): the CEF

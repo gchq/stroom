@@ -443,7 +443,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                              + "(unless configured), and coverage says when one wasn't (the feed is then not "
                              + "covered). Every call reads "
                              + "all max_streams streams it picks (a quiet feed's rare kinds of event can sit behind "
-                             + "several streams with nothing new: asked for by the user). The feed counts as "
+                             + "several streams with nothing new). The feed counts as "
                              + "covered (saturated) when a call with known_kinds reads a full max_streams "
                              + "with nothing new (no new kind; with a build, no new field of a kind either), or when "
                              + "every stream has been read. Returns each kind with its count, share, fields and "

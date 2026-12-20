@@ -628,7 +628,7 @@ class IndexPlans {
                 : "") + (reply.containsKey("ecs_check")
                 ? " ecs_check: the plan mixes names ECS has no place for with ECS's own: ask the user, for each, "
                   + "whether to rename it (its ECS name, or under the source's own namespace) or keep it as it is "
-                  + "(custom_namespaces), before saving. Seen in testing: flat and ECS names mixed in one template."
+                  + "(custom_namespaces), before saving. A pasted template can mix flat and ECS names."
                 : "") + (reply.containsKey("core_fields_mostly_empty")
                 ? " core_fields_mostly_empty: core fields of the convention (and the time field) that most events "
                   + "read leave empty (or all of them): tell the user, naming each one's Events path, and ask whether "

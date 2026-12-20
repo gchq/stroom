@@ -46,7 +46,7 @@ session, and a guessed one only fails. If none names it, ask the user to enable 
 with others. A result your client saved to a file ("Large tool result ... written to file", VS Code: over 8 KB): read
 it with your client's file-reading tool (read_file), which needs no approval, never with a terminal command
 (Get-Content, cat), which asks the user every time. Never write, edit or re-encode text for this server in a terminal
-(seen: a doc body round-tripped through PowerShell came back mangled, and fixing it stalled the terminal): pass it to
+(a doc body round-tripped through PowerShell comes back mangled, and fixing it can stall the terminal): pass it to
 the tool as it is; the server repairs text mangled by a Windows code page itself.
 
 Questions for the user: when a result, hint or note leaves decisions to the user (the event-logging version, an
@@ -59,13 +59,13 @@ way, where a result gives the options, their order or labels, or says to recomme
 you can't decide from the result, the standing instructions or what the user has said, and not what a form from this
 server will ask; then carry on with their answers. An answer stays answered: the tools keep it with the build (the
 draft its EventSource values, catalogue_event_types its event types), so leave out what the user answered rather
-than restating it, never send otherwise, and don't search the conversation for it (seen: Prod sent after Test). Ask each stage's decisions when that stage starts, not before: the indexing
+than restating it, never send otherwise, and don't search the conversation for it (e.g. Prod sent after the user chose Test). Ask each stage's decisions when that stage starts, not before: the indexing
 backend, cluster, index template (or the index to follow) and field naming are stage 2's, asked by its own tools
-(get_field_conventions) once `next` reaches stage 2; during stage 1 ask only what the translation needs (seen: the
-backend asked alongside the Environment, before the translation was written). A request to paste something (an index template, a sample) is
+(get_field_conventions) once `next` reaches stage 2; during stage 1 ask only what the translation needs (e.g. not the
+backend alongside the Environment, before the translation is written). A request to paste something (an index template, a sample) is
 not such a question: ask for it in your answer and end your turn. Whatever is for the user (a question, a template
 to review, a choice) goes in your answer, never only in your thinking: clients collapse thinking, and the user
-doesn't see it (seen: a question asked only there went unanswered).
+doesn't see it (a question asked only there goes unanswered).
 
 Existing feed: when the user asks to onboard data a feed already holds (or makes a new version of a
 production pipeline), work from that feed: start_build feeds=[it], then survey_feed. No feed is created and nothing

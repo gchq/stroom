@@ -89,7 +89,8 @@ public class BuildPlan {
                                               + "Call the one in your tool list whose description names it, then "
                                               + "the named tool. Only names your list shows: the client makes them, "
                                               + "they differ from session to session, and a guessed one only fails "
-                                              + "(seen: 360 calls to made-up activate_* names). If none names it, "
+                                              + "(a made-up activate_* name can be called hundreds of times). If none "
+                                              + "names it, "
                                               + "ask the user to enable it. Never work around a hidden tool with "
                                               + "others.";
     /// The stage a step is in.

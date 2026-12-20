@@ -83,7 +83,7 @@ public class HeldSchemas {
     /// ("Value '4.1.0' is not facet-valid ... [3.0.0, ..., 3.2.3]") hide the cause.
     public static final String FALLBACK = "Stroom matches the system id exactly, and for one it doesn't hold its "
                                           + "schema filter validates against another schema of the namespace "
-                                          + "(seen: event-logging 3.2.3's, refusing Version 4.1.0), so the errors "
+                                          + "(e.g. event-logging 3.2.3's, refusing Version 4.1.0), so the errors "
                                           + "mislead.";
     /// What is said when this Stroom holds no event-logging schema.
     public static final String NO_EVENT_LOGGING = "This Stroom holds no event-logging XML schema (System/XML "

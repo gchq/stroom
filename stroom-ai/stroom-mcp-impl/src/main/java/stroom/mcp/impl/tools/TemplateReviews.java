@@ -153,9 +153,9 @@ class TemplateReviews {
                     ? "the template itself may be left out, and component templates given before are kept: don't "
                       + "retype them"
                     : "component templates given before are kept: don't send them again")
-                              + ". The form that opens is where they confirm it or say what to change. Seen: an "
-                              + "agent ended its turn after showing it, and the user committed the template before "
-                              + "it was agreed." + Consent.reviewNote(reviewed));
+                              + ". The form that opens is where they confirm it or say what to change. Ending the "
+                              + "turn after showing it lets the user commit the template before it is agreed."
+                              + Consent.reviewNote(reviewed));
             return Optional.of(round);
         }
         consent.require(call, context.formTitled("Index template"), Consent.Request.confirmation(action,

@@ -92,7 +92,7 @@ dashboard (their kinds and tables), so as not to repeat one. Then ask the user w
 unless they named one: offer the two to four kinds from the table above that suit the data, each with the columns
 it would map and what it would show (e.g. "Network graph: who messages whom, sender to recipient"), recommending
 one. Ask it in the same questions as the library and how the chart's clicks should filter, so the user answers
-once. Never pick the kind for them: seen in testing, a network graph was offered when the user wanted to choose.
+once. Never pick the kind for them, not even a network graph that fits: the user may want to choose.
 Then propose the chart they chose.
 
 Asked for a chart described in words, map the description to a kind and its settings, and say which variant you

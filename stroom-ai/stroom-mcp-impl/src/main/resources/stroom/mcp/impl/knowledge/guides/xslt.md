@@ -302,8 +302,8 @@ required import but calls none of its named templates.
 
 Each `Data` entry read from the input is one line, `<xsl:sequence select="mcp:data('logid', mcp:quoted_value($body,
 'logid'))"/>`: the value read once, and written only when present. A run of `Data` entries several rules write the
-same way is a template of its own, applied in each rule's place (`data_run_min`). Seen: 135 guarded `Data` elements
-were 31 KB of a 50 KB FortiGate translation; with both, the translation is 25 KB, writing the same Events.
+same way is a template of its own, applied in each rule's place (`data_run_min`). For example, 135 guarded `Data`
+elements were 31 KB of a 50 KB FortiGate translation; with both, the translation is 25 KB, writing the same Events.
 
 Extractions that differ only by the key they find in one text field (`key="..."` for thirty keys) become one function
 a shape, called with the key: `mcp:quoted_value($body, 'dstintfrole')`, in place of an `analyze-string` variable a key

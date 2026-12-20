@@ -517,7 +517,7 @@ final class PipelineStructure {
                         ? "a Private Use Area character"
                         : "a character that isn't printable")
                                       + ": such a character may not survive the pipeline (a Private Use Area "
-                                      + "sentinel was blanked, seen 2026-12-02). " + USE_A_PICTURE);
+                                      + "sentinel can come out blank). " + USE_A_PICTURE);
             }
         }
     }
