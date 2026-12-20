@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.ai.impl.EvalChat;
 import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.indexing.IndexTemplates;
 
@@ -1110,5 +1111,19 @@ class TestEvalCases {
         assertThat(EvalCases.typedOnce("Delete-Records: accept it?", null, typesOnce))
                 .contains(Map.entry("amendments", "Accept it."));
         assertThat(EvalCases.typedOnce("Delete-Records: accept it?", null, new ArrayList<>())).isEmpty();
+    }
+
+    @Test
+    void aFormDeclinedOnceIsDeclinedTheFirstTimeItAsksThenAnswered() {
+        final List<String> declinesOnce = new ArrayList<>(List.of("System/Name"));
+        final EvalChat.Form system = new EvalChat.Form(1, "draft_translation_mapping", "Choose the System values.",
+                Map.of("properties", Map.of("a1", Map.of("title", "Name"))), List.of());
+        final EvalChat.Form generator = new EvalChat.Form(2, "draft_translation_mapping", "Choose the Generator.",
+                Map.of("properties", Map.of("a1", Map.of("title", "Generator"))), List.of());
+
+        assertThat(AbstractEvalTest.declinesOnce(generator, declinesOnce)).isFalse();
+        assertThat(AbstractEvalTest.declinesOnce(system, declinesOnce)).isTrue();
+        assertThat(declinesOnce).isEmpty();
+        assertThat(AbstractEvalTest.declinesOnce(system, declinesOnce)).isFalse();
     }
 }

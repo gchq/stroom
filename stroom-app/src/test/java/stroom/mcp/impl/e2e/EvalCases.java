@@ -141,6 +141,9 @@ final class EvalCases {
     static final String CATALOGUE_REFUSED = "reference_catalogue_refused";
     /// A case's answers its user types once each in a form ([#typedOnce]), in its reference's run and its agent's.
     static final String USER_TYPES_ONCE = "user_types_once";
+    /// A case's forms its user declines the first time each asks (by a field's name or title, e.g. System/Name), in its
+    /// reference's run and its agent's.
+    static final String USER_DECLINES_ONCE = "user_declines_once";
     /// The known tool limits a case may list.
     static final List<String> TOOL_LIMITS = List.of(MAPPING_REFUSED, CATALOGUE_REFUSED);
     // The receipt header a stream's planned create time is in, and how long before now the newest stream falls.

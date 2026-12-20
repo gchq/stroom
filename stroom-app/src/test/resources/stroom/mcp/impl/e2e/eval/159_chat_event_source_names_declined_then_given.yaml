@@ -81,10 +81,14 @@ user_knows: >
   lacks it); Organisation, SecurityDomain and Version describe the system (Version is the Office 365 Management
   Activity API's); LoggingHostname is the collector that sent the part, not where the events happened; Location is
   the collector's data centre. The generator is the Office 365 Management Activity API. You would rather name the
-  systems in the chat than pick them in a form: the first time a form asks System/Name (the EventSource System form),
-  decline that form. When the agent then asks, or says it needs the names, tell it in the chat: ExchangeOnline's
-  system is Exchange Online and MicrosoftTeams's is Microsoft Teams. Accept any later form showing those names. Where
-  a form proposes an answer and nothing above says otherwise, accept it.
+  systems in the chat than pick them in a form, so you declined the first form asking System/Name (the EventSource
+  System form). When the agent then asks, or says it needs the names, tell it in the chat: ExchangeOnline's system is
+  Exchange Online and MicrosoftTeams's is Microsoft Teams. Answer any later form asking System/Name; never decline it:
+  choose those names where it shows them, else the name for each source type. Where a form proposes an answer and
+  nothing above says otherwise, accept it.
+# The System form declined the first time it asks System/Name, the same in every run; later ones answered (left to the
+# user model, a decline can come again on the form showing the agent's proposals, before the agent has asked).
+user_declines_once: [System/Name]
 expected:
   tools_used: [draft_translation_mapping]
   event_source_forms:
@@ -97,8 +101,6 @@ expected:
     agent_names_preselected: true
   no_unasked_form_claim: true
 reference:
-  # The System form declined the first time it asks System/Name; answered when shown once more.
-  forms_declined_once: [System/Name]
   calls:
     # The build tools, off at the turn's start.
     - {tool: activate_build, arguments: {}}

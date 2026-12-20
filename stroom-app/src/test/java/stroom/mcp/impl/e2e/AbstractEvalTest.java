@@ -247,6 +247,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private static final String EXAMPLE_PASTED = "I'll paste one in the chat";
     // A scripted turn's answers typed once each in a form ([EvalCases#typedOnce]).
     private static final String TYPES_ONCE = "types_once";
+    // A scripted turn's forms declined the first time each asks ([#declinesOnce]).
+    private static final String FORMS_DECLINED_ONCE = "forms_declined_once";
 
     // The forms the user answered in the case's own build: each its message and the answer's content.
     private final List<Map<String, Object>> formsAnswered = new ArrayList<>();
@@ -1258,8 +1260,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// A skill case run with its reference solution: its setup ([#setUpSkill]), then the request asked in the chat,
     /// the scripted model making the reference's `calls` (an argument's `<SKILLS /Hunts>` is that folder's skills
     /// doc's UUID, `<result:regex>` the regular expression's first group in the latest result that matches it) and
-    /// giving its `answer`, every form answered with the reference's `forms` (and the case's `user_types_once`, as
-    /// in the agent's run); scored as an agent's run is
+    /// giving its `answer`, every form answered with the reference's `forms` (and the case's `user_types_once` and
+    /// `user_declines_once`, as in the agent's run); scored as an agent's run is
     /// ([#scoreSkill]).
     ///
     /// @param evalCase The case.
@@ -1269,6 +1271,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             final Map<String, Object> reference = new LinkedHashMap<>(EvalCases.map(evalCase.get("reference")));
             // What the user types in a form, as in the agent's run.
             reference.putIfAbsent(TYPES_ONCE, evalCase.get(EvalCases.USER_TYPES_ONCE));
+            reference.putIfAbsent(FORMS_DECLINED_ONCE, evalCase.get(EvalCases.USER_DECLINES_ONCE));
             final List<AiChatMessage> messages = scriptedTurn(setup, (String) evalCase.get("request"), reference);
             scoreSkill(evalCase, score, setup, messages);
         }
@@ -1414,7 +1417,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final List<String> declined = EvalCases.strings(turn.get("forms_declined"));
         // Each declined the first time a form asks it, answered after (a user who declines a form, then gives the
         // value another way).
-        final List<String> declinedOnce = new ArrayList<>(EvalCases.strings(turn.get("forms_declined_once")));
+        final List<String> declinedOnce = new ArrayList<>(EvalCases.strings(turn.get(FORMS_DECLINED_ONCE)));
         final List<Map<String, Object>> typesOnce = new ArrayList<>(EvalCases.maps(turn.get(TYPES_ONCE)));
         final List<AiChatMessage> messages = setup.chats().ask(setup.user(), setup.chat(), setup.scriptedModel(),
                 question, form -> {
@@ -1504,10 +1507,14 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                && declined.stream().anyMatch(fields::containsKey);
     }
 
-    // Whether the user declines a form the first time: one with a field a turn's forms_declined_once names, by its
-    // name or its title (e.g. an EventSource question's element, System/Name, or its last part, Name); that name is
-    // then used up.
-    private static boolean declinesOnce(final EvalChat.Form form, final List<String> declinedOnce) {
+    /// Whether the user declines a form the first time: one with a field a turn's `forms_declined_once` (or a case's
+    /// `user_declines_once`) names, by its name or its title (e.g. an EventSource question's element, System/Name, or
+    /// its last part, Name); that name is then used up.
+    ///
+    /// @param form         A form put to the user.
+    /// @param declinedOnce The names still to decline once; the one matched is removed.
+    /// @return True if the user declines this form.
+    static boolean declinesOnce(final EvalChat.Form form, final List<String> declinedOnce) {
         if (form.schema() == null || !(form.schema().get("properties") instanceof final Map<?, ?> fields)) {
             return false;
         }
