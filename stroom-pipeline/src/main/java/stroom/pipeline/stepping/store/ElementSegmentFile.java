@@ -54,6 +54,11 @@ final class ElementSegmentFile {
     // The record index of the first record written (segment 0); may be non-zero (e.g. reader detectors
     // are 1-based). -1 until the first append.
     private long baseRecordIndex = -1;
+    // The lowest and highest record index held, -1 until the first append. Kept as records are appended, as
+    // extents only grows: finding them by scanning extents made capturing a part quadratic in its records
+    // (gh-6259), as isContiguouslyWritten() is asked for every record appended.
+    private long minRecordIndex = -1;
+    private long maxRecordIndex = -1;
     private long size;
 
     ElementSegmentFile(final Path dataFile) throws IOException {
@@ -102,6 +107,10 @@ final class ElementSegmentFile {
             }
             extents.put(recordIndex, new long[]{size, position - size});
             size = position;
+            minRecordIndex = minRecordIndex < 0
+                    ? recordIndex
+                    : Math.min(minRecordIndex, recordIndex);
+            maxRecordIndex = Math.max(maxRecordIndex, recordIndex);
         } catch (final IOException e) {
             throw new StepDataStoreException(LogUtil.message(
                     "Unable to write to stepping store file {}: {}: {}",
@@ -144,14 +153,14 @@ final class ElementSegmentFile {
      * file holds records materialised individually, which may have gaps.
      */
     long maxRecordIndex() {
-        return extents.keySet().stream().mapToLong(Long::longValue).max().orElse(-1);
+        return maxRecordIndex;
     }
 
     /**
      * @return the lowest record index held, or -1 if none.
      */
     long minRecordIndex() {
-        return extents.keySet().stream().mapToLong(Long::longValue).min().orElse(-1);
+        return minRecordIndex;
     }
 
     private boolean outOfBandWritten;
