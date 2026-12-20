@@ -48,6 +48,7 @@ import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.util.json.JsonUtil;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -3657,6 +3658,28 @@ class TestCatalogueEventTypesTool {
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
                 .anySatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"))
                 .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "NoSuchElement/Name"));
+    }
+
+    @Test
+    void eachHeldBackPlacementSaysItsOwnProblem() {
+        // Seen in eval case 143 (2026-12-20): the problems are put down to the event type, so the team's Type and Id
+        // placements were held back with the Name placement's problem.
+        final ModelSideCalls sideCalls = new AnsweringSideCalls("own-problem model", question ->
+                question.system().startsWith("You place")
+                        ? "{\"level\": \"NoSuchElement/Name\", \"object\": \"NoSuchElement/Id\"}"
+                        : "{}");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+
+        final Map<String, Object> byReview = map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW));
+        assertThat(byReview.get("held_back")).as(String.valueOf(byReview))
+                .asInstanceOf(InstanceOfAssertFactories.LIST).hasSize(2)
+                .anySatisfy(held -> assertThat(String.valueOf(held)).startsWith("Authenticate-Logon: level -> ")
+                        .contains("placement 'NoSuchElement/Name'").doesNotContain("placement 'NoSuchElement/Id'"))
+                .anySatisfy(held -> assertThat(String.valueOf(held)).startsWith("Authenticate-Logon: object -> ")
+                        .contains("placement 'NoSuchElement/Id'").doesNotContain("placement 'NoSuchElement/Name'"));
     }
 
     @Test

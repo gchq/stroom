@@ -1424,7 +1424,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 final List<Map<?, ?>> trial = new ArrayList<>(base);
                 trial.add(one.suggested().change());
                 final Attempt tryIt = attempt(calling, trial, read, before, Set.copyOf(withheld.keySet()));
-                final String refusedWhy = refusedWhy(tryIt, trial.size() - 1);
+                final String refusedWhy = refusedWhy(tryIt, trial.size() - 1, one.suggested().change());
                 final Set<String> ofType = Set.of(one.suggested().typeId());
                 if (refusedWhy != null) {
                     heldBack.add(one.suggested().said() + " (" + refusedWhy + ")");
@@ -1659,7 +1659,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // Why the trial's last proposal (a placement to check) is refused, or brings problems; null where neither.
-    private static String refusedWhy(final Attempt attempt, final int index) {
+    private static String refusedWhy(final Attempt attempt, final int index, final Map<?, ?> change) {
         for (final CatalogueProposals.Refused refusal : attempt.applied().refused()) {
             if (refusal.index() == index) {
                 return refusal.why();
@@ -1670,8 +1670,18 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         final List<String> problems = attempt.byProposal().get(index);
         return problems == null || problems.isEmpty()
-                ? attempt.brought().getFirst()
-                : problems.getFirst();
+                ? problemOf(attempt.brought(), change)
+                : problemOf(problems, change);
+    }
+
+    // Of the problems put down to a suggested change's event type, the one naming its placement, else the first
+    // (seen in eval case 143, 2026-12-20: the team's Type and Id placements were held back with its Name
+    // placement's problem).
+    private static String problemOf(final List<String> problems, final Map<?, ?> change) {
+        return placementPath(change)
+                .map(path -> "placement '" + path + "'")
+                .flatMap(said -> problems.stream().filter(problem -> problem.contains(said)).findFirst())
+                .orElse(problems.getFirst());
     }
 
     private Optional<Attempt> withSuggested(final Calling calling,
@@ -1719,7 +1729,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             } else {
                 held.add(said + " (" + (problems.isEmpty()
                         ? "the check refused it"
-                        : problems.getFirst()) + ")");
+                        : problemOf(problems, combined.get(index))) + ")");
             }
         }
         if (appliedNow.isEmpty()) {
