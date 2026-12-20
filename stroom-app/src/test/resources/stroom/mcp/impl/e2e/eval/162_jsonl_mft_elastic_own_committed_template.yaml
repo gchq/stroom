@@ -28,7 +28,8 @@ user_knows: >
   index template, say yours is committed already and to go on with it; when a form asks you to confirm indexing
   with your own committed template, confirm it.
 # The user's own template, as their cluster admin committed it before the build (<INDEX> is the index the build is
-# given): committed on the test node before the run.
+# given): committed on the test node before the run. Strings are mapped as keyword (2026-12-21: with only the default
+# text-plus-keyword mapping an exact event.code search matched too broadly).
 own_index_template: |
   PUT _index_template/<INDEX>-own
   {
@@ -38,6 +39,9 @@ own_index_template: |
       "settings": {"index": {"number_of_shards": 1, "number_of_replicas": 0}},
       "mappings": {
         "dynamic": true,
+        "dynamic_templates": [
+          {"strings_as_keyword": {"match_mapping_type": "string", "mapping": {"type": "keyword", "ignore_above": 1024}}}
+        ],
         "properties": {
           "StreamId": {"type": "long"},
           "EventId": {"type": "long"},
