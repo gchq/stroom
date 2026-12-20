@@ -93,6 +93,11 @@ final class EventSourceAnswers {
     /// The build record's agent's [EventSourceForm#CHOICES_ARG] pre-selected in a form shown and not answered there:
     /// each element's answer, as the argument gives it.
     static final String PRESELECTED = "event_source_preselected";
+    /// The build record's agent's own System/Name and Environment, given with a draft (`system_name`,
+    /// `environment`) where forms can be shown and not answered by the user yet: each element's value, as the forms
+    /// pre-select it. Kept so the form that asks the element later pre-selects it wherever the step goes on (a later
+    /// draft not given it again, or the save finishing the step after a draft stopped before its forms).
+    static final String AGENT_SYSTEM = "event_source_agent_system";
     /// The build record's mark that the user chose a name for each source type ([EventSourceForm#EACH_SOURCE_TYPE]) in
     /// the System form and put the form of each one's name aside: the next forms ask the names, not System/Name again.
     static final String NAMES_EACH_CHOSEN = "event_source_names_each_chosen";
@@ -756,6 +761,38 @@ final class EventSourceAnswers {
         all.keySet().removeAll(answered);
         if (!all.equals(before)) {
             remember(build, PRESELECTED, all);
+        }
+    }
+
+    /// @param build The build, or null.
+    /// @return The agent's own System/Name and Environment kept for the build ([#AGENT_SYSTEM]), by element, as the
+    /// forms pre-select them; none without a build.
+    Map<String, EventSourceForm.Answer> agentSystem(final String build) {
+        final Map<String, EventSourceForm.Answer> out = new LinkedHashMap<>();
+        choice(build, AGENT_SYSTEM).forEach((element, value) -> {
+            final String text = JsonValues.text(value);
+            if (!text.isBlank()) {
+                out.put(element, new EventSourceForm.Answer(null, null, text));
+            }
+        });
+        return out;
+    }
+
+    /// Keeps the agent's own System/Name and Environment ([#AGENT_SYSTEM]): those given now replace those kept, and
+    /// an element the user has answered is forgotten.
+    ///
+    /// @param build    The build, or null.
+    /// @param given    The agent's values now, by element.
+    /// @param answered The elements the user has answered.
+    void keepAgentSystem(final String build,
+                         final Map<String, EventSourceForm.Answer> given,
+                         final Set<String> answered) {
+        final Map<String, Object> before = choice(build, AGENT_SYSTEM);
+        final Map<String, Object> all = new LinkedHashMap<>(before);
+        given.forEach((element, answer) -> all.put(element, answer.text()));
+        all.keySet().removeAll(answered);
+        if (!all.equals(before)) {
+            remember(build, AGENT_SYSTEM, all);
         }
     }
 

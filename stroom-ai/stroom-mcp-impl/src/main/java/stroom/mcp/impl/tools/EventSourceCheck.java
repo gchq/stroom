@@ -188,6 +188,13 @@ final class EventSourceCheck {
         refuseAny(chosen, sourcesAsFallbacks);
         final Map<String, EventSourceForm.Answer> preselected = new LinkedHashMap<>(held);
         chosen.keySet().removeAll(preselected.keySet());
+        // The agent's own System/Name and Environment, given with a draft that stopped before its forms: pre-selected
+        // as that draft's forms would have, unless the user has answered the element or the save chose it.
+        answers.agentSystem(build).forEach((element, answer) -> {
+            if (!kept.containsKey(element) && !chosen.containsKey(element)) {
+                preselected.putIfAbsent(element, answer);
+            }
+        });
         if (eachNamed != null && chosen.containsKey(EventSourceForm.SYSTEM_NAME)
             && EventSourceAnswers.namesEach(chosen.get(EventSourceForm.SYSTEM_NAME), eachNamed).isPresent()) {
             // Each source type's System/Name: the save's check below takes it.

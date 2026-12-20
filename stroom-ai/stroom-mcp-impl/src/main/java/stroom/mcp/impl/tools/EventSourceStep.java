@@ -240,6 +240,16 @@ final class EventSourceStep {
                 .map(found -> found.settled(given, groupNamed))
                 .orElse(Map.of()));
         kept.putAll(answers.kept(build));
+        // The agent's own System/Name and Environment: those given now, else those given with an earlier draft of the
+        // build that stopped before its forms (e.g. for the agent's suggestions) and not given again, pre-selected
+        // until the user answers the element.
+        final Map<String, EventSourceForm.Answer> agentOwn = new LinkedHashMap<>(unconfirmed);
+        answers.agentSystem(build).forEach((element, answer) -> {
+            if (!kept.containsKey(element)) {
+                agentOwn.putIfAbsent(element, answer);
+            }
+        });
+        answers.keepAgentSystem(build, unconfirmed, kept.keySet());
         // A System/Name or Environment given now as a value is the latest word for it: an Environment settles it; a
         // System/Name other than the one the user chose is asked again, as suggested: the agent's system_name settles
         // nothing unasked.
@@ -282,7 +292,7 @@ final class EventSourceStep {
         // where forms can be shown: pre-selected in the forms, as its choices are, so the System/Name form is shown
         // even when the agent names each source type.
         if (asksAgent) {
-            unconfirmed.forEach((element, answer) -> {
+            agentOwn.forEach((element, answer) -> {
                 if (!chosen.containsKey(element)) {
                     preselected.putIfAbsent(element, answer);
                 }

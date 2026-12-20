@@ -1363,6 +1363,28 @@ class TestDraftTranslationMappingTool {
     }
 
     @Test
+    void theAgentsOwnEnvironmentFromADraftThatStoppedForSuggestionsIsPreselectedWhenItsFormsAreShown() {
+        // The first draft stops to ask the agent's suggestions before any form; the agent drafts again with them
+        // alone, not giving its environment again. The environment it gave is still the agent's word, pre-selected
+        // in the form, not asked as though none were given.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+
+        final Map<String, Object> first = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                "environment", "Test"));
+        final String shownFirst = EventSourceForms.shown(world);
+        world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1", EventSourceForm.PROPOSALS_ARG,
+                Map.of()));
+
+        assertThat(first).as(String.valueOf(first)).containsKey("event_source_proposals_wanted");
+        assertThat(shownFirst).doesNotContain("title=Environment");
+        assertThat(formShown("EventSource System: ")).contains("title=Environment", "default='Test' (suggested)");
+        assertThat(world.world.records().system("acme-v1")).hasValueSatisfying(system -> assertThat(system)
+                .containsEntry("environment", "Test"));
+    }
+
+    @Test
     void theAgentsOwnEnvironmentIsNotKeptForTheBuildUntilTheUserAnswers() {
         // The form put aside: the agent's value, never the user's, is not kept as the build's, so a later draft
         // asks it again rather than taking it.

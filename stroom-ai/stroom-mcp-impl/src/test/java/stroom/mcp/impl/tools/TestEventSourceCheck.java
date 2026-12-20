@@ -347,6 +347,33 @@ class TestEventSourceCheck {
     }
 
     @Test
+    void theAgentsOwnSystemValuesFromADraftThatStoppedBeforeItsFormsArePreselectedInTheSavesForm() {
+        // A draft given system_name and environment where forms can be shown, stopping before its forms for the
+        // agent's suggestions, which the agent never gives: the values are the agent's, not the build's, so the save
+        // finishing the step pre-selects them in its form for the user to confirm or change, rather than asking the
+        // elements as though nothing were given.
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(7L))).thenReturn(List.of());
+        world.forms = true;
+        final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(7), "build", BUILD,
+                "system_name", "Web shop", "source_name", "Web shop app", "environment", "Staging"));
+        assertThat(drafted).as(String.valueOf(drafted)).containsKey("event_source_proposals_wanted");
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow()).asString()
+                .contains("done=false");
+        assertThat(EventSourceForms.shown(world)).doesNotContain("title=System/Name");
+        world.answers.put("Generator", "Header 'Generator': logstash");
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", JsonValues.mapOrEmpty(
+                drafted.get("mapping")), "build", BUILD, "name", "W", "sample", RECORDS));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(EventSourceForms.shown(world)).contains("title=System/Name", "default='Web shop' (suggested)",
+                "default='Staging' (suggested)");
+        // The user took them (the defaults): the build's now.
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("System/Name=Web shop", "Staging");
+    }
+
+    @Test
     void aFinishedDraftStepIsNotAskedAgainAtTheSave() {
         headersListed("Prod");
         world.forms = true;
