@@ -42,6 +42,7 @@ class TestSuggestedPlacements {
     private static final String LOOK = "You place";
     private static final String REVIEW = "You review";
     private static final String MAP = "You map";
+    private static final String VET = "You vet";
     private static final String TYPE_ID = "Authenticate-LogonFailed";
     private static final EventSchema SCHEMA = schema();
     private static final List<String> DATA = List.of("Result (10/10, e.g. 'Failed')",
@@ -66,6 +67,103 @@ class TestSuggestedPlacements {
                 "Outcome/Description", "field", "FailureReason")));
         // A value map asked only for the element that takes set values.
         assertThat(sideCalls.calls(MAP)).isEqualTo(1);
+    }
+
+    @Test
+    void theLooksPlacementsAreVettedOneRejectedAndOneDoubtedNeitherApplied() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Failed\": false}}, "
+                      + "\"FailureReason\": \"Outcome/Description\"}",
+                VET, "[{\"id\": 1, \"verdict\": \"reject\", \"reason\": \"Says why, not whether\"}, "
+                     + "{\"id\": 2, \"verdict\": \"check\", \"reason\": \"Could be the reason\"}]"));
+
+        final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-vet-1",
+                catalogue(), check(), SCHEMA);
+
+        assertThat(vetted.applied()).isEmpty();
+        assertThat(vetted.rejected()).singleElement().satisfies(one -> {
+            assertThat(one.suggested().said()).isEqualTo(TYPE_ID + ": Result -> Outcome/Success");
+            assertThat(one.why()).isEqualTo("Says why, not whether");
+        });
+        assertThat(vetted.toCheck()).singleElement().satisfies(one -> {
+            assertThat(one.suggested().said()).isEqualTo(TYPE_ID + ": FailureReason -> Outcome/Description");
+            assertThat(one.why()).isEqualTo("Could be the reason");
+        });
+        // Each asked with its values and map, under its event type and action element.
+        assertThat(sideCalls.questions(VET)).singleElement().asString()
+                .contains("Event type " + TYPE_ID + " (action element Authenticate")
+                .contains("id 1: field Result -> Outcome/Success by the map")
+                .contains("id 2: field FailureReason -> Outcome/Description; values: (10/10, e.g. ");
+    }
+
+    @Test
+    void aPlacementTheVettingKeepsOrDoesNotAnswerIsApplied() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Failed\": false}}, "
+                      + "\"FailureReason\": \"Outcome/Description\"}",
+                VET, "[{\"id\": 1, \"verdict\": \"keep\", \"reason\": \"Fine\"}, "
+                     + "{\"id\": 7, \"verdict\": \"reject\"}, {\"id\": 2, \"verdict\": \"maybe\"}]"));
+
+        final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-vet-2",
+                catalogue(), check(), SCHEMA);
+
+        // An id not asked and a verdict not known are read as no answer.
+        assertThat(vetted.applied()).extracting(SuggestedPlacements.Suggested::said).containsExactly(
+                TYPE_ID + ": Result -> Outcome/Success", TYPE_ID + ": FailureReason -> Outcome/Description");
+        assertThat(vetted.toCheck()).isEmpty();
+        assertThat(vetted.rejected()).isEmpty();
+    }
+
+    @Test
+    void anUnreadableVettingLeavesEveryPlacementApplied() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"FailureReason\": \"Outcome/Description\"}",
+                VET, "I can't tell."));
+
+        assertThat(SuggestedPlacements.vetted(sideCalls, "build-vet-3", catalogue(), check(), SCHEMA).applied())
+                .extracting(SuggestedPlacements.Suggested::said)
+                .containsExactly(TYPE_ID + ": FailureReason -> Outcome/Description");
+    }
+
+    @Test
+    void aPlacementTheReviewReachedOnItsOwnIsNotVetted() {
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(
+                LOOK, "{\"FailureReason\": \"Outcome/Description\"}",
+                REVIEW, "{\"fields\": [{\"field\": \"FailureReason\", \"should_be\": \"Outcome/Description\", "
+                        + "\"confidence\": \"high\"}]}",
+                VET, "[{\"id\": 1, \"verdict\": \"reject\", \"reason\": \"No\"}]"));
+
+        final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-vet-4",
+                catalogue(), check(), SCHEMA);
+
+        assertThat(vetted.applied()).singleElement().satisfies(one ->
+                assertThat(one.origin()).isEqualTo("look and review"));
+        assertThat(sideCalls.calls(VET)).isZero();
+    }
+
+    @Test
+    void atMostFiveASetArePutToTheUserTheRestApplied() {
+        final List<String> fields = IntStream.rangeClosed(1, 7).mapToObj(n -> "F" + n).toList();
+        final List<String> paths = List.of("User/Id", "User/Name", "User/EmailAddress", "User/Domain",
+                "Outcome/Description", "Device/HostName", "Device/IPAddress");
+        final StringBuilder look = new StringBuilder("{");
+        final StringBuilder vet = new StringBuilder("[");
+        for (int index = 0; index < fields.size(); index++) {
+            look.append(index == 0
+                    ? ""
+                    : ", ").append('"').append(fields.get(index)).append("\": \"").append(paths.get(index))
+                    .append('"');
+            vet.append(index == 0
+                    ? ""
+                    : ", ").append("{\"id\": ").append(index + 1).append(", \"verdict\": \"check\"}");
+        }
+        final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK, look + "}", VET, vet + "]"));
+
+        final SuggestedPlacements.Suggestions vetted = SuggestedPlacements.vetted(sideCalls, "build-vet-6",
+                catalogue(), check(fields.stream().map(field -> field + " (10/10, e.g. 'x')").toList()), SCHEMA);
+
+        assertThat(vetted.toCheck()).hasSize(SuggestedPlacements.MOST_TO_CHECK_A_SET);
+        assertThat(vetted.applied()).hasSize(fields.size() - SuggestedPlacements.MOST_TO_CHECK_A_SET);
     }
 
     @Test
@@ -252,11 +350,19 @@ class TestSuggestedPlacements {
     }
 
     private static CatalogueCheckResult check(final Map<String, List<String>> values) {
-        final CatalogueCheckResult.DataToAccount toAccount = new CatalogueCheckResult.DataToAccount(DATA, List.of(),
+        return check(DATA, values);
+    }
+
+    private static CatalogueCheckResult check(final List<String> data) {
+        return check(data, Map.of());
+    }
+
+    private static CatalogueCheckResult check(final List<String> data, final Map<String, List<String>> values) {
+        final CatalogueCheckResult.DataToAccount toAccount = new CatalogueCheckResult.DataToAccount(data, List.of(),
                 List.of(), "Authenticate", List.of("Outcome (Success, Reason, Description)"), Map.of());
         return new CatalogueCheckResult(Map.of(), List.of(), CatalogueCheckResult.Uncatalogued.NONE,
                 CatalogueCheckResult.Unparsed.NONE, List.of(), List.of(), List.of(), List.of(), List.of(),
-                Map.of(TYPE_ID, new CatalogueCheckResult.Typing(0, DATA.size(), Map.of(), 0, toAccount, values)));
+                Map.of(TYPE_ID, new CatalogueCheckResult.Typing(0, data.size(), Map.of(), 0, toAccount, values)));
     }
 
     private static EventSchema schema() {

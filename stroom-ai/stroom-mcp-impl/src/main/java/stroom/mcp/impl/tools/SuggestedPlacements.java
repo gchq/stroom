@@ -54,6 +54,10 @@ final class SuggestedPlacements {
     private static final String DEFAULT = "default";
     private static final String VALUE = Placement.VALUE;
     private static final String TRUE_OR_FALSE = "true or false";
+    /// The most placements put to the user to check for a set of event types (decided by the user 2026-12-20).
+    static final int MOST_TO_CHECK_A_SET = 5;
+    // The most event types a set put to the user holds.
+    private static final int SET_SIZE = 10;
 
     private SuggestedPlacements() {
     }
@@ -73,6 +77,70 @@ final class SuggestedPlacements {
         if (sideCalls == null || !sideCalls.available() || catalogue == null || check == null) {
             return List.of();
         }
+        return vetted(sideCalls, build, catalogue, check, schema).applied();
+    }
+
+    /// The suggestions, vetted (decided by the user 2026-12-20): the look's placements the review didn't reach on
+    /// its own are put to a side call, which keeps each, puts it to the user, or rejects it; at most
+    /// [#MOST_TO_CHECK_A_SET] a set of event types put to the user, the rest applied.
+    ///
+    /// @param sideCalls The session's side calls.
+    /// @param build     The build, scoping the side calls' answers kept.
+    /// @param catalogue The catalogue as the agent's proposals leave it.
+    /// @param check     Its check.
+    /// @param schema    The build's schema; null where it can't be read.
+    /// @return Those to apply, to put to the user, and rejected.
+    static Suggestions vetted(final ModelSideCalls sideCalls,
+                              final String build,
+                              final Catalogue catalogue,
+                              final CatalogueCheckResult check,
+                              final EventSchema schema) {
+        if (sideCalls == null || !sideCalls.available() || catalogue == null || check == null) {
+            return Suggestions.NONE;
+        }
+        final List<Suggested> all = suggested(sideCalls, build, catalogue, check, schema);
+        final Map<String, List<Map<String, Object>>> toVet = new LinkedHashMap<>();
+        all.stream().filter(Suggested::vetted).forEach(one ->
+                toVet.computeIfAbsent(one.typeId(), key -> new ArrayList<>()).add(one.placement()));
+        final Map<String, Map<String, PlacementVetting.Verdict>> verdicts = PlacementVetting.vetted(sideCalls, build,
+                catalogue, check, toVet);
+        final List<Suggested> applied = new ArrayList<>();
+        final List<Doubted> toCheck = new ArrayList<>();
+        final List<Doubted> rejected = new ArrayList<>();
+        for (final Suggested one : all) {
+            final PlacementVetting.Verdict verdict = verdictOf(verdicts, one);
+            if (verdict != null && verdict.kind() == PlacementVetting.Kind.REJECT) {
+                rejected.add(new Doubted(one, verdict.reason()));
+            } else if (verdict != null && verdict.kind() == PlacementVetting.Kind.CHECK) {
+                toCheck.add(new Doubted(one, verdict.reason()));
+            } else {
+                applied.add(one);
+            }
+        }
+        // Past the cap, applied as they were before vetting (decided by the user
+        // 2026-12-20: at most 5 a set, the rest treated as unflagged).
+        final long open = catalogue.eventTypes().stream().filter(type -> !type.confirmed()).count();
+        final int most = MOST_TO_CHECK_A_SET * (int) Math.max(1, (open + SET_SIZE - 1) / SET_SIZE);
+        final List<Doubted> shown = List.copyOf(toCheck.subList(0, Math.min(most, toCheck.size())));
+        final List<Doubted> over = List.copyOf(toCheck.subList(shown.size(), toCheck.size()));
+        over.forEach(one -> applied.add(one.suggested()));
+        return new Suggestions(List.copyOf(applied), shown, List.copyOf(rejected), over);
+    }
+
+    private static PlacementVetting.Verdict verdictOf(final Map<String, Map<String, PlacementVetting.Verdict>> by,
+                                                     final Suggested one) {
+        final Map<String, PlacementVetting.Verdict> ofType = by.get(one.typeId());
+        return ofType == null
+                ? null
+                : ofType.get(String.valueOf(one.placement().get("path")));
+    }
+
+    // Every suggestion, unvetted: the look's, then the review's moves and fixed values, one a path.
+    private static List<Suggested> suggested(final ModelSideCalls sideCalls,
+                                             final String build,
+                                             final Catalogue catalogue,
+                                             final CatalogueCheckResult check,
+                                             final EventSchema schema) {
         final Map<String, List<Map<String, Object>>> byType = new LinkedHashMap<>();
         final Map<String, List<Map<String, Object>>> looked = FocusedLooks.placements(sideCalls, build, catalogue,
                 check);
@@ -261,6 +329,26 @@ final class SuggestedPlacements {
             change = Map.copyOf(change);
         }
 
+        /// @return Its event type.
+        String typeId() {
+            return String.valueOf(change.get("type_id"));
+        }
+
+        /// @return Its one placement.
+        @SuppressWarnings("unchecked")
+        Map<String, Object> placement() {
+            return change.get("placements") instanceof final List<?> list && !list.isEmpty()
+                   && list.getFirst() instanceof final Map<?, ?> placement
+                    ? (Map<String, Object>) placement
+                    : Map.of();
+        }
+
+        /// @return Whether the vetting is asked of it: the look's alone, or the look's where the review placed the
+        ///         field elsewhere; never one the review reached on its own, nor its moves and fixed values.
+        boolean vetted() {
+            return "look".equals(origin) || origin.startsWith("look ") && origin.contains(", review ");
+        }
+
         /// @return What it places, for telling it applied before: `<TypeId> <path>`.
         String key() {
             final Object placements = change.get("placements");
@@ -270,5 +358,25 @@ final class SuggestedPlacements {
                     : null;
             return change.get("type_id") + " " + path;
         }
+    }
+
+    /// The suggestions, vetted.
+    ///
+    /// @param applied  Those to apply.
+    /// @param toCheck  Those put to the user, not applied unless they keep them.
+    /// @param rejected Those not applied, said to the agent.
+    /// @param over     Those doubted past the cap, applied (among `applied`), counted to the user in one line.
+    record Suggestions(List<Suggested> applied, List<Doubted> toCheck, List<Doubted> rejected, List<Doubted> over) {
+
+        /// None.
+        static final Suggestions NONE = new Suggestions(List.of(), List.of(), List.of(), List.of());
+    }
+
+    /// A suggestion the vetting doubted.
+    ///
+    /// @param suggested The suggestion.
+    /// @param why       Why, in the side call's words.
+    record Doubted(Suggested suggested, String why) {
+
     }
 }

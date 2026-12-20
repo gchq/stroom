@@ -6720,8 +6720,12 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   the check finds a problem in is held back (the one its `placement '<path>'` names, else the type's suggestions),
   never the agent's own proposal. `applied_by_review`: `about` (undo by a change: placements
   `[{path, remove: true}]`, or kept_as_data with why; one applied is never applied again in the build, kept in the
-  confirmation's `applied_for_agent` as `<TypeId> <path>`), `applied` and `held_back` (with the problem), one
-  `<TypeId>: <field> -> <path>` a line, at most 80 each. Then raised, never blocking: `focused_look` (`by_type`,
+  confirmation's `applied_for_agent` as `<TypeId> <path>`), `applied` and `held_back` (with the problem), `to_check`
+  and `not_applied` (with the vetting's reason), one `<TypeId>: <field> -> <path>` a line, at most 80 each. The look's
+  placements the review didn't reach on its own are vetted first by a side call: one put to the user is not applied
+  and is listed above the set's table as **Placements to check** (at most five a set, the rest applied and counted in one line), placed only if
+  they keep it; one rejected is not applied, said to the agent as advice. Neither is suggested again in the build
+  (the confirmation's `vetted_out`). Then raised, never blocking: `focused_look` (`by_type`,
   `open`: the fields the look places still open) and `placement_review` (`findings`, at most 30, 4 a type: a change of action
   element as a question, what nothing writes, moves). All three are kept whole in an outline (`LargeResults.ACT_ON`).
 * **Refuses**: no build; no survey for the build (naming the `survey_feed` call); no sample streams; a confirm while the

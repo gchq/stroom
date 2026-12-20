@@ -6563,8 +6563,13 @@ problem then:
   (seen in eval runs: an add held silently for a suggestion's problem; and one bad placement, `AuthService/Id` where
   the action element has none, holding back its type's five good ones). A value map's values are strings, as a
   placement takes them (a model answers `true` for "true": each such placement was refused).
-* **Says** `applied_by_review`: `applied` and `held_back` (with the problem), undone by a change (placements
-  `[{path, remove: true}]`, or `kept_as_data` with why). Then raised, never blocking (decided by the user):
+* **Vets** the look's placements the review didn't reach on its own (`PlacementVetting`, one side call for up to 25):
+  each kept, put to the user, or rejected. One put to the user is listed above the set's table as **Placements to
+  check** (at most five a set; kept in the confirmation's `placements_to_check`), applied only if the user keeps it;
+  one rejected is said to the agent with the reason. Neither is suggested again (`vetted_out`). An unanswered or
+  unreadable vetting applies them as before.
+* **Says** `applied_by_review`: `applied`, `held_back` (with the problem), `to_check` and `not_applied` (each
+  with the vetting's reason), undone by a change (placements `[{path, remove: true}]`, or `kept_as_data` with why). Then raised, never blocking (decided by the user):
   `focused_look` (the fields the look places that are still open) and `placement_review` (a change of action element
   as a question, what nothing writes, other moves; at most 30, four a type: 80 a call buried the few that mattered).
 
@@ -8811,6 +8816,35 @@ side calls, $0.23 and 82 seconds, and applied six placements; the look's answer 
 places). Two of the six were doubtful (a changed field's old and new values as Before/After Object/Name), the kind
 the low-confidence flags are for.
 
+**Vetting the look's placements (2026-12-20).** Before applying, the review saw only the agent's own catalogue, so the
+look's placements went in unvetted; the review's pass after applying raised none of the doubtful ones. Fresh labels:
+the harness ran the look and review on chat 246's records (Haiku, twice) and Sonnet judged each of the 82 placements
+applied, shown its map and values: 56 right, 25 doubtful, 1 wrong; every one the look and review agreed on (10) right.
+A second judge run agreed on 75 of 82, so strategies were scored on the 65 placements both runs agreed on and the two
+sides didn't reach together (21 doubtful or wrong, 44 right), each strategy run three times on Haiku. The bar (decided
+by the user): at most one right placement lost for every three bad ones stopped, and at most five put to the user a
+set. Strategies, bad stopped of 21 (rejected or put to the user) and right rejected / right put to the user of 54:
+
+| Strategy (Haiku, three runs) | Bad stopped | Right rejected | Right to check |
+| --- | --- | --- | --- |
+| None (as before) | 0 | 0 | 0 |
+| Rules (AuthService, Before/, a reason as outcome) | 2 | 0 | 2 of 4 flags |
+| Vetting: keep, check or reject | 9, 10, 13 | 0, 1, 1 | 2 to 5 |
+| Confidence on every placement, medium or low to check | 11, 11, 14 | 0 | 3 to 6 |
+| Both, vetting then confidence | 12, 14, 15 | 0, 1, 1 | 3 to 6 |
+
+On Sonnet, vetting stopped 18 (1 right rejected, 5 to check); confidence alone 11 (8 right to check); both 18 (the
+vetting's own). An earlier keep-or-reject vetting ("reject if unsure") stopped 9 to 11 but lost 3 right ones each
+run; a check verdict keeps those for the user. Confidence alone was the least steady (10 to 16 stopped, 4 to 10 right
+lost in a two-way form). End to end, one harness run each on the same records (Haiku, about $0.10 a run): before
+vetting 27 and 29 right applied with 15 and 11 bad; vetting 26 right applied, 2 right put to the user, 7 bad applied,
+9 bad put to the user, 1 wrong rejected (Target -> User/Id), none right rejected; vetting with confidence 26 right
+applied, 3 right put to the user (among them ChatThreadId -> Payload/Chat/SessionId), 8 bad applied, 1 wrong rejected
+(ClientAppId -> Outcome/AuthService/Id). Both runs filled the cap (10 for 15 types, two sets), the rest applied.
+Vetting is built, on the side-call model (Haiku as measured; Sonnet stopped more, at about fifteen times the cost a
+call); confidence on every placement is not built (decided by the user 2026-12-20): a few more stopped offline, none
+end to end, one more side call, more right placements put to the user. The judge, the look and the review were left as they were, so their scores stand.
+
 **Left open.** SecretServer's `Folder` kept as Data under E1 (the answer is arguable: View takes one object);
 a boolean placed without a map (the check should ask for one: to confirm in the end-to-end runs); the choice between
 like objects (Group or Object, Document or File), the sweep's largest remaining error; EventSource's booleans not yet
@@ -8885,6 +8919,8 @@ behaviour; the settled ones are listed here with the section that records them.
 | 2026-12-20 | The review is told the build's schema's action elements, each with the first sentence of its own documentation, its Action values and children, in place of a hand-written list for event-logging 4 (asked for by the user: a forked schema's are right; a replay on cases 170, 175 and 176 moved 6 of 8 group membership types' groups to AddGroups/RemoveGroups against 2 of 8 with the old list, and RDS reconnects to Authenticate rather than Network) | Placements applied for the agent (decided by the user 2026-12-19) |
 | 2026-12-20 | The review's confident true or false for an element nothing writes (Outcome/Success, Outcome/Permitted) is applied as a fixed value, never over a placement or the type's own success (seen in eval case 175) | Placements applied for the agent (decided by the user 2026-12-19) |
 | 2026-12-20 | A value map applied for the agent covers every value the field holds in the type's records, or gives a default where it holds more than 12; the check keeps the values, never in its JSON (seen in eval case 170: "Partial Success" left unmapped) | Placements applied for the agent (decided by the user 2026-12-19) |
+| 2026-12-20 | The look's placements the review didn't reach on its own are vetted by a side call before applying: kept, put to the user ("Placements to check" above the set's table, at most five a set, the rest applied and counted in one line), or rejected (said to the agent with the reason, as advice); neither of the last two applied, nor suggested again in the build. Measured: Haiku stopped 9 to 13 of 21 bad, losing 0 or 1 of 44 right (decided by the user: at most one right lost for three bad stopped) | Placements applied for the agent (decided by the user 2026-12-19) |
+| 2026-12-20 | Confidence asked on every placement applied for the agent is measured and not built: alone it stopped 11 to 14 of 21 offline, with vetting 12 to 15, but end to end no fewer bad applied than vetting alone, for one more side call and more right placements put to the user | Vetting the look's placements (2026-12-20) |
 | 2026-12-19 | Placements from the focused look and the review are applied for the agent after its proposals, one at a time as the check allows, undoable, with what was held back and why; a placement into an element taking set values only with a value map from a side call; only where side calls exist (the chat's model when none is set), /mcp unchanged | Placements applied for the agent (decided by the user 2026-12-19) |
 | 2026-12-18 | The catalogue's typing shows the schema so the agent can place fields (in progress; seen in a SecretServer onboarding on Sonnet: `Result` kept as Data on Export-Audit, its Outcome cut from `to_account.schema`). Measured by the placement evals (minimal eval, a 303-target schema sweep, end to end), Haiku and Sonnet interleaved: one line per child of the action element said once (`check.elements_by_detail`), each object's own leaves said once after the typing (`check.objects_all`), boolean leaves with their values (`Success{true|false}`), both kept whole in the stub; no descriptions, guide sentences, examples or field notes (each measured, none better). Current code 43-51% of SecretServer fields placed, this 83-89%; sweep 36% to 82% (plain names). A change to this reply's wording, order or cuts is re-measured before it lands. | Event type catalogue (What the typing shows of the schema); Testing (Placement evals) |
 | 2026-12-18 | A processor filter's Enable or Disable button whose "Do first" steps aren't all done asks first, listing them ("Before enabling: …. Enable anyway?"), and acts only on OK (decided by the user, "confirm first"; seen in testing: filters enabled while the index they write to was still to be dropped). Another button of the card already used is left out; conditions in words and Elasticsearch requests are always listed. Client only: the card holds every button's label and status. | Code the agent proposes (user actions) |

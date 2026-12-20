@@ -3440,6 +3440,37 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void thePlacementsToCheckOfTheSetShownAreListedUnderItsTableAtMostFive() {
+        final Map<String, Object> checking = new LinkedHashMap<>();
+        for (int n = 1; n <= 6; n++) {
+            checking.put("Logon-Failed User/F" + n, Map.of("placement", "Logon-Failed: F" + n + " -> User/Id",
+                    "why", "Doubt " + n + " | piped"));
+        }
+        checking.put("Other-Type User/Id", Map.of("placement", "Other-Type: X -> User/Id", "why", "Elsewhere"));
+        final EventType logonFailed = Catalogue.fromJson(Map.of("event_types", List.of(Map.of(
+                "type_id", "Logon-Failed", "title", "Logon failed", "description", "A logon failed.",
+                "event_detail", "Authenticate", "action", "Logon", "recognised_by", List.of(Map.of("when",
+                        List.of(Map.of("field", "EventID", "equals", "4625")), "names", List.of())),
+                "basis", "agent_knowledge", "confidence", "high"))))
+                .eventTypes().getFirst();
+
+        final String section = CatalogueEventTypesTool.placementsToCheck(
+                Map.of(CatalogueEventTypesTool.PLACEMENTS_TO_CHECK, checking), List.of(logonFailed));
+
+        assertThat(section).startsWith("**Placements to check**").endsWith("\n\n")
+                .contains("| Logon-Failed: F1 -> User/Id | Doubt 1 \\| piped |")
+                .contains("F5 -> User/Id")
+                .doesNotContain("F6")
+                .doesNotContain("Other-Type");
+        assertThat(CatalogueEventTypesTool.placementsToCheck(Map.of(), List.of(logonFailed))).isEmpty();
+        // Past the cap, those applied are counted in one line.
+        assertThat(CatalogueEventTypesTool.placementsToCheck(Map.of(CatalogueEventTypesTool.PLACEMENTS_TO_CHECK,
+                checking, CatalogueEventTypesTool.DOUBTED_APPLIED, Map.of("Logon-Failed", 2, "Other-Type", 4)),
+                List.of(logonFailed)))
+                .contains("2 more doubtful placements were applied as suggested (at most five are listed a set).");
+    }
+
+    @Test
     void aPlacementAppliedForTheAgentThatItRemovesIsNotAppliedAgain() {
         // Eval #6 (2026-12-20): an override sticks. The side call's answer is kept by its question, so unless the
         // removal is remembered the next check would apply the same placement again.
@@ -3461,6 +3492,65 @@ class TestCatalogueEventTypesTool {
         assertThat(undone).containsEntry("recorded", true);
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-LogonFailed").placements())
                 .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Success"));
+    }
+
+    @Test
+    void theLooksPlacementTheVettingDoubtsIsPutToTheUserNotAppliedAndNotSuggestedAgain() {
+        // Decided by the user 2026-12-20: one doubted is listed above the set's table, applied only if the user keeps
+        // it, and not suggested again once set aside.
+        final ModelSideCalls sideCalls = vettingSideCalls("doubting model", "check", "A level, not a description");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+
+        assertThat(checked).containsEntry("recorded", true);
+        assertThat(map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW))).doesNotContainKey("applied")
+                .containsEntry("to_check", List.of("Authenticate-Logon: level -> Outcome/Description (A level, not "
+                                                   + "a description)"));
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
+        assertThat(CatalogueEventTypesTool.placementsToCheck(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
+                List.of(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon"))))
+                .contains("| Authenticate-Logon: level -> Outcome/Description | A level, not a description |");
+
+        final Map<String, Object> again = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(Map.of("op", "change", "type_id", "Authenticate-Logon", "description", "A logon."))),
+                withSideCalls(sideCalls));
+
+        assertThat(again).doesNotContainKey(CatalogueEventTypesTool.APPLIED_BY_REVIEW);
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
+    }
+
+    @Test
+    void theLooksPlacementTheVettingRejectsIsSaidToTheAgentAndNotApplied() {
+        // Decided by the user 2026-12-20: advice to the agent, with the vetting's reason.
+        final ModelSideCalls sideCalls = vettingSideCalls("rejecting model", "reject", "Not a description");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"))),
+                withSideCalls(sideCalls));
+
+        assertThat(map(checked.get(CatalogueEventTypesTool.APPLIED_BY_REVIEW))).doesNotContainKey("to_check")
+                .containsEntry("not_applied", List.of("Authenticate-Logon: level -> Outcome/Description (Not a "
+                                                      + "description)"));
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").placements())
+                .noneSatisfy(placement -> assertThat(placement.entry()).containsEntry("path", "Outcome/Description"));
+        assertThat(CatalogueEventTypesTool.placementsToCheck(map(notes().get(RecordSourceNotesTool.CONFIRMING)),
+                List.of(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon")))).isEmpty();
+    }
+
+    // The look placing level at Outcome/Description, and the vetting's verdict on it.
+    private static ModelSideCalls vettingSideCalls(final String via, final String verdict, final String reason) {
+        return new AnsweringSideCalls(via, question -> {
+            if (question.system().startsWith("You place")) {
+                return "{\"level\": \"Outcome/Description\"}";
+            }
+            return question.system().startsWith("You vet")
+                    ? "[{\"id\": 1, \"verdict\": \"" + verdict + "\", \"reason\": \"" + reason + "\"}]"
+                    : "{}";
+        });
     }
 
     @Test
