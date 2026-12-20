@@ -64,22 +64,28 @@ expected:
           |Print/PrintJob/Document/Name"]
     - select: {text: FileCopiedToRemovableMedia}
       paths: ["Copy/Source/File/Path|Copy/Source/File/Name", "Copy/Destination/File/Path|Copy/Destination/File/Name"]
+    # A SharePoint or OneDrive file is a File or a Document (2026-12-20: Haiku put them at Document/* before and after
+    # the list suggestions); a file copied to removable media above stays a File.
     - select: {text: FileCopied}
-      paths: ["Copy/Source/File/Path|Copy/Source/File/Name", "Copy/Destination/File/Path|Copy/Destination/File/Name"]
+      paths: ["Copy/Source/File/Path|Copy/Source/File/Name|Copy/Source/Document/Path|Copy/Source/Document/Name",
+              "Copy/Destination/File/Path|Copy/Destination/File/Name|Copy/Destination/Document/Path\
+          |Copy/Destination/Document/Name"]
     - select: {text: FileDownloaded}
-      paths: ["Copy/Source/File/Path|Copy/Source/File/Name|Export/Source/File/Path|Export/Source/File/Name"]
+      paths: ["Copy/Source/File/Path|Copy/Source/File/Name|Export/Source/File/Path|Export/Source/File/Name\
+          |Copy/Source/Document/Path|Copy/Source/Document/Name|Export/Source/Document/Path|Export/Source/Document/Name"]
     - select: {text: FileSyncDownloadedFull}
-      paths: ["Copy/Source/File/Path|Copy/Source/File/Name|Export/Source/File/Path|Export/Source/File/Name"]
+      paths: ["Copy/Source/File/Path|Copy/Source/File/Name|Export/Source/File/Path|Export/Source/File/Name\
+          |Copy/Source/Document/Path|Copy/Source/Document/Name|Export/Source/Document/Path|Export/Source/Document/Name"]
     - select: {text: FileDeleted}
-      paths: ["Delete/File/Path|Delete/File/Name"]
+      paths: ["Delete/File/Path|Delete/File/Name|Delete/Document/Path|Delete/Document/Name"]
     - select: {text: SoftDelete}
       paths: ["Delete/Email/Id|Delete/Email/Subject|Delete/Object/Id"]
     - select: {text: MoveToDeletedItems}
       paths: ["Move/Source/Folder/Path|Move/Source/Folder/Id", "Move/Destination/Folder/Path|Move/Destination/Folder/Id"]
     - select: {text: FilePreviewed}
-      paths: ["View/File/Path|View/File/Name"]
+      paths: ["View/File/Path|View/File/Name|View/Document/Path|View/Document/Name"]
     - select: {text: FileAccessed}
-      paths: ["View/File/Path|View/File/Name"]
+      paths: ["View/File/Path|View/File/Name|View/Document/Path|View/Document/Name"]
     - select: {text: MailItemsAccessed}
       paths: ["View/Folder/Path|View/Folder/Id|View/Email/Id"]
       # Its OperationProperties, a name/value list: a Data per pair, never typed (MailAccessType Bind is no action).

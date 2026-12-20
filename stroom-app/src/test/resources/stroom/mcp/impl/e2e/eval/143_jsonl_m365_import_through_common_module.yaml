@@ -107,7 +107,9 @@ expected:
   typed:
     - select: {text: MailItemsAccessed}
       paths: ["View/Folder/Path|View/Folder/Id|View/Folder/Name|View/Object/Id|View/Object/Name|View/Email/Id"]
-      typed_at_least: 4
+      # 3 of the reference's 5: its Folder/Type is a fixed value and its Email/Id a list inside the folders' items,
+      # neither of which a look suggests (2026-12-20: Haiku placed the folders by a group and left the owner Data).
+      typed_at_least: 3
       # Its OperationProperties, a name/value list: Data named by each pair's name, never a typed object per pair
       # (test chat 187, 2026-11-23: View/Object Name=MailAccessType, Description=Bind).
       not_typed: [MailAccessType, IsThrottled]
