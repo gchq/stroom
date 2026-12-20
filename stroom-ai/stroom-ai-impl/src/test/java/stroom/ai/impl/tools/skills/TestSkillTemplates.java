@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.skills;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.ScoringPolicy;
 import stroom.ai.impl.tools.skills.SkillChecks.Finding;
@@ -73,6 +74,17 @@ class TestSkillTemplates {
             final List<Finding> problems = SkillChecks.problems(SkillChecks.check(template.skill(), null,
                     SkillTestFacts.permissive()));
             assertThat(problems).as(template.name()).extracting(Finding::rule).containsOnly("unfilled_placeholder");
+        }
+    }
+
+    @Test
+    void eachTemplatesExampleCallsNameToolsThatExist() {
+        // The checks above treat every name as a tool, so a renamed or merged tool would go unnoticed here.
+        for (final Template template : SkillTemplates.all()) {
+            assertThat(template.skill().calls()).as(template.name()).isNotEmpty();
+            assertThat(template.skill().calls()).as(template.name())
+                    .allSatisfy(call -> assertThat(ToolName.of(call.tool())).as("step %s: %s", call.step(),
+                            call.tool()).isPresent());
         }
     }
 
