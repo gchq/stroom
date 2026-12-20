@@ -79,6 +79,19 @@ class TestXsltReaderGroups extends XsltRuns {
     }
 
     @Test
+    void aDataGroupInANamedDataIsReadBackAsTheGroupThatWroteIt() {
+        // A Data group written in a named Data (data_parent): that Data once, the group's Data per item inside it.
+        final TranslationMapping mapping = sendMapping("json", entry("""
+                {"path": "EventDetail/Send/Destination/User/Id", "field": "sender"}"""), entry("""
+                {"path": "EventDetail/Send/Data", "data_parent": "recipients", "data_name": "recipient",
+                 "for_each": {"array": "recipients"}, "as": "recipient",
+                 "fields": [{"path": "Data", "data_name": "id", "field": "id"},
+                            {"path": "Data", "data_name": "domain", "field": "domain"}]}"""));
+
+        assertRoundTrip(mapping, JSON_RECORDS);
+    }
+
+    @Test
     void anXsltTrimmedByReplaceAsSavedBeforeIsReadBackAlike() {
         // Before 2026-12-08 a time's value and a split's pieces were trimmed by replace(v, '^\\s+|\\s+$', ''):
         // XSLTs saved then read back as the generator's own.

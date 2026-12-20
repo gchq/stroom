@@ -307,7 +307,8 @@ a User with its own Id and Domain:
   "record"`). Anything else an entry has works (transform, map, lookup, default...), but not `repeat`.
 - A group's fields may be groups (16 deep at most). Nothing else in the rule maps below a group's element.
 - A Data group: `path` ending `Data` with `data_name`, its fields Data entries (`"path": "Data"`), gives `<Data
-  Name="recipient"><Data Name="id" Value="..."/>...</Data>` per item.
+  Name="recipient"><Data Name="id" Value="..."/>...</Data>` per item; with `data_parent` (`"recipients"`) those are
+  written in that named Data, once, and none when no item has a value.
 
 ## A rule
 

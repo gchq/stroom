@@ -293,6 +293,7 @@ public record FieldMapping(String path,
         final ItemSource source = fields.optionalModel("for_each", (value, at) -> ItemSource.read(reader, value,
                 at));
         final String as = fields.optionalString("as");
+        final String dataParent = fields.optionalString("data_parent");
         if (!fields.ok() || source == null) {
             return null;
         }
@@ -302,7 +303,12 @@ public record FieldMapping(String path,
             fields.valueError(named);
             return null;
         }
-        final List<String> extra = GROUP_REFUSES.stream().filter(fields::has).toList();
+        // A Data group may be written in a named Data (data_parent): that Data once, holding the group's Data per
+        // item.
+        final List<String> extra = GROUP_REFUSES.stream()
+                .filter(fields::has)
+                .filter(key -> dataName == null || !"data_parent".equals(key))
+                .toList();
         if (!extra.isEmpty()) {
             fields.valueError(where + ": a group (for_each) writes its element once per item, each holding its "
                               + "fields; it has no input of its own, so no " + String.join(", ", extra) + " (those "
@@ -345,6 +351,11 @@ public record FieldMapping(String path,
             fields.valueError(where + ": a Data group holds Data entries only (path Data, with data_name)");
             return null;
         }
+        if (dataParent != null && Arrays.stream(dataParent.split("/", -1)).anyMatch(ToolText::isBlank)) {
+            fields.valueError(where + ": data_parent names the Data element(s) the group's Data are written in, "
+                              + "once, e.g. 'attachments', or 'a/b' for one inside another");
+            return null;
+        }
         final FieldGroup header = new FieldGroup(source, as, List.of());
         final List<Enclosing> inner = new ArrayList<>(enclosing);
         inner.add(new Enclosing(full, header, dataPath));
@@ -356,7 +367,7 @@ public record FieldMapping(String path,
         return new FieldMapping(enclosing.isEmpty()
                 ? path
                 : relative, null, null, null, null, null, null, null, null, false, null, null, null, null, null,
-                dataName, null, null, null, false, null, null, null, header.withFields(entries), null, null, null,
+                dataName, dataParent, null, null, false, null, null, null, header.withFields(entries), null, null, null,
                 null, null, null, false);
     }
 

@@ -7348,7 +7348,9 @@ from a SEG mail gateway's `recipients="a@x,b@y"`, each recipient wanted as one `
   written in place; record reads inside a loop stay variables declared outside it (`justInTime` never moves a
   variable into a loop it isn't in). A zip whose lists differ in length is logged (`stroom:log('ERROR', ...)`, the
   lists' lengths and the record's number) and the rule's Event is not written. A Data group writes `<Data
-  Name="recipient">` per item, its Data inside, as `data_parent`'s container.
+  Name="recipient">` per item, its Data inside, as `data_parent`'s container; with a `data_parent` of its own
+  (2026-12-20) those are written in that named Data, once, none when no item has a value (a sent mail's
+  `Email/Data[@Name='Attachments']` holding an `Attachment` per attachment).
 * **Docs:** a row per field of a group (`FieldGroup.leaves`), its source naming the items (`the recipient (strip_domain);
   for each recipient (each of `recipients` split on ',')`), nested groups the chain.
 * **Draft** (`ListFields`, first level only, format-level): a plain Data entry whose values are mostly lists (`,` or
@@ -8912,6 +8914,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-20 | A Data group may have a `data_parent`: the named Data written once, holding the group's Data per item, and not written when no item has a value (asked by the user: a sent mail's attachments as `Send/Payload/Email/Data[@Name='Attachments']` holding a `Data[@Name='Attachment']` with Name and Type each, which no mapping could write: a group refused `data_parent` and a Data entry needs an input). Other groups still refuse it. Read back by `rebuild_mapping` as written | Translation |
 | 2026-12-20 | A side-call model that is unavailable (not reachable, not loaded, a 404 or 5xx, rate-limited, refused authentication, timed out, or no first answer within 60 seconds where it hasn't answered in the last 10 minutes) is passed over for 5 minutes on the node: the calls go to the chat's own model, the run's `via` says so with the reason (shown wherever a tool cites who answered), and it is logged once at INFO. A failure of the question itself (an unreadable answer, a refusal) is not a reason (asked by the user: a local model on vLLM isn't always loaded and a paid endpoint isn't always running; each such side call had failed silently, after up to four minutes) | Side calls |
 | 2026-12-20 | A look or review placement at a path the event type already writes is not applied (seen in a 150-field synthetic ERP type: OBJECTID replaced the agent's own EBELN at After/Object/Id) | Placements applied for the agent |
 | 2026-12-20 | A side call's path is read below the type's action element as the schema has it: Outcome's children without Outcome/, the action element's own name left off, and a path without its parents taken as the shallowest place it fits where only one is that shallow (seen in the synthetic placement eval: "Permitted", "Send/Outcome/Success" and "Chat/SessionId" each held back, the first two fixed trues the never-true rule missed) | Placements applied for the agent |

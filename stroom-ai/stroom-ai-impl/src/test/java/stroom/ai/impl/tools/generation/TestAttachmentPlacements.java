@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// A sent mail's attachments, which event-logging's Email has no element for, written the two ways a site might
 /// choose in its standing instructions (asked by the user 2026-12-20, from chat 247's Exchange Send records): as Data
@@ -103,5 +104,51 @@ class TestAttachmentPlacements extends XsltRuns {
         assertThat(children(payload, "File"))
                 .extracting(file -> text(file, "Name") + "|" + text(file, "Type") + "|" + text(file, "Size"))
                 .containsExactly("invoice_4471.pdf|application/pdf|1665", "export.csv|text/csv|519920");
+    }
+
+    @Test
+    void attachmentsAsDataInsideTheEmailUnderOneAttachmentsDataWrittenOnce() {
+        // The shape asked for: Email/Data[@Name='Attachments'] once, an Attachment Data in it per attachment.
+        final XsltGenerator.Generated result = XsltGenerator.generate(sendMapping(entry("""
+                {"path": "EventDetail/Send/Payload/Email/Data", "data_parent": "Attachments",
+                 "data_name": "Attachment", "for_each": {"array": "attachments"}, "as": "attachment",
+                 "fields": [{"path": "Data", "data_name": "Name", "field": "Name"},
+                            {"path": "Data", "data_name": "Type", "field": "ContentType"}]}""")),
+                SCHEMA, "4.1.0");
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+
+        final XmlElement events = transform(result.xslt(), RECORD);
+
+        assertThat(invalid(events, XSD)).isEmpty();
+        final XmlElement email = find(children(events, "Event").getFirst(), "EventDetail/Send/Payload/Email");
+        assertThat(TestListChange.dataTrees(email)).containsExactly(
+                "Attachments{Attachment{Name=invoice_4471.pdf, Type=application/pdf}, "
+                + "Attachment{Name=export.csv, Type=text/csv}}");
+    }
+
+    @Test
+    void noAttachmentsDataIsWrittenForAMailWithoutAttachments() {
+        final XsltGenerator.Generated result = XsltGenerator.generate(sendMapping(entry("""
+                {"path": "EventDetail/Send/Payload/Email/Data", "data_parent": "Attachments",
+                 "data_name": "Attachment", "for_each": {"array": "attachments"},
+                 "fields": [{"path": "Data", "data_name": "Name", "field": "Name"}]}""")),
+                SCHEMA, "4.1.0");
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+
+        final String none = RECORD.replaceAll("(?s)<array key=\"attachments\">.*?</array>",
+                "<array key=\"attachments\"/>");
+        final XmlElement events = transform(result.xslt(), none);
+
+        assertThat(invalid(events, XSD)).isEmpty();
+        final XmlElement email = find(children(events, "Event").getFirst(), "EventDetail/Send/Payload/Email");
+        assertThat(TestListChange.dataTrees(email)).isEmpty();
+    }
+
+    @Test
+    void aGroupThatIsNotADataGroupStillHasNoDataParent() {
+        assertThatThrownBy(() -> sendMapping(entry("""
+                {"path": "EventDetail/Send/Payload/File", "data_parent": "Attachments",
+                 "for_each": {"array": "attachments"}, "fields": [{"path": "Name", "field": "Name"}]}""")))
+                .hasMessageContaining("no data_parent");
     }
 }
