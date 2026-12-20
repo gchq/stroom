@@ -59,6 +59,14 @@ public final class XmlTrees {
 
     /// The XSLT namespace.
     public static final String XSL = "http://www.w3.org/1999/XSL/Transform";
+    /// The attributes of XSLT instructions (and `xsl:use-when` on any element) that hold an XPath expression or
+    /// pattern rather than an attribute value template, in the order the checks report them. The one list for
+    /// everything that reads an XSLT's XPath: XsltChecks' namespace check, HandLayouts' JSON key rewrite,
+    /// XsltLookupAnalyser and PipelineTemplates' contract.
+    public static final List<String> XPATH_ATTRIBUTES = List.of("match", "select", "test", "group-by", "use",
+            "use-when", "group-adjacent", "group-starting-with", "group-ending-with", "value", "from", "count",
+            "start-at", "for-each-item", "for-each-source", "initial-value", "context-item", "key", "xpath",
+            "with-params", "namespace-context");
     /// The namespace `xmlns` attributes are in.
     public static final String XMLNS = XMLConstants.XMLNS_ATTRIBUTE_NS_URI;
     /// XML 1.0, the version of a document that declares none.

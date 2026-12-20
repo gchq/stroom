@@ -155,6 +155,18 @@ class TestXsltChecks {
     }
 
     @Test
+    void testEventsReadBareInAnyXPathAttributeAreNamed() {
+        // group-adjacent holds XPath as select does.
+        final Element root = XmlTrees.parse("<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" "
+                                            + "version=\"3.0\"><xsl:template match=\"/\"><xsl:for-each-group "
+                                            + "select=\"$events\" group-adjacent=\"Event/EventSource\"/></xsl:template>"
+                                            + "</xsl:stylesheet>");
+
+        assertThat(XsltChecks.namespaceProblems(root, null)).singleElement().asString()
+                .contains("group-adjacent=\"Event/EventSource\"");
+    }
+
+    @Test
     void testAnUnknownFunctionComesBackWithTheNearestRealName() {
         final String xslt = XSLT.replace("stroom:lookup", "stroom:lookp");
         assertThat(XsltChecks.functionProblems(xslt, XmlTrees.parse(xslt)).errors()).containsExactly(

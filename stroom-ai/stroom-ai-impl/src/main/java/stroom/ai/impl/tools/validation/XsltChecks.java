@@ -75,7 +75,6 @@ public final class XsltChecks {
     // Written bare in a match or select with no xpath-default-namespace they select nothing: the XSLT's output is
     // empty text, and processing writes nowhere.
     private static final Map<String, Set<String>> INPUT_NAMESPACES = inputNamespaces();
-    private static final List<String> XPATH_ATTRS = List.of("match", "select", "test", "group-by", "use");
     private static final Pattern LITERAL = Pattern.compile("'[^']*'|\"[^\"]*\"");
     // A bare element-name step: not an attribute, variable, prefixed name, function, map/array constructor or axis.
     private static final Pattern NAME_STEP = Pattern.compile(
@@ -200,7 +199,7 @@ public final class XsltChecks {
             if (defaultNamespace(node) != null) {
                 continue;
             }
-            for (final String attr : XPATH_ATTRS) {
+            for (final String attr : XmlTrees.XPATH_ATTRIBUTES) {
                 final String expr = node.getAttribute(attr);
                 if (expr.isEmpty()) {
                     continue;

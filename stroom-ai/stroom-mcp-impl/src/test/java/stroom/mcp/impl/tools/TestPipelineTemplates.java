@@ -207,6 +207,25 @@ class TestPipelineTemplates {
     }
 
     @Test
+    void testTheContractIsWhatEveryXPathAttributeOfTheSharedXsltsReads() {
+        // group-adjacent reads as select does; a literal element's own attributes read nothing.
+        xslt("dec", "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"3.0\">"
+                    + "<xsl:template match=\"/\"><xsl:for-each-group select=\"$e\" "
+                    + "group-adjacent=\"EventTime/TimeCreated\"><Data Name=\"n\" value=\"Ignored\"/>"
+                    + "</xsl:for-each-group></xsl:template></xsl:stylesheet>");
+        PipelineLayers.given(pipelineService, "t", PipelineLayers.of(PipelineLayers.layer("t")
+                .chain("dsParser", "DSParser", "translationFilter", "XSLTFilter", "decorationFilter", "XSLTFilter",
+                        "schemaFilter", "SchemaFilter")
+                .property("decorationFilter", "xslt", new DocRef(XsltDoc.TYPE, "dec", "Decorate"))
+                .property("schemaFilter", "schemaGroup", "EVENTS")));
+
+        final List<?> readers = (List<?>) templates.contract("t").get("shared_readers");
+
+        assertThat(((Map<?, ?>) readers.getFirst()).get("reads_elements"))
+                .isEqualTo(List.of("EventTime", "TimeCreated"));
+    }
+
+    @Test
     void testTheContractIsWhatTheSharedXsltsRead() {
         xslt("dec", "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"2.0\">"
                     + "<xsl:template match=\"EventSource/User\"><xsl:value-of select=\"Id\"/></xsl:template>"

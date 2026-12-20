@@ -79,7 +79,6 @@ class PipelineTemplates {
 
     private static final Map<String, Integer> ORDER = Map.of(CONFIGURED, 0, INHERITED_BY_OTHERS, 1, STANDARD, 2,
             TEMPLATE_LIKE, 3);
-    private static final List<String> XPATH_ATTRIBUTES = List.of("select", "match", "test", "group-by");
     private static final Pattern NAME = Pattern.compile("[A-Z][A-Za-z]+");
     private static final String NOT_READABLE = "listed or referenced, but its document cannot be read (deleted, or "
                                                + "no permission)";
@@ -518,7 +517,11 @@ class PipelineTemplates {
         }
         final Set<String> expressions = new TreeSet<>();
         for (final Element node : XmlTrees.descendantsAndSelf(root.get())) {
-            for (final String attribute : XPATH_ATTRIBUTES) {
+            // An XSLT instruction's XPath: a literal element's own attributes read nothing.
+            if (!XmlTrees.isXsl(node)) {
+                continue;
+            }
+            for (final String attribute : XmlTrees.XPATH_ATTRIBUTES) {
                 final String expression = XmlTrees.attribute(node, attribute);
                 if (expression != null && !expression.isEmpty()) {
                     expressions.add(expression);

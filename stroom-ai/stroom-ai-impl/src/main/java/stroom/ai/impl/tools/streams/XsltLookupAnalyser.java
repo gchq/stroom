@@ -82,10 +82,6 @@ final class XsltLookupAnalyser {
     /// The most values a name may have before it is treated as dynamic.
     static final int MAX_VALUES = 50;
 
-    // The attributes of XSLT instructions that hold XPath expressions.
-    private static final Set<String> XPATH_ATTRIBUTES = Set.of("select", "test", "match", "use", "use-when",
-            "group-by", "group-adjacent", "group-starting-with", "group-ending-with", "value", "from", "count",
-            "start-at", "for-each-item", "initial-value", "context-item");
     // The attributes of XSLT instructions that are attribute value templates.
     private static final Set<String> AVT_ATTRIBUTES = Set.of("namespace", "href", "format", "lang", "order",
             "case-order", "data-type", "collation", "letter-value", "ordinal", "grouping-separator",
@@ -337,7 +333,7 @@ final class XsltLookupAnalyser {
             final String local = name.getLocalName();
             final String value = attribute.getStringValue();
             if (xsl && name.getNamespaceURI().isEmpty()) {
-                if (XPATH_ATTRIBUTES.contains(local)) {
+                if (XmlTrees.XPATH_ATTRIBUTES.contains(local)) {
                     expressions.add(new Expression(local, value));
                 } else if (AVT_ATTRIBUTES.contains(local)
                            || ("name".equals(local) && AVT_NAME_ELEMENTS.contains(elementName))) {
@@ -345,7 +341,7 @@ final class XsltLookupAnalyser {
                 }
             } else if (XmlTrees.XSL.equals(name.getNamespaceURI())) {
                 // E.g. xsl:use-when on a literal result element.
-                if (XPATH_ATTRIBUTES.contains(local)) {
+                if (XmlTrees.XPATH_ATTRIBUTES.contains(local)) {
                     expressions.add(new Expression(local, value));
                 }
             } else if (!xsl) {

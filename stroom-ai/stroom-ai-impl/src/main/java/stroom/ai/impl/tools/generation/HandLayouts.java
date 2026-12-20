@@ -61,8 +61,6 @@ final class HandLayouts {
     // A JSON key read by its type, as hand-written translations read JSON: string[@key='x'], map[@key='x'] ...
     private static final Pattern TYPED_KEY = Pattern.compile(
             "(?<![\\w:@$.\\-])(?:string|number|boolean|map|array|null)\\[\\s*@key\\s*=");
-    // The XSLT attributes holding XPath, rewritten for JSON keys read by type.
-    private static final Set<String> XPATH_ATTRIBUTES = Set.of("select", "test", "match", "group-by");
     private static final Pattern SPACES = Pattern.compile("\\s+");
     // Tests of a value being there (spaces taken out), its expression the first group.
     private static final List<Pattern> PRESENCE = List.of(
@@ -292,7 +290,7 @@ final class HandLayouts {
                     continue;
                 }
                 // An XSLT instruction's XPath attributes, and the {...} of a literal result element's attributes.
-                if ((xsl && XPATH_ATTRIBUTES.contains(attribute.name()))
+                if ((xsl && XmlTrees.XPATH_ATTRIBUTES.contains(attribute.name()))
                     || (!xsl && attribute.value().contains("{"))) {
                     element.set(attribute.name(), TYPED_KEY.matcher(attribute.value()).replaceAll("*[@key="));
                 }

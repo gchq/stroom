@@ -104,6 +104,21 @@ class TestHandWrittenTranslations extends XsltRuns {
     }
 
     @Test
+    void aJsonKeyReadByTypeInAnyXPathAttributeIsReadAsAnyKey() {
+        final String code = "<xsl:stylesheet xmlns=\"event-logging:3\" xmlns:xsl=\"" + XSL + "\" version=\"3.0\" "
+                            + "xpath-default-namespace=\"http://www.w3.org/2013/XSL/json\">"
+                            + "<xsl:template match=\"/\"><Events><xsl:apply-templates select=\"array/map\"/>"
+                            + "</Events></xsl:template><xsl:template match=\"map\"><xsl:for-each-group "
+                            + "select=\".\" group-adjacent=\"string[@key='user']\"><Event/></xsl:for-each-group>"
+                            + "</xsl:template></xsl:stylesheet>";
+        final XmlElement root = XmlParser.parse(code, true, false);
+
+        HandLayouts.layOut(root);
+
+        assertThat(XmlSerialiser.toXml(root)).contains("group-adjacent=\"*[@key='user']\"");
+    }
+
+    @Test
     void aTemplateAppliedInsideAnEventIsAHelperNotARule() {
         // The records' template applies one of its own to a record's user: that one writes part of an event.
         final String code = "<xsl:stylesheet xmlns=\"event-logging:3\" xmlns:xsl=\"" + XSL + "\" version=\"2.0\" "
