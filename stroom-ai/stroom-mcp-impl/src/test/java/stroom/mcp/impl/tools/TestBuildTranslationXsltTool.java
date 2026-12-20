@@ -634,6 +634,14 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void aCallWithNoMappingChangesOrUuidSaysChangesNoneBuildsTheDraftAsDrafted() {
+        // Seen in chat 248 (2026-12-20): the agent read the saved draft back with jq ".mapping", which gave null (the
+        // file is the mapping itself), and was refused without being told that changes={} builds the draft.
+        assertThat(String.valueOf(world.call(tool, Map.of("build", "acme-v1")).get("error")))
+                .contains("changes={} builds it as drafted", "with jq \".mapping\" it gives none");
+    }
+
+    @Test
     void aGroupWithNeitherBuildNorUuidIsRefused() {
         // It failed with a NullPointerException rather than saying what to give.
         final Map<String, Object> result = world.call(tool, Map.of("mapping", JsonUtil.readValue(GOOD, Map.class),
