@@ -24,6 +24,7 @@ import stroom.ai.impl.downloads.AiDownloads;
 import stroom.ai.impl.downloads.DownloadKind;
 import stroom.ai.impl.downloads.DownloadOffer;
 import stroom.ai.impl.downloads.DownloadOffers;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.workspace.OfferDownloadsTool;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -136,7 +137,7 @@ class TestAskStroomAiDownloads extends AbstractAiIntegrationTest {
                         "out", QUERY_OUT), false)),
                 Reply.called("write_file", JsonUtil.writeValueAsString(Map.of("path", FINDINGS,
                         "content", findings), false)),
-                Reply.called(OfferDownloadsTool.NAME, JsonUtil.writeValueAsString(Map.of(
+                Reply.called(ToolName.OFFER_DOWNLOADS.id(), JsonUtil.writeValueAsString(Map.of(
                         "files", List.of(
                                 Map.of("path", QUERY_OUT, "name", FEED + " streams"),
                                 Map.of("path", FINDINGS, "name", "Findings")),
@@ -156,7 +157,7 @@ class TestAskStroomAiDownloads extends AbstractAiIntegrationTest {
         final List<AiChatMessage> messages = asUser(user, () -> answered(chat.getId()));
 
         assertThat(result(messages, "run_stroomql").error()).as(result(messages, "run_stroomql").text()).isFalse();
-        final ToolResultRecord offered = result(messages, OfferDownloadsTool.NAME);
+        final ToolResultRecord offered = result(messages, ToolName.OFFER_DOWNLOADS.id());
         assertThat(offered.error()).as(offered.text()).isFalse();
         final DownloadOffer offer = offered.downloads();
         assertThat(offer).isNotNull();
