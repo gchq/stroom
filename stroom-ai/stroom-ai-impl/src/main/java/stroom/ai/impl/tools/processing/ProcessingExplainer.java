@@ -567,8 +567,8 @@ final class ProcessingExplainer {
                                                                            + PROCESSORS_TAB + ".");
         } else if (!filter.isEnabled()) {
             checks.add("filter", BLOCKING, "The filter is disabled, so no tasks are made or handed out for it.", null,
-                    "Enable it on " + PROCESSORS_TAB + " (or set_processor_filter_enabled filter_uuid="
-                    + filter.getUuid() + " enabled=true, where offered).");
+                    "Enable it on " + PROCESSORS_TAB + " (or set_processor_filter_enabled filter_id="
+                    + filter.getId() + " enabled=true, where offered).");
         } else if (processor != null && (processor.isDeleted() || !processor.isEnabled())) {
             checks.add("filter", BLOCKING, "The pipeline's processor (the parent row of its filters) is "
                                            + (processor.isDeleted()
