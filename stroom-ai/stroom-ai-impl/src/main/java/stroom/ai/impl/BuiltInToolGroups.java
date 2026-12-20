@@ -32,7 +32,8 @@ import java.util.Set;
 /// question had its steps shortened at every step.
 ///
 /// A tool in no group (the core, search and file tools, and the small proposals a tab's guidance relies on) is
-/// always offered. A tool added later is in no group until it is put in one here.
+/// always offered. Every tool is put in a group or named in [#ALWAYS_OFFERED] here: TestBuiltInToolGroups fails for a
+/// tool in neither, so a tool added later isn't always offered by default.
 public final class BuiltInToolGroups {
 
     static final String BUILD = "build";
@@ -44,6 +45,19 @@ public final class BuiltInToolGroups {
     static final String SKILLS = "skills";
     static final String TIMELINES = "timelines";
     static final String ANNOTATIONS = "annotations";
+
+    /// The tools in no group, offered with every request: the core, search, file and memory tools, and the small
+    /// proposals a tab's guidance relies on.
+    static final Set<String> ALWAYS_OFFERED = Set.of(
+            "ask_user", "check_instructions", "current_results", "delete_file", "describe_data_source",
+            "describe_feed", "document_documentation", "document_info", "document_links", "esql_query",
+            "fetch_events", "find_in_content", "find_reference_data", "folder_contents", "get_current_date",
+            "get_current_datetime", "get_current_time", "get_instructions", "get_utc_time_offset", "grep", "jq",
+            "list_data_sources", "ls", "memory", "offer_downloads", "pipeline", "propose_code_change",
+            "propose_dictionary", "propose_documentation_change", "propose_instructions", "propose_query",
+            "propose_query_change", "read_document", "read_file", "read_turn", "run_stroomql", "search_events",
+            "search_history", "str_replace", "stream_meta", "summarise_column", "table", "task_list",
+            "validate_stroomql", "wc", "write_file", "xpath", "xslt_lookups");
 
     /// What each group is for, as the tool that turns it on says, in the order the groups are offered.
     static final Map<String, String> PURPOSES = purposes();
@@ -82,7 +96,9 @@ public final class BuiltInToolGroups {
                     "write_documentation",
                     "set_shape_handling",
                     "record_source_types",
-                    "instruction_evidence"),
+                    "instruction_evidence",
+                    "catalogue_event_types",
+                    "compare_feeds"),
             PROCESSING, List.of(
                     "step_sample",
                     "step_records",
@@ -157,6 +173,12 @@ public final class BuiltInToolGroups {
     /// @return The names of the tools in a group, for a test to check that each is a tool.
     public static Set<String> groupedTools() {
         return GROUP_BY_TOOL.keySet();
+    }
+
+    /// @return The names of the tools offered with every request, in no group, for a test to check that every tool
+    /// is grouped or named here.
+    public static Set<String> alwaysOffered() {
+        return ALWAYS_OFFERED;
     }
 
     /// @return The names of the groups, in the order they are offered.

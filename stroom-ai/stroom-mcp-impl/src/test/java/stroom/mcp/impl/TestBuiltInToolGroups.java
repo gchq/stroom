@@ -20,6 +20,7 @@ import stroom.ai.impl.BuiltInToolGroups;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -35,5 +36,24 @@ class TestBuiltInToolGroups {
                 .collect(Collectors.toSet());
 
         assertThat(tools).containsAll(BuiltInToolGroups.groupedTools());
+    }
+
+    @Test
+    void everyToolIsInAGroupOrNamedAsAlwaysOffered() {
+        // A tool added without being put in a group would otherwise be offered with every request.
+        final Set<String> tools = new EveryTool().tools().stream()
+                .map(tool -> tool.definition().name())
+                .collect(Collectors.toSet());
+        final Set<String> placed = new HashSet<>(BuiltInToolGroups.groupedTools());
+        placed.addAll(BuiltInToolGroups.alwaysOffered());
+
+        assertThat(placed).containsExactlyInAnyOrderElementsOf(tools);
+        assertThat(BuiltInToolGroups.groupedTools()).doesNotContainAnyElementsOf(BuiltInToolGroups.alwaysOffered());
+    }
+
+    @Test
+    void theCatalogueAndFeedComparisonAreBuildTools() {
+        assertThat(BuiltInToolGroups.groupOf("catalogue_event_types")).contains("build");
+        assertThat(BuiltInToolGroups.groupOf("compare_feeds")).contains("build");
     }
 }

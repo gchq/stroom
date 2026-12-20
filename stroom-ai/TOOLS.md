@@ -160,8 +160,8 @@ Where a tool is offered:
 
 Adding a tool: implement `StroomTool` (extend `AbstractWorkspaceTool` if it saves large results or `out` files),
 bind it in `BuiltInToolsModule` or `BuildToolsModule`, give it a one-line summary in `ToolSummaries` (what an
-administrator choosing a policy sees; `TestToolSummaries`), put it in a group in `BuiltInToolGroups` or leave it
-always offered (`TestBuiltInToolGroups`), add its row to the right table below (`TestToolInventory` fails if the
+administrator choosing a policy sees; `TestToolSummaries`), put it in a group in `BuiltInToolGroups` or name it in
+its `ALWAYS_OFFERED` (`TestBuiltInToolGroups` fails for a tool in neither), add its row to the right table below (`TestToolInventory` fails if the
 built-in table and the registered built-in tools differ, by name or read-only flag), and accept the golden
 catalogue's change (`GoldenFiles`: run the tests with `-DtestUpdateGoldenFiles=true`). `TestBundledKnowledge`
 fails if a guide, the server instructions or a tool's description names a tool that doesn't exist (otherwise
