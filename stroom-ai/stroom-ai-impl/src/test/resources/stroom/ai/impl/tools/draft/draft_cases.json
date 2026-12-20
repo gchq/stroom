@@ -4770,59 +4770,6 @@
       ]
      },
      {
-      "name": "event_permitted",
-      "when": [
-       {
-        "field": "category",
-        "equals": "-"
-       },
-       {
-        "field": "action",
-        "equals": "allow"
-       }
-      ],
-      "fields": [
-       {
-        "path": "EventDetail/Network/Permit/Source/Device/IPAddress",
-        "field": "src"
-       },
-       {
-        "path": "EventDetail/Network/Permit/Destination/Device/IPAddress",
-        "field": "dst"
-       },
-       {
-        "path": "EventDetail/Network/Permit/Data",
-        "data_name": "pri",
-        "field": "pri"
-       },
-       {
-        "path": "EventDetail/Network/Permit/Data",
-        "data_name": "pid",
-        "field": "pid"
-       },
-       {
-        "path": "EventDetail/Network/Permit/Data",
-        "data_name": "msgid",
-        "field": "msgid"
-       },
-       {
-        "path": "EventDetail/Network/Permit/Data",
-        "data_name": "structured",
-        "field": "structured"
-       },
-       {
-        "path": "EventDetail/Network/Permit/Data",
-        "data_name": "url",
-        "field": "url"
-       },
-       {
-        "path": "EventDetail/Network/Permit/Data",
-        "data_name": "referer",
-        "field": "referer"
-       }
-      ]
-     },
-     {
       "name": "other",
       "fields": [
        {
@@ -4883,14 +4830,13 @@
     "business",
     "malware",
     "news",
-    "phishing",
-    "-"
+    "phishing"
    ],
    "notes": [
     "'message' is the text the splitter read its key/value pairs from: they are fields already, so the text isn't read again or mapped.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
-    "Drafted from the sample's values (check them): business: Network/Permit for action allow; malware: Network/Deny for action block; news: Network/Permit for action allow; phishing: Network/Deny for action block; -: Network/Permit for action allow.",
-    "One rule per value of 'category' (business, malware, news, phishing, -), each with its action element; 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes.",
+    "Drafted from the sample's values (check them): business: Network/Permit for action allow; malware: Network/Deny for action block; news: Network/Permit for action allow; phishing: Network/Deny for action block.",
+    "One rule per value of 'category' (business, malware, news, phishing), each with its action element; 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue.",
     "['category', 'referer', 'user'] hold '-' for none: nil_values ['-'] leaves those elements out rather than writing '-'."
    ],

@@ -84,7 +84,6 @@ public final class KindFields {
     private static final double MIN_PURITY = 0.8;
     // The most of a candidate's values said.
     private static final int VALUES_SAID = 4;
-    private static final Set<String> NIL = Set.of("-", "", "null", "none", "n/a");
     private static final Set<String> STRUCTURED = Set.of(SampleProfiler.DELIMITED, SampleProfiler.JSON_LINES,
             SampleProfiler.JSON_ARRAY, SampleProfiler.JSON_OBJECT, SampleProfiler.KEY_VALUE_FORMAT);
     // A value that is an address, an id or a time, whatever the field's name.
@@ -336,7 +335,7 @@ public final class KindFields {
     /// @return Why it can't tell kinds apart; empty when it can.
     public static Optional<Concern> concernOfValues(final String field, final List<String> values) {
         final List<String> held = values.stream()
-                .filter(value -> value != null && !NIL.contains(value.strip().toLowerCase(Locale.ROOT)))
+                .filter(value -> !HeldText.isNil(value))
                 .map(String::strip)
                 .toList();
         if (held.isEmpty()) {
@@ -460,7 +459,7 @@ public final class KindFields {
     public static boolean epochTimes(final Collection<String> values) {
         boolean any = false;
         for (final String value : values) {
-            if (value == null || NIL.contains(value.strip().toLowerCase(Locale.ROOT))) {
+            if (HeldText.isNil(value)) {
                 continue;
             }
             final String number = wholeNumber(value.strip());
@@ -638,7 +637,7 @@ public final class KindFields {
                     || value instanceof BigInteger) {
                     final String text = String.valueOf(value).strip();
                     final List<String> held = out.computeIfAbsent(field, k -> new ArrayList<>());
-                    if (!NIL.contains(text.toLowerCase(Locale.ROOT))) {
+                    if (!HeldText.isNil(text)) {
                         held.add(text);
                     }
                 }
@@ -674,7 +673,7 @@ public final class KindFields {
                     return;
                 }
                 recordPaths.put(path, name);
-                if (!NIL.contains(value.toLowerCase(Locale.ROOT))) {
+                if (!HeldText.isNil(value)) {
                     out.computeIfAbsent(name, k -> new ArrayList<>()).add(value);
                     row.put(name, value);
                 }
@@ -715,7 +714,7 @@ public final class KindFields {
             if (record != null) {
                 record.forEach((field, value) -> {
                     final String text = HeldText.scalar(value);
-                    if (text != null && !NIL.contains(text.strip().toLowerCase(Locale.ROOT))) {
+                    if (!HeldText.isNil(text)) {
                         row.put(field, text.strip());
                     }
                 });

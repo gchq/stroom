@@ -228,6 +228,17 @@ public final class HeldText {
                 : text;
     }
 
+    /// @param value A value read, or null.
+    /// @return Whether it says a field holds nothing: none, empty or blank, or one of [#NIL_VALUES] in any case. The
+    /// one reading of a nil value for the draft and the kind fields, as [#normalised] reads it.
+    public static boolean isNil(final String value) {
+        if (value == null) {
+            return true;
+        }
+        final String text = value.strip();
+        return text.isEmpty() || NIL_VALUES.contains(text.toLowerCase(Locale.ROOT));
+    }
+
     /// @param value A parsed value.
     /// @return It as text when it is a string, number or boolean; null otherwise (an object, a list, none).
     public static String scalar(final Object value) {

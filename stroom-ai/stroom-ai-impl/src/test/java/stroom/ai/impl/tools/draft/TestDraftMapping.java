@@ -366,6 +366,23 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    void aNilValueInAnyCaseNamesNoKind() {
+        // NULL and N/A say a field holds nothing, as null and n/a do: the profiler reads them so in any case.
+        final StringBuilder lines = new StringBuilder();
+        for (int i = 0; i < 4; i++) {
+            lines.append("{\"user\": \"a").append(i).append("\", \"action\": \"login\"}\n")
+                    .append("{\"user\": \"b").append(i).append("\", \"action\": \"logout\"}\n")
+                    .append("{\"user\": \"c").append(i).append("\", \"action\": \"NULL\"}\n")
+                    .append("{\"user\": \"d").append(i).append("\", \"action\": \"N/A\"}\n");
+        }
+
+        final Map<String, Object> draft = draft(List.of(lines.toString()), "Acme");
+
+        assertThat(draft).containsEntry("kinds", List.of("login", "logout"));
+        assertThat(rules(draft).keySet()).containsExactlyInAnyOrder("login", "logout", "other");
+    }
+
+    @Test
     void aJsonRecordHoldingARawControlCharacterIsDraftedAsStroomsParserReadsIt() {
         // Stroom's parser takes the characters XML 1.0 can't hold out first (StroomInput.asParsed), as the profiler
         // does, and so does the draft: a raw form feed inside a string isn't JSON, so a line read as it is would have

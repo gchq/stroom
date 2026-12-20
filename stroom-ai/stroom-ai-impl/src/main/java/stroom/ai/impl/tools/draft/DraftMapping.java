@@ -213,8 +213,6 @@ public final class DraftMapping {
     private static final String EXCEPTION_REGEX = "^([A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)+(?:Exception|Error"
                                                   + "|Throwable))(?::\\s*(.*))?";
     private static final Pattern EXCEPTION = Pattern.compile(EXCEPTION_REGEX);
-    // Values that say a field has nothing (syslog's NILVALUE).
-    private static final Set<String> NIL = Set.of("-", "", "null", "none", "n/a");
     // A key=, and a quoted value (its escaped quotes in it): for the keys a line gives more than once.
     private static final Pattern REPEATABLE_KEY = ToolText.re("(?:^|[\\s,;])([A-Za-z_][A-Za-z0-9_.-]*)=");
     private static final Pattern QUOTED_VALUE = ToolText.re("\"(?:\\\\.|[^\"\\\\])*+\"");
@@ -3511,7 +3509,7 @@ public final class DraftMapping {
         // Kinds of event: the first naming field with a handful of values.
         private boolean namesKinds(final String name) {
             final Set<String> kinds = new HashSet<>(values.get(name));
-            kinds.removeAll(NIL);
+            kinds.removeIf(HeldText::isNil);
             // By its own name or with its parent's (Winlogbeat's event.code is event_code).
             // And by its values: short codes or phrases, not messages or addresses (otherwise e.g. a Synology DSM
             // `event` field of sentences naming the user is drafted as a kind per user and action).
@@ -3523,7 +3521,7 @@ public final class DraftMapping {
         // Past 64 values, kinds repeat: each value in two records or more on average. Seen when the limit was
         // raised to 200: a mail log's msgid (a message's id, a value a record) drafted as 200 kinds.
         private boolean repeats(final String name, final int kinds) {
-            final long held = values.get(name).stream().filter(value -> !NIL.contains(value)).count();
+            final long held = values.get(name).stream().filter(value -> !HeldText.isNil(value)).count();
             return kinds <= FEW_KINDS || kinds * 2L <= held;
         }
 
@@ -3533,7 +3531,7 @@ public final class DraftMapping {
         // preference.
         private boolean eachOnce(final String name) {
             final List<String> held = values.get(name).stream()
-                    .filter(value -> value != null && !NIL.contains(value))
+                    .filter(value -> !HeldText.isNil(value))
                     .toList();
             return held.size() >= EACH_ONCE_RECORDS && new HashSet<>(held).size() == held.size();
         }
@@ -3545,7 +3543,7 @@ public final class DraftMapping {
         // [User], [Secret]...).
         private boolean oneNumber(final String name) {
             final Set<String> kinds = new LinkedHashSet<>(values.get(name));
-            kinds.removeAll(NIL);
+            kinds.removeIf(HeldText::isNil);
             return kinds.size() == 1 && !ToolText.search(LETTER, kinds.iterator().next());
         }
 
@@ -3573,7 +3571,7 @@ public final class DraftMapping {
 
         private int kindCount(final String name) {
             final Set<String> kinds = new HashSet<>(values.get(name));
-            kinds.removeAll(NIL);
+            kinds.removeIf(HeldText::isNil);
             return kinds.size();
         }
 
@@ -3630,7 +3628,8 @@ public final class DraftMapping {
                 final List<String> earlier = namings.subList(0, i);
                 final List<String> own = new ArrayList<>();
                 for (final Map<String, Object> record : records) {
-                    if (JsonValues.truthy(record.get(n))
+                    // A nil value (NULL, n/a, -) names no kind: such records are left to the catch-all.
+                    if (JsonValues.truthy(record.get(n)) && !HeldText.isNil((String) record.get(n))
                         && earlier.stream().noneMatch(m -> JsonValues.truthy(record.get(m)))) {
                         own.add((String) record.get(n));
                     }
