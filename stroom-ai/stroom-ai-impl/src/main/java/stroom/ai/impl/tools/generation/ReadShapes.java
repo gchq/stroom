@@ -159,8 +159,7 @@ public final class ReadShapes {
 
     private static Map<String, XPathNode> transforms() {
         final Map<String, XPathNode> out = new LinkedHashMap<>();
-        // Every transform an entry may be given, as the generator writes it (found by the constants audit of
-        // 2026-12-20: a list of its own here lacked five, lost when an XSLT was read back without its mapping).
+        // Every transform an entry may be given, as the generator writes it.
         for (final String transform : FieldMapping.TRANSFORMS) {
             if (!FieldMapping.NO_TRANSFORM.equals(transform)) {
                 out.put(transform, shape(XPathText.transformExpression(transform, expr(1) + "[1]")));

@@ -784,8 +784,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             }
         } else if (given == null) {
             if (request.target().isEmpty()) {
-                // Seen in chat 248 (2026-12-20): the saved draft read back with jq ".mapping" gave no mapping (the file
-                // is the mapping itself), and the refusal didn't say that changes={} builds the draft kept.
+                // The saved draft is the mapping itself (read back with jq ".mapping" it gives none): the refusal
+                // says that changes={} builds the draft kept.
                 throw new ToolRefusal("Give mapping (draft_translation_mapping drafts one), changes to fix the one "
                                       + "drafted or sent before (changes={} builds it as drafted), or uuid= a saved "
                                       + "XSLT alone to regenerate it from the mapping kept with it. A draft saved to "

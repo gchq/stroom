@@ -115,8 +115,7 @@ class TestProcessingExplainer {
         final Map<String, Object> blocker = firstBlocker(explainPipeline());
 
         assertThat(blocker.get("link")).isEqualTo("filter 1: filter");
-        // The tool takes the filter's id, not its uuid (the tool-argument audit of 2026-12-20: filter_uuid, which no
-        // tool takes, was always refused).
+        // The tool takes the filter's id, not its uuid.
         assertThat(String.valueOf(blocker.get("fix"))).contains("Processors tab")
                 .contains("set_processor_filter_enabled filter_id=1 enabled=true")
                 .doesNotContain("filter_uuid");

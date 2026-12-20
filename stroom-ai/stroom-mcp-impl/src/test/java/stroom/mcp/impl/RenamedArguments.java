@@ -126,8 +126,7 @@ final class RenamedArguments {
             Map.entry("minSeconds", "min_seconds"),
             Map.entry("mergeSeconds", "merge_seconds"),
             Map.entry("personParameter", "person_parameter"),
-            // survey_feed's and set_shape_handling's shapes, now kinds (the tool-argument audit of 2026-12-20 found
-            // these renames weren't listed).
+            // survey_feed's and set_shape_handling's shapes, now kinds.
             Map.entry("examples_per_shape", "examples_per_kind"),
             Map.entry("known_signatures", "known_kinds"),
             Map.entry("shapes", "kinds"));

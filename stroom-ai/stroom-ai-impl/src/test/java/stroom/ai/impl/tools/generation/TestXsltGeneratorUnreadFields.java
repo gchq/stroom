@@ -246,8 +246,8 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
 
     @Test
     void xmlADataSplitterFieldHoldsReadByItsNodesIsNotLogged() {
-        // External report of 2026-12-20: a CSV column held as XML (xml_fields), read through its nodes
-        // (payload/msg/sender), was logged as read by no rule, so a correct parse got an Error stream.
+        // A CSV column held as XML (xml_fields), read through its nodes (payload/msg/sender): logged as read by no
+        // rule, a correct parse would get an Error stream.
         final String payload = "&lt;msg&gt;&lt;sender&gt;alice@example.org&lt;/sender&gt;"
                                + "&lt;subj&gt;Status&lt;/subj&gt;&lt;/msg&gt;";
         assertThat(run(heldXmlDataMapping(), DATA_HEAD + "<data name=\"payload\" value=\"" + payload + "\"/>"
@@ -272,7 +272,7 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
 
     @Test
     void xmlADataSplitterFieldHoldsThatIsNotXmlIsLoggedWhole() {
-        // Decided by the user 2026-12-20: as held JSON that isn't JSON is, nothing can read it.
+        // As held JSON that isn't JSON is: nothing can read it.
         assertThat(run(heldXmlDataMapping(), DATA_HEAD + "<data name=\"payload\" value=\"not xml\"/>" + DATA_TAIL))
                 .containsExactly("payload");
     }
@@ -311,7 +311,7 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
 
     @Test
     void xmlAKeyOfHeldJsonHoldsReadByItsNodesIsNotLogged() {
-        // Probe of 2026-12-20: Payload.xml, read as Payload.xml/msg/sender, was logged as read by no rule.
+        // Payload.xml, read as Payload.xml/msg/sender, is not a field no rule reads.
         final TranslationMapping mapping = jsonMapping(List.of(
                         entry("""
                                 {"path": "EventDetail/TypeId", "field": "Operation"}"""),
@@ -330,7 +330,7 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
 
     @Test
     void xmlAKeyOfJsonADataSplitterFieldHoldsReadByItsNodesIsNotLogged() {
-        // Probe of 2026-12-20: json.payload, read as json.payload/msg/sender, was logged as read by no rule.
+        // json.payload, read as json.payload/msg/sender, is not a field no rule reads.
         final List<String> logged = run(mapping(with("common", BASE.subList(0, 5), "json_fields", List.of("json"),
                         "xml_fields", List.of("json.payload"),
                         "events", List.of(unknown(List.of(

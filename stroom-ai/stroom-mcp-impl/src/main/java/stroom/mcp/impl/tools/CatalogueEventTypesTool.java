@@ -566,8 +566,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                                              + "values question, where the result "
                                                                              + "asks it without a form.")
                         // Taken as the draft takes it: a long_values answer other than the one recorded is refused
-                        // without it (the tool-argument audit of 2026-12-20: the refusal named it, this tool didn't
-                        // take it, and the call was refused again and again).
+                        // without it, and the refusal tells the agent to send it.
                         .addBooleanProperty(DraftTranslationMappingTool.USER_CHANGED_ARG, "With long_values: true "
                                                                                           + "when the user has "
                                                                                           + "changed the answer they "

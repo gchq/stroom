@@ -511,8 +511,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 ? null
                 : builds.catalogueForEach(context, build).orElse(null);
         // Named per source type: drafted with one of the names, then written from the source type field. The agent's
-        // own name or environment, not yet the user's, is not drafted in: only pre-selected in the EventSource forms
-        // (decided by the user 2026-12-20, chat 248), so a form's option never takes it as the draft's own value.
+        // own name or environment, not yet the user's, is not drafted in: only pre-selected in the EventSource forms,
+        // so a form's option never takes it as the draft's own value.
         final String draftName = system.nameUnconfirmed()
                 ? null
                 : bySourceType.isEmpty()
@@ -643,8 +643,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                     ? null
                     : system.systemName(), systemNotes);
         } else if (!system.nameUnconfirmed()) {
-            // Not the agent's own names, pre-selected in the forms (decided by the user 2026-12-20): written from the
-            // user's answer.
+            // Not the agent's own names, pre-selected in the forms: written from the user's answer.
             // Kept on the registry's rows when the group is saved (build_translation_xslt): the draft writes nothing.
             SourceTypeSystemNames.apply(mapping, groupScope, bySourceType);
         }
@@ -731,8 +730,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final String single = SystemNames.single(system.systemName());
         final Map<String, String> given = new LinkedHashMap<>();
         // The System/Name and Environment given with the call that the user hasn't given the build: the agent's word
-        // (even where it says the user's), pre-selected in the forms, never settled unasked (decided by the user
-        // 2026-12-20; seen in chat 248, its names for each source type taken with no System/Name form shown).
+        // (even where it says the user's), pre-selected in the forms, never settled unasked.
         final Map<String, EventSourceForm.Answer> unconfirmed = new LinkedHashMap<>();
         if (single != null) {
             if (system.nameUnconfirmed()) {
@@ -1125,7 +1123,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             return new SystemGiven(givenName, givenEnvironment, false, false);
         }
         // Where forms can be shown, a value given now that the build doesn't keep is the agent's word, pre-selected in
-        // the EventSource forms and kept only once the user answers (decided by the user 2026-12-20, chat 248).
+        // the EventSource forms and kept only once the user answers.
         final boolean asksUser = context.userQuestions().canAsk();
         final String nameText = nameText(givenName);
         final Map<String, Object> recorded = recordedSystem(build);

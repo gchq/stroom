@@ -1303,7 +1303,7 @@ public final class XsltGenerator {
             String expression = XPathText.literal(last);
             for (int i = mapped.size() - 1; i >= 0; i--) {
                 // A key giving the value the chain ends with needs no test either: the keys are distinct, so it falls
-                // through to that value (seen in chat 248: one System/Name for two source types, written as
+                // through to that value (one System/Name for two source types isn't written as
                 // "if (... = 'ExchangeOnline') then 'Microsoft 365' else 'Microsoft 365'").
                 if (mapped.get(i).getValue().equals(last)) {
                     continue;
@@ -3565,8 +3565,8 @@ public final class XsltGenerator {
     }
 
     // The fields held as XML (xml_fields) that some path reads below, at any depth of held fields: each read in part
-    // through its parsed nodes, so not checked as a field no rule reads (external report of 2026-12-20: a CSV column
-    // held as XML, read as payload/msg/sender, was logged as read by no rule, giving a correct parse an Error stream).
+    // through its parsed nodes, so not checked as a field no rule reads (a CSV column held as XML, read as
+    // payload/msg/sender, would be logged as read by no rule, giving a correct parse an Error stream).
     private Set<String> heldXmlReadBelow(final Set<String> paths) {
         final Set<String> out = new TreeSet<>();
         for (final String path : paths) {
@@ -3584,8 +3584,8 @@ public final class XsltGenerator {
     // The one place a field held as XML is left out of the unread checks (the record's keys, a Data Splitter
     // record's data, the keys of held JSON): where the path is a held XML field some path reads below
     // ([#heldXmlReadBelow]) and its value parses as XML, its nodes aren't checked (TOOLS.md: one read below as XML
-    // isn't checked). A value that isn't XML falls through to be logged whole, as held JSON that isn't JSON is (decided
-    // by the user 2026-12-20): nothing can read it.
+    // isn't checked). A value that isn't XML falls through to be logged whole, as held JSON that isn't JSON is:
+    // nothing can read it.
     private static void heldXmlUnchecked(final XmlElement choose,
                                          final String path,
                                          final String value,

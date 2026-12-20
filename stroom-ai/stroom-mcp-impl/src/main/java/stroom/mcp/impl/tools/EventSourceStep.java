@@ -281,8 +281,8 @@ final class EventSourceStep {
                 : Map.of());
         chosen.keySet().removeAll(preselected.keySet());
         // The agent's own System/Name and Environment given with the call (system_name, environment) settle nothing
-        // where forms can be shown: pre-selected in the forms, as its choices are (decided by the user 2026-12-20;
-        // seen in chat 248, its names for each source type taken with no System/Name form shown).
+        // where forms can be shown: pre-selected in the forms, as its choices are, so the System/Name form is shown
+        // even when the agent names each source type.
         if (asksAgent) {
             unconfirmed.forEach((element, answer) -> {
                 if (!chosen.containsKey(element)) {
@@ -410,9 +410,9 @@ final class EventSourceStep {
         // Declined before, and the user has said nothing since: not asked again.
         final Set<String> declined = new LinkedHashSet<>(answers.stillDeclined(build, context));
         // But the agent's own System/Name or Environment, new since the form was declined, is shown in it once more,
-        // pre-selected: settled only by the user's answer, it has no other way in (seen in the e2e run of
-        // 2026-12-20, the user naming the systems in the chat after declining the form, and the names left a
-        // placeholder). Declined again with the same value pre-selected, not shown again.
+        // pre-selected: settled only by the user's answer, it has no other way in (a user who declines the form,
+        // then names the systems in the chat, would otherwise leave a placeholder). Declined again with the same value
+        // pre-selected, not shown again.
         unconfirmed.forEach((element, answer) -> {
             if (asksAgent && declined.contains(element) && answers.showAgainFor(build, element, answer.text())) {
                 declined.remove(element);

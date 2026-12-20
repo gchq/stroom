@@ -1336,8 +1336,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void theAgentsOwnSystemNameForEachSourceTypeIsPreselectedInTheFormsNotSettledUnasked() {
-        // Seen in chat 248 (2026-12-20): the agent gave system_name per source type unasked, and no System/Name form
-        // was shown. Decided by the user 2026-12-20: always shown in the form, the value given pre-selected.
+        // system_name given per source type unasked: the System/Name form is still shown, the value pre-selected.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1355,8 +1354,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void theAgentsOwnEnvironmentIsPreselectedInTheFormNotSettledUnasked() {
-        // Decided by the user 2026-12-20 (chat 248): an environment given with the call, as system_name is, is
-        // shown in the form with the value pre-selected, never settled unasked where forms can be shown.
+        // An environment given with the call, as system_name is, is shown in the form with the value pre-selected,
+        // never settled unasked where forms can be shown.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1386,11 +1385,9 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void theAgentsOwnSystemNamesAfterTheFormWasDeclinedAreShownInItOnceMoreNotSettled() {
-        // Seen in the e2e run of 2026-12-20 (TestE2eSourceTypeGroups): the user declined the System form, then named
-        // each source type's system in the chat. The agent's names, pre-selected rather than settled (decided by the
-        // user 2026-12-20), had no form to be shown in: a declined form is not shown again, so System/Name stayed a
-        // placeholder. Shown once more with the names pre-selected; declined again, not shown again for the same
-        // names.
+        // The user declines the System form, then names each source type's system in the chat. The agent's names,
+        // pre-selected rather than settled, need a form to be shown in: shown once more with the names pre-selected;
+        // declined again, not shown again for the same names.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;

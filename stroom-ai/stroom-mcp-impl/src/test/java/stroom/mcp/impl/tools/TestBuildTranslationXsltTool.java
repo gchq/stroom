@@ -635,8 +635,7 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aCallWithNoMappingChangesOrUuidSaysChangesNoneBuildsTheDraftAsDrafted() {
-        // Seen in chat 248 (2026-12-20): the agent read the saved draft back with jq ".mapping", which gave null (the
-        // file is the mapping itself), and was refused without being told that changes={} builds the draft.
+        // The saved draft is the mapping itself (jq ".mapping" gives null): the refusal says changes={} builds it.
         assertThat(String.valueOf(world.call(tool, Map.of("build", "acme-v1")).get("error")))
                 .contains("changes={} builds it as drafted", "with jq \".mapping\" it gives none");
     }

@@ -646,7 +646,7 @@ final class ReadIdioms {
         }
         // Without a default the generator writes the last key's value as the final else, the element guarded by
         // the keys (oneOfText): the keys that guard names beyond the steps are the last key and any key giving the
-        // same value (no test of their own, since chat 248), not a default. A map whose keys all give one value is
+        // same value (no test of their own), not a default. A map whose keys all give one value is
         // then no steps at all: the value, guarded by its keys.
         final KeysListed keys = XsltReader.truthy(guard)
                 ? keysListed(XsltReader.parseOrNull(guard, parser))

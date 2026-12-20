@@ -81,9 +81,8 @@ class TestXsltChecks {
 
     @Test
     void theStroomFunctionsAreThoseStroomRegisters() {
-        // Found by the constants audit of 2026-12-20: the list had drifted from Stroom's function library, refusing
-        // random-integer, shannon-entropy and send-email, and passing names no module binds (dec-to-hex,
-        // generate-url, plan-b-lookup and others) that then failed to compile in processing.
+        // A name missing refuses a real function; a name no module binds passes a call that fails to compile in
+        // processing.
         assertThat(new TreeSet<>(XsltChecks.STROOM_FUNCTIONS)).isEqualTo(registeredFunctions());
     }
 

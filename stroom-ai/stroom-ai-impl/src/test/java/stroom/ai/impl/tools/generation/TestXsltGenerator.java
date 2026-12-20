@@ -252,7 +252,7 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aMapKeyGivingTheSameValueAsWhatFollowsIsNotTestedOnItsOwn() {
-        // Seen in chat 248 (2026-12-20): two source types given one System/Name were written as
+        // Two source types given one System/Name were written as
         // "if (... = 'ExchangeOnline') then 'Microsoft 365' else 'Microsoft 365'".
         final List<Object> rules = List.of(rule("other", List.of(), json("""
                 [{"path": "EventDetail/TypeId", "field": "action"},
@@ -276,8 +276,7 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void everyTransformIsReadBackFromTheXsltWithTheMappingLost() {
-        // Found by the constants audit of 2026-12-20: the reader knew a list of transforms of its own, short of
-        // those an entry may be given (FieldMapping.TRANSFORMS).
+        // Each of FieldMapping.TRANSFORMS, kept when the XSLT is read back.
         final List<String> lost = new ArrayList<>();
         for (final String transform : FieldMapping.TRANSFORMS) {
             if (FieldMapping.NO_TRANSFORM.equals(transform)) {

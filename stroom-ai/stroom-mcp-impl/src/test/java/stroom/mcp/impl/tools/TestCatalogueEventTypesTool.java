@@ -2888,9 +2888,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aChangedLongValuesAnswerIsTakenWithUserChangedWhichTheCatalogueTakes() {
-        // Seen in the tool-argument audit of 2026-12-20: a long_values answer other than the one recorded was refused
-        // with "call again with user_changed=true", which catalogue_event_types didn't take, so the call was refused
-        // again and again.
+        // A long_values answer other than the one recorded is refused with "call again with user_changed=true": the
+        // catalogue takes it, or the call is refused again and again.
         withCutSourceType();
         final Map<String, Object> cut = new LinkedHashMap<>(cutSourceTypeProposal());
         cut.put("long_values", "cut");

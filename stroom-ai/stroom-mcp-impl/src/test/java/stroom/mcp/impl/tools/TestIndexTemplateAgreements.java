@@ -107,9 +107,8 @@ class TestIndexTemplateAgreements {
 
     @Test
     void testGoingOnWithTheUsersOwnTemplateNamesTheToolsThatTakeIt() {
-        // Seen in the tool-argument audit of 2026-12-20: "call again with template_committed_by_user=true" reached
-        // evaluate_pipeline's result, a tool that doesn't take it. Only the processing tools take it, so they are
-        // named.
+        // The text reaches evaluate_pipeline's result too, a tool that doesn't take template_committed_by_user: only
+        // the processing tools take it, so they are named, not "call again".
         final ProcessingWorld w = new ProcessingWorld();
         final PipelineDoc doc = w.pipeline(ProcessingWorld.P1, true, "Indexes Acme.");
         final Map<String, Object> destination = new LinkedHashMap<>();
