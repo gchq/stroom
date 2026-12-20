@@ -96,8 +96,8 @@ Every tool implements `stroom.ai.impl.tools.StroomTool`. Its contract:
   saved to the workspace in its place.
 * **Stream id lists** (every `stream_ids`, `*_stream_ids` and `processor_tasks streams`): integer items
   (`AbstractBuiltInTool.streamIdsSchema`), with `minItems: 1` over `/mcp` where the argument is required
-  (`nonEmptyStreamIdsSchema`; langchain4j's schema can't say so, so the chat's model is not told). Seen 2026-12-10
-  with a local model: given string items it sent `[]`, blanks or `["[1, 2]"]`; given integer items, the ids. Read
+  (`nonEmptyStreamIdsSchema`; langchain4j's schema can't say so, so the chat's model is not told). Given
+  string items a model may send `[]`, blanks or `["[1, 2]"]`; given integer items, it sends the ids. Read
   leniently all the same (`StartOnboardingTool.streamIds`: numbers, numeric strings, `"1,2"`, `"[1, 2]"` alone or
   as an item, blanks dropped), but an id that isn't a whole number (`1.7`, read as stream 1 before) is refused.
   `TestMcpToolSchemas` fails if a tool's stream id list takes anything else.
@@ -109,7 +109,7 @@ Every tool implements `stroom.ai.impl.tools.StroomTool`. Its contract:
   whose name has a filter or scope word (`NARROWING_WORDS`: stream, id, time, from, feed, index, user, where...)
   refuses the call rather than run it wider than asked; any other is dropped and noted (`Ignored unknown
   argument(s) [...]: this tool takes [...]`).
-* **Argument names are snake_case** (decided by the user 2026-12-14), at any depth, on every tool:
+* **Argument names are snake_case** at any depth, on every tool:
   `TestToolArgumentNames` (stroom-mcp-impl) walks every tool's arguments and fails on any other, but for
   propose_visualisation's `style` keys and `columns` roles (the visualisation's own setting ids and role names,
   `RenamedArguments.VIS_ID_PATHS`); it also fails on a renamed name left in a description, a bundled resource or a
@@ -164,8 +164,8 @@ administrator choosing a policy sees; `TestToolSummaries`), put it in a group in
 always offered (`TestBuiltInToolGroups`), add its row to the right table below (`TestToolInventory` fails if the
 built-in table and the registered built-in tools differ, by name or read-only flag), and accept the golden
 catalogue's change (`GoldenFiles`: run the tests with `-DtestUpdateGoldenFiles=true`). `TestBundledKnowledge`
-fails if a guide, the server instructions or a tool's description names a tool that doesn't exist (seen in testing:
-hints still sent the agent to `find_documents`, `find_streams` and `describe_document`). It also keeps a list of names
+fails if a guide, the server instructions or a tool's description names a tool that doesn't exist (otherwise
+hints may send the agent to `find_documents`, `find_streams` and `describe_document`). It also keeps a list of names
 Stroom's tools don't have, whose work built-in tools do, and fails if a tool takes one: `find_documents`
 (`folder_contents name=`, or `find_in_content`), `describe_document` (`read_document`), `find_streams` and
 `describe_stream` (`stream_meta`), `read_stream` (`fetch_events stream_id=`), `find_events` (`search_events index=`),
@@ -329,18 +329,18 @@ Read-only calls: `build_data_splitter` without `save_as`; `build_translation_xsl
 Lucene index needs Manage Index Shards. `upload_sample`'s files (`files=`) are posted to `/mcp/upload`, which
 needs Use MCP Tools.
 
-**Large results, outside Stroom** (`LargeResults`, 2026-11-20; seen in the Haiku evals: results of 50k–110k
-characters that Claude Code saved to files of its own, which the agent can't read through Stroom's tools). For a client
+**Large results, outside Stroom** (`LargeResults`; otherwise results of 50k–110k
+characters that a client such as Claude Code saves to files of its own, which the agent can't read through Stroom's tools). For a client
 outside Stroom with a session workspace, a result of `survey_feed`, `catalogue_event_types`,
 `draft_translation_mapping`, `build_translation_xslt`, `write_documentation` or `fetch_events` over 40,000 characters is saved whole
 to `/outputs/<tool>/<build, else a stable key>.json` (a list's entries one a line, a long text a line a list entry)
 and given with its large parts outlined, each tool's own steps in order while it is still too large, then the parts
 not kept cut (a list says how many more, `(N more in the saved file ...)`). `whole_result` says where (`saved`), what
 was `outlined` or `cut`, `text_lines`, and how to read a part with jq; its `read` says the file is saved "(for this
-session only)", as an MCP session's workspace goes with it (2026-12-06; not in the chat's outline, whose workspace
+session only)", as an MCP session's workspace goes with it (not in the chat's outline, whose workspace
 lasts). Never outlined: status, hint, next, problems
-and refusals, review ids and forms, saved documents, and `user_chose` (what the user chose in a form; seen in chat
-183: told it only in part, the agent asked again). Never cut either (2026-12-17, chat 236: a draft's meta_headers cut
+and refusals, review ids and forms, saved documents, and `user_chose` (what the user chose in a form; told it only in
+part, the agent asks again). Never cut either (otherwise a draft's meta_headers can be cut
 to 3 of 7): a part the result's own hint, next or notes name by its key (a key with an underscore, `meta_headers`),
 unless the tool outlines that part itself or it would take half the room or more (`LargeResults.namedInInstructions`;
 every outlining tool checked by TestOutlinesKeepWhatTheAgentActsOn, for /mcp and the chat). Stroom AI's chat, a result within the limit, no workspace or a
@@ -349,17 +349,17 @@ failed write: the result whole, as before. Test clients read an outlined result 
 shortened (all of it what the agent acts on) is given whole, still with `whole_result` first, saying plainly so: it
 is past the client's limit, so the client shows only its start, and the note there says where Stroom saved it.
 
-**Large results, in Stroom AI's chat** (`ToolOutputs`, `LargeResults.chatOutline`, 2026-11-22; seen in chat 183: 60
+**Large results, in Stroom AI's chat** (`ToolOutputs`, `LargeResults.chatOutline`; otherwise an agent may make 60
 workspace calls fishing out a draft's notes, a catalogue check's problems, unplaced fields and typing, and
 write_documentation's fields). The chat saves any result over 4,000 characters whole to
 `/outputs/turn-<t>/call-<m>.txt` and gives the model a stub. The stub gives, before anything else, `next` and `hint`
 and the parts that say what to act on, in full but capped (a draft's notes at 8,000 characters, as they hold the
-decisions to take, seen in chat 184; a `needs_descriptions` round's fields at 8,000 and a check's typing at 12,000,
-2026-11-22; each other part at 4,000; 24,000 in all, room for a check's problems, unplaced and typing together; a
+decisions to take; a `needs_descriptions` round's fields at 8,000 and a check's typing at 12,000;
+each other part at 4,000; 24,000 in all, room for a check's problems, unplaced and typing together; a
 list an entry a line, then `… N more` and the jq query for the rest; `ToolOutputs.LONG_PART_CHARS`), in this order:
 error, refused, notes, user_chose, problems, `failed` (a failed verify_index's checks that didn't pass, 8,000
-characters, 2026-11-23), unplaced, `check.problems`, `check.unplaced`, `schema_check.problems`,
-`schema_check.unfilled` (a draft's schema check, 2026-11-22; seen in chats 184 to 186: read from the saved draft 17
+characters), unplaced, `check.problems`, `check.unplaced`, `schema_check.problems`,
+`schema_check.unfilled` (a draft's schema check; otherwise read from the saved draft as many as 17
 times), `applied_by_review`, `focused_look` (and its `open`), `placement_review`, `check.elements_all`,
 `check.elements_by_detail`, `check.objects_all`, `check.typing` (with `to_account`), warnings, `schema_check.warnings`, user_actions
 and review_id (`LargeResults.ACT_ON`, the same list an outline never cuts, but for notes, warnings, the check's
@@ -371,13 +371,13 @@ it) in place of the preview of the result's first 30 lines. A result the user mu
 `needs_confirmation`, `needs_approval`, `needs_showing`, promote_build's final result among them) is given whole up
 to 64,000 characters and stubbed past that as before, with neither. Stroom AI's chat itself shows a `needs_showing`
 result's `table` and a `needs_review` result's `dev_tools`, else `table`, else `show_user`, and the model's copy says
-it was shown in its place (`ToolOutputs.forModel`; decided 2026-12-11, chat 220).
+it was shown in its place (`ToolOutputs.forModel`).
 
 A tool that shows a table and then asks a form (catalogue_event_types' sets and roles, draft_translation_mapping's
 Data names table, the EventSource optional values of the draft and the save, draft_index_mapping's plan at
 `confirm=true` (and at its draft, where nothing in it is the agent's to act on first), propose_annotation, set_shape_handling, propose_context_lookup) does both in one call in Stroom AI's
-chat while the user is watching it (decided by the user 2026-12-16; seen in chats 220 and 223: Haiku, given the
-`needs_showing` table, told the user "the form is up" and ended its turn): the tool shows the table as it builds it
+chat while the user is watching it (otherwise a model given the
+`needs_showing` table may tell the user "the form is up" and end its turn): the tool shows the table as it builds it
 in a `SHOWN_TABLE` message (`UserQuestions.show`, `ShownAgain.shownInChat`: rendered as Markdown, as a result's table
 is, never sent to the model) and asks its form straight after; the model gets no `needs_showing`, only the call's
 result once the user has answered. The table is shown once for the call, by the call's id and the table's digest, so
@@ -388,7 +388,7 @@ catalogue_event_types puts every set (and the roles, and the catch-all) to the u
 past 90 seconds (`ShownAgain`).
 
 Every form is one short plain text, the same in Stroom AI's chat and for a client over /mcp, its detail always shown
-first and never inside it (decided by the user 2026-12-17): there is no longer form for a client that can't show a
+first and never inside it: there is no longer form for a client that can't show a
 table. In the chat the detail is shown right above the form in the same call, as above. Over /mcp the call returns
 `status: needs_showing` with the detail as `table`, the shared hint and `next` (the same tool and arguments, `then:
 asks the user in a short form`), and the form follows on the call made again within 90 seconds (`ShownAgain`, the
@@ -397,12 +397,11 @@ in the MCP session's own state, by tool, arguments and detail, never seen from a
 approval (`Consent.require`) shows its details first the same way (`- **Label:** value` lines in Sentence case), its
 form the action's one line then `Details are in the chat above.`, one bound to what was already shown too
 (`boundTo`: promote_build's layout, an index template, the Unknown records' rules, the catalogue's sets and
-catch-all, set_shape_handling's kinds; the binding kept, decided by the user 2026-12-17). Over /mcp, the forms the
+catch-all, set_shape_handling's kinds; the binding kept). Over /mcp, the forms the
 user answered in a call that a later form's detail stopped are not asked again: the same call (same tool, arguments
-and session) made again within 90 seconds takes their answers, which are then forgotten (decided by the user
-2026-12-17). A call stops at most once: where a tool's own table stops it (the catalogue's sets and
+and session) made again within 90 seconds takes their answers, which are then forgotten. A call stops at most once: where a tool's own table stops it (the catalogue's sets and
 catch-all, draft_index_mapping's plan or propose_annotation's summary shown again), the details of the form the call
-made again asks are under that table, and that form is asked at once (decided by the user 2026-12-17: one stop). In Stroom AI's chat those details are likewise under the tool's own table, one message, never a second one. Details that only point back at that table (`Consent.Request.withShownByTable`: the catalogue set's "event types" and "every row", an annotation's "what is written") are left out under it, in the chat and over /mcp (decided by the user 2026-12-17, seen in chat 238). The EventSource required values' table is always shown before their forms over /mcp too.
+made again asks are under that table, and that form is asked at once (one stop). In Stroom AI's chat those details are likewise under the tool's own table, one message, never a second one. Details that only point back at that table (`Consent.Request.withShownByTable`: the catalogue set's "event types" and "every row", an annotation's "what is written") are left out under it, in the chat and over /mcp (otherwise the same thing is shown twice). The EventSource required values' table is always shown before their forms over /mcp too.
 
 ## Choosing between tools that overlap
 
@@ -544,9 +543,9 @@ Some types are read differently:
   they apply) and `choices` (each `one_of` for a choice an element holds one branch of, a branch of several members
   as their list, e.g. 3.x EventSource's `[["Device", "Client", "Server"], "Door"]`, or `any_of` for one whose members
   may be mixed and repeated, such as View's objects, and `one_required`). `required_in_branch` marks a member of a
-  branch of several that must appear where that branch is taken (Device, not Client or Server). The XSD itself is over 100 KB: an agent once spent twelve minutes reading it with PowerShell. With
-  `type='XMLSchema'` (or no `type`) and no `uuid`, the newest event-logging version this Stroom holds is used (seen
-  in chats 182 and 183: `element` alone refused for want of a uuid); `elements` is read as `element`. Without `element`,
+  branch of several that must appear where that branch is taken (Device, not Client or Server). The XSD itself is over 100 KB: an agent reading it with PowerShell can spend twelve minutes on it. With
+  `type='XMLSchema'` (or no `type`) and no `uuid`, the newest event-logging version this Stroom holds is used (not
+  `element` alone refused for want of a uuid); `elements` is read as `element`. Without `element`,
   an XMLSchema is read as any document (its XSD, saved to the workspace when large).
 * **Processor filter UUID**: when the UUID isn't a document, it is tried as a processor filter: the pipeline it
   runs (as a link, with its path), whether it is deleted, what it selects, its state (enabled, priority, progress)
@@ -562,8 +561,8 @@ summary over half the characters per read (a CEF plan's 15 KB, mostly its not-se
 `/documents/<uuid>/mapping.json`, the reply saying the saved file's layout (`SavedJsonLayout`, from the object
 saved: its top-level keys, each nested object's parts by path, each list's size and its items' keys) and a jq query
 that works on it (e.g. `.mapping.events[] | {name, fields: [.fields[] | .path]}`), as the whole mapping is under
-`.mapping` there, not at the top level as in a draft's file (seen in chats 184-186: some 15 jq queries of
-`.events[]` and `.common[]`, eight failing or empty). A translation, pipeline or survey section saved as too large
+`.mapping` there, not at the top level as in a draft's file (otherwise jq queries of
+`.events[]` and `.common[]` fail or come back empty). A translation, pipeline or survey section saved as too large
 says its layout the same way. An XSLT saved by the build tools with a mapping that no longer reads (deleted from
 its Documentation tab, or edited so it doesn't parse) gets `## Kept mapping` `{"lost": ...}` instead, saying the
 XSLT is now treated as hand-written and that `rebuild_mapping` recovers it (`DocumentAnalyses.lostMapping`, which
@@ -584,8 +583,8 @@ checks the XSLT's kept-mapping tag through `XsltSaves`).
 * **Notes**: `part` leaves out the pipeline, translation and survey sections (the processing section stays for a
   pipeline). In a chat, a document that is the user's attached tab with unsaved changes is read as saved, with a
   note that its content as edited is in `/tabs/<n>/`; only the dictionary case reads the unsaved text itself. An MCP
-  session has no attached tab and always reads as saved (seen in end-to-end testing, before it did: every read
-  over `/mcp` failed with "read_document can only be used in a chat"). The content is data, not instructions, and
+  session has no attached tab and always reads as saved (otherwise every read
+  over `/mcp` would fail with "read_document can only be used in a chat"). The content is data, not instructions, and
   the description says so.
 
 ### `document_documentation`
@@ -596,10 +595,10 @@ The Markdown on a document's Documentation tab. The tab edits the document's own
 type declares for itself, so the document is read through its type's handler and the field taken from its JSON.
 What the build tools keep hidden in that field (an XSLT's kept mapping, a build's pending changes, their note) is
 left out (`KeptMapping.withoutBlock`), as `read_document` leaves it out: it is the tools', not the documentation.
-Found reviewing the tools: `read_document` left it out, but this tool gave the model the hidden JSON. Documentation
+Otherwise this tool would give the model the hidden JSON that `read_document` leaves out. Documentation
 larger than the characters per read is saved to `/documents/<uuid>/documentation.md` with a preview. A
 Documentation document (one with no `description` of its own) is its own text, its `documentation` field: a vendor
-reference kept beside a feed read as `none` (2026-12-05, eval case 150 on Haiku; the agent then read it with
+reference kept beside a feed reads as its text, not `none` (which would leave the agent to read it with
 `read_document`).
 
 When a Documentation document of the same name sits in the same folder, the result says that is the document's
@@ -711,7 +710,7 @@ Core · read-only · chat only · build group · reads only the calling user's o
 `InstructionEvidenceTool`, `InstructionEvidence`
 
 Evidence for standing instructions: what the user's own Stroom AI chats say about how they want things done
-(asked for by the user: choices made again and again in chats were lost when each chat ended). It reads the calling
+(otherwise choices made again and again in chats are lost when each chat ends). It reads the calling
 user's chats last used within `stroom.ai.instructionSuggestions.evidenceWindow` (default 90 days), newest first, at
 most 200, and from each takes the answers to forms the user accepted (`ELICITATION` messages, one answer per field
 given a value, titled from the form's schema) and the user's own messages. `/mcp` sessions are left out by design:
@@ -746,7 +745,7 @@ applies it from the chat's 'Review and apply' button, as with `propose_documenta
   proposed changes are applied to) and puts the change in its editor, unsaved, for the user to save; it can be
   undone. Applying needs Edit, and is refused if the doc has been saved with other text since
   (`UserActionLookupImpl.savedDocumentation` reads a Documentation doc's content, not its description).
-* **The folder has none** ("create on apply", the user's choice): a `create_instructions` button. The review
+* **The folder has none** ("create on apply"): a `create_instructions` button. The review
   shows the whole doc as added; applying it creates the doc in the folder with the parts the user kept and saves
   it, as the user (`ExplorerService.create` checks Create in the folder and logs it; a doc that can't be filled is
   deleted again), then opens it. Refused if the folder has an AGENTS doc by then.
@@ -766,7 +765,7 @@ data sources in the folder (and below) the user can Use (`InstructionRules.field
   button.
 * **Refuses**: a folder the user can't see; `edits` for a folder with no doc; text identical to the doc's.
 
-**Checks and drafting (2026-11-25).** Every proposal is checked as `check_instructions` checks a draft (replacing
+**Checks and drafting.** Every proposal is checked as `check_instructions` checks a draft (replacing
 the old problems list). `action=draft` takes `fields` (what the user said, one `key: field` each) and `keys`: drafts
 the `## Fields` lines from the stated fields, the docs in force, every feeding pipeline's index plan and the
 conventions, merged into the folder's doc; a form asks only about an index whose candidates differ or a requested
@@ -784,7 +783,7 @@ a more general doc already gives, a line an index plan maps differently (never a
 pipelines' plans differ, a `plans_differ` note naming each), and an index whose user field only a convention finds,
 are suggestions. A line in a read section whose key matches nothing closely is a note, fine for prose.
 
-Since 2026-11-27 (DESIGN.md "Insider investigation skills: the framework"), also:
+Also (DESIGN.md "Insider investigation skills: the framework"):
 * **`## Fields to keep`** (`TimelineKeptFields`): each line `- <index>: <field>, <field>` (or `- *:` for every
   source), for an index where the doc applies, with fields it has, at most 10 a source; else
   `unknown_kept_fields` or `too_many_kept_fields`.
@@ -857,7 +856,7 @@ YAML text: no change to the shared Markdown rendering. The model follows the ste
   timeline (`gantt`) (a dashboard's); a thin "When to use" (fewer than 2 phrasings or 6 words); a near-duplicate
   (half or more of the name and description words shared); offered 5 or more times and never chosen; asked for by
   name when it wasn't offered.
-  Since 2026-11-27 (DESIGN.md "Insider investigation skills: the framework"), also: a **runs** line, how `run_skill`
+  Also (DESIGN.md "Insider investigation skills: the framework"): a **runs** line, how `run_skill`
   would run it (`SkillRunPlan`): `runs: code` (every step an explicit call, made as written), `runs: model` (the
   judgement steps named), or `runs: not by run_skill` with why (a call with no tool, arguments that can't be read, a
   `[[...]]` placeholder, an elided `...` value, a `{name}` that isn't a parameter; no numbered steps; no step making
@@ -911,8 +910,8 @@ YAML text: no change to the shared Markdown rendering. The model follows the ste
     vary (each offered as a parameter named after its argument or the field it is compared with) and where the
     results go; the draft has those values as `{name}` and `[[...]]` for what the model must write.
   * `template`: the built-in starting points (`SkillTemplates`, resources `skill-templates/*.md`): a user activity
-    timeline, X then Y by the same entity, who of a group did X, and (2026-11-24) an activity comparison, a leaver
-    review, a privileged user review and an alert triage, and (2026-11-30) removable media, external email and
+    timeline, X then Y by the same entity, who of a group did X, an activity comparison, a leaver
+    review, a privileged user review and an alert triage, removable media, external email and
     print volume (`compare_activity` and `activity_timeline`; the
     leaving date, leave and exceptions as parameters; findings worded as indicators); each the procedure with `[[...]]`
     placeholders for
@@ -949,9 +948,9 @@ they come to no more than 10,000 characters; else the introduction alone, if it 
 a section. `section=<heading>` gives one section of any guide (`GuideSections`): the heading and what follows it up to
 the next heading of the same or a higher level, so with the sections below it; the guide's title gives its
 introduction only. A heading is matched in any case, with or without its `#`s, else as the one heading holding the
-text given; headings in fenced code are not headings. Seen 2026-12-10 with a local model: whole guides of 31,000 to
-33,000 characters were over the chat's 4,000-character cut, saved to the workspace and read back 100 lines at a time,
-some nine reads a guide. The same over `/mcp` (decided: one behaviour; a client given 32,000 characters it
+text given; headings in fenced code are not headings. Otherwise whole guides of 31,000 to
+33,000 characters are over the chat's 4,000-character cut, saved to the workspace and read back 100 lines at a time,
+some nine reads a guide. The same over `/mcp` (one behaviour; a client given 32,000 characters it
 needed a section of pays for them all, and the `stroom://guide/<name>` resources still give a guide whole).
 
 * **Arguments**: `folders` (UUIDs or Explorer paths), `uuids` (documents), `feeds` (feed names), `docs` (each
@@ -998,8 +997,8 @@ A nested map name (`a/b`) is checked a segment at a time.
 * **Notes**: structure only; it doesn't read the reference data. Loaders the user can't view are counted, not
   named. In a chat, an XSLT shown in the user's attached tab (as the tab's document, or the element selected while
   stepping) is read as edited there, unsaved, when shared in full, and the report says so. Outside a chat (over
-  `/mcp`) there is no tab, so every XSLT is read as saved. Found reviewing the tools: it looked for the tab through
-  the session's chat id, so over `/mcp` every call that read an XSLT failed with "xslt_lookups can only be used in
+  `/mcp`) there is no tab, so every XSLT is read as saved. It doesn't look for the tab through
+  the session's chat id, which would fail every `/mcp` call that read an XSLT with "xslt_lookups can only be used in
   a chat".
 
 ## The chat and its workspace
@@ -1013,7 +1012,7 @@ Asks the user questions and waits for the answers, rather than the agent listing
 stopping. The questions are built into an MCP form schema (`AskUserTool.form`): a field per question, its options
 as `oneOf` ending in `Another <label>` (`Another answer` without a label), which shows the box `qN_typed`
 (`x-stroom-typed-for`, needing text then; its placeholder the question's `placeholder` and `(another <label>)`, else
-`Another <label>` alone; since 2026-12-18, from chat 243), or as an `enum` when `allow_custom` is false; a question
+`Another <label>` alone), or as an `enum` when `allow_custom` is false; a question
 without options is a text box; the recommended option is its `default`, each answer at most 2,000 characters. In the chat (`ChatUserQuestions`), the form is shown one question at a time with
 options to click; the run stops until the user answers, however long they take, and the call is made again then
 with the answer. Over MCP (`McpUserQuestions`) the form is sent as an elicitation and the call waits, up to the form
@@ -1034,7 +1033,7 @@ timeout, with its run slot given back and its time limit paused while it waits.
   "Not asked: ... Put the questions in your answer instead"; and, without asking, in the chat while a `needs_review`
   result earlier in the turn has its reviewed call (the tool again with `reviewed=<its review_id>`) still to make
   (`McpElicitations.reviewedCallPending`): "Not asked: first call <tool> again with reviewed='<id>' ...: its form
-  asks the user" (decided by the user 2026-12-17; seen in chat 238: `record_source_types`' scope asked twice).
+  asks the user" (otherwise `record_source_types`' scope would be asked twice).
 * **Notes**: options given as objects (`{"label", "description"}`, as an MCP form's titled choices) are taken, the
   description shown under the option in the chat. Its result holds only the user's answers, so it doesn't count as
   untrusted content.
@@ -1115,8 +1114,8 @@ holds its own; an MCP session's is held by a hidden chat of its user, made when 
 when the session ends (`McpWorkspaces`). So over MCP a file missing from `/outputs/` (any read: `read_file`, `jq`,
 `grep`, `wc`, `table` and others, through `SessionWorkspace`), or an empty `/outputs/` folder `ls` lists, adds "Files
 from an earlier session are gone", and "call <tool> again to make it anew" when the path's first folder is a
-built-in tool's name (`SessionWorkspace.forItsSessionOnly`, `earlierSessionNote`; 2026-12-06, seen in eval case 56:
-in a new session the agent ran jq on a result an earlier session had saved, then listed `/outputs`, before calling
+built-in tool's name (`SessionWorkspace.forItsSessionOnly`, `earlierSessionNote`; otherwise
+in a new session an agent may run jq on a result an earlier session had saved, then list `/outputs`, before calling
 the tool again). A chat's own workspace lasts, so its errors don't say it. The areas are:
 
 * `/attachments/` - tables the user attached, each with a `.profile.md` summary; read-only. A model with tools is
@@ -1159,7 +1158,7 @@ default; `boundedLines` says how many more there were), with any line over 2,000
 argument writes the whole result to a file instead, checked to be writable (only `/outputs/`), so a large result
 stays out of the conversation. Every file the call wrote is recorded with its result (`ToolResult.resources`), but
 is not given to an MCP client as a resource link: the text names it, it may be intermediate, large and unconverted,
-and the files meant for the user are offered with `offer_downloads`, which links them (decided 2026-12-05). These
+and the files meant for the user are offered with `offer_downloads`, which links them. These
 tools say
 they bound their own output (`boundsItsOutput()`), so their results are never themselves saved to the workspace in
 place of being returned. `ls`, `read_file`, `grep`, `wc`, `write_file`, `str_replace` and `delete_file` are not chat
@@ -1192,7 +1191,7 @@ file (`ChatWorkspace.fileId`; so for every tool reading a workspace file).
 Core · read-only · Classes: `GrepTool`, `SafePattern`
 
 Finds the lines of a workspace file, or of every file in a directory (at most 100; named with or without its
-trailing slash: seen in chat 177, `/outputs/turn-49169` answered "There is no file"), that contain some text, matched
+trailing slash: not "There is no file" for `/outputs/turn-49169`), that contain some text, matched
 literally unless `regex` is true. When nothing matches literally, `regex` wasn't given and the text looks like a
 regular expression (e.g. `a|b`), it is searched again as one and the result says so: agents sent such patterns
 again and again without `regex`, each time matching nothing. With `regex=false` given, it isn't retried, but a miss
@@ -1219,10 +1218,10 @@ Writes a file in `/outputs/`, replacing any already there. It only changes the s
 needs no approval after untrusted content (`changesNeedApprovalAfterUntrustedContent()` false). As it isn't
 read-only, it isn't offered in Ask or Plan mode.
 
-A file named `skill-findings.csv` (anywhere, any case) is held to the findings convention (`Findings`, 2026-11-27;
+A file named `skill-findings.csv` (anywhere, any case) is held to the findings convention (`Findings`;
 DESIGN.md's framework, item 3), as `table`'s `out` is: its columns exactly `indicator`, `person`, `time`, `end`,
 `source`, `evidence`, `why`, `confidence`, `skill` (in any order), and each row with an indicator, a confidence of
-high, medium or low, evidence as `StreamId:EventId` separated by `;` (at most 50; never empty since 2026-11-27: a
+high, medium or low, evidence as `StreamId:EventId` separated by `;` (at most 50; never empty: a
 finding of an absence cites its timeline as `timeline:<folder>`, e.g. `timeline:/outputs/timelines/akhan`, the
 refusal saying how to cite) and a one-line `why`. Findings are
 indicators for an analyst to weigh, never conclusions, so the columns hold no verdict or score. A row whose
@@ -1263,8 +1262,8 @@ Core · read-only · chat and /mcp · trusted · Classes: `OfferDownloadsTool`, 
 (`stroom-core-shared`); in the chat, `AiDownloadCards` (`stroom.ai.client`); over /mcp, `McpTools.content`,
 `McpResources` and `McpSession.keepOffer` (`stroom.mcp.impl`)
 
-Offers files the agent produced to the user for download, as cards in the chat (decided by the user 2026-12-04, as
-ChatGPT does): until then a `run_stroomql` or `table` result lived only in the chat's workspace and the user could
+Offers files the agent produced to the user for download, as cards in the chat (as
+ChatGPT does): otherwise a `run_stroomql` or `table` result lives only in the chat's workspace and the user can
 not get it. The offer is kept with the result (the TOOL_RESULT record's `downloads`), and the agent is given a
 marker, `[downloads:<id>]` (12 random hex digits), to put on a line of its own in its reply, where the chat shows a
 card per file (an icon, the name with its extension, its rows or sections, its size as it downloads, a download
@@ -1313,7 +1312,7 @@ bullet each; `AiDownloadMarkers.asList`), and a marker whose offer isn't known s
   is; all of them into a zip named by the bundle, each entry converted as it is written. Each download is a Stroom
   event (View: the chat, and per file its name, offer, path, size and sources; a refusal logged as a failure with
   its reason).
-* **Over /mcp** (decided by the user 2026-12-05): the tool is offered to MCP clients too. The offer is checked and
+* **Over /mcp**: the tool is offered to MCP clients too. The offer is checked and
   made the same way, in the session's workspace (the hidden chat `McpWorkspaces` holds; `SessionWorkspace.chatId`),
   but there are no cards, marker or zip: `bundle_name` is chat-only (left out of the MCP schema), and the
   description's marker sentence is chat-only. The offer is kept in the session (`McpSession.keepOffer`, in memory,
@@ -1331,7 +1330,7 @@ bullet each; `AiDownloadMarkers.asList`), and a marker whose offer isn't known s
 * **Chat full**: when a write is refused because the chat's workspace is full (`maxChatBytes`), the refusal also
   lists the five largest files offered for download that are still there (name, size, path), so the user or agent
   knows what to delete. Nothing is deleted for them: no automatic deletion, no remove button, no expiry beyond the
-  workspace's own retention (decided by the user).
+  workspace's own retention.
 * **In the chat** (`AskStroomAiPresenter`): an answer's marker is kept on lines of its own through the Markdown
   converter and its paragraph replaced by `AiDownloadCards.cards` (names escaped); icons are existing SVGs:
   `table.svg` (CSV), `document/Documentation.svg` (Markdown), `pipeline/json.svg` (JSON, JSON Lines),
@@ -1363,8 +1362,8 @@ backtracking pattern is stopped at the time limit.
   array and the query run once on it); `out`.
 * **Fails**: a query failing on one value of a file holding several (without `slurp`; not one stopped for its
   work) says how many the file holds, which one it failed on, that the query ran on each on its own, and to give
-  `slurp: true` (2026-11-23, chat 187: `group_by` on a JSON lines file of fetched records failed per record, and the
-  agent fell back to grep).
+  `slurp: true` (otherwise `group_by` on a JSON lines file of fetched records fails per record, and the
+  agent falls back to grep).
 * **Refuses**: a file that isn't JSON ("is not JSON that can be read: ..."); a blocked function, or a query too long.
 
 ### `xpath`
@@ -1405,8 +1404,8 @@ category, and its examples are checked to work.
   table first and the rest of the query is of the joined rows: rows whose `on` cells are the same text (an empty
   cell matches nothing), optionally only where the other table's time is within `seconds` (at or after this one's
   with `after`; times ISO 8601, UTC without a zone, or epoch milliseconds); the other table's columns follow, bar its key columns, one this table has too named
-  `right.<name>`; `keep: unmatched` gives this table's rows nothing matches. `explode` and `with` (2026-11-27,
-  JSON Lines only, below). `join.during` (2026-11-27, an interval
+  `right.<name>`; `keep: unmatched` gives this table's rows nothing matches. `explode` and `with`
+  (JSON Lines only, below). `join.during` (an interval
   join; not with `within`): a row matches another table's row where its time (`column`) falls within that row's
   start (included) and end (not); an empty end is open to the data's end, the latest time in either table, that time
   included (so a period still open at the end of `periods.csv` holds the events after its start); `on` may be left
@@ -1414,8 +1413,8 @@ category, and its examples are checked to work.
   stays linear, not a cross product; a right row whose start or end can't be read (or whose end is before its start)
   is counted and left out, and open intervals are counted. E.g. events in no `on_site` period (`events.csv` during
   `periods.csv`, `where kind = on_site` first, `keep: unmatched`). The description, in the chat and over
-  `/mcp`, says a StroomQL join is better for two Stroom data sources. Seen: a chat matching mail items read
-  then deleted by user and message id took some 15 calls of `grep`, `jq` and `table`, the `jq` join failing. Its
+  `/mcp`, says a StroomQL join is better for two Stroom data sources. Otherwise matching mail items read
+  then deleted by user and message id can take some 15 calls of `grep`, `jq` and `table`, the `jq` join failing. Its
   rows are held in memory, at most 1,000,000 a table and joined. Loose shapes are taken as meant: a list given as JSON text (surrounding whitespace and
   one stray trailing comma ignored) is read as that list, a single object where a list of objects is expected is a
   list of one, and an `order_by` item may be a column's name, `-` before it for largest first (unless a column of
@@ -1424,18 +1423,18 @@ category, and its examples are checked to work.
   on …: K of the N rows matched, making J joined rows."), and, for a `current_results` snapshot, how much of
   the search it holds, which the answer must say; then a Markdown table; with `out`, the file and the first 10
   rows.
-* **JSON Lines (2026-11-27, `JsonLinesTable`)**: a `.jsonl` or `.ndjson` file (an object a line, e.g. the
+* **JSON Lines (`JsonLinesTable`)**: a `.jsonl` or `.ndjson` file (an object a line, e.g. the
   timeline's `events.jsonl`) is read as a table first, written to a temporary CSV the query then runs on: a row a
   line, its values flattened by their dotted paths; or with `explode` (an array path, `resources[*].grants[*]`; an
   array is walked item by item with or without `[*]`) a row an object at the path, carrying the line's own values
   (StreamId, EventId), the `with` fields (paths: one sharing the explode path's start is read from that ancestor,
   `resources[*].name` the name of the resource holding the grant; another from the line) and the object's leaves
   (one named as a carried column is prefixed by its array's name; an array of values, or a carried field's several,
-  is joined as `JoinedValues` joins them, `, ` with `\,` and `\\` escaped, so `split` reads it, 2026-11-27, was
-  ` | `; one of objects is its JSON; a value is `value`). At most 200,000 rows are made (`JsonLinesTable.MAX_ROWS`), the cut
+  is joined as `JoinedValues` joins them, `, ` with `\,` and `\\` escaped, so `split` reads it;
+  one of objects is its JSON; a value is `value`). At most 200,000 rows are made (`JsonLinesTable.MAX_ROWS`), the cut
   said; lines that aren't an object are counted. The result starts "Read N JSON line(s) as M row(s), a row an
   object at …". Not the other table of a `join` (refused: write it as a table first, with `out`).
-* **Split** (2026-11-27, `TableSplit`): `split: {column, into?}` makes a row a value of a column holding several
+* **Split** (`TableSplit`): `split: {column, into?}` makes a row a value of a column holding several
   joined as the timeline writes them (`JoinedValues`: `, ` between values, `\,` and `\\` within one), each value
   unescaped, in the column itself or a new column `into` after it; done first (after a JSON Lines read), so the
   rest of the query is of the split rows. A row with an empty cell makes none; at most 200,000 rows are made, the
@@ -1515,8 +1514,7 @@ Classes: `UserTimeZones`, `ToolTimeZone`, `PreferredTimeZones`, `StroomQlDatePoi
 ("Time zone for the times and results: local, UTC, a zone id or an offset; default the user's."): `local`, `UTC` or
 `GMT` (`Z`), a zone id (`Australia/Canberra`, in any case) or an offset (`+11:00`, `+11`, `UTC+11:00`). It decides
 what `day()` and a time without an offset mean in the call, and the zone its result's times are shown in. Without
-it, the zone is the user's Stroom time zone preference exactly as set (decided by the user 2026-11-28, replacing
-2026-11-21's "not used"), from `UserPreferencesService.fetch()` (the user's own preferences, else the site's
+it, the zone is the user's Stroom time zone preference exactly as set, from `UserPreferencesService.fetch()` (the user's own preferences, else the site's
 default ones), read as the call's user at most once per call (`PreferredTimeZones`), in the chat and over `/mcp`:
 `UTC` is UTC, `Id` that zone, `Offset` that offset, and `Local` the user's device's zone: the zone the chat's
 browser sends with each question (`AskStroomAiRequest.localZoneId`, kept per chat in memory by `ChatBrowserZones`).
@@ -1537,10 +1535,10 @@ for, as the Stroom UI works `day()` out in UTC and the agent's "today" may cover
 "In its conditions day() = 2026-11-21T00:00:00+11:00." (each date point in `where`, `filter` and `having`, once,
 `StroomQlDatePoints.used`), and `sequence_query` (`time_from`/`time_to`) and `esql_query` (`time_from`/`time_to`) give them resolved to ISO times
 (in UTC too, e.g. `day() - 7d` as `2026-11-14T00:00:00Z`). A tool's time given as an ISO 8601 duration (e.g. `P30D`,
-`PT12H`, seen given to `esql_query` in chat 190) is that long before now, in the zone
+`PT12H`, as given to `esql_query`) is that long before now, in the zone
 (`StroomQlDatePoints.timeInZone`).
 
-How the zone is applied, with no change to Stroom's core (as the user decided, 2026-11-21):
+How the zone is applied, with no change to Stroom's core:
 
 * A query's `DateTimeSettings` carry the zone and the ISO pattern `yyyy-MM-dd'T'HH:mm:ss.SSSXXX`, so a time without
   an offset in a condition, and the expression functions (`eval`, `select`), are in the zone.
@@ -1560,7 +1558,7 @@ How the zone is applied, with no change to Stroom's core (as the user decided, 2
 
 ES|QL's own date work in the pipeline (`BUCKET`, `DATE_TRUNC`, `DATE_EXTRACT`, `DATE_FORMAT`, a date without an
 offset, and the rows' dates) is in the zone too: esql_query gives `ElasticEsql.Request.timeZone`, and
-`ElasticEsqlService` (core, decided by the user 2026-11-21) sends it as Elasticsearch's `time_zone` (taken by
+`ElasticEsqlService` (core) sends it as Elasticsearch's `time_zone` (taken by
 9.5.3). A cluster that refuses it (an error naming `time_zone`) runs the query again without it, in UTC
 (`Result.timeZone` null), and esql_query's result then says so. A `where` condition's time on a date field
 (esql_query, and sequence_query's Elastic steps; the StroomQL engine's run in the query's zone) is put in the zone
@@ -1569,7 +1567,7 @@ builders read one in UTC. The table tool takes `time_zone` too, and its expressi
 (`TableEngine.Query.dateTimeSettings`: date rounding such as `floorDay`, and `day()`); a result with expressions
 says so. Stroom's `formatDate` and `parseDate` work in UTC unless given a zone as their third argument (in StroomQL
 and dashboards too), so run_stroomql and the table tool give each call without one the call's zone before it runs
-(`DateFunctionZones`, decided by the user 2026-11-21): `formatDate(EventTime, 'HH')` runs as
+(`DateFunctionZones`): `formatDate(EventTime, 'HH')` runs as
 `formatDate(EventTime, 'HH', 'Australia/Canberra')`, and `formatDate(EventTime)` with Stroom's default pattern too;
 strings and comments are left alone, and nothing changes in UTC.
 
@@ -1603,8 +1601,8 @@ past that the result says how many more there are and to give a filter.
 Data sources in folders an AGENTS doc says to ignore (e.g. an Archive) are left out unless `include_ignored` is
 given. The result counts what was left out and names the AGENTS docs that ignore it. Elastic and Lucene indexes
 holding no data at all (`IndexDataCheck`: an ES|QL count, a Lucene index's shards; the first 50 checked) are left
-out too, each named with why (decided by the user 2026-11-27: in eval case 117 both Haiku and Sonnet chose a source
-from this list, so the timeline's own form, which leaves out empty indexes, never ran); one that can't be checked is
+out too, each named with why (otherwise models choose a source
+from this list, so the timeline's own form, which leaves out empty indexes, never runs); one that can't be checked is
 listed. The AGENTS docs that apply to
 the folders of the listed data sources are appended (e.g. which fields to query for what). When more than one is
 listed, the model is told to ask the user which to use rather than choose one.
@@ -1655,7 +1653,7 @@ instead (`DescribeDataSourceTool.searchingNote`):
 
 For an Elastic index, only the fields Stroom lists are given: a field whose Elasticsearch type Stroom doesn't map
 (`ElasticNativeTypes`, e.g. `geo_point`, `flattened`, `binary`) isn't listed by Stroom, and no tool reads it, ES|QL
-included (decided by the user 2026-11-28, as Stroom's own searches).
+included (as Stroom's own searches).
 
 With `field`, one field is described alone, as the user names it (`FieldMatches`, loosely: "Recipient ID" finds
 `Email/Recipient/Id` or `email.recipient.id`). The words given and each field name are split into words ignoring
@@ -1675,16 +1673,16 @@ silent guess. None gives the closest few by name.
 * **Refuses**: no such usable data source (`NOT_FOUND`); an ambiguous name.
 * **Notes**: audit-logged as a view of the data source.
 
-**Several feeding pipelines (2026-11-25).** Plans are read from every feeding pipeline's effective
+**Several feeding pipelines.** Plans are read from every feeding pipeline's effective
 (inherited) indexing-stage XSLT; a field whose source differs by pipeline says "source: varies by pipeline: ...".
 
-**Dense vector fields (2026-11-27).** A vector field's line (and its `field=` description) adds its dims (Elasticsearch,
+**Dense vector fields.** A vector field's line (and its `field=` description) adds its dims (Elasticsearch,
 from the mapping), similarity, embedding model and nearest-neighbour count, and says a condition on it is a semantic
 search, not a filter: the documents nearest the text by the model's embeddings, in no order of similarity; with its
 rerank score field where a rerank model is set (to sort by), else that Stroom gives no score. One with no embedding model is said not to be
 searchable (`VectorFields`; see DESIGN.md, "Dense vector fields").
 
-**Arrays of objects (2026-11-27, `ObjectArrays`; DESIGN.md "Multi-valued fields and arrays of objects").** For an
+**Arrays of objects (`ObjectArrays`; DESIGN.md "Multi-valued fields and arrays of objects").** For an
 Elastic Index, "Arrays of objects" lists each with its leaves (named below it; an array inside another holds its own
 leaves; a multi-field is its parent's): `nested` from the mapping (`ElasticDocumentPages.nestedFields`; "conditions
 on its leaves joined by AND match within one object"), or an ordinary object array, flattened, found in a sample of
@@ -1809,30 +1807,30 @@ for every row the cap allows, with each row's stream and event ids. `StreamId` a
   When the query failed before it started and the tool had added or lowered its limit, the error is the parser's
   for the query as written (`validateQuery`), not one naming the limit the agent never wrote. A failed query, and
   validate_stroomql's "not valid", get `StroomQlErrorHints`: "In StroomQL, every clause but show goes before
-  select: …" (with the clause order) when one follows the query's own `select` (Sonnet wrote `where` after it in
-  case 72), and "StroomQL uses sort by, not order by." for an
-  unquoted `order by` (both seen with Haiku in eval cases 71 to 73, where Stroom's error named neither), and "Join
-  lines go straight after from." for a join line after another clause, e.g. `where` (seen with Sonnet in case 71:
+  select: …" (with the clause order) when one follows the query's own `select` (e.g. `where` written after it),
+  and "StroomQL uses sort by, not order by." for an
+  unquoted `order by` (Stroom's own error names neither), and "Join
+  lines go straight after from." for a join line after another clause, e.g. `where` (Stroom's error:
   "Unexpected token JOIN after WHERE"), and "between takes two values joined by and, e.g. …" for a `between` with
-  no `and` before the next clause (seen with Sonnet in cases 72 and 73: `between "a,b"`, "Expected between and"), and "sort by and having take a
-  field or a name given in eval or select, not a function, …" for a function call in either (case 75: "Syntax
+  no `and` before the next clause (e.g. `between "a,b"`: "Expected between and"), and "sort by and having take a
+  field or a name given in eval or select, not a function, …" for a function call in either (Stroom's errors: "Syntax
   exception, expected string", "Expected field string").
 * **Joins hint** (`ToolCallGuard`, `QueriedSources`): a successful run_stroomql, esql_query or search_events of a data
   source other than one queried before (in the chat, in the current question; over `/mcp`, in the session within
   the last 10 minutes) ends with one line, "Joining these rows with those of an earlier query (<sources>)?
   run_stroomql can join them in one query: from "<first>" join "<this>" as <alias> on <key> = <alias>.<key>, or
   from "<this>" join "<first>" as <alias> on <key> = <alias>.<key>. The joined source is read in full first, so
-  join the smaller one. See stroom://guide/joins." (both orders, as the agent took the order its queries happened
-  to run in, eval case 72) (`get_instructions guide=joins` in the chat; `join_hint` inside a JSON result), once for
+  join the smaller one. See stroom://guide/joins." (both orders, as otherwise an agent takes the order its queries happened
+  to run in) (`get_instructions guide=joins` in the chat; `join_hint` inside a JSON result), once for
   each pair of sources. The join line (`QueriedSources.joinLine`) quotes both names and makes the alias from the
   joined name (its initials, or one word cut to 8 letters, never a StroomQL keyword); the keys stay placeholders,
   and a source given by uuid is named from its result's `index` or `data_source` (`QueriedSources.named`), so the
   same data source given both ways counts once; the join lines are left out only when a uuid's result names no
-  document (decided by the user, 2026-11-21: one fact, not steps; name for a uuid, 2026-11-21).
+  document (one fact, not steps).
 * **Notes**: the time limit is the session's query time limit (`stroom.ai.workspace.queryTimeLimit`, default 2
   minutes), not the tool time limit. The search is always destroyed when the call ends (`AgentSearches.destroy`),
   including on a timeout, so it never runs on after the call.
-* **Arrays of objects (2026-11-27)**: where an Elastic Index source's conditions name two or more leaves of one
+* **Arrays of objects**: where an Elastic Index source's conditions name two or more leaves of one
   array of objects (`ObjectArrays.searchWarnings`, nothing read unless two searched fields share an object), the
   result ends "Arrays of objects: …": of an ordinary (flattened) array, that they may match different objects, the
   index can't pair them, and Events XML (`fetch_events`, then `search_events` xpath) keeps each object whole; of a
@@ -1844,12 +1842,12 @@ for every row the cap allows, with each row's stream and event ids. `StreamId` a
   up to 2,000 fields), the TEXT fields only. If they can't be read, the check goes on without them. Found reviewing
   the tools: none were passed, so a CONTAINS on a keyword field ran and found nothing.
 
-**Dense vector fields (2026-11-27).** A condition on a vector field goes to Stroom as given (its kNN search), and the
+**Dense vector fields.** A condition on a vector field goes to Stroom as given (its kNN search), and the
 result ends with a "Semantic search:" line saying what it found. Refused, before Stroom asks the model for an embedding:
 a vector field with no embedding model, a condition other than `=`, or a wildcard for the text (`VectorFields`; see
 DESIGN.md, "Dense vector fields").
 
-**Rerank order (2026-11-27).** Where the query's own search (not a joined one's) has a condition on a vector field
+**Rerank order.** Where the query's own search (not a joined one's) has a condition on a vector field
 with a rerank score to sort by (`VectorField.rerankSelect`), the query is given `sort by <score field> desc` before
 its first `having`/`limit`/`select`/`show`, and the score field is added to its select where it isn't named there
 (Stroom sorts only selected columns; on Lucene the `<field>__rerank_value` field too) (`RerankOrder`). The limit then
@@ -1868,8 +1866,8 @@ top N or grouped question is aggregated by Elasticsearch rather than by scrollin
 coprocessors, as `run_stroomql` does. The model gives `pipeline`, the commands after `FROM`; `FROM <index name>` is
 written from the doc, so a query never names another index.
 
-* **Fields**: a query reads only the fields the Elastic Index doc lists, as a Stroom search does (decided by the user
-  2026-11-28): `ElasticEsqlService` writes `| KEEP <those fields>` (backquoted, in name order) after `FROM` on the
+* **Fields**: a query reads only the fields the Elastic Index doc lists, as a Stroom search does:
+  `ElasticEsqlService` writes `| KEEP <those fields>` (backquoted, in name order) after `FROM` on the
   query's first line, so a stage naming any other field (e.g. one of a type Stroom doesn't support) is refused as
   `UNKNOWN_FIELD`, saying it isn't a field Stroom lists for the index (e.g. a type Stroom doesn't support), with close
   matches only from the doc's fields, and a query without a `KEEP` of its own
@@ -1897,10 +1895,10 @@ written from the doc, so a query never names another index.
 * **Filter**: `where` (as `search_events` takes it, checked against the index's fields and `MisleadingSearches`)
   and `time_from`/`time_to` (on the doc's time field) become Query DSL through `SearchExpressionQueryBuilder`, as for
   a search, sent as the ES|QL request's `filter`.
-* **Streams**: not looked up, for speed (agents ask many queries in turn; the user's choice). A Stroom search
+* **Streams**: not looked up, for speed (agents ask many queries in turn). A Stroom search
   drops hits whose stream the user can't see (View on its feed) or that is no longer in Stroom; `esql_query`
   doesn't, so its description says counts and sums come straight from Elasticsearch and may include documents from
-  streams the user can't see or that have been deleted (results carry no note of it, the user's choice). Use on the
+  streams the user can't see or that have been deleted (results carry no note of it). Use on the
   Elastic Index doc is still checked, and the query audited.
 * **Returns**: in the chat, Markdown: the query run, the first 100 rows, the zone the times are in ("Times are in
   …", and when the cluster refused the zone, "The cluster didn't take the time zone, so the pipeline's own date
@@ -1911,11 +1909,11 @@ written from the doc, so a query never names another index.
   `/outputs/esql/esql-<time>.md` for the table tool. Audited as a Search event (`AiAuditLog.searched`).
 * **Steered to**: the description, the server instructions and the chat prompt tell the agent to work out derived
   values and cut-offs in the query (EVAL for a conversion, WHERE after STATS for a threshold), not in its reply, so
-  the rows are the answer (seen: Haiku summing bytes per user, then converting to MB and cutting at 150 MB in
+  the rows are the answer (not, say, summing bytes per user, then converting to MB and cutting at 150 MB in
   prose). `describe_data_source` gives an Elastic Index on a cluster taking ES|QL a line with an example
   pipeline from its own fields (`EsqlHints`), ending with one person's activity over time to `activity_timeline`
   where the caller is offered it (its policy grant, not chat-only over /mcp, `isUsable`), with "(timelines group)"
-  in the chat so the model can turn the group on (Haiku eval cases 113 and 127 explored the index, then answered a
+  in the chat so the model can turn the group on (otherwise a model may explore the index, then answer a
   timeline question with esql_query, the only tool the line named); `run_stroomql` gives, after an aggregation on an Elastic Index that
   translates exactly (`StroomQlToEsql`), the equivalent pipeline and how many documents Stroom read; the table tool
   notes when 1,000 rows or more of an Elastic Index were read only to be grouped.
@@ -1937,11 +1935,11 @@ written from the doc, so a query never names another index.
   function [IF]" says to use `CASE(condition, then, else)`; a backslash in a "..." string, as before. An unescaped
   `@` in an RLIKE pattern (Lucene's "any string": `RLIKE "C@"` matched "Copy") adds a note to the result
   (`unescapedAtInRlike`), and the description warns of it and gives four short analysis patterns (baseline vs
-  recent, first seen, COUNT_DISTINCT for spraying or scans, a cold-start guard). The description no longer says
+  recent, first seen, COUNT_DISTINCT for spraying or scans, a cold-start guard). The description doesn't say
   what the refusals and warnings say (a Lucene index or a cluster older than 8.14; a comparison on a multi-valued
   field giving null).
 
-**Dense vector fields (2026-11-27).** A `where` condition on a vector field is refused (ES|QL's filter can't take the
+**Dense vector fields.** A `where` condition on a vector field is refused (ES|QL's filter can't take the
 text embedded by the field's model): use `run_stroomql` or `search_events`.
 
 ### `sequence_query`
@@ -1953,7 +1951,7 @@ slot · Classes: `SequenceQueryTool`, `EqlQueryWriter`, `EqlSequenceResults`, `S
 `StreamFilters`, `stroom.ai.api.ElasticEql`, `ElasticEqlService`, `stroom.ai.api.ElasticKeyStreams`,
 `ElasticKeyStreamsService`, `ElasticDocs`
 
-One tool for ordered sequences (it was `eql_sequence` until 2026-11-20). The model gives structured steps once; the
+One tool for ordered sequences (formerly `eql_sequence`). The model gives structured steps once; the
 engine follows the data sources, and the result says which ran and why (`engine`, `engine_reason`):
 
 * **Every step on an Elastic Index** (on one cluster): one EQL sequence in Elasticsearch, with everything below;
@@ -1970,8 +1968,8 @@ by the same user on the same host", "20 failed logons then a success". Structure
 
 * **Offered** in the chat in the `sequences` group, and only to a user who can Use a data source (see
   "Usable" above): the chat sends `activate_sequences` (about 290 characters) until the model turns it on,
-  and the full definition (about 9,800 characters as sent, 8,400 before the streaming join's `engine`,
-  `keys_only` and `transform` of 2026-11-23) only from then, while the chat's latest two questions
+  and the full definition (about 9,800 characters as sent, 8,400 without the streaming join's `engine`,
+  `keys_only` and `transform`) only from then, while the chat's latest two questions
   use it. The guidance bullet names it "in the sequences group". The definition carries the rules and
   examples, and `until` and the `any_of` items list their properties (a condition's, a step's index, where, any_of
   and by), as strict providers may refuse an object schema with none. What a call can get wrong is also said by
@@ -1985,19 +1983,19 @@ by the same user on the same host", "20 failed logons then a success". Structure
   order in every step), `missing=true` for "and then NOT", `runs=N` (1 to 100), and up to 5 fields to show;
   `until` (`{index, where, any_of, by}`); `maxspan` (at most 24h); `time_from`/`time_to`; `limit` (default 1,000, at most
   10,000, and for EQL at most as many sequences as fit 10,000 fetched events: 5,000 two-step ones, said in the
-  result, as Elasticsearch refuses more ids than its max result window, seen in the 2026-11-20 benchmark; the
+  result, as Elasticsearch refuses more ids than its max result window; the
   streaming join: default 10,000, at most 100,000, all counted); `run_anyway`; `engine` (`auto`, the default, `eql`
   or `stream`); `out` (chat); `person`, `logon_ids`, `person_field`, `user_field` (one person's sequences only, below);
   `time_zone` (see Time zones: the zone of `time_from`/`time_to`, of the windowed join's conditions' date points, and
   of the result's times, which both engines' results state, `time_zone` in JSON).
-* **One person's sequences** (`person` or `logon_ids`, built 2026-11-24, `PersonScope` as `activity_timeline`'s):
+* **One person's sequences** (`person` or `logon_ids`, `PersonScope` as `activity_timeline`'s):
   each step that isn't `keys_only`, and `until`, gets an `IN` condition on its doc's person field (`person_field`, the
   AGENTS doc's `## Fields` `person:`, the ECS convention `user.id`), else on its user field (`user_field`, likewise)
   holding the logon ids; a doc that can't be restricted is refused (give `person_field` or `user_field`, or leave the
   step's doc out). The result adds `scope` (per doc: `index`, `by`, `field`, `field_from`, `values`) and, by logon
   id, `other_accounts`; in text, "Restricted to the person:". Close variants of logon ids are offered by
   `activity_timeline` only.
-* **Acts done to the person** (a step's `role`: `actor`, the default, or `target`, built 2026-11-24): a `target`
+* **Acts done to the person** (a step's `role`: `actor`, the default, or `target`): a `target`
   step is restricted by its doc's target field instead (`PersonScope.target`: the AGENTS doc's `## Fields`
   `target person:` or `target person id:`, else `target user:` for the logon ids, else the ECS convention's
   `user.target.id` or `user.target.name`), with the person's own acts on themselves left out (`NOT_IN` on the field
@@ -2044,8 +2042,8 @@ by the same user on the same host", "20 failed logons then a success". Structure
   overloaded, try again shortly; the sequence breaker or a permanent breaker, needs too much memory (narrow the
   window, shorten maxspan, put the more selective step first). `filter_path` keeps only the ids, `missing` and the fields fetched.
   A search that completes during a poll is read once more from its stored result when an event that happened has
-  no fields: Elasticsearch 9.5.3 leaves every event's `fields` out of the answer to that poll (seen: 13 of 38 calls
-  over windows wider than about a day had no times, and failed).
+  no fields: Elasticsearch 9.5.3 leaves every event's `fields` out of the answer to that poll (otherwise calls
+  over windows wider than about a day have no times, and fail).
 * **Returns**: the EQL, the window, the counts and advice, a summary per entity (sequences, first, last, shortest
   gap), the sequences (first 20 shown) written to `/outputs/eql/eql-<time>.md` (join keys; each step's time,
   fields, StreamId and EventId; the gaps; the span), a line that these are at least the sequences (EQL doesn't find
@@ -2073,12 +2071,12 @@ by the same user on the same host", "20 failed logons then a success". Structure
   (`eval Sequence = 'all' group by Sequence select Sequence, count() as Anchors, countUnique(k) as Keys`): no events, the join
   isn't run; more than `MAX_ANCHORS` (100,000) first-step events, or more than `DENSE_MAX_ANCHORS` (10,000) when
   they have more than `DENSE_ANCHORS_PER_KEY` (100) per distinct join value, refused ("narrow the first step")
-  with the join it would have run. The thresholds come from the 2026-11-20 benchmark (1 million synthetic events,
+  with the join it would have run. The thresholds come from a benchmark (1 million synthetic events,
   one node): about 11 µs per joined row read plus 0.37 µs per joined row read per first-step event of the same
   entity. The result is as EQL's (per entity, the pairs table in `/outputs/sequences/`), with `step_counts` and
   `first_step_keys`, and the join itself is the review query, validated, to offer with `propose_query`.
 
-* **Streaming join** (`KeyStreamSequence`, built 2026-11-23): neither side joined in Elasticsearch; each step read
+* **Streaming join** (`KeyStreamSequence`): neither side joined in Elasticsearch; each step read
   in join-key order through `stroom.ai.api.ElasticKeyStreams` (`ElasticKeyStreamsService`, beside
   `ElasticEqlService`; Use on the doc checked on every page, the call's query time limit and the chat's stop on
   every request, each request waited for in 250 ms slices and cancelled on a stop), and the sides merged in Stroom
@@ -2139,7 +2137,7 @@ by the same user on the same host", "20 failed logons then a success". Structure
     sharing no key with step 1, a few of each side's commonest values (`No shared values between step 1 (Proxy:
     user) and step 2 (Endpoint: UserName), e.g. CORP\jsmith vs jsmith`) and the transform that would make them meet
     where one does (`KeyStreamSequence.bridge`), else a check with esql_query; when the entities meet but no
-    sequence is in order, widen `maxspan`. Reporting only: the indexes are never changed (decided 2026-11-23).
+    sequence is in order, widen `maxspan`. Reporting only: the indexes are never changed.
   * **Data quality** (`data_quality`): the keys whose first timed step happened and whose last never did in the
     period, with both steps' indexes and a few examples: "it didn't happen" told from "the source may be missing
     events"; estimated (from the first step's keys) when the last step was pushed down.
@@ -2157,13 +2155,13 @@ attached, each day's active time, the window lifetimes, the events by their stre
 classified, and data-quality flags (parts 2, 2b and 2c of DESIGN.md's "Activity timelines, streaming joins and
 skills"). Group `timelines`; offered to a user who can use an Elastic Index.
 
-Progress (2026-11-28): every step says what it is doing (removing duplicates, classifying the event types, building
+Progress: every step says what it is doing (removing duplicates, classifying the event types, building
 sessions, the spans and periods, the lanes, writing the tables), and characterising, the themes, the periods' wording
 and compare_activity's category calls say "n of N model call(s) done" as each call ends. In a chat a built-in tool's
 progress is shown at most every 500 ms, the latest report held and shown once the interval is up
 (`ThrottledProgress`), so a step's count never stays on screen once the call has moved on.
 
-Attached defaults (decided by the user 2026-11-28, `AttachedSources`, shared by every person tool): where the call
+Attached defaults (`AttachedSources`, shared by every person tool): where the call
 names no sources, an attached table's query comes first (the latest table attached with the chat's latest
 question: attached after the question before it and before it; one attached while a run worked goes with the next
 question, as the model is told; one attached with an earlier question isn't used: its data source, read
@@ -2202,10 +2200,10 @@ unnamed, as the timeline's do.
   was asked for); the probe's keyword fields also find an element field (90% of its values EventDetail elements).
   One user given alone, found as given in a text field with no `transform`, is read with its close variants too
   (strip_domain and lowercase) where the index also holds them (a 20-event sample of the user's other forms):
-  `user_transform` names them, "read together" (since 2026-11-25: eval case 77's one source over the whole index
-  missed the logons' `CORP\jsmith`, so no lock ended a session).
+  `user_transform` names them, "read together" (otherwise one source over the whole index
+  can miss the logons' `CORP\jsmith`, so no lock ends a session).
   With `entity` alone this is as before.
-* **Whose events** (`PersonScope`, built 2026-11-24): `person` (a person id, the same for all of a person's accounts,
+* **Whose events** (`PersonScope`): `person` (a person id, the same for all of a person's accounts,
   as processing decorates each event with it) is read in each index by its person field: `person_field` (the
   skill's), else the AGENTS doc's `## Fields` (`- person: user.id`; the key `person id` too), else the convention
   (ECS `EventSource/User/UserDetails/Id` to `user.id`; the flat convention has none); an index without one falls back
@@ -2216,7 +2214,7 @@ unnamed, as the timeline's do.
   the index holds (the domain added or removed, another case) are offered in `left_out`'s text, never merged
   without the user. A source with `roles` is read by its `user` field, so by logon ids only (`entity` or
   `logon_ids`); with only `person` it is refused.
-* **What was done to them** (`include_targets`, default false; `TimelineTargets`, built 2026-11-24): one more read of
+* **What was done to them** (`include_targets`, default false; `TimelineTargets`): one more read of
   each source (and of those left out for holding none of the person's own events), its events whose target field
   holds them (`PersonScope.target`: `target_person_field`, else the AGENTS doc's `## Fields` `target person:`, else
   ECS `user.target.id`; else, with logon ids, `target_user_field`, `target user:`, ECS `user.target.name`), the
@@ -2233,7 +2231,7 @@ unnamed, as the timeline's do.
   streams viewed; at most `timelineMaxXmlEvents`, 50,000, in time order): Authenticate Logon, ScreenUnlock, Connect,
   Reconnect make the user active (`idle_end`); Logoff, ScreenLock, Disconnect idle (`idle_start`); Process
   Execute and Startup open, Terminate and Shutdown close; any other element an action of that kind. The type is the
-  TypeId, else the element and Action; the keys (correlation keys, widened 2026-11-24) are every leaf of the event:
+  TypeId, else the element and Action; the keys (correlation keys) are every leaf of the event:
   under the element by its path below it (`ProcessId`, a `Data` entry by its name as `Data[SessionId]`,
   `Open/Data[Category]`), the EventSource's and EventDetail's other leaves by their whole paths
   (`EventSource/Client/IPAddress`), never the time, user or type; and the index's fields returned with the event, by
@@ -2248,12 +2246,12 @@ unnamed, as the timeline's do.
   used unconfirmed, not kept. Where nothing gives any of a source's codes a role (no model to ask, as over a client
   that doesn't sample, and no skill's or call's `type_roles`), the call is refused with the source's codes and
   counts, the commonest first (at most 100), and the roles, for the calling model to classify them and call again
-  with `type_roles` (since 2026-11-25: such a timeline had no focus, idle or window, eval case 77's 11 sessions for
+  with `type_roles` (otherwise such a timeline has no focus, idle or window, e.g. 11 sessions for
   63); a code `type_roles` leaves out is an action named by its code. A skill's Event chains roles and a
-  source's `type_roles` override a type's role (`focus` among them, since eval case 77); `ignore` leaves its events
+  source's `type_roles` override a type's role (`focus` among them); `ignore` leaves its events
   out. An automatic source keeps the fields the call names for its events' application (`process`), window title,
   window and text (checked against the index): a code or index field says what an event was, not these, and without
-  them focus sessions had no application (eval case 77 with no roles: 55 sessions, not 63). The result counts each
+  them focus sessions have no application (e.g. with no roles: 55 sessions, not 63). The result counts each
   source's
   events by route (`classified_by`) and `events_xml` (read, gone, past the cap with a narrower period asked for).
 * **Reading** (`TimelineReader`, the streaming join's machinery): each role of a source with roles, or the whole of
@@ -2267,9 +2265,9 @@ unnamed, as the timeline's do.
   ends at the next focus (any process), an `idle_start`, or the idle cap (no event of any source on the host for
   `idle_cap`, default `timelineIdleCap`, 30 minutes), marked `end_mark` ("ended by the idle cap") and `ended_by cap`;
   an `idle_end` resumes the process focused before (`start_mark` "resumed after idle"); only a focus starts one: an
-  action outside any is left to the activity periods (until 2026-11-25 an action on a process started one, "no
-  focus event seen", and a `process` field naming a source's column gave a proxy-only user sessions of `proxy`,
-  eval case 78); one still running at the period's end ends
+  action outside any is left to the activity periods (otherwise an action on a process would start one, "no
+  focus event seen", and a `process` field naming a source's column would give a proxy-only user sessions of
+  `proxy`); one still running at the period's end ends
   there, marked. Window lifetimes from `open` to `close`, paired by the `window` field, else the process.
 * **Pairs** (`TimelineSpans`, `PairRule`), applied in order, each event used by the first that takes it: a skill's
   Event chains, a source's `pairs` (`{start, end, by, label}`), the schema's (Process Execute to Terminate and Startup
@@ -2283,7 +2281,7 @@ unnamed, as the timeline's do.
   cap, an idle start or the period's end, marked; `unpaired_start` and `unpaired_end` flagged for a pair of actions.
   A pair's start and end, and an action in its span with its label (`by pair`), are the pair's. Each pair's origin,
   alternation, spans and unpaired starts and ends are in `pairs`.
-* **Spans bounded by a key** (`KeySpans`, kind `key`, built 2026-11-24): from the first to the last of the user's
+* **Spans bounded by a key** (`KeySpans`, kind `key`): from the first to the last of the user's
   events sharing a key's value, even where no event starts or ends it, split where the user is idle past the cap
   across all sources; no events taken from other spans; left out of the daily totals. Automatic only for a
   session-like key: held by events of two or more types, repeating on 3 or more values (`PairInference.MIN_KEYS`),
@@ -2295,7 +2293,7 @@ unnamed, as the timeline's do.
 * **Activity periods**: the actions in no focus session or pair, in a lane (the host, else the source's name),
   labelled by the application, else the object's place (a URL's host, a path's last part), else the action's kind
   (a source whose events all hold one application, e.g. a `process` field naming the source column, by the
-  object's place first: eval case 78's `proxy`);
+  object's place first, not `proxy`);
   one ends at the next action where the label changes, at its last action where the next is past the idle cap, or at
   an idle start on its host; a lone action is a marker. They show when the user was active in a source, not what had
   focus (`activity_periods_show`). Their actions are attached `by activity`; they count in the daily totals and the
@@ -2306,7 +2304,7 @@ unnamed, as the timeline's do.
 * **Data-quality flags** (counted, three examples each; the spans are still made): `open_without_close`,
   `close_without_open`, `idle_start_without_end` (activity after an idle start with no idle end), `idle_end_without_start`
   (after activity; one before any activity is the period's start), `focus_without_open` (a source with `open` only),
-  `ended_by_cap`, `source_silence` (since 2026-11-27 any source with 10 or more events on a host, silent there for
+  `ended_by_cap`, `source_silence` (any source with 10 or more events on a host, silent there for
   ten of its own 90th-percentile gaps on the host and at least the cap, less the host's idle periods, while 3 or
   more events of other sources show the user active there; told apart below), `out_of_order`
   (more than a minute before an earlier event id of its stream), `future_dated` (over 5 minutes after now),
@@ -2314,7 +2312,7 @@ unnamed, as the timeline's do.
   more differences past 2 minutes), `two_focused` (two focuses on a host within a second), `unpaired_start`,
   `unpaired_end`.
 * **Characterisation** (`ActivityCharacterisation`, with `characterise=true` or `view` activities or both), over the
-  focus sessions and activity periods, and (2026-11-24) pair spans that aren't session-level (a session-level pair
+  focus sessions and activity periods, and pair spans that aren't session-level (a session-level pair
   starts or ends with an Authenticate action that makes the user active or idle, e.g. logged on) and key spans, each
   an item of its own (`p<n>`, `Span.itemId`, apart from the sessions' `s<n>`) placed by terms or by the model and
   rolled up in the activities: pass 1 in code, a graph of the spans linked by an artifact they share (a
@@ -2322,7 +2320,7 @@ unnamed, as the timeline's do.
   file's name; a URL's domain and first path segment; normalised so "Report v2.docx" and "Report.docx" are one), by
   significant terms they share (in 2 or more spans and at most half), and by being close in time (2 minutes, each
   next span to start; built from an index of each shared artifact and significant term to the sessions holding it,
-  never by comparing every pair: `SessionGraph`, 2026-11-28; bounded by the user's choice: shared terms link only
+  never by comparing every pair: `SessionGraph`; bounded: shared terms link only
   spans starting within 7 days of each other, and each span keeps its strongest links, `characteriseTopLinks` (default 20; fewer is faster and lighter on long
   timelines, and may split activities sharing only common words), in either end's top, plus
   every artifact and time link; otherwise the same links, weights and clusters); its clusters by
@@ -2330,7 +2328,7 @@ unnamed, as the timeline's do.
   visualisations, deterministic) of 2 or more spans with an artifact or term link are the anchor activities, with a
   profile (top artifacts, key terms, applications) and a label from it. Pass 2, the model: free-text items (an
   action's `text`) and spans the graph left out with words, unless they name an anchor's artifact or two of its
-  terms (placed in code), are asked about by question (2026-11-28): items whose texts share a signature
+  terms (placed in code), are asked about by question: items whose texts share a signature
   (`TextSignature`: numbers, GUIDs, IPs, dates and times, hex, and a path's digit-bearing folders masked) and the
   same nearby activities are one question, answered once for all (its `count` said). Each is offered only the
   activities with a session within +-7 days of its day, at most 20, nearest first. A call of up to
@@ -2345,8 +2343,8 @@ unnamed, as the timeline's do.
   questions counted in): Quick (code only), Standard (default: at most `characteriseMaxCalls` (100) model calls for
   characterising and the themes together, the days of findings (targeted silences) first, then the most recent; the
   rest left to code, said in the result) or Thorough (everything). Where no form can be shown, the `effort` argument
-  (`quick`, `standard`, `thorough`), else Quick: the model (over `/mcp` the client's, by sampling) isn't spent unasked
-  (decided by the user 2026-11-28). The result's `characterisation` says `effort`, `budget_calls`,
+  (`quick`, `standard`, `thorough`), else Quick: the model (over `/mcp` the client's, by sampling) isn't spent unasked.
+  The result's `characterisation` says `effort`, `budget_calls`,
   `distinct_texts`, `questions_asked` and `left_to_code`. One more call names the activities from their evidence.
   Answers are cached in the workspace per question (signature plus the offered activities with their code labels;
   `characterisation-cache.json`), so a re-run asks only for new questions; `characteriseMaxItems` now caps only the
@@ -2358,8 +2356,8 @@ unnamed, as the timeline's do.
   a kind over the AGENTS doc's, but `ignore` lines joined (a skill never un-ignores); the notes say which lines
   shaped it; a transform also changes the event and span labels (an Events XML Action by
   `EventDetail/<element>/Action` or `EventDetail/*/Action`). Characterising, a source mapping neither an object nor a title field (and
-  none from the Events XML) gets one line saying the call mapped neither (said of the call, not the index: eval case
-  114 read "no object field" as a fact about an index holding `Object`), so it has nothing to group into thematic
+  none from the Events XML) gets one line saying the call mapped neither (said of the call, not the index, so "no object field"
+  isn't read as a fact about an index holding `Object`), so it has nothing to group into thematic
   spans or themes, naming up to three likely fields (JSON `no_object_or_title`). A source with no field holding the
   user says so with its likely user fields and the other things it doesn't map with theirs, and the one `sources`
   entry that gives them all (`TimelineFieldHints.noUser`); no hint is ever used unasked. `lanes: combined` draws both views in one lane. A period with none of the user's events gives the 7, 30 and 90 days up to their last event (`up_to_last_event`, time_from/time_to). `themes` / `tasks` redraw the last run's chart for only those, from its saved tables (no new scan or model calls). Tiers from the broadest: Themes, Tasks, Activities, Events (`view` `levels` (default) | `spans` | `both`, `lanes` `theme` or `host` for the levels; old `activities`, `actions`, `detail`, `activity` still read; tables `themes.csv`, `levels.csv`, columns `theme`/`theme_label`, `task`). Events carry an imperative `label` (action + title, else object) in `actions.csv` and `events.csv`;
@@ -2369,14 +2367,13 @@ unnamed, as the timeline's do.
 * **Side calls** (`ModelSideCalls`, from the call's context): in a chat, the run's model through
   `ChatModelSideCalls` (`ModelStreamer.callUnseen`, as step and compaction summaries; tokens added to the run's
   usage; stopped with the run; each call made as the run's user, captured on the tool's thread, so batches run in
-  parallel on worker threads can read the model's API key: chat 195's failed every batch with "Attempt to elevate
+  parallel on worker threads can read the model's API key, not fail every batch with "Attempt to elevate
   permissions without a current user"); over `/mcp`, the client's model by MCP sampling (`McpSampling`, where the client says
   it can; the wait not counted against the call's time limit, at most the form timeout); otherwise none, and the
   loose items are left unclassified (and event codes unasked), the result saying so. The chat's model sees only the
   outcome. Tools' side calls in a chat (characterising, naming, themes and period wording; compare_activity's categories;
   event-code classification; run_skill's judgements) go to the side-call model, `stroom.ai.sideCalls.modelRef` (an
-  OpenAI Model doc the run's user can Use), or the chat's own model where it is empty or can't be read (decided by
-  the user 2026-11-28; not chat titles, follow-ups or compaction; over `/mcp` sampling stays with the client's model).
+  OpenAI Model doc the run's user can Use), or the chat's own model where it is empty or can't be read (not chat titles, follow-ups or compaction; over `/mcp` sampling stays with the client's model).
   Each call asks for `stroom.ai.sideCalls.reasoningEffort` (default `low`; empty for the doc's own) only where the
   model doc has a reasoning effort, else temperature 0, and for its answer's JSON schema; a model refusing that is
   asked plainly, and plainly from then on for the node's life. Answers are compact (arrays of values in a fixed
@@ -2390,14 +2387,14 @@ unnamed, as the timeline's do.
   lanes are, as a gantt has no lane axis: `<entity>: spans by <lane title>`), `too_dense` where a view has more
   than 200 bars or 20 lanes (draw one day, or one activity by filtering the table), and the dashboard `timeline`
   kind's columns.
-* **Lane titles** (`TimelineLaneTitles`, since chat 195): what the lanes are, rather than "lane": for the spans by
+* **Lane titles** (`TimelineLaneTitles`): what the lanes are, rather than "lane": for the spans by
   host, each source's host field described as `describe_data_source` describes it (the index's documentation's
   Description column, else the index plan's description; `DataSourceDocumentation`), e.g. `Device host name
   (host.name)`, else the field's name, `/` between sources' fields and ` (else source)` where a source has none
   (`Host (else source)` where none has one); `Source` for lanes by source; `Day (<zone>)` for the activities by
   day; `Activity` by activity. In the gantt calls' titles, `timeline.json` (`laneTitles`), and the dashboard (the
   chart's lane axis, `yAxisName`, its tooltip's lane line and the table's lane column header).
-* **What happened** (since chat 195): each span says it in `spans.csv`'s `action`, and its label leads with it
+* **What happened**: each span says it in `spans.csv`'s `action`, and its label leads with it
   (`<lead> · <what it touched>`, a colon or comma being taken out of a chat's gantt): a pair's two types read as
   one action (the events' own type names, their TypeIds, where the source has them, e.g. `Focus-Window to
   Unfocus-Window`; else the schema's element and Action, `Process Execute to Terminate`; `(no end seen)` for a start
@@ -2425,7 +2422,7 @@ unnamed, as the timeline's do.
   whole day in `time_zone`, an end date included, as compare_activity's, `CompareActivityTool.dateBound`), `idle_cap`,
   `view`,
   `lanes`, `skill`, `characterise`, `corrections`, `run_anyway`, `include_targets`, `target_person_field`,
-  `target_user_field`, `time_zone`, `keep_fields`, `account_links`, `identity` (the last three 2026-11-27, below).
+  `target_user_field`, `time_zone`, `keep_fields`, `account_links`, `identity` (the last three below).
 * **Returns**: in a chat, Markdown (the sources with their user fields and how their events were classified, the
   spans by kind, the pairs and borderline pairs, active time by host or source and application or place, the flags
   with examples, the activities with their evidence, the tables, the view's gantt_chart calls, what was learned);
@@ -2457,8 +2454,7 @@ unnamed, as the timeline's do.
   `sessions.csv` (the focus sessions; `gantt_chart` with start, end, label `process`, lane `host` draws it as it
   is), `actions.csv`, `events.csv` (with `type` and `classified_by`, and the kept fields), `daily-activity.csv`,
   `focus-windows.csv`, `data-quality.csv`, `timeline-findings.csv` (targeted silences, where any), and with
-  characterisation `activity-items.csv` (renamed 2026-11-27 from `daily.csv`, `windows.csv`, `quality.csv` and
-  `items.csv`). Times in the tables are UTC. `timeline.json` (`TimelineSnapshot`: entity,
+  characterisation `activity-items.csv`. Times in the tables are UTC. `timeline.json` (`TimelineSnapshot`: entity,
   period, zone, view, lanes, sources, whether characterised, when built, each table's lane title) is written beside
   them, for
   `propose_timeline_dashboard`.
@@ -2470,7 +2466,7 @@ unnamed, as the timeline's do.
   no conditions; a `type_roles` role that isn't one; a bad period, `idle_cap` (1 minute to 24 hours), `view` or
   `lanes`; the user declining the sources form.
 
-**Reading (2026-11-25, replaces "classified from the Events XML" first).**
+**Reading.**
 * Fields once per index: user, person, host, event type, element, action, application, title, object, text,
   session and process id, each by the call's, AGENTS `## Fields` (new keys `title`/`window title`, `text`/`message`,
   `session`/`session id`, `feed`), the feeding pipelines' plans (`TimelineFields.PLAN_PATHS` for paths with no
@@ -2480,7 +2476,7 @@ unnamed, as the timeline's do.
 * One scan per source (`scans` in the result), filtered by user and period only; roles told in memory
   (`RoleConditions`: EQUALS with wildcards, IN, NOT, regex, comparisons, BETWEEN; values compared exactly unless
   case-insensitive, where Elasticsearch would analyse a text field). A role's regex or wildcard that takes over 10 s
-  on a value refuses the call, naming the role and source with the `SafePattern` message (2026-12-08).
+  on a value refuses the call, naming the role and source with the `SafePattern` message.
 * Roles once per event type (`TypeRoleLookup`): the call's or skill's `type_roles` / Event chains; the catalogue of the
   stream's translation (`StreamProvenance.timelineRoles`, every source type group's in its notes); AGENTS `## Event types`; the type's own (the schema table,
   else codes classified once); codes the model classified come back as `event_types_lines_to_offer` for
@@ -2489,12 +2485,11 @@ unnamed, as the timeline's do.
   `timelineMaxXmlEvents`; for content only when characterising, for typed events with no object, title or text,
   capped at `characteriseMaxItems`; `events_xml.paths_read` names each path and index to add to the index plan.
 * Long ranges: one ES|QL count with first and last per source before reading; past `timelineMaxEvents`, a day-by-day
-  overview by aggregation (events per day by source and type, active days, the 62 busiest, `period-overview.csv`,
-  `overview.csv` until 2026-11-27) and a
+  overview by aggregation (events per day by source and type, active days, the 62 busiest, `period-overview.csv`) and a
   "pick days" next step; sources matched by a script or several user fields aren't counted.
 * Sources over MCP with no form: a root AGENTS doc's `## Sources` line `- timeline: A, B`; else the supported
   indexes holding the user's events; past 10, refused with the list for the calling model to choose.
-* Supported (2026-11-27, `IndexDataCheck`; changed by the user 2026-11-28): the Elastic Indexes the user can use
+* Supported (`IndexDataCheck`): the Elastic Indexes the user can use
   holding documents in the call's period, or at any time where the call gives no period, by one ES|QL `COUNT(*)` each
   on the time field (an index name standing for nothing on the cluster holds none). Those holding none are left out
   of the forms' choices, the confirming list, the dashboard choice and "all", and not named in the form; one whose
@@ -2506,7 +2501,7 @@ unnamed, as the timeline's do.
   event once (`OverlappingIndexes`). A Lucene index is checked by its shards (none, or none in the period by partition
   times, or all empty: no data), as the processing user, since listing shards needs Manage Index Shards.
 
-**Evening additions (2026-11-25).** All fallbacks after the call/skill and AGENTS `## Fields`:
+**Fallbacks and duplicates.** All fallbacks after the call/skill and AGENTS `## Fields`:
 * Where feeding pipelines' plans differ: each Events stream traced once to its indexing pipeline (`IndexingTrace`,
   read as the processing user: processing tasks, else the candidates' processor filters run as a meta search;
   candidates only pipelines feeding this index whose plans the user can view; only the link is computed), else the
@@ -2519,7 +2514,7 @@ unnamed, as the timeline's do.
   by the raw parent stream and EventId (`EventDedupe`; `duplicates_left_out`, `not_deduplicated`).
 * `logon_forms` is shared with compare_activity and sequence_query (`PersonScope.logonForms`).
 
-**Periods, noise and levels (2026-11-26; DESIGN.md "Timeline periods").**
+**Periods, noise and levels (DESIGN.md "Timeline periods").**
 * Roles `period_start <kind>` and `period_end <kind>` (optionally `by <key>`) in `type_roles`, Event chains, AGENTS
   `## Event types`, the catalogue (`timeline_role` with `timeline_period`, `timeline_period_key`) and the event-code
   classification; Authenticate Connect and Reconnect start a `remote_session`, Disconnect ends it (`TimelineRoles`),
@@ -2540,7 +2535,7 @@ unnamed, as the timeline's do.
 * The refusal for codes nothing classified gives the roles and that a period role may end `by <field>, <field>`
   (`EventCodes.unclassified`; the side call's role list is unchanged).
 * A kind's periods paired by kind alone (all keys empty, or all one value, e.g. a custom kind's constant host) are
-  said with the fields that would key them (`PeriodKeyHints`, 2026-12-06): per source with an event-type field, one
+  said with the fields that would key them (`PeriodKeyHints`): per source with an event-type field, one
   ES|QL query (rows <= 1,000) keeps the keyword fields of the user's events of that kind's codes over the period
   (never the time, StreamId, EventId, user, event-type or key fields); the rows are paired as the periods were, and a
   field is a candidate where every pair has it at both ends, it is equal within at least 90% of the pairs and it
@@ -2562,7 +2557,7 @@ unnamed, as the timeline's do.
   drawn ready in the chat a level at a time (Less and More detail), on a dashboard by its level input.
   `events.csv` gives each event's `span`, `merged`, `activity` and `periods` (`files.membership` says so).
 
-**Investigation framework (2026-11-27; DESIGN.md "Insider investigation skills: the framework").**
+**Investigation framework (DESIGN.md "Insider investigation skills: the framework").**
 * **Fields kept** (`TimelineKeptFields`, item 2): the AGENTS doc's or skill's `## Fields to keep` lines (`- <index>:
   <field>, <field>`, `- *:` for every source) and `keep_fields` (every source that has them) are fetched with the
   events in the one scan and written as columns of `events.csv`, at most 10 a source (`InstructionRules.
@@ -2571,10 +2566,9 @@ unnamed, as the timeline's do.
   them), so that counts each stretch between changes of its value, and a per-activity measure groups by `activity` or
   `periods`. A field no source has is refused for the call's; a doc's line naming one an index lacks is
   left out and said (`kept_fields`).
-* **Multi-valued fields and whole objects (2026-11-27)**: a kept field an event holds several values of
+* **Multi-valued fields and whole objects**: a kept field an event holds several values of
   (`TimelineReader.all`: every value the key streams give, a nested field's leaf taken from its objects) has its
-  values joined with `, ` in its cell, each value's `\` written `\\` and `,` written `\,` (`JoinedValues`; user
-  2026-11-27, was ` | `), and a `<field>_count` column (`kept_fields.multi_valued` says so, the values in the order
+  values joined with `, ` in its cell, each value's `\` written `\\` and `,` written `\,` (`JoinedValues`), and a `<field>_count` column (`kept_fields.multi_valued` says so, the values in the order
   the index gives them, which for Elasticsearch is a document's own order, a repeated value kept; `table`'s `split`
   gives a row a value); lanes by such a field draw a span in each of its values' lanes, one
   `spans.csv` row a lane with the same span id (`TimelineLanes.lanes`, cross with a pair's other part), said in the
@@ -2595,7 +2589,7 @@ unnamed, as the timeline's do.
   `lane_candidates` gives each choice's count of values in the period and share of events with one (the three that
   fit best shown; kept fields among them). The result names the recommended lanes (`view.lanes`: `lanes_drawn`,
   `recommended`, `said`, `chosen_in_form`); in a chat where by host is one lane (or nearly) and something fits
-  better, the form asks the user (2026-11-28, `TimelineLaneAdvice`). The lanes are kept in `timeline.json`, so the
+  better, the form asks the user (`TimelineLaneAdvice`). The lanes are kept in `timeline.json`, so the
   dashboard draws the same.
 * **Other accounts** (`TimelineAccounts`, `AccountLinking`, `AccountEvidence`, `AccountLinksKept`, item 11): only in
   sources read by logon id. Before the read, one aggregate a source finds the accounts holding the person's (at
@@ -2619,11 +2613,11 @@ unnamed, as the timeline's do.
   Stroom's search; a document a person, or periodic dumps (`people`, `time`: the latest at or before the period's
   end, and up to 31 before it for first and last seen, each person's accounts those of the last dump they were in,
   and a decision by the source saying which dumps the person was in, as a fact: no one is taken to have left). The
-  `status` option was removed (the user, 2026-11-27): a line still giving it is a problem
+  `status` option was removed: a line still giving it is a problem
   (`unknown_accounts_line` in `check_instructions`, `accounts` in `check_skill`) and isn't read. At most 100,000 rows and 200 people looked up by account a
   read, 60 seconds where no limit is given; read again with the other accounts found, so an account another person
   holds is theirs. Where nothing names one, and only when the user asks (the call's `identity: "find"`; never on
-  other calls, decided by the user 2026-11-27), up to 100 indexes are looked at for one holding a person id and an
+  other calls), up to 100 indexes are looked at for one holding a person id and an
   account (and no host), only offered, written in full, never used unasked.
 * **Silences told apart** (`TimelineSilences`, item 7): each `source_silence` (at most 20) is counted by one
   aggregate of the source's own events on other hosts over the interval: still reporting elsewhere is a
@@ -2678,7 +2672,7 @@ the workspace.
   bar keeps the rows starting within its interval (`start` between the selection's `from` and `to`), every row while
   nothing is selected. The chart draws from a table of its own (`table-2`: the same query, the chart's columns and
   `detail`, no selection filter) in a hidden tab behind it (`TabConfig` visible false): drawn from the filtered
-  table, a click narrowed the chart's own data and axis to the bar, with no way back (chat 195). A click on the
+  table, a click narrowed the chart's own data and axis to the bar, with no way back. A click on the
   selected bar, or on the chart's background, clears the selection (both adapters already did).
 * **Permissions and privacy**: offered only if the user may create a Data Connection and a Visualisation in the
   folder, and edit a Data Connection it replaces; the result says when they can't create a dashboard there (they
@@ -2702,14 +2696,14 @@ search · read-only · timelines group · Use on every index (`DataSourceAccess`
 aggregate runs); the peers' groups read as the data viewer reads events (View Data, and the stream store's check on
 each stream's feed) · takes a run slot · Classes: `CompareActivityTool`, `ActivityProfiles`, `ActivityScoring`,
 `ActivityStatistics`, `AggregateQuery`, `AggregateText`, `AggregateRunner`, `IndexAggregates`, `CachedAggregates`,
-`PeerGroups`, `ActivityCategories`, `ActivityAccess`, `ActivityLocation`, `CompareResult`, and since 2026-11-27
+`PeerGroups`, `ActivityCategories`, `ActivityAccess`, `ActivityLocation`, `CompareResult`, and
 `ScreenPages`, `ScreenEstimate`, `ScreenPeers`, `ScreenRoles`, `ScreenAccounts`, `ScreenIdentity`,
 `CompareAccounts`, `CompareExplain`, `Workings`, `ScoringProfile`, `ExcludedPatterns`, `SourceCoverage` (package
 `stroom.ai.impl.tools.compare`); `ScoringPolicy`, `AccountRules`, `IdentityLine` (`tools.instructions`);
 `AccountLinking`, `AccountLinksKept`, `IdentitySources`, `IdentityReader` (`tools.accounts`); `PersonScope`,
 `TimelineFields`, `TimelineEventXml` and `Leiden` from the timelines
 
-Compares one person's activity in a window with their own baseline and their peers' (built 2026-11-24; DESIGN.md's
+Compares one person's activity in a window with their own baseline and their peers' (DESIGN.md's
 "Insider risk"), from index aggregates only, never the events, so 12 months is a few thousand numbers. Findings are
 indicators with their evidence and an alternative explanation, never a conclusion about the person: every result
 says so first (`CompareResult.INDICATORS`). Offered to a user who can use an Elastic or Lucene index. No permission
@@ -2720,18 +2714,18 @@ of its own: the tool policies decide who may compare a person's activity.
   field (`user_field`, likewise); each source says by which, with its field and where it came from. One of `person`
   or `logon_ids` is needed. A `person` alone where an index has no person field but has a user field is refused
   saying to call again with `logon_ids: ["<person>"]` if the value is a logon id: a person id is never taken as a
-  logon id unasked (chat 195).
+  logon id unasked.
 * **Periods**: `window_from`/`window_to` (a date, ISO 8601 time or date expression such as `now()-30d`; default today
   included; `window_from` default 30 days before), `baseline_from`/`baseline_to` (default the 180 days before the
   window's start). A date alone (`yyyy-MM-dd`) is a whole day in `time_zone`: a start from the start of that day, an
   end included, to the start of the next day, so `2026-06-01` to `2026-06-30` is all of June and a one-day window is
-  the same date twice; a time or expression is an exclusive end (since 2026-11-24, after Haiku's date-only calls:
-  before, an end date was exclusive). A `baseline_to` date of the window's first day is read as the baseline ending
+  the same date twice; a time or expression is an exclusive end (so a model's date-only end
+  isn't read as exclusive, leaving out its last day). A `baseline_to` date of the window's first day is read as the baseline ending
   the day before, said in the notes (models pass the window's start as the baseline's end). The baseline ends by the
   window's start, and the two together are at most 3 × 366 days. `unit` (`day`, `week`, the default, or `month`) is what the window is compared in. Days and hours
   are in `time_zone` (the person's).
 * **Sources**: `sources` (names or uuids), default every Elastic and Lucene index the user can use holding documents
-  from the baseline's start to the window's end (`IndexDataCheck`, 2026-11-27: one holding none is left out, "no
+  from the baseline's start to the window's end (`IndexDataCheck`: one holding none is left out, "no
   documents in the period", "no shards"; one that can't be checked is read, said in the notes); of Elastic Index docs
   over the same indices (one's concrete indices within or equal to another's on its cluster, `OverlappingIndexes`)
   only the wider is read, the other left out "read once there", so the same behaviour isn't found once per doc (one
@@ -2787,7 +2781,7 @@ of its own: the tool policies decide who may compare a person's activity.
     everyone else's moved the same way past the threshold (a change point within 7 days) by at least half the
     person's change relative to its level; listed apart ("Explained by the source", at most 5 shown), not ranked
     with the person's. Other features (times, breadth, novelty, categories) aren't checked against the source.
-* **Peers** (`peers`, default false since 2026-11-24, asked for when the question compares the person with their team; on in the leaver and privileged user review templates; off, the notes say how to turn it on; `PeerGroups`): the people active in the source (one aggregate by the person or
+* **Peers** (`peers`, default false, asked for when the question compares the person with their team; on in the leaver and privileged user review templates; off, the notes say how to turn it on; `PeerGroups`): the people active in the source (one aggregate by the person or
   user field), then each one's group read from one of their events' Event XML
   (`EventSource/User/UserDetails/<peer_element>`, `Organisation` by default, as processing decorates it there and
   not in the index; `Unit`, `Group` or `Role` allowed; `Nationality` or any other personal characteristic
@@ -2799,8 +2793,8 @@ of its own: the tool policies decide who may compare a person's activity.
   the whole window's events a day are at least twice the peers' median and z ≥ 3.5 against their spread (a curious
   viewer's volume above the team's). Fewer than 5 peers
   with events: not compared, said. Needs View Data and StreamId and EventId fields; without either, no peers, said.
-* **Categories** (`categories`; `ActivityCategories`): each category's events a day. On by default (since
-  2026-11-24, after models left `category_field` out and missed the job-site and personal cloud signals) where the
+* **Categories** (`categories`; `ActivityCategories`): each category's events a day. On by default (so a
+  model leaving `category_field` out doesn't miss the job-site and personal cloud signals) where the
   source has a category field: `category_field`, else the AGENTS doc's `## Fields` `category:`, else the flat
   profile's `Category` or an ECS-style `*.category` field (not ECS's `event.category`, the event's own kind; neither
   field convention maps a category, so these names are in `CompareActivityTool`); a countable field. The result's
@@ -2826,7 +2820,7 @@ of its own: the tool policies decide who may compare a person's activity.
   in the window; impossible travel (over 900 km/h between two places at least 500 km apart; with countries only, two
   countries within 2 hours, said as such); activity from abroad on leave. `location: true` on a source with no
   country field: "location isn't available", said. No reference data lookups.
-* **What was done to them** (`include_targets`, default false; `TargetScoring`, built 2026-11-24): per source with a
+* **What was done to them** (`include_targets`, default false; `TargetScoring`): per source with a
   target field (found as `activity_timeline`'s: `target_person_field`, `target_user_field`, AGENTS `target person:` /
   `target user:`, ECS `user.target.id` / `user.target.name`), the events done to the person by others (their own
   acts on themselves left out: `AggregateQuery.excludes`, ES|QL `(f IS NULL OR f NOT IN (...))`, StroomQL
@@ -2844,7 +2838,7 @@ of its own: the tool policies decide who may compare a person's activity.
 * **Arguments**: `person`, `logon_ids`, `person_field`, `user_field`, `window_from`, `window_to`, `baseline_from`,
   `baseline_to`, `unit`, `time_zone`, `sources`, `sum_fields`, `breadth_fields`, `leave`, `exceptions`, `peers`,
   `peer_element`, `categories`, `category_field`, `category_list`, `category_corrections`, `access_field`, `location`,
-  `country_field`, `include_targets`, `target_person_field`, `target_user_field`; since 2026-11-27 (below) `skill`,
+  `country_field`, `include_targets`, `target_person_field`, `target_user_field`; and (below) `skill`,
   `explain`, `identity`, and for a screen `peer_field`, `type_roles`, `run_anyway`, `leave_out_accounts`,
   `screen_accounts`.
 * **Returns**: in a chat, Markdown (the note, the sources by what, the ranked findings, those explained by the
@@ -2859,9 +2853,8 @@ of its own: the tool policies decide who may compare a person's activity.
   chat a "Done to them" section), `queries`. Files under `/outputs/compare/<person>/`
   (the person id, else the logon ids, made safe): `daily-profile.csv` (the daily features), `monthly-totals.csv`,
   `baseline-departures.csv` (every finding, with its workings), `feature-values.csv` (each field's values started
-  and stopped), `scored.json` (what `explain` reads), and with categories `<source>-activity-categories.csv`
-  (renamed 2026-11-27 from `profile.csv`, `monthly.csv`, `findings.csv`, `values.csv` and
-  `<source>-categories.csv`); charted by the table tool, or a CSV Data Connection by hand.
+  and stopped), `scored.json` (what `explain` reads), and with categories `<source>-activity-categories.csv`;
+  charted by the table tool, or a CSV Data Connection by hand.
 * **Refuses**: neither `person` nor `logon_ids`; a period that ends before it starts, a baseline after the window's
   start, or more than 3 × 366 days in all; a `unit`, leave or exception that can't be read; a `peer_element` other
   than Organisation, Unit, Group or Role; a `category_list` or `category_corrections` entry that isn't
@@ -2876,30 +2869,30 @@ of its own: the tool policies decide who may compare a person's activity.
   `TestE2eInsiderCompareActivity` (the insider dataset's plants found, its decoys not flagged, and what was done to
   the leaver and the compromised account found apart, the person's own findings the same with or without it).
 
-**Several feeds (2026-11-25).** Feeds are told apart by a `feed` field (the call's or AGENTS'), else by
+**Several feeds.** Feeds are told apart by a `feed` field (the call's or AGENTS'), else by
 StreamId buckets resolved through `StreamProvenance`; the notes list each feed's first and last day; a change point
 within 7 days of a feed joining or leaving is not scored, said in the notes; coverage stays by day across the
 index (a day with no events from any feed is a gap); peers by the Organisation field.
 
-**Evening additions (2026-11-25).** A field's coverage starting or stopping (e.g. a person id held only from a
+**Coverage edges and logon forms.** A field's coverage starting or stopping (e.g. a person id held only from a
 reprocessed range) is a boundary like a feed joining: no change point within 7 days, and week/month findings on the
 field scored only over the days it is held (`ActivityScoring.coverageEdge`, `heldDays`). `logon_forms` on request or
 as a skill gives (Elastic: a scripted ES|QL field, "scripted, slower"; StroomQL matched exactly, with a note).
 
-**Population screen (2026-11-26).** `scope: population` (no person or logon_ids) scores everyone in the sources against
+**Population screen.** `scope: population` (no person or logon_ids) scores everyone in the sources against
 their own baselines (peers only with `peers: true`) from the same aggregates and scoring, the person field a group in
 every aggregate (one aggregate per slice for everyone; about 250 slice queries per source per year), and ranks them:
 a person's score is the sum of their 3 largest, at most one per source and feature; the top 10 with their top 3
 findings, the count of others scored, `people-ranked.csv`, `baseline-departures.csv` (every finding, ranked or
-not) and `rare-values.csv` (`people.csv`, `findings.csv` and `rare.csv` until 2026-11-27), and
+not) and `rare-values.csv`, and
 a next step (compare_activity or activity_timeline on one person). Defaults: 365 days, the last 182 the window.
 Refused when no source has an event before the window (a window over all the data leaves an empty baseline), with
-the first event's day to give as `baseline_from` (eval 111, Haiku, 2026-11-26).
+the first event's day to give as `baseline_from`.
 Ranking rules (`PopulationScreen`): re-baselined from a person's own lasting change point (28+ days into the
 baseline, 56+ days before the window: a role change); not ranked: a finding shared by everyone else's data, one
 that 25% of people (and at least 3) have over overlapping days, an empty window, a day's count (days rank only by a
 first or last time over 60 minutes outside every baseline day; a single day's completed staging chain, `chain:`,
-ranks on its own past the threshold, 2026-11-27), a rise in a category already used, change points
+ranks on its own past the threshold), a rise in a category already used, change points
 before the window. Leave and exceptions may name a person id. `where` (EQUALS or IN) limits what is screened, the
 daily volume staying unfiltered for coverage; `rare` (a keyword field) reports values held by at most max(3, 1% of
 the people screened), new for a person if first held in the window (`RareValues`; a new finding kind `rare`): a field
@@ -2907,7 +2900,7 @@ of hostnames gets a CDN-noise note and subdomains of a parent with 5+ rare subdo
 `*registered_domain` or category field; without `rare` the keyword fields with 20+ values are listed. Not in a
 screen: include_targets, access_field, logon_forms, category lists and model-classified categories (said when asked).
 
-**Investigation framework (2026-11-27; DESIGN.md "Insider investigation skills: the framework").**
+**Investigation framework (DESIGN.md "Insider investigation skills: the framework").**
 * **The screen's scale** (item 8): an Elastic Index's aggregates by person are read a page at a time by a composite
   aggregation (`ElasticAggregatePagesService`, additive in Stroom's Elasticsearch module; `IndexAggregates.page`),
   sorted by person then day, each person scored as their rows arrive (only a page of each aggregate held); a
@@ -2939,7 +2932,7 @@ screen: include_targets, access_field, logon_forms, category lists and model-cla
   (`ElasticKeyStreams`), pushed down to those people in chunks of 5,000, at most 2,000,000 events and the query time
   limit. A person whose events weren't all read (the cap, the time limit, more than 100,000 step events, past
   200,000 candidate days) has no chain feature, named in the notes, never too few; a Lucene index or a source with
-  no event types isn't counted, said. A chain may span indexes (2026-11-27): a step `<index>:<type>` is of that
+  no event types isn't counted, said. A chain may span indexes: a step `<index>:<type>` is of that
   index (`- any: chain Endpoint:File/Read -> Proxy:Upload within 1h`), each index pre-filtered and scanned for its
   own steps with the same caps, the events merged by person (the person id; else an account's person by the
   identity source, a `linked:` line, a naming rule's shape, or its own name), scored under the first step's index.
@@ -2962,7 +2955,7 @@ screen: include_targets, access_field, logon_forms, category lists and model-cla
   notes; `screen_accounts: true` scores them against their own baselines, ranked apart (`account <name>`). With an
   identity source (`identity`, or the skill's or AGENTS doc's line; `ScreenIdentity`) a person's accounts are grouped
   under them, each with its own baseline, and orphans are only those of a privileged shape the source doesn't hold
-  (no one is taken to have left, by a status or a dump: decided by the user 2026-11-27).
+  (no one is taken to have left, by a status or a dump).
 * **Scoring profile** (item 6; `ScoringPolicy`, `ScoringProfile`): `skill` names the skill being run, whose `##
   Scoring` lines are applied for one person and for the screen: `features` (the groups volume, rhythm, breadth,
   novelty, peers, periods, location, access, targets), `weight <group>`, `threshold` (default 3.5, at least 2.5),
@@ -2981,12 +2974,12 @@ screen: include_targets, access_field, logon_forms, category lists and model-cla
 * **Explainable** (item 12): each finding's `Workings` (the baseline and its count, median, median absolute
   deviation, how the spread was estimated, the robust z and threshold, each guard and its outcome) are in its row of
   `baseline-departures.csv` and the JSON, not the chat's text. `explain` (`{feature, source?, day?}`, each declared in the
-  schema, `feature` required, since 2026-11-27; only when the user asks how a finding was scored or why someone wasn't flagged) explains one feature of the person's last
+  schema, `feature` required; only when the user asks how a finding was scored or why someone wasn't flagged) explains one feature of the person's last
   comparison in the chat step by step from `scored.json` (`CompareExplain`), with no new query: the value, each
   baseline day's value (and why one wasn't scored), the median, the deviation, the spread, z against the threshold,
   each guard, flagged or not and why; a feature that isn't daily by its finding's workings. The feature is its name or the label
   the result shows it by (any case, e.g. `Events in the category Job Search`); one the source (named or found) hasn't
-  is refused with the source's features (from the 2026-11-28 eval, case 128). The facts behind it are
+  is refused with the source's features. The facts behind it are
   in the bundled `analytics` guide, read only when asked.
 
 ### `current_results`
@@ -3061,9 +3054,9 @@ event is written as `<stroom-event streamId=".." eventId="..">`, holding the str
 and the stream's footer, so each is a whole document.
 
 The file is XML 1.1 (`EventsFile.start`), as Stroom writes its Events streams, so an event well-formed in the version
-it declares is kept as XML, without its declaration, a control character as Stroom stored it (`&#xc;`). Seen in chat
-181: in an XML 1.0 file a Teams message's form feed made the event escaped text (`format="text"`, `&amp;#xc;`), and
-every grep for `&#xc` missed it. An event of another version has the characters XML 1.1 reads differently (C1
+it declares is kept as XML, without its declaration, a control character as Stroom stored it (`&#xc;`). Otherwise,
+in an XML 1.0 file a Teams message's form feed made the event escaped text (`format="text"`, `&amp;#xc;`), and
+every grep for `&#xc` would miss it. An event of another version has the characters XML 1.1 reads differently (C1
 controls, DEL and U+2028) written as character references, so its values read the same. Anything else (text, XML
 that isn't well-formed, a DOCTYPE) is kept as escaped text, with `format="text"`; its control characters other than
 tab, line feed and carriage return (and NEL and U+2028, which XML 1.1 would read as a new line) are written as
@@ -3083,16 +3076,16 @@ raw input, Events XML, or a child part (`child_type`, e.g. `Meta Data` for the r
 reads whole records within a budget of characters, not of records. When fewer records fit than were asked for,
 `next_first_record` says where to read on. When record data reaches the budget, `truncated` is set. Binary data in
 the records (a data URI, a base64 or hex run, escaped bytes, a byte array, a PEM block, a multipart body's file) is
-shown as its placeholder (`BinaryText`, 2026-12-03; see survey_feed), saying so in `binary_shortened`; the stream is
-unchanged (seen: some 60,000 characters of an image's base64 put into the conversation).
+shown as its placeholder (`BinaryText`; see survey_feed), saying so in `binary_shortened`; the stream is
+unchanged (not some 60,000 characters of an image's base64 put into the conversation).
 
 A raw stream Stroom holds as one record is split into its records from its text, as a survey splits them
 (`StreamReader.splitRaw`). Without this, reads at different offsets of a one-record stream all returned its first
 records. Records are numbered within a part, as a pipeline numbers them (`step_records`' and `review_coverage`'s
 `part` and `record`); `part` picks the part of a stream of several. A record past the part's first million
 characters, held a record a line, is read through the part from its start (`StreamReader.rawRecords`,
-`RecordStream`), a delimited record ending at a new line outside quotes. Seen: record 9,000 of a two-part 211 MB CSV
-stream was read as Stroom's record 9,000, and the agent was given the part's start, header and all, twice. A part or
+`RecordStream`), a delimited record ending at a new line outside quotes. Otherwise record 9,000 of a two-part 211 MB CSV
+stream could be read as Stroom's record 9,000, and the agent given the part's start, header and all, twice. A part or
 record the stream doesn't have says so in `hint`. A stream with bytes its feed's encoding can't decode is read as a
 pipeline reads it: each bad byte is
 replaced, and `undecodable_bytes` reports what was replaced (`StreamCharsets`). With `out`, the records are
@@ -3104,14 +3097,14 @@ a child type, text) is written one record after another.
 * **Arguments**: from a table: `path`, `limit`, `out`. From a stream: `stream_id`, `part` (default 0),
   `first_record` (default 0), `record_count` (default 5, at most 100; with `out`, at most 1,000), `child_type`,
   `max_chars` (default 60,000; 1,000 to 200,000; with `out`, default and most 2,000,000), `out`. Asked for more
-  records than a call reads, the result says so in `record_count_capped`, with `next_first_record` (seen: 170 asked
-  for, 100 given without a word, and the agent read on from 170, leaving gaps; a 6,000-record scan took 83 calls).
+  records than a call reads, the result says so in `record_count_capped`, with `next_first_record` (otherwise, 170 asked
+  for and 100 given without a word, the agent reads on from 170, leaving gaps).
 * **Returns**: from a table: a text summary, plus the events file. From a stream: JSON (also structured content):
   `stream_id`, `feed`, `type`, `first_record`, `total_records`, `available_child_types`, and `records` (or
   `records_read`, `out` and `note` when written to a file). It may also include `undecodable_bytes`, `truncated`,
   `next_first_record`, `hint`, the split's `header` and `records_are`, and `parts` and `part` for a stream of several.
-  For a client outside Stroom, a read past 40,000 characters is given in outline (`FetchEventsOutline`, 2026-11-20;
-  seen in eval case 36: reads of 60k–127k characters): saved whole to
+  For a client outside Stroom, a read past 40,000 characters is given in outline (`FetchEventsOutline`; reads
+  of 60k–127k characters would otherwise fill the context): saved whole to
   `/outputs/fetch_events/stream-<id>[-part-<p>][-<child_type>]-from-<first>.json` (a record a JSON string a line,
   `LargeResults.wholeTexts`), `records` the first records whole while they fit, `records_not_given` each of the rest
   by its keys (`stream`, `part` of a stream of several, `record`, and `event_id` = record + 1 for Events; a child read
@@ -3182,8 +3175,8 @@ history not stored:
 Each search is polled for up to 60 s (`IndexSearches.SEARCH_WAIT`), or for what the call's time limit has left
 less 2 s (`ToolDeadline.remaining()`), whichever is sooner. What it has found by then is the answer, said to be
 partial. A count cut off is a floor. Every search is stopped once read (`AgentSearches`): a search left behind
-runs to its end even when nobody reads it. Three whole-index scans of a large Elasticsearch index were once seen
-carrying on after a survey gave up on them. Stroom's errors come from its `errorMessages`. A search Stroom gives
+runs to its end even when nobody reads it. Otherwise whole-index scans of a large Elasticsearch index
+carry on after a survey gives up on them. Stroom's errors come from its `errorMessages`. A search Stroom gives
 no response to has the error "Stroom's dashboard search gave no response".
 
 With `all_streams`, `affected` says what a translation change to these events reaches (`IndexEvents.affected`):
@@ -3206,7 +3199,7 @@ neither is given.
 * **Returns**: events file: a text summary ("n of m event(s) matched", any jq errors), the CSV path and a preview.
   Index: JSON (also structured content): `index` (`type`, `uuid`, `name`, `backend`), `searched`, `total`,
   `hits` (at most 8 columns a hit: StreamId, EventId, the time, the searched fields, then `fields`),
-  `columns_left_out` (2026-11-27: the asked-for columns past the 8, named, with fewer fields or `run_stroomql`'s
+  `columns_left_out` (the asked-for columns past the 8, named, with fewer fields or `run_stroomql`'s
   select as the way to them; never dropped silently), `by_stream` (at most 20 even with `all_streams`), `affected`
   (with `all_streams`), `errors`, and `next`.
   `next` says what to do: confirm the hit with the user and trace it with `locate_event`; or, if nothing matched,
@@ -3218,13 +3211,13 @@ neither is given.
 * **Notes**: with `index` the time limit is the query time limit; otherwise it is the tool time limit. As for
   `run_stroomql`, a Lucene index's text fields' analyzers come from `LuceneTextFields`, so a CONTAINS on a keyword
   field and a range on a text field are refused too. With `index`, conditions on two leaves of one array of objects
-  are said in `arrays_of_objects`, as `run_stroomql` says them (2026-11-27).
+  are said in `arrays_of_objects`, as `run_stroomql` says them.
 
-**Dense vector fields (2026-11-27).** As `run_stroomql`: a condition on a vector field is checked (EQUALS with text, an
+**Dense vector fields.** As `run_stroomql`: a condition on a vector field is checked (EQUALS with text, an
 embedding model set; IS_NOT_NULL is not turned into EQUALS `*` on one), the vector's numbers are not a column, and
 `semantic_search` says what was found (the hits are still newest first: Stroom gives them in no order of similarity)
-(`VectorFields`; see DESIGN.md, "Dense vector fields"). Where a searched vector field has a rerank score to sort by
-(2026-11-27), the score field is a column sorted first (highest first; then the time field, newest first; on Lucene
+(`VectorFields`; see DESIGN.md, "Dense vector fields"). Where a searched vector field has a rerank score to sort by,
+the score field is a column sorted first (highest first; then the time field, newest first; on Lucene
 the value field is a column too), `order` says so, and `next` says the hits are by rerank score.
 
 ## Streams and processing
@@ -3858,8 +3851,8 @@ user's comment is never changed, the old text shown beside the new), and changes
 assignee, description and tags (labels and collections, `add_tags`, `remove_tags`). Nothing is deleted. Capped: at
 most 500 rows and 50 columns a table entry and 1,000 events linked a call, the rest said.
 
-* **Approval** (in Stroom AI's chat, the summary is shown in the chat and the form asked in the first call, since
-  2026-12-16; see Build tools, a table then a form): called first, it returns `needs_showing`: the summary (the annotation with its id, title and
+* **Approval** (in Stroom AI's chat, the summary is shown in the chat and the form asked in the first call;
+  see Build tools, a table then a form): called first, it returns `needs_showing`: the summary (the annotation with its id, title and
   status, or new; the rows as a table, the first 50 shown; the events to link and those already linked; the comment
   as it will be written) for the agent to show in the chat. Called again with `confirm: true`, the user is asked in
   a short form bound to that summary by its digest (`Consent.reviewId`): Approve, Discard, or changes typed in it
@@ -3890,8 +3883,8 @@ Core · read-only · chat only · Classes: `GanttChartTool`, `GanttCharts`; `str
 
 Draws a workspace table of times as a timeline in the chat: it writes a ```` ```mermaid ```` `gantt` block, kept
 with the result (the TOOL_RESULT record's `charts`, by id: the first 12 hex digits of the block's SHA-256), and gives
-the agent a marker, `[chart:<id>]`, to put on a line of its own in its reply (decided by the user 2026-11-28; chat
-197's retyped block was 46,000 characters and most of the answer's time). The chat puts the block back at the marker
+the agent a marker, `[chart:<id>]`, to put on a line of its own in its reply (a retyped
+block can be 46,000 characters and most of the answer's time). The chat puts the block back at the marker
 (`AiChartMarkers.expand`, `stroom-core-shared`) and draws it as any Mermaid block; a marker whose chart isn't known
 shows "(Chart not available.)", never the marker; a block the agent writes itself is still drawn. The stored answer,
 read on every later turn, holds only the marker; "Copy as Markdown" and a chat download put the block back.
@@ -3906,7 +3899,7 @@ approximates it; where a timeline is asked for and the user hasn't said where, t
   values, in the order they start), or per day in the zone (`2026-11-23 Mon`) without one. A row is a bar from
   `start` to `end`, or a marker (`milestone`, `0d`) where there is no end column or it ends as it starts; a row
   whose end is empty is still open: a bar to the end of the data's time tagged `active` (the chat draws it faded
-  and dashed, its tooltip "no end, still open: at least <duration>"; decided by the user 2026-11-27). Times are
+  and dashed, its tooltip "no end, still open: at least <duration>"). Times are
   written in
   the call's zone (`time_zone`, else the user's device's, else UTC, saying so), across a change of clocks too.
 * **Escaping** (a title cut at 40 characters keeps its ` (incomplete)` note whole, before ` (times in …)`): every
@@ -3960,15 +3953,15 @@ opens it in a resizable Stroom dialog drawn at the dialog's width, with the same
   by the parser and, line by line, by a port of Mermaid's gantt lexer rules (`TestGanttChartExamples`), as there is
   no Mermaid offline; paste one into the Mermaid Live Editor to check it against Mermaid itself.
 
-* **Events from the chart** (2026-11-28): `start_ref` and `end_ref` columns (StreamId:EventId), or a row's
+* **Events from the chart**: `start_ref` and `end_ref` columns (StreamId:EventId), or a row's
   `StreamId` and `EventId`, are written as `%% refs`, so the user can open a bar's end or a marker's event in Stroom
   from the chart; a pinned bar's tooltip lists them as links. Copy as Markdown copies each chart at its drawn level.
-* **A bar's action and whole name** (2026-11-29): `%% action <word>` (a levels table's `action`) and, where its name
+* **A bar's action and whole name**: `%% action <word>` (a levels table's `action`) and, where its name
   was cut, `%% name <whole name>` (at most 100 characters), after its series, before its about.
-* **A bar's series** (2026-11-29): `%% series <name>` after a level-1 task's level, before its about (from a levels
+* **A bar's series**: `%% series <name>` after a level-1 task's level, before its about (from a levels
   table's `theme_label`): the series the bar is kept and coloured by in place of its label, so a theme's day pieces
   are one label; never on a bar shown as Other.
-* **What a bar holds** (2026-11-28): a table's `description` (else `reason`, else `how`), `events` (a count),
+* **What a bar holds**: a table's `description` (else `reason`, else `how`), `events` (a count),
   `start_detail` and `end_detail` columns are written after each task as
   `%% about <text> | <events> | <start detail> | <end detail>` (stripped like the events, `:` and `,` kept, the text
   cut to 160 and each detail to 60 characters, at most 300 in all; read by the parser after the task, its events and
@@ -4007,8 +4000,8 @@ clicked. The new dashboard then opens, ready to run, attached to the chat.
   `indexed` step to do: `BuildProgress`, bound by `stroom-mcp-impl` as `BuildProgressImpl` over
   `BuildPlan.unverifiedIndexing`), "No dashboard was proposed: build '…' has an indexing pipeline whose indexing
   isn't verified yet…", naming the plan's next step (`create_processor_filter`, `wait_for_processing` or
-  `verify_index`, which makes the build's -VERIFY dashboard over the data's real time window). Seen in testing: the
-  agent skipped those steps and proposed a dashboard over the last 24 hours that showed none of the sample's
+  `verify_index`, which makes the build's -VERIFY dashboard over the data's real time window). Otherwise the
+  agent may skip those steps and propose a dashboard over the last 24 hours that showed none of the sample's
   months-old events. Outside a build, or once indexed, unchanged. Not done: telling the user the data source's
   earliest and latest event times when the query's time filter matches nothing, as the tool runs no search and
   there is no cheap way to read them for any data source.
@@ -4070,18 +4063,18 @@ proposed for its table.
   * The hash is taken with the Visualisations' render reports removed
     (`DashboardComponents.withoutRenderReports`), because those change as charts draw.
   * A chart Stroom AI generated can't be made another kind through its pane's settings. Its Visualisation's Data tab
-    has the old kind's columns, so the chart would ask for columns it can't be given (seen in testing: a line chart
-    made a bar chart asked for x and y). The model is pointed to `propose_visualisation`'s `replace`.
+    has the old kind's columns, so the chart would ask for columns it can't be given (a line chart
+    made a bar chart asks for x and y). The model is pointed to `propose_visualisation`'s `replace`.
   * A choice a generated chart doesn't offer (for example a typo) is refused with the choices it does offer. The
     choices are read as the template has them now, so one added since the chart was generated is accepted.
   * Selection filters:
     * Stroom ANDs the terms in one operator that name the same component's selection. A match-any filter therefore
-      puts each term in an operator of its own. Seen in testing: a filter on sender or recipient being the clicked
-      node matched only messages to oneself.
+      puts each term in an operator of its own. Otherwise a filter on sender or recipient being the clicked
+      node matches only messages to oneself.
     * A match-any filter on a network's link ends also matches a clicked node at either end, because a node
       selects `node`, not `source` or `target`.
     * A term comparing a date with a clicked date is made a range over the selected period. Otherwise it matches
-      only the instant the period starts (seen in testing: a line chart of days filtered by its x matched nothing).
+      only the instant the period starts (so a line chart of days filtered by its x would match nothing).
   * If a change adds or changes a Text widget while the table's rows are grouped (so they can't be traced to
     events), the result says so (`eventNote`).
   * It writes an audit "document viewed" record listing the changes.
@@ -4279,7 +4272,7 @@ data can make it. What it offers depends on the library:
   and the kind's `maxSeries`, `maxValues` and `maxNodes` settings;
 * for a timeline: start and end are dates (read as ISO 8601, UTC without a zone, or epoch milliseconds); a row with
   a start and an empty end (a session still open) is drawn to the end of the data's time, faded with a dashed
-  outline, its tooltip "End: none (still open)" (both adapters, decided by the user 2026-11-27); rows
+  outline, its tooltip "End: none (still open)" (both adapters); rows
   ending before they start, or without a label, are left out with a warning (all of them: a problem), the render
   report counting them (`droppedRows`: `end before start`, `label empty`, `start or end not a date`); stats
   `bars`, `markers` (rows ending as they start, drawn as diamonds; a bar is drawn at least 2 px wide), `lanes`,
@@ -4303,7 +4296,7 @@ Analyses are style settings, drawn by the adapters in the browser:
   Nodes leaves any out, so the clusters don't change with Max Nodes. Each cluster is named after its most connected
   member (for example "mchen +11"). The twelve largest get their own colours, and the rest are grey.
 
-**Timelines** (kind `timeline`, built 2026-11-24): columns `start`, `end`, `label` (required), `lane` and `colour`
+**Timelines** (kind `timeline`): columns `start`, `end`, `label` (required), `lane` and `colour`
 (optional), taking `activity_timeline`'s and `gantt_chart`'s tables as they are (start, end, label process, lane
 host). Both adapters draw it alike: ECharts as a `custom` series per colour (a rectangle per row from `renderItem`,
 a diamond for a row ending as it starts), D3 by hand; lanes on a category y axis in order of their first start (or
@@ -4364,8 +4357,8 @@ dashboard's description. The model reads it there.
   * On click, `replace` rewrites the replaced Visualisation for the new chart and renames it, saved at once. It
     stays in its pane, keeps its style unless given another (`ChartConversions.styleKept`), and its selection
     filters follow where the new kind selects the same column under another key.
-  * With `new_table`, a `table` naming the new table is read as the one it is added beside. Seen in testing: given
-    the new table's name, the chart was refused.
+  * With `new_table`, a `table` naming the new table is read as the one it is added beside, so
+    the chart isn't refused when given the new table's name.
   * For a date column grouped by `floorDay()` and similar functions, a click's filter covers the whole period.
   * It writes an audit "document viewed" record.
 
@@ -4395,14 +4388,14 @@ would otherwise be `other` has its XSLTs (and those they import) read for CEF li
   `source` (why it is one), `children`, and its shape: `stage`, `backend`, `chain`, `parser`, `child_must_supply`,
   `shared` (what it already configures, e.g. a decoration XSLT or Elastic cluster) and `reference_data`.
 * **Refuses**: a missing or unknown `stage` (`Give the stage: one of ...`).
-* **Notes**: at most 10 candidates and 5 unreadable pipelines are given. A pipeline Stroom can't build (seen: an
+* **Notes**: at most 10 candidates and 5 unreadable pipelines are given. A pipeline Stroom can't build (e.g. an
   element type the Stroom lacks, `StateFilter`) is listed under `unreadable` rather than failing the search, because
   one such pipeline once failed the whole search and the agent fell back to a template by its name. With no
   candidate, `hint` says to ask the user, and names `create_pipeline standalone='events'` (translation) or
   `create_indexing_pipeline standalone='discovery'` (discovery) as a last resort. For `translation` with no
   `XMLFragmentParser` or `CombinedParser` template, `xml_fragments` says how to read XML fragments: a template whose
-  parser is the XMLParser, else any whose parser can be swapped (seen: a Stroom with only JSON and text templates was
-  told only to ask the user), with `replace_parser='XMLFragmentParser'` and an XML_FRAGMENT converter.
+  parser is the XMLParser, else any whose parser can be swapped (otherwise a Stroom with only JSON and text templates
+  says only to ask the user), with `replace_parser='XMLFragmentParser'` and an XML_FRAGMENT converter.
 
 ### `describe_template`
 
@@ -4470,7 +4463,7 @@ finds nothing).
   doc), or `found: false` with a hint. `processor_filters` says when they couldn't be read; `note` when nothing
   documents the feed. Always a `hint` on how to answer.
 * **Refuses**: no `feed`; a feed not in this Stroom (`FeedNames.notFound`).
-* **Notes**: a pipeline Stroom can no longer load (seen in production: a stored property its element type lost) is
+* **Notes**: a pipeline Stroom can no longer load (e.g. a stored property its element type lost) is
   listed with `kind: unknown` and the reason, rather than failing the whole description. With no filter naming the
   feed, up to 10 generated docs whose names hold the feed's name are read (pipelines are named after their feed). The
   feed read is audited.
@@ -4533,8 +4526,8 @@ given. It has two paths:
 * **Files first** (`files` given, no `samples` or `stream_ids`): the build is made now and the profile later. The
   result names the next calls: `create_feed`, `upload_sample files=<the paths>` (run in the user's terminal), then
   `start_onboarding` again with `build` and the `stream_ids`, which profiles the uploaded streams. This exists
-  because a slow local model writing sample text into tool calls (seen: Gemma 4 31B at about 22 tokens a second took
-  77 s per call, and 100 lines would have taken over ten minutes) is the bottleneck; files never pass through the
+  because a slow local model writing sample text into tool calls (at about 22 tokens a second a call takes
+  77 s, and 100 lines would have taken over ten minutes) is the bottleneck; files never pass through the
   model.
 * **Profile now** (`samples` text, or `stream_ids`): sample streams are read as whole events through
   `SampleStreamTexts` (see "Sample streams' sampling" under "Sample analysis"); text is read with
@@ -4572,14 +4565,13 @@ source type `parked`) and promotion, the registry going beside the feed (its las
 find it; the survey doc stays in the build). The user may then onboard its source types, one source type group (any
 number of source types) a build.
 
-**An aggregated feed's census, then its group's survey** (decided by the user, 2026-12-04;
-`SourceTypeCensus.holdsSurveyBack`): while a feed's survey holds a source type census not yet complete, the
+**An aggregated feed's census, then its group's survey** (`SourceTypeCensus.holdsSurveyBack`): while a feed's survey holds a source type census not yet complete, the
 `surveyed` step is to do (survey_feed carries the census on); complete, it is done and `source_types` is next; once the
 group is chosen, `surveyed` is to do again until the survey has read a stream for the group (a stream `find` read for
 one source type doesn't count), so the catalogue reads the group's survey. Before, `surveyed` was done after the first
 survey call and the source types listed what that call had read.
 
-**One open build per aggregated feed** (`SourceTypeRegistries.refuseOpenBuild`, decided 2026-11-12), checked by an
+**One open build per aggregated feed** (`SourceTypeRegistries.refuseOpenBuild`), checked by an
 assessment here (given `feed`, or the one feed its `stream_ids` are in), by an onboarding given `stream_ids` (for
 their feeds), by `start_build` for each of its `feeds`, by `record_source_types`, by `build_translation_xslt group=`
 building from the registry beside the feed, and wherever a build makes a working copy of a feed's registry
@@ -4603,8 +4595,8 @@ group build · Classes: `StartBuildTool`, `WriteGuard`, `BuildRecords`, `FeedNam
 Creates (or finds) the build's workspace folder, where every write tool creates documents, and returns the standing
 instructions that apply to the `feeds` and `folders` given. Any feed given that exists outside the build is recorded
 in the build record as what the build works from (`BuildRecords.addSourceFeeds`, `source_feeds`): the plan then
-doesn't send the agent to create a feed and upload samples, and promotion's filters name those feeds. Seen in VS
-Code: without this, a test feed was made and a workspace file uploaded though the user had chosen production streams.
+doesn't send the agent to create a feed and upload samples, and promotion's filters name those feeds. Without
+this, a test feed may be made and a workspace file uploaded though the user had chosen production streams.
 The build is remembered for the session (`BuildPlan.rememberBuild`), as `start_onboarding`'s is, so later calls that
 name no build work on it. Found reviewing the tools: it remembered none, so a build started here wasn't the one
 those calls fell back to.
@@ -4618,7 +4610,7 @@ those calls fell back to.
   is open on it (see `start_onboarding`: one open build per aggregated feed).
 * **Notes**: asks nothing; over `/mcp` it isn't approved as a whole, as it changes only its build.
 
-**Many feeds (2026-11-25).** Every feed given is checked for an existing translation (not the first 3); each
+**Many feeds.** Every feed given is checked for an existing translation (not the first 3); each
 offered pipeline carries `feeds` (the build's feeds it reads) and `reads_feeds` (every feed its filters read); the
 newest version is offered where several read a feed (`VersionNames.compareVersions`), with `also_reads` (other feeds
 it serves) and `others` (other pipelines translating the build's feeds).
@@ -4637,12 +4629,12 @@ clean step of each pipeline's current code, documentation, an agreed Elasticsear
 indexing pipelines, a Field mapping section that matches the current mapping and XSLT, and an XSLT that is still what
 its mapping generates (`GeneratedDrift`). An aggregated feed's group pipeline is checked as any events pipeline: its
 one XSLT is the group's, which keeps its mapping; the feed's modules it imports (its common module, and the helpers
-that imports) are checked too (`GeneratedDrift.moduleEdits`, decided by the user 2026-11-24): one edited by hand since
+that imports) are checked too (`GeneratedDrift.moduleEdits`): one edited by hand since
 the tools saved it is said once, naming what changed, as a warning (it runs as edited, and a later build that adds to
 it asks whether to keep the edit). A check ending `(promotion waits for this)` blocks `promote_build`, and the
-promotion step's `next` lists those checks first (`promotion_waits_for`, 2026-12-05).
+promotion step's `next` lists those checks first (`promotion_waits_for`).
 
-**Vendor documentation given is kept** (`BuildChecks.documentationNotKept`, 2026-12-05, eval case 152): where the
+**Vendor documentation given is kept** (`BuildChecks.documentationNotKept`): where the
 build's source notes have event types proposed from documentation (`basis: documentation`, the notes' own catalogue
 or any source type group's) and neither keep a document (`documents`) nor reference one (`references`), a check that
 promotion waits for asks for record_source_notes: `documents=[{title, text}]` for text the user pasted or attached
@@ -4652,7 +4644,7 @@ documentation was given: recorded with each event type as it is proposed and kep
 the chat for attachments or long pasted text was rejected as unavailable to /mcp tools and fragile. A next version
 whose promoted notes keep the documents already passes. `catalogue_event_types` refuses an add or change given
 `basis: documentation` while the notes keep and reference no documentation, saying to propose it as
-`agent_knowledge` or to record the documentation first (2026-12-05, eval case 56 on Haiku: every event type proposed
+`agent_knowledge` or to record the documentation first (otherwise every event type may be proposed
 from documentation the model knew, none given, and promotion then held for it).
 
 * **Arguments**: `build` (required), `full` (default false).
@@ -4660,11 +4652,11 @@ from documentation the model knew, none given, and promotion then held for it).
   by its state only, each document on one line (`type 'name' (role) uuid, a working copy of ...`), then the rest:
   `build`, `sample` (format), `feeds`, `sample_streams` by type, `xslts`, `pipelines`, `events_streams` (up to 20),
   `unmapped_fields` (each field processing reported as read by no rule and not yet mapped or in `ignored_fields`,
-  with its raw streams; the `unmapped` step stays to do until there are none: asked for by the user, so a build
+  with its raw streams; the `unmapped` step stays to do until there are none, so a build
   doesn't go on with fields silently unmapped), `works_from`. With `full: true`, each step's description and tools and each document's path.
-  `skip_stage` is kept in the build's record (`BuildRecords.SKIPPED_STAGES`), not one node's memory (decided by the
-  user, 2026-12-01). `before_promotion` names an indexing XSLT saved from an earlier plan than the build's latest for
-  its index (`IndexPlans.behind`, through `BuildChecks`). `reopened` (2026-12-02): each step reopened because the
+  `skip_stage` is kept in the build's record (`BuildRecords.SKIPPED_STAGES`), not one node's memory.
+  `before_promotion` names an indexing XSLT saved from an earlier plan than the build's latest for
+  its index (`IndexPlans.behind`, through `BuildChecks`). `reopened`: each step reopened because the
   output it made was made before an input of it changed, with why (`InputDigests`, below); `next.why` says it for
   the next step.
 * **Refuses**: no `build`.
@@ -4677,22 +4669,22 @@ from documentation the model knew, none given, and promotion then held for it).
   read (their filters name it: `ProcessorFilters.followOnPipelines`), `follow_on_review` names them and says
   `review_coverage pipeline_uuid=<predecessor> changed_pipeline_uuid=<new version>` checks them against the new
   version's Events before promotion, which gives each a new filter, disabled, reading them
-  (`BuildStatusTool.followOnReview`, 2026-11-17).
+  (`BuildStatusTool.followOnReview`).
 
-Since 2026-11-24 (chat 192): an events pipeline documented before its XSLT was saved again has `stepped` to do, and
+An events pipeline documented before its XSLT was saved again has `stepped` to do, and
 `next.then` adds "then update its documentation (write_documentation change=...): it was written before the XSLT was
 saved again" (`BuildPlan.documentationAfterStep`); `documented` reopens as before, through the Field mapping digest.
 `before_promotion` names a production pipeline a new version replaces whose own XSLTs import a module that no longer
 exists (`BuildChecks.brokenPredecessor`, `PipelineShapes.brokenImports`: hrefs by `ModuleChecks.hrefs`, resolved as
 Stroom's URI resolver does by `XsltImports.resolve`): "it fails until it is restored"; informational, never blocking.
 
-**Input digests (2026-12-02, decision 9).** Each output records the digests of its inputs in the build record
+**Input digests.** Each output records the digests of its inputs in the build record
 (`BuildRecords.INPUT_DIGESTS`, by output: `catalogue`, `documentation <pipeline>`, `evaluation <pipeline>`,
 `index plan <index>`, `translation <xslt>` <- the catalogue's content), and one check (`InputDigests.changed`)
 names the first input that changed since, so the plan
 reopens only that step: the catalogue (confirmed over the survey: reopened once the survey's kinds of event, its
 shape signatures, change: `BuildFacts.catalogueStale`; build_translation_xslt's catalogue gate says the catalogue is
-to do again; and, 2026-12-05, while documented event types have no record in the sample and the user hasn't settled
+to do again; and, while documented event types have no record in the sample and the user hasn't settled
 them, `BuildFacts.documentedUnsettled`, see catalogue_event_types), a pipeline's documentation (the survey for an events pipeline, whose Field mapping steps the survey's
 examples, and the pipeline's code, `EventsFreshness.codeDigest`: `before_promotion` says `the documentation
 predates the survey (it found new kinds of event since)`, which holds promotion up, or `... the pipeline's current
@@ -4703,11 +4695,11 @@ current Events and save_xslt uuid=<the indexing XSLT> index_plan=), and a transl
 (the catalogue's content: event types, ways, catch-all and scope; `The translation XSLT <uuid> was saved before the
 catalogue was confirmed again with other event types or ways`, reopening `translation`, whose call is
 draft_translation_mapping then build_translation_xslt uuid=<it>). Each documentation step reopens for its own
-pipeline's check only (seen in a probe, 2026-12-01: a stale indexing pipeline's documentation left its own step done
-and reopened the events pipeline's). Outputs made before their inputs were kept are not judged. Seen: external test
-note 7 (2026-12-01), the survey expanded after the documentation and nothing said it was out of date; eval case 142.
+pipeline's check only (not a stale indexing pipeline's documentation leaving its own step done
+and reopening the events pipeline's). Outputs made before their inputs were kept are not judged. Without these
+checks, a survey expanded after the documentation leaves nothing saying it is out of date.
 
-**Many feeds (2026-11-25).** `feed_surveys` (`surveyed`, `to_survey`, `not_covered`): a build of several feeds
+**Many feeds.** `feed_surveys` (`surveyed`, `to_survey`, `not_covered`): a build of several feeds
 needs a survey of each (`buildSourceFeeds`), and `next` names the next unsurveyed one; `source_feeds` (each feed's
 streams, size, first and last stream, `dormant`: no stream for 30 days by its own dates); `index_per_feed` where the
 user chose one index per feed; `feed_selection` for a build promoted in this session (any feed selected by two
@@ -4729,8 +4721,7 @@ An aggregated feed's indexes (`FeedIndexDecisions.changes`, `apply`): each index
 matched to its source type group and output feed; where several of the build's XSLTs keep a plan for the same index,
 the one a build pipeline's own layer runs is taken (a renamed copy run by nothing, keeping the earlier version's plan,
 never stands for the build's) (as `draft_index_mapping` recorded them in the build record's
-`index_groups`, else the build's scope group and its output feed). Each group has an index of its own (decided
-2026-11-14): a plan naming another group's index that `draft_index_mapping` didn't share at the user's word
+`index_groups`, else the build's scope group and its output feed). Each group has an index of its own: a plan naming another group's index that `draft_index_mapping` didn't share at the user's word
 (`share_index_with`) holds the promotion, as does a plan with a field its index has otherwise (another type, or
 another meaning), refused with each clash and to resolve them through `draft_index_mapping`'s form. The review and
 the approval form list `index_changes` (`index <name> (group <g>, feed <f>): ...`: the fields each index gains,
@@ -4739,7 +4730,7 @@ index (`indexes`, by index name: `index`, `backend`, `index_doc`, `fields`, `add
 `replaces`; a group leaving an index for a new version or a shared one is taken off it, and an index left with no
 group dropped) and the feed's shared backend and naming where none were recorded, and a Lucene index doc beside the
 feed gains the fields it lacks (`IndexFields.addPromotedLuceneFields`). An Elasticsearch index's fields come from its
-template, the cluster admin's to commit. Nothing is reindexed. A registry recorded before 2026-11-14 (indexes by
+template, the cluster admin's to commit. Nothing is reindexed. A registry recorded the older way (indexes by
 output feed) is read by each entry's `index` and `groups`, and rewritten by index name.
 
 The promoted indexing pipelines' filters keep their sample filters' `Pipeline` condition (the Events of the source
@@ -4747,7 +4738,7 @@ pipeline only, whatever feed): one naming a working copy of a pipeline (deleted 
 names the original instead (`PromotionProcessing.toOriginals`), so a group's index goes on reading only its group's
 Events.
 
-A feed's survey doc (`besideFeeds`) always stays in the build (`keep`, decided 2026-11-13: nobody is asked, and the
+A feed's survey doc (`besideFeeds`) always stays in the build (`keep`: nobody is asked, and the
 review doesn't offer to move it); its source type registry always goes beside the feed (`keep` for it is refused).
 Each document left in the workspace is marked `kept_at_promotion` in the build's record, with its version then
 (`kept_version`), so it doesn't hold the build open on its feed until it is changed.
@@ -4756,16 +4747,16 @@ marker) and a group's output feed of its own go under the feed too, unless given
 (written back): the common module in `<feed>/Common/V<x.y>` and the helpers in `<feed>/Helpers/V<x.y>` (roles of their
 own, the version after the module's name, none being `V1.0`: `VersionNames.moduleVersion`; a new version, `<feed>
 common V1.1`, beside its predecessor the same way), a group's XSLT with its pipeline in `<feed>/<group>/Events/<the
-pipeline's version>` whatever its own name says (seen in e2e: `PEGA security-V2`, named before the user settled the
-pipeline's `v2`, went in a `V2` folder apart from its pipeline), a group's output feed in `<feed>/<group>/`; nothing
+pipeline's version>` whatever its own name says (so `PEGA security-V2`, named before the user settled the
+pipeline's `v2`, doesn't go in a `V2` folder apart from its pipeline), a group's output feed in `<feed>/<group>/`; nothing
 promoted is written. The
 reference data each group pipeline lacks for its group's lookups (`GroupReferences.changes`, from the registry rows'
 `references`) is listed in the review and the approval form as `pipeline_changes` and added once approved, after the
 moves (forward only: none is removed): the build's pipelines (a new one, a new version, or a working copy's
 original), and the production pipelines running a group's XSLT the build changes through a working copy (found
 through Stroom's dependency records, `PipelineIndex.dependants`, which hold a pipeline saved a moment ago, and the
-content index, `PipelineIndex.containing`, which takes a save in a moment; each confirmed by its XSLT properties;
-2026-12-06). After approval and before anything is written back or moved
+content index, `PipelineIndex.containing`, which takes a save in a moment; each confirmed by its XSLT properties).
+After approval and before anything is written back or moved
 (`SourceTypeGroups.toOriginals`), every module of the build imports the originals its working copies are written back
 over (imports rewritten by text, in the code and the kept mapping) and the registry names the originals.
 
@@ -4775,16 +4766,16 @@ the first 12 hex characters of the tree's SHA-256). The agent shows the tree in 
 without asking the user anything, the second call passes `reviewed=<review_id>`: the approval form, bound to that
 layout (build, document count, folders, role locations, warnings, processing after promotion, follow-on filters; the
 review id isn't shown, but the answer is bound to it through `Consent.Request.boundTo`), is the user's one
-confirmation, where they approve it or say what to change (decided by the user, 2026-12-07, as
-propose_index_template's template; seen in chat 212: the hint said to ask them to confirm the layout in the chat
-first, so they confirmed it twice). What they say to change, sent in the chat instead of approving
+confirmation, where they approve it or say what to change (as
+propose_index_template's template; the hint doesn't ask them to confirm the layout in the chat
+first, or they would confirm it twice). What they say to change, sent in the chat instead of approving
 (`Consent.SentInstead`), comes back with the call to make: `promote_build` again with their changes as
 `destinations` and no `reviewed`, the new layout shown the same way. The role-location form before the review
 (below) is unchanged. `reviewed=true`, or an id
-for another layout, gets the review again (seen: `reviewed=true` on the first call, and the user approved a form whose
+for another layout, gets the review again (otherwise, with `reviewed=true` on the first call, the user would approve a form whose
 layout was never shown). Any change of destinations changes the tree and so the id; a role's location is bound by
 where it goes, not by who settled it (`PromotionRoleRoots.rootsBound`: the same locations given keyed by role after
-the user chose them keep the id, though the layout then says "as given"; 2026-12-05, eval case 152 on Haiku).
+the user chose them keep the id, though the layout then says "as given").
 
 Where each document goes (`plan`):
 
@@ -4797,24 +4788,24 @@ Where each document goes (`plan`):
   is copied into `<workspace>/backups` as `<name> backup <yyyyMMddHHmmss>` (UTC, tagged `mcp-generated`), then the
   copy's `data`, `converterType`, `documentation` and `description` are written over it, and the copy deleted; a
   copy of a feed's source notes first takes every other source type group's catalogue from the original, so only the
-  build's group's catalogue and the shared notes are written back (`GroupCatalogues.writtenBack`, 2026-12-03). No
+  build's group's catalogue and the shared notes are written back (`GroupCatalogues.writtenBack`). No
   backup made (the explorer copy gives back no document), nothing is written over the original: the promotion stops there, saying
   what was done before it. An unchanged copy is just deleted. A copy whose original was changed since it was taken is
   written back all the same, the approval saying so (below).
-* `keep` for a document UUID leaves it in the workspace (seen: a test feed made while fixing had nowhere to go but
-  production, and the agent never promoted the fix). A build on existing feeds keeps its feeds there unless given a
+* `keep` for a document UUID leaves it in the workspace (e.g. a test feed made while fixing, which has nowhere to go but
+  production, so the agent can still promote the fix). A build on existing feeds keeps its feeds there unless given a
   folder. The build's test feed (named `-MCP-TEST`, or recorded `output_for` the feeds it works from), its test
   indexes (`test_index_for`) and the `-VERIFY` dashboards searching only them are never promoted, whatever the
-  destinations say (`PromotionTidyUp.testDocs`): seen in chat 177, the test feed listed under Events and the agent
-  asked the user whether to promote it. The layout ends with the tidy-up (below), or, for a test feed not tidied up,
+  destinations say (`PromotionTidyUp.testDocs`), so the agent doesn't list the test feed under Events and
+  ask the user whether to promote it. The layout ends with the tidy-up (below), or, for a test feed not tidied up,
   saying it stays in the workspace.
 * Otherwise a destination by document UUID (exactly that folder), else by type. Source notes (with the catalogue of
   event types) and reference docs go beside the build's only feed; a pipeline's (or index's) documentation, unless
   given a destination by its own UUID, goes wherever that document's step goes (`besideWhatItDocuments`); a
   verification dashboard goes where the index it searches goes (`withWhatItSearches`), or with the build's indexing
-  pipeline when the index is from outside the build (seen in VS Code: promotion stopped for want of the dashboard's
+  pipeline when the index is from outside the build (so promotion doesn't stop for want of the dashboard's
   destination); the documentation of a production pipeline or existing index goes beside it.
-* **Role first, then version** (`layOut`, `PromotionLayout.rolePath`; decided by the user 2026-11-17): a document of
+* **Role first, then version** (`layOut`, `PromotionLayout.rolePath`): a document of
   a role (its build role subfolder, or a pipeline's stage: a CEF flattener, Events in and CEF to Kafka, is the
   forwarding stage, `CEF`; a reference loader `Reference`) goes in `<source's own folder>/<Role>/<version>` where its
   role's root is the feed's own, else `<role root>/<source's folder name>/<version>` with no role folder, whatever
@@ -4838,22 +4829,22 @@ Where each document goes (`plan`):
   `PromotionLayout.siblingRoots` reads, from `PipelineIndex.read()`, pipelines in a folder named for a sibling, not
   templates others inherit from nor in the workspace, at most 200, by stage role, and takes the root most are under),
   else the feed's own root. A destination given (by role, or the feed's own folder under `Feed`) replaces the choice
-  recorded, and is recorded (chat 194: the user's correction, passed as `{"Feed": "/Feeds/Endpoint"}`, left the
-  recorded choice in place, so no layout could change). A feed the build makes is placed by `Feed`, so there `Feed`
+  recorded, and is recorded (otherwise a correction, passed as `{"Feed": "/Feeds/Endpoint"}`, leaves the
+  recorded choice in place, so no layout can change). A feed the build makes is placed by `Feed`, so there `Feed`
   says nothing of the roles: role keys do. A folder given for a role is read by `PromotionLayout.givenRoot`: the
   feed's folder or one in it (a role folder the layout showed) is the feed's own location; a folder ending in the
   feed's folder's name, with or without its version folder (`/Elastic Indices/Endpoint/V1.0`), is the folder holding
   it; else the folder as given. The feed's own folder given (or chosen) as a role's root is the feed's own location
-  (`PromotionLayout.ownRoot`, in `rolePath`, `layOut`'s predecessor check and `roleRoots`): seen in a user test
-  (2026-11-18), the feed in a folder named after it (`.../ABC/ABC-FEED`), its own folder given back was read as a root
-  elsewhere, and every role went in `ABC-FEED/ABC-FEED/V1.0` with no role folders. With forms, all roles in one form
+  (`PromotionLayout.ownRoot`, in `rolePath`, `layOut`'s predecessor check and `roleRoots`): otherwise,
+  the feed in a folder named after it (`.../ABC/ABC-FEED`), its own folder given back is read as a root
+  elsewhere, and every role goes in `ABC-FEED/ABC-FEED/V1.0` with no role folders. With forms, all roles in one form
   on the review's call (`Consent.chooseOrTypeEach`): per role, a choice of the folders each option gives, as the
   layout would put the role's pipeline (`System/Feeds/Endpoint/Events/V1.0 (the feed's folder)`, the why under it:
-  `The feed's own folder, where the sibling feeds' Events pipelines are.`; since 2026-12-17), then the feed's own folder where the proposal differs), ending in `another folder
+  `The feed's own folder, where the sibling feeds' Events pipelines are.`), then the feed's own folder where the proposal differs), ending in `another folder
   (type it)`, with a text field under it (`a<n>_typed`) for the folder to hold `<feed folder>/<version>`; the user
-  never sees a root. Seen in chat 194: the old form offered `System/Feeds` (the folder holding the feed's) as a
-  suggested answer with a free box, which read as the wrong place; the user typed "feed's location", which was
-  recorded and laid out as `System/feed's location/Endpoint/V1.0`. A typed answer must be a folder path (with a `/`)
+  never sees a root (offering `System/Feeds`, the folder holding the feed's, as a
+  suggested answer with a free box reads as the wrong place, and a typed "feed's location" would be
+  recorded and laid out as `System/feed's location/Endpoint/V1.0`). A typed answer must be a folder path (with a `/`)
   or the name of a folder in System; otherwise nothing is recorded and the form is asked again saying why (at most
   3 times in the call, then refused, naming the keys that change roles). Answers are recorded so the approval call
   lays out what was reviewed; without forms, the reply's `role_locations` (`role`, `folder`: the folder the role's
@@ -4861,8 +4852,8 @@ Where each document goes (`plan`):
   with `Where each role goes ...: - <Role>: <folder> (<why>)`, so the review id and the approval cover them. The
   review's hint, and the reply when the user sends a message instead of approving, name the keys that change roles
   (each role, and `Feed` for a feed in production: the feed's own folder for all of them).
-* **Only what is used** (`PromotionUses`; decided by the user 2026-11-18, seen in a user test: an older Data Splitter
-  the build had replaced was promoted with the rest): promotion moves only what the build's pipelines need. Walked
+* **Only what is used** (`PromotionUses`; so an older Data Splitter
+  the build has replaced isn't promoted with the rest): promotion moves only what the build's pipelines need. Walked
   from everything always promoted (pipelines, the parent pipelines they inherit from, feeds, indexes, working copies,
   an aggregated feed's modules, an indexing XSLT holding its index plan, documentation of its own) through each
   pipeline's own properties' documents and its reference lookups' pipelines and feeds, each XSLT's imports, includes
@@ -4872,25 +4863,24 @@ Where each document goes (`plan`):
   nothing uses it`: no version consolidation, marked `kept_at_promotion` like any document left, never tidied up).
   The tree ends `Not promoted, left in the build (nothing uses them): ...`, the review lists `not_promoted`, the
   approval `not promoted (nothing uses them)`. A folder given by the document's UUID promotes it all the same. Where
-  the walk can't be sure, nothing is left out: a build of no pipeline (seen in e2e: a converter and XSLT promoted on
+  the walk can't be sure, nothing is left out: a build of no pipeline (e.g. a converter and XSLT promoted on
   their own), a build pipeline (or XSLT, dictionary) unreadable, or an element picking its document by a name
   pattern (`xsltNamePattern`, `namePattern`). The registry, source notes, reference documents and survey doc are
   placed as before. A Lucene index doc whose name marks it as one to test with (a word `TEST`, numbered or not:
   `-TEST`, `-TEST2`, `-MCP-TEST`) is walked too: nothing promoted writing to it, and no index plan of the build (by
   its `index_name`) nor the feed's registry (by UUID) naming it, it is the agent's own test index, kept and tidied up
-  with the build's test indexes, and so are the `-VERIFY` dashboards searching only such indexes (seen in an eval,
-  case 61: an agent's `-TEST` and `-TEST2` indexes and their dashboards were promoted beside the new version's
-  pipeline). Any other index is promoted, whatever writes to it.
+  with the build's test indexes, and so are the `-VERIFY` dashboards searching only such indexes (so an agent's `-TEST` and `-TEST2` indexes and their dashboards
+  aren't promoted beside the new version's pipeline). Any other index is promoted, whatever writes to it.
 * **A folder of the source's own** (`SourceFolders`): the source is the feed the build works from, else its
   registry's feed, else its one new feed. Where that feed's folder is a parent of sources (a subfolder of it, not a
   role or version subfolder, holds a feed: the siblings' convention), the build's documents go in
   `<that folder>/<feed name>`: its registry, modules, group output feeds and source notes, and any document placed
   by type (or by a pipeline's, an index's) rather than by its UUID, a version folder or beside a production
-  document. So no role subfolder is made directly under a parent of other sources. Seen in chat 177: the Azure feed
-  directly in `/Feeds`, Netskope and Delinea each in a folder of their own; the registry went to
+  document. So no role subfolder is made directly under a parent of other sources (otherwise, with the Azure feed
+  directly in `/Feeds`, Netskope and Delinea each in a folder of their own, the registry goes to
   `/Feeds/Azure-Audit-V1.0-EVENTS`, the output feed and notes to `/Feeds`, the rest to `/Feeds/Events` and
-  `/Feeds/Indexing`. A refusal for documents with no destination suggests the source's own folder.
-* **An aggregated feed's group** (`group`, `GroupPlace`; asked for by the user 2026-11-15): a build of a source
+  `/Feeds/Indexing`). A refusal for documents with no destination suggests the source's own folder.
+* **An aggregated feed's group** (`group`, `GroupPlace`): a build of a source
   type group (named by its XSLT's `mcp:module kind="group"` marker, a working copy's too, else the build's scope)
   puts the group's documents in `<source's own folder>/<group>`: its new XSLT and output feed of its own, and every
   document with a role placed in the source's own folder (pipelines, index, indexing XSLT, documentation, dashboard),
@@ -4898,14 +4888,14 @@ Where each document goes (`plan`):
   group's XSLT, their documentation) and `.../M365 Messaging/Indexing/`. The feed's shared documents (registry,
   common module, helpers, source notes) stay in the source's own folder; a document given another folder keeps it, a
   version goes in its version folder, a working copy is written back in place. A build of no group (and an
-  assessment) is placed as before. Seen in chat 178: the group's XSLT at the feed's folder beside the common module
-  and helpers, apart from its pipeline. Since 2026-11-17 with version folders: `<feed>/<group>/<Role>/<version>`, or
+  assessment) is placed as before. So the group's XSLT isn't left at the feed's folder beside the common module
+  and helpers, apart from its pipeline. With version folders: `<feed>/<group>/<Role>/<version>`, or
   `<role root>/<feed>/<group>/<version>` for a role whose root is elsewhere.
 
 **Production changed since the copy.** `copy_pipeline` records in each working copy's build record entry the version
 its original had when copied (`BuildRecords.COPY_OF_VERSION`, `copy_of_version`). Each document to be written back
 whose original's version is now different (`ChangedOriginals.said`; e.g. edited by hand in production) is overwritten
-all the same, after its backup (decided by the user, 2026-11-18): never a question of its own. The review lists each
+all the same, after its backup: never a question of its own. The review lists each
 as `changed_in_production` (its hint says to tell the user), and the approval form the user confirms anyway shows
 them in full under `changed in production since copied` (a `Consent.Listed` detail), e.g. `Documentation 'ACME
 notes' was changed in production by john.smith on 2026-10-21 09:30 UTC since it was copied: it is overwritten, its
@@ -4925,16 +4915,16 @@ input's feed); then write-backs, moves (untagged `mcp-managed`, so the agent may
 discards and keeps. The build's record entries go, the tidy-up is carried out (below), the build folder is removed
 if empty (else, as its survey doc and record keep it, each role subfolder the moves left holding nothing is removed,
 `WriteGuard.removeEmptyRoleFolders`, said in `promoted`; a folder holding anything, a document the user can't view
-among it, is kept; 2026-12-02), and `PromotionProcessing.createPromotionFilters` makes a feed-wide filter per promoted pipeline,
+among it, is kept), and `PromotionProcessing.createPromotionFilters` makes a feed-wide filter per promoted pipeline,
 **disabled**, with no minimum creation time.
 
-**Tidy-up** (`PromotionTidyUp`; decided by the user 2026-11-17), on by default. What it will do is read on both calls,
+**Tidy-up** (`PromotionTidyUp`), on by default. What it will do is read on both calls,
 before anything moves (`plan`), and listed in the review's `tidy_up` and at the end of the layout tree (`Tidy-up after
 promotion (the user can untick it in the approval):`), so the approval, bound to the tree, is bound to it too. The
 review id and the approval are bound to each item's identity, kind and action, not its live counts (the tree shown
 gives the stream counts, sizes and shard counts; the one digested doesn't): a test feed still being written to keeps
-its review id, and only another set of items is reviewed again (found in review, 2026-11-18: bound to the counts, the
-approval never came). The approval form refers to it (`tidy-up after promotion: <n> test document(s), as listed in
+its review id, and only another set of items is reviewed again (bound to the counts, the
+approval would never come). The approval form refers to it (`tidy-up after promotion: <n> test document(s), as listed in
 the chat (stream counts and sizes as of the review)`) and has it as a
 choice, `Tidy up the build's test data after promotion (as listed in the chat)`, ticked to start
 (`Consent.Request.withOption`). Unticked, or `tidy_up=false` (no choice is shown then, and the layout is another to
@@ -4949,17 +4939,17 @@ searches does); the others carry on, and the promotion, already done, never fail
 made is tidied: in the build's own workspace folder, tagged `mcp-managed`, left there by the plan, not a feed the build
 works from, used by nothing outside the build (Stroom's dependencies: a pipeline or dashboard naming it; for a feed,
 any pipeline whose processor filter reads it, `ProcessorFilters.pipelinesReading`, but a filter selecting stream ids
-with no Feed term whose streams are all deleted or gone, which reads nothing: seen in an eval, case 61, an earlier
-build's sample filter left on its promoted pipeline picked a stream of that build's test feed, deleted by its tidy-up,
-and a later build's test feed of the same name was never tidied up; without Manage Processors that check fails
+with no Feed term whose streams are all deleted or gone, which reads nothing (otherwise an earlier
+build's sample filter left on its promoted pipeline, picking a stream of that build's test feed deleted by its tidy-up,
+keeps a later build's test feed of the same name from ever being tidied up); without Manage Processors that check fails
 closed), nor by a document of the build the plan moves to production other than a pipeline (a dashboard
 not named `-VERIFY` searching the test index, say: `used outside the build, by Dashboard '<name>' (the promotion moves
 it to production)`). What uses each item is checked again once the build is promoted, before its first step: a
 promoted document naming it now (a pipeline property naming the test feed that `restoreOutputFeed` doesn't rewrite,
 say) keeps it, `skipped: left in the workspace: used outside the build since it was promoted, by ...`, its later
-steps not run; a promoted pipeline's own processor filters, made in the build, don't keep a test feed (found in
-review, 2026-11-18: checked only before promotion, what the build promoted was still the build's, and production then
-used what was deleted). Each test document passed over is listed with why (`Not tidied up, left in the workspace:`). The
+steps not run; a promoted pipeline's own processor filters, made in the build, don't keep a test feed (checked
+only before promotion, what the build promoted would still be the build's, and production would then
+use what was deleted). Each test document passed over is listed with why (`Not tidied up, left in the workspace:`). The
 build record forgets what was deleted. Never touched: the promoted documents, production feeds and their streams, a
 feed the build works from, the survey doc and the build record.
 
@@ -4968,16 +4958,16 @@ feed the build works from, the survey doc and the build record.
   default true; false keeps the test data).
 * **Returns**: first call `{status: needs_review, build, layout, review_id, warnings?, processing_after_promotion?,
   role_locations?, follow_on_filters?, follow_on_filters_passed_over?, pipeline_changes?, index_changes?, changed_in_production?, not_promoted?,
-  tidy_up?, hint}`. After approval: `status: needs_showing` (2026-11-23: its layout and tidy-up are for the user
-  to see as they are, so Stroom AI's chat gives the result whole up to 64,000 characters; seen in chat 188, a final
-  result of 9,856 characters stubbed without `layout` or `tidied_up`, read from the saved file twice), `build`,
+  tidy_up?, hint}`. After approval: `status: needs_showing` (its layout and tidy-up are for the user
+  to see as they are, so Stroom AI's chat gives the result whole up to 64,000 characters, not
+  stubbed without `layout` or `tidied_up` and read from the saved file), `build`,
   `tidied_up` (per item: `document`, `streams_marked_deleted` or `shards_deleted`, `deleted`, and `failed` or
   `skipped` where it was left; or `tidy_up: not done ...` when the user unticked it), `layout`,
   `folders` (each with a link to open it), `updated_in_place`, `promoted` (what was done), `promoted_with_warnings`,
   `processing_filters` (each with `pipeline_link`, and `before_enabling` for an index that must start fresh, or for a production index what the user decides instead) with a
   `next` telling the user to review and enable them, `follow_on_filters`, `follow_on_filters_passed_over`, `next_steps` and `user_actions` (buttons:
   enabling the new filters; none disables a filter).
-* **Follow-on filters** (`PromotionProcessing.followOns`, `createFollowOnFilters`; decided by the user 2026-11-17): for
+* **Follow-on filters** (`PromotionProcessing.followOns`, `createFollowOnFilters`): for
   each new events (or records) version promoted, every filter outside the build and every other build with a
   `Pipeline IS_DOC_REF <predecessor>` term (a CEF flattener's, an indexing pipeline's), not one selecting stream ids,
   gets a sibling on its pipeline: the same selection, priority, task limit and minimum creation time, the Pipeline
@@ -4987,19 +4977,19 @@ feed the build works from, the survey doc and the build record.
   passed over, and so is one writing to the index (a test index taken as the production index it stands in for; an
   Elasticsearch index by name) that a pipeline the build promotes indexes the new version's Events into already, or
   an earlier follow-on does (`withoutDoubleIndexing`): never two filters handed over indexing the same Events into
-  the same index (seen in an eval, case 61: the build's indexing pipeline, made afresh, and a follow-on on the
-  production one both indexed the V1.1 Events into the group's index). Those are said in
+  the same index (e.g. the build's indexing pipeline, made afresh, and a follow-on on the
+  production one both indexing the V1.1 Events into the group's index). Those are said in
   `follow_on_filters_passed_over`, in the review, the approval form and the result. The review lists the follow-ons
   made (`follow_on_filters`) and so does the approval form. The
   result's `next_steps`: `1. Enable the new version's filters when ready: filter <id> ('<pipeline>'); ...` then `2.
   Once the new version's output is right, the admin disables or removes the earlier version's filters (the tools
   never do): '<old>': filter <ids>; '<follow-on>': filter <id> (reading the Events of '<old>').` The buttons that
-  disabled a predecessor's enabled filters are gone (the user: that is the admin's).
+  disabled a predecessor's enabled filters are gone (that is the admin's).
 * **Refuses**: no `build`; a build with no documents; `destinations` that isn't an object; every document without a
-  destination, named in one refusal with the destinations already placed (seen: Delinea SecretServer, one failed call
+  destination, named in one refusal with the destinations already placed (not one failed call
   per type); a blocking check (`Not promoted: ... once promoted, the pipeline's documentation can only change through a
-  working copy`), because an agent once promoted with stale documentation and then made a second doc trying to fix
-  it. A hand edit to an XSLT only warns, so a user's own edits never hold a promotion up. A working copy whose
+  working copy`), because otherwise an agent may promote with stale documentation and then make a second doc trying
+  to fix it. A hand edit to an XSLT only warns, so a user's own edits never hold a promotion up. A working copy whose
   original changed since it was taken, over a client that can't show forms (or when the form would be too large to
   show): `Not promoted: <what changed, the difference and the choice> Promotion needs a client that can show forms to
   ask the user.`; no choice made in the form: `The user made no choice: ...`. A survey doc's place left until
@@ -5008,12 +4998,12 @@ feed the build works from, the survey doc and the build record.
   pointing the modules at the originals or recording the indexes in the registry included (`Not promoted: ...`).
 * **Notes**: `PromotionProcessing.promotionProcessing` decides what each pipeline goes on processing: the feeds and
   stream types of its sample filters (the feed's own stream type, e.g. Raw Reference), or for a build on existing data
-  its source feeds, never a test feed (seen in VS Code: the promoted filter selected the test feed). An indexing
+  its source feeds, never a test feed (otherwise the promoted filter may select the test feed). An indexing
   pipeline reading Events is filtered by its source pipeline (`Pipeline IS_DOC_REF`), not a feed. A pipeline with an
   enabled filter already selecting what arrives, other than the build's own, gets no second one (it would process
 everything twice); the build's own filters never count as covering (`build_filters`, `disable_first`: below). An index read
-  by a pipeline promoted with its events pipeline has the events pipeline's filter made first (seen in e2e: both
-  enabled together, the index held the sample twice). An index starts fresh: `before_enabling` says to drop (or empty)
+  by a pipeline promoted with its events pipeline has the events pipeline's filter made first (otherwise, both
+  enabled together, the index holds the sample twice). An index starts fresh: `before_enabling` says to drop (or empty)
   it first (an Elasticsearch request shown for the cluster admin to copy, a Lucene index's doc opened from a
   button). A production index is never put up for dropping (`PromotionProcessing`): an original a
   working copy was written back over keeps its live index (no drop or empty), and a new version's own Elasticsearch
@@ -5021,7 +5011,7 @@ everything twice); the build's own filters never count as covering (`build_filte
   (`ProductionIndexes.claimsBesides`); otherwise `before_enabling` says it is a production index, not dropped, and
   why. A Lucene index is emptied (its shards deleted, with a button) only when it is an index doc this promotion
   moved out of the build, the build's own; a production Lucene index (any other: a joined group's, say) is never put
-  up for emptying (seen in an eval, case 61: the handover asked the user to delete the shards of the group's
+  up for emptying (otherwise the handover may ask the user to delete the shards of the group's
   production index, its V1.0 history with them, before the V1.1 indexing filter). Its `before_enabling` says instead
   (`PromotionProcessing.productionLucene`) that it is a production index, never emptied or dropped for a promotion
   (the build indexed only into its test index); that the filter indexes only the new version's Events, none of which
@@ -5029,7 +5019,7 @@ everything twice); the build's own filters never count as covering (`build_filte
   version translated and the index holds already, their events are indexed again: the user decides with the admin
   whether that is meant, or limits that filter in Stroom to the streams arriving from now on. No button.
 
-Since 2026-11-24 (chat 192):
+Versions and unchanged reviews:
 
 * A document going with a pipeline of one version but named for another (its version token, the feed's and group's
   names held, isn't the pipeline's) is promoted under the name for the pipeline's version: the layout shows the new
@@ -5048,23 +5038,22 @@ Since 2026-11-24 (chat 192):
   result's `new_version_reads` saying it. Without a form: from now on, said so. A first version's filter is unchanged
   (`PromoteBuildTool.backfill`, `PromotionProcessing.createPromotionFilters(..., since)`).
 
-**Many feeds and shared versions (2026-11-25).** One filter per pipeline (and stream type) whose feeds are
+**Many feeds and shared versions.** One filter per pipeline (and stream type) whose feeds are
 `Feed is <feed>` terms under an OR, covering the build's source feeds (`buildSourceFeeds`) and those sampled; a
 source feed with no feed doc is warned about (`leftOut`). Filters are created disabled, as always. Every promoted
-pipeline gets its filter: a filter the build made never counts as already selecting what arrives (decided by the
-user, 2026-12-02; L-01 in a review: an enabled feed filter of the build's was taken as covering the feed, marked
-`existing`, so no switch-over was given and both versions processed what arrived; `already_selected` and `existing`
-are gone). The build's own filters on the pipeline are named (`build_filters`,
+pipeline gets its filter: a filter the build made never counts as already selecting what arrives (otherwise an enabled feed filter of the
+build's is taken as covering the feed, so no switch-over is given and both versions process what arrives;
+`already_selected` and `existing` are gone). The build's own filters on the pipeline are named (`build_filters`,
 `PromotionProcessing.buildFilters`): by stream id (only their streams) and ended (`streams created up to <time>`),
-each still enabled disabled at promotion (2026-12-05, eval case 61: a sample's filter left enabled on the indexing
-pipeline promotion points at production, which `set_processor_filter_enabled` then refused as no build's), or
+each still enabled disabled at promotion (otherwise a sample's filter left enabled on the indexing
+pipeline promotion points at production is one `set_processor_filter_enabled` then refuses as no build's), or
 still enabled with no end time (made before a build's feed filters were bounded, or by hand), which `disable_first`
 says to disable before enabling the new filter, as the switch-over's first step or a step of `next_steps` of its
 own. Where old filters already select any of the build's feeds (`PromotionSwitchOver`, read live through
 `PipelineFeeds`), each new filter gets ordered `switch_over` steps with links: change the old selection
 (`switch-<id>` / `switch-dict-<uuid8>` open_document buttons; a dictionary's other users named), let the old
-filter's tasks finish (`StreamProcessing.openTasks`), then enable the new filter. The switch-over stays the user's
-(decided by the user, 2026-12-02; L-02 in a review), and its steps say what changing the old filter costs: streams
+filter's tasks finish (`StreamProcessing.openTasks`), then enable the new filter. The switch-over stays the user's,
+and its steps say what changing the old filter costs: streams
 arriving between the new filter's start T and the change are processed by both versions, and those the old filter
 had not taken when changed by neither. Where the new filter reads from T (a new version from now on, or from a
 date) and the old filter selects only the feeds that move, the step instead sets the old filter's max create time
@@ -5081,12 +5070,12 @@ follow-on indexing filters likewise. The review states each feed's streams, size
 (the first feed's or another; the `Feed` destination answers it); one folder: used as for one feed. With one index
 per feed, each indexing pipeline's filter gains its own feed's `Feed is` term. The result has `feed_selection`.
 
-**Gates and in-place builds (2026-11-25, evening).** An in-place build promotes only its new documents (an index, a
+**Gates and in-place builds.** An in-place build promotes only its new documents (an index, a
 forwarder): the described pipeline and its XSLT (and any copy) are never promoted, shown as `described_in_place`
 ("described in place, not promoted"); with nothing new it refuses ("Nothing to promote ... has made nothing new").
 A build on an existing hand-written translation (the existing start, or a translation-stage copy of a translation
 keeping no mapping it was generated from: hand-written, one described in place or one the tools wrote as code
-included, 2026-12-12) is refused before any review until its catalogue (each event type and the catch-all) is
+included) is refused before any review until its catalogue (each event type and the catch-all) is
 confirmed. Copies, versions and the review state the template a pipeline inherits (`inheritance`) and flag one
 unlike its predecessor's or siblings', or an own XSLT where the template supplies one (`PipelineInheritance`).
 
@@ -5104,8 +5093,8 @@ parser setting (see "Sample analysis"). Several files are profiled each and toge
 shapes only some files have. XML fragments come with the environment's own wrapper (`SampleProfiling.withFragmentSetup`
 with `FragmentWrappers`): an existing XML_FRAGMENT converter outside the workspace (an event-logging:3 one for
 fragments that are Events already, else the most used), else the standard one, an `<Events>` wrapper in the build's
-chosen event-logging version or the newest held (seen: a records:2 wrapper proposed where every wrapper in the
-environment was an event-logging:3 one). Fragments using a namespace prefix they never declare (log4j's XMLLayout
+chosen event-logging version or the newest held (not a records:2 wrapper where every wrapper in the
+environment is an event-logging:3 one). Fragments using a namespace prefix they never declare (log4j's XMLLayout
 writes `log4j:` so) are read with it declared in a placeholder namespace (`urn:undeclared-prefix:<prefix>`,
 `XmlFragmentWrap`), by the profile, survey, catalogue and checks alike: the profile lists them as
 `undeclared_prefixes`, the wrapper proposed (whichever) declares them, and `text_converter.undeclared_prefixes` says
@@ -5120,10 +5109,10 @@ a build with a saved XML_FRAGMENT wrapper reads the fragments in the namespaces 
   (`JsonStringValues`).
 * **Refuses**: nothing given; a sample that is a path, attachment reference, cut-short file or broken-up text; stream
   ids without View Data or older than their feed; text that starts as JSON but isn't valid JSON, with where and why
-  (seen: a FortiOS file retyped by the agent with `\+`, profiled as key=value).
+  (e.g. a FortiOS file retyped by the agent with `\+`, otherwise profiled as key=value).
 * **Notes**: onboarding a source, `start_onboarding` profiles itself; each `profile_sample` call sends the text again,
   so the description says not to call it first.
-* **Separator sentinels** (2026-12-02): within the session's build, a field separator is read as the sentinel the
+* **Separator sentinels**: within the session's build, a field separator is read as the sentinel the
   build recorded (`BuildRecords.SEPARATOR_SENTINELS`); one not yet recorded is chosen across all the samples given and
   recorded (`SeparatorSentinels.recording`). A sample whose values hold the recorded sentinel is read with it all the
   same and named in `sentinel_warnings` (ask the user: a new sentinel needs the reader and the Data Splitter changed
@@ -5142,8 +5131,8 @@ slot · chat group build · Classes: `SurveyFeedTool`, `FeedSampling`, `RecordSp
 Samples an existing feed's streams spread over its lifetime and groups their records into kinds of event, saying
 plainly whether the feed is covered yet.
 
-**Kinds, not field sets** (decided by the user 2026-12-14, built 2026-12-15; measured: with optional fields every wide
-record was a shape of its own, the survey never covered, the doc grew 2-16 KB a record and ran out of memory at
+**Kinds, not field sets** (with optional fields, signing by field set makes every wide
+record a shape of its own: the survey never covers, the doc grows 2-16 KB a record and runs out of memory at
 about 3,000 wide records). Records are signed as before (`Shapes`, "Sample analysis"), then grouped by kind
 (`Shapes.kindOf`): a structured record by its kind key (`Operation=Set-Mailbox`, the build's kind fields else those
 named like kind fields, held kinds as `event.logger_name=x`: `KindKeys`, as the catalogue's `KindGroups`), one with no
@@ -5158,7 +5147,7 @@ fields: `Shapes.seed`) a field new to a kind. A field named like a kind field wh
 is dropped from the kind keys and its kinds merged, as before (`KindFields.valuesPerRecord`); kind fields the user or
 the tool chose are taken as chosen.
 
-**Binary data read as placeholders** (`BinaryText`, 2026-12-03, decided by the user). Wherever the tools read
+**Binary data read as placeholders** (`BinaryText`). Wherever the tools read
 records for analysis (a survey's heads, `StreamReader.readHead`; the samples of the draft, the catalogue and the
 sample check, `PartSampler` through `LineStream`, `JsonArrayStream` and `XmlRecordStream`; `fetch_events`), binary
 data written as text is replaced by a placeholder keeping what it was and its length:
@@ -5177,21 +5166,21 @@ zip/Office, gzip, zlib, Windows executable), else `unknown`. Long runs are repla
 (`BinaryText.Runs`), so a record of megabytes is held at most to 8,000,000 characters (`HELD_MOST`) and read
 whole; one still longer than the most kept once shortened is left out as before. A head is read up to 16 times its
 characters as stored (`StreamReader.HEAD_READ_FACTOR`). Lengths stay as written: `long_strings` counts a
-placeholder as the characters it stands for (`BinaryText.originalLength`) and says `binary`. Seen (2026-12-03): chat
-audit lines with multi-megabyte image data URIs were left out of samples whole, their other fields never mapped,
-and a survey whose first record was an image read none.
+placeholder as the characters it stands for (`BinaryText.originalLength`) and says `binary`. Otherwise chat
+audit lines with multi-megabyte image data URIs are left out of samples whole, their other fields never mapped,
+and a survey whose first record is an image reads none.
 
 **Kind fields.** A hint for the survey's own coverage only (its kinds, saturation and depth): the source's event
 types are catalogued by `catalogue_event_types`, which never takes them as its conditions, and the draft no longer
 makes its rules by them. For structured records (delimited, JSON, key=value) the fields that tell the shapes apart are
 chosen once for the survey (`KindFields`), from the heads the source type candidates are read from, and kept in the survey state as `kind_fields`
 (`fields`, `by`: `user` or `tool`); every part is then signed by them, rather than by the columns each part's names or
-values suggest (seen in testing: a CSV mail log's `msg_act`, chosen afresh in each part, 16 kinds from 3, never
+values suggest (otherwise a CSV mail log's `msg_act`, chosen afresh in each part, gives 16 kinds from 3, never
 covered). A field named like a kind field (`type`, `action`, `event_id`...) whose values aren't one a record, nor
 addresses or times, and which has a value in most records, is chosen without asking; one on fewer records is a
 candidate with the rest. Where none is, a field whose few values part the records into groups of different fields
 (four in five of a value's records with its commonest fields, two or more values' fields differing) is chosen
-whatever its name (2026-12-08), the records' own first, then the names inside their held values at any held depth
+whatever its name, the records' own first, then the names inside their held values at any held depth
 (spelt as the draft reads them: `message.logger`, a pair's key by itself, `pxEventType`), with those named like kind
 fields in most records beside them; a name like a kind field's only breaks ties. A qualified name (three or more identifiers joined by `.`, `::`, `/` or `$`, such as a Java
 logger's class) is a code at any length up to 200 characters, its last part shown in the form's label. Fields naming
@@ -5202,8 +5191,8 @@ field they name); without forms the call reads nothing and returns `status: need
 and the agent asks in the chat and calls again with `kind_field`. A `kind_field` other than the one kept starts the
 survey afresh (`kind_field_changed`). The head read to choose is the one the survey reads on from. An aggregated
 feed (a source type field of any reading: a field, a held value, a combination, a meta attribute) is asked no kind
-field and has none chosen over its records together (2026-11-18: 65 source types, a held reading, and only the epoch
-times they shared put to the user): `kind_fields` is `{fields: [], by: "source_types", within: <field>}`, the survey
+field and has none chosen over its records together (otherwise, with 65 source types and a held reading, only the epoch
+times they share are put to the user): `kind_fields` is `{fields: [], by: "source_types", within: <field>}`, the survey
 doc says the event types are told apart within each source type, by catalogue_event_types over the build's
 scope. A `kind_field` the user names is still kept (`by: user`). `KindFields` never offers a field named as a
 time (`time`, `timestamp`, `ts`, `date`, `*_time`, `*_ts`, `*_rt`, `eventTime`...) nor one whose values are all
@@ -5212,30 +5201,30 @@ Where no kind field is chosen, a field named like one is never signed by when it
 id, a time, a counter), by their look or their number (`not_kind_fields` in the survey state; see `Shapes`).
 
 **Settling the survey** (outside a build's sample: in a build the depth is its sample's, and none of these forms is
-shown, 2026-12-04). A stream read only in part that a call can't read deeper (past the parts a call reads,
+shown). A stream read only in part that a call can't read deeper (past the parts a call reads,
 records over several lines, or the most a call reads), once the survey has had to read it whole (given by id, or
 the feed's last), is put to the user: "Stop and accept them as read" or "Step records further in first"
-(`read_deeper` without forms; in Stroom AI's chat each stream listed above a short form since 2026-12-17, as the
+(`read_deeper` without forms; in Stroom AI's chat each stream listed above a short form, as the
 parts of the depth form are); a stop is kept as `stopped_streams` and settles it, and no hint says to raise
-`max_chars_per_stream` for it. `accept_as_is` (asked for by the user: a survey that couldn't be covered and a user
-who wanted to go ahead with a limited sample) reads nothing: the user confirms going ahead with the survey as it is
+`max_chars_per_stream` for it. `accept_as_is` (for a survey that can't be covered and a user
+who wants to go ahead with a limited sample) reads nothing: the user confirms going ahead with the survey as it is
 (in a form, or as they said in the chat: where no form can be shown, or its form couldn't be, `accept_as_is` is
-their answer, and `true` their yes once the agent was told to ask them; seen: `true` sent back for the user's yes
-asked for it again, for ever), and the state is covered as far as they chose (`accepted`) until reading on finds a
-new kind of event (decided by the user, 2026-12-01: reading on that finds nothing new leaves the go-ahead standing,
+their answer, and `true` their yes once the agent was told to ask them; otherwise `true` sent back for the user's yes
+asks for it again, for ever), and the state is covered as far as they chose (`accepted`) until reading on finds a
+new kind of event (reading on that finds nothing new leaves the go-ahead standing,
 `coverage` says so; one that finds a new kind drops it and says `go_ahead`); in a build with a sample it stops the
 sample early, which nothing undoes (see "The build's sample"). The gate on create_processor_filter (`BuildPlan.uncovered(build, streamIds)`) lets a filter over
 stream_ids the survey read whole (or stopped at) go ahead uncovered, and a build on an existing feed with no survey
-record has its `covered` step still to do (seen: the agent deleted the record to get past the gate). Streams are picked in bisection order (newest, oldest, middle,
+record has its `covered` step still to do (so deleting the record doesn't get past the gate). Streams are picked in bisection order (newest, oldest, middle,
 quarters ...) by `FeedSampling.pickSpread`, skipping those already read; with `stream_ids` exactly those streams are
 read. For each stream up to `max_parts_per_stream` parts are read with `StreamReader.readHead` (a stream of more parts
-has them chosen spread through it, its first and last among them, `PartSampler.spread`; seen in user testing: an
-OpenWebUI audit stream of 787 parts read through its first 20 only), every part chosen read to
+has them chosen spread through it, its first and last among them, `PartSampler.spread`; not, for an
+OpenWebUI audit stream of 787 parts, its first 20 only), every part chosen read to
 `max_chars_per_stream`, its own budget (never shared by a stream's parts: different parts can carry different
 sources, read breadth first); a head that is one JSON array cut by the read is read again as its whole events up to
 the same budget (`StreamReader.samplePart`), one too long to sample left out and said in `per_stream`. So is a head of
 JSON lines cut inside a line too long to sample (it holds no line end, or the cut back to its last line end dropped
-more than `maxEventChars`; 2026-12-03: chat audit lines holding multi-megabyte images read to the first image, 3
+more than `maxEventChars`; otherwise chat audit lines holding multi-megabyte images read to the first image, 3
 records of 30, with no word why): read a line at a time, each line over `maxEventChars` left out and said with its
 length and its longest string value's path (`N events over 100,000 characters left out of the sample (largest ...;
 longest string value ..., in 'messages[].files[].url'); M lines sampled`), its records' locations counting the lines
@@ -5246,8 +5235,8 @@ called CEF). Each part is split into records by `RecordSplitter` (same detection
 `Shapes` (see "Sample analysis" for how a shape is signed). Streams are read and split on the call's own workers
 (`ai.sampling.surveyWorkers`, 4 by default; 1 reads one at a time), as the user, within the call's time and stop, up to
 as many streams ahead as there are workers, and their records are added to the shapes in stream order on the call's
-thread, so the survey is the same however many read (2026-12-03: a 24-hour window of 1,000 streams read one at a
-time). The chat's Stop, an MCP client's cancel or the call's task terminated ends the wait for a worker at once (it
+thread, so the survey is the same however many read (a 24-hour window of 1,000 streams read one at a
+time is too slow). The chat's Stop, an MCP client's cancel or the call's task terminated ends the wait for a worker at once (it
 looks every 100 ms) and the workers with it: they are interrupted and waited for, none left reading once the call
 ends. A worker reads with the separator sentinels in force when it was given its stream; a stream is read again on
 the call's thread when an earlier one chose a sentinel since, so the sentinels chosen never depend on which worker
@@ -5258,13 +5247,13 @@ child task of it (`Survey stream <id>`), shown under it in Server Tasks and stop
 1 MB stream's format took about 215 ms of its read, splitting it by the format known about 30 ms. Where a part is longer than its head and its format is one record a line (delimited, JSON lines, key=value,
 CEF, CRI, unknown text, and mixed lines whose records are each one line), up to 8 windows of 250,000 characters spread to the part's end are read too
 (`StreamReader.readWindows`), their records placed where they are, so a kind of event deep in a big stream can still be
-found. Every part is read in its own format (2026-12-04, a format per source type; `SurveyFormats`, the one decision
+found. Every part is read in its own format (a format per source type; `SurveyFormats`, the one decision
 seeded from the survey state and shared with the workers): a feed whose sources write different envelopes (JSON
 arrays and delimited lines, say) has each part's records read and signed as written, never skipped for another
 format than the survey's first; the call's `format` is the first format whose records it counted (within a build's
 scope, its group's, kept from the scope's source types' envelopes), and `formats` counts each one's records where
 there is more than one (kept in the survey doc). Such a feed is processed group by group where its structured events
-are a record a line (decided by the user 2026-12-04): a group's Data Splitter splits its delimited lines and keeps
+are a record a line: a group's Data Splitter splits its delimited lines and keeps
 every other line whole (build_data_splitter's `with_catch_all`), its JSON or XML lines parsed in the XSLT, and the
 group reads its source type inside a line kept whole as the survey read it; a group mixing lines with a multi-line
 structured envelope (JSON arrays, pretty-printed JSON, XML documents) can't be one pipeline's, its parser fixed:
@@ -5272,8 +5261,8 @@ record_source_types warns, and the user splits the feed (by stream, a processor 
 upstream into separate feeds). A control character separating some parts' fields alone (NUL-separated parts beside
 JSON lines) is found from those parts and given as `readers` (`StroomInput`). Parts too short to tell their own (delimited or unknown text, fewer
 than 10 lines) are read as the line format decided over the lines together (`format_note`), and a part's lone line
-read as a header is a record where that format has no header (`SurveyFormats.asLines`; 2026-12-04, a stream's first
-part of one record was counted as none). A stream's chosen parts are read first and split after, their field
+read as a header is a record where that format has no header (`SurveyFormats.asLines`; otherwise a stream's first
+part of one record is counted as none). A stream's chosen parts are read first and split after, their field
 separators judged over them together (`StroomInput.together`), and, with no format from an earlier stream, split by
 its part of the most records' line format where they read so; fewer than 10 lines that hold that headerless
 delimited format's delimiter between as many cells are read as it, not profiled alone (`RecordSplitter`; a
@@ -5284,70 +5273,70 @@ stream with records tells the workers what later streams are split by, and wheth
 then a later part is probed (its first 1,000 characters) and, a JSON array cut by the read, read once as its whole
 events (`PartSampler`) rather than its head read first and the part read again. Outside a build's scope, a worker
 signs (`Shapes.prepare`, any signature but a text template's) and profiles (`SourceTypeProfiles.observe`) the records
-it read, merged in stream order on the call's thread, so the survey is the same however many workers read (2026-12-04:
-profiling took about 1.1 s a 3 MB stream on the call's thread). A head of lines (not a JSON array, nor XML) cut by the
+it read, merged in stream order on the call's thread, so the survey is the same however many workers read (profiling
+takes about 1.1 s a 3 MB stream on the call's thread). A head of lines (not a JSON array, nor XML) cut by the
 read inside a line too long to sample is read a line at a time, each such line left out and said, whether JSON lines
-or lines of mixed formats (review #13, 2026-12-04). A call runs within the session's query time limit
-(`queryTimeLimit`, 2 minutes), not its tool time limit (decided 2026-12-04: with 30 s a call read 15 to 20 streams of
+or lines of mixed formats. A call runs within the session's query time limit
+(`queryTimeLimit`, 2 minutes), not its tool time limit (with 30 s a call reads only 15 to 20 streams of
 3 MB). It stops reading short of that limit by a margin (`PipelineStepping.MARGIN`, 10 s, or a quarter of a shorter
-limit), so its partial results are written and returned before the call itself is cut (2026-12-11).
+limit), so its partial results are written and returned before the call itself is cut.
 
 **Coverage.** A call is `saturated` when a call with known kinds reads a full `max_streams` with nothing new (no new
 kind and, with a build, no field new to a kind; without one, new fields aren't tracked and the result says so), when
 fewer streams were left to pick than asked (the feed's last ones), or when the given `stream_ids` were all read. The
-hint says which (`FeedSampling.Covered`: nothing new, the sample read, the feed read; 2026-12-15, a sample read whole
-with every kind new had been said to have "added no new kinds"). With a build (its plan's `next` given), the hint
-leaves the step after the survey to `next` and says nothing of translating or the broad check (2026-12-18, chat 239: a
-group's survey, next `catalogue_event_types`, said to translate every kind with step_records). The
+hint says which (`FeedSampling.Covered`: nothing new, the sample read, the feed read; a sample read whole
+with every kind new is not said to have "added no new kinds"). With a build (its plan's `next` given), the hint
+leaves the step after the survey to `next` and says nothing of translating or the broad check (otherwise a
+group's survey, next `catalogue_event_types`, may say to translate every kind with step_records). The
 feed's last streams and given streams are read whole up to `ai.sampling.maxCharsPerStream` (2,000,000 characters)
 and 10,000 records a part; a feed's other streams up to 250,000 characters and 1,000 records a part. A stream read only in part is said with the parts read (`per_stream` `parts_read`), not "can't read further
 into it". A given stream, or a last stream, read only in part leaves
-the result `NOT COVERED`, never "covered" (seen in Ask Stroom AI: 334 of a stream's 1,000 records read, reported
-covered; in production a 750 KB sample read to its 108th record hid most of its kinds of event). When the cap was
+the result `NOT COVERED`, never "covered" (otherwise 334 of a stream's 1,000 records read may be reported
+covered, or a 750 KB sample read to its 108th record hide most of its kinds of event). When the cap was
 already the maximum (5,000,000), the advice is to step records further in and rely on `review_coverage` once
-processed, rather than survey again at the same size (seen: the advice looped).
+processed, rather than survey again at the same size (which would loop).
 
-**A window of time** (2026-12-02, asked for by the user: "the latest 48 hours" was taken as a spread over the feed's
-whole life, and the rare kinds those hours held were missed; eval case 142). `time_from`/`time_to` (ISO times; a date is its
+**A window of time** (so "the latest 48 hours" isn't taken as a spread over the feed's
+whole life, missing the rare kinds those hours hold). `time_from`/`time_to` (ISO times; a date is its
 start in UTC; either end may be left open) or `latest_hours` (the N hours up to the feed's newest stream, measured
 from its create time, not from now: measured from now, the latest 48 hours left out the streams at their start)
 replace the spread (`SurveyWindow`): every stream created in the window is read, oldest first, whole as a feed's last
-ones are, as many a call as its time allows, up to 1,000 (2026-12-03; it was 100 a call); a window of more than 100 is
+ones are, as many a call as its time allows, up to 1,000; a window of more than 100 is
 confirmed by the user in a form first ("over as many calls as it takes"; asked once, before any of it is read;
 refused without forms), then read call by call, each call reading on from the streams read (`skip_stream_ids`, or
 the build's survey doc; the hint says how many are left). With a build, the go-ahead is kept in the build record at once with
 the window it was given for (`survey_window_go_aheads`, by feed: `latest_hours=N`, or the `from`/`to` instants) and
 the ends it was measured to then (`ends`: `latest_hours` from the newest stream at that moment, an open `to` fixed at
 the newest stream in the window), so the window's later calls carry on without asking over the same streams, however
-many arrive since (2026-12-02, live-data review: re-measured at each call, the window slid, its oldest unread
-streams fell out, and it was still said covered); once every stream of it is read or tried the go-ahead is
+many arrive since (re-measured at each call, the window would slide, its oldest unread
+streams fall out, and it still be said covered); once every stream of it is read or tried the go-ahead is
 forgotten, and a later call of the window is measured afresh (asked about again if it holds more than 100). A
 go-ahead is kept even after a first call that kept nothing (stopped before it read a stream); another window of more
-than 100 is asked about again (2026-12-02). Streams still being written (not Unlocked) are
+than 100 is asked about again. Streams still being written (not Unlocked) are
 left out of the window, and of a spread, and counted (`being_written` in the result and in `window`; the coverage
-says how many were left out, to read once written); a later call reads them (2026-12-02: one tried while being
-received failed, was kept unreadable and never read once written). A stream of the window Stroom can't read (every
+says how many were left out, to read once written); a later call reads them (otherwise one tried while being
+received fails, is kept unreadable and never read once written). A stream of the window Stroom can't read (every
 part tried failed) is tried once, kept in the survey doc's `unreadable` with its status then (`unreadable_status`),
 and not read again while its status stays as it was; each call says them (`unreadable`, their ids; `per_stream` says
 why), apart from those read, and leaves them out of `stream_coverage`; a call none of whose streams can be read is
-said, not refused, while the window has more to read or the survey read others (2026-12-02; seen in lane 5b's
-review: left to read again, they ended the later calls in "Nothing readable"). `window` (`said`, `time_from`, `time_to`,
+said, not refused, while the window has more to read or the survey read others (left to read
+again, they would end the later calls in "Nothing readable"). `window` (`said`, `time_from`, `time_to`,
 `streams`, `read`, `unreadable` when any, `left`, `being_written` when any) and `coverage` say how far: `NOT
 COVERED: 99 of the 289 streams created in ... read, 1 unreadable; 189 left` until every one is read or tried. A
 failed read never counts towards covered, in a window or a spread: a spread's `covered: every stream in the feed has
 been read whole but the 1 unreadable (Stroom couldn't read them)`, and its saturation counts only the streams read.
 Refused: `latest_hours` with `time_from`/`time_to`; `time_from` not before `time_to` (an empty window, or one ending before it
 starts); a time that isn't ISO; a window with `stream_ids` or `find`, or, without a build, `max_streams`; no
-streams created in the window. A window holding more than the most a sample reads (`ai.sampling.surveyMaxStreams`, default 1,000; it was
-refused past 5,000) has that many read, spread evenly over its time (`SurveySamples.spread`: the first stream of each
+streams created in the window. A window holding more than the most a sample reads (`ai.sampling.surveyMaxStreams`, default
+1,000) has that many read, spread evenly over its time (`SurveySamples.spread`: the first stream of each
 of that many equal slices of it, the newest in place of the last slice's first, then, where slices held none, the rest
-spread through those left; past 10,000 streams, listed a page of 10,000 at a time and spread in memory, review #17,
-2026-12-04), and says so (`window`'s
+spread through those left; past 10,000 streams, listed a page of 10,000 at a time and spread in memory),
+and says so (`window`'s
 `streams_in_window`; `coverage`: `every one of the 1,000 stream(s) spread over the 2,345 created in ...`).
 
-**The build's sample** (decided by the user, 2026-12-03; seen in user testing: a 24-hour window of about 1,000
-streams surveyed, and the catalogue then read its newest 5 and processing 10 streams the agent picked). Every build
-has one (2026-12-04). A build's first survey call of an existing feed (no `max_streams` or window; the feed not one the
+**The build's sample** (so the survey, the catalogue and processing read the same streams, not, say, a 24-hour
+window of about 1,000 streams surveyed, the catalogue its newest 5 and processing 10 streams the agent picked). Every
+build has one. A build's first survey call of an existing feed (no `max_streams` or window; the feed not one the
 build made; more than 20 streams) asks the user which sample to read (`SurveySamples`, `Consent.chooseOrTypeEach`):
 "Streams spread over the feed's life (recommended)" (the default) or "The latest 24 hours" (ending at the feed's
 newest stream), or their own number of streams, hours, or both ("800 streams", "48 hours", "2 days", "100 streams over
@@ -5358,12 +5347,12 @@ text that is and, once this node has surveyed something, an estimated time from 
 estimate, said so). The cap recommended is as many streams as the reading budget holds (`ai.sampling.surveyBudgetMb`,
 default 1,000 MB of text) at what the survey reads of a stream (`SurveySamples.perStream`: every part it reads, up to
 20, each up to `maxCharsPerStream`, no more than the stream's average size; the parts averaged over the first three
-streams; 2026-12-04, review #14: a stream was costed as one part), at least 20, no more than the scope holds or the
+streams; not a stream costed as one part), at least 20, no more than the scope holds or the
 ceiling (`ai.sampling.surveyMaxStreams`, default 1,000). More than recommended is read as asked (the cost said); more
 than the ceiling is cut to it (`cut`). An answer naming no number is refused, nothing read. Without forms the call
 reads nothing and says the options; the agent asks in the chat and calls with `max_streams`, `latest_hours`, or both.
 A call that names the sample skips the form: `max_streams` alone, that many spread over the feed's life; a window
-(`latest_hours`, `time_from`/`time_to`), its recommended cap spread over it (2026-12-04: it read toward the ceiling), or
+(`latest_hours`, `time_from`/`time_to`), its recommended cap spread over it (not read toward the ceiling), or
 `max_streams` of them with it; never put to the user, however many streams. A feed the build made, or one of 20
 streams or fewer, has every one of its streams pinned unasked (`kind` `all`, `how` `pinned by the build...`, said
 "all the feed's streams": a feed the build made, its streams as they are at each call; a feed of few streams, those
@@ -5371,7 +5360,7 @@ there when pinned, by id, a stream arriving later being the feed's later data). 
 next call. The sample is kept in the build record at once (`survey_samples`, by feed: `kind` (`streams`, `period` or
 `all`), `how`, `streams`, `asked`, `streams_in_scope`, `recommended`, `said`, `cost`, `cut`, `stream_type`; the
 stream ids picked once, spread over the feed's life or the period; a period's `hours`, `window_key` and `ends`, the
-only stored copy of them, review #19), and the survey's later calls read only it, as many streams a call as the time
+only stored copy of them), and the survey's later calls read only it, as many streams a call as the time
 allows (up to 1,000), each to the sample's depth (as a stream named by id is read), with no form to read fewer
 streams, to read a window, to read deeper or stop there (the depth is the sample's). A call naming another sample
 (another kind, count or period) replaces it and says so (`sample_replaced`: what it was and is now; the streams read
@@ -5383,13 +5372,13 @@ nothing read, naming how to replace it (a feed the build made holds only its upl
 sampled` once every one is (`SampleGate`; a stream read only in part, for its size or parts, counts; one Stroom
 couldn't read is said and doesn't count against it; one still being written does), else `NOT COVERED: ...; 13 left:
 [...]`. A stream a part of which couldn't be split into records is read in part and short of the sample
-(`short_of_sample`, kept in the survey state until it is read again in full): it never counts as read (seen in user
-testing, 2026-12-04: a part skipped as another format was said read whole), and the hint says the survey doesn't read
+(`short_of_sample`, kept in the survey state until it is read again in full): it never counts as read (otherwise a part skipped
+as another format is said read whole), and the hint says the survey doesn't read
 it again and the user may stop the sample early. A stream the call's time cut short (a part, or windows, left) is
 still to read (`cut_short`, by stream id with how far it was read: `parts`, `records`, `windows`, `stalls`): the next
 call reads it again, and it counts once read to the depth; read again with no more of its parts, records or windows
 by two calls in a row, it is read as far as a call can (`read_as_far_as_a_call_can`, with its depth), said in the
-coverage and, as an unreadable one, not holding the gate shut (decided by the user, 2026-12-04; `CutShort`). With
+coverage and, as an unreadable one, not holding the gate shut (`CutShort`). With
 nothing left the sample is covered even when the call was stopped by its time. `accept_as_is`
 in a build with a sample stops it early: kept with the sample (`stopped_early`: `at`, `read`, `of`), so nothing read
 since, nor a stream deleted, undoes it (`coverage`: `covered as far as the user chose: they stopped the build's sample
@@ -5403,24 +5392,23 @@ most 1,500 in all (past that, one a new shape); a stream gone since drops its lo
 build (`StroomBuildFacts.combine`'s `streams`, the `stream_ids` its steps are given), and the catalogue's and
 translation's recorded sample, are the fewest streams holding every shape within the catalogue's reading budget
 (`SampleCover.within`: `ai.sampling.catalogueBudgetMb`, each stream costing its Raw Size, else measured, up to
-`maxCharsPerStream`; 2026-12-04, before at most 20 whatever their size), not the newest 10. The rarer shapes past the
+`maxCharsPerStream`; not at most 20 whatever their size), not the newest 10. The rarer shapes past the
 budget are read from their survey examples by catalogue_event_types called without `stream_ids` (given them, only
 examples in those streams), and by step_records over every location.
 
-**What the streams read cover** (2026-12-02, asked for by the user: a spread over a feed's life can land mostly on
-off-peak streams with little user activity, and nothing said so). Every call reading a feed's streams (not a build's
+**What the streams read cover** (a spread over a feed's life can land mostly on
+off-peak streams with little user activity, and nothing would say so). Every call reading a feed's streams (not a build's
 own uploaded samples, made when uploaded) gives `stream_coverage` (`StreamCoverage`): `first` and `last` (when the
 streams read were made), `days`, `hours_of_day_utc`, `records_per_stream` (`fewest`, `median`, `most`),
 `quiet_streams` (no records, or at most half as many as the busiest: the 90th percentile), `said`, and, when most of
 them are quiet, `busier_window` (`time_from`, `time_to`: the day with the most busy streams read, from the hour of its first to
-the end of the hour of its last), to survey as the user agrees. A size-weighted spread is not made (decided by the
-user, 2026-12-01).
+the end of the hour of its last), to survey as the user agrees. A size-weighted spread is not made.
 
-**Reading deeper.** The record budget is each part's own, not shared by a stream's parts (asked for by the user: a
+**Reading deeper.** The record budget is each part's own, not shared by a stream's parts (a
 source can write different data to different parts). A part of a stream to be read whole (a given stream, or a
 feed's last) is read in order from its start, three quarters of its budget, its windows the rest as a first look
-further in. A part of a line format left only in part is put to the user in a short form (`SurveyDepth`; seen in
-chat 163: a 25,000-record stream surveyed to its 10,000th record, its two rarest kinds, near its end, never seen nor
+further in. A part of a line format left only in part is put to the user in a short form (`SurveyDepth`; otherwise
+a 25,000-record stream surveyed to its 10,000th record leaves its rarest kinds, near its end, never seen nor
 classified): how far each part was read and about how many records it holds (from its size, `StreamReader.partSize`),
 with Stop here, Read 10,000 more, Read to the end (offered while the parts have at most 500,000 records left), or
 the user's own words ("another 5,000", "up to 30,000"). Read deeper, a part goes on from where it stopped, in order
@@ -5435,12 +5423,12 @@ otherwise read as that format and be skipped. The streams read only in part are 
 (`streams_in_part`, and each stream's `per_stream` entry with its records read deeper and `head_only`) until a
 later call reads them whole: a call with no streams left to pick says the survey is
 complete only once each is settled (read to its end, or the user chose to stop); otherwise it is `NOT COVERED` and
-the hint names the `stream_ids` to read further (seen in testing: a mixed-lines stream read to its 10,000th record was
-never offered deeper, a later call said the survey was complete, and its rarest kinds were found only at processing).
+the hint names the `stream_ids` to read further (otherwise a mixed-lines stream read to its 10,000th record is
+never offered deeper, a later call says the survey is complete, and its rarest kinds are found only at processing).
 
 **Fewer streams.** Fewer than 10 streams a call (a smaller `max_streams`, or fewer than 10 of an existing feed's
-streams by id) is confirmed by the user in a form, but only when the feed holds more streams than that (seen: a
-one-stream feed's user asked to agree to survey that one). With a build, the agreement is kept in its survey state
+streams by id) is confirmed by the user in a form, but only when the feed holds more streams than that (a
+one-stream feed's user isn't asked to agree to survey that one). With a build, the agreement is kept in its survey state
 (`fewer_streams`) and holds for the build, restarts included; without one, for that user, feed and count for four
 hours in this node's memory (`FewerStreams`). Streams of a feed a build made (its uploaded sample) are read as they are.
 
@@ -5449,17 +5437,17 @@ format, `SurveyDocuments` through `WriteGuard`), and an existing one is continue
 kinds and their fields known. Streams the doc names that are gone since (deleted, or no longer there) are dropped first
 (`GoneStreams`, `SurveyDoc.withoutStreams`): no longer counted as read, their examples no longer locations, and a shape
 seen only in them is surveyed again so it gets locations where the data is now (`gone_streams`, `gone_note`); the
-survey is then not covered until read again. The plan reads the doc the same way. Seen in testing: a feed's streams
-deleted part-way through a build and uploaded again; the shapes the survey knew kept locations only in the deleted
-streams and couldn't be stepped. Kinds the user chose to leave untranslated (`set_shape_handling`) are marked `handling: drop` and their
+survey is then not covered until read again. The plan reads the doc the same way. Otherwise, with a feed's streams
+deleted part-way through a build and uploaded again, the shapes the survey knew keep locations only in the deleted
+streams and can't be stepped. Kinds the user chose to leave untranslated (`set_shape_handling`) are marked `handling: drop` and their
 locations carry `expect: none`. The doc's format is stored data, so it changes only in ways a survey doc already
 kept still reads (see `SurveyDoc` under "Sample analysis").
 
 * **Arguments**: `feed` (or `stream_ids`), `stream_type` (default Raw Events), `stream_ids`, `max_streams` (1 or more,
   cut to `ai.sampling.surveyMaxStreams`; default 10 a call, or a build's sample), `skip_stream_ids`, `known_kinds`, `max_chars_per_stream` (1,000 to 5,000,000; each part's
   head, its own), `max_parts_per_stream` (1 to 20; default every part, up to 20 spread through the stream, for
-  `stream_ids` and a feed's last streams, which are read whole, else 3: seen in testing, a feed's latest streams
-  uploaded again as one stream of five parts was surveyed through three), `max_records_per_stream` (10 to 10,000), `examples_per_kind` (1 to 10,
+  `stream_ids` and a feed's last streams, which are read whole, else 3: so a feed's latest streams
+  uploaded again as one stream of five parts are surveyed through all five), `max_records_per_stream` (10 to 10,000), `examples_per_kind` (1 to 10,
   default 3, chosen to cover the kind's fields), `build`; as the user said: `kind_field`, `read_deeper` (no forms), `accept_as_is`,
   `source_type_field` (`none` for one source; `meta:<Attribute>` for a stream meta attribute, below; a reading into
   held values, below: its step `>` written `&gt;` or `&#62;` is read as `>`, the only entities so read
@@ -5470,11 +5458,11 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
   with its namespace, which the examples inherit), `saturated`, `coverage`, `per_stream` (each stream's records,
   parts, `parts_read` (a stream of several), `head_only`, `new_kinds`, `windows`, and any undecodable bytes), `quoted_newlines`, `field_name_clashes` (below), `kind_values` (each field
   naming the kind of event, up to 5, with `distinct` (its values), `left_out` (those not shown) and `values`: how many
-  records hold each of its commonest values, up to 100, over every shape; seen: a 790 KB survey regrouped by x-type
+  records hold each of its commonest values, up to 100, over every shape; so a 790 KB survey needn't be regrouped by x-type
   and x-action with jq), `kind_values_full_list` (with a build: every value is in the survey doc's Kind values
   section), `kind_values_warnings` (a field with more than 100 values: `<field>: 100 of N values shown (the rest are in the survey
   doc). Rare kinds may be among those not shown: read the full list before proposing event types.`; more than 5 kind
-  fields: those not shown named, to ask the user about or pass as `kind_field`; 2026-12-03: 25 values shown and the
+  fields: those not shown named, to ask the user about or pass as `kind_field`; not 25 values shown and the
   rest dropped unsaid), `fields_every_kind_has` (said once), `kinds` (up to 60:
   `kind` (its key), `new`, `count`, `share_percent`, `streams`, `fields` (`always: ...; sometimes: x (40), ...`,
   beyond those every kind has, at most 10 named a list), `example` up to 500 characters, `more_examples` (up to two
@@ -5485,13 +5473,13 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
   `stream_coverage` and `window` (above), `go_ahead` (the user's go-ahead lapsed). On an
   aggregated feed each kind and location also gives `source_types`: the source types its records are of (their
   source type field's values named by the scope's or registry's rows, the values themselves before there are any;
-  seen in chat 177, a SharePoint record's address used to check a messaging group's translation). With a
+  otherwise a SharePoint record's address may be used to check a messaging group's translation). With a
   build, the survey doc's details too, and on an aggregated feed `source_types` (`field`, `by`,
   `records_read_by_value` (the 20 commonest), `registry`: the call that writes it; or `aggregated: false`) and, with
   a scope, `scope` (`build`, `source_types`, `share_percent`, `records_passed_over`, `note`) and `read_again`. Or
   `status: needs_kind_field` or `needs_source_type_field` (no forms; nothing surveyed), or `needs_user`
   (`accept_as_is` without forms).
-* **Large, outside Stroom** (`SurveyOutline`, 2026-11-20; cases 36, 56, 61, 65, 66: 52k–109k): `locations` counted by
+* **Large, outside Stroom** (`SurveyOutline`; for results of 52k–109k): `locations` counted by
   stream with `step_them` (`step_records locations_from=<saved>`), then each kind without its locations and further
   examples, its example cut short, then left out with its fields; kind keys whole. Saved to `/outputs/survey_feed/<build, else feed>.json`.
 * **Refuses**: no View Data; neither `feed` nor `stream_ids`; an argument out of range (`<name> must be a whole number
@@ -5503,18 +5491,18 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
   fields of one record that are one name once white space is normalised (CSV headings `Host Name` and ` Host Name `
   or `Host  Name`, JSON keys `"user"` and `"user "`) are named in `field_name_clashes`, from the records in scope it
   read (`Record fields ['Host Name', ' Host Name '] are one name, 'Host Name', once white space is normalised; ...
-  The draft asks the user to rename one of each, or stop.`; `FieldNames.clashesOf`, `NameClashes.surveyNote`;
-  decided by the user 2026-12-13). It asks nothing: draft_translation_mapping asks rename or stop. Stops
+  The draft asks the user to rename one of each, or stop.`; `FieldNames.clashesOf`, `NameClashes.surveyNote`).
+  It asks nothing: draft_translation_mapping asks rename or stop. Stops
   between streams and parts when its thread is interrupted (`The survey was stopped: the call was cancelled.`), and
   at the session's time limit for a call returns what it has read as `NOT COVERED YET: this session's time limit for a
   call (...) stopped the survey after N of the M streams picked ...`, the survey doc keeping it. Every stream read is
-  audited. A delimited field may be any length (seen: one 250,000-character URL query stopped a whole part being
+  audited. A delimited field may be any length (so one 250,000-character URL query doesn't stop a whole part being
   surveyed).
 
 **Aggregated feeds.** With a build, the heads of the first 5 streams picked (spread over the feed's life) are also
 read for a source type field, 4,000 records between them by default (`max_streams` and `max_records_per_stream`
 read more, as the user asks; the table before the form, shown again over the wider reading, and
-`candidates_read_from` say what was read). In a build's sample (decided by the user, 2026-12-04) the heads are of as many of its streams as 5% of its
+`candidates_read_from` say what was read). In a build's sample the heads are of as many of its streams as 5% of its
 reading budget (`ai.sampling.surveyBudgetMb`) holds at what a head costs (the first part's size up to the most read of
 a part, averaged over 3 streams), at least 3, spread over the sample (`SurveySamples.candidateStreams`), 4,000
 records still shared; the table says its values are an indication only and that every value found is put to the user
@@ -5522,7 +5510,7 @@ before the source types are recorded (no offer to read more first) (`SourceTypeF
 their fields or their message's format or template, each value holding kinds of event of its own (a kind field's
 values are each one shape, so a kind field isn't taken); hosts, users, sessions and messages never, addresses and
 times by their values. Chosen by values and shapes alone, never by a product's names. A candidate is put to the user
-in a table shown before a short form (`SourceFieldForm`, decided by the user 2026-12-17): the table has a row a
+in a table shown before a short form (`SourceFieldForm`): the table has a row a
 candidate, `| Field | Values (share of N records) | Told apart by |` (the commonest 4 values with their shares and
 `+n more`; a held reading's formats and records with no value; a pair's pairs, why it is offered and its proposed
 source types), then `Read from <what was read> so far.` and an indication-only, read-more or what-follows line. In
@@ -5550,17 +5538,17 @@ kinds of event (an event type, action, operation, `SourceTypeFields.mayName`) is
 is counted by its value (`SourceTypeProfiles`: records, bytes, days, streams, message formats and parse failures,
 fields, shapes, kinds, levels, signals). A record's message is a field named like one (`message`, `msg`, `body`...)
 at any depth, else its longest free-text field of its own: free text inside an object it holds (a mail's body, a
-chat message's content) is a payload, not its message (`SourceTypeFields.messageField`, 2026-12-05, chat 211: audit
-records' mail and chat bodies profiled as their messages, "xml html", parse failures, heartbeat words); the result's
+chat message's content) is a payload, not its message (`SourceTypeFields.messageField`; otherwise audit
+records' mail and chat bodies are profiled as their messages: "xml html", parse failures, heartbeat words); the result's
 `source_types` gives the field and the records read of each
 value, and names `record_source_types`. A survey with no build notes a likely field (`aggregated_feed`) and offers an
 assessment build (`no_build`). A build that then translates the feed whole, with no source type group, keeps the values
 the survey read with its mapping, and its XSLT logs a value outside them once a stream (`build_translation_xslt`, a
 feed translated whole).
 
-**Another source type field given** (decided by the user, 2026-12-07; seen in external testing: switched from
-`event.logger_name` to `event.appender_ref` once the sample was read, the field was ignored and the old scope and
-group stood). A `source_type_field` other than the one the survey keeps (`SurveyFeedTool.sourceTypeFieldChanged`: by
+**Another source type field given** (otherwise, switched from
+`event.logger_name` to `event.appender_ref` once the sample is read, the field is ignored and the old scope and
+group stand). A `source_type_field` other than the one the survey keeps (`SurveyFeedTool.sourceTypeFieldChanged`: by
 its spelling, any case, `.` and `>` alike, a bare name the same as a kept field ending in it; `none` for a kept field,
 a field for a kept `none`) starts the survey afresh under it, as another kind field does, even where every stream of
 the sample was read: the source types counted by the old field and its scope go, the census reads the sample under
@@ -5570,10 +5558,10 @@ start (the source type census first). The source types counted by the old field,
 longer apply: record_source_types lists the new field's source types and the user chooses the build's group
 again.`
 
-**A source type read inside a held value** (decided 2026-11-17, built 2026-11-18). The source type field may be a
+**A source type read inside a held value**. The source type field may be a
 reading (`SourceTypeReading`): a field, then `>` into the structured data its string value holds (`HeldText`: JSON,
 encoded once or twice; XML; an RFC 5424 or RFC 3164 syslog header's `host`, `app`, `message`; two or more pairs,
-`key=`, `key = ` or `key: `, a key's value read by the pair scanner's regexes where it is first written (2026-12-02);
+`key=`, `key = ` or `key: `, a key's value read by the pair scanner's regexes where it is first written;
 else text, never read), its format told per record, then `.` into its objects or elements
 (`event>payload.logger_name`), at most three held values deep (`event>payload>inner>@n`). A step's names read whichever
 format the record holds (a JSON key, an XML element below the root by local name, a key=value key, a syslog field);
@@ -5591,9 +5579,9 @@ each held candidate's formats and its records with no value; without forms each 
 (refused saying why), its fields spelt as the records spell them, and refused when it reads no value from any record
 read (naming the held formats seen). Of readings tried in turn, one naming a field none of the records read has is
 kept as given, so long as another is theirs: a feed of several envelopes names its source type per format
-(`sourcetype | LogType`, 2026-12-04). A bare or dotted name the records don't have themselves (`appender_ref`,
+(`sourcetype | LogType`). A bare or dotted name the records don't have themselves (`appender_ref`,
 `event.appender_ref`, with `event` a JSON string) is the held reading the records do have (`event>appender_ref`),
-or, where it could be several, refused naming them (2026-12-04). Each source type keeps the envelope formats its
+or, where it could be several, refused naming them. Each source type keeps the envelope formats its
 records were read in (`envelopes`; its format the commonest), and where the feed's differ the result's
 `source_types` gives `formats_by_value`. Records with no value are the `(no value)` row's (`record_source_types`).
 
@@ -5615,7 +5603,7 @@ records spell it, and refused where it reads no value from any record read.
 
 **A stream meta attribute as the source type field.** `source_type_field=meta:<Attribute>` (on its own, never
 among readings tried in turn or a combination's part, which a group's XSLT can't read), offered by the form only where
-format-backed (`SourceTypeHeaders`, decided by the user 2026-12-18: a feed may take several kinds of log, each in its
+format-backed (`SourceTypeHeaders`: a feed may take several kinds of log, each in its
 own format, told apart only by a part's header): the parts of the streams whose heads were read, up to 60 spread
 through each, have their meta read, and where a header could be one (carried by nine parts in ten, two values or
 more, each held by two parts on average, short names: not a constant, a receipt id or a time) the start of each
@@ -5666,11 +5654,11 @@ gives `source_type`, `match`, `found`, `records_found`, `streams_read`, `records
 found) and the row's `profile` now; the hint says, plainly, where they were found, that the streams given held none,
 to call again to carry on (time out, or older streams left), or that none was found and the source type may not have
 arrived yet. `record_source_types` offers it for rows the survey hasn't met (`unseen_source_types`). With the build's
-sample, `find` still reads outside it (decided by the user, 2026-12-04): `outside_sample` names the streams read that
+sample, `find` still reads outside it: `outside_sample` names the streams read that
 aren't the sample's, and neither the sample nor its gate changes (a stream read for one row isn't read as sampled for
 the group, `SampleGate.readForGroup`; nor is it the group's survey for the plan's surveyed step).
 
-**The source type census (2026-12-04).** In a build with a sample, once the source type field is confirmed (or kept)
+**The source type census.** In a build with a sample, once the source type field is confirmed (or kept)
 and until the build's group is chosen, a call reads no shapes, kinds or profiles: it reads the whole sample at the
 survey's depth (each part's head as the survey splits it, up to 20 parts, and the windows further in where the survey
 reads them), only far enough into each record to read the field (held readings and meta attributes included),
@@ -5687,7 +5675,7 @@ sample for it alone (the scope's records; the others counted by source type and 
 seen in fewer than 20 records, or in one stream of at least 5 read (`SourceTypeCensus.rare`). Streams still being
 written don't hold the census back (they are read once written, by the group's survey).
 
-**Profiles before the group (2026-12-04).** The census keeps the first 5 records of each value where it found them
+**Profiles before the group.** The census keeps the first 5 records of each value where it found them
 (`census.values.<value>.locations`: `stream`, `part`, `record`, as shape locations give them, kept for the catalogue's
 rare-value examples later). Before the user chooses the group, the source types are profiled with the survey's own
 profiling (fields, shapes, kinds, levels, signals, suggested category and confidence): the records of the first form's
@@ -5697,17 +5685,17 @@ records, the rarest first, each part read once (`SampleStreamTexts.readRecords`)
 `before_group` in the survey state's `source_types` and replaced by the group's (or the whole feed's) own survey
 (`SourceTypeProfiles.merge`).
 
-**The whole feed (2026-12-04).** `whole_feed=true` (the user chooses to translate an aggregated feed whole, in no
+**The whole feed.** `whole_feed=true` (the user chooses to translate an aggregated feed whole, in no
 source type group) is kept with the source type field (`source_types.whole_feed`: `by`, `at`). The census still
 comes first; once it is complete, the same call reads every record of the sample with no source type scope, as before
 the census, and processing filters nothing by source type (values never seen go to the catch-all and are logged).
 The plan's `source_types` step is then not needed, and `surveyed` is done once the whole sample is read.
 
-**The survey doc stays in its build.** Promotion leaves a build's survey doc in the workspace (decided 2026-11-13;
-nothing asks where it goes), so a later build or survey of the feed starts its survey afresh; a later build still
+**The survey doc stays in its build.** Promotion leaves a build's survey doc in the workspace (nothing
+asks where it goes), so a later build or survey of the feed starts its survey afresh; a later build still
 finds the source type registry beside the feed. A survey doc an earlier version promoted beside a feed is ignored.
 
-**Many feeds and pre-processors (2026-11-25).** A single line holding one JSON object is JSON lines
+**Many feeds and pre-processors.** A single line holding one JSON object is JSON lines
 (`SampleProfiler.profileJson`; it was read as delimited). For a translation fed by a pre-processor (described in
 place or copied), records are read at the translation's input (`TranslationInputs`, stepping to that element), the
 survey state saying `read_at: translation_input`; a raw survey made before that choice is stale and surveyed again
@@ -5720,7 +5708,7 @@ Processing · write · checks View and Edit · confirms itself · chat group bui
 `BuildPlan`
 
 The plan's `source_types` step for an aggregated feed. Where the survey holds a source type census of the build's
-sample (decided by the user, 2026-12-04; survey_feed's "The source type census"), the step waits for it: refused,
+sample (survey_feed's "The source type census"), the step waits for it: refused,
 nothing written, until it is complete (naming how far it has read and `survey_feed build=... feed=...`); then the
 values are the census's (with any the survey's own counts hold that it didn't, as `find` reads), its no-value records
 the `(no value)` row's, and each row's profile has the census laid over it (`SourceTypeCensus.overlay`: `records_read`,
@@ -5731,7 +5719,7 @@ hint asks the agent to point them out. Each row says what its profile rests on (
 cell: `security audit (high; profiled from 5 of 14 records, 1 stream(s))`, or `- (not profiled)`), and a line under
 the table says how many values weren't profiled past `ai.sampling.censusProfiledValues`.
 
-**Rows of another source type field** (decided by the user, 2026-12-07). Where the registry's `field` is not the
+**Rows of another source type field**. Where the registry's `field` is not the
 field the survey keeps now, its rows, scope and who chose the field are left out (`RecordSourceTypesTool.withoutRows`;
 its feed-wide settings, System Name, Environment, modules and indexing, are kept): the table, the scope form and the
 registry are the new field's, written afresh (no row `new`), and every result of the call says so first in
@@ -5742,8 +5730,8 @@ build recorded under the old field is not kept, so the scope form is asked again
 Rows come from the values the survey counted: a value each,
 or, where the values are many structured ones or share containers (paths, URLs, dotted names), anchored patterns a
 container, narrower before wider, a common root's own values kept as rows of their own; patterns are put to the user
-(`Use these patterns` / `One source type per value`; in Stroom AI's chat the rows in a table above a short form
-since 2026-12-17, not numbered in it). Where the values are lists (at least two, and 30% of them, hold
+(`Use these patterns` / `One source type per value`; in Stroom AI's chat the rows in a table above a short form,
+not numbered in it). Where the values are lists (at least two, and 30% of them, hold
 one of `,` `;` `|`, the commonest; their items repeat across values; at most 40 items, each at most 80 characters),
 a list-member row an item is proposed instead, the rarest item first (a list holding a rare and a common item is the
 rare one's), an item no value reaches first left out, and put to the user (`Use these list items` / `One source type
@@ -5780,18 +5768,18 @@ confidence, examples; and `rests_on` (`not seen in the N records read`, `from on
 source types were read in more than one envelope format, each profile gives its `envelope` (its records' commonest),
 shown first in the table's and the scope form's formats (`delimited envelope; json`). A group chosen of source types
 whose envelopes are all a record a line (delimited, text, syslog, key=value, JSON lines, one-line XML, mixed lines)
-is written with no warning: one Data Splitter carries them (decided by the user 2026-12-04: structured events in a
+is written with no warning: one Data Splitter carries them (structured events in a
 mixed feed are one a line). A group mixing such lines with a multi-line structured envelope (a JSON array or wrapping
 object, an XML document, XML fragments written over several lines: `envelope_multi_line`), or two such structured
 envelopes, is written with a `warning` (also leading the hint): one pipeline can't parse them together, as a
 pipeline's parser is fixed; make them separate groups, and where a stream holds both kinds, split the feed first (by
 stream, a processor filter on stream metadata, or upstream into separate feeds). The first call returns
-`needs_review` with the table (shown by Stroom AI's chat itself; another client's agent shows it; since 2026-12-18 its
+`needs_review` with the table (shown by Stroom AI's chat itself; another client's agent shows it; its
 Formats a record format first, e.g. `JSON lines; message: syslog`, said once above it where all alike, and its Status
 the registry's earlier decisions, left out on a feed's first build), its `review_id`
 and the rows as confirmed; called again with `reviewed`, those rows
 and `group` (the name the agent suggests), the user chooses in a form which source types go in the build's source type
-group and what it is called (decided 2026-11-13: one source type group a build, any number of source types). The form
+group and what it is called (one source type group a build, any number of source types). The form
 (plain text): "Which of feed 'x''s source types go in this build's source type group? A build makes one group,
 translated by one pipeline. ... Those you leave out are parked for a later build." (and, where the registry has
 groups, "Naming an existing group (...) adds them to it."), one list to tick, "Source types to put in the group"
@@ -5800,10 +5788,10 @@ to start; one field however many source types, so 65 of them fit, where a yes/no
 and one text field, "What is the group called?", filled with the suggested name, which the user keeps or changes
 (left empty, the suggestion stands). A scope form that still can't be shown (too large, or the client couldn't show
 it) says so in the `needs_user` hint, and the next call takes `scope=` and `group=` as the user said them in the chat
-(`Consent.takesChatAnswer`), never asking the form again (decided by the user, 2026-11-18). The patterns' and list
+(`Consent.takesChatAnswer`), never asking the form again. The patterns' and list
 items' forms take their answer whole (`Use these patterns`, `One source type per value`, or `use`/`exact`, any
 case): other words, such as a question, are put to the agent to answer, the question then answered in the chat
-(`patterns=`), never by a word they hold (seen in testing: a question saying "pattern" taken for using the patterns).
+(`patterns=`), never by a word they hold (so a question saying "pattern" isn't taken for using the patterns).
 The patterns' and list items' forms name the first five rows and how many more ("And 60 more (all are in the table
 shown in the chat)."). A call with forms and no `group` is refused before
 anything is asked. The name matching an existing group's (any case) is that group's: the source types join it (its
@@ -5811,13 +5799,13 @@ pipeline and output feed, when `build_translation_xslt` builds it; a promoted on
 said in `joins`; with none chosen, the build changes that group alone (without forms, `scope=[]`, an explicit empty
 list, with the group's name; ignored where forms are shown). Where every source type is translated or dropped
 already, no form has anything to offer: a call naming an existing group changes it as it says (its `dropped`, its
-`reason`), forms or not, its `scope` naming only that group's own source types (decided by the user, 2026-12-15;
-was `needs_user`, "No form can be shown", over and over). A dropped source type leaves its group's scope. A new group with no source type chosen is
+`reason`), forms or not, its `scope` naming only that group's own source types (not
+`needs_user`, "No form can be shown", over and over). A dropped source type leaves its group's scope. A new group with no source type chosen is
 refused, as is a group named `common` or `helpers` (any case: its `<feed> <group> V1.0` would read as the feed's
 shared modules', `<feed> - Common` and `<feed> - Helpers`; also refused by build_translation_xslt). The scope's `source_types` are the group's: those it translates already, and those chosen. Every source type offered is then `parked` (the
 scope's saying so, naming its group; none is `translated` until its group is built; the rest with the user's reason,
 else "left for a later build"), `dropped` only by `dropped` with `drop_reason`, never one the user ticked in the scope form
-(its answer stands, said in `not_dropped`; seen in eval case 112, 2026-12-17); the scope (`build`, `group`,
+(its answer stands, said in `not_dropped`); the scope (`build`, `group`,
 `source_types`, `by`, `at`) is kept in the registry and the survey state, the survey's with the
 rows it was chosen by (`SourceTypeScope`), and the build's tools then read the feed through it (survey_feed,
 catalogue_event_types, draft_translation_mapping, build_translation_xslt's sample check, review_coverage). A scope
@@ -5830,19 +5818,18 @@ field, the feed's Environment and default System Name (as given, else the regist
 `system`), the feed's `modules` (helpers, common module), its shared `indexing` and `indexes` (`draft_index_mapping`,
 `promote_build`), the build's `scope`, and each row's match, System Name, status, decision, group, `group_xslt`,
 pipeline, output feed, `references`, profile, and the documented event types another group's documented search
-found under it (`documented_event_types`, 2026-12-05: see catalogue_event_types). A registry recorded again (a later
+found under it (`documented_event_types`: see catalogue_event_types). A registry recorded again (a later
 build) carries all of these over. Its account names each status's source types, a parked or dropped one's with its
 reason (`Parked: A, B (left for a later build).`); a census row's Records cell is the census count (`29.5% (1764 of
 the 5986 records in the census of the build's sample)`), never an estimate below it, and its Message and Top kinds
 cells say what they count where fewer records were profiled (`of 1037 profiled: ...`); its Indexes section says of a
-translated group with no index recorded yet that its index is recorded when its build is promoted (2026-12-05, chat
-211). build_translation_xslt fills a registry with no Environment from the one the user gave the build
+translated group with no index recorded yet that its index is recorded when its build is promoted. build_translation_xslt fills a registry with no Environment from the one the user gave the build
 (`BuildRecords.system`). The review is bound to the table (`Consent.wasReviewed`): other rows, or changed profiles, show it again.
 Once the build's scope is recorded, a call that leaves it as it is shows neither the table nor the scope form, but
 writes the registry again and says the scope stands: its rows come to the registry's
 (rows it leaves out kept; exact-value rows in any order, as their order matches no record differently), it names the
 recorded group or none (any case: no rename to confirm), no `remove`, `dropped` naming only source types dropped
-already, and `scope`, if given, coming to the same source types (seen in chats 178 and 182: the scope form asked again
+already, and `scope`, if given, coming to the same source types (rather than the scope form asked again
 and answered the same, for repeated calls). Another group name is a rename the user
 confirms; other rows, or pattern and list rows in another order, are reviewed again; other source types ask the
 scope form again.
@@ -5851,7 +5838,7 @@ scope form again.
   the user says), `remove` (rows to remove, by name, on the user's word), `patterns` (no forms, or its form couldn't
   be shown: `use` or `exact`), `group` (the group's name: the suggestion the form shows, or, without forms, the
   user's), `scope` and `reason` (no forms, or the scope form couldn't be shown; `scope=[]` with an existing group's
-  name changes that group alone), `dropped`, `drop_reason`. No System Name or Environment (from 2026-12-13): they
+  name changes that group alone), `dropped`, `drop_reason`. No System Name or Environment: they
   are asked once in the draft's EventSource form, and the registry takes them from the build's answers (an older
   registry's kept where the build gave none).
 * **Returns**: `status: needs_review` (`feed`, `field`, `table`, `review_id`, `rows`, `to_confirm`, `hint`); `status: needs_user`
@@ -5864,8 +5851,8 @@ scope form again.
   `chosen_by: user` and, first in the result and first in its hint, `user_chose`: what the user chose, said plainly,
   with how it differs from the agent's suggestion ("The user chose in the form: source types [ExchangeOnline,
   MicrosoftTeams] in group 'Messaging' (you suggested group 'Azure Audit' and source types [...]). Don't ask them
-  again."), or "as you gave it from the chat" without a form; seen in chat 183, where the agent, given `chosen_by`
-  and a hint in a result saved to the workspace, said it saw no form and asked the user again.
+  again."), or "as you gave it from the chat" without a form; otherwise an agent, given `chosen_by`
+  and a hint in a result saved to the workspace, may say it saw no form and ask the user again.
 * **Refuses**: no `feed`; another build open on the feed (one open build per aggregated feed, under
   `start_onboarding`); no source type field known (`survey_feed` first); no values counted; a row that is neither
   `name = value`, `name ~ ^pattern`, `name ∈ item` (`name in item`) nor `(no value)`; rows that can't be used (`These rows can't be used: ...`); a patterns answer
@@ -5882,19 +5869,18 @@ Processing · write · checks View and Edit on the build's survey doc · confirm
 Records in the build's survey doc that some kinds of event are left untranslated on purpose (`drop`, with the user's
 reason) or no longer are (`translate`). Called first, it gives back the kinds as a table (`# | Kind of event |
 Records | Share`, status `needs_showing`: Stroom AI's chat shows it itself, another client's agent shows it); called
-again with `confirm: true`, the user confirms in a short plain form that refers to it (asked for by the user: the
-kinds had run together in the form's message, cut short). In Stroom AI's chat the first call shows the table there and
-asks the form at once (2026-12-16).
+again with `confirm: true`, the user confirms in a short plain form that refers to it (otherwise the
+kinds run together in the form's message, cut short). In Stroom AI's chat the first call shows the table there and
+asks the form at once.
 Afterwards `survey_feed` marks those kinds and gives their locations `expect: none`, and `step_records` counts such a
 record clean when it produces no Event (and flags it if it does). The translation still needs a drop rule for them,
 so they don't reach the "no mapping matched" warning: the `hint` points to the catalogue (`catalogue_event_types`,
 `op: add` with `drop: true`, a short label as `type_id` and `recognised_by`), whose drop rules the translation drafted
-from it carries; to the mapping (an events rule with `drop: true`) only where the build has no catalogue (decided by
-the user, 2026-12-15).
+from it carries; to the mapping (an events rule with `drop: true`) only where the build has no catalogue.
 
 * **Arguments**: `build`, `feed`, `kinds` (each as survey_feed's `kinds` give it, or its pairs, `Operation=Send`, a
   pair several kinds hold naming them all, each shown in the table; or text found in exactly one key, e.g.
-  `loggerName=org.jgroups`; 2026-12-15), `handling` (`drop` or `translate`), all required; `reason` (required for `drop`);
+  `loggerName=org.jgroups`), `handling` (`drop` or `translate`), all required; `reason` (required for `drop`);
   `confirm` (true once the table is shown).
 * **Returns**: without `confirm`, `status`, `table` and `hint`; with it, `feed`, `handling`, `kinds` (the kinds
   resolved), `left_untranslated` (every dropped `kind` with its
@@ -5913,9 +5899,9 @@ Creates a feed in the build folder under the name the agent proposes; the user c
 form itself (`Consent.Request.withEditable`), so the agent should call this rather than ask for the name in the chat.
 A corrected name is checked as the proposed one was. Before anything is asked, a feed of the name already in this
 build is returned as it is (`existing: true`: an agent's retry carries on with it), and a feed of the name anywhere
-else is refused saying where (seen: Stroom refused the duplicate only after the user had confirmed, as a bare 500).
-A feed differing only in case is refused too (`BuildFeeds.refuseCaseTwin`; seen: a sample filed under an earlier
-spelling, and the agent spent the session looking for a second feed). Stroom's feed-name rule is applied at create; a
+else is refused saying where (otherwise Stroom refuses the duplicate only after the user has confirmed, as a bare 500).
+A feed differing only in case is refused too (`BuildFeeds.refuseCaseTwin`; otherwise a sample may be filed under an earlier
+spelling, and the agent spend the session looking for a second feed). Stroom's feed-name rule is applied at create; a
 rejected name comes back with the rule (`Stroom rejected the feed name: ... Propose a name that matches the pattern
 shown.`).
 
@@ -5942,8 +5928,8 @@ named in the registry, with nothing made (refused if it holds anything but Event
   show them; they are never the build's samples), and `next`. A test feed gives `test_feed: true`, `works_from` and a
   hint; a group's output feed `group`, `source_types` (the rows now naming it) and a hint.
 * **Refuses**: a missing `build` or `name`; a name taken elsewhere or a case twin; on existing data without
-  `user_samples` or `test_feed` (`BuildFeeds.worksFromMessage`; asked for by the user after an agent onboarding an
-  existing feed uploaded workspace files instead); `test_feed` in a build that works from no existing feed; `group`
+  `user_samples` or `test_feed` (`BuildFeeds.worksFromMessage`; so an agent onboarding an
+  existing feed doesn't upload workspace files instead); `test_feed` in a build that works from no existing feed; `group`
   in a build with no source type registry, naming no group of it, or a group whose Events go into the feed's (`only
   a group the user gave an output feed of its own has one`); the form declined.
 * **Notes**: up to 50 of a name's earlier streams are looked at for the note.
@@ -5965,13 +5951,13 @@ only a feed made for the user's own sample files. Three ways:
   then stored as the data browser's Upload stores it (`DataService.upload`). The receipt id is read back from the
   stream's receipt headers.
 * **A workspace file** (`workspace_file`, a file in `/outputs/` or `/attachments/` of the session's workspace, in a
-  chat or over `/mcp`; decided by the user 2026-12-10): read by the server, so its text never passes through the
+  chat or over `/mcp`): read by the server, so its text never passes through the
   model, then sent as `sample` is, with its checks (`SampleTexts.checkSample` as `workspace_file`, the refusal for a
   feed whose samples are files), named by its file name and refused past `maxUploadMb` (text given as `sample` has
   no such limit). Only the session's own workspace: `WorkspacePath.parse` refuses `..`, a backslash, a percent sign
   and anything outside its small character set, and its paths name rows of the session's workspace, never files on
-  disk; another area (`/memories/`, `/documents/`, `/tabs/`) or a folder is refused. Seen 2026-12-10 with a local
-  model: in a chat only `$workspace:` expansion could send such a file, and only as `sample`.
+  disk; another area (`/memories/`, `/documents/`, `/tabs/`) or a folder is refused. Without it, in a chat
+  only `$workspace:` expansion could send such a file, and only as `sample`.
 * **Files** (`files`, paths on the user's disk, any size): nothing is sent now. Each file gets a curl command (bash and
   PowerShell) for the user's terminal that posts it whole to `/mcp/upload/<id>?file=<name>` as the user, with their
   API key from `$STROOM_API_KEY` (never in the chat or the command). What is waiting is held in the database
@@ -5984,8 +5970,8 @@ only a feed made for the user's own sample files. Three ways:
   (`sample_files`), after which text is refused for it.
 
 Files exist because a model's file reader cuts text (VS Code's `read_file` cuts a line at 2,000 characters: a 755 KB
-one-line JSON file arrived as three records, the last completed with made-up values; another agent uploaded 2 of each
-file's 985 records).
+one-line JSON file can arrive as three records, the last completed with made-up values, or only 2 of each
+file's 985 records be uploaded).
 
 * **Context data** (`context` with `sample`, or `parts` = `[{sample, context}]`; only when the user gives it or asks
   to enrich from it): the parts are packed as Stroom's receipt takes data with child streams, a zip of `NNN.dat` and
@@ -5995,8 +5981,8 @@ file's 985 records).
   `propose_context_lookup`.
 * **Arguments**: `feed` (required), `sample`, `workspace_file` or `files`, `context`, `parts`, `headers` (extra receipt headers,
   readable with `stroom:meta()`), `stream_type` (Raw Events, or Raw Reference), `effective_time` (reference data; default
-  `2000-01-01T00:00:00.000Z`, so it covers sample events uploaded before it; seen: without one a reference upload took
-  effect after the events, whose lookups then found nothing).
+  `2000-01-01T00:00:00.000Z`, so it covers sample events uploaded before it; without one a reference upload takes
+  effect after the events, whose lookups then find nothing).
 * **Returns**: text: `feed`, `receipt_id`, `stream_id`, and what was sent, with `next`; or `stream_id` absent and a
   hint when the stream isn't visible yet (it is looked for once, not polled). Files: `feed`, `expires_in_minutes`,
   `max_mb`, `commands` (per file `file`, `bash`, `powershell`), and a hint (run each exactly as given; on Windows
@@ -6005,17 +5991,17 @@ file's 985 records).
   `parts`, in a session with no workspace, outside `/outputs/` and `/attachments/`, not a valid workspace path (`..`
   among them), missing, empty, over `maxUploadMb` or not UTF-8 text; no Import Data (checked first); a sample that isn't sample
   data; a path no command can carry safely (`FeedUploads.checkPaths`); a feed not in a build, or not one for samples;
-  text for a feed whose samples are files (seen: the terminal command failed and the agent uploaded two records of
+  text for a feed whose samples are files (otherwise, where the terminal command fails, an agent may upload a few records of
   each file as text); `files` while the MCP endpoint is off or the user lacks Use MCP Tools (the user then uploads in
   Stroom); too many command sets waiting; Stroom's receipt policy rejecting or dropping the data (`Stroom's receipt
   policy drops data for feed ...: nothing was stored`).
-* **Notes**: no command for Stroom's datafeed is ever given, as the agent has no token for it (seen: an agent ran
-  such a command three times from its own terminal). Each file post is logged on the node that takes it (who, file,
+* **Notes**: no command for Stroom's datafeed is ever given, as the agent has no token for it (otherwise an agent may run
+  such a command from its own terminal). Each file post is logged on the node that takes it (who, file,
   feed, stream).
 
 ### `compare_feeds`
 
-For a build of several feeds (decided with the user 2026-11-25): after every feed is surveyed, compares their
+For a build of several feeds: after every feed is surveyed, compares their
 surveys (`FeedShapeComparison`: formats, fields only some feeds have, kinds of event only some show, time zones
 seen; from the survey signatures and timestamp formats alone), gives each feed's volume and dates
 (`FeedOverviews`, `FeedVolumes`; dormant when its own last stream is over 30 days old), and finds AGENTS rules the
@@ -6041,7 +6027,7 @@ only its build · chat group build · Classes: `CatalogueEventTypesTool`, `Catal
 `CatalogueSample`, `CatalogueSeed`, `CatalogueOrder`, `TellingFields`, `TypeIds`, `CatalogueDiff`,
 `DocumentedMatches`)
 
-**A catalogue of an old source type field** (decided by the user, 2026-12-07). Each call first drops from the
+**A catalogue of an old source type field**. Each call first drops from the
 build's source notes every catalogue (its group's entry) whose `scope.source_type_field` is set and is not the field
 the build's survey keeps now (`CatalogueNotes.dropRecordedUnderOtherFields`): its event types and drop rules were told
 apart by the old field's values, and it was offered back as another group's (`other_groups`). A catalogue recorded
@@ -6051,7 +6037,7 @@ recorded under the old source type field '<old>' (group '<group>') was dropped: 
 and N more. Their records were told apart by the old field's values; propose the event types again for the build's
 source types by '<new>'.` (at most 10 TypeIds named).
 
-Replaces classify_kinds (DESIGN.md, Event type catalogue, built 2026-11-19). Before the translation is drafted, the
+Replaces classify_kinds (DESIGN.md, Event type catalogue). Before the translation is drafted, the
 source's **event types** are catalogued: what types of event it writes, what each means, and how a **record** of each
 is **recognised**. The agent proposes them from the evidence and what it knows of the product; the tool checks every
 proposal mechanically against every sampled record of the build's scope; the user confirms them. The tool holds no
@@ -6059,23 +6045,23 @@ product knowledge: what a product writes is the agent's, kept as data in the sou
 record could be read says why in place of "no record has the field" (`CatalogueSample.unread`, e.g. "the sample is
 not XML a parser could read").
 
-**Over the survey as it is** (2026-12-02, `InputDigests`): a catalogue confirmed (`status: confirmed`) records the
-survey's kinds of event it was confirmed over (their digest, and since 2026-12-07 the kinds themselves); once the
+**Over the survey as it is** (`InputDigests`): a catalogue confirmed (`status: confirmed`) records the
+survey's kinds of event it was confirmed over (their digest and the kinds themselves); once the
 survey finds new ones that nothing in it recognises, the plan's `catalogue` step is to do again (`next.why` names
 them, and says confirm=true re-checks; only the kinds nothing recognises go back to the user, in the catch-all's
 form), and build_translation_xslt waits for it, until it is confirmed again. New kinds an event type or a drop rule
-takes (or the catch-all was confirmed for) leave it confirmed (2026-12-07, decided by the user;
-`InputDigests.catalogueReopened`, `NewSurveyKinds`): judged with no stream read, from the survey's own examples of
+takes (or the catch-all was confirmed for) leave it confirmed
+(`InputDigests.catalogueReopened`, `NewSurveyKinds`): judged with no stream read, from the survey's own examples of
 each new kind, read as the catalogue reads its records (the reading its calls were given, else the one kept with the
 build's translation, else the draft's of the survey's examples; the build's Data Splitter, else the draft's) and
 checked against it; a kind with no example kept, or none read, counts as nothing recognising it. The check groups
 the examples by kind value as it kept the catch-all's (`KindGroups`, by the survey's kind fields), so a survey shape
-that is another combination of a confirmed kind's fields is recognised (2026-12-14). A catalogue whose kinds weren't
-kept reopens on any new kind, as before. The steps after a reopened catalogue's that are done keep
+that is another combination of a confirmed kind's fields is recognised. A catalogue whose kinds weren't
+kept reopens on any new kind. The steps after a reopened catalogue's that are done keep
 `state: done` with `state_note: done before the catalogue reopened`. The kinds are those
 survey_feed counts: a known text template widened by a routine record (`user root`, then `user alice`) is kept as
 the kind it widens (`widens` on the survey doc's shape), so it changes nothing, as `new_shapes: 0` says; a structured
-record with a field not seen before is a new kind (kept so by the user, 2026-12-02).
+record with a field not seen before is a new kind.
 
 **Survey first.** A build catalogues only once `survey_feed` has run for it (the survey alone finds an aggregated
 feed's source type field): refused until then, naming the `survey_feed` call (its feed, or the build's own sample
@@ -6089,19 +6075,19 @@ survey's streams holding every shape it found within the catalogue's reading bud
 set cover over each shape's locations and examples, only the scope's examples for a build with a source type scope;
 `ai.sampling.catalogueBudgetMb`, default 25 MB of text, each stream costing its Raw Size, else its parts measured, up
 to `maxCharsPerStream`; the first stream read whatever its cost), else the build's newest five raw sample streams
-(2026-12-03, decided by the user: the newest few, and the build's own newest five before the cover, missed a sample's
+(the fallback only: the newest few alone miss a sample's
 rarer kinds). The shapes the streams read don't hold (past the budget, or not in the streams kept or given) are read
 from up to 3 of their survey locations each, in any stream (`SampleStreamTexts.readExamples`: each part split once
-for all its records, those past its head read through it once, 2026-12-07; no more of them than the catalogue's
+for all its records, those past its head read through it once; no more of them than the catalogue's
 reading budget holds, taken breadth-first: one of every shape's, the rarest shapes first by their survey count, then a
-second of each, then a third, so the budget never leaves a rare shape with none while common ones keep extras,
-2026-12-07; those past it counted in `sample_streams`' `examples_cut`, and the shapes left with none named in
+second of each, then a third, so the budget never leaves a rare shape with none while common ones keep extras;
+those past it counted in `sample_streams`' `examples_cut`, and the shapes left with none named in
 `kinds_without_examples`; each record as the stream
 holds it, under its part's header line, or written back in its part's container: a JSON array, the object wrapping
-one, an XML document's root, 2026-12-04; outside a container, a record of several lines can't be read alone and is
+one, an XML document's root; outside a container, a record of several lines can't be read alone and is
 said). A stream read holds a shape only where one of its locations is within what was read of it (its part read
-whole, or holding that many records from its start; `CatalogueReading.readAt`, review #12, 2026-12-04; a part read in
-part is split once a call to count its records, 2026-12-07). The result's `sample_streams` says
+whole, or holding that many records from its start; `CatalogueReading.readAt`; a part read in
+part is split once a call to count its records). The result's `sample_streams` says
 what was read (`streams`, `shapes_held`, `shapes`, `shapes_from_examples`, `shapes_unread`, `examples_cut`,
 `kinds_without_examples` (the first 5 signatures, rarest first, each cut at 60 characters), `said`,
 e.g. "8 stream(s) read for 31 of the 35 kinds of event the survey found; 4 rarer kind(s) read from their survey
@@ -6111,13 +6097,13 @@ leaving 7 kind(s) with no example read: kv:action=a, kv:action=b, kv:action=c, k
 (...)"); while it reads and checks, the call tells a client that asked for progress
 what it is doing ("Reading 8 sample stream(s)", "Reading example records: 300 of 837", "Checking 1,930 records", and
 every 5 s that it is still working), and a cancelled call, or one past its time, stops in the cover, the examples and
-the check (2026-12-07); with the `splitter` given, else the build's saved Data Splitter (`read_with`). `stream_ids` given are read
+the check; with the `splitter` given, else the build's saved Data Splitter (`read_with`). `stream_ids` given are read
 by the same cover and budget: those holding the survey's shapes first, then the rest as given while they fit; those
-left out are said in `stream_ids_cut`, the kinds only they hold read from their examples (2026-12-03, replacing a
-fixed 20; from any stream's examples since 2026-12-04). What a call derives from the texts (the draft, the records as processing reads them, those listed
+left out are said in `stream_ids_cut`, the kinds only they hold read from their examples (any
+stream's examples). What a call derives from the texts (the draft, the records as processing reads them, those listed
 with their held fields; split once for all of them) is kept for the calls after (`CatalogueReadings`: by the build,
 what decides the records read (the user, the reading's limits, each stream with its status, the cover, the survey,
-the documented records, the scope and the budget; looked up before anything is read, 2026-12-07), the splitter, the
+the documented records, the scope and the budget; looked up before anything is read), the splitter, the
 source, the column names, the cut length and the reading; at most 12 million characters of text, the least recently
 used dropped first, 15 minutes after last use; never one the call's time cut short), so a re-send reads nothing again
 and pays only for its check.
@@ -6128,21 +6114,20 @@ them: strings cut at the JSONParser's `stringTruncateLength` (10,000 by default;
 the cut hides some records' source type (read whole they have one; cut, not), a proposals or confirm=true call with no
 choice recorded asks the draft's long values question itself, in the draft's form, keeping the answer where the draft
 reads it, then reads the records again at the raised cut; without forms, `long_values` gives the question to ask in
-the chat, the answer sent back as `long_values=<choice>` (2026-12-07, `CatalogueLongValues`; declared in the schema,
-`whole`, `cut` or `leave_out` as the draft takes them, 2026-12-07). The reading, in order: the `reading` given; else a `reading` an earlier call gave (kept in the notes' confirming block, so confirm calls read the same records); else the build's latest mapping; else the draft's own (2026-11-20: an earlier draft reading whole batches no longer overrides a `for_each` given). draft_translation_mapping reads the records the same way. A source with no mapping yet is read as the draft reads it, or as `reading` says
+the chat, the answer sent back as `long_values=<choice>` (`CatalogueLongValues`; declared in the schema,
+`whole`, `cut` or `leave_out` as the draft takes them). The reading, in order: the `reading` given; else a `reading` an earlier call gave (kept in the notes' confirming block, so confirm calls read the same records); else the build's latest mapping; else the draft's own (an earlier draft reading whole batches never overrides a `for_each` given). draft_translation_mapping reads the records the same way. A source with no mapping yet is read as the draft reads it, or as `reading` says
 (`input`, `json_fields`, `xml_fields`, `extract`, `pairs`). Conditions are evaluated by the one evaluator the
 generated XSLT agrees with (`LocalCheck`; parity suites `TestConditionParity`, `TestE2eConditionParityProcessed`).
 What the translation writes is judged from the build's latest mapping where it writes fields (a common or rule entry
-reading one; 2026-12-02, root cause D: a fresh draft was judged, so fields the build's own rules wrote at their
-elements were counted as Data), else from the draft's: its common entries, and the rule taking most of an event
+reading one; not a fresh draft, which would count fields the build's own rules wrote at their
+elements as Data), else from the draft's: its common entries, and the rule taking most of an event
 type's records, whose entries reading fields at elements other than Data type them (`CatalogueCheck.Drafted.Rule.typed`).
 
 **Evidence** (called without proposals, `status: listed`): `fields` that would tell records apart (`KindFields`' value
 checks, with their exclusions: hosts, nodes, severities, shippers, times; never the build's source type field), each
-with its 10 commonest values, then its rarest, with counts (2026-12-04: up to 100 in all for the survey's kind
+with its 10 commonest values, then its rarest, with counts (up to 100 in all for the survey's kind
 fields, 20 more for the others; `more_values` past those shown, and `values_said` pointing to the survey doc; the
-survey's kind fields are those it chose and those its shapes are signed by, a held object's pairs spelt `event.key`,
-2026-12-09). A kind field's value **far commoner in the survey** than in the sample (2026-12-09, `SurveyKindCounts`:
+survey's kind fields are those it chose and those its shapes are signed by, a held object's pairs spelt `event.key`). A kind field's value **far commoner in the survey** than in the sample (`SurveyKindCounts`:
 at least 10 records in the survey, and its survey records scaled to the sample's records, `survey x sample ÷ survey
 records`, at least 4 times its sample records, a value the sample lacks weighed as one) is always shown (at 0 where
 the sample has none), with the survey's count in the field's `survey_counts` (those values only), a record of each
@@ -6151,7 +6136,7 @@ each; such values are found before the survey examples are read, and their shape
 those not already read, rarest first, within what the examples' budget has left) are read too, the reading derived
 again with them (`sample_streams.shapes_commoner_in_survey`). Record `shapes` (the records by kind, as the check's
 `uncatalogued` groups them, over a catalogue with no event types: each kind with its records and the fields it
-`always` and `sometimes` has beyond `in_every_record`; 2026-12-14); `examples` per kind, those that differ most, rare records always among them; and the
+`always` and `sometimes` has beyond `in_every_record`); `examples` per kind, those that differ most, rare records always among them; and the
 `seed`: the draft's own rules as proposed event types (`basis: draft`), for the agent to correct rather than start
 from nothing. The seed is evidence only: nothing enters the catalogue unless the agent adds it. A draft of one rule
 alone seeds a sole event type recognised by every record; within a source type group the seed is never told by the
@@ -6161,23 +6146,23 @@ catalogue already, its `check` and `listing` come too.
 **Proposals** (`proposals=`, `status: checked`) add, change or remove event types by TypeId (compared ignoring case);
 the catalogue is never sent whole. `change` gives only the keys that change. An event type has `type_id`, `title`,
 `description`, `event_detail`, `action`, `success`, `actor`, `affected`, `affected_as` (written out to its leaf,
-`User` as `User/Id`; read as one placement), `placements` (2026-11-21: each a mapping fields entry whose `path` is
-below `event_detail`, or (2026-11-22) from `EventSource/`, e.g. `{path: "EventSource/Client/Name", field:
-"event.ClientInfoString"}`, written in the event type's rule, not in common, with `field`, a constant `value`, `any_of`, `join`, an `xpath` or a `lookup` (2026-11-22: an
+`User` as `User/Id`; read as one placement), `placements` (each a mapping fields entry whose `path` is
+below `event_detail`, or from `EventSource/`, e.g. `{path: "EventSource/Client/Name", field:
+"event.ClientInfoString"}`, written in the event type's rule, not in common, with `field`, a constant `value`, `any_of`, `join`, an `xpath` or a `lookup` (an
 element the schema requires is often read by an xpath, e.g. a value out of an array of name/value pairs; `data_name`
-and `data_parent` stay refused; 2026-12-06: a Data of an element of EventSource the build's schema gives one,
+and `data_parent` stay refused; a Data of an element of EventSource the build's schema gives one,
 `EventSource/System/Data` or `EventSource/Device/Data` in 4.1.0 (3.5.2's System has none: `EventSource/Data`), for
 one `field`, the Data named after it as the vendor's code is, any value, not refused for a Data the common entries
-write there; a constant, a Data inside a Data or a path the schema lacks refused), or (2026-11-23) a `pair` of a name/value list read by its name, `{path:
+write there; a constant, a Data inside a Data or a path the schema lacks refused), or a `pair` of a name/value list read by its name, `{path:
 "Configuration/Name", pair: {list: "event.Parameters", name: "Name"}}` (the list told by shape, `NameValueLists`;
 the tool fills the items' `name_key` and `value_key` from the sample, reads the list where the generator reads it
-(2026-12-02, `ListItems`: the JSON input's, the XML input's, or JSON or XML a field holds, a held column's array of
-targets too, eval case 134; only a Data Splitter's is refused, and an XML list's shape isn't told here, its form
+(`ListItems`: the JSON input's, the XML input's, or JSON or XML a field holds, a held column's array of
+targets too; only a Data Splitter's is refused, and an XML list's shape isn't told here, its form
 alone checked), and refuses a list that isn't one, a key that
 isn't the items', or a name no pair has, naming the names it has; the pair's values are checked as a field's are;
 a sample too small to tell the list by shape reads it as the pair's name says, and an event type with no sampled
 record has only the pair's form checked; an old/new list's one side by `value_key` where the action element has no
-Before and After, 2026-11-23), or (2026-11-23) a `change` of an old/new property-change list read by its name for an
+Before and After), or a `change` of an old/new property-change list read by its name for an
 Update's both snapshots, `{path: "User/Name", change: {list: "event.ModifiedProperties", name: "DisplayName"}}`
 writing `Before/User/Name` (old) and `After/User/Name` (new) (the list told by shape, `NameValueLists.changes`; the
 tool fills `name_key`, `old_key` and `new_key`, old the first value key in the items' order, keys given kept; refused
@@ -6185,159 +6170,156 @@ on an action element without Before and After, with a one-sided `pair` suggested
 that aren't the items' or a name no property has; both sides' values checked at the After element); a group's
 fields may read a change of each item's list (targets: `{path: "User", for_each: {array: "targetResources"},
 fields: [{path: "Id", field: "id"}, {path: "Name", change: {list: "modifiedProperties", name: "DisplayName"}}]}`),
-the group then written in both snapshots, each item's other properties Data of its object (2026-11-23: a group
+the group then written in both snapshots, each item's other properties Data of its object (a group
 below one snapshot over such targets is written so without any change field, its copy in the other snapshot where
 the event type places none there, each snapshot's own group keeping its fields; a group's field writing an item's
 old/new list whole at a typed element is refused with the change form),
 the mapping's `transform`, `time_format`, `timezone`, `map`, `default`, `repeat`, or
-a `for_each` group with `fields` (refused over a name/value list, 2026-11-23: each setting would be one element, its
-value in an element meaning something else, as chat 187 wrote View/Object Name=MailAccessType, Description=Bind;
+a `for_each` group with `fields` (refused over a name/value list: each setting would be one element, its
+value in an element meaning something else, e.g. View/Object Name=MailAccessType, Description=Bind;
 the pair form is suggested; over an old/new list, the change form); `also_data: true` keeps the field (a pair: as a Data of its name) as Data too; a `change`
 giving `placements` merges them by path (a `for_each` group by its path and its source), each replacing the one it
 matches or added, `{path, remove: true}` removing those at a path (refused where none is), and one giving
-`kept_as_data` merges it by field, a field given `null` removed (2026-12-05, chat 211: kept_as_data sent for a few
-fields dropped those kept before); one giving `recognised_by` replaces the list too, and the result's
-`ways_dropped` says per event type how many of its ways the change dropped, with them, to send again to keep them:
-2026-12-03, eval case 140), `recognised_by` (`[{when: [conditions], names: []}]`, each way an AND of conditions; a second way
+`kept_as_data` merges it by field, a field given `null` removed (so kept_as_data sent for a few
+fields keeps those kept before); one giving `recognised_by` replaces the list too, and the result's
+`ways_dropped` says per event type how many of its ways the change dropped, with them, to send again to keep them), `recognised_by` (`[{when: [conditions], names: []}]`, each way an AND of conditions; a second way
 when the type is written two ways), `drop`, `basis` (`draft`, `agent_knowledge`, `documentation`, `user_named`: the
-user named this type in the chat, 2026-12-09, needing no documentation kept), `confidence`
+user named this type in the chat, needing no documentation kept), `confidence`
 (high, medium, low), `one_type_because` and `doubt` (why the agent is unsure of it: said to the user among those
-worth a look; 2026-11-20). A medium or low add, or a change that sets the confidence or the doubt, without a non-blank
+worth a look). A medium or low add, or a change that sets the confidence or the doubt, without a non-blank
 `doubt` is refused before any record is read: "confidence medium needs a doubt: say briefly why you're unsure (e.g.
 the field's values don't name the action plainly). If the field's value plainly names what happened and you know the
 product, it is high." (a drop is exempt; an adopt only where it gives the confidence). A confidence not given is high,
 or medium where a doubt is given. The seed's event types are low with the doubt "drafted from the records' values
 only", so one copied from the seed is not refused. The hint asking for proposals defines the levels in one clause
 ("Confidence: high where a field's value plainly names what happened and you know the product; medium or low only
-with a doubt saying briefly why you're unsure."); the argument description is unchanged (2026-12-07, decided by the
-user; chats 214 and 216). A proposal with no TypeId gets the default (`TypeIds.defaultTypeId`: the
+with a doubt saying briefly why you're unsure."), not in the argument description. A proposal with no TypeId gets the default (`TypeIds.defaultTypeId`: the
 event detail as the verb, `affected_as`, else the first `equals` value's last segment, else the title's first word;
 e.g. `Process-SOAPService`). A **drop rule** (`drop: true`) writes no event: its `type_id` is a plain short label
 (`TypeIds.dropProblem`: letters, digits, spaces and `_ . , ( ) / ' -`, at most 60), its title (else its description's
-first words) where none is given, never a made-up Verb-Object (2026-11-26, seen in testing:
-`Drop-PEGAOperational`, "sounds like a rule"). A proposed or changed event type is `proposed` whatever the proposal says, until the user
+first words) where none is given, never a made-up Verb-Object (not
+`Drop-PEGAOperational`, which "sounds like a rule"). A proposed or changed event type is `proposed` whatever the proposal says, until the user
 confirms it; a change of any event type puts a confirmed catch-all back to the user. An `action` given where the
 event type's action element has no Action (View, Send, Create, Move...), or kept by a change to such an element, is
 left out and the proposal applied, said in `actions_left_out` (with the action element an Action like Move names);
-an Action the element doesn't allow (Authorise takes only Request or Modify) is still refused (2026-12-05, chat 211:
-every such proposal of a call was refused). A `basis` other than the five is refused plainly, naming each and what it
-is for (2026-12-05, chat 211: a note sent as the basis got a Pydantic-style enum message). `basis: user_confirmed` is
+an Action the element doesn't allow (Authorise takes only Request or Modify) is still refused. A `basis` other than the five is refused plainly, naming each and what it
+is for (not a Pydantic-style enum message). `basis: user_confirmed` is
 refused (only the user's form gives it), but for `drop: true`, the user's word relayed by the agent, which is still
 put to them in the form. Each proposal that can't be applied is in `refused` (its place, TypeId and why: not
 Verb-Object, an add of a TypeId there already, a change or remove of one not there, said plainly as NOT in the
-catalogue, never recorded, to send as `op: add` with all its keys, and listed so in `not_recorded`; 2026-12-03, a
-PEGA chat: four event types never recorded were sent as changes and lost); the rest are applied. A key no reader takes (of the event type, a way, a condition or a placement) is refused, naming the key it most likely meant (`recognized_by`: did you mean `recognised_by`?; `data_name`: a field kept as Data goes in `kept_as_data`), never dropped unsaid (2026-12-07, `ProposalKeys`). These checks, and the catalogue's own that need no records (`CatalogueValidation`: ways' form, the source type field, the action element's meaning), run before any stream is read: where they refuse every proposal, the reply is `refused` and `not_recorded` with no `check`, and nothing is read (2026-12-07, decided by the user); where one of them is an add of a TypeId recorded already, the hint says once that it is, to send `op: change` to amend it, and that a call without proposals shows the check (2026-12-07). A condition
+catalogue, never recorded, to send as `op: add` with all its keys, and listed so in `not_recorded`, so event types never recorded and
+sent as changes aren't lost); the rest are applied. A key no reader takes (of the event type, a way, a condition or a placement) is refused, naming the key it most likely meant (`recognized_by`: did you mean `recognised_by`?; `data_name`: a field kept as Data goes in `kept_as_data`), never dropped unsaid (`ProposalKeys`). These checks, and the catalogue's own that need no records (`CatalogueValidation`: ways' form, the source type field, the action element's meaning), run before any stream is read: where they refuse every proposal, the reply is `refused` and `not_recorded` with no `check`, and nothing is read; where one of them is an add of a TypeId recorded already, the hint says once that it is, to send `op: change` to amend it, and that a call without proposals shows the check. A condition
 written as text is refused saying what a condition is, and, for text reading as `name=value` or `name!=value`, the
-condition it would be (`"evt=logon" is {"field": "evt", "equals": "logon"}`; chat 194: all 11 proposals refused on
-`when: ["evt=logon"]`, and the agent read the mapping guide to find the form). The text isn't taken as the condition:
+condition it would be (`"evt=logon" is {"field": "evt", "equals": "logon"}`; otherwise every proposal sent with
+`when: ["evt=logon"]` is refused, and the agent must read the mapping guide to find the form). The text isn't taken as the condition:
 the mapping's other readers of `when` take only objects (`Condition.textHint`). So with a way (`Way.read`): a
 condition's text, a condition alone (no `when`, which read as a way with no conditions; its keys aren't refused as
 unknown) or a list of them where a way is wanted is refused with the way it would be (`"evt=logon" is {"when":
 [...]}`); anything else, and a `recognised_by` that isn't a list, gets one filled-in `recognised_by` after the
 reasons (`Way.example`: recognised by the field the catalogue's event types are most often recognised by, the value
 `<a value its records have>`), as does `recognised_by is empty` (`CatalogueValidation`) in place of the bare shape
-(2026-12-10, local models: the same wrong call made up to 8 times). The event
+(otherwise a model may make the same wrong call over and over). The event
 types are kept more specific first (more conditions before fewer, `CatalogueOrder`), the catch-all last. Then the
-whole catalogue is checked, and each proposal is recorded on its own merits (decided by the user 2026-12-03; a PEGA
-chat: four event types refused six times over for the drop rule sent with them): a proposal whose event type has a
+whole catalogue is checked, and each proposal is recorded on its own merits (so a bad drop rule sent with event types doesn't get them
+refused too): a proposal whose event type has a
 problem the catalogue didn't have before is refused by its TypeId (in `refused`, with the problems), and the rest are
 checked again without it until none brings one; `recorded` says whether anything was, `not_recorded` names what
 wasn't and why. Only a problem in an event type no proposal is of (one a proposal caused elsewhere, e.g. a second
-event type beside a sole one with no conditions) records nothing; then `not_recorded` names the likely culprits
-(2026-12-03, decided by the user): each proposal that brings the problem applied alone (at most 10 tried), else those
+event type beside a sole one with no conditions) records nothing; then `not_recorded` names the likely culprits:
+each proposal that brings the problem applied alone (at most 10 tried), else those
 sharing records with the event types that have it, each with the records it shares (`Logon (alone it brings them;
 it overlaps Logon-Failed on 12 sample records and Session-Start on 40)`), to send again without them or narrow. While any proposal is refused, `next` is a call
 with corrections, never `confirm=true`.
 
 **The check** (`CatalogueCheck`, `check` in the result, compact; the full listing, the catalogue as recorded and its
 whole check, `recorded: true`, saved to the workspace as `/outputs/catalogue/<build>.json`, `listing`; a call that
-recorded nothing never writes it (2026-12-03, a PEGA chat: the listing of a refused batch showed its event types as
+recorded nothing never writes it (otherwise the listing of a refused batch would show its event types as
 the catalogue): its proposals and their check go to `/outputs/catalogue/<build>.proposed.json`, `recorded: false`,
 `proposed_listing`). The same catalogue checked over the same records again (the catalogue as it was, a proposal sent
 again) is checked once, kept with the reading:
 
 * `counts`: records per event type and per way of recognising it (`by_way`); `not_in_sample` names a type no sampled
   record has, nor may have (one from documentation, kept and said in the review). Every count reads a condition
-  three ways (`Verdict`: holds, doesn't, can't be told here; 2026-11-27): the records a condition can't be told on
+  three ways (`Verdict`: holds, doesn't, can't be told here): the records a condition can't be told on
   (none failing) are counted apart as `may_be` with `may_be_because`, said "N may be (a condition on F can't be
   checked here)", never 0 nor Unknown. The records the build's mapping's own `drop_when` drops first (it runs before
   any event rule) are not a type's: `dropped_first` and `dropped_first_by`, said in the type's row.
 * `overlaps`: a record two event types recognise, refused: the record, its text, both TypeIds and `telling_fields`,
   the fields whose values tell their other records apart (`TellingFields`), so one can be tightened; and `fix`
-  (2026-12-04) where one condition tells them apart, `{type_id, add_condition}`: the narrower type's own `equals` or
+  where one condition tells them apart, `{type_id, add_condition}`: the narrower type's own `equals` or
   `one_of`, else a telling field's value in the shared records, negated (`not: true`), for the broader type (the one
   recognising more records), holding on every shared record and none of the broader's own; the refusal names it.
   Two ways of one type may overlap. A drop rule overlapping two or more event types is said (the hint, and
-  confirm=true's refusal) to be the one to narrow or remove, in the same call as the event types added (2026-12-07).
+  confirm=true's refusal) to be the one to narrow or remove, in the same call as the event types added.
   A way's `names` without exactly one `matches` is refused saying to remove names or give it one matches condition
-  with named groups; an empty `recognised_by` is refused with its shape (2026-12-07).
+  with named groups; an empty `recognised_by` is refused with its shape.
 * `uncatalogued`: records no event type recognises, by kind with examples; not refused (the catch-all translates
-  them as Unknown), but counted and shown in the review. By kind (`KindGroups`, decided by the user 2026-12-14: with
-  optional fields every record was a shape of its own): by the values of the build's kind fields (the survey's,
+  them as Unknown), but counted and shown in the review. By kind (`KindGroups`; by fields alone, with
+  optional fields, every record would be a shape of its own): by the values of the build's kind fields (the survey's,
   `SurveyKindCounts.fields`, then those the catalogue's event types test with `equals` or `one_of`, the source type
-  field aside), else those `Shapes` takes by name; records with no kind value by their fields, as before (a field
+  field aside), else those `Shapes` takes by name; records with no kind value by their fields (a field
   signature past 200 characters digested). `in_every_record` names the fields every one has, once; each kind (its
   `signature` the kind key, `Operation=Set-Mailbox`) has its `records`, the fields it `always` and `sometimes` has
   beyond those (with how many), at most 10 named and the rest counted (`and N others`), every one in the saved
   listing. Those the build's mapping's own drop rules drop (the draft's
   and its latest mapping's `drop_when`, the catalogue's own aside, and events rules with `drop: true`) are counted
-  apart (`dropped_by_mapping`; 2026-11-26; `may_be_dropped_by_mapping` where a condition can't be told): the
+  apart (`dropped_by_mapping`; `may_be_dropped_by_mapping` where a condition can't be told): the
   catch-all's summary and form say how many become Unknown, how many the mapping drops, and how many the catalogue's
   drop rules take; `may_be` lists the records no type surely recognises that one may, by type. The draft counts them
   the same way, over the records cut at the build's `stringTruncateLength`.
 * `unparsed`: records whose held values, read by a condition, don't parse (a bad escape, a value cut short): counted
   with why, and among the uncatalogued records where no type recognises them (`held_values_unparsed`; processing
-  writes them as Unknown; 2026-11-27).
+  writes them as Unknown).
 * `several`: an event type whose records split by a field of their own (its conditions' fields aside) or come in
   clearly different shapes; blocking for the seed's (`basis: draft`) until it is split or says `one_type_because`.
 * `not_checked`: conditions the check can't evaluate here (an `xpath`, a dictionary, a record-scope test, a field an
-  extraction gives), and placements whose values it doesn't read (an `xpath`'s, a `lookup`'s; 2026-11-22): said, not
+  extraction gives), and placements whose values it doesn't read (an `xpath`'s, a `lookup`'s): said, not
   refused, never skipped silently.
 * A way whose conditions can never hold together while each field holds one value (`Condition.neverTogether`: on
   one input, two different `equals`, two `starts_with` neither starting with the other, an `equals` or `one_of`
   another test rules out, a value beside `present: false`; a way's conditions are ANDed) is said in `worth_a_look`,
-  never refused, as "this way can never match while <field> holds one value: it can't both ... and ..." (2026-12-11:
+  never refused, as "this way can never match while <field> holds one value: it can't both ... and ..." (since
   a field holding several values, a repeated element, an array or a duplicated key, can meet two `equals` at once).
 * `problems`: the catalogue's own (`CatalogueValidation`): a TypeId not Verb-Object
   (`^[A-Z][A-Za-z0-9]*-[A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*)*$`, at most 100 characters; a drop rule's not a short
   label) or given twice; a title
   given twice, ignoring case; a way with no conditions, but for a sole event type of its source type or line format,
-  never a drop rule (2026-12-03: a lone drop rule with no conditions drops every record); a
+  never a drop rule (a lone drop rule with no conditions drops every record); a
   condition on the build's source type field, in any spelling (naming the field the survey recorded, and
   `survey_feed source_type_field=` to change it), but in a group of several source types, where it is allowed and
-  said in `worth_a_look` (2026-12-04), as needed (its way's other conditions alone recognising more of the group's
+  said in `worth_a_look`, as needed (its way's other conditions alone recognising more of the group's
   records, or none left), kept where no checked record meets the way (nothing shows it isn't needed), or not; one a proposed event type doesn't need (its other conditions alone recognising the
   same records of the checked sample) is stripped as the proposal is recorded, said per event type in
-  `source_type_conditions_stripped` (`CatalogueCheck.withoutRedundantSourceTypeConditions`, 2026-12-05); capture `names` not unique in the build or not as many
+  `source_type_conditions_stripped` (`CatalogueCheck.withoutRedundantSourceTypeConditions`); capture `names` not unique in the build or not as many
   as the regex's groups; a regex not in XPath's dialect (`XPathRegex.problem`: no lookaround) or over 500 characters;
   what the type means against the event-logging schema (an action element taking Data, its Action enumeration naming
   the values allowed, and where the refused value is itself another action element's name, `Create is an action
-  element of its own (EventDetail/Create): worth a look`, 2026-12-02, eval cases 133 and 135; its outcome); a drop not the user's; and what the records show: a field no record has (with the
+  element of its own (EventDetail/Create): worth a look`; its outcome); a drop not the user's; and what the records show: a field no record has (with the
   nearest names, the keys of JSON an extraction reads out among them; or, below a field holding JSON the reading
-  doesn't read, that field and `reading.json_fields: ['<field>']`, or `for_each` for a JSON list; 2026-12-04); the **regex guard**, a regex over its time budget (timed in Saxon's engine, as processing runs it),
+  doesn't read, that field and `reading.json_fields: ['<field>']`, or `for_each` for a JSON list); the **regex guard**, a regex over its time budget (timed in Saxon's engine, as processing runs it),
   and a regex or `contains` over values past 10,000 characters where `starts_with` or `contains` recognises the same
-  records, at least one of them (refused with that suggestion, for its cost, not for the cut; 2026-12-03: a test
+  records, at least one of them (refused with that suggestion, for its cost, not for the cut; a test
   recognising no record, as a tail past the cut, is never suggested); a condition that depends on processing's **string cut**, naming the setting
-(2026-11-26: where the cut leaves a held JSON field it reads unparsable, so none of its keys are there, that is said,
+(where the cut leaves a held JSON field it reads unparsable, so none of its keys are there, that is said,
 with whether a drop rule's records are then dropped or kept; `build_translation_xslt`'s sample check warns the same of
-the mapping's drop rules, `CutHeldDrops`; decided by the user 2026-12-03, a PEGA chat: that held-field case is no
-longer a problem but `worth_a_look`, the proposal recorded, saying on how many sample records the condition couldn't
+the mapping's drop rules, `CutHeldDrops`; that held-field case is not
+a problem but `worth_a_look`, the proposal recorded, saying on how many sample records the condition couldn't
 be checked, whether it holds there, and that the user's choice for long values, asked by `draft_translation_mapping`,
 decides them; the conditions are kept in the confirmation, `held_cuts`, for that form; a condition on a value the
-cut shortens outside a held field whose verdict goes otherwise as cut is worth a look the same way, no longer refused
+cut shortens outside a held field whose verdict goes otherwise as cut is worth a look the same way, not refused
 (`held_cuts` kind `cut`: the records it couldn't be checked on and which way processing decides them); and one that
 can read past the cut (`CatalogueCheck.readsPastCut`, from its test alone: negated, `contains`, a `matches` unless
 anchored at `^` reading a bounded length without `$`; never `starts_with`, `present`, or `equals`/`one_of` naming
 values shorter than the cut) on a field sampled at or near the cut (90%) or seen longer than it in the draft's profile
 or the user's long values choice is said to "may depend on what lies past the cut", kind `may`, though no sampled
-record goes otherwise; 2026-11-27, eval case 112: an event type some of whose records have a
+record goes otherwise; an event type some of whose records have a
 source type field read inside a value the cut leaves unreadable is refused, as the group's pipeline passes those
 records over untranslated, and `build_translation_xslt` refuses a group's save on such sample records the same way,
 `CutSourceTypes`: keep long values whole, or read the source type from a field outside the long value);
   an event type recognised by every record of a line format that shares it; an `equals` or `one_of` naming a value of a
   field with at least 3 values written alike, the named one among them, differing only in a part that varies (a message holding an object's id; masked
   as the survey's shapes are), refused with `starts_with` or `matches` with a named group suggested; a code (`Login`,
-  `4624`) never (2026-11-20); and each placement's (`PlacementCheck`, 2026-11-21): a path the schema hasn't below
+  `4624`) never; and each placement's (`PlacementCheck`): a path the schema hasn't below
   the action element (what it allows named), one under Data or to an element holding others (its leaves named); a
   field no record has (the record fields it may have meant, by last name then by spelling); several values in a
   record where the element takes one, without `repeat` or `for_each`, or a `for_each` on an element the schema has
@@ -6345,103 +6327,101 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
   enumeration, pattern or XSD type refuses, naming up to three and the fix (at an `.../IPAddress`, values every one
   an address with a port, IPv4, `[IPv6]` or a host name then `:` and a number, are given the extract that splits
   them, `{field: 'f', regex: '^(.+):(\d+)$', names: ['f.address', 'f.port']}` in the reading, and the two
-  placements, the port at the sibling `Port` where the schema has one; 2026-12-02, eval case 136); and an `actor`
-  that isn't a field of the records (2026-12-06, eval case 76: one no record has, with the fields it may have meant,
+  placements, the port at the sibling `Port` where the schema has one); and an `actor`
+  that isn't a field of the records (one no record has, with the fields it may have meant,
   or an object holding fields of its own, `initiatedBy.user`, naming them; unchecked for an event type with no
   sampled record), which the draft would otherwise replace by the common user. An `xpath`'s or a
   `lookup`'s values
-  aren't read here (said in `not_checked`, 2026-11-22); its path, repetition and a lookup's key field are checked.
-  A path from `EventSource/` (2026-11-22, chat 183: `event.ClientInfoString`, "Client=OWA", kept as Data while the
-  user expected EventSource/Client) is checked the same way from the event's root, and refused where the draft's
+  aren't read here (said in `not_checked`); its path, repetition and a lookup's key field are checked.
+  A path from `EventSource/` (e.g. `event.ClientInfoString`, "Client=OWA", at
+  EventSource/Client rather than kept as Data) is checked the same way from the event's root, and refused where the draft's
   common entries already write that element for every event (leave it to them, or change the common entry: a rule's
   entry would take the common one's place for this type's records only, so refused rather than replaced). A field
   whose values are items with fields of their own (objects, as the records read them) placed at a leaf is refused,
   naming their keys, with a `for_each` group with `fields` and (JSON input) an `xpath` picking one item suggested
-  (2026-11-22, chat 183: an array of `{Name, Value}` at `Configuration/Name`, each item written as
+  (otherwise an array of `{Name, Value}` at `Configuration/Name` writes each item as
   `NameFW to personal`); `build_translation_xslt`'s mapping check warns of a typed entry (not Data, not a group)
   reading such a field. A `for_each` group over such an array whose field reads the item whole (`item: true`, no key
   of it) is refused alike, naming the keys and suggesting `{path: <leaf>, field: <key>}` (the key of the leaf's name,
-  else the first; 2026-11-22, chat 184: `{path: 'Configuration', for_each: {array: 'event.Parameters'}, fields:
-  [{path: 'Name', item: true}]}` wrote `NameFW to personal` again); the mapping check (`LocalCheck.checkGroupItems`)
+  else the first; otherwise `{path: 'Configuration', for_each: {array: 'event.Parameters'}, fields:
+  [{path: 'Name', item: true}]}` writes `NameFW to personal` too); the mapping check (`LocalCheck.checkGroupItems`)
   warns of it.
-* `unplaced` (2026-11-21): elements the schema requires of an event type's action element (and of each element
+* `unplaced`: elements the schema requires of an event type's action element (and of each element
   written below it: required children and required choices) that nothing the catalogue gives writes (placements, the
   Action, the outcome, Authenticate's user from the actor or the draft's common user, the draft's common entries
-  written below the action element (2026-11-22), Data). Recorded, but
+  written below the action element, Data). Recorded, but
   `confirm=true` refuses to put a set to the user (or the catch-all) until they are placed. Where the element left
-  empty is below a member of a schema choice the placements took (2026-11-22, seen in chat 185 on Haiku: a Move's
-  folder placed at `Source/Association/Objects/Association/...`, whose required `Objects` was said to be empty one
-  level deeper each round for 4 rounds, when `Move/Source` offers `Folder` itself), the message names that choice's
+  empty is below a member of a schema choice the placements took (otherwise a model may place a Move's
+  folder at `Source/Association/Objects/Association/...`, whose required `Objects` is said to be empty one
+  level deeper each round, when `Move/Source` offers `Folder` itself), the message names that choice's
   members, at the shallowest such choice below the action element and once a check, at most 20 (`… and N more`):
   `Source takes one of: Association, Banner, ...; a placement there may go straight to the one the value is (e.g.
   Source/<that element>/Id), not through Association` (no member is given as the example: the first needing nothing
   more, Banner, would suggest a banner for a folder). The schema's model gives the members (`EventSchema.Child.choice`), nothing is listed by hand;
   a branch of several members is listed as one, in brackets (`[Device, Client, Server], Door`), and a required
-  choice's are listed so in its `needs one of`. A member a begun branch requires (2026-12-10) is said by itself:
+  choice's are listed so in its `needs one of`. A member a begun branch requires is said by itself:
   `.../Device is required by the schema beside Client`.
   A required element holding others is said by what it takes, every leaf of it and of an element nested in it, with
-  no leaf as the example (2026-12-02, eval cases 133 and 136 on Haiku copied `{path: 'Source/Device/Id'}` and put
+  no leaf as the example (otherwise a model may copy `{path: 'Source/Device/Id'}` and put
   the addresses there): `give a placement at the element below it that means the value (Source: Application, ...,
   Port; Source/Device: Id, Name, HostName, IPAddress, ...; e.g. {path: 'Source/<that element>', ...})`; a required
   choice's example is `<that element>/<its element>`; a required leaf keeps its own path as the example. An example
-  path into an element now goes through a child needing nothing more of its own first (not Association, the first
-  of a multi-object choice, whose own `Objects` an example through it left empty again).
-* `typing` (2026-11-21): per event type in the sample, the fields typed (its placements, who acted, its outcome, and
+  path into an element goes through a child needing nothing more of its own first (not Association, the first
+  of a multi-object choice, whose own `Objects` an example through it leaves empty).
+* `typing`: per event type in the sample, the fields typed (its placements, who acted, its outcome, and
   what the rule its translation starts from writes at elements other than Data) and kept as Data (those every event
-  shares aside, and a text the reading's extractions read into parts: its parts are the fields, 2026-12-02, external
-  test note 6), each placed field's fill rate in its records (`fill`; a placement whose field no record of the type
-  holds is refused, 2026-12-02, but one held empty, one with a `default`, and one of a type with a way no sampled
-  record takes), `kept_as_data` (how many it keeps as Data with why), and (decision 6,
-  2026-12-01, restated by the user: typing pressure put fields in elements meaning something else) `to_account`, its
-  Data fields not yet accounted for, whatever their share (the old note at 5 and 80% is gone: a false alarm over
-  fields the build's rules typed, and silent under it). The agent accounts for each before `confirm=true`: placed at
+  shares aside, and a text the reading's extractions read into parts: its parts are the fields), each placed field's fill rate in its records (`fill`; a placement whose field no record of the type
+  holds is refused, but one held empty, one with a `default`, and one of a type with a way no sampled
+  record takes), `kept_as_data` (how many it keeps as Data with why), and (not as a push to type fields:
+  typing pressure puts fields in elements meaning something else) `to_account`, its
+  Data fields not yet accounted for, whatever their share (no share threshold: one false-alarms over
+  fields the build's rules typed, and is silent under it). The agent accounts for each before `confirm=true`: placed at
   the element that means it, or kept as Data with why (the event type's `kept_as_data: {"<field>": "<why>"}`, every
   reason given, a field no record has refused as a placement's is); either is an answer, nothing is refused or paused
   for them, and the user's form isn't told of them. `to_account` is the agent's, not the user's: `data`, the fields
   (the vendor's code aside, Data by design), the event type's own first (filled in its records far more than in the
   source's at large), those every record carries last, each with its fill rate and a short example value (every one
   in the saved listing; in the result shown, up to 20 whole, a longer list its first 12 and `… N more` naming the
-  listing's `check.typing.<TypeId>.to_account.data`: 2026-12-05, chat 211, the list was cut at 12 in the listing too
-  and the agent read raw records some 12 times to find the rest);
+  listing's `check.typing.<TypeId>.to_account.data`; otherwise, with the list cut in the listing too,
+  the agent reads raw records over and over to find the rest);
   `schema`, the elements below the action element, those under each object the type writes first (e.g. `Email: Type,
   Id, Name, Subject, ...`), then the action element's other children (`Outcome: Success, ...`), the objects of a
-  collection by name, then (2026-11-22) EventSource's elements nothing writes yet for the event type (the common
+  collection by name, then EventSource's elements nothing writes yet for the event type (the common
   entries, its placements there, the draft's rule): each object's open leaves, those partly written first
   (`EventSource/Client: Id, Name, HostName, ...` beside a Client/IPAddress written), objects with the same open leaves
   together (`EventSource/{Device,Server}: ...`), at most 4, then EventSource's own leaves; not System (the draft's).
   An element nested in one of those groups that names something of its own (a leaf an example goes to: Id, Name,
   HostName, IPAddress...), outside a choice, is a group of its own with every leaf, at most 8 and 4 such groups
   (`Source/Device: Id, Name, HostName, IPAddress, MACAddress, Port, ...`; siblings alike together,
-  `Email/{From,To,Cc,Bcc}: ...`), no longer its first leaf in its parent's list (2026-12-02, eval case 133 on Haiku:
-  `Source/Device/Id` alone hid IPAddress, and the addresses were placed in Device/Id); a classification or a list of
+  `Email/{From,To,Cc,Bcc}: ...`), not its first leaf alone in its parent's list (otherwise
+  `Source/Device/Id` alone hides IPAddress, and the addresses may be placed in Device/Id); a classification or a list of
   tags stays its example;
-  `arrays` (2026-11-22, chat 184: TeamMemberAdded's members, each with UPN and DisplayName, stayed Data), the fields
+  `arrays` (e.g. TeamMemberAdded's members, each with UPN and DisplayName, which would otherwise stay Data), the fields
   of `data` whose values are arrays of objects, each with its items' keys (at most 4, 6 keys each), the first saying a
   `for_each` group on an element the schema repeats types each (`event.Members: items with UPN, DisplayName, Role —
-  a for_each group on an element the schema repeats types each`); a name/value list (2026-11-23) listed after them,
+  a for_each group on an element the schema repeats types each`); a name/value list listed after them,
   apart, with its pairs' names and how many of the type's items hold each (at most 10, `… N more`; those the type's
   placements read left out), the first saying its pairs are Data named by their names, a pair whose name means an
   element placed by name (`event.Parameters: a name/value list; names: Name (30), SubjectContainsWords (30), … —
   its pairs are Data, each named by its pair's name; a pair whose name means an element goes there by name, e.g.
-  {path: 'Configuration/Name', pair: {list: '<list>', name: '<name>'}}`); an old/new list (2026-11-23) listed among
+  {path: 'Configuration/Name', pair: {list: '<list>', name: '<name>'}}`); an old/new list listed among
   them with its keys and properties' names (`event.ModifiedProperties: an old/new list (old values in OldValue, new
   in NewValue, by the items' order: give old_key and new_key where the keys say otherwise); properties: DisplayName
   (4), … — written as Before and After snapshots, each property Data of the object; a property whose name means an
   element goes there in both by name, e.g. {path: 'User/Name', change: {...}}`, or a one-sided pair where the action
   element has no snapshots), and an array of objects whose items each hold one says so with the group writing each
-  item in both snapshots. A json_fields column's text is read as the JSON it holds for these lists (2026-12-02). A
+  item in both snapshots. A json_fields column's text is read as the JSON it holds for these lists. A
   list field placed at a leaf is refused with the pair form suggested where it is a name/value list, the change form
-  where it is an old/new list (else a group or an xpath, as before). A field named below a name/value list
+  where it is an old/new list (else a group or an xpath). A field named below a name/value list
   (`event.Parameters.ForwardTo`, as a placement's field or in `kept_as_data`) is said as the list's pairs, never
-  for_each (2026-12-18, chat 239): Data named by pair name, kept as `'<list>'` (every pair) or `'<list>.<pair name>'`
+  for_each: Data named by pair name, kept as `'<list>'` (every pair) or `'<list>.<pair name>'`
   (that one), a pair meaning an element placed by the pair form. `kept_as_data '<list>.<pair name>'` is taken where
   the list has a pair of that name (refused naming the pairs it has otherwise), the same Data as the list kept; the
   list leaves `to_account` once each of its pairs is kept or placed by name. Where two or more event types have a
   `to_account`, the `schema` entries every one of them has (e.g. EventSource's and the Outcome's) are said once, in
   the compact check's `elements_all` (`schema`, and `said`), and left out of each one's `schema` (dropped where
-  nothing else is left); the listing saved whole keeps each event type's as it is (2026-11-22, seen in chats 184 to
-  186: some 370 characters of the same elements in each of 7 event types, and the typing cut in the chat's stub 29
-  times). The hint names the event types with Data to account for and asks, neutrally, for each to be placed at the
+  nothing else is left); the listing saved whole keeps each event type's as it is (otherwise the same elements, some 370 characters, repeat in each
+  event type, and the typing is cut in the chat's stub). The hint names the event types with Data to account for and asks, neutrally, for each to be placed at the
   element that means it or kept as Data saying why (never a value in an element that means something else, e.g. a
   setting's value in a Description), with an example call doing both for the first such event type (and the pair and
   change forms); no field is matched to an element by its name. Never "a home".
@@ -6450,52 +6430,51 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
 **Storage.** The catalogue is the source notes' JSON block (`event_types`, `catch_all` with its `status` and
 `allow_unknown`, `scope` with the source type field and source types), with the confirmation in progress (the set last
 shown and when, a set the user amended, what proposals changed since the set was shown, the streams it was checked
-against), and the notes doc's "Event types" part, for people (2026-11-20): a section per action element (`### Authenticate`,
+against), and the notes doc's "Event types" part, for people: a section per action element (`### Authenticate`,
 the summaries' groups in their order), each a table `| Event type | What happened | Recognised by | Records | Translated as | Status | Timeline role |`
 (TypeId and title; the description, or `-`; conditions in words; the records as last checked, kept in the
 confirmation, left blank after a hand edit read back; the event detail, action, who acted and acted on, as the set's
-table says it, the column back by the user's decision of 2026-11-20, then `; typed: ` and each placement in words,
-`event.Subject -> Email/Subject`, 2026-11-21; `confirmed` or `proposed`, the confidence and
+table says it, then `; typed: ` and each placement in words,
+`event.Subject -> Email/Subject`; `confirmed` or `proposed`, the confidence and
 where it came from), the uncatalogued records (the catch-all) last in a section of their own; written together in one place (`RecordSourceNotesTool.textWithCatalogue`) so the table never goes stale. The
 field dictionary, documents and references stay as record_source_notes keeps them. The build's one notes doc is
 used, else `<feed> - Source notes` is made. Every result carries `catalogue`, compact (each `type_id`, `title`,
 `status`, the catch-all's `status`).
 
 **Confirmation** (`confirm: true`, again after each answer). Refused while the check has overlaps, a blocking
-`several` or problems, saying which. The sets, in the catalogue's order, at most three (decided by the user 2026-11-20:
-never many forms; 300 doubtful types were 30 forms): every high-confidence event type in one, every medium in one,
+`several` or problems, saying which. The sets, in the catalogue's order, at most three (never many forms,
+however many doubtful types): every high-confidence event type in one, every medium in one,
 every low in one, a confidence with none passed over, then the catch-all. Each set is shown as a summary
 (`CatalogueSummary`), whatever its size and confidence: after a line saying every row is in the source notes, a
 header without a count, "**High-confidence event types**" (a medium or low set: "**Event types the agent isn't sure
 of**"), over a table `| Action | Event type | Records | Recognised by |` (TypeId and title; recognised by in words, cut
 at 80 characters), sorted by action, then event type, at most 5 an action, then `and N more` with their records
-(decided by the user 2026-12-07; the table left out where every event type is worth a look, the header always kept,
-2026-12-08); then the event types worth a look, headed "**Worth a look** (N medium-confidence event types):" (the
-set's confidence, 2026-12-08), in a table of the same columns plus `Worth a look because`, up to 10 rows, the rest counted
-(decided by the user 2026-11-20); no Translated as column (2026-12-07). Worth a look: those changed since the user last saw the set, whoever changed
-them (`changed since shown: title, recognised by`, decided by the user 2026-11-20, so the user can check their
+(the table left out where every event type is worth a look, the header always kept); then the event types worth a look, headed "**Worth a look** (N medium-confidence event types):" (the
+set's confidence), in a table of the same columns plus `Worth a look because`, up to 10 rows, the rest counted;
+no Translated as column. Worth a look: those changed since the user last saw the set, whoever changed
+them (`changed since shown: title, recognised by`, so the user can check their
 amendment landed; those removed are named, `Removed since shown:`), no record in the sample, no action
 element, an action of Other or Unknown, or an Unknown verb, the only one under its element in a set of 10 or more, no
 description of its own, dropped, a `doubt` given, or what the check lists in `worth_a_look` (a TypeId whose verb is
 itself an action element of the build's schema, other than the event_detail it is written as: `Move-MailToDeletedItems`
-as Update, chat 182; never a refusal, `CatalogueCheck.verbsOtherThanWritten`, 2026-11-22; a nested element's
+as Update; never a refusal, `CatalogueCheck.verbsOtherThanWritten`; a nested element's
 siblings count too, `Deny-Traffic` as `Network/Permit`; every word of the TypeId, not only the first, so object-first
-TypeIds are read too (`Account-Create` as Authorise, eval cases 133 and 135, 2026-12-02), and none where a word
-names the element it is written as (`Process-Create` as Process); and (decision 5, 2026-12-02, `FieldNameNotes`, user note 5:
+TypeIds are read too (`Account-Create` as Authorise), and none where a word
+names the element it is written as (`Process-Create` as Process); and (`FieldNameNotes`, e.g.
 `SearchString` on a View) a Data field to account for a word of whose own name is another action element's name, or
 whose words name a child of its own action element that at most two action elements have (`QueryText` on a Search:
 `Search/Query`; User, File and Outcome, which most have, say nothing), and a condition's value whose word is another
 action element's name (a `deny` written as Permit): the schema's names word for word, no synonyms, a field of numbers
 or true/false passed over, as `SendBytes`, `DeleteFlag`, `ProcessId` count or flag; the fields named with one other
 action element one note, `its Data fields A, B and C are named with Network, ...`, at most 10 named, the rest
-counted, decided by the user 2026-12-14); in a medium or low set every one (the summary's header
+counted); in a medium or low set every one (the summary's header
 "Event types the agent isn't sure of", each worth a look "with why"), its why the agent's `doubt` (its confidence,
 `medium confidence`, only for one recorded with no doubt), and its `one_type_because` only where the event type is
-recognised in more than one way or by more than plain `equals` values (2026-12-07); listed changed first, then those a rule or a doubt
+recognised in more than one way or by more than plain `equals` values; listed changed first, then those a rule or a doubt
 picks out, then the rest. The summary links the source notes (its Event types part holds every row), says the user
 can ask about any of them in the chat, and the form links the notes too (`every row`); the form names the set
-plainly, "the N event types in the chat, as they are", its confidence aside (2026-12-07).
-In Stroom AI's chat (since 2026-12-16) each is shown in the chat (`SHOWN_TABLE`) right above its form in the same
+plainly, "the N event types in the chat, as they are", its confidence aside.
+In Stroom AI's chat each is shown in the chat (`SHOWN_TABLE`) right above its form in the same
 call, and the next set, its roles and the catch-all follow in that call too: one `confirm=true` puts the whole
 catalogue to the user, its result given once they have answered: `confirmed_now` lists every event type confirmed
 in the call, in order, and the hint names those of them accepted as named otherwise (kept between the chat's runs of
@@ -6505,7 +6484,7 @@ right above it: a call starting within 90 seconds of the summary, however long i
 is told to make it in the same turn), or the same call made again with the answer. The form is bound to that summary: "Accept all N event types, or type your amendments, or ask about any of them" (drop rules
 counted apart: "Accept all 2 event types and 1 drop rule", and listed in the summary's own "Drop rules (not
 translated)" section; a set of one reads as one, "Accept the 1 event type, or type your amendments, or ask about it",
-its detail "the event type in the chat, as it is", since 2026-12-15). A summary not right above its form is shown again first, its hint saying why (`ShownAgain`).
+its detail "the event type in the chat, as it is"). A summary not right above its form is shown again first, its hint saying why (`ShownAgain`).
 The form is bound to everything it accepts: each event type whole (typed placements and their defaults), the
 catch-all's translation and the removals since shown. Event types confirmed already are said in one line ("Already
 confirmed, not asked again: N (...)"). An event type named for another action element than it is written as has
@@ -6515,44 +6494,44 @@ they wrote in the form. Accepted, the set is `confirmed` (the seed's basis becom
 agent's kept) and the next set's table comes back (`confirmed_now`). Amended, nothing of the set is confirmed:
 `status: needs_confirmation` with the user's `amendments` and the `amended` TypeIds; the agent proposes them
 (`op: change`, or add and remove; `drop: true` only where the user said so), and the set is put to the user again; a
-confirm before the amendments are proposed gives the same `needs_confirmation` again, quoting them (2026-12-05: it
-was refused, and the agent fell back on asking the user itself). Words typed in the form that accept the set as it is
+confirm before the amendments are proposed gives the same `needs_confirmation` again, quoting them (not a refusal, on which an agent
+falls back on asking the user itself). Words typed in the form that accept the set as it is
 (starting yes, ok, accept, agree, confirm, go ahead or proceed, and asking for no change and no question:
 `Consent.acceptsAsIs`, the reading the survey's go-ahead form shares as `Consent.saysYes`) accept it, as the button
-does (2026-12-05, eval case 150: "Accept all 2 event types as they are..." taken for amendments, the form asked
+does (otherwise "Accept all 2 event types as they are..." is taken for amendments, the form asked
 twice). Proposals that leave the catalogue as it was (an
-amendment the check refuses, the user then choosing the rule as it was; eval case 61, 2026-11-20, where every confirm
-replayed the amendment) take the amendments as sent: the set is put to the user again. The confirmation is only ever the
-form's (decided
-2026-11-18): amendments may come from the form's text or the chat, acceptance never from the chat. **Questions**
-(decided by the user 2026-11-20): a message the user types instead of answering the form (the form put aside,
+amendment the check refuses, the user then choosing the rule as it was, where every confirm
+would replay the amendment) take the amendments as sent: the set is put to the user again. The confirmation is only ever the
+form's:
+amendments may come from the form's text or the chat, acceptance never from the chat. **Questions**:
+a message the user types instead of answering the form (the form put aside,
 `Consent.SentInstead`), or words in the form's text, are the agent's to read: a question about an item (examples, what
 it means, how it is recognised, why it is grouped so) it answers in the chat from `explain=` and puts the set to the
 user again (`confirm: true`; after words in the form, `confirm: true answered: true`, which only shows the set again,
 never accepts it); only a change asked for is proposed; if it can't tell, it asks the user. Last, the catch-all: the uncatalogued records' count
 and kinds shown (`In every record: CreationTime, Id, Operation, UserId`, then a line a kind, `- 4 with
 Operation=Set-Mailbox; sometimes ClientIP (3), ResultStatus (3)`, `- 3 with Operation=MailboxLogin; always
-MailboxGuid; sometimes ClientIP (2), Folder (1)`, at most 30 kinds, the rest counted; decided by the user
-2026-12-14), kept with it once confirmed as records per kind, `caught` (kind keys, `"Operation=Set-Mailbox": 4`;
+MailboxGuid; sometimes ClientIP (2), Folder (1)`, at most 30 kinds, the rest counted),
+kept with it once confirmed as records per kind, `caught` (kind keys, `"Operation=Set-Mailbox": 4`;
 records with no kind value by their field signature; a kept kind key covers a key found later only where its pairs
 hold all of that key's: a kind field taken away is still covered, a finer key (a kind field added, or a new value
-under a kept coarser key) is put to the user again, `KindGroups.covers`, decided by the user 2026-12-15); a later change that leaves no kind with more records uncatalogued keeps it confirmed,
+under a kept coarser key) is put to the user again, `KindGroups.covers`); a later change that leaves no kind with more records uncatalogued keeps it confirmed,
 a new kind or more of one puts it to the user again, another combination of a known kind's fields not; `confirm:
 true` over a catalogue confirmed before puts it to them again where the check finds a kind of uncatalogued record it
-wasn't confirmed for, as after the survey finds a new kind, more records of its kinds not, `CatchAll.coversKinds`;
-decided by the user, 2026-12-02), then a form to keep them as Unknown events, their fields kept as Data, with the agreement given as
+wasn't confirmed for, as after the survey finds a new kind, more records of its kinds not, `CatchAll.coversKinds`),
+then a form to keep them as Unknown events, their fields kept as Data, with the agreement given as
 `catch_all: {allow_unknown: <why>}` on any confirm call (used at its turn). Declined, the result says the user wants
 something else for those records: the agent asks them in the chat, then proposes event types for them (`op: add`,
 `drop: true` where they say to drop them) or another event for all of them (`catch_all: {translation: {type_id,
 event_detail, action, description}}`), and the catch-all is put to them again in its form; build_translation_xslt
-refuses to save while it is unconfirmed (2026-11-20). Once every event type and the catch-all
+refuses to save while it is unconfirmed. Once every event type and the catch-all
 are confirmed, `status: confirmed` with the plan's next step: the build plan's `catalogue` step is done, and
 `draft_translation_mapping` follows the catalogue. A catalogue that keeps no event type (its entries all drop rules:
 every record dropped, but any the catch-all takes; or no entries at all, every record the catch-all's, asked "No
-event types are catalogued. Go on?" with `Yes: go on, every record translated as the catch-all says`, 2026-12-03)
-goes on only once the user says so in a form (decided by the user
-2026-12-03): "Should the catalogue keep no event type, as its drop rules say?", the message saying what happens to the
-records (since 2026-12-17 the drop rules listed in the chat above the form, not in it), `No: catalogue the event types to keep` first; No gives `status: needs_event_types`, the agent to propose
+event types are catalogued. Go on?" with `Yes: go on, every record translated as the catch-all says`)
+goes on only once the user says so in a form:
+"Should the catalogue keep no event type, as its drop rules say?", the message saying what happens to the
+records (the drop rules listed in the chat above the form, not in it), `No: catalogue the event types to keep` first; No gives `status: needs_event_types`, the agent to propose
 event types to keep; Yes is kept in the build record for that catalogue (`BuildRecords.rememberAllDropped`, its
 digest, `CatalogueEventTypesTool.droppedDigest`), so a changed catalogue asks again, and the plan counts the catalogue
 done only then (`BuildFacts.catalogued(build, docs)`). Without forms: `needs_review` with a `review_id`, agreed with
@@ -6580,8 +6559,8 @@ before either, by catalogue_event_types itself from the promoted notes beside th
 `CatalogueNotes.carryBesideFeeds`, said as `carried`), and every result says in words the event types added, changed
 and removed since (`CatalogueDiff`).
 
-**Documented event types not in the sample** (decided by the user, 2026-12-05; `DocumentedTypes`, `DocumentedSearch`,
-`FeedParts`, and `DocumentedMatches` in the core). An event type of `basis: documentation` or, since 2026-12-09,
+**Documented event types not in the sample** (`DocumentedTypes`, `DocumentedSearch`,
+`FeedParts`, and `DocumentedMatches` in the core). An event type of `basis: documentation` or
 `user_named` (`EventType.searchedFor`; the forms then say "You named N event type(s)...", "Keep them, not seen yet"
 and "the event types you named", and `documented_unseen` says "named by the user") (not a drop rule) that no
 record of the check has is put to the user once the catalogue is checked: the first listing or `confirm=true` call
@@ -6613,7 +6592,7 @@ where no form could ask, `Consent.takesChatAnswer`; anything else refused).
   sample**: the catalogue reads them with the sample's streams (`CatalogueReading`, by `SampleStreamTexts.readRecords`;
   one already within what was read of its stream isn't read twice), the recorded sample (`RecordedSample.streams`:
   the translation's check) and the plan's `stepped` call (`step_sample stream_ids`) add the streams holding them. The
-  survey's pinned sample and its gate (`SampleGate`) are unchanged (as for `find=`, 2026-12-04).
+  survey's pinned sample and its gate (`SampleGate`) are unchanged (as for `find=`).
 * **Found only under another source type** (a registry row): moved out of this group's catalogue and recorded on that
   row (`documented_event_types` on the registry's row: `type_id`, `title`, `event_type` (proposed again), `found`
   (`records`, `streams`), `locations`, `from_build`, `at`; kept by record_source_types), the hint telling the user
@@ -6634,7 +6613,7 @@ where no form could ask, `Consent.takesChatAnswer`; anything else refused).
   `catalogue` step is to do with that `why`, its call asking the form. A user who chose to keep or leave them out
   isn't held up.
 
-**Rules kept as Unknown** (`kept_unknown`, 2026-12-05): a translation's rule with conditions that keeps its records as
+**Rules kept as Unknown** (`kept_unknown`): a translation's rule with conditions that keeps its records as
 Unknown on purpose (allow_unknown, logging `Kept as Unknown`; not the catch-all, nor one reading its TypeId from a
 field) is no event type, so the catalogue records it apart: its `name`, `when`, `allow_unknown`, `keep_unknown`,
 `type_id` and `description` (`Catalogue.KeptUnknown`, `CatalogueFromMapping.keptUnknown`). Recorded when a
@@ -6644,7 +6623,7 @@ that key written, the confirmation and its origin as they were), and when a cata
 the notes, so a next version's draft keeps them. They are left out of the catalogue's digest (`InputDigests`): read
 from the translation, they never reopen it.
 
-**A source type group's catalogue** (2026-12-03, `GroupCatalogues`, `BuildCatalogueGroup`): an aggregated feed's notes
+**A source type group's catalogue** (`GroupCatalogues`, `BuildCatalogueGroup`): an aggregated feed's notes
 hold one catalogue a group; a build works on its own group's (its registry's scope names the group), a group new to
 the feed starting empty (`carried` says so), the others there to compare with only. Consistency across groups is
 offered and said, never refused (`CatalogueAcrossGroups`): the listing's `other_groups` lists the other groups' event
@@ -6655,24 +6634,24 @@ and proposals recorded) says the same TypeId placed otherwise, a field placed in
 placed it (or kept as Data), and an event type like another group's under another TypeId, with the adopt to share
 it; `placed_before` gives, for the records' fields, where other groups placed them, to place first.
 
-**Starting from an existing pipeline** (decided by the user, 2026-11-24; `ExistingTranslations`): when a pipeline
+**Starting from an existing pipeline** (`ExistingTranslations`): when a pipeline
 already translates the build's feed (its processor filter reads the raw data) or the build's source type group (the
 registry's rows of its scope name it, by UUID, else by name; on an aggregated feed only that, never another group's pipeline reading the same streams), whoever wrote it, and the build holds no XSLT or
 pipeline yet and hasn't been asked (`BuildPlan.existingToOffer`), the first call (no proposals, no confirm) asks the
 user in a form, after the survey: "An existing pipeline already translates these source types. How should this build
 start? The options are described above.", each pipeline ('X' translates A and B, built by Stroom AI with 7 event
 types, e.g. ..., or not, its XSLT written by hand, last changed <date> by <user>) and what each option does in a
-table shown before the form (since 2026-12-17; over /mcp `needs_showing` first, then the form on the call made
+table shown before the form (over /mcp `needs_showing` first, then the form on the call made
 again), **Start from the existing pipeline (recommended)** or **Draft a
 new translation**. The event types are read from its XSLT (`XsltReader.read`), the rest from its XSLT doc and tags.
 The answer is kept in the build record (`start_from`: `choice`, `pipeline`, `at`, `BuildRecords.rememberStartFrom`);
 starting from it, the result is `status: start_from_existing` with the plan's `next` (`copy_pipeline`), else the
 evidence is listed as usual. Without a form: `status: needs_choice`, `existing` and `routes` naming both, for the
 agent to ask in the chat, the answer passed back as `start_from=existing|draft` (taken only where no form can ask,
-`Consent.takesChatAnswer`; anything else refused). Asked first on every call but `explain=` (2026-12-08; eval case
-109 on Haiku: a first call of `confirm=true` skipped it): proposals or `confirm=true` sent before the answer are set
-aside, said in `set_aside`. Seen in chat 192: an existing promoted pipeline translated the
-build's source types, the plan routed to drafting from scratch, and the agent spent about ten calls copying the old
+`Consent.takesChatAnswer`; anything else refused). Asked first on every call but `explain=` (else a first call of
+`confirm=true` could skip it): proposals or `confirm=true` sent before the answer are set
+aside, said in `set_aside`. Otherwise, where an existing promoted pipeline translated the
+build's source types, the plan routed to drafting from scratch, and an agent spent about ten calls copying the old
 catalogue by hand. Once started from it, every set's summary (and the listing's `origin`) begins "N event types from
 'X', the existing pipeline this build started from (read back from its XSLT)."
 
@@ -6688,24 +6667,24 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   user's words); `reviewed` (with confirm, for a client without forms).
 * **Returns**: `status` (`listed`, `checked`, `needs_showing`, `needs_confirmation`, `needs_review`,
   `needs_choice` and `start_from_existing` (with `existing`, the pipeline described, and `routes` or `next`),
-  `needs_placements` (2026-11-21: a set confirmed, the next one leaving an element the schema requires empty, with
+  `needs_placements` (a set confirmed, the next one leaving an element the schema requires empty, with
   `unplaced`), `confirmed`, and the documented event types' `needs_documented_choice`, `documented_decided`,
   `documented_searched`, `documented_stopped`, `documented_settled`);
   `catalogue`; listing: `evidence` (`fields`, `in_every_record`, `shapes`, `examples`, `seed`), and with a catalogue `check` and
   `listing`; proposals: `recorded`, `source_notes`, `refused`, `check`, `applied_by_review`, `focused_look`,
   `placement_review`,
   `not_in_sample`, `listing` (no `table`:
-  only confirm=true's result carries the set the user is shown, decided by the user 2026-11-23 after chats 187 to
-  189, where qwen showed the check's table restyled and the confirmation's was shown after it); confirmation: `table` (and `review_id`), `confirmed_now`, `amendments` and `amended`, `check`; `read_with`,
+  only confirm=true's result carries the set the user is shown, so a model can't show the check's table
+  restyled with the confirmation's after it); confirmation: `table` (and `review_id`), `confirmed_now`, `amendments` and `amended`, `check`; `read_with`,
   `scope`, `survey`, `since_promoted`, `carried`, `carried_from_registry`, `other_groups`, `across_groups`,
   `ways_dropped`, `placed_before`, `documented_unseen`, `documented`, `search`, `decided`;
   `hint`; `next` (`step: catalogue`, the call, then).
-* **Large, outside Stroom** (`CatalogueOutline`, 2026-11-20; case 68: 61k–93k): `not_in_sample` and `catalogue`
+* **Large, outside Stroom** (`CatalogueOutline`): `not_in_sample` and `catalogue`
   counted (by status, TypeIds listed as they fit), the check's counts summed and `order` left out (problems, overlaps,
   uncatalogued, several kept whole); the set's `table` (its summary, `CatalogueSummary`) cut last, by lines, its first
   line always kept, saying how many lines and how to read the rest for the user (bounded in rows, at most 10, but not
   in lines or characters: a group line an action element, the TypeIds removed, long conditions and doubts). Confirmation goes by `confirm=true` and `review_id`, never the outlined parts.
-* **Placements applied for the agent** (decided by the user 2026-12-19; `SuggestedPlacements`, `FocusedLooks`,
+* **Placements applied for the agent** (`SuggestedPlacements`, `FocusedLooks`,
   `FocusedJudge`): where the session has side calls (Stroom AI's chat: the side-call model, else the chat's own;
   none on /mcp, whose clients offer no MCP sampling), a proposals call whose proposals bring no problem then asks, one
   side call an event type (at most 40, in parallel; answers kept by model, build and question, bounded), a focused
@@ -6736,15 +6715,15 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   check refuses the catalogue, or before the user's amendments are proposed; a confirm in Stroom AI's chat with the user
   away; the form declined.
 * **Notes**: a Data Splitter part is a line format, not an event type: event types within a format are told by
-  conditions, never by a splitter part each (chat 166; the hint and the guide say so). The description stays short;
+  conditions, never by a splitter part each (the hint and the guide say so). The description stays short;
   the conditions, evidence and checks are in the mapping guide (stroom://guide/mapping, Event type catalogue).
 
-Since 2026-11-24 (chat 192): a proposal's `description` is described as written into every event of the type
+A proposal's `description` is described as written into every event of the type
 (EventDetail/Description): what happened, never counts or notes about the build. The check (`CatalogueCheck`) has a
 problem for a description holding a number that is the event type's record count in the sample or the scope's record
 count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are refused, as other problems are.
 
-**Many feeds, induction and timeline roles (2026-11-25).**
+**Many feeds, induction and timeline roles.**
 * A build of several feeds is catalogued only once every feed is surveyed (`BuildPlan.feedsToSurvey`), and a
   pre-processed translation's raw survey made before the start choice is refused ("Survey again first").
 * The start choice for an existing translation has a third option, **describe it in place (no new version)**
@@ -6755,7 +6734,7 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   payload's `inducted` names the XSLT read) and the catalogue beside the pipeline. Without Edit or Create,
   `not_written` says what is lacking and who can; the catalogue stays in the build. The result: `described_in_place`
   (`written`, `not_written`), `in_place` when confirmed; the catalogue's `checked_feeds`. Offered only for a
-  hand-written translation (2026-12-08): where `ExistingTranslations.describe` says `built_by_tools` (its XSLT keeps
+  hand-written translation: where `ExistingTranslations.describe` says `built_by_tools` (its XSLT keeps
   a mapping it was generated from, or is tagged generated; a mapping whose `inducted` mark names that XSLT itself,
   read back when it was described in place, leaves it hand-written), the choice is copy or draft only, and
   `start_from=in_place` is refused saying why (describing it would replace the generated mapping with one read back
@@ -6767,21 +6746,21 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   Disconnect idle, Process Execute/Startup open and Terminate/Shutdown close, any other element an action of its
   kind); asked only for those the schema doesn't settle (Unknown, no element, a fork's element, an unnamed
   Authenticate or Process Action) and any focus; `timeline_roles_to_ask` in the compact catalogue.
-* Roles the schema doesn't settle (2026-12-07): the agent proposes each (`timeline_role` in its proposals), kept as
+* Roles the schema doesn't settle: the agent proposes each (`timeline_role` in its proposals), kept as
   `timeline_role_from: proposed`, not read by a timeline; the compact catalogue's `timeline_roles_to_ask` lists
   those not settled by the schema or given (and those proposed over the schema's), and, while some have none
   proposed, `timeline_roles_to_propose` with `timeline_roles_hint` (the role names and period kinds, for the agent
   only, and `TimelineRoles.NOT_A_USERS_ACTIVITY`); with none to propose and some event types unconfirmed, the hint
   is that sentence alone: "An event type that isn't a user's activity (operational noise, alerts, system health)
-  takes ignore, even where the schema settles its role." (2026-12-08). The roles table in plain words
+  takes ignore, even where the schema settles its role." The roles table in plain words
   (`TimelineRoles.table`, `plain`): `| Event type | Proposed timeline role |`, e.g. "start of a call", "window
-  gaining focus", "none proposed", a row a role (2026-12-08) naming at most 3 event types alphabetically then "and N
+  gaining focus", "none proposed", a row a role naming at most 3 event types alphabetically then "and N
   more" (each type's role is in the last column of its source notes row, "(proposed)" after the agent's), `none
   proposed` last. A proposal giving `timeline_role` to a type the schema settles is refused, naming the schema's
-  role, unless it is `ignore` (accepted as any proposed role, 2026-12-08) or sent with `role_said_by_user: true`
+  role, unless it is `ignore` (accepted as any proposed role) or sent with `role_said_by_user: true`
   (the user asked for that role; not kept), taken only while the user's latest answer on the set is "Change them"
-  (`amended.roles_change` in the confirmation's marks; else withheld, 2026-12-08).
-* Roles asked in their own form (2026-12-08; was a question in the set's form, which made Stroom AI's chat show a
+  (`amended.roles_change` in the confirmation's marks; else withheld).
+* Roles asked in their own form (not a question in the set's form, which made Stroom AI's chat show a
   plain form, "Accept all N event types" a bare text box). The set's table holds no roles, and its form only the
   suggested acceptance with the amendments box (a button again). Amendments typed there go back as before, no roles
   form. Accepted (the button, or words accepting it as it is), a set with proposed roles is not confirmed yet: the
@@ -6789,21 +6768,21 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   call) (marked `roles_shown` in the confirmation: the table's digest,
   when, the call asking its form; and `set_accepted`, the set's digest without its roles), and the next
   `confirm=true` asks a form whose only field is "Timeline roles for the event types above?", bound to the accepted
-  set and that table. Since 2026-12-08 (a drop-down before) the field suggests its answers, buttons in Stroom AI's
+  set and that table. The field suggests its answers, buttons in Stroom AI's
   chat (`Consent.Request.withSuggested(key, title, answers)`: a `oneOf` choice, no proposal, required, its last
-  option `Another answer` showing the box for the user's own words, since 2026-12-18): "Accept the proposed roles" (made `given`) / "Leave them for the timeline to decide"
+  option `Another answer` showing the box for the user's own words): "Accept the proposed roles" (made `given`) / "Leave them for the timeline to decide"
   (cleared) / "Change them" (amendments, the agent told to ask how; marks `roles_change`); an acceptance typed in
   the box (`Consent.acceptsAsProposed`: says yes, or starts "as proposed", or use/keep/take/go with and, with
   only naming words between, proposed, suggested, as is or as they are; no change or question asked, e.g. "As proposed in the table above.")
-  is Accept (2026-12-09, eval case 109: clients showing no buttons); other words typed in the box are the user's
+  is Accept (for clients showing no buttons); other words typed in the box are the user's
   role changes, as Change them with their words the amendments; an empty answer accepts nothing ("They didn't answer the timeline roles question: ask them"). Only the answer
   confirms the set, roles and all, in one write. The table not shown lately is shown again first.
-  The form's message says its answers, as the set's says its acceptance (2026-12-12, eval case 66: a client showing
-  no buttons, the message only "The timeline roles proposed in the table above", the user typed "Unknown"): "Accept
+  The form's message says its answers, as the set's says its acceptance (otherwise, on a client showing
+  no buttons, with the message only "The timeline roles proposed in the table above", a user typed "Unknown"): "Accept
   the proposed roles in the table above, leave them for the timeline to decide, or type your changes". Other typed
-  words are role changes, as before (a re-ask of words saying no change was built and dropped by the user
-  2026-12-12: the clearer message is the fix).
-* A roles-only change keeps the acceptance (2026-12-08): while `set_accepted` matches the set's event types whole
+  words are role changes, as before (the clearer message is the fix, not a re-ask of words saying no
+  change).
+* A roles-only change keeps the acceptance: while `set_accepted` matches the set's event types whole
   but their timeline role, period and where the role came from (`acceptedDigest`), proposals changing only roles
   show the roles table again and ask only the roles form (none left proposed, the set is confirmed); any other
   change (an event type's recognition, placements, title, one added to or taken from the set) puts the set to the
@@ -6812,10 +6791,10 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   No forms: the review table holds the set and its roles table, the review hint asks both, and confirm takes
   `timeline_roles=accept|leave` with `reviewed`.
 
-**Evening fixes (2026-11-25).** A set's form asks for the timeline roles the schema doesn't settle itself ("timeline
-roles"; the given ones no longer listed since 2026-12-07; in a form of their own after the set's since 2026-12-08). `draft_translation_mapping` is refused in a build started from an existing
+**Roles forms and existing pipelines.** A set's form asks for the timeline roles the schema doesn't settle itself ("timeline
+roles"; the given ones not listed; in a form of their own after the set's). `draft_translation_mapping` is refused in a build started from an existing
 pipeline (copy or in place), except after a failed read-back; with `long_values` it records that choice there and
-drafts nothing (2026-12-10).
+drafts nothing.
 
 ### `record_source_notes`
 
@@ -6829,7 +6808,7 @@ Documentation docs in the build: each document verbatim as `<feed> - Reference -
 document already in Stroom is named, not copied), and `<feed> - Source notes` holding a markdown field dictionary,
 the "Event types" table and the sources, then the notes as a JSON block (an HTML comment) the tools read back. Both
 are named for the build's feed (`BuildDocFeed`), never the `source` given; a build with no feed yet is refused,
-nothing made (2026-12-06), so the feed comes first (`create_feed`, or `start_build feeds=` for a feed already in
+nothing made, so the feed comes first (`create_feed`, or `start_build feeds=` for a feed already in
 Stroom). A bare `Source notes` made before that by an older build is still found and written to. It keeps
 **fields and documents only**: the event types, documented ones among them, are proposed through
 `catalogue_event_types` (`basis: documentation`), which checks them against the records and keeps the catalogue in the
@@ -6841,7 +6820,7 @@ type group placed them, `field_placements`) and `write_documentation`
 manual a part at a time), the docs are updated, not made twice: earlier fields stay unless given again, and the
 catalogue is kept as it is.
 
-**A feed's one notes doc** (2026-12-03, `GroupCatalogues`): the JSON block keeps the catalogue as `catalogues`, a
+**A feed's one notes doc** (`GroupCatalogues`): the JSON block keeps the catalogue as `catalogues`, a
 list with one entry a source type group (`group`, then `event_types`, `catch_all`, `scope`, `checked_feeds`,
 `confirming`, `made_by`); a feed of no groups has one entry naming none. The field dictionary, summary, documents and
 references are the feed's, shared by its groups, and `field_placements` (where each field was placed: `field`,
@@ -6886,7 +6865,7 @@ runs; without it the index is taken to hold what they sent) · confirms itself �
 A build pipeline whose indexing filter names a Lucene index outside the build (a working copy or new version of a
 production indexing pipeline) is pointed at a test index in the build first, `<INDEX>-MCP-TEST`, mirroring the
 production index's settings and fields plus the pipeline's kept plan's, so a build never writes into a production
-index (seen in an eval: a working copy's test run put 192 documents into the live index). `verify_index` on the
+index (otherwise a working copy's test run can put its documents into the live index). `verify_index` on the
 production index searches the test index. A build pipeline writing to a production Elasticsearch index is refused
 (`ProductionIndexes`, through `IndexingRuns.refuseUnsafeIndex`), before any lookup, `index_exists`, `drop_first`,
 template or approval form: production is decided by the index name, not by where an Elastic Index doc lives, a name
@@ -6900,20 +6879,20 @@ feeds; for a build pipeline, its build's feeds too). Its filters' feeds are take
 listed in full (`PipelineFeeds.enumeratedFeeds`: Feed `EQUALS`, `IN`, `IS_DOC_REF` or `IN_DICTIONARY`, a sample
 stream's `Id`, or an upstream pipeline whose own are listed in full, in an AND or every branch of an OR); a filter of
 a stream type alone, a feed under NOT or `NOT_EQUALS`, a feed wildcard, an unreadable Dictionary, filter list or
-upstream pipeline makes the feed variable a wildcard (found in review, 2026-11-18: a filter of Type only was passed
+upstream pipeline makes the feed variable a wildcard (otherwise a filter of Type only is passed
 over, and the claim narrowed to the other filter's feed). A `NOT_EQUALS` Feed is never a feed read. Any other variable
 is a wildcard. So children of a
 `{feed}-events` template claim only their own feeds' indices (`writes to '{feed}-events' ('acme-a-events')`). The refusal says nothing was processed and nothing is to
 be dropped (`Pipeline '...' writes to Elasticsearch index '...', which is a production index (...) ... Nothing was
 processed, and nothing is to be dropped or deleted ...`): step a working copy clean instead, or make a new version
-with its own index (`copy_pipeline`). Seen in a user's test: the build's own Elastic Index doc for the production name
-made the index count as the build's, and the user was asked to drop the production index, and did. `freshIndex` and
+with its own index (`copy_pipeline`). Otherwise the build's own Elastic Index doc for the production name
+makes the index count as the build's, and the user is asked to drop the production index. `freshIndex` and
 the existing-index lookup refuse it again, so `drop_first` and `delete_first` never name one. A new version's first
 run (`version_of`, no filter yet) looks its own index up again: anything it matches, or a failed lookup, refuses it.
 `copy_pipeline` of such a pipeline points its copy at the test index at once and says so (`test_index`,
-`test_index_note`: make no test index of your own), so the agent never makes one of its own (seen in an eval, case
-61: the copy said nothing of a test index, made only once it processed, and the agent made `-TEST` indexes that
-promotion took to production). Processing then gives that test index any field the plan gained since
+`test_index_note`: make no test index of your own), so the agent never makes one of its own (otherwise, the copy
+saying nothing of a test index, made only once it processed, an agent may make `-TEST` indexes that
+promotion takes to production). Processing then gives that test index any field the plan gained since
 (`test_index`, `made: false`).
 At promotion the test index isn't promoted (the tidy-up deletes its shards, then it, unless the user unticks it),
 the pipeline is written back pointed at production, and the production index gains the plan's missing fields (said in the
@@ -6923,8 +6902,8 @@ Creates a processor filter on a pipeline in a build (`ProcessorFilterWrites.mana
 `ProcessorFilterService` as the user, as the data browser's Process action makes one. Feeds and pipelines are named
 by reference (`IS_DOC_REF`), so Stroom keeps the dependency and a renamed feed is still the one selected. A build on
 an existing feed whose survey isn't covered yet is refused (`BuildPlan.uncovered`: the plan's `covered` step to do;
-asked for by the user: seen in chat 163, a feed processed and called complete while its survey said NOT COVERED).
-Covered is the build's survey sample read as sampled (decided by the user, 2026-12-04; `SampleGate` through
+otherwise a feed may be processed and called complete while its survey says NOT COVERED).
+Covered is the build's survey sample read as sampled (`SampleGate` through
 `BuildFacts.sampleVerdict`): every stream of each feed's sample read to the survey's depth for it, or the sample
 stopped early by the user (`survey_feed accept_as_is`, kept with the sample: nothing read since, nor a stream deleted,
 undoes it). The refusal names, per feed, how many of the sample's streams are read and those left (the first 10),
@@ -6932,17 +6911,17 @@ those read short of the sample (a part skipped or not split) and those still bei
 survey on, or stop the sample early. A feed whose survey has no sample (begun before samples) is told to call
 survey_feed, which asks the user for one in its form. `stream_ids` all read whole, or all read as sampled, go ahead as
 they are. Two scopes. Given neither, a
-translation pipeline (not an indexing one) processes the build's whole survey sample (decided by the user,
-2026-12-03; `survey_feed`'s "The build's sample"): every stream of the feed (a sample of `all`) as a feed scope from
+translation pipeline (not an indexing one) processes the build's whole survey sample (as in
+`survey_feed`'s "The build's sample"): every stream of the feed (a sample of `all`) as a feed scope from
 its first stream, a number of streams as their `stream_ids`, a period spread over (more streams than the sample
-reads, `SurveySamples.Kept.spread`) as exactly its sampled `stream_ids` (decided by the user, 2026-12-04: the feed
+reads, `SurveySamples.Kept.spread`) as exactly its sampled `stream_ids` (the feed
 over the period would process streams the survey never read), a period whose every stream is sampled as a feed scope
 over its ends (`created_after` the millisecond after the latest hours' start, which they leave out; `created_before`
 its end), allowed by the survey-window rule below as it starts with the survey's; the form and reply say `sample`
 (`the build's survey sample of feed ACME: 25 streams spread over the feed's life`). A build with samples of several
 feeds is refused, naming them; one with none is refused saying what is missing (`Give stream_ids (the streams to
-process) or feed: ...`; an indexing pipeline: `Give stream_ids`), where it said "..., not both" (seen 2026-12-10 with a
-local model, which gave neither). The plan's `processed` step proposes the call with
+process) or feed: ...`; an indexing pipeline: `Give stream_ids`), not "..., not both" (which can lead a
+model to give neither). The plan's `processed` step proposes the call with
 `pipeline_uuid` alone where the build has a sample (`BuildPlan.CallArgs.sample`, from the combined survey's
 `survey_sample`), else the sample streams:
 
@@ -6950,35 +6929,35 @@ local model, which gave neither). The plan's `processed` step proposes the call 
   default, `ProcessorFilterWrites.buildMaxTasks`). Streams the pipeline already processed (it
   has output for them, or a filter already selects them) are refused: use `reprocess_streams`. So are streams an
   enabled filter of the pipeline selects by what they are (a feed's, a source pipeline's Events, in its window),
-  whether or not it has taken them yet (`ProcessorFilterWrites.enabledSelecting`, 2026-12-02, L-04 in a review):
+  whether or not it has taken them yet (`ProcessorFilterWrites.enabledSelecting`):
   the refusal names the filter, which processes them (an indexing pipeline writes no output, so its feed filter's
   Events were indexed twice).
-* **Feed** (`feed`, `stream_type`, `created_after`, `created_before`): a bounded window of the feed's history only
-  (decided by the user, 2026-12-02): the streams of the type created from `created_after` to `created_before`
+* **Feed** (`feed`, `stream_type`, `created_after`, `created_before`): a bounded window of the feed's history only:
+  the streams of the type created from `created_after` to `created_before`
   (both included, as Stroom applies a filter's min and max create times), `created_before` defaulting to the time
   the filter is made and never later, so the filter processes a fixed set and stops; streams arriving later are
   processed once promoted, by the filters promotion makes (the only open-ended ones). Without `created_before` the
-  scope says `until now`, never the time (2026-12-09; seen with a local model: ~550 forms in 30 minutes, as the time
-  in the form's text made each call's form another, so the user's answer, found by the form's digest, never was),
+  scope says `until now`, never the time (otherwise the time
+  in the form's text makes each call's form another, so the user's answer, found by the form's digest, never matches: ~550 forms in 30 minutes),
   and a window from the feed's first stream (the build's sample of all its streams) says no start. The form's
   details are the pipeline, where the output goes (`events go to`, `indexes into`, `sends`), then the scope, sample
-  and window, with `priority` and `max tasks` only when not the defaults (2026-12-09; seen: a form too long for its
-  client cut its last detail, the destination). The form's `window` detail,
+  and window, with `priority` and `max tasks` only when not the defaults (otherwise a form too long for its
+  client can cut its last detail, the destination). The form's `window` detail,
   the reply's `window` and its hint say so ("Only the streams created in this window are processed; streams
   arriving later are not processed until the build is promoted"). At most 2 tasks at a time
   (`ProcessorFilterWrites.MAX_FEED_FILTER_TASKS`). `stream_type` defaults to the feed's own type. An indexing
   pipeline takes `stream_ids` only: a feed scope is refused before any form, with a hint to give the Events streams.
   A window holding none of the feed's streams is refused (`ProcessorFilterWrites.feedBounds`), naming a translation's
-  streams still to process created before it (seen: an agent guessed midnight after its sample arrived and the filter
-  selected nothing), as is a window overlapping another filter's of the same selection (`refuseDuplicate`: both
-  would process the overlap; seen: the same filter made twice, neither selecting anything), saying where a later
+  streams still to process created before it (otherwise an agent may guess midnight after its sample arrived, and the filter
+  select nothing), as is a window overlapping another filter's of the same selection (`refuseDuplicate`: both
+  would process the overlap; the same filter made twice may select nothing in either), saying where a later
   window starts. A window starting before the window of time the build's survey of the feed read (survey_feed
   `time_from`/`time_to` or `latest_hours`: the build's sample's period, its ends read from the build record, the only stored
-  copy of them, review #19, 2026-12-04; the survey state's `window` for a survey from before samples) is refused,
+  copy of them; the survey state's `window` for a survey from before samples) is refused,
   naming both, with the two ways on:
   start at the survey's start, or survey the earlier streams first (`survey_feed ... time_from=`); its end may be later
-  than the survey's, and a survey with no window (a spread) or one open at its start refuses nothing (decided by the
-  user, 2026-12-03; eval case 142: the latest 48 hours surveyed, a month translated).
+  than the survey's, and a survey with no window (a spread) or one open at its start refuses nothing (e.g. not
+  a month translated after the latest 48 hours surveyed).
 
 Gates, in order: the pipeline's current code has a recorded clean step (`BuildRecords.steppedClean`); a translation
 pipeline processes only the build's own feeds or the existing feeds it works from (`ProcessingSources.buildFeedsOnly`),
@@ -6987,7 +6966,7 @@ named test feed or `<FEED>-MCP-TEST`, the next free number if taken); stream ids
 indexing pipeline reading Events needs `source_pipeline_uuid` (`ProcessingSources.eventsSource`: an events pipeline
 the tools built, or another the user confirms in a form, consent action `index_events_from_other_pipeline`), every
 given stream must be an Events stream it produced, superseded Events are refused naming those now in their place
-(seen in production: indexing given earlier Events after the parent was updated), and the filter gets `Pipeline
+(otherwise indexing may be given earlier Events after the parent was updated), and the filter gets `Pipeline
 IS_DOC_REF <source>` (a feed-wide one then has no feed condition).
 
 Then how it runs (`ProcessingApprovals.reprocessRuns`): an events, records, indexing or discovery pipeline runs on the
@@ -6997,14 +6976,14 @@ test index first, no task limit); once approved the filter is created **enabled*
 the user: filters left disabled had to be enabled by hand between steps). Any other pipeline (CEF output, reference
 data) gets a **disabled** filter and no form: enabling it in Stroom is the user's approval, and the reply says where,
 what it will do and what comes first (`before_enabling`, with buttons). A new processor is enabled with it, as a
-disabled processor runs none of its filters (seen: the user enabled the filter and nothing ran).
+disabled processor runs none of its filters (otherwise the user enables the filter and nothing runs).
 
 For Elasticsearch, the index template agreed with the user for the pipeline's current code must exist
 (`ProcessingApprovals.committed`; the refusal says what is missing); with `template_committed_by_user=true` the user
 instead confirms in a form that their own is committed, and that is kept with the pipeline. Without an Elasticsearch
 template on the cluster first, the index is made with dynamic mappings the template can't change later, so the call
-is refused while Stroom reads that no index template matching the index is on the cluster (decided by the user
-2026-12-01; `ClusterTemplates`, read through the Elastic Index docs naming the index on the pipeline's cluster),
+is refused while Stroom reads that no index template matching the index is on the cluster
+(`ClusterTemplates`, read through the Elastic Index docs naming the index on the pipeline's cluster),
 naming the template to commit (`ClusterTemplates.refuseWithoutTemplate`, which reprocess_streams shares); where the
 templates can't be read (no such doc, or the cluster refuses), the approval still asks the user. A further run of
 Events streams new to an index this pipeline already wrote to (`IndexingRuns.furtherRun`) adds them, nothing dropped
@@ -7043,9 +7022,9 @@ an existing empty index, or one that can't be looked up, is indexed into with a 
   before the build's survey's window; the form
   declined; Stroom
   refusing to list or create the filter; an indexing run over Events check_events last reported `ok: false` for, their
-  code unchanged since (`IndexingHolds`, decided by the user 2026-12-01; reprocess_streams refuses the same).
+  code unchanged since (`IndexingHolds`; reprocess_streams refuses the same).
 
-**One index per feed (2026-11-25).** Refuses Events whose raw parent is another feed than the one the
+**One index per feed.** Refuses Events whose raw parent is another feed than the one the
 indexing pipeline's index is named for (`FeedIndexes`).
 
 ### `set_processor_filter_enabled`
@@ -7062,8 +7041,8 @@ user to enable it on the Processors tab and then `wait_for_processing`.
 * **Returns**: `filter_id`, `enabled: false`.
 * **Refuses**: no `filter_id`; a filter the user can't see (no Manage Processors, deleted, or none of that id); a
   pipeline in no build (promoted, or not the tools'), saying once and for all that its filters are the user's to
-  change on its Processors tab (its link) and that calling again won't change that (2026-12-05: eval case 61's agent
-  tried for 13 turns on the general refusal's "make a new version"); `enabled=true`; Stroom refusing the change.
+  change on its Processors tab (its link) and that calling again won't change that (otherwise an agent
+  may try for 13 turns on the general refusal's "make a new version"); `enabled=true`; Stroom refusing the change.
 * **Notes**: asks nothing; over `/mcp` it isn't approved as a whole, as it changes only its build.
 
 ### `reprocess_streams`
@@ -7078,8 +7057,8 @@ Processes up to 10 streams again through a pipeline in a build after a change, u
 selecting them by id (made as `create_processor_filter` makes one). As for `create_processor_filter`, the
 pipeline's current code must have a recorded clean step (`CreateProcessorFilterTool.steppedClean`, over
 `BuildRecords.steppedClean`; code that can't be read counts as not stepped): a change to its XSLT or converter since
-the last clean step needs stepping again first. The description says so. Asked for by the user, after streams were
-found reprocessed through code never stepped.
+the last clean step needs stepping again first. The description says so, so that streams aren't
+reprocessed through code never stepped.
 
 Stroom marks the pipeline's earlier outputs for those streams deleted once the new ones are written;
 `wait_for_processing filter_id=` then counts only the new ones.
@@ -7089,7 +7068,7 @@ processor made, which an indexing pipeline doesn't have, and give no filter id t
 It shares `create_processor_filter`'s source, test-feed and template checks and its approval rules: an events, records,
 indexing or discovery pipeline runs on the user's approval (created enabled); any other is created disabled for the
 user. An index this pipeline wrote to starts fresh, because Stroom's purge on reprocess doesn't apply to a second filter on the same
-streams nor remove a Lucene index's documents (seen: an index held each event twice after its XSLT was fixed and the
+streams nor remove a Lucene index's documents (otherwise an index holds each event twice after its XSLT is fixed and the
 stream reprocessed): a `drop_first` reply comes before the approval, then `index_dropped=true` (an Elasticsearch
 index still holding documents then gets `index_exists`); a build's own Lucene index is emptied once approved. A
 production Elasticsearch index is refused first, as in `create_processor_filter`, so `drop_first` never names one.
@@ -7104,16 +7083,16 @@ with, so `create_processor_filter`'s further runs of new Events add to it while 
   another pipeline whose index was verified, the hint says that index holds the Events this replaces, and to offer
   the user, once processing finishes, to index the new Events by stream id (the plan's next step). Where an enabled
   indexing filter of the build reads this pipeline's Events by their pipeline rather than by stream id (made before
-  a build's indexing took stream ids only, 2026-12-02), the hint names it instead: it indexes the new Events as they
+  a build's indexing took stream ids only), the hint names it instead: it indexes the new Events as they
   are written, with no create_processor_filter for them, and the index keeps the replaced Events' documents, which
-  searches don't show (`IndexingHolds.runningIndexing`; L-06 in a review).
+  searches don't show (`IndexingHolds.runningIndexing`).
 * **Refuses**: no `pipeline_uuid`; a pipeline not the tools' own in a build (promoted pipelines too: reprocessing
   production data is the user's); 0 or more than 10 streams (`Give 1 to 10 streams per call`); streams the pipeline
   hasn't processed (`use create_processor_filter`); no clean step of the current code (`... has no clean step of its
   current code recorded: step_sample (or step_records) over the streams until the verdict is clean, then
   reprocess`); feeds outside the build; streams older than their feed; the source and template checks; an
   Elasticsearch run while no index template matching the index is on the cluster, naming the template to commit, as
-  `create_processor_filter` (`ClusterTemplates.refuseWithoutTemplate`, decision 13; 2026-12-02); an indexing
+  `create_processor_filter` (`ClusterTemplates.refuseWithoutTemplate`, decision 13); an indexing
   pipeline's run over Events check_events last reported `ok: false` for, while the code that wrote them is unchanged
   (`Nothing indexed: ...`, `IndexingHolds`, decision 14); the form declined.
 
@@ -7128,9 +7107,9 @@ The gate before the next stage: waits until each input stream is done, then repo
 Reference, or what the pipeline's StreamAppender writes) and Error streams. Each poll (every 3 s) reads the filters'
 status (`ProcessingStatusTool.status`), each input's tasks (`StreamProcessing.tasks`, by `filter_id` when given) and
 outputs. An input is done once its own task has ended (complete or failed) or its output is there (Stroom deletes old
-tasks), but never while one of its outputs is still locked (being written) or a task for it is still to end. Seen: a
-"finished" with a 100,000-event stream still being written, unreadable, its Error stream not yet made; and in e2e a
-promoted pipeline's earlier tasks were all complete before its filter made one for the new stream, so the gate passed
+tasks), but never while one of its outputs is still locked (being written) or a task for it is still to end. Otherwise a
+"finished" may come with a 100,000-event stream still being written, unreadable, its Error stream not yet made; or a
+promoted pipeline's earlier tasks are all complete before its filter makes one for the new stream, so the gate passes
 with nothing indexed.
 
 It returns at once, without waiting, when nothing will process the streams: no filter (`gate: fail`, create one
@@ -7139,8 +7118,8 @@ button); or no enabled filter selects a stream still without output (`StreamProc
 filter misses it and why: feed or type, time bound, disabled).
 
 Whether output is expected comes from the pipeline (`PipelineOutputs.writesOutput`): an indexing pipeline, or one
-with no StreamAppender (sending to Kafka), writes only Error streams, whatever `expect_events` says (seen: such
-pipelines each waited out two timeouts with every task complete).
+with no StreamAppender (sending to Kafka), writes only Error streams, whatever `expect_events` says (otherwise such
+pipelines each wait out two timeouts with every task complete).
 
 * **Arguments**: `pipeline_uuid`, `stream_ids` (required), `timeout_seconds` (5 to 900, default 290, the call's
   limit less 10 s; outside is brought within), `expect_events`, `filter_id` (only count this filter's outputs, e.g.
@@ -7148,25 +7127,25 @@ pipelines each waited out two timeouts with every task complete).
   are expected, each `{element, example, reason, matches}` as `write_documentation accept_errors` takes them).
 * **Returns**: `pipeline`, `finished`, `streams` (each `input`, `events`, `errors`, `output_type`), `output` (when none
   is expected), `gate` (`pass`, `fail` or `waiting`), `problems`, `look_into` with `look_into_hint`, `hint`,
-  `next`. Until every stream is done (2026-12-09; seen: a feed's streams listed again on every call while they were
+  `next`. Until every stream is done (not a feed's streams listed again on every call while they are
   processed), `counts` (`streams`, `done`, `pending`, `with_output` when output is expected, `error_streams`) and
   `pending` (the stream ids) in place of `streams`, no `look_into` (Error streams aren't read yet), and `problems`
   only for done streams' outputs (none, or more than one) and the stepped-clean check.
 * **Problems** that fail the gate: an input still pending; no output and its task ended (`a failed task, a fatal error,
   or every record filtered out`); more than one output (processed more than once: pass `filter_id`); Error streams
   where no output is expected; blocking error groups beside an output; and, for a pipeline in a build, current code
-  that hasn't stepped clean (seen: a filter kept processing after the XSLT was replaced, and the agent documented and
-  indexed its output).
+  that hasn't stepped clean (otherwise a filter may keep processing after the XSLT is replaced, and the agent document and
+  index its output).
 * **`look_into`**: the warnings and errors written beside an output, triaged with the build's accepted errors left
-  out; the agent must fix each or tell the user why it stays (asked for by the user: a warning that invalid XML
-  characters were removed went unread). One entry per severity, element and kind of message (`ErrorTriage.normalise`)
-  across the inputs (2026-12-09; seen: one lookup miss listed for each of a feed's streams): `severity`, `element`,
+  out; the agent must fix each or tell the user why it stays (otherwise a warning that invalid XML
+  characters were removed goes unread). One entry per severity, element and kind of message (`ErrorTriage.normalise`)
+  across the inputs (not one lookup miss listed for each of a feed's streams): `severity`, `element`,
   `class`, `count` (in all), `inputs`, `message` (the first), and `element_code` where the element runs an XSLT or
   text converter the build didn't write (its doc in no build folder or another's, e.g. a site's shared decoration
   XSLT from the pipeline's template: `PipelineOutputs.merged(...).translationDocs`). An Error stream that couldn't
   be read is its own entry (`input`, `error_stream`, `unread`). `accepted` says in one line how many kinds the user
   accepted were left out, and how many in all.
-* **`accept_warnings`** (decided by the user, 2026-12-09: the user accepts during the build, not only at
+* **`accept_warnings`** (the user accepts during the build, not only at
   documentation): kinds already in the build's record aren't asked again; the rest are put to the user in one
   confirmation form (`Consent`), then kept in the build record (`BuildRecords.ACCEPTED_WARNINGS`), which
   `BuildProgressImpl.acceptedErrors` gives triage (so later reports, stepping and summaries class them benign,
@@ -7177,12 +7156,12 @@ pipelines each waited out two timeouts with every task complete).
   way out.
 * **Refuses**: no `pipeline_uuid`; no `stream_ids`; Stroom refusing to list the filters.
 * **Notes**: a call may take 5 minutes over MCP whatever shorter limit the session sets
-  (`StroomTool.callTimeLimit`, 2026-12-09; seen: a two-minute limit had the agent call again and again while a feed
-  was processed); it stops before that limit (less 10 s for its last reads), the hint saying to call again, with
+  (`StroomTool.callTimeLimit`; otherwise a two-minute limit has the agent call again and again while a feed
+  is processed); it stops before that limit (less 10 s for its last reads), the hint saying to call again, with
   nothing for the user to do. It looks at processing every 3 s, checking the client's cancel and the chat's Stop
   between looks. When nothing was processed by the timeout it hands over to
-  `explain_processing` (asked for by the user); when every filter's tasks ended with none for the streams, it says
-  waiting again won't help. It says where processing is now and then (`CallProgress`; seen: three minutes of silence
+  `explain_processing`; when every filter's tasks ended with none for the streams, it says
+  waiting again won't help. It says where processing is now and then (`CallProgress`; not three minutes of silence
   until the timeout) and stops at once when its thread is interrupted or the chat's run stopped.
 
 ### `processing_status`
@@ -7219,33 +7198,33 @@ Summarises streams in one of two ways:
   the environment's rules (`stroom.ai.errorTriage.rules`) first, then the bundled `error_rules.yaml`; the first match
   decides. Errors the user accepted as benign for the pipeline (`AcceptedErrors`, kept in its Documentation doc) are
   benign with the reason. The pipeline's own elements are told from inherited ones. An Error stream that can't be
-  read is listed under `unread`, and a verdict that would be `clean` becomes `unread` (seen: an Error stream still
-  being written was summarised as clean).
+  read is listed under `unread`, and a verdict that would be `clean` becomes `unread` (otherwise an Error stream still
+  being written may be summarised as clean).
 * **`events`**: up to `max_events` events of Events streams: counts per EventDetail type, TypeId and Action, how often
   each event-logging path (and named Data entry) is populated, and the Data names. A stream holding more is read at
-  events spread over it, not its start (seen in testing: "no Unknown events" taken from the first 2,000 of 6,000,
+  events spread over it, not its start (otherwise "no Unknown events" may be taken from the first 2,000 of 6,000,
   mostly of one kind).
 
 * **Arguments**: `stream_ids` (required: a list, one number, or numbers between commas), `kind` (required),
   `max_events` (default 200, at most 2,000).
 * **Returns**: errors: `streams` by id, each `stream_id`, `error_streams`, `verdict`, `groups_by_class`, `groups`,
-  `unread`, or `error` for a stream that couldn't be summarised; and `hint` (2026-12-05) where a group's examples are
+  `unread`, or `error` for a stream that couldn't be summarised; and `hint` where a group's examples are
   of records a catch-all rule took (`Caught by rule` markers): review_coverage on the events pipeline groups them,
-  feed-wide, into the shapes the catalogue lacks, for catalogue_event_types to propose (seen in eval cases 150 and
-  152: asked for a feed's unhandled event types, the agent read the Error streams with this tool, fetch_events and
-  stream_meta instead, four runs out of four). The bundled triage rule for those markers says the same. Events: `events`, `event_types`, `type_ids`,
+  feed-wide, into the shapes the catalogue lacks, for catalogue_event_types to propose (otherwise,
+  asked for a feed's unhandled event types, an agent reads the Error streams with this tool, fetch_events and
+  stream_meta instead). The bundled triage rule for those markers says the same. Events: `events`, `event_types`, `type_ids`,
   `actions`, `path_population`, `data_names`, `nested_data` (each outermost Data holding Data: `share`, `names`,
   `keys` by their path from it, at most 50; only where there is any), `hint`.
 * **Refuses**: no stream ids or one that isn't a whole number; another `kind`; no View Data; an events summary
   failing.
 * **Notes**: Paths name each Data they pass through by its Name (`Data[@Name='Roles']/Data/...`), a position's step
   with no predicate, so a list's items share one path; a Data holding Data with no Value is no path of its own
-  (2026-12-02: seen in eval case 134, nested Data profiled as `.../Data/Data/Data`, its names and positions lost).
+  (otherwise nested Data is profiled as `.../Data/Data/Data`, its names and positions lost).
   `StreamSummaries.summariseEvents` also works out shares by action and each path's values (up to 500 a
   path, `values_by_path`) for the tools' own use; the reply leaves them out. The shares by action
   (`path_population_by_action`, `type_ids_by_action`) let an index's Field mapping document a field that only some
-  kinds of event have under each kind that has it (`IndexFieldDocs`): seen in testing, `source.ip` (from
-  EventSource) was in 40% of the events and could be put under no event type. The indexing tools read `values_by_path`
+  kinds of event have under each kind that has it (`IndexFieldDocs`): e.g. `source.ip` (from
+  EventSource) in 40% of the events, otherwise put under no event type. The indexing tools read `values_by_path`
   for stand-ins for none (`-`, `N/A`) to ask the user about (see `Placeholders` under "Sample analysis"). The streams
   read are audited.
 
@@ -7320,23 +7299,23 @@ Shared behaviour:
 * **Triage.** Errors and warnings from every element are triaged by `ErrorTriage` (the environment's error rules
   and Stroom's own) into blocking, review and benign groups, with up to three examples each, the errors the user
   accepted for the pipeline (`AcceptedErrors`) counted as benign. The JSON parser's cut of a string longer than its
-  `stringTruncateLength` is for review, with the property to raise (it was a benign Warning from an inherited
-  element, so stepping was clean and the value lost; found testing awkward values, 2026-11-18), unless the user
-  chose to cut long values for the pipeline's build (`draft_translation_mapping long_values=cut`, 2026-11-22): then
+  `stringTruncateLength` is for review, with the property to raise (otherwise it is a benign Warning from an inherited
+  element, so stepping is clean and the value lost), unless the user
+  chose to cut long values for the pipeline's build (`draft_translation_mapping long_values=cut`): then
   it is benign, accepted, its reason naming the choice and when it was recorded. With no choice recorded, the
   review's reason says to ask the user and record it with `draft_translation_mapping build= long_values=` (in a
-  build started from an existing pipeline too, where that call records the choice and drafts nothing, 2026-12-10).
+  build started from an existing pipeline too, where that call records the choice and drafts nothing).
   Where the
   user chose to keep them whole and the parser still cut one (a value longer than the limit set, or the limit never
   set on the pipeline), it stays for review, but with the build's reason in place of the rule's
-  (`BuildProgress.explainedErrors`, through `AcceptedErrors.explainedFor`; `LongValues.stillCut`, 2026-11-22): the
+  (`BuildProgress.explainedErrors`, through `AcceptedErrors.explainedFor`; `LongValues.stillCut`): the
   build keeps long values whole, the limit recorded for it (if any) and the longest value seen, to raise the
   pipeline's limit past this value with `update_pipeline set_properties`, and that `draft_translation_mapping`
   raises the recorded limit when its sample holds a longer value. Output with no XML elements is a marker of its own
   (`SteppingVerdicts.emptyOutput`): when no template matches (usually a wrong `xpath-default-namespace`), XSLT's
   built-in rules copy text through, nothing errors, and processing silently writes nothing. CEF lines and Kafka
   records are not empty output (`SteppingVerdicts.sendsOn`), nor is text that isn't only the input's own text (CSV
-  or JSON lines from an XSLT with `xsl:output method="text"`; seen: such an export given a blocking verdict). Blank
+  or JSON lines from an XSLT with `xsl:output method="text"`; otherwise such an export is given a blocking verdict). Blank
   output, or the input's text copied through, escaped or not, still is.
 * **Unknown nobody agreed to.** On a build's own new pipeline (tagged managed, not a copy) whose XSLT was saved
   without a mapping, records written as `EventDetail/Unknown` are a blocking group
@@ -7366,14 +7345,14 @@ Shared behaviour:
   multi-record tool that runs out stops with `stopped_early: true` and the hint `Stopped after N records before this
   session's time limit for a call (X s) ran out. The verdict is of those records only.` and what a call made again
   does; its verdict is never recorded, as it isn't the full step promotion relies on.
-* **Kept stepping sessions** (2026-12-03, kept after every walk since 2026-12-04). Stroom captures a stream from its
+* **Kept stepping sessions** (kept after every walk). Stroom captures a stream from its
   first part, whatever record is asked for, and its stepping session goes on capturing on its own thread after the
   call returns. `step_pipeline`, `step_sample`, `step_records` and the documentation's stepping open their walks for
   the call's chat or MCP session (`PipelineStepping.open(context, ...)`): every such walk keeps its session in
   `KeptSteppingSessions` when it ends, whether it found its records or was cut by the call's time, keyed by the chat
   or MCP session, pipeline, stream and child stream (not the code). The session's next walk of the same place carries
   on in it, whatever code it steps with: each step sends its code, and Stroom reprocesses a changed element's records
-  from the capture it has (43 ms for an XSLT edit to a record in part 29 of a large stream, 2026-12-04), so the record
+  from the capture it has (e.g. 43 ms for an XSLT edit to a record in part 29 of a large stream), so the record
   after a found one, or the same record with edited code, is not captured again from part 0. A cancelled walk (the
   user's Stop, a client's cancel) ends its session. A kept session not taken back within 10 minutes (`IDLE_EXPIRY`,
   Stroom's own idle time for a stepping session) is ended, a chat or MCP session keeps at most 2 (`MAX_PER_SESSION`),
@@ -7382,7 +7361,7 @@ Shared behaviour:
   `stroom.pipeline.stepping.maxBytesPerStream` (2 GiB), read at each keep, so it falls as captures fill the volume and
   rises as space is freed; `stroom.ai.stepping.maxKeptSessionsOnNode` sets it instead (0, the default, sizes it from
   the space). Stroom's Stepping thread pool has no size to bound it by. With room for less than one capture (or space
-  that can't be read) the cap is 0: no session is kept, each walk ends its own as before 2026-12-03, and the step
+  that can't be read) the cap is 0: no session is kept, each walk ends its own, and the step
   results say `stepping_note: Low temp space on this node: stepping sessions aren't kept between calls.` (the
   documentation's cut note says it too); stepping is not refused. Each kept session is kept with what ends it as its
   own user (Stroom ends a stepping session only for the identity that made it), so the node's cap can end another
@@ -7392,10 +7371,10 @@ Shared behaviour:
   again with the same pipeline (draft_code may change) within 10 minutes: the stepping session is kept, so Stroom's
   capture of the stream carries on from where it got to.`; where no session was kept, `A call made again steps from
   each stream's start again, so give it less to step.` (`compare_outputs` and `propose_index_template`, whose
-  sessions aren't kept, say the latter). Before, every out-of-time hint said `Call again: each call has its own time,
-  so there is nothing for the user to do.`, false for stepping: each call made again captured from the stream's
-  start and was cut at the same place (seen 2026-12-03, a record in part 29 of a large gzipped stream).
-* **Locations in stream order** (2026-12-04). `step_records` and the documentation's stepping
+  sessions aren't kept, say the latter). The generic out-of-time hint, `Call again: each call has its own time,
+  so there is nothing for the user to do.`, is false for stepping: each call made again captures from the stream's
+  start and is cut at the same place (e.g. a record in part 29 of a large gzipped stream).
+* **Locations in stream order**. `step_records` and the documentation's stepping
   (`PipelineStepping.outputsAt`) step their locations in stream order (`inStreamOrder`): each stream's together, the
   streams in the order of their first location, a stream's by part then record (a stable sort), so each stream is
   walked once a call. Before, only adjacent locations of a stream shared a walk: `[A p29, B p5, A p30]` captured A
@@ -7420,7 +7399,7 @@ record is `first`, `last`, or an index within a part. With `draft_code`, it trie
   `'first'` / `'last'`; default first; a number is read too); `part` (zero-based, as `locate_event` gives it;
   without it, an index is of part 0 and `first`/`last` the stream's); `draft_code`; `show` (element ids whose input
   and output to return; default the pipeline's own XSLT steps). With `part`, `first` (or no `record`) is that part's
-  record 0, stepped in place (2026-12-03: part 29 asked for with no record stepped part 0's first record).
+  record 0, stepped in place (not part 0's first record).
 * **Returns**: `pipeline`, `stream_id`, `part`, `record` (where the step landed), `draft_code_used` (element ids,
   sorted), `elements` (each shown element's `type`, `input`, `output`, cut so all of them share 20,000 characters),
   and the triage: `verdict`, `groups_by_class`, `groups`.
@@ -7443,8 +7422,8 @@ walked in one session, and returns one verdict for the whole sample: error group
 affect, and per-record counts. A blocking group means fix and step again. A clean run of saved code is recorded for
 promotion and returns the plan's `next`. A build's pipeline whose parser reads text, lacking the readers its
 sample's field separators need, is refused before it is stepped, with create_pipeline's message
-(`PipelineWrites.refuseMissingReaders`, 2026-12-11): stepped so, every record reads as fused fields.
-stroom_check and sample_check apply the readers themselves (2026-12-02), so they don't refuse.
+(`PipelineWrites.refuseMissingReaders`): stepped so, every record reads as fused fields.
+stroom_check and sample_check apply the readers themselves, so they don't refuse.
 
 * **Arguments**: `pipeline_uuid`, `stream_ids` (required, at least one); `draft_code` (unsaved code for an element,
   a source type group's draft among them, above); `max_records` (at least 1; at most 500, the default); `records_per_stream`
@@ -7452,8 +7431,8 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
   (`StepSampleTool.PER_STREAM`): sample files of 985 records each were stepped a record per request on a remote
   Stroom, and the head of each stream already says whether the translation is right; processing reads the rest.
   A source type group's pipeline's head (and `records_per_stream`) counts its own records only: those it passes
-  over are stepped past, within an even share of the 500 a stream (or the head, if more), and counted (2026-12-01,
-  eval cases 134 to 136: an aggregated stream a table a part, the group's in the later parts, and the first 50
+  over are stepped past, within an even share of the 500 a stream (or the head, if more), and counted (otherwise,
+  with an aggregated stream a table a part, the group's in the later parts, the first 50
   records of each stream, every one passed over, blocked "No record of the group's source types was stepped"
   with no catalogue). With the build's event type catalogue, those defaults step on until every catalogued event
   type is stepped (below). `accept_not_stepped` (TypeIds): only after telling the user, the event types of a
@@ -7462,19 +7441,19 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
   `groups_by_class`, `groups`, each group with up to 20 `records`, keys such as `7:3` or `7:1:3` past the first
   part), `first_record_output` (each default output element's output for the first record, up to 5,000
   characters; for a source type group's pipeline its own first record, not one passed over, or `none: ...` where every
-  record stepped was passed over, decided by the user 2026-12-17 from chat 238), and as they apply `hint`, `stopped_early`, `record` and `next`. `final_events_check` where an XSLT
+  record stepped was passed over), and as they apply `hint`, `stopped_early`, `record` and `next`. `final_events_check` where an XSLT
   with code set follows the translation (a template's decoration step): the stages judged and how many records lost
   or broke their Events there. For an indexing pipeline with an
   index plan kept with its XSLT: `fields_always_empty`, the planned fields no document written held a value for, as
-  `name <- source` (`EmptyFields`; seen in eval 142: "clean" while every document left each Data field empty).
+  `name <- source` (`EmptyFields`; otherwise "clean" while every document leaves each Data field empty).
   For records that wrote Events: `event_quality`, check_events' quality rules over them, a line each (at most 8,
   blocking first): `<element>: <rule> in N of M records (TypeId n, ...)` (`SteppedQuality`); an empty element the
   schema requires a value of (below EventTime, or EventSource's System, Generator or Device; a Device with no
   value said once as `EventSource/Device: no value`) is the blocking group `Required EventSource or EventTime
-  elements are empty` (2026-12-11, a colleague's SAP onboarding test: every Device of empty leaves, said only by
+  elements are empty` (otherwise, e.g., every Device of empty leaves is said only by
   check_events after processing); the rest are reported only. Nothing is kept with the build for a fallback
-  (decided by the user 2026-12-13: the build's `event_source_empty` note, kept from 2026-12-12 and asked from at the
-  next save, went stale; Haiku eval 01): the blocking group's text says the user's fallback for an EventSource
+  (a build `event_source_empty` note, asked from at the
+  next save, would go stale): the blocking group's text says the user's fallback for an EventSource
   element goes with its source, asked when the agent drafts again (draft_translation_mapping's EventSource form), or
   given as `event_source_choices`, e.g. `field:<name>|<fallback>`. A build holding an `event_source_empty` note from
   before is never read. With a
@@ -7483,16 +7462,16 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
   order) and `not_stepped` (`type_id`, `title`, `why`: `not in the sample: ...` when every stream was stepped to its
   end, else `not found within the limit: ...` with the limit met). Each event type not stepped by the heads that has
   a survey example record in the sample streams is stepped there first (with the default limits only: not with
-  `records_per_stream` or `max_records`), up to 3 examples a type, past the 500 and within the call's time (`ExampleSteps`; 2026-12-11, a colleague's SAP onboarding test: rare types the survey found
-  never stepped, the verdict recorded clean). A type whose example record was stepped is covered whatever it
+  `records_per_stream` or `max_records`), up to 3 examples a type, past the 500 and within the call's time (`ExampleSteps`; otherwise rare types the survey found may
+  never be stepped, the verdict recorded clean). A type whose example record was stepped is covered whatever it
   wrote (its errors count in the verdict): it leaves `not_stepped` for `stepped_at_example` (`type_id`, `title`,
   `records`: each example record and what it wrote, e.g. `TypeId login`, `no event`, `passed over (...)`), and the
-  hint says so, not blocking (2026-12-12: an existing feed's own pipeline writes its own TypeIds). Only a type none
+  hint says so, not blocking (e.g. an existing feed's own pipeline writes its own TypeIds). Only a type none
   of whose example records could be stepped (time ran out, or not found in its stream) keeps its `not_stepped`
   entry, with `why` and `example_records`, and turns a clean verdict `partial` (not recorded) unless named in
   `accept_not_stepped` (`accepted_not_stepped`). Types with no example in the sample don't block. A group of fields no rule reads has `unread_in`, a
   line a field: the records stepped holding it, by event type (`uncatalogued records` for the catch-all's), to map it
-  in those rules, not every one (`SteppedEventTypes.addUnreadIn`; chat 194: `app`, held by the focus events, added to
+  in those rules, not every one (`SteppedEventTypes.addUnreadIn`; otherwise `app`, held by the focus events, may be added to
   all 12 rules).
 * **Refuses**: no `pipeline_uuid` or empty `stream_ids`; `max_records` or `records_per_stream` below 1 or not a
   whole number; a pipeline that looks up reference data from a feed with no stream of
@@ -7503,8 +7482,8 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
     (`SteppingVerdicts.noEvents`: XML fragments read with no namespace came out as empty Events and stepping said
     clean); every record wrote referenceData but no reference (`noReference`: a header line read as data named the
     columns `col1`..., and processing then wrote no Reference stream with nothing saying why). The Events as the
-    pipeline writes them, after the XSLTs that follow the translation (`FinalEvents`, 2026-12-02: a template's
-    decoration step that dropped every Event stepped clean, its own errors an inherited element's review): an XSLT
+    pipeline writes them, after the XSLTs that follow the translation (`FinalEvents`; otherwise a template's
+    decoration step that dropped every Event steps clean, its own errors an inherited element's review): an XSLT
     there writing nothing for a record the translation wrote an Event for, or Events failing the schema where the
     translation's pass it, is an error of that XSLT the rule `drops or breaks the Events the translation wrote`
     blocks, inherited or not; no Event at the final Events stage (the last writing Events) for any record blocks
@@ -7523,16 +7502,16 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
     (`XsltGenerator.PASSED_OVER`) is taken out of a record's markers, and marks one passed over where no group
     mapping is kept (`(not told from the step)`). The no-Event check reads only the records not
     passed over; every record passed over is blocking (`SteppingVerdicts.allPassedOver`: nothing the group
-    translates was checked). Seen in chat 177: 304 of 500 records "with errors", 238 only passed over, explained
+    translates was checked). Otherwise 304 of 500 records may be "with errors", 238 only passed over, explained
     away by the agent. `step_records` marks such a record `passed_over: true` (no "no Event" warning) with its
     `passed_over_source_type`, leaves its shape out of `shapes_not_clean` and names it in `shapes_passed_over`;
     `evaluate_pipeline` carries the counts. A record is told even where its values hold control characters or NUL
-    (read as XML 1.1, as Stroom writes it, NUL left out; seen in chat 189: Teams and Exchange bodies holding NUL,
-    BEL and ESC weren't read, so passed-over records were said to produce no Event). Its WARNING and INFO markers
-    are listed apart (2026-11-23), never in the verdict: a benign group each by source type, element and message
+    (read as XML 1.1, as Stroom writes it, NUL left out; otherwise Teams and Exchange bodies holding NUL,
+    BEL and ESC aren't read, so passed-over records are said to produce no Event). Its WARNING and INFO markers
+    are listed apart, never in the verdict: a benign group each by source type, element and message
     (`passed_over_source_type`, reason "In records of X, which this group passes over: not this build's to
     decide", the pipeline's parser settings its own), so a parser setting that matters only for another group's
-    records (the JSON parser cutting Exchange mail bodies, chat 189) is never asked of the user.
+    records (the JSON parser cutting Exchange mail bodies) is never asked of the user.
   * A JSON parser with its root map (`addRootObject` not false), every stream stepped as one record, and the first
     stream's head a JSON array: a review group says each array is one record (a large one outlasts stepping) and to
     set `addRootObject` false with `update_pipeline` and match `/array/map`. The head is read only for a user with
@@ -7555,8 +7534,8 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
     usual). `records_per_stream` or `max_records` given are kept as given, the event types still told. The hint
     says every event type was stepped, or which weren't and that the verdict doesn't cover them. Record numbers
     from the catalogue's check aren't used to step straight to a type's records: they number the sample's records
-    as the survey reads them, not stepping's parts and records, and stepping only steps on from a record. Seen in
-    chat 182: the first 50 records of each of two streams, 57 of the 100 passed over, and nothing said whether
+    as the survey reads them, not stepping's parts and records, and stepping only steps on from a record. Otherwise
+    the first 50 records of each of two streams are stepped, 57 of the 100 passed over, and nothing says whether
     the build's 7 event types were among the 43 left.
 
 ### `step_records`
@@ -7573,16 +7552,16 @@ in one stream share a session.
   and `record` required, `part` default 0; `kind` names the survey kind the record is an example of; `expect` is
   `event` (default) or `none` for a kind the user chose to leave untranslated. A single location, or the list as
   JSON text, is read too. Or `locations_from`: the path of a survey_feed result saved to the workspace
-  (`whole_result.saved`), every location it lists stepped (2026-11-20); for a source type group's pipeline, only
-  those of the group's source types (by each location's `source_types`; 2026-11-23, chat 189: 292 locations of other
-  source types stepped, four said to produce no Event, ten calls spent finding they were passed over), the rest
+  (`whole_result.saved`), every location it lists stepped; for a source type group's pipeline, only
+  those of the group's source types (by each location's `source_types`; otherwise 292 locations of other
+  source types may be stepped, four said to produce no Event, ten calls spent finding they were passed over), the rest
   counted in `locations_left_out` (by source type) with `locations_left_out_note`; refused where none is the group's.
   A location given of another source type is stepped and said passed over as its source type's. `draft_code`. Only
   the first 500 locations are stepped.
 * **Returns**: `pipeline`, `records_stepped`, `records_with_errors`, `records_not_found`, `kinds_not_clean`,
   `left_untranslated_as_intended`, `draft_code_used`, the triage, `records` (the first 100, each `record`, `kind`,
   `events`, `errors`, and `found: false` with `why` for one not found), and as they apply `hint`, `stopped_early`
-  and `record`. Out of time (2026-12-03): `records_not_reached`, the location whose step the call's time ran out in
+  and `record`. Out of time: `records_not_reached`, the location whose step the call's time ran out in
   (`stream`, `part`, `record`, and `capture_reached` `{part, record}`, how far Stroom's capture had got, as the
   unfinished step's progress location said), and `records_not_tried`, how many locations after it weren't stepped.
 * **Refuses**: no `pipeline_uuid`; empty `locations`; a location that isn't one, or without whole-number `stream`
@@ -7599,7 +7578,7 @@ in one stream share a session.
   * Nothing stepped because the call's time ran out first is `verdict: blocking` with the hint `No record was
     stepped: the call's time ran out before Stroom's capture of stream S reached part P record R (it had got to part
     p record r).` and what a call made again does (above); the stream's session is kept, so the calls made again
-    carry on until the record is reached (TestE2eStepRecordsCarriesOn). Before, it was `records_stepped: 0` with
+    carry on until the record is reached (TestE2eStepRecordsCarriesOn), not `records_stepped: 0` with
     `records_not_found: []` and the hint to call again. When some records were stepped, the out-of-time sentence is
     added to a hint already given (no record found, say), not put in its place.
   * It doesn't check that reference data is loaded, as `step_sample` does.
@@ -7678,7 +7657,7 @@ review), and `ReferenceData` (find_reference_data's maps and pipeline references
   pipeline's code last changed (`EventsFreshness`), naming the reprocess: read only, so said, not refused. Error
   streams written before the pipeline's code last changed (their raw streams not processed again since) are left
   out of the processing summary and the coverage counts, and `processing.old_error_streams` says how many, when the
-  code changed, and up to 20 of their raw streams (2026-12-02, item 8 of a review: they were read as what the
+  code changed, and up to 20 of their raw streams (otherwise they would be read as what the
   current code meets).
   * `pipeline`: `name`, `uuid`, `stage`, `backend` (indexing: lucene or elasticsearch; forwarding: kafka, or file
     for CEF lines written as text),
@@ -7829,20 +7808,20 @@ before it is stepped (`PipelineStepping.checkDrafts`). In order:
   `stroom_functions` (the `stroom:` functions it calls).
 * **Refuses**: an empty `xslt`. Everything else is an error in the result, not a refusal.
 
-**Output XSLTs (2026-11-25).** The event-element-name check runs only for an XSLT that writes an `Events` or
-`Event` element (a literal, an `xsl:element`, an `xsl:copy`, or, 2026-11-27, an `xsl:element` with a computed name
+**Output XSLTs.** The event-element-name check runs only for an XSLT that writes an `Events` or
+`Event` element (a literal, an `xsl:element`, an `xsl:copy`, or an `xsl:element` with a computed name
 copying what it reads, as `xsl:copy` does) or doesn't read Events (an `xpath-default-namespace`, or a prefix bound to
 an Events namespace in a template's `match` or an instruction's `select`, `f:Events/f:Event` from `/`; create_pipeline
 tells a pipeline fed Events the same way): it is skipped for an output
 XSLT, one reading Events and writing no `Events`/`Event` (`XsltStages.isOutput`), e.g. a flattener's
-`<data name= value=/>` pairs in the Events namespace (seen in a reference environment: one refusal per pair from
+`<data name= value=/>` pairs in the Events namespace (otherwise one refusal per pair from
 check_xslt, save_xslt and step_pipeline's draft_code). Every other check still runs; shared modules writing Events
 fragments from records are still checked; there is no opt-out.
 
-**Stages (2026-11-25, evening).** The last XSLT writing no Events is classified by what its output goes to: an
+**Stages.** The last XSLT writing no Events is classified by what its output goes to: an
 indexing filter makes it indexing, a producer, writer or appender output (`XsltStages.writtenTo`).
 
-**`replaces` (2026-11-27).** The uuid of the saved XSLT the code is to replace: what that XSLT already calls of what the
+**`replaces`.** The uuid of the saved XSLT the code is to replace: what that XSLT already calls of what the
 tools refuse (the site's own code, e.g. `stroom:http-call()` for a dense vector field's embeddings) is a warning, not an
 error, as saving allows it, and the code is still compiled.
 
@@ -7858,28 +7837,27 @@ error with its line, element path and message), and against quality rules beyond
 `Generator`, `Device` and `EventDetail/TypeId` present (a missing Device, required by the schema, points to the
 event-logging guide's fact for a cloud service's events: the Device names the service); exactly one action under `EventDetail`; no empty elements;
 no identifier (`Id`, `HostName`, `IPAddress`, `MACAddress`, `Domain`, `EmailAddress`, `Port`) with a quote, full
-stop, comma or semicolon at an end (`stray_punctuation`: seen in the chat 163 review, every New-session user read as
+stop, comma or semicolon at an end (`stray_punctuation`: e.g. every New-session user read as
 `frank.`); no value, an element's or a Data `Value`, that runs on into the next field (`over_captured`: a closing
-quote then ` - Key`, or ` - Key` then a quoted value; seen, a logout method read as `"IdleTimeout" - Group(s)
+quote then ` - Key`, or ` - Key` then a quoted value; e.g. a logout method read as `"IdleTimeout" - Group(s)
 "Staff"`)). Given `stream_ids`, a value of that shape is judged by the records it came from (`RecordFieldValues`,
 read only when one is found): the Events streams' raw streams read as a sample is, by the pipeline's own Data
 Splitter (`KeptMappings.dataSplitter`) or their own format, as one sample; a value a record held whole as a field is
-not over-captured (2026-12-04: an audit message holding " - " and quotes, its own NUL-separated field, held
+not over-captured (e.g. an audit message holding " - " and quotes, its own NUL-separated field, held
 indexing). `events_xml` has no records: its values are judged by shape alone.
 Given `stream_ids`, it reads the Events streams itself (`EventStreams`) rather than have the agent read them back:
 an agent once read 50 events back 23 at a time, 47 s a read, to check them. A stream holding more events than are
-checked (500 in all) is read at events spread over it, not its start (`spread` in `read`): seen in testing, the first
-500 of 6,000 events were almost all of one kind. The 500 are shared between the streams given (`EventStreams.shares`,
-2026-12-07): each an even share of what is left, the smallest stream first, so a small stream is read whole and the
-rest of its share goes to the others; seen in chat 212, the whole cap went to the first stream (500 of its 1,207) and
-the second wasn't checked. review_coverage and draft_cef_mapping read Events streams the same way.
+checked (500 in all) is read at events spread over it, not its start (`spread` in `read`): otherwise the first
+500 of 6,000 events may be almost all of one kind. The 500 are shared between the streams given (`EventStreams.shares`): each an even share of what is left, the smallest stream first, so a small stream is read whole and the
+rest of its share goes to the others; otherwise the whole cap may go to the first stream (500 of its 1,207) and
+the second isn't checked. review_coverage and draft_cef_mapping read Events streams the same way.
 Events are read as the XML version they declare: Stroom writes Events streams as XML 1.1, where a control character
 in a source's value (a form feed, bell or escape) is written as a character reference (`&#xc;`) XML 1.0 forbids.
 The merged events of `stream_ids` keep the 1.1 declaration when any record has it, and an `events_xml` with a 1.1
-declaration is read as 1.1. Seen in chat 181: a Teams message's form feed, passed by Stroom's schema filter, was
-refused as "not well-formed (line 1)" of the merged one-line document, and the agent spent about 30 calls looking. The
-declared schema is read from `xsi:schemaLocation` up to its closing quote (found testing awkward values, 2026-11-18:
-Events with no white space whose first Description held compact JSON were read as declaring a system id running into
+declaration is read as 1.1. Otherwise a Teams message's form feed, passed by Stroom's schema filter, is
+refused as "not well-formed (line 1)" of the merged one-line document, and an agent may spend about 30 calls looking. The
+declared schema is read from `xsi:schemaLocation` up to its closing quote (otherwise
+Events with no white space whose first Description holds compact JSON are read as declaring a system id running into
 the JSON, and refused: "Stroom has no XML schema").
 
 * **Arguments**: `events_xml` (an `<Events>` document, e.g. step output) or `stream_ids` (Events streams processing
@@ -7910,25 +7888,25 @@ the JSON, and refused: "Stroom has no XML schema").
   * When streams pass, each pipeline that wrote them (from the stream's meta) is recorded as validated
     (`BuildRecords.VALIDATED`), only for pipelines in a build, and the plan moves on (its checklist had stayed on
     processing). It stays read-only for the same reasons as the stepping tools' record.
-  * **Old Events refused (decided by the user, 2026-12-01).** `stream_ids` a build's pipeline made before its code
+  * **Old Events refused.** `stream_ids` a build's pipeline made before its code
     last changed are refused (`EventsFreshness`: the code is its own XSLTs and text converters, the XSLTs it
-    inherits from its templates (a decoration step, 2026-12-02), the pipeline, and every XSLT they import; dated by the code digest's `code_since` in its build record entry, kept while the code
+    inherits from its templates (a decoration step), the pipeline, and every XSLT they import; dated by the code digest's `code_since` in its build record entry, kept while the code
     stays the same, so a save that changes no code (a comment, re-indenting, a Writer's or Destination's setting)
     leaves its Events current; else by the latest save of that code), nothing checked or recorded, naming the reprocess: `reprocess_streams
-    pipeline_uuid=<it> stream_ids=<their raw streams>`, then check_events over the new Events. Seen in eval 142: a
-    TextConverter changed, the old Events passed and the new code was recorded as validated.
-  * **A failed check holds indexing (decided by the user, 2026-12-01).** Streams that fail (`ok: false`) are
+    pipeline_uuid=<it> stream_ids=<their raw streams>`, then check_events over the new Events. Otherwise, once a
+    TextConverter changes, the old Events may pass and the new code be recorded as validated.
+  * **A failed check holds indexing.** Streams that fail (`ok: false`) are
     recorded against each pipeline that wrote them (`BuildRecords.CHECK_FAILED`: the code's fingerprint and the
     streams) and the result says `indexing_held`; `create_processor_filter` and `reprocess_streams` on an indexing
     pipeline refuse those Events while the record holds for the Events of that pipeline's current code
     (`IndexingHolds`), and a check that
-    passes clears it. Seen in eval 140: the agent indexed after two failed checks. The hold stops new filters and
+    passes clears it. Otherwise an agent may index after failed checks. The hold stops new filters and
     reprocessing only (`indexing_held` says "New indexing of the Events of ..."): an enabled indexing filter of the
     build reading the pipeline's Events by their pipeline, not stream ids, keeps indexing them as they are written,
-    and `indexing_running` names it and says so; it is never disabled (decided by the user, 2026-12-02; L-03 in a
-    review; `IndexingHolds.runningIndexing`).
-  * **Accepted findings (decided by the user, 2026-12-14).** A quality finding the user says is benign (seen in the
-    Azure onboarding: one empty `Nationality` in one event of ten, schema valid, held indexing with no way past it)
+    and `indexing_running` names it and says so; it is never disabled
+    (`IndexingHolds.runningIndexing`).
+  * **Accepted findings.** A quality finding the user says is benign (e.g.
+    one empty `Nationality` in one event of ten, schema valid, which would hold indexing with no way past it)
     is accepted by rule and element path: `accept_findings=[{rule, path}]`, a path's positions (`[2]`) and end `/`s
     left out (`EventChecks.Accepted`). Those this check found are asked in a confirmation form ("Accept N
     check_events finding(s) as expected for the Events of '<pipeline>', so check_events passes with them", each
@@ -7942,7 +7920,7 @@ the JSON, and refused: "Stroom has no XML schema").
     `validated:failed` hint and `indexing_held` / the indexing refusal name `accept_findings`. Giving it makes the
     call a write.
 
-**Many feeds (2026-11-25).** `feeds_checked`: streams and records per source feed (read from the Events'
+**Many feeds.** `feeds_checked`: streams and records per source feed (read from the Events'
 raw parents), `missing` for feeds with none.
 
 ## Pipelines
@@ -8002,10 +7980,10 @@ Creates a pipeline in the build as a child of a template, setting only what the 
 XSLT, the parser's text converter, open properties). It keeps the template's structure and defaults, including
 optional steps such as an empty decoration XSLT. The user confirms the template and name in a form first; the name
 is editable there. `create_indexing_pipeline` uses the same path (`CreatePipelineTool.fromTemplate`).
-A template whose stage gives no role subfolder (stage `other`; seen: a CEF pipeline written by hand that writes lines
-of text, XMLParser, XSLTFilter, TextWriter, before such a pipeline was told by its XSLT as `forwarding`) is used all
-the same: the child is made in the build folder itself (seen in `TestE2eCef`: create_pipeline failed with a
-NullPointerException on such a template, which an AGENTS doc named).
+A template whose stage gives no role subfolder (stage `other`; e.g. a CEF pipeline written by hand that writes lines
+of text, XMLParser, XSLTFilter, TextWriter, where its XSLT doesn't tell it as `forwarding`) is used all
+the same: the child is made in the build folder itself (`TestE2eCef`: otherwise create_pipeline fails with a
+NullPointerException on such a template).
 
 Making it, in order (`fromTemplate`):
 
@@ -8023,11 +8001,11 @@ Making it, in order (`fromTemplate`):
    template for want of a text converter, not for its parser). The build's sample format (`BuildPlan.sampleFormat`,
    which for a build on an existing feed reads the survey's format) must be one the parser reads
    (`BuildPlan.PARSER_FOR_FORMAT`). XML fragments under an `XMLParser` are refused saying outright to call again
-   with `replace_parser='XMLFragmentParser'`, as the general advice was passed over in testing. A DSParser is never
-   refused where an XSLT the call sets keeps a mapping whose input is `data_splitter` (2026-12-04: a group of a feed
-   of line envelopes, its JSON lines kept whole by the Data Splitter, was refused for the sample's JSON lines).
+   with `replace_parser='XMLFragmentParser'`, as agents pass over the general advice. A DSParser is never
+   refused where an XSLT the call sets keeps a mapping whose input is `data_splitter` (otherwise a group of a feed
+   of line envelopes, its JSON lines kept whole by the Data Splitter, is refused for the sample's JSON lines).
    Overridden by `accept_parser_mismatch=true` when the user insists (the parser's fit only: the separator reader
-   check below still runs, 2026-12-12).
+   check below still runs).
 4. **Open slots filled from the build** (`PipelineWrites.openSlots`, `fillOpenSlots`): the parser's text converter
    (DSParser, XMLFragmentParser, CombinedParser) and the first XSLT step's `xslt`, where the template leaves them
    unset. Each is filled with the build's only document of that type (XSLTs with a kept mapping); several candidates
@@ -8055,8 +8033,8 @@ the registry's rows of the group name the pipeline (`pipeline`: `name`, `uuid`);
 leaves them naming the original. A group's new pipeline (the registry names none made yet, and no `version_of`) is
 proposed with the group's pipeline name, the one `build_translation_xslt` named (the registry's, else
 `SourceTypeGroups.pipelineName`), whatever `name` the agent passes and whether the group is given or found by its XSLT
-(`GroupRun.pipelineToMake`; 2026-11-22, chat 184: the form announced `Azure-Audit-V1.0-EVENTS Messaging V1.0`, the
-agent passed `Azure-Audit-V1.0-Events`, and that was made). The form says so (`pipeline name`: the group's name, in
+(`GroupRun.pipelineToMake`; otherwise the form may announce `Azure-Audit-V1.0-EVENTS Messaging V1.0`, the
+agent pass `Azure-Audit-V1.0-Events`, and that be made). The form says so (`pipeline name`: the group's name, in
 place of the agent's) and the user can still change it; kept, `name_note` in the result says the pipeline was named for
 the group, not as passed (a standalone Events pipeline for a group alike, in its `note`). `create_indexing_pipeline`
 names no group pipeline (its `name` is required and an indexing XSLT is no group's), so it is unchanged.
@@ -8090,7 +8068,7 @@ version's catalogue of event types starts from the promoted one (`source_notes` 
   feed). Refused until a sample is uploaded or the feed surveyed; `set_properties` must give
   `translationFilter.xslt` (and the parser's `textConverter` where it has one). Where the user chose to keep long
   values whole, its JSON parser's `stringTruncateLength` is set to the build's limit, as one from a template is
-  (`LongValues.parserLimit`; unless `set_properties` sets it; 2026-11-22).
+  (`LongValues.parserLimit`; unless `set_properties` sets it).
 * `standalone` with `template` or `version_of` is refused.
 
 * **Arguments**: `name` (required, but for a group's pipeline: the group's pipeline name, proposed whatever is given); `group` (an aggregated
@@ -8102,10 +8080,10 @@ version's catalogue of event types starts from the promoted one (`source_notes` 
   `keep_references` (only with `version_of`). A build sample whose fields a control character separates (its
   profile's `readers`, through `BuildPlan.sampleFormat`) is refused without a FindReplaceFilter before the parser
   writing each reader's sentinel (another replacement, noise made a space, is not the reader), naming the readers to
-  pass, unless the pipeline reads Events (`accept_parser_mismatch` doesn't skip it, 2026-12-12). Where the sample
+  pass, unless the pipeline reads Events (`accept_parser_mismatch` doesn't skip it). Where the sample
   gives no readers (a build on an existing feed, its format the survey's), a pipeline whose parser reads text (a
   DSParser or CombinedParser) needs one for each sentinel recorded for its input (`PipelineWrites.neededReaders`,
-  `BuildRecords.separatorSentinelsByFeed`; 2026-12-11, a SAP onboarding test): in a build of one feed, that feed's;
+  `BuildRecords.separatorSentinelsByFeed`): in a build of one feed, that feed's;
   in a build of several, those its text converter was built to read (it holds the sentinel), so a plain CSV feed's
   pipeline is never held to a NUL-separated feed's reader; the separator warnings above are given too.
 * **Returns**: `type`, `uuid`, `name`, `template`, `group` and `source_types` (a source type group's pipeline: the
@@ -8117,7 +8095,7 @@ version's catalogue of event types starts from the promoted one (`source_notes` 
   the user declining the form, or a session that can't show one (`Consent`).
 * **Notes**: Stroom can't load a template: `Stroom can't load the pipeline: ...` (`PipelineUnreadableException`).
 
-Since 2026-11-24 (chat 192): with `version_of`, each build document the new version runs in place of the previous
+With `version_of`, each build document the new version runs in place of the previous
 one's (its XSLT, say) whose version token is the previous pipeline's (the build's source feeds' and the group's names
 held) is renamed for the new version (`VersionNames.retokened`, `WriteGuard.rename`): `Azure-Audit-V1.0-EVENTS
 Messaging V1.0` becomes `... V1.1`, the feed's V1.0 left; `renamed` says so and the registry's rows name the XSLT so.
@@ -8138,11 +8116,11 @@ first. It is the route for a new version that keeps the XSLT and changes parts. 
 its source notes into the build the same way (`CatalogueNotes.carryInto`, said in `note`), so the new version starts
 from the promoted catalogue.
 
-A copy is always a new version (decided by the user, 2026-11-17: a promoted pipeline and the code it runs are never
+A copy is always a new version (a promoted pipeline and the code it runs are never
 changed in place): nothing is asked but its names, recorded `version_of` its source, and `working_copy=true` is
 refused (`... only a new version of it is copied, never a working copy ... Nothing was copied.`). Without forms the
-reply is `needs_names`: the proposed names (`new_version_names`) and a hint to put them to the user. Seen in a user's
-test: a promoted feed's pipelines copied under the same names as working copies, where the user expected a new
+reply is `needs_names`: the proposed names (`new_version_names`) and a hint to put them to the user. Otherwise a
+promoted feed's pipelines may be copied under the same names as working copies, where the user expects a new
 version.
 
 A source type group's pipeline (`SourceTypeGroups.chainCopies`, `newVersion`): its one XSLT is the group's. An owned
@@ -8152,8 +8130,8 @@ original's name (before such versions were named for them) is refused (`refuseCo
 the original's ... Rename each in Stroom ... Nothing was copied.`), as a new version under the original's names is.
 An XSLT of the build already named as an owned XSLT's copy would be, that keeps an index plan (`save_xslt
 index_plan=`) and runs in no pipeline of the build, is the copy's XSLT, the original's code not copied, said in `note`
-(2026-12-05, eval case 61: the plan saved under the new version's name before the copy, copy_pipeline refused the
-name, and the original's code was copied under another name, unused, and promoted).
+(otherwise, with the plan saved under the new version's name before the copy, copy_pipeline refuses the
+name, and the original's code is copied under another name, unused, and promoted).
 The common and helpers modules the group imports aren't the pipeline's own, so stay shared (the group's new XSLT
 imports the build's new versions of them where `build_translation_xslt` made them); every module in the build
 importing a promoted module the build has a working copy of (an older build's) is pointed at that copy, so the chain
@@ -8166,7 +8144,7 @@ field: the agent's where they differ from the original's, else the next version'
 goes up by its last part (`V1.0` to `V1.1`, `V1` to `V2`, `-v1.2` to `-v1.3`), the major bump (`V2.0`) said in the
 form as the other choice; a name with none is taken as `V1.0` (as promotion files it) and gets `-V1.1` (`-V2.0` the
 major choice), before its first `{variable}`. A token inside the name of a feed the build works from is the feed's,
-never the pipeline's version (found in review, 2026-11-18: `CISCO-ASA-V9-EVENTS` of feed `CISCO-ASA-V9` was V9, its
+never the pipeline's version (otherwise `CISCO-ASA-V9-EVENTS` of feed `CISCO-ASA-V9` would be V9, its
 next V10): with no other the name is unversioned, `CISCO-ASA-V9-EVENTS-V1.1`; promotion's layout, a group pipeline's
 default name (`<feed> <group> V1.0` whatever the feed's name holds) and a group XSLT's new version read it the same
 way. A token whose numbers run past 9 digits (a timestamp, `Acme-v20261117093000123456`) is no version. Its documents follow the
@@ -8177,11 +8155,11 @@ doc outside the build naming exactly the old index gets a new doc in the build f
 fields, `version_of` the old), beside it. A new version under any of the original's names (pipeline, document, index,
 Elastic Index doc) is refused. A `new_name` with its version elsewhere is refused with the name expected; one with the
 version after a space on a name with none (`ACME - Events V1.1` for `ACME - Events`) says so plainly, the hyphened
-name to send (2026-12-05, eval cases 150 and 152 on Haiku: the rule stands, as decided for cases 97 and 102-105 and
-as the documents' names follow it; a group's own names carry their version after a space from V1.0 on).
+name to send (the rule stands, as
+the documents' names follow it; a group's own names carry their version after a space from V1.0 on).
 
 Once the names are confirmed and before anything is copied, a new index name is looked up
-(`ProductionIndexes.taken`, asked for by the user): on the cluster (`ExistingIndexes`, variables as wildcards) and
+(`ProductionIndexes.taken`): on the cluster (`ExistingIndexes`, variables as wildcards) and
 against every pipeline and Elastic Index doc outside the build, there with its variables filled in as for production
 claims (`IndexNameValues`: the copied XSLTs and the build's feeds, so feed B's `{feed}-events-v2` isn't taken by feed
 A's). Any data stream, index or alias it matches, even an
@@ -8196,8 +8174,8 @@ nothing it matches is offered for deletion.
 * **Returns**: `type`, `uuid`, `name`, `copy_of`, `copied_documents`, `source_types` (a new version of a group's
   pipeline: the registry rows moved to it), `index_name` and `index_docs` (a new version's own index and its Elastic
   Index docs), `test_index` and `test_index_note` (a copy whose indexing filter names a production Lucene index:
-  pointed at the build's test index `<INDEX>-MCP-TEST` at once, made now, `BuildTestIndexes.redirect`; seen in an
-  eval, case 61, the copy said nothing of one and the agent made test indexes of its own), `note`, and `next`; or
+  pointed at the build's test index `<INDEX>-MCP-TEST` at once, made now, `BuildTestIndexes.redirect`; otherwise
+  the copy says nothing of one and an agent may make test indexes of its own), `note`, and `next`; or
   `needs_names` (see above).
 * **Refuses**: a missing required argument; a template (`PipelineTemplates.templateReason`: `... is a template
   (...): templates are inherited, not copied ...`, pointing at `create_pipeline`); an owned document the user can't
@@ -8216,14 +8194,14 @@ nothing it matches is offered for deletion.
   * Unlike `create_pipeline`, the copy is created and then written in two steps (`WriteGuard.create`, then the
     pipeline store), and `set_properties` is not checked against validation elements.
 
-**2026-11-25.** A pipeline naming its documents by UUID alone is copied with their names read from Stroom.
+**Documents named by UUID.** A pipeline naming its documents by UUID alone is copied with their names read from Stroom.
 
-**Gates (2026-11-25, evening).** A new version's name must be the original's with a newer version token in the same
+**Gates.** A new version's name must be the original's with a newer version token in the same
 place, or with `-V<n>` appended (`VersionNames.namesNewerVersion`); any other name is refused with the expected one.
 The pipeline an in-place build describes (or any running its XSLT) is never copied. The result says the template
 inherited (`inheritance`); inherited properties stay inherited.
 
-**Vector search settings (2026-11-27).** A new version's Elastic Index doc keeps the original's field settings (each
+**Vector search settings.** A new version's Elastic Index doc keeps the original's field settings (each
 dense vector field's embedding model, kNN count and rerank settings) and its doc-level rerank settings.
 
 ### `update_pipeline`
@@ -8233,7 +8211,7 @@ Content · write · checks View and Edit on the pipeline · changes only its bui
 
 Changes a pipeline the tools created, in its build folder: sets element properties, attaches reference data so
 its XSLT's `stroom:lookup()` calls find the maps, and makes the named structural changes of `PipelineStructure`
-(readers before the parser, a reader the build added removed, the SplitFilter set or added; 2026-12-02). Only a
+(readers before the parser, a reader the build added removed, the SplitFilter set or added). Only a
 structural change is confirmed, in a form showing each reader and why (`PipelineWrites.changeStructure`); the rest
 asks nothing, and as it changes only what is in the build (`WriteGuard.checkInBuild`), it isn't approved as a whole
 either, over `/mcp` or on the chat's approval card.
@@ -8251,10 +8229,10 @@ either, over `/mcp` or on the chat's approval card.
   FindReplaceFilter needs `find` and a non-empty `replacement` (an empty one silently deletes a separator), and its
   `replacement` holds no Private Use Area character nor one that isn't printable, as written or as a `\uXXXX` escape
   (a control character below U+0020 but tab and new line is refused saying Stroom's Data Splitter drops it: `DS3Reader`
-  drops every one before it splits, so NUL replaced by US still ran the fields together, 2026-12-04; a carriage return
+  drops every one before it splits, so NUL replaced by US still runs the fields together; a carriage return
   is refused so too, a new line kept, as a record separator may become a line end)
   (refused, naming a printable Control Picture sentinel; `set_properties` on a FindReplaceFilter is checked the same,
-  `PipelineStructure.checkFindReplace`, since 2026-12-04); its characters outside printable ASCII are written as `\uXXXX` (Stroom unescapes `find`/`replacement` with
+  `PipelineStructure.checkFindReplace`); its characters outside printable ASCII are written as `\uXXXX` (Stroom unescapes `find`/`replacement` with
   unescapeJava while `escapeFind`/`escapeReplacement` are true), and a regex is written with `escapeFind` false
   (unescapeJava turns `\x00` into `x00` and `\d` into `d`; `escapeFind` true given with such a regex is refused).
   `split` (`{depth, count}`) sets splitDepth/splitCount on the pipeline's SplitFilter after the parser, or inserts
@@ -8268,7 +8246,7 @@ either, over `/mcp` or on the chat's approval card.
   whose parser reads text (or that had a FindReplaceFilter) is refused while it lacks a FindReplaceFilter before the
   parser writing each sentinel the build's sample needs, as create_pipeline refuses (`refuseMissingReaders`):
   removing the reader, replacing its sentinel, or setting properties on a pipeline made without it, put right with
-  `readers` in the same call (2026-12-11, a SAP onboarding test: checked only where the pipeline already had a
+  `readers` in the same call (not only where the pipeline already has a
   FindReplaceFilter).
 * **Returns**: `uuid`, `name`, `type`, `set` (each `element.name` set), `reference_data` (all the pipeline's
   references now, when references were given), and `note` when `addRootObject` was also set for a JSON array.
@@ -8309,7 +8287,7 @@ What they share, all in `stroom-mcp-impl`:
 * **`SiblingSharedCalls`**: the named templates of shared XSLTs that the stage's existing pipelines call, and
   where (read from the children of the stage's templates, at most 5 templates, via
   `PipelineTemplates.sharedXsltUsage`; a call is placed within the Events elements around it in event-logging's
-  namespace, the XSLT's own or a held fork's, by whatever prefix, 2026-11-27). A call counts only when at least two pipelines make it, and per place the
+  namespace, the XSLT's own or a held fork's, by whatever prefix). A call counts only when at least two pipelines make it, and per place the
   call most pipelines make wins. Used before drafting (`intoMapping` for a translation mapping, `forPlan` for an index plan) and at save
   (`notFollowed`).
 * **`EventVersions`**: the event-logging versions this Stroom holds, and the one a build's translation writes: the
@@ -8348,34 +8326,34 @@ input kind and layout from the profile, the obvious event-logging homes for fiel
 host, client and server addresses and ports, user, event type, message: `FieldHomes`; with no host field, a note
 (`DraftMapping.noHostNote`) pairing each kind of device with its element, a host's name to Device/HostName first,
 its address to Device/IPAddress, Device/Name for something named rather than a network host, and what the build's
-schema says of HostName and Name, read from the schema as write_documentation's `schemas_say` (eval cases 41 and 69:
-a host put in Device/Name, which the note named first; and, chat 212, that the user's answer goes to
+schema says of HostName and Name, read from the schema as write_documentation's `schemas_say` (otherwise
+a host may go in Device/Name, which the note names first; it also says the user's answer goes to
 build_translation_xslt in changes= as a `common` entry, as draft_translation_mapping has no Device argument and a
-redraft lost it); a field for
+redraft loses it); a field for
 EventSource/Generator, which the schema requires, only when it is named as one might be (`FieldHomes.GENERATOR_NAMES`:
 the home's names, a record's source or provider) and its values read as the names of what generated the events
-(`GeneratorValues`, 2026-12-02: words, not numbers, ids, addresses, times or paths; few for the records; not
+(`GeneratorValues`: words, not numbers, ids, addresses, times or paths; few for the records; not
 classes' paths, components inside an application such as a logger's class, whose note ends saying a component's name
 belongs in EventSource/System/Data and an appliance's module in EventSource/Device/Data, not the action's Data
-(`DraftMapping.COMPONENT_HOME`, 2026-12-06; the draft still writes it as the action's Data, the agent places it);
+(`DraftMapping.COMPONENT_HOME`; the draft still writes it as the action's Data, the agent places it);
 other dotted names, a service's address, unclear; never the source type field), so a Windows
 event's `Source`, a provider's `System/Provider/@Name` or a syslog `ProcessName` varies per record; one named so whose
 values don't fit, or more than one that fits, is said in a note and the constant stands; and only when it is filled
 in the sample records of every catalogued event type, else the constant stands and a note names the event types
-without it: chat 194's `app`, the focus events' window, drafted as the Generator of 11 event types and filled in 2;
+without it: e.g. an `app` field, the focus events' window, is not drafted as the Generator of 11 event types and filled in 2;
 a catalogue's code field read as Generator gets no Data copy), its own rules (before the
 source is catalogued, one per value of the naming field: the catalogue's seed), a text field's key/value pairs read
 in one pass by a `pairs` entry (`{"field": "body", "keys": ["user", "uid#2"]}`: the style mixed unless one is
 given, `key#n` a key's nth time; the XSLT reads the text once a record into a map), every other field carried as Data, and notes on what is left to decide (the action element
 per rule, System Name and Environment, a time zone). A quoted value's escapes that Stroom's Data Splitter keeps are
 undone by the field's transform: a CSV's doubled quote by `unescape_quotes`, a key=value quote or backslash escaped
-with a backslash by `unescape_backslashes` (`EscapedQuotes`; found testing awkward values, 2026-11-18, the events
+with a backslash by `unescape_backslashes` (`EscapedQuotes`; e.g. the events
 holding
 `say \"hi\"`), wherever the splitter spec holds the quoted delimited or key_value spec: its own, a syslog (or other)
-header's `body`, an alternatives part or a part's body (seen in the agent eval, case 25: a syslog body's escapes
-kept; the delimited spec's doubled quotes likewise since 2026-11-19), never the header's fields or the body's text it
+header's `body`, an alternatives part or a part's body (otherwise a syslog body's escapes
+are kept; the delimited spec's doubled quotes likewise), never the header's fields or the body's text it
 was read from. Drafted from the build's saved Data Splitter (its XML, no spec: no `splitter` given), the same is
-found from the sample's text (2026-12-06, Haiku eval case 25: the saved splitter's escapes were kept): a field whose
+found from the sample's text (otherwise the saved splitter's escapes are kept): a field whose
 values hold a backslash-escaped quote where the text writes it as a key, a separator and the value in quotes, and
 a field whose values hold a doubled quote where the text writes the value in quotes. `ActionRules` reads each
 rule's own records for its action: connections allowed or denied become
@@ -8383,7 +8361,7 @@ Network/Permit or Deny, logons and logoffs Authenticate, configuration changes U
 stopped Process, health and state records Alert. With `build`, the build's source notes are followed: the field
 dictionary's fields go where it puts them (record_source_notes), and the catalogue of event types
 (catalogue_event_types) gives the rules (below). Records whose cells a positional Data Splitter writes unnamed
-(2026-12-02, over 100 columns) are drafted with the mapping's `columns`, a name a position: the field dictionary's
+(e.g. over 100 columns) are drafted with the mapping's `columns`, a name a position: the field dictionary's
 `column` names where it gives them, else `col1`, `col2`... for the model or the user to rename, never a name guessed
 (`SourceNotes.columnNames`); a note says so. The draft, the sample check and the catalogue (its own reading drafted
 with the notes' column names, or the build's mapping's `columns`) read the records by those names, a position left
@@ -8402,8 +8380,8 @@ of, not joined); the draft takes the time from an epoch in the key and leaves th
 sample as Stroom's parser does (characters XML forbids taken out) and names what it took. A field separator with a
 sentinel in force (the build's, or the first chosen in the work) is read as it in every text that holds it, however
 short, as the pipeline's reader writes it; texts read as one sample (`StroomInput.together`: the draft's records,
-build_data_splitter, check_events' records) have their separators judged over all their lines (2026-12-04: a part
-of one record could not show its NULs separate fields, and its fields ran together in the catalogue's evidence). With `join_unkeyed`,
+build_data_splitter, check_events' records) have their separators judged over all their lines (otherwise a part
+of one record may not show its NULs separate fields, and its fields run together in the catalogue's evidence). With `join_unkeyed`,
 a line holding no key joins the record before it, and named markers start sections read whole (`keyed sections`:
 ModSecurity's serial audit log). Text around key=value pairs: `words` keeps each run of text that isn't pairs as the field `words`
 (`withWords` sets it where records fail without it and read with it); the same few words before every record's pairs
@@ -8414,7 +8392,7 @@ more quoted `key:"value"` pairs; a syslog record whose message is empty and whos
 pairs is read by them (`structuredBody`). The dry run keeps the first of same-named fields, as Stroom does. LEEF (`leef`) is
 inferred as a regex reading any syslog header (as CEF's prefix is) and LEEF's header, the attributes a key=value body
 separated by the declared delimiter (2.0) or a tab (1.0); a tab as a delimiter is a tab alone, not any white space. Formats shortlist
-(formats-shortlist-generator.py, 2026-11-04), as first inferred (fixed since, but for text lines tied by a key,
+(formats-shortlist-generator.py), as first inferred (fixed since, but for text lines tied by a key,
 which the agent gives by hand; the guide has a tested PostgreSQL example):
 Check Point Log Exporter reads as RFC 5424 with its pairs left whole in `structured` (no `:`/`;` pair reading);
 iptables, LEEF 1.0/2.0, OpenLDAP slapd and Cisco ISE infer syslog with a key=value body that Stroom refuses (text
@@ -8424,15 +8402,15 @@ records over several lines, sessions not tied (the key isn't key=value); ModSecu
 offset gets no `timezone` from the draft; the user is asked (UTC, a zone a field names, or the offset the gap between
 the latest time and the stream's `ReceivedTime` suggests, rounded to a quarter hour, within 15 hours), or `time_zone=`
 gives it; `build_translation_xslt` warns of any still unset. The form (`Consent.chooseOrTypeEach`, as compare_feeds'
-zones; decided by the user 2026-12-15, seen in chat 222) ends with "Another zone (type it)", which shows a box for an
+zones) ends with "Another zone (type it)", which shows a box for an
 IANA name or offset (or `field:`/`meta:` as `time_zone=` takes them): the typed zone is checked as `time_zone=` is and
 kept as the form's answer; one Stroom doesn't read (or none typed) is asked again, saying why, each round a form of its
 own, and after 3 the call is refused naming it. Declined, or with no form to show, the note asks the agent to ask the
 user and draft again with `time_zone=`. With a build, the zone chosen (in the form, or given) is
 kept in the build's record (`time_zone`: `zone`, `how`, `recorded`; `BuildRecords.rememberTimeZone`), as the schema
 version and the long values choice are, so a redraft of the build reads its times in it without asking, its note
-saying it is the zone the user chose earlier for this build and that `time_zone=` changes it (seen in chats 185 and
-186: a redraft with the System/Name asked the zone again, answered UTC both times); `time_zone=` given wins and is kept
+saying it is the zone the user chose earlier for this build and that `time_zone=` changes it (otherwise a
+redraft with the System/Name asks the zone again); `time_zone=` given wins and is kept
 in its place; another build asks its own. The other answers a draft asks, `time_source`, `date_source` and
 `continuation_lines`, are kept the same way (`draft_choices` in the build's record, by argument;
 `BuildRecords.rememberDraftChoice`): given or answered (not "Leave it"), a redraft of the build uses them without
@@ -8460,40 +8438,40 @@ to choose from, the time entry marked `choose_from` (the fields), which a mappin
 (`FieldMapping.read` refuses it, so build_translation_xslt does, until the agent chooses; the draft's own
 `schema_check` reads it without); a note lists every timestamp field (`Timestamp fields: ...`) with its share, rank and format.
 Where the draft carries fields as Data, `data_placement` (`DataPlacements`) lists the fields each rule keeps as Data,
-its Data entries and its compact `data` list alike (decided by the user 2026-12-14: the compact list was never read,
-so a flat source's fields were next to never offered), rules writing Unknown (the catch-all) left out and rules with
+its Data entries and its compact `data` list alike (otherwise the compact list goes unread,
+so a flat source's fields are next to never offered), rules writing Unknown (the catch-all) left out and rules with
 the same fields and action element one entry (`rules`: `{"rules": [...], "action": "Process", "data": [...]}`),
 beside the leaf elements below EventSource (`event_source`) and each action element, listed once (`action_elements`,
 from the schema, Data aside, at most 80 each: the objects' own leaves first, such as `Folder/Path`, `File/Path` and
 `Email/Subject`, then what decorates them, such as their `Classification`, `Groups`, `Permissions` and `Tags`, an
-Email's `From` and the objects an Association holds, decided 2026-12-15; the leaves every one of a step's object
+Email's `From` and the objects an Association holds; the leaves every one of a step's object
 types holds by the same relative path, from the base type they share, listed once under a `*` step, such as `*/Id` or
 `Source/*/Name`, each object type then listing only its own, with `object_types` naming the types each `*` stands for
-by the root and the step and `each_object` saying so, decided by the user 2026-12-15), and a note says to
-place each in the element that means it before building (asked for by the user: Netskope's city, coordinates, URL,
-method and status code stayed Data until the user asked); the mapping guide says the same, for EventSource as well
+by the root and the step and `each_object` saying so), and a note says to
+place each in the element that means it before building (otherwise e.g. Netskope's city, coordinates, URL,
+method and status code stay Data until the user asks); the mapping guide says the same, for EventSource as well
 as the action element. No field names are matched in code: the agent decides.
-A name/value list (2026-11-23, told by shape, `NameValueLists`: see DESIGN.md, Name/value lists) is drafted as a
+A name/value list (told by shape, `NameValueLists`: see DESIGN.md, Name/value lists) is drafted as a
 Data per pair, `{"path": "EventDetail/<action>/Data", "pair": {"list": "event.Parameters", "name_key": "Name",
 "value_key": "Value"}}` (each Data named by its pair's name, holding its value), not a Data group of Name and Value
 Data, with a note naming each list and its names (at most 10) and the pair form, `{"path": ..., "pair": {"list":
 ..., "name": "<its name>", "name_key": ..., "value_key": ...}}`, for the pairs whose names mean an element; a pair
 read so is left out of the list's Data per pair. A mapping entry's `pair` reads JSON or XML input, or JSON or XML
 held in a field (`ListItems`), never a Data Splitter's input; it is refused in groups, and names both keys (`value_key: "*"` for items holding their values under keys of their own).
-An old/new property-change list (2026-11-23, told by shape, `NameValueLists.changes`: see DESIGN.md, Old/new
+An old/new property-change list (told by shape, `NameValueLists.changes`: see DESIGN.md, Old/new
 property-change lists) under an Update is drafted as its Before and After snapshots, `{"path":
 "EventDetail/Update/Before/<Object>/Data", "change": {"list": ..., "name_key": ..., "old_key": ..., "new_key":
 ...}}` and the same in After (a Data per property of that side's value, JSON text of one value unwrapped, a
-structured value nested Data by its shape (2026-12-02: see build_translation_xslt), an added property in After only,
+structured value nested Data by its shape (see build_translation_xslt), an added property in After only,
 a removed one in Before only), the object the one another entry of the rule writes in a
 snapshot (the catalogue's affected object), else `Object`; an array of targets each holding one is a group over the
 targets in each snapshot, an object per target with a Data per key and a Data per property. Elsewhere it is an array
-of objects as before. Which key holds the old value (2026-11-23) is the user's to say: the result's `change_lists`
+of objects as before. Which key holds the old value is the user's to say: the result's `change_lists`
 names each list found (its keys, `by: user` or `order`, an item holding both values); in a build with forms the
 tool asks of each list it proposed ("Which key of an old/new list holds a property's value before the
 change?", the proposal first: the value key whose name says before, by its words (old, previous, prev, before,
 original, from against new, current, after, updated, to; whole words or camel/snake parts, any case), else the
-first in the items' order; 2026-11-23, chat 189: `{Name, NewValue, OldValue}` was proposed by order, wrongly),
+first in the items' order; otherwise `{Name, NewValue, OldValue}` would be proposed by order, wrongly),
 keeps the answer with the build (`draft_choices.change_sides`, so a redraft isn't asked) and drafts again with it,
 `catalogue_event_types` checking the build's placements by it too; without forms or a build, the same proposal is
 taken, and the note says to check it and swap `old_key` and `new_key`; keys given in a placement or entry win. The note
@@ -8502,8 +8480,8 @@ of few words in a list of targets (`type: User, Group`) is noted as what may nam
 `change` reads JSON or XML input, or JSON or XML held in a field (`ListItems`), never a Data Splitter's input; its
 side is its path's (below Before the old value, below After the new), allowed in a
 group's fields (the list a key of the item). `rebuild_mapping` doesn't read the Data per property loop back from the
-XSLT (as with the Data per pair loop): a rebuild relies on the kept mapping. Whatever placed them (2026-11-23, eval
-case 76: the catalogue's targets as a group in After alone, no property written), the draft writes an Update's
+XSLT (as with the Data per pair loop): a rebuild relies on the kept mapping. Whatever placed them (for
+instance the catalogue's targets as a group in After alone, no property written), the draft writes an Update's
 old/new lists as a Data per property of each snapshot after the catalogue's translation (`SnapshotChanges`): a group
 below a snapshot over items holding one gains its side's Data per property (a field reading the list whole
 replaced), with a copy in the other snapshot where the rule has none; an object reading a record's list by name
@@ -8516,8 +8494,8 @@ each with a rule. Several user fields in one record (`users()`) are noted with t
 actor's drafted as `EventSource/User/Id`; a correlation id shared by records (`correlated()`) is noted, each record
 mapped alone.
 
-Record field names are read with their white space normalised, as XPath's `normalize-space()` normalises it (decided
-by the user 2026-12-13, `FieldNames`): the sample readers (`SampleProfiler.flatten` per JSON key, the Data Splitter
+Record field names are read with their white space normalised, as XPath's `normalize-space()` normalises it
+(`FieldNames`): the sample readers (`SampleProfiler.flatten` per JSON key, the Data Splitter
 dry run and `StroomSplitterRun`, `SplitterSpec`'s regex names and columns) name ` user ` `user` and `Host  Name`
 `Host Name`, and every argument naming a record field (a mapping entry's `field`, `any_of`, `data`, `for_each`
 array, a condition's field, `json_fields`, `ignored_fields`, `columns`, the time zone's `field:`, an EventSource
@@ -8539,7 +8517,7 @@ draft is refused with what to ask in the chat, and the answer comes back as `fie
 "user_2"}`). A Data Splitter's names alike once trimmed (a padded and an unpadded heading) are two data elements of
 one name in Stroom; a saved converter's run (`StroomSplitterRun`) keeps each value (`repeats`) and names them by the
 sample's heading as written (read with the spec inferred from the sample) where it has as many such columns, named
-apart, so the clash is found and asked as with the spec (2026-12-13); a heading given twice exactly stays one name.
+apart, so the clash is found and asked as with the spec; a heading given twice exactly stays one name.
 
 **From the catalogue** (`SourceNotes.applyToDraft`, `CatalogueTranslation`; DESIGN.md, Event type catalogue): once
 catalogue_event_types has confirmed every event type and the catch-all, the draft's own rules give way to one rule per
@@ -8547,18 +8525,18 @@ catalogue_event_types has confirmed every event type and the catch-all, the draf
 then the catch-all's rule for uncatalogued records (`uncatalogued`, TypeId `Unknown`, their fields kept as Data,
 flagged `catch_all: true` with the user's agreement as its `allow_unknown`), left out after a sole event type, which
 takes every record; an event type the user dropped is a `drop_when` rule per way. The rules the catalogue records as
-keeping records of their own as Unknown on purpose (`kept_unknown`, 2026-12-05: heartbeats, say) are written again as
+keeping records of their own as Unknown on purpose (`kept_unknown`: heartbeats, say) are written again as
 they were, by name, conditions, TypeId, Description and `allow_unknown`/`keep_unknown`, their records' fields as
 Unknown's Data, before the catch-all (or a sole rule taking every record); their records are not counted as
 uncatalogued, and the result's `kept_unknown` says them. Notes written before the catalogue recorded them take the
-build's latest mapping's (`SourceNotes.withExistingRules`). Seen in eval case 150 run 2: a new version drafted from
-the promoted catalogue lost the heartbeat rule the user had kept as Unknown. The catalogue comes first and the
+build's latest mapping's (`SourceNotes.withExistingRules`). Otherwise a new version drafted from
+the promoted catalogue loses the heartbeat rule the user had kept as Unknown. The catalogue comes first and the
 XSLT follows from it. Each rule is named after its TypeId in snake case (`SearchQuery` is `search_query`); a second or
 later way of an event type adds what tells it apart, the values of its `equals`/`one_of` conditions no other way of the
-type tests (`search_query_qa`), else its number (`search_query_3`) (2026-11-26: a rule `searchquery_2`, named nowhere
-else, read as an event type of its own). That naming is for rules new to the build: drafted again, a build keeps the
+type tests (`search_query_qa`), else its number (`search_query_3`) (otherwise a rule `searchquery_2`, named nowhere
+else, reads as an event type of its own). That naming is for rules new to the build: drafted again, a build keeps the
 names its latest mapping (`TranslationBuilds.latestMapping`) gives its rules, old style too (`searchquery_2`), the
-catch-all's included (`KeptRuleNames`, user 2026-11-26). A rule is matched by the same TypeId and conditions, else, its
+catch-all's included (`KeptRuleNames`). A rule is matched by the same TypeId and conditions, else, its
 conditions changed, by its place among the type's rules where nothing was added or taken away; never by name. A kept
 mapping keeps its rules' names: its rules are matched to event types by the records they take (`CatalogueKept`), never
 by name. Each rule starts from the draft's rule that took the way's
@@ -8572,7 +8550,7 @@ records in the sample (severity, names, addresses kept), then takes what the cat
   element (`EventDetail/<Action>/Data`, Network's own child), so searching by the code still works. A field another
   event type tests for its code is still Data of this one's records; one a placement places (not `also_data`, nor
   converting the value) isn't Data too, the element holds it, a placement at a Data of EventSource included
-  (2026-12-06: a logger's class at `EventSource/System/Data`, an appliance's module at `EventSource/Device/Data`, the
+  (e.g. a logger's class at `EventSource/System/Data`, an appliance's module at `EventSource/Device/Data`, the
   agent's choice; written there alone, in the rule, beside any other Data at that path); one written at
   EventSource/Generator isn't either. Event codes (what happened: an EventID, a logid) stay the action's Data.
 * **Description**: the record's own message, alone, where the records carry one; else the event type's description
@@ -8586,31 +8564,31 @@ records in the sample (severity, names, addresses kept), then takes what the cat
   `any_of` or `xpath`) or where the placement may lose the value on the way (a `transform`, or
   any `map`: several values to one, a `default` for those it doesn't name, or with no default no element for them;
   `MappingFacts.keepsOriginal`, as a mapping change and the written-twice warning decide it; a `time_format`,
-  `lookup`, `dictionary` or `default` alone gives the field in the element's terms and takes its Data copy's place,
-  decided by the user 2026-11-27). The fields an entry reads are
+  `lookup`, `dictionary` or `default` alone gives the field in the element's terms and takes its Data copy's place).
+  The fields an entry reads are
   `Placement.reads`'s, for a common entry and a draft rule's too: a `join`'s, a lookup's key (or `key_fields`), a
   group's array, not kept as Data beside it. A placement's (or a common
-  entry's) `xpath` reads the fields it names as the records spell them (`XPathFieldReads`, 2026-11-26: a JSON key
+  entry's) `xpath` reads the fields it names as the records spell them (`XPathFieldReads`: a JSON key
   `*[@key='a']/*[@key='b']` is `a.b`, a key of held JSON through `json-to-xml(...)/*/*[@key='k']` is `<field>.k`, a
   Data Splitter's `data[@name='n']`, an XML path as it is); an xpath read no other way reads nothing here.
 * A field empty in every sampled record is left out of every rule (typed and Data alike, unless a placement names
-  it), listed in `unread_fields` as "empty in every sampled record" and in a note (2026-11-21, chat 182).
+  it), listed in `unread_fields` as "empty in every sampled record" and in a note.
 * The keys of a placed `for_each` group's items (over a JSON array) that its fields don't read are kept as Data
-  (2026-12-05, chat 211: a folder's items, a moved item's message id and parent folder, a member's role were in no
-  Event, as the array counted as placed whole): a Data per unread key (a key of an object inside the item dotted,
+  (otherwise a folder's items, a moved item's message id and parent folder, a member's role are in no
+  Event, as the array counts as placed whole): a Data per unread key (a key of an object inside the item dotted,
   `ParentFolder.Id`), and a list inside the items its own group (a Data per object holding a Data per key, or a
   Data per value); the keys read over every group placing the array (a Source's and a Destination's); none for a
   group reading each item whole or keeping the array as Data too. They go inside each item's own element, where the
-  build's event-logging schema lets that element hold Data (decided by the user 2026-12-05: a View's
+  build's event-logging schema lets that element hold Data (a View's
   `<Folder><Id/><Path/><Data Name="FolderItems">...</Data></Folder>`, each folder holding its own items), in the
   first group's element that does when several groups place the array; the generator puts the Data in its place in
   the element's content. Where none does (a Search's `Query/Advanced/Term`), or the schema couldn't be read, they are
   one Data group over the same array at the action element, matched to the items only by position. An old/new list
   inside the items of a group in an Update's Before or After is not among them: the snapshots write it, a Data per
-  property of each side with its JSON text unwrapped (2026-12-06, eval case 76: the targets' `modifiedProperties`
-  were also written raw, `["Sam T"]`, in a Data group at the Update). Elsewhere (an Authorise's User, or an old/new
+  property of each side with its JSON text unwrapped (otherwise the targets' `modifiedProperties`
+  are also written raw, `["Sam T"]`, in a Data group at the Update). Elsewhere (an Authorise's User, or an old/new
   list of the record drafted as a Data group) an old/new list stays Data of each item, its two value keys' Data given
-  `transform: unwrap_json` (decided by the user 2026-12-06): JSON text of one string or scalar (`"Admins"`,
+  `transform: unwrap_json`: JSON text of one string or scalar (`"Admins"`,
   `["Sam T"]`, `[true]`) unwrapped as the snapshots unwrap it, a longer array or an object kept as its JSON text, other
   text as it is; told by the list's old/new shape (`NameValueLists.changes`), never by key names. The draft's own Data groups over arrays of objects write such inner lists the same way (they were
   only named in a "Not drafted" note, which now names only those left out: an old/new list, a list deeper down).
@@ -8621,7 +8599,7 @@ rule for its uncatalogued records is flagged `catch_all` with its variant condit
 line format (its conditions all on the variant field) needs none. Repeated groups' item conditions are allowed, and
 where the catalogue reads a repeated group's items as its records (`for_each`, as catalogue_event_types reads them),
 the draft does too: each item a record beside its enclosing record's own fields, the mapping's `for_each` set, those
-fields read with `scope: record`, the counts of items (JSON arrays and lines; 2026-11-20). A JSON field holding a list
+fields read with `scope: record`, the counts of items (JSON arrays and lines). A JSON field holding a list
 of plain values is written one Data a value (`repeat: true`). The result says each rule, `not_in_sample` (TypeIds no sampled record has), `uncatalogued` (sampled records no event type
 recognises), `dropped` and `unread_fields`. A catalogue with event types or the catch-all still to confirm is refused.
 Before any catalogue, the draft keeps its own rules, the guesses the catalogue is seeded from, its last rule (the one
@@ -8634,7 +8612,7 @@ pattern over the text), the rest written back in the text's format; a text of no
 out, one that can't be read record by record (XML, text) kept whole and said so, and a sample of none refused. The
 result's `scope` says what was kept and left out (`build`, `source_types`, `field`, `records_read_in_scope`,
 `records_left_out` by source type, `records_read`, `note`): counts of the records read, not the streams' totals
-(renamed from `records_in_scope` 2026-12-05, which chat 211's agent told the user as the streams' records). So the rules drafted are the scope's; the plan's call gives
+(formerly `records_in_scope`, which an agent told the user as the streams' records). So the rules drafted are the scope's; the plan's call gives
 `build` for such a build.
 
 The user chooses the event-logging version first (`EventVersions.target`), before anything is read. The draft is
@@ -8655,8 +8633,8 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   answers: left out later, the kept ones are used; given otherwise, refused unless `user_changed=true`);
   `system_name` is one name (a string), an object of each variant's, or, for a build whose scope is a group of
   several source types, an object of each source type's; given as JSON text (a string starting `{` or `[` that
-  parses as an object or array) it is refused, nothing kept (`DraftTranslationMappingTool.jsonTextRefusal`, since
-  2026-12-16), with the hint `System/Name for each source type is one source "db=<name>, web=<name>", not JSON; one
+  parses as an object or array) it is refused, nothing kept (`DraftTranslationMappingTool.jsonTextRefusal`),
+  with the hint `System/Name for each source type is one source "db=<name>, web=<name>", not JSON; one
   name for them all is a plain value.` for a group whose source types can each be named, else `System/Name is one
   plain value, not JSON.`; its schema is a string or an object. Each source type's (`SourceTypeSystemNames`: keys
   that are the scope's source types;
@@ -8666,10 +8644,10 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   row's value, cleaned alike, to its source type's name; read with `trim` alone, a value with a bell or an ANSI
   colour code's escapes matched its row but missed its name, and an Event with no System/Name isn't valid). A name
   the user gives (here, one `system_name`, each variant's, or each source type's) goes into the
-  Event without control characters (`HeldText.clean`; user, 2026-11-22);
+  Event without control characters (`HeldText.clean`);
   build_translation_xslt puts them on the group's registry rows (`system_name`) when it saves the group, so the
-  draft stays read-only. Unnamed, System/Name is a row of the EventSource form (2026-12-12, replacing the offer in
-  the System/Name note; from 2026-12-16 `A name for each source type`, each then asked in a form of its own, below): one
+  draft stays read-only. Unnamed, System/Name is a row of the EventSource form (not an offer in
+  the System/Name note; `A name for each source type`, each then asked in a form of its own, below): one
   name for the group, the feed's System Name proposed, or each source type's typed as `type=name, ...` (`SourceTypeSystemNames.typed`, checked as `system_name` is; refused, asked again once with the
   reason), kept as the build's `system_name` per source type; without forms, the note's row says the same and
   `event_source_choices={"System/Name": "db=Acme DB, web=Acme Web"}` takes it. A source type the agent gave no name
@@ -8678,14 +8656,14 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   `event_source_headers` (the agent's proposal of which EventSource element each stream meta header of
   `meta_headers` fills, `{"Environment": "System/Environment", "Hostname": "Device/HostName"}`, `{}` for none;
   kept with the build; `meta_headers` is never cut when a large draft is outlined, a header of more than 10 values
-  then listing its commonest 10 and `more_values`, as are `event_source_optional` and `event_source` (seen in chat
-  236: cut to 3 of 7 headers); given before a draft of the build returned `meta_headers`, refused once with the headers,
+  then listing its commonest 10 and `more_values`, as are `event_source_optional` and `event_source` (otherwise
+  cut, e.g. to 3 of 7 headers); given before a draft of the build returned `meta_headers`, refused once with the headers,
   the candidate elements and the matching hint, marked with the build so the proposal given again is taken); `event_source_choices` (only where no form can be shown: the user's answer for each EventSource
   row, by element, `field:<name>` (several tried in turn, written as `any_of`), `meta:<Header>` or a fixed value,
   joined with `|` in the order tried, a last plain value the fallback, e.g. `meta:Environment|Production` or
   `field:host|unknown` (tried in that order: `field:host|meta:Hostname|unknown` writes the header where the field is
   empty and the value only where the part carries no header either); an unquoted part is read without the white
-  space at its ends, and a field's name is then normalised as every record field's is (2026-12-13: ` Host  Name `
+  space at its ends, and a field's name is then normalised as every record field's is (` Host  Name `
   is `Host Name`); a name may be quoted, `field:"a|b"|x` naming the field `a|b` with the fallback `x` (`meta:"..."`
   likewise; inside the quotes `\"` is a quote and `\\` a backslash, nothing else is special), so a name holding `|`
   or a quote can be given; an unquoted answer reads as before, and a name starting with `field:` or `meta:` needs no
@@ -8695,32 +8673,32 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   form's answers are, the fallback also as the element's
   (`event_source_fallbacks`); a fallback that is a record field the mapping reads or a header the parts carry is
   refused, saying how to fall back to it (`field:host|field:node`: a field doesn't fill the records where it is
-  empty, so it is no plain-value fallback); from
-  2026-12-12 also where the user answered in the chat, e.g. after putting the form aside with a message; from
-  2026-12-16, where forms can be shown, a choice for a required element whose group's form (System, Generator,
+  empty, so it is no plain-value fallback); also
+  where the user answered in the chat, e.g. after putting the form aside with a message;
+  where forms can be shown, a choice for a required element whose group's form (System, Generator,
   Device) the user hasn't been shown for the build settles nothing: it is pre-selected, first in its row (the
   form's default, labelled as a suggestion is, or the row's option with the same answer moved first; an element
   the data alone would settle is asked for it unless the draft writes just that already), for the user to confirm
   or change; a choice for an element whose group's form was shown (answered, declined or put aside) settles it,
   unless it is the same answer that was pre-selected there and not answered, which is pre-selected again). An
-  element a site's shared template writes (a `shared` call at it or above it) is never a row (2026-12-12: the
+  element a site's shared template writes (a `shared` call at it or above it) is never a row (the
   generator can't override the template); an answer given for one is said not used in the notes, and not written;
   `splitter` (a build_data_splitter spec, else inferred);
   `build` (for source notes, the chosen version, the current translation); `schema_version` (a version, or where
   this Stroom holds the version in more than one XML schema document, the UUID of the one the user chose);
   `long_values` (`whole`, `cut` or `leave_out`: the user's choice for JSON string values longer than the JSON parser
   keeps; with `build` only; given otherwise than recorded, refused unless `user_changed=true`).
-Data Names never start with `_` (2026-12-02): Stroom's Elasticsearch indexing drops any key starting with one, so a
+Data Names never start with `_`: Stroom's Elasticsearch indexing drops any key starting with one, so a
 Data named from a source key such as `_index` is named `index` (`DataNames.dataName`; underscores only: `unnamed`; one
 made the same as another Data's of its element numbered `_2`, `_3`: `DataNames.inElement`), and a note lists the names
 changed (`DataNames.renamedNote`).
 A key of JSON's Data is named by its path below the field holding the JSON, its keys joined as the mapping's
-`data_name_join` says (below; underscores without it, as every mapping kept before 2026-12-07) (decided by the user
-2026-12-06; `DataNames.itemName(field, DataNaming)`): `event.elapsedMs`, `event` holding JSON (`json_fields`),
+`data_name_join` says (below; underscores without it, as in a mapping kept without one)
+(`DataNames.itemName(field, DataNaming)`): `event.elapsedMs`, `event` holding JSON (`json_fields`),
 is `elapsedMs`, `event.user.name` is `user_name`, `event._timestamp` is `timestamp`; a key of JSON held in a key of
 held JSON is named below the innermost holder (`event.original.details.scope` is `scope`); a JSON record's own key by
 its whole path (`user.name` is `user_name`). Each key keeps its spelling but for its `/ @ [ ] ( ) *`,
-each run an underscore with the quotes beside it (`headers['host']` is `headers_host`), trimmed at the ends (`DataNames.plainName`, decided by the user 2026-12-09: `['log.level']` is
+each run an underscore with the quotes beside it (`headers['host']` is `headers_host`), trimmed at the ends (`DataNames.plainName`: `['log.level']` is
 `log.level`, `['@odata.id']` `odata.id`, `labels['app.kubernetes.io/name']` `labels_app.kubernetes.io_name`), alone
 or joined, a list item's keys too (below the item: `['Target@odata.type']` is `Target_odata.type`). One rule for
 every route writing a field as Data: a rule's `data` list, the catalogue's Data left over and `kept_as_data`, the
@@ -8729,7 +8707,7 @@ EventSource, a list's Data group and a code a map loses (`MappedCodes`). Where t
 would be named alike, each key of JSON among them takes its whole path, joined the same way (`event_user_name`;
 `DataNames.apartInEvents` over the draft's rules with the common entries). A path into XML and a Data Splitter's field
 are named as before. A `data_name` given (a saved mapping's included) is kept as given.
-A path's keys are joined in the source's own key style (decided by the user 2026-12-07; `DataNameJoin.ofKeys`): the
+A path's keys are joined in the source's own key style (`DataNameJoin.ofKeys`): the
 draft counts the records' distinct JSON keys (leading `_` and `@` left out) by style, TitleCase (an upper-case first
 letter and a lower-case one after it: `Workload`, `MailboxOwnerUPN`) and camelCase (`elapsedMs`) concatenated, a
 following key's first letter made upper case and each key otherwise as spelt (`Item`+`Attachments` is
@@ -8739,23 +8717,23 @@ counted; the join of more than half the counted keys, else underscores. Kept in 
 (`concatenate` or `dot`; underscores leave it out); a redraft in a build takes the build's latest mapping's, so its
 names don't change (a mapping kept before it: underscores). A bracketed key's `/ @ [ ] ( ) *` are still underscores
 (`labels['app.kubernetes.io/name']` is `labels.app.kubernetes.io_name` dotted).
-An object that only wraps the source's own fields is named in the mapping's `wrapper_fields` (decided by the user
-2026-12-07, seen in chat 212: `event_Item_Attachments`): a key below it is named by its path below it, as below a field
+An object that only wraps the source's own fields is named in the mapping's `wrapper_fields` (rather than
+names such as `event_Item_Attachments`): a key below it is named by its path below it, as below a field
 holding JSON as text (`event.Item.Attachments` is `ItemAttachments` for TitleCase keys, whole path
 `eventItemAttachments` on a clash), the innermost of a wrapper and a `json_fields` holder winning; every other object
 keeps the whole path. Naming only, the keys read as any other key. The user marks one, not the model: where one
 top-level object (not JSON text) holds at least 3 and over half of the records' fields (`wrapper_candidate` in the
 draft), the draft looks for a chain of them, each inside the one before (from the top, or just inside a field holding JSON
 text; at each level the object holding at least 3 and over half of the level's fields; up to 3: e.g. `event`, then
-`event.properties`), and shows a table in the chat first (`WrapperChoice`, decided by the user 2026-12-07):
+`event.properties`), and shows a table in the chat first (`WrapperChoice`):
 `status: needs_showing` and a `table` of a few keys named with each choice (columns in the order of the form's options: for a
 chain Field / Name without 'event' and 'properties' / Name without 'event' / Follows original; for one object Field /
 Name without 'event' / Follows original), the draft stopping there (no mapping: its Data names depend on the answer). The next call with the same
-arguments asks one form (in Stroom AI's chat the table is shown there and the form asked in the same call, since
-2026-12-16): for one object, "The field 'event' contains N of the records' M fields. The names each answer gives
+arguments asks one form (in Stroom AI's chat the table is shown there and the form asked in the same call):
+for one object, "The field 'event' contains N of the records' M fields. The names each answer gives
 are shown above." (for a chain, ", some inside 'properties'" before the full stop), what the answer changes and why
 it matters (the names are also the index's, hard to change once the feed is promoted) in the table's own lines above
-its rows (since 2026-12-17: form wording short), prompt "Does the field 'event'
+its rows (form wording kept short), prompt "Does the field 'event'
 only wrap the source's own fields?" ("Yes, name them without 'event'" / "No, keep 'event' in their names"); for a
 chain, prompt "Which of these only wrap the source's own fields?" ("'event' and 'properties'" / "'event' only" /
 "Neither"), the wrapper_fields being the chosen outer part of the chain (`event` and `event.properties` name
@@ -8764,7 +8742,7 @@ starting within 90 s of the table being shown (or the call that asked it, made a
 table is shown again, saying why. Without forms, the note names the chain and the choices, and the agent sends the
 chosen ones, outermost first, as `wrapper_fields` in `changes=`. The answer is kept with
 the build (`BuildRecords.rememberDraftChoice`, `wrapper_fields`), so a redraft doesn't ask again, not even one with
-`user_changed=true` (that is for system_name, environment and long_values; 2026-12-07, chat 214). Yes drafts again with the object in `wrapper_fields`. Without forms or a build, a note tells the agent to
+`user_changed=true` (that is for system_name, environment and long_values). Yes drafts again with the object in `wrapper_fields`. Without forms or a build, a note tells the agent to
 ask the user and, on a yes, to send `wrapper_fields` with `changes=`, which renames the Data the draft named (a
 `data_name` given otherwise kept; `MappingChanges`), and a later draft in the build keeps it. A kept wrapper the
 records hold no object of is left out.
@@ -8774,9 +8752,9 @@ records hold no object of is left out.
   `fields_seen`; `long_strings` (JSON values longer than the JSON parser keeps, with those of events too long to
   sample, each with `binary` (`image/png, 4.6 MB`) where its longest value is binary data) and `long_values` (the
   user's choice: `choice`, `json_parser_stringTruncateLength` when kept whole or left out, `left_out` (the binary
-  fields) when left out, and where it is kept); `time_candidates` (when two times could each be the event's); `schema_check` (`ok`, each problem's first sentence, never cut, with a list of over four rules leading it shortened to three and "and N more" (chat 212, 2026-12-07), at most 6 warnings;
-  `ok: null` and `note` when the schema can't be read); `rule_fill` (`RuleFill`, 2026-12-11, a colleague's SAP
-  onboarding test of a positional feed: no per-rule fill, empty columns found after processing), a line a rule
+  fields) when left out, and where it is kept); `time_candidates` (when two times could each be the event's); `schema_check` (`ok`, each problem's first sentence, never cut, with a list of over four rules leading it shortened to three and "and N more", at most 6 warnings;
+  `ok: null` and `note` when the schema can't be read); `rule_fill` (`RuleFill`, so empty columns of a positional
+  feed are found before processing), a line a rule
   (and `(common)` first) over the sample records it takes: `name (N records): path <- field filled/N e.g. 'v1',
   'v2'; ...`, each entry read from a record field (positional `col15` too; constants, xpaths, lookups, groups and
   pairs left out; `?` where an extraction can't be run; none for `for_each`), at most 6,000 characters (examples
@@ -8786,14 +8764,14 @@ records hold no object of is left out.
   `current_translation` when the build's feed is already translated by a pipeline whose XSLT looks values up; for
   XML fragments, `xml_namespace` set to the namespace of the environment's wrapper; `hint`. Or the version question
   (`needs_guidance`).
-* **A large draft, outside Stroom** (`DraftOutline`, 2026-11-20): for a client outside Stroom (not Stroom AI's chat)
+* **A large draft, outside Stroom** (`DraftOutline`): for a client outside Stroom (not Stroom AI's chat)
   a result over 40,000 characters is saved to `/outputs/drafts/<build>.json` and gives `mapping_outline` in place of
   `mapping`: each rule's TypeId, recognised by (in words), Description, vendor-code Data and what else it writes, and
   the common entries, and `event_types` (each event type, by its fixed TypeId else its rule's name, to `N rules, D
   Data`); `writes` dropped, then rules cut with a count, then `event_types` cut with a count
   (`event_types_not_listed`), if it is still too large. The hint says to read event types' rules with `event_types=`
   (not jq or read_file on the file) and to build with `changes=` only, `changes={}` building the draft as it stands.
-* **A draft a page at a time** (`DraftPages`, decided by the user 2026-12-15; seen: a 4,845,008-character draft in
+* **A draft a page at a time** (`DraftPages`; otherwise a 4,845,008-character draft lands in
   the chat, dug into with jq, grep and read_file): `event_types=` (TypeIds as `mapping_outline`'s `event_types`
   lists them, or rule names; any case where none matches as given) gives only those event types' rules in full
   (`rules`, in the mapping's order), the whole `common` (every event type's), `rules_given` (`N of the draft's M
@@ -8804,16 +8782,16 @@ records hold no object of is left out.
   draft is held ("draft first") or a name is no event type's nor rule's (the closest up to 5, else the first 5).
   Never outlined; in Stroom AI's chat a page past the inline limit is its own stub outline (given whole up to
   10,000 characters).
-  Still too large once outlined (eval case 68, 300 event types: 58,000 characters): the source notes' lists counted,
+  Still too large once outlined (e.g. 300 event types: 58,000 characters): the source notes' lists counted,
   each note cut to its start, the schema check's warnings in brief, `data_placement`'s entries cut to their first 10
   rules and 50 Data fields (`more_rules`, `more_data`), then `writes` dropped and rules cut, the rest saved to `/outputs/draft_translation_mapping/<build>.json`
   ([LargeResults](#build-tools)).
-* **EventSource values** (decided by the user 2026-12-11; `EventSourceHeaders`, `EventSourceForm`): the sample
+* **EventSource values** (`EventSourceHeaders`, `EventSourceForm`): the sample
   streams' parts' meta headers (the streams drafted, then every other stream the build's survey read,
-  `streams_read`, the parts' meta only, at most 200 parts in all; since 2026-12-16, seen in chat 229, where a draft
-  of one of five surveyed streams missed the others' header values; the mapping is still drafted from `stream_ids`
+  `streams_read`, the parts' meta only, at most 200 parts in all; otherwise a draft
+  of one of five surveyed streams misses the others' header values; the mapping is still drafted from `stream_ids`
   only, and the save's forms offer the headers the draft listed), Stroom's own receipt headers skipped (`StandardHeaderArguments`) and the build's
-  source type field where it is a header (`meta:<Header>`, 2026-12-15; at the save's hold too), are returned as
+  source type field where it is a header (`meta:<Header>`; at the save's hold too), are returned as
   `meta_headers` (`name`, `values` with each one's `parts`, `parts`, `of`) until the agent proposes what each fills
   (`event_source_headers`); the hint says "Device is the device where the event happened: a header naming another
   party (a client, user or server) is not it. Pick the element its value fits, e.g. an IP address goes to IPAddress
@@ -8826,16 +8804,15 @@ records hold no object of is left out.
   goes with the record field or header chosen.` with a row `System/Environment`: `Header 'Environment' (2 values,
   e.g. Production)` / `'Prod' (as given)` / `Another value (type it below)`; each value per part (`Header 'Environment':
   Production (12 parts), Test (3 parts)`), a source some parts or records lack, and a standardised value's mapping are
-  in the chat's table above the forms (`What the sample shows of the required EventSource values:`, since 2026-12-17,
-  decided by the user: short form wording, the detail in the chat before the form): `| EventSource element | Source |
+  in the chat's table above the forms (`What the sample shows of the required EventSource values:`;
+  short form wording, the detail in the chat before the form): `| EventSource element | Source |
   Sample values |`, a row a source (`| System/Environment | Header 'Environment' | Production (13 parts), PreProduction
   (1 part); missing from 1 of 15 parts |`; a record field's values with their records, `; empty in N of M sampled
   records` after them; a standardised source's row what it writes), why a fallback is asked folded into its source's
   row.
   A required element's row (System/Name, Environment, Generator, Device in its first child's row read from a source)
-  asks its fallback too, the value written where its source is empty, in the same row (decided by the user
-  2026-12-13, replacing the fallback the save asked from step_sample's `event_source_empty`, which went stale in Haiku
-  eval 01): where a record field it reads (or an `any_of`'s fields together) is empty in some sampled records, as the
+  asks its fallback too, the value written where its source is empty, in the same row (not
+  asked at the save from step_sample's `event_source_empty`, which can go stale): where a record field it reads (or an `any_of`'s fields together) is empty in some sampled records, as the
   mapping reads them over the records a rule translates (`RuleFill.values`; a Device counts as empty only where
   every source read below it is), and always where it reads a header, as parts can differ; an element whose one
   field would otherwise not be asked is asked then. A fixed value needs none. The typed box beside a record field or
@@ -8856,17 +8833,17 @@ records hold no object of is left out.
   copied into the feed's registry at its save, so later groups aren't asked. `event_source` in the result lists each
   element settled and how. It replaces the System Name and Environment note and the no-host Device note's ask;
   without forms, a note lists the rows and says to pass `event_source_choices`. The time-zone form is unchanged.
-* **EventSource forms, from 2026-12-14** (decided by the user; replaces the one form above where they differ; see
+* **EventSource forms** (these replace the one form above where they differ; see
   DESIGN.md "EventSource values: required only, a form per group"):
   * **Only the required elements are asked** (`EventSourceForm.required(schema)`; 4.1: System/Name,
     System/Environment, Generator, and the set Device; only the set's own children, its candidate leaves read from
     the schema (4.1: HostName, IPAddress, MACAddress, Name, Id), fill Device: a value at Device/Location/... or
-    Device/Classification/Text, mapped, matched to a header or kept, never does, so Device is still asked, decided by
-    the user 2026-12-16). Every other element found (a matched header, a record field
+    Device/Classification/Text, mapped, matched to a header or kept, never does, so Device is still asked).
+    Every other element found (a matched header, a record field
     the draft writes at it, Organisation, Version, Classification, Device/Location...) is an **optional value**: no
     row; it goes in a Markdown table (`EventSource element | From | Sample values | Filled in`), returned before the forms as
     `status: needs_showing` with `table`, `hint` and `next` (the same arguments), as the Data names' table is (in
-    Stroom AI's chat, shown there right above the last form, in the same call, since 2026-12-16). The
+    Stroom AI's chat, shown there right above the last form, in the same call). The
     last form then asks `Optional values` (description: "The table above lists N EventSource values ..."): `Accept
     all N` / `Leave them all out` / `Change some` (typed). Accepted, a header or value is written and kept; a record
     field alone stays as drafted. Left out, its entries are taken out, now and on every redraft
@@ -8876,14 +8853,14 @@ records hold no object of is left out.
     field (or those tried after it) empty in some sampled records, the same form asks a fallback for it, titled by
     its element: `No value where it is missing` (the default: left out there, as before) or `Type a value for where it
     is missing`; typed, it is the entry's `default`, written where the source is missing and not standardised by its
-    map, kept with the build's fallbacks (decided by the user 2026-12-17, seen in chat 238: a classification header
+    map, kept with the build's fallbacks (e.g. a classification header
     missing from 1 of 15 parts). Without forms the table is `event_source_optional` in the result with a note
     to show it and ask. No table and no question where there is no optional value.
   * **One form per group**, in the schema's order, shown one after another in the call: a group is the element
     directly below EventSource (System, Generator, Device), never a list of names; a group with nothing to ask is
     skipped. Each form's card title names it (`EventSource System`, `EventSource System/Name for each source type`,
-    `EventSource optional values`), with no "n of m" (a choice can add a form, so the count changed as the user went;
-    chat 234); its message says it in words of its own, not the title's, though naming the group, as an MCP client is
+    `EventSource optional values`), with no "n of m" (a choice can add a form, so the count would change as the user
+    went); its message says it in words of its own, not the title's, though naming the group, as an MCP client is
     shown no title (`Choose where each required System value of the events' EventSource comes from. ...`; a suggested
     value is called a guess, no "assistant" named); the optional values' form is last (`Should the events also carry
     the EventSource values in the table above?`). Each
@@ -8893,7 +8870,7 @@ records hold no object of is left out.
   * **The agent's suggestions** (`event_source_proposals={"<element>": [{"source": "<value, field:X or meta:X>",
     "why": "<reason>"}]}`, a string or one object also taken, `{}` for none): asked once a build
     (`event_source_proposals_asked`), before the forms, for every required row asked, even one the data offer
-    values for (decided by the user 2026-12-14; eval 154 never offered the records' unmapped `env`): the result's
+    values for (otherwise the records' unmapped `env` may never be offered): the result's
     `event_source_proposals_wanted` lists them (a set's questions by their set, `Device`) and a note says how (`Suggest
     values for System/Name, System/Environment, Generator, Device: draft again with event_source_proposals=... ({} for
     none). Where the data don't settle an element, give 2-3 alternatives (e.g. Production and Test), each why saying
@@ -8901,16 +8878,16 @@ records hold no object of is left out.
     header whose value varies per record, mapped or not, as field:<name> or meta:<Header>. They are offered in the form
     after the values from the data, in your order; the user chooses.`, where Generator is wanted `Generator is the
     software that wrote or forwarded the records (an agent, collector or API), never this translation, its pipeline or
-    Stroom; a header naming such software may be one.` (since 2026-12-16, seen in chat 230, where Haiku suggested the
-    translation's own name); the alternatives and reasons since 2026-12-16,
-    seen in chat 225, one constant each for System/Name and Environment; the redraft's `next.do` says "2-3
+    Stroom; a header naming such software may be one.` (otherwise a model may suggest the
+    translation's own name); the alternatives and reasons so the agent doesn't give
+    just one constant each for System/Name and Environment; the redraft's `next.do` says "2-3
     alternatives with reasons where the data don't settle one"; for a group of several source types asked
     System/Name, the note, `next.do` and the `event_source_proposals` placeholder in `next.call` each name its
     source types: `for System/Name also each source type's name as one source: ExchangeOnline=<name>,
-    MicrosoftTeams=<name>`, since 2026-12-16, seen in chat 229, where a stubbed result kept only `next`, which didn't
-    ask them, and the agent suggested none); since 2026-12-15 the note says, straight after the elements, that the server's forms then
-    ask the user them, so never to ask the user these itself, by ask_user or in the chat: seen in chat 222, the agent
-    asked them with ask_user and the forms never ran); merged into the `meta_headers` round where that happens. While
+    MicrosoftTeams=<name>`, so a stubbed result keeping only `next` still
+    asks them); the note says, straight after the elements, that the server's forms then
+    ask the user them, so never to ask the user these itself, by ask_user or in the chat: otherwise the agent
+    asks them with ask_user and the forms never run); merged into the `meta_headers` round where that happens. While
     they are wanted, the result's `next` is the redraft (`EventSourceStep.withRedraftNext`): `draft_translation_mapping`
     with the same arguments (one past 200 characters as `<as in this call>`), `event_source_headers` first where
     `meta_headers` are listed and it wasn't given, then `event_source_proposals`; its `then` says the EventSource forms
@@ -8926,9 +8903,9 @@ records hold no object of is left out.
     giving the same answer as an option of the data, or the same label, is shown once). Kept with
     the build (`event_source_proposals`), so the save's forms offer them too. A Device suggestion names its element
     (`Device/Name`); one given for `Device` naming none goes to `Device/Name` where it is a plain value, to
-    `Device/HostName` where it is `field:` or `meta:` (decided by the user 2026-12-16); a group's System/Name may be each source type's (`"db=Acme DB, web=Acme Web"`): `A name for
+    `Device/HostName` where it is `field:` or `meta:`; a group's System/Name may be each source type's (`"db=Acme DB, web=Acme Web"`): `A name for
     each source type` is then System/Name's default, each name the default of its question in the next form.
-  * **Values standardised** (decided by the user 2026-12-17): `event_source_standard={"<element>": {"<written as>":
+  * **Values standardised**: `event_source_standard={"<element>": {"<written as>":
     ["<value read>"]}}`, the variants of one value the agent saw in a header or few-valued record field (at most 5
     distinct values in the sample); a variant the sample never holds there, an empty group, a variant in two groups,
     or a variant holding every word of its value and more (a qualifier lost, e.g. 'OFFICIAL: Sensitive' as
@@ -8936,9 +8913,9 @@ records hold no object of is left out.
     'Contoso Ltd'` then `..., as read`; the optional values' table gains a `Written as` column. Written as a map
     with `keep_unmapped`: a value not listed is written as read. The suggestions note names it in one sentence,
     the agent deciding: a value written several ways in case or punctuation (Contoso Ltd, CONTOSO LTD, Contoso Ltd.)
-    or abbreviated (Contoso Limited); the server lists no variants itself (decided by the user 2026-12-17). Where a header, or a record field the rows or optional
+    or abbreviated (Contoso Limited); the server lists no variants itself. Where a header, or a record field the rows or optional
     values read, holds 2 to 5 values, the draft's `next.do` also says to check those sources (named, not their values)
-    and give `event_source_standard`, and `next.call` carries its template (seen in chat 237). A case
+    and give `event_source_standard`, and `next.call` carries its template. A case
     or punctuation variant has the same words, so is never refused as a qualifier lost.
   * **Sets at least one of whose values is needed** (a required element none of whose children is required, found
     from the schema; 4.1's Device): a question per child the data fill well (a record field or header filling more
@@ -8946,27 +8923,27 @@ records hold no object of is left out.
     out`; at most 3, the best filled first; the rest of the data's candidates go to the optional values' table, never
     dropped. Where none fills well, one set question titled `Device`: the data's weak options and the agent's
     suggestions, each saying the element it fills (`Device/Name: 'Microsoft 365' (suggested)`), and one `Another
-    value` (decided by the user 2026-12-14, replacing a `Type a value for Device/...` option per child, five in eval
-    56), which shows the typed box and a choice of which child it is: `<key>_element`, `{"type": "string", "title":
+    value` (not a `Type a value for Device/...` option per child, five of them
+    at once), which shows the typed box and a choice of which child it is: `<key>_element`, `{"type": "string", "title":
     "Which Device value it is", "default": "Device/HostName", "oneOf": [{"const": "Device/HostName", "title":
     "HostName"}, ..., {"const": "Device/Name", "title": "Name"}, ...], "x-stroom-typed-for": {"field": <key>,
     "options": ["Another value"], "required_for": ["Another value"]}}`, not in `required` (none sent: the first); the
     set question is also added after the children's where the agent suggested values for children with no question
     of their own: a suggestion (or pre-selected choice) for a child with its own question is one more option of that
-    question, after the data's, so no element is asked in two questions (decided by the user 2026-12-16), and with
+    question, after the data's, so no element is asked in two questions, and with
     none left the set question isn't shown. Every question of a set
     carries `x-stroom-at-least-one: Device`, and `x-stroom-leave-out: Leave this out` where it offers it. Every
     question of a set left out is refused ("Device: at least one of its values is required, so not every Device
     question can be left out."), asked again once, then the call is refused and the set kept as declined. A child
     left out has its entries taken out and isn't asked again.
-  * **The draft's `system_name`** (one name; decided by the user 2026-12-14) is the agent's word and settles nothing
+  * **The draft's `system_name`** (one name) is the agent's word and settles nothing
     unasked: the System form offers it as `'<name>' (suggested)` (`x-stroom-source: suggested`), first, so the
     field's `default`, where the row has no record field or header (after them where it has); a placeholder (`TODO
     ...`) is no suggestion. The save's form, where the draft never finished its step, offers the build's recorded name
     the same way. The user's answer is kept (`event_source`) and a later draft given the same name asks nothing (a
     feed's answer the same as it stays settled too); another is refused unless `user_changed`, then asked again as
     suggested. An object (per variant or source type) is as before.
-  * **System/Name of a group of several source types** (decided by the user 2026-12-16): the System form's
+  * **System/Name of a group of several source types**: the System form's
     System/Name offers the group's names (the draft's `system_name` suggested first, the feed's proposed), then `A
     name for each source type`, then `Another value`. `A name for each source type` is always offered; it is first,
     the field's `default`, only where the agent suggested each source type's name (`event_source_proposals` or a
@@ -8974,21 +8951,21 @@ records hold no object of is left out.
     comes first. Its `description` lists the names suggested in the group's order (`ExchangeOnline → 'Exchange
     Online', MicrosoftTeams → 'Microsoft Teams'`; a source type with none `→ (the records' own name offered in the
     next form)`), or with none suggested `Name each of ExchangeOnline and MicrosoftTeams in the next form, the
-    records' own names offered.` (since 2026-12-16, chats 225 and 229; `(typed in the next form)` and no ending
+    records' own names offered.` (`(typed in the next form)` and no ending
     where a source type has no exact value to offer). No tab per source type in the System form: chosen, the next form, `EventSource System/Name for each
     source type (2 of 4)`, right after the System form and before Generator, asks each source type's name, a question
     each in the group's order (the agent's suggestion first where it gave one, then the source type's value as the
     records write it, `'ExchangeOnline' (as the records write it)`, unless the same as the suggestion, then `Another
     value`, typed and required; no `Same as System/Name`). The records' value is the source type's own name where one
     of the exact values its registry rows tell it by is that, else the first of them
-    (`SourceTypeSystemNames.written`; since 2026-12-16, seen in chat 229, where every tab offered only `Another
+    (`SourceTypeSystemNames.written`; otherwise every tab may offer only `Another
     value`). The names are written from the source type field and kept as the build's
     `system_name` per source type. Not chosen: no such form, one name for all. That form declined (or a blank name
     given twice) keeps System/Name as declined; put aside, the next call shows it alone among the forms left. The
     typed box still reads `type=name, ...`. The choice is kept as soon as it is made
     (`event_source_names_each_chosen`), so in Stroom AI's chat, where each form stops the call and the call is made
-    again with its answer, the System form changed by its other answers kept is not shown again with System/Name
-    (since 2026-12-16, seen in chat 230). The call asking the forms is kept while it stops for them
+    again with its answer, the System form changed by its other answers kept is not shown again with System/Name.
+    The call asking the forms is kept while it stops for them
     (`event_source_call`), so the call made again is known. On such a call
     made again, its own arguments (`system_name`, `environment`, `event_source_choices`), which predate the user's
     answers, neither refuse it nor take an answer's place: no EventSource form of the draft or the save is shown twice
@@ -8997,9 +8974,9 @@ records hold no object of is left out.
     array, or a string that is one) is refused, nothing kept, with `System/Name for each source type is one source
     "ExchangeOnline=<name>, MicrosoftTeams=<name>", not JSON; one name for them all is a plain value.`; any other
     EventSource element given as JSON is refused with `<element> is one value, field:<name> or meta:<Header> a
-    suggestion, not JSON: give each alternative as a suggestion of its own.` (since 2026-12-16, seen in Haiku eval
-    156, where a JSON string of each source type's name was offered and chosen as the one System/Name, so the form of
-    their names was never reached). The suggestions note's System/Name sentence ends `, not JSON.`
+    suggestion, not JSON: give each alternative as a suggestion of its own.` (otherwise a JSON
+    string of each source type's name may be offered and chosen as the one System/Name, so the form of
+    their names is never reached). The suggestions note's System/Name sentence ends `, not JSON.`
   * **Form contract** (`Consent.askOpen`, every `chooseOrTypeEach`/`chooseAndTypeEach` caller): each choice is
     `{"type": "string", "title": ..., "description"?: ..., "default": <first option>, "oneOf": [{"const": <label>,
     "title": <label>, "description"?: <reason>, "x-stroom-source"?: "records|header|suggested", "x-stroom-value"?:
@@ -9008,15 +8985,15 @@ records hold no object of is left out.
     needing text>]}` (`required_for` wherever more than the other option shows the box; the other option always; a
     source taking an optional fallback shows it without needing it, but for a required value a source some parts or
     sampled records lack (a header missing from some parts, a record field empty in some records) with no fallback
-    of its own needs it, since 2026-12-16, seen in chat 231; an
+    of its own needs it; an
     option already carrying its fallback, `Header 'Environment', else 'Production' (proposed)`, doesn't, where the row
-    offers its source alone to type another fallback beside, since 2026-12-16, seen in chat 229; chosen with nothing
+    offers its source alone to type another fallback beside; chosen with nothing
     typed, its own fallback is the answer); every text box has `x-stroom-placeholder`, an example then what it is
-    for, e.g. `Production (written where the Environment header is missing)` (since 2026-12-18; Stroom AI's chat shows
+    for, e.g. `Production (written where the Environment header is missing)` (Stroom AI's chat shows
     it, an MCP client may ignore it); a question offering suggested answers (`Consent.answer`, `withSuggested`) has
     the same shape, its last option `Another answer` (or `Another date`, `Another folder`, `Another field`) and
-    its box `<key>_typed` showing for it alone, the answer the option chosen or the box's text (since 2026-12-18,
-    from chat 243: never a box standing alone under the options; a client sending its own words as the choice is
+    its box `<key>_typed` showing for it alone, the answer the option chosen or the box's text (never a
+    box standing alone under the options; a client sending its own words as the choice is
     still read);
     a question whose other value may be one of several elements (a set's) also has `<key>_element`, a choice with
     the same `x-stroom-typed-for` (above). Typed titles are plain (`Type another name`, `Type the environment for where the chosen source is empty, or
@@ -9029,7 +9006,7 @@ records hold no object of is left out.
     arguments: only these forms are shown.` (the save refuses with the same, naming build_translation_xslt). The
     next call shows only the forms left, numbered among themselves. An answer refused twice keeps its rows as declined
     and refuses the call once every form was shown.
-  * **An option needing typed text sent blank** (2026-12-16): Stroom's form won't send `Another value` (a row's,
+  * **An option needing typed text sent blank**: Stroom's form won't send `Another value` (a row's,
     a set's, a source type's System/Name tab's), a needed fallback, or the optional values' `Change some` with
     nothing typed (Submit, Next and Send stay clickable: the empty box turns red with `Required` under it, its page
     shown and its tab marked, until text is typed), but a
@@ -9048,8 +9025,8 @@ records hold no object of is left out.
   call catalogue_event_types build=... confirm=true ...`); a build started from an existing pipeline, copied or
   described in place (`... starts from '<pipeline>', as the user chose ... Nothing drafted.`), unless
   `rebuild_mapping` couldn't read the copy's XSLT back (then drafted anew) or the call gives `long_values` (below).
-* **A build started from an existing pipeline, with `long_values`** (2026-12-10, eval case 61 on Haiku: stepping's
-  review of the parser's cut said to record the choice with this call, which was refused, so no step could be
+* **A build started from an existing pipeline, with `long_values`** (stepping's
+  review of the parser's cut says to record the choice with this call; were it refused, no step could be
   clean): the choice is recorded through `LongValues.apply`, as a draft records it (refused if it differs from the
   one recorded without `user_changed`), and nothing is drafted (`DraftTranslationMappingTool.longValuesOnly`). The
   sample (`stream_ids` or `samples`), where given, is read only to measure its long values (`long_strings`, the
@@ -9059,12 +9036,12 @@ records hold no object of is left out.
   (nothing drafted, what was not used, and to step again, or to raise the parser's limit with `update_pipeline`
   first) and the plan's `next`.
 * **Notes**:
-  * **Long values, the user's choice** (`LongValues`, 2026-11-22): where the sample's JSON holds string values longer
+  * **Long values, the user's choice** (`LongValues`): where the sample's JSON holds string values longer
     than the JSON parser's `stringTruncateLength` (10,000), a draft with `build` asks the user in a short form
     ("Some values are longer than Stroom's JSON parser keeps (10,000 characters): <fields>, the longest N
     characters. Keep them whole, or cut them?", answered "Keep them whole (raise the JSON parser's limit to L
     characters)" or "Cut them at 10,000 characters"; L is twice the longest, rounded up to a multiple of 10,000;
-    2026-12-03, decided by the user: each long field said with how many sample records hold one that long and what
+    each long field said with how many sample records hold one that long and what
     cutting does, a free-text field "cut, only its end is lost", a field holding JSON, XML or pairs (the mapping's or
     the catalogue's reading says so) "it can't be read at all on those records, so these fail there", naming every
     catalogue condition by its event type or drop rule and field, and every mapped field by its rule, read inside it
@@ -9082,10 +9059,10 @@ records hold no object of is left out.
     and processing go ahead, and `write_documentation` records it with the errors accepted (so it holds after
     promotion) and says, in its `note`, to say so in Open items. Once chosen, the note says the choice, not to ask
     (as for the time zone). Without forms, the note tells the agent to ask and draft again with `long_values`;
-    without a build, nothing is asked or kept. Seen in user test chat 182: the user said "Cut them" in the chat,
-    nothing kept it, and `create_processor_filter` was refused for want of a clean step; hidden until `step_sample`
-    stepped past each stream's head (eval cases 56, 60, 61: a 25,486-character value at record 85).
-    **Leave binary data out** (2026-12-03, decided by the user): where a long field's values are binary data
+    without a build, nothing is asked or kept (otherwise "Cut them" said in the chat is kept by nothing,
+    and `create_processor_filter` is refused for want of a clean step, hidden until `step_sample`
+    steps past each stream's head: a 25,486-character value at record 85, say).
+    **Leave binary data out**: where a long field's values are binary data
     (`long_strings[].binary`, told by `BinaryText.binarySaid` from the sample's placeholders), the form offers a third
     answer, listed first and recommended: "Leave the binary data out (write each value's media type and length)"; the
     question asks "Keep them whole, cut them, or leave the binary data out?" and the field's line reads "'url' (8
@@ -9099,8 +9076,8 @@ records hold no object of is left out.
     (`BinaryText.leftOutExpression`) and the checks (`BinaryText.leftOut`) alike. The parser's limit is raised as for
     whole (`create_pipeline`, `update_pipeline`, `LongValues.cutLength` for the sample check), so lengths are true;
     triage's still-cut reason covers it; `write_documentation`'s Open items say the binary data is left out.
-  * **One record-structure model** (`XmlFields`, `XmlPaths`, `LocalCheck.withHeldFields`, 2026-12-01, replacing
-    `HeldXmlPaths`): XML is flattened one way for a record's own XML, XML held in a field and the profile alike, a
+  * **One record-structure model** (`XmlFields`, `XmlPaths`, `LocalCheck.withHeldFields`):
+    XML is flattened one way for a record's own XML, XML held in a field and the profile alike, a
     held value's paths those of the same XML standalone with its field (and root) before them
     (`EventData/EventData/Data[@Name='TargetUserName']` held, `EventData/Data[@Name='TargetUserName']` standalone).
     One path a node: `//` is reader syntax (a mapping may read `payload//User`; the checks and conditions follow it)
@@ -9117,16 +9094,16 @@ records hold no object of is left out.
     (`XmlPaths`: steps by local name, `//`, `[@attr='v']` either quote, `[n]`, `@name`/`@*:name`), held or not; the
     generator reads a field through the innermost held field of either kind. Two fields reading one node by
     different paths, both written, are warned of as one value written twice (`WrittenTwice.sameNodeWarnings`).
-  * **JSON in some records** (`DraftMapping.holdsJson`, 2026-12-04, decided by the user): a field is drafted into
+  * **JSON in some records** (`DraftMapping.holdsJson`): a field is drafted into
     `json_fields` when at least 3 of its records, or 5% of its values, are JSON objects, not only where JSON is its
     commonest type (a log's message holding JSON in its rare security records only); its text records read no keys,
     and where most of its values aren't JSON its text stays mapped (the note says so).
-  * **List shapes per field, whatever holds it** (`ListItems`, `XmlPairs`, 2026-12-01): `repeat`, `for_each`
+  * **List shapes per field, whatever holds it** (`ListItems`, `XmlPairs`): `repeat`, `for_each`
     arrays, `pair` and `change` read the same over the record's own JSON or XML, JSON held as text (a key of it, or
     the array the text itself is, double encoded too: such a field is drafted into `json_fields` and stays mapped,
     its items drafted as a JSON record's array's are) and held XML; only a Data Splitter's input has no list shape.
     A key of JSON an XML record's element holds is drafted as a JSON record's key is (an array of values `repeat`,
-    a name/value or old/new list as such: `ListFields`, eval 139, 2026-12-02), and the sample check reads it in the
+    a name/value or old/new list as such: `ListFields`), and the sample check reads it in the
     record as the conditions do, not as a field "in none of the sample records" (`LocalCheck.heldValueOf`).
     XML siblings no attribute tells apart get `repeat: true` (a Data per value, positional items with no name
     included). An XML name/value list (siblings keyed by a naming attribute, each holding one value: its text or
@@ -9138,14 +9115,14 @@ records hold no object of is left out.
     records in ten, every value different, at least 8 characters with a digit); several are named in a note for the
     agent. An address home (`.../IPAddress`) is proposed by name only where most values (placeholders aside) are IP
     addresses; otherwise a "Worth a look" note says so and the field is left for the agent. Where every value is an
-    address with a port and no other field fits the home (2026-12-02, eval case 136), the draft splits it as it
+    address with a port and no other field fits the home, the draft splits it as it
     reads pairs: an extract `<field>.address` and `<field>.port` (`IpAddresses.splitRegex`), the address placed at
     the home and the port at its sibling `Port`, the field itself not mapped, and a note says so.
-  * **Data names** (`DataNames`, 2026-12-01): a draft names each Data by the item its field holds
+  * **Data names** (`DataNames`): a draft names each Data by the item its field holds
     (`TargetUserName`, `Name` for `System/Provider/@Name`), told apart by the steps before them where two would be
     alike (`actor.name`, `target.name`); a `data_name` holding `/`, `@`, `[`, `(` or `*` is refused by the mapping's
     validation with the item's name offered.
-  * **Held documents kept whole** (`HeldMarkup`, decided by the user 2026-11-22, chat 183): a field the draft would
+  * **Held documents kept whole** (`HeldMarkup`): a field the draft would
     read through `xml_fields` is first told structured data or a document. (1) A sibling field (the same parent in
     the record) whose values name a format, in 4 of 5 of the records holding the XML: an XML or JSON type
     (`xml`, `json`, `text/xml`, `application/xml`, any `+xml` or `+json`; `HeldMarkup.STRUCTURED_FORMATS`) is
@@ -9164,22 +9141,22 @@ records hold no object of is left out.
     `<field>/<path>`); without a sibling naming the format it shows one sample (HTML) or up to three (each cut to 200
     characters, white space collapsed), and for an unclear value asks the agent to judge from what it knows of the
     source (a SOAP envelope, an XML event: structured), or to ask the user; for a varied one, to confirm with the
-    user. A uniform payload (case 49's SOAP envelope) and a Windows event whose EventData varies by event id stay
+    user. A uniform payload (a SOAP envelope) and a Windows event whose EventData varies by event id stay
     field-mapped (`TestDraftHeldMarkup`). `profile_sample` gives such a field `HELD_DOCUMENT_NOTE` (with why) in
     place of the held-XML note.
   * The draft is kept for the session (`SentMappings`, as `draft:<build>` and, with a build, `draft:`), so the
-    first save sends `changes=` only: a 50 KB draft written out whole in one call never reached the tool in
-    testing. With a build it is also kept with the build in the user's own workspace, so a new MCP session of the
+    first save sends `changes=` only: a 50 KB draft written out whole in one call may never reach the tool.
+    With a build it is also kept with the build in the user's own workspace, so a new MCP session of the
     same user picks it up (the newest wins); build_translation_xslt says so in `changes_applied_to_one` (when it was
     drafted, in an earlier session). Another user never gets it. One older than the XSLT's last save, whose kept
     mapping differs, gives way to the XSLT's (`changes_applied_to_one` says so).
   * `current_translation` lists what the current XSLT looks up (its `stroom:lookup()` maps, the imported functions
     and named templates it calls, the reference data the pipeline loads) with a note asking whether the next version
-    keeps them: in testing a V1.3 drafted from the sample lost V1.2's IP lookups.
+    keeps them (a V1.3 drafted from the sample can lose V1.2's IP lookups).
   * It stays read-only although it records the chosen version, System Name and Environment in the build's record
     (`BuildRecords.rememberSystem`): that record is the tools' own bookkeeping. The System Name and Environment are
-    kept there because, in the chat 163 review, the user answered Test and a later draft was sent Prod.
-  * Pairs in text are read by one reader (`PairScanner`, 2026-12-02; root cause B: some twelve readers disagreed),
+    kept there so that a later draft isn't sent Prod after the user answered Test.
+  * Pairs in text are read by one reader (`PairScanner`, so no two readers disagree),
     for the draft, the sample check and the survey's shapes, each pair read by one of `Pairs`' regexes, which the
     generator writes (checked in Java and XPath, `TestPairScanner`). A text is read as spans: a key (one word; one to
     four words after the start, a separator or a bracket), `=`, ` = ` or `: `, then its value: quoted (escapes kept),
@@ -9188,7 +9165,7 @@ records hold no object of is left out.
     `key=` pairs parted by `;`, `,` or a tab has each value read to it, spaces and all (`semicolons`, `commas`,
     `tabs`); pairs joined by `&` or `|` with no white space (a query string) are `ampersands` and `pipes`. Pairs
     joined by `&` are URL-encoded, so the draft reads each entry reading one with `transform: url_decode` by default
-    (2026-12-03, decided by the user; `UrlEncodedPairs`, unless the entry has a transform or a time format; a note
+    (`UrlEncodedPairs`, unless the entry has a transform or a time format; a note
     says so): Stroom's `decode-url` (`%XX` as its UTF-8 byte, `+` as a space), a value with a `%` not before two
     hexadecimal digits left as written; `transform: none` keeps one as written. The survey's discovery reads a key's
     value of `&`-joined pairs to the next `&key=` (`HeldText.JOINED_BODY`, before `equals`), so each form key is
@@ -9202,10 +9179,10 @@ records hold no object of is left out.
     values as the reader did in most of them; a quoted value's own pairs are read where most values giving its key
     hold them (auditd's `msg='op=.. res=..'`, not a subject's `ref=1 status=paid`). Keys keep their spelling as field
     names (`SHA256`, `Source_IP`; decision 11) and as Data Names (`Remote.Port`, `Remote ip`). A key given more than
-    once in one value (decided by the user 2026-12-02, eval case 136: `user u(uid=1106) by (uid=0)`) is read each
+    once in one value (`user u(uid=1106) by (uid=0)`) is read each
     time, numbered: `uid`, then `uid_2`, `uid_3` (Data Names the key's spelling and the number), each later time
-    `key#n` in the text's `pairs` entry, read by the same one pass as the first (its n-th value; decided by the user
-    2026-12-08 after a key given dozens of times took hours by a regex a time); the sample check's unread text counts
+    `key#n` in the text's `pairs` entry, read by the same one pass as the first (its n-th value, as a key given
+    dozens of times takes hours by a regex a time); the sample check's unread text counts
     only that time's pair. A key given once in each value is not numbered. `pairEntries` gives
     the coverage (the share of the text read) and examples of what is left; the note says them, and keys no style
     reads as written. Left to the model, said as left over: a run-on unquoted value (`msg=a b c`), `=>`/`->`, `k:v`
@@ -9216,7 +9193,7 @@ records hold no object of is left out.
     `<field>.text` (an extract over the first pairs' keys, never matching an empty text: a text starting with a pair
     is its own alternative), which the Description home takes for a message; with no
     prose left, no raw text is a Description, and the catalogue translation's Description falls back to the event
-    type's own description. Words then JSON (`Session launched {..}`, user note 3) are read out as `<field>.text`
+    type's own description. Words then JSON (`Session launched {..}`) are read out as `<field>.text`
     (where prose) and `<field>.json` (in `json_fields`). A field of long renderings of many lines (most values 3
     lines or more and 200 characters or more: Windows' rendered Message) is no Description; a short one-line one is.
 
@@ -9230,21 +9207,21 @@ in the build folder (Create) or changed (Edit) · changes only its build · take
 `Consent`, `XsltGenerator`, `MappingChanges`, `ConfirmedEventTypes`, `CatalogueKept`
 
 Each Data per pair (or per property) loop has its own items variable (`data_pairs`, then `data_pairs_2`... in one
-element; 2026-12-05, chat 211: the catch-all's Data per pair of two lists declared one name twice, so an Unknown event
-lost one list's pairs and wrote the other's twice).
+element; otherwise the catch-all's Data per pair of two lists declares one name twice, so an Unknown event
+loses one list's pairs and writes the other's twice).
 
 A JSON translation's check of fields no rule reads (`mcp_unread_fields`, WARN once a stream) checks, besides the
-record's own keys, every leaf below a key some rule reads part of (2026-12-05, chat 211: a folder's items, a member's
-role, in no Event, were never reported, as only the record's keys were checked against every key name any template
-read): its path from the record, keys joined by dots and a list's items its own path's
+record's own keys, every leaf below a key some rule reads part of (otherwise a folder's items, a member's
+role, in no Event, are never reported, as only the record's keys are checked against every key name any template
+reads): its path from the record, keys joined by dots and a list's items its own path's
 (`event.Folders.FolderItems.InternetMessageId`), is reported unless it is a path the mapping reads (`ReadPaths`: its
 entries', a group's item keys under its array, its conditions', extractions' and `ignored_fields`) or below one. The
 read paths are listed in the template (`mcp_read`), so a reported path mapped since is named in the XSLT, as
 build_status's `unmapped_fields` tells. Not where the mapping calls shared templates or functions, nor for a mapping
 reading items (`for_each`).
 
-Every field dropped from the Events is flagged (2026-12-15, the user's principle; the probe of that day found four
-gaps). A record's own field counts as read only by a read path whose first key it is, and that a template written names
+Every field dropped from the Events is flagged.
+A record's own field counts as read only by a read path whose first key it is, and that a template written names
 (`Role` at the top is unread when only `Actor.Role` is read; an entry of common every rule replaces reads nothing);
 where the mapping calls shared templates or functions, or reads items, every name any template reads counts, as
 before. A leaf some read path is below holds JSON as text (`json_fields`, or an xpath's `json-to-xml`): its parsed
@@ -9256,22 +9233,22 @@ JSON a data holds checked as above; and data holding only data, with no value, i
 
 A field held as XML (`xml_fields`) that some path reads below isn't checked where its value parses as XML, wherever it
 is: a record's key (`Payload`), a Data Splitter record's data (`payload`, `grp/payload`), or a key of held JSON
-(`Payload.xml`, `json.payload`) (2026-12-20, an external report: a CSV column held as XML, read as
-`payload/msg/sender`, was logged as read by no rule, so a correct parse got an Error stream). One whose value isn't XML
+(`Payload.xml`, `json.payload`) (otherwise a CSV column held as XML, read as
+`payload/msg/sender`, is logged as read by no rule, so a correct parse gets an Error stream). One whose value isn't XML
 is logged whole, as held JSON that isn't JSON is: nothing can read it. One no path reads below is logged as any field no
 rule reads.
 
-Every Data Name is written without leading underscores (2026-12-02; `TranslationMapping.withoutLeadingUnderscores`,
+Every Data Name is written without leading underscores (`TranslationMapping.withoutLeadingUnderscores`,
 and in the XSLT `mcp:data-name` for the names a Data per pair, per property or an old/new value's nested keys take
 from the records), as Stroom's Elasticsearch indexing drops any key starting with `_`: `_type` is `type`, underscores
 only `unnamed`, a name made the same as another of its element numbered `_2`, `_3`; a warning lists the mapping's names
 so changed.
 
-A rule's `data` list names each key of JSON by its path below the field holding the JSON, underscored (2026-12-06, as
+A rule's `data` list names each key of JSON by its path below the field holding the JSON, underscored (as
 draft_translation_mapping names Data: `event.user.name` with `event` in `json_fields` is `user_name`); one whose name
 the rule's own Data of the action element already gives another field takes its whole path (`event_user_name`;
 `DataNames.dataListNames`, also where `changes` makes the list Data entries); the rule's own entries keep their names.
-A key below one of the mapping's `wrapper_fields` (2026-12-07) is named from below it the same way, its keys joined as
+A key below one of the mapping's `wrapper_fields` is named from below it the same way, its keys joined as
 `data_name_join` says (`event.Item.Attachments` is `ItemAttachments` with `concatenate`); `data_name_join` is one of
 `underscore` (the default), `concatenate` or `dot`; a wrapper is refused when blank, one of `json_fields`, XML, no key of
 JSON, or a selector, and the sample check reports one with a value of its own or holding none of the records' fields.
@@ -9279,19 +9256,19 @@ A code a map loses (`MappedCodes`) is named the same way.
 
 A split Id written with `repeat` (a User the schema lets repeat, its Id not) becomes a `for_each: {array: <field>}`
 group at the User, its fields `Id` (`item: true`, `transform: strip_domain`, the entry's other settings kept) and
-`Domain` (`item: true`, `transform: domain`), in place of the repeat (seen in chat 183: a Domain put beside a
-repeated recipient's Id, which the build's own check refused, and the agent's removal of it refused too); Keep turns
+`Domain` (`item: true`, `transform: domain`), in place of the repeat (otherwise a Domain is put beside a
+repeated recipient's Id, which the build's own check refuses, and the agent's removal of it is refused too); Keep turns
 such a group back into the repeat, and a group like it answers Split for the field. The sample check reads a repeat
 entry's JSON array values one by one for the domain question (a two-recipient array was never found, a one-recipient
 one gave `["sam@acme.example"]`).
 
 A user's Id a `for_each` group writes from a key of each item of a JSON array (`{path: "Authorise/User",
 for_each: {array: "event.Members"}, fields: [{path: "Id", field: "UPN", item: true}]}`) is checked and asked about
-in the same form as the record's own fields (2026-12-05, chat 211: members' and attendees' UPNs stayed whole while the
-user had chosen Split for the others), named `<array>[].<key>` (`event.Members[].UPN`); Split gives the group's Id
+in the same form as the record's own fields (otherwise members' and attendees' UPNs stay whole while the
+user has chosen Split for the others), named `<array>[].<key>` (`event.Members[].UPN`); Split gives the group's Id
 `strip_domain` and a Domain beside it from the same key (`domain`) where the group maps none, and Keep undoes it. A
 Domain written with `transform: domain` is written only where the value has a domain (an `@` or a backslash in
-it): an Id with neither is the whole value, and no Domain is written (chat 211: a Domain the same as the Id).
+it): an Id with neither is the whole value, and no Domain is written (not a Domain the same as the Id).
 
 `domain_split` (Split / Keep as is) is the user's latest answer to splitting the domain off users' Ids, and wins over
 one recorded earlier; Keep also removes a split the mapping already has, as does a change removing the Domain a split
@@ -9311,37 +9288,37 @@ through the model. A call runs in this order:
    around it. A list of fields given as the mapping with a sample comes back as a draft (`needs_mapping`) rather
    than an error, as small models send an inventory. A mapping refused as not a translation mapping (an entry with
    no source, say) is not remembered as last sent, and the refusal says so: later `changes` still apply to the mapping
-   before it (seen in testing: refused changes became the base, and the agent's next changes, written against the
-   mapping before them, were refused as removing what "the mapping does not have"). One that parses but fails its
+   before it (otherwise refused changes become the base, and the agent's next changes, written against the
+   mapping before them, are refused as removing what "the mapping does not have"). One that parses but fails its
    checks is remembered, for `changes` to fix. A field a change writes as it is to an element (`{path, field}` and
    nothing else, not Data; or `{path, xpath}` whose xpath gives one field as it is) takes its Data copies with it
    (`PlacedCopies`): its `{path, field, data_name}` entries reading it, however the Data is named (the data_names
    styling, a vendor code's short name), and its place in a rule's `data`, from every rule a common entry reaches (not one writing the element
    from another field) or the rule of a rule's entry, and from common for a common entry; a Data entry given in the
-   same changes is kept on purpose, and `changes_applied` says what was removed (chat 194: `prefix2` placed at
-   Device/HostName stayed Data in all 12 rules, and took four more builds to remove). `changes.pairs` replaces the
+   same changes is kept on purpose, and `changes_applied` says what was removed (otherwise `prefix2` placed at
+   Device/HostName stays Data in all 12 rules, and takes several more builds to remove). `changes.pairs` replaces the
    pairs whole and, as the kept mapping holds earlier pairs as extract entries a key each, the extract entries that
    read one of the new pairs' keys from the same text as a pairs entry would (any style; `changes_applied` names
-   them); an entry of another shape giving the same name is still refused as two fields of one name (eval case 140:
-   pairs over extracted texts refused five calls running, "'devname' is the name of two extracted fields").
+   them); an entry of another shape giving the same name is still refused as two fields of one name (e.g.
+   pairs over extracted texts refused, "'devname' is the name of two extracted fields").
    An entry's removal that matches none is refused naming each entry of that path by what tells them apart: its
    Data name (or `no data_name`, removed by its path alone) and what it reads, by its first source key (`field`,
    `xpath`, `pair`, `for_each`, ...; an xpath cut at 80 characters), e.g. `entry 'EventDetail/View/Data' (no
-   data_name; pair 'props')` (Haiku eval case 56: several entries listed by the same path, one with no name, and the
-   agent sent the same call again). A rule whose `fields` are changed has its `data` list made Data entries first,
+   data_name; pair 'props')` (otherwise, with several entries listed by the same path, one with no name, the
+   agent may send the same call again). A rule whose `fields` are changed has its `data` list made Data entries first,
    as validating the rule makes them (`{path: <action element>/Data, data_name, field}`), so one can be changed or
-   removed by its path and data_name like any other (Haiku eval case 56: a drafted rule's `data` items were Data
-   entries in the saved mapping the agent read, but the removal was refused as one the mapping does not have); a
+   removed by its path and data_name like any other (otherwise a drafted rule's `data` items are Data
+   entries in the saved mapping the agent reads, but the removal is refused as one the mapping does not have); a
    rule with no action element keeps its list, for validation to refuse saying why.
 2. **The version**: a saved XSLT's own (kept with it), else `EventVersions.target`.
 3. **Generation** (`TranslationBuilds.generated`): `XsltGenerator.generate` with the imports standing instructions
    require added, then compiled as Stroom compiles it (`XsltCompileCheck`): one that doesn't compile is a problem
-   and is not returned or saved (seen: an XSLT saved `ok` whose every record failed with "Variable kv has not been
+   and is not returned or saved (otherwise an XSLT saved `ok` can fail every record with "Variable kv has not been
    declared"). Problems come back at once, before the sample is read, with the rules' `events` left out so the
-   whole list fits one reply (seen: 20-70 KB results each round, fixed a part at a time).
+   whole list fits one reply (not 20-70 KB results each round, fixed a part at a time).
 4. **The sample check** (`MappingSampleCheck.check`, below), over `sample` or the `stream_ids` streams' text. The
-   forms that don't depend on it are asked first (decided by the user, 2026-11-20; seen in eval case 36: the check
-   of a 1,000-record sample ran 61 s before the first form, and Claude Code gives up on a call after 60 s with
+   forms that don't depend on it are asked first (the check
+   of a 1,000-record sample can run 61 s before the first form, and Claude Code gives up on a call after 60 s with
    nothing sent on it): where a new source type group's Events go, to a client that shows forms (kept in
    `UnsavedChoices` for the next call should this one save nothing). While it runs the client is told it is still
    going every 5 s (`CallProgress.whileWorking`). The forms on what it found follow it (step 5, and the reviews
@@ -9350,24 +9327,24 @@ through the model. A call runs in this order:
    `SampleStreamTexts.Cut`), the records the build's
    survey found further into that part (its kinds' examples, by location) are checked too, after the part's header
    line where its records follow one (`SurveyExamples`), and a warning says how many; only for records a line each,
-   not XML or a JSON array, whose records can't stand apart from their text. Seen in testing: a sample read to its
-   4,004th record of 25,000 refused the fields of the rare kinds near the end (a file upload's name and size), and
-   the agent read them through raw XPath to get past the check, which then checked none of them. `sample: []` is
+   not XML or a JSON array, whose records can't stand apart from their text. Otherwise a sample read to its
+   4,004th record of 25,000 refuses the fields of the rare kinds near the end (a file upload's name and size), and
+   an agent may read them through raw XPath to get past the check, which then checks none of them. `sample: []` is
    no sample. A save (`build`, or `uuid`) given neither `sample` nor `stream_ids` is checked against the build's
    recorded sample (`RecordedSample`, as catalogue_event_types reads it): the streams the catalogue was checked
    against, else the build's own sample streams (the newest five), else the fewest of the survey's streams holding
    every shape it found (those the plan names for the catalogue), a warning naming them; a build with none is refused, asking for `stream_ids` or
    `sample`. A save checked on other streams, or on sample text, than the catalogue's says so in a warning (its event
-   types were judged on the catalogue's; 2026-12-02, live-data review: once the survey read on, the save was checked
+   types were judged on the catalogue's; once the survey reads on, the save may be checked
    on the newest streams it named, which the catalogue never judged). A save whose check read no record is a problem (`no sample record was checked`, with the reader's
-   note), so nothing is saved: a check over no records says nothing of the mapping. Seen in the agent eval (case 36
-   on Haiku): saved with `"sample": []` and no `stream_ids`, 0 records were checked, the save returned ok, and every
-   form the check drives (domain split, placeholders, confirmed event types, rules kept as Unknown) was skipped. An
+   note), so nothing is saved: a check over no records says nothing of the mapping. Otherwise a save
+   with `"sample": []` and no `stream_ids` checks 0 records, returns ok, and skips every
+   form the check drives (domain split, placeholders, confirmed event types, rules kept as Unknown). An
    XSLT in no build is never saved (WriteGuard refuses it), so it takes no fallback. Rules that took none of the
    sample's records are named in a warning with, for each, how many sample records each of its conditions holds for
    alone (`not told here` for one the check can't run, an xpath), how many all of them hold for together, and the
-   rules before it that took those, so a condition testing a value no record has shows (2026-12-11, a SAP
-   onboarding test: the warning only said to step a record or give a bigger sample). A rule whose conditions can never hold together
+   rules before it that took those, so a condition testing a value no record has shows (not only a
+   warning to step a record or give a bigger sample). A rule whose conditions can never hold together
    while each field holds one value is warned of from the mapping alone (`rule 'X' can never match while <field>
    holds one value: it can't both ... and ...`), never refused, as a field holding several values can meet both.
 5. **The user's choices** (only when saving): a user's Id whose values carry a domain (`DomainSplits`: split into
@@ -9375,7 +9352,7 @@ through the model. A call runs in this order:
    (`PlaceholderChoices`: leave each out, as `nil_values`, or keep as written; one form, at most 20 questions, 19
    one by one and one for the rest when more). If either changed the mapping it is generated and checked again.
    Each answer is kept at once (`UnsavedChoices`), then with the saved XSLT (`TranslationBuilds.rememberAgreed`),
-   so it is asked once: before, a later form failing lost the earlier answer and the user was asked on every call.
+   so it is asked once (else a later form failing loses the earlier answer and the user is asked on every call).
    Warnings the user has answered are dropped, including those the second check brings back.
 6. **Checks against the build**: rules contradicting the catalogue's event types not yet confirmed
    (`source_notes_check`, warnings `catalogue: ...`); a mapping that keeps none of the current translation's lookups
@@ -9401,7 +9378,7 @@ pattern over the text), the rest written back in the text's format; a text of no
 out, one that can't be read record by record (XML, text) kept whole and said so, and a sample of none refused. The
 result's `scope` says what was kept and left out (`build`, `source_types`, `field`, `records_read_in_scope`,
 `records_left_out` by source type, `records_read`, `note`): counts of the records read, not the streams' totals
-(renamed from `records_in_scope` 2026-12-05, which chat 211's agent told the user as the streams' records). So the sample check is of the scope's records, the survey's
+(not `records_in_scope`, which an agent may tell the user as the streams' records). So the sample check is of the scope's records, the survey's
 records further in too.
 
 **Source type groups** (`group`, `source_types`; `SourceTypeGroups`, `SourceTypeModule`, `HelpersXslt`,
@@ -9420,32 +9397,32 @@ type's own, a `field` and `map`) is never the common module's: the group writing
 the registry's Environment), so a later group gets its own name or the common module's. A later group's entries the
 same as the common module's (its System Name and Environment aside) are left to it; others are its own, said in
 `group.notes`, written in the group's own XSLT in place of the module's part, for that group only: a group never
-changes the shared module (decided by the user 2026-11-23, chat 189). The registry promoted into the feed's own
+changes the shared module. The registry promoted into the feed's own
 folder (`<feed folder>/<feed>`) is found there, a build's registry naming no module takes the promoted registry's,
 and a later group whose feed's common module can't be found (another group translated already) is refused, never
-made anew from its mapping. The shared Generator is the feed's, naming no source type (chat 188): a first group's
+made anew from its mapping. The shared Generator is the feed's, naming no source type: a first group's
 Generator naming the registry's source types (a row's name, matched value or System Name, any case or spacing, or a
 name's last word not the feed's; `FeedGenerators`) stays its own, and the module takes the feed's own, asked once in
 a form (proposed with the source types' wording taken out) or given as `feed_generator`, kept in the registry
 (`generator`) for later builds; with neither, the save asks it in the EventSource form, as every required
-EventSource value without one (below; 2026-12-12: the module never says `TODO generator`), and a later call's
+EventSource value without one (below; the module never says `TODO generator`), and a later call's
 `feed_generator` replaces it (the one change a group makes to the module, with the user's other EventSource values
-for elements the module writes, 2026-12-12: an answer kept with the build in place of a `TODO` placeholder in the
+for elements the module writes: an answer kept with the build in place of a `TODO` placeholder in the
 module, a fallback as the default of the module's entry the group calls; the notes say every group importing the
 module writes them);
 a shared call of a later group's that the common module lacks is added to the common module, saved again (in place,
-or as a new version of a promoted one), never imported by the group. **One source type group a build**
-(decided 2026-11-13): `group` defaults to the one the build's scope names (`record_source_types`; a new translation in
+or as a new version of a promoted one), never imported by the group. **One source type group a build**:
+`group` defaults to the one the build's scope names (`record_source_types`; a new translation in
 such a build with no `group` is that group's), and another group name is refused (`one source type group a build`;
 for a scope kept before scopes named their group, another group whose XSLT the build made is refused). Its source types
 are `source_types`, else the build's scope's with those the group translates already (an existing group named in the
 scope keeps its own); the sample check reads theirs alone. A build with a whole-feed scope (no registry) is
-unaffected. Saving: every gate decided before anything is written (decided by the user, 2026-11-24): the feed's
+unaffected. Saving: every gate decided before anything is written: the feed's
 modules' hand edits (below) when the group is planned, then the group's own XSLT's hand edit (`HandEditGate`, on the
 XSLT the save goes to, or the promoted one its new version copies), then the helpers (made, or written again when this
 generator writes them otherwise) and common module, then the group importing the common module by UUID, and the
 registry's rows for the group's source types set `translated` with `group` and `group_xslt`, and its `modules` the
-versions saved. **A module edited by hand** (`ModuleEdits`, decided by the user 2026-11-24): before a save writes the
+versions saved. **A module edited by hand** (`ModuleEdits`): before a save writes the
 feed's common module or helpers (in the build, or as a new version of a promoted one), an edit made in Stroom since the
 tools saved it is told, as the version history tells one (`XsltVersionHistory`: code the tools last saved is an older
 generator's, out of date, never an edit). A common module's constants are read back from its code (each where the
@@ -9463,7 +9440,7 @@ older generator's version, whose new functions can't be added beside the edit) o
 Without a form, refused saying the choices: the agent asks, and calls again with `hand_edit_choices={'<module name>':
 'keep' or 'overwrite'}`. Answers are kept for the module's code as edited until the group is saved. A group's new XSLT is named for the group, as its pipeline is (`SourceTypeGroups.xsltName`: the
 registry's pipeline name for the group, else `SourceTypeGroups.pipelineName`, `<feed> <group> V1.0`), whatever `name`
-the agent passes (seen in chat 185: saved as the agent's `Azure-Audit-V1.0-Events` beside a pipeline create_pipeline
+the agent passes (not the agent's own, such as `Azure-Audit-V1.0-Events` beside a pipeline create_pipeline
 named for the group); where it replaces a name given, `name_note` says so and to use the uuid from then on. No form
 shows the XSLT's name, so nothing is asked; an XSLT the group has already (the registry's) keeps its name. A later
 call naming the group finds its XSLT by the registry where the build has none of the name given
@@ -9485,12 +9462,12 @@ template). A group on a record's field judges each record as below. It reads a r
 reading into held values (`SourceTypeReadingXslt`) reads it with functions of its own (mode-prefixed): each held
 value's format told by the tools' rules in their order with their regular expressions (`HeldText`: `json-to-xml`
 of an object or of a JSON string holding one, `parse-xml` of a text holding no `<!DOCTYPE`, the syslog headers, a
-key's value by the pair scanner's regexes where first written (`PairScanner`, lane 2b); held JSON is JSON itself, `ToolJson.loadsStrict` in the tools: no `NaN` or `Infinity`,
+key's value by the pair scanner's regexes where first written (`PairScanner`); held JSON is JSON itself, `ToolJson.loadsStrict` in the tools: no `NaN` or `Infinity`,
 each number read as written, `2.10` and `1e10`, as `json-to-xml` keeps it), then
 stepped into as the tools step (JSON keys; XML elements and attributes by local name, the first in document order;
 a key's first `key=` value; a syslog field), each reading's value normalised (control characters but tab, new line
 and CR taken out, and U+FFFD, which `parse-json()` reads them as, then white space around it: a row's value can't
-hold one, as no XML 1.0 XSLT can; found testing awkward values, 2026-11-18), the first with a value taken; the
+hold one, as no XML 1.0 XSLT can), the first with a value taken; the
 `(no value)` row matches an empty value (`$value = ''`). A reading that isn't one is refused (`groupProblems`). Parity
 with the tools is tested over held JSON (once and twice encoded), XML, key=value, syslog, two and three held values
 deep, plain text and missing or malformed held fields, and awkward values (controls, line ends, astral and
@@ -9500,8 +9477,8 @@ right-to-left text, XML's specials) given to the XSLT as Stroom's jsonParser giv
 is a Warning triaged for review, with the property to raise. Every other record (another
 group's, parked, dropped, or a value no row matches) is passed over, its record's number read so the group's log
 lines name the right records, never logged nor warned of: an INFO line a document of the records passed over
-(`XsltGenerator.PASSED_OVER`, written by group XSLTs generated before 2026-11-15) made Stroom write an Error stream
-for every raw stream each group processed in production. The tools tell the records passed over from the registry
+(`XsltGenerator.PASSED_OVER`, written by group XSLTs of an older generator) made Stroom write an Error stream
+for every raw stream each group processed. The tools tell the records passed over from the registry
 instead (`PassedOverRecords` in stepping, `SourceTypeCoverage` in review_coverage); the older line stays triaged
 benign. A group's held message that doesn't parse (a
 truncated SOAP body) is logged (WARN) a record each, `<mode>: <field> did not parse as XML ...`; its event is still
@@ -9513,10 +9490,10 @@ word). A group XSLT's `uuid` alone regenerates it as the group it is (its kept m
 **Where its Events go** (`placement`). Saving a new group (none of its rows placed or translated yet) asks the user
 in a form before anything is saved: the group gets a pipeline of its own (`<feed> <group>`, recorded on its rows
 then, so the group counts as placed), and "Where do the Events of group 'x' go?" ("Into the same feed (<feed>)", the
-default; or "To an output feed of its own (made next)"; the group's index is its own either way, decided
-2026-11-14). Without forms, or where its form couldn't be shown (the refusal says which), the call is refused,
+default; or "To an output feed of its own (made next)"; the group's index is its own either way).
+Without forms, or where its form couldn't be shown (the refusal says which), the call is refused,
 nothing saved, until `own_output_feed=true|false` says the user's answer, which is then read before any form is
-asked (seen over `/mcp`: a client that couldn't show the form refused every call, the answer read only after it); given for a group already placed, it is
+asked (otherwise, over `/mcp`, a client that can't show the form is refused on every call, the answer read only after it); given for a group already placed, it is
 ignored, said in `group.notes`. Source types added to a group already placed join its pipeline and output feed, said
 in `group.notes`, with no form. A source type another group translates is refused (a source type belongs to one
 group), as is a group whose mode is the common module's. The rows record it (`pipeline`: `name`, and `uuid` once
@@ -9526,13 +9503,13 @@ group=`. `references` (as `create_pipeline` takes them) are kept on the group's 
 (`create_pipeline`, and promotion).
 
 **A promoted group** (`promotedPipeline`, `SourceTypeGroups.groupTarget`): a change to a group whose pipeline is
-promoted is always a new version (decided by the user, 2026-11-17), nothing asked: a new XSLT in the build's Events
+promoted is always a new version, nothing asked: a new XSLT in the build's Events
 folder recorded `version_of` the original, which `copy_pipeline` of the group's pipeline then runs; the group's rows
 move to the new pipeline. The new XSLT is named for its pipeline's new version (`SourceTypeGroups.versionName`:
 `VersionNames.following` the pipeline's next version's token, as `copy_pipeline` names what it copies;
 `PEGA security` for pipeline `PEGA PEGA security` becomes `PEGA security-V1.1`). A promoted shared module the change
-needs (a shared call added to the common module, or the helpers out of date) is never changed in place either
-(decided by the user, 2026-11-17): a new version of it is made in the build (`newModuleVersion`, recorded
+needs (a shared call added to the common module, or the helpers out of date) is never changed in place either:
+a new version of it is made in the build (`newModuleVersion`, recorded
 `version_of`), named `<base> V<next>` after the highest version the feed knows (the module changed, the registry's
 newest; one with no version is V1.0, so `PEGA common V1.1`; `VersionNames.nextModule`), and only the group's new
 XSLT imports it; the feed's other groups keep the versions they import, and nothing promoted is rewritten. A
@@ -9564,17 +9541,17 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   version history line); `include_xslt` (also return the code, saved or not); `reviewed` (a `review_id`);
   `field_mapping`, `pipeline_uuid`, `max_records` (1 to 1000, default 50); `discard_hand_edit`,
   `hand_edit_choices`; `group` and `source_types` (a source type group, above); with `group`, `own_output_feed`,
-  `feed_generator` (the feed's own Generator as the user said it in the chat, where no form can be shown; from
-  2026-12-11 the Generator is asked in draft_translation_mapping's EventSource form, and the build's recorded answer
-  is taken as the feed's; from 2026-12-12 a save with none asks it in the same form); `event_source_choices` (as
-  draft_translation_mapping takes it: only where no form can be shown or the user answered in the chat; from
-  2026-12-16, as at the draft, a choice for a required element whose group's form the user hasn't been shown for
+  `feed_generator` (the feed's own Generator as the user said it in the chat, where no form can be shown; the
+  Generator is asked in draft_translation_mapping's EventSource form, and the build's recorded answer
+  is taken as the feed's; a save with none asks it in the same form); `event_source_choices` (as
+  draft_translation_mapping takes it: only where no form can be shown or the user answered in the chat; as
+  at the draft, a choice for a required element whose group's form the user hasn't been shown for
   the build is pre-selected in the save's forms, the draft step's and the save's own, not settled; worked out once a
   save, before either form; one neither form asks, its element written already, is taken as before) and
   `references`.
 * **Returns**: the generator's result (`ok`, `xslt` only with `include_xslt`: unsaved, `xslt_chars` and
   `xslt_path`, the code written to `/outputs/build_translation_xslt/<build or name>.xsl` in the session's workspace
-  (2026-12-09; seen: the whole XSLT on each call that didn't save, most of a tester's 182 results spilled to file),
+  (not the whole XSLT on each call that didn't save, which spilled most results to file),
   whole as before where the session has no workspace; `problems`, `warnings` grouped, `events`),
   `schema_version` (and `schema_version_settled`), `required_imports`, `sample_check` (`records`, `problems`,
   `warnings`, `fields_seen`, `not_checked`, `kept_unknown`, `note`; an XML 1.1 sample, as Stroom writes XML, is read as
@@ -9584,7 +9561,7 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   `name`, `version`) with `next`, `follow_on` (on a replace: review_coverage reviews the pipelines reading its
   Events), `standing_instructions`, `hint`. Or `needs_review`, `needs_guidance` (version, hand edit) or
   `needs_mapping`.
-* **EventSource values** (decided by the user 2026-12-12; `EventSourceCheck`, `EventSourceAnswers`): a save (single
+* **EventSource values** (`EventSourceCheck`, `EventSourceAnswers`): a save (single
   feed or a group) asks, in draft_translation_mapping's own EventSource form (same wording and rows, only these rows),
   every EventSource element the build's schema requires a value at (read from the schema: System/Name,
   System/Environment, Generator, and Device in the row of its first candidate, Device/HostName) that nothing gives
@@ -9598,7 +9575,7 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   one line ("the user declined to give ..., which the schema requires; not asked again until they say something
   new"), and not asked again until the user writes in the chat; an answer refused (a group's Generator that is the
   feed's name, also an answer kept from the draft) is asked again once with the reason in the form's message, and
-  refused plainly the second time. No fallback is asked at the save (decided by the user 2026-12-13): the draft asks
+  refused plainly the second time. No fallback is asked at the save: the draft asks
   a required element's fallback beside its source (draft_translation_mapping, EventSource values), and the save
   writes the fallbacks kept with the build (`event_source_fallbacks`) as the default of each entry at the element
   that has none, asking nothing; nothing depends on stepping (a build's `event_source_empty` note from before is
@@ -9606,18 +9583,18 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   the same way; one whose fallback is a record field the mapping reads or a header the parts carry is refused, with
   nothing saved or kept: "Nothing was saved: Device/HostName: 'user' is a record field, so it is no plain-value
   fallback (it doesn't fill the records where the source is empty); to fall back to it give
-  "field:host|field:user", or give a plain value." In a group whose feed's common module writes the element
-  (2026-12-12), the fallback is the default of the module's entry, and an answer (a header read, say) for an element
+  "field:host|field:user", or give a plain value." In a group whose feed's common module writes the element,
+  the fallback is the default of the module's entry, and an answer (a header read, say) for an element
   where the module holds a placeholder replaces it there: the module is saved again, not the group's own entry. A
   save without `build` or `uuid` saves nothing: a
   required element's placeholder is a problem there ("... still a placeholder: a save (build=, name=) asks the user
   for it in a form"), and `event_source_choices` given with no build to keep them with is said not taken
   ("event_source_choices wasn't taken: the user's answers are kept with a build, ..."). A value the schema requires
   left blank in the save's own form refuses the save as left blank (as below), not as "no form could be shown".
-  Where no draft of the build finished its EventSource step (2026-12-12; `event_source_step` in the build record:
+  Where no draft of the build finished its EventSource step (`event_source_step` in the build record:
   the draft listed `meta_headers` and was never drafted again with `event_source_headers`, or left rows for the
   chat) and the parts carry headers no draft of the build has `event_source_headers` for (`{}` is an answer;
-  `event_source_choices` is not), the save is refused, nothing asked or saved (2026-12-15): "Nothing was saved: the
+  `event_source_choices` is not), the save is refused, nothing asked or saved: "Nothing was saved: the
   sample's parts carry stream meta headers (Environment, Generator) and no draft of the build has your
   event_source_headers. Draft again (draft_translation_mapping, build=) with event_source_headers={"<header>":
   "<element below EventSource>"} ({} where none fits): its EventSource forms follow, then save." Otherwise
@@ -9627,22 +9604,22 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   row after the row's own options (a row with none starts with `Another value`, its typed box, so a header is
   never taken unchosen; the save's own proposal, the feed's System Name for a group's Generator or System/Name,
   goes first in its place); no proposal of the agent's is asked for. The optional values are asked as the draft
-  asks them (2026-12-15): the same table (`needs_showing`, nothing saved, `next` naming build_translation_xslt
+  asks them: the same table (`needs_showing`, nothing saved, `next` naming build_translation_xslt
   again with the same arguments), then a last form after the required ones ("EventSource optional values":
   accept all, leave them all out, or change some), accepted values written into the mapping saved; those
   decided before (at the draft or a save) or declined are not asked again; "change some" waits for the next
   save's `event_source_choices`, the step left unfinished; without forms the table goes in a warning. A required element's fallback is asked in its row
-  as at the draft (2026-12-13): a header's always, a record field's where the save's own sample (as the sample
+  as at the draft: a header's always, a record field's where the save's own sample (as the sample
   check reads it) shows it empty in some records. A value the schema requires left blank refuses
   the save in one line ("the user gave no value for ... in the EventSource form, and the schema requires one"), never
   asked twice in the call; `Another value` chosen with nothing typed is refused at once and asked again once, as at
-  the draft (2026-12-16). Answers are kept and written as the draft's, the
+  the draft. Answers are kept and written as the draft's, the
   save goes on, and the step is finished (answered, declined or blank); a declined form is said as a warning ("The
   user declined to give ... in the EventSource form: left as drafted.") and not asked again until the user writes
   in the chat. Without a form the rows go in a warning naming `event_source_choices` (the save refused where the
   schema requires one of them), and the step stays unfinished until a save takes the user's answers.
-  An answer that can't take effect is said as a warning, never dropped silently, and nothing more is written
-  (2026-12-12): an `event_source_choices` answer for an element written otherwise already ("EventSource/Generator is
+  An answer that can't take effect is said as a warning, never dropped silently, and nothing more is written:
+  an `event_source_choices` answer for an element written otherwise already ("EventSource/Generator is
   already written as 'vpnd': the answer 'acme' wasn't used (change it with changes=).") or written by nothing ("...
   (add it with changes=)"); an answer or fallback kept with the build for an element a site's shared template writes
   (the generator writes no entry below a shared call: "The site's shared template device (...) writes
@@ -9654,8 +9631,8 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   none."). A save that ends in a refusal or question round (`needs_review`, say) after the check carries
   what it said: appended to the refusal ("Of the EventSource answers: ...") or in the round's `warnings`.
 * **Refuses**: a save (`build` or `uuid`) into a build whose plan has the catalogue to do (`BuildPlan.uncatalogued`,
-  decided by the user 2026-12-01: a catalogue gate once a translation exists; seen in eval 140, the catalogue
-  skipped after three prompts and a 28k-character mapping saved), naming catalogue_event_types and the plan's next
+  a catalogue gate once a translation exists, so the catalogue isn't
+  skipped and a 28k-character mapping saved without it), naming catalogue_event_types and the plan's next
   step; a build whose plan skips the catalogue, or a copy read back or a pipeline described in place (held by their
   own gates), is not refused by it; an unconfirmed catch-all and those start gates are said first, as they name their
   own step; the plan is judged as it stands once the translation is saved (on existing data the save starts the
@@ -9672,63 +9649,63 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   none and no scope; a name whose mode is the common module's; a later group whose feed's common module can't be
   found; a new group saved with no form and no `own_output_feed`; a promoted group's change with no form and no `pipeline`; a module that doesn't generate.
 * **Notes**:
-  * **A text written whole beside its parts** (`WrittenWhole`, 2026-12-02; decision 15, user note 3): a warning,
+  * **A text written whole beside its parts** (`WrittenWhole`; decision 15): a warning,
     never a problem, when a rule (or the common entries, said once as `[common]`) writes a text as it is beside two or
     more of its parts read out of it (the names its extractions give, theirs in turn, and the keys of those held as
     JSON or XML), naming them: write only the prose they leave over, or leave the text out.
-  * **The text a field's pairs leave unread** (`LocalCheck.checkLeftOver`, 2026-12-02): the sample check warns, for a
+  * **The text a field's pairs leave unread** (`LocalCheck.checkLeftOver`): the sample check warns, for a
     text read by a pairs regex and not written whole, of what none of its extractions' matches cover (separators
     and brackets between pairs aside), in how many records and with examples: nothing reads it, so it is in no
     event.
-  * **The same input written twice** (`WrittenTwice`, 2026-11-21): a warning, never a problem, when one rule writes
+  * **The same input written twice** (`WrittenTwice`): a warning, never a problem, when one rule writes
     the same input (the same entry but for its path, data_name and data_parent, read in the same groups' for_each)
     to two places as Data and Data, or as Data and an element, naming the rule, the input, both places
     (`.../Data[@Name='x']/Data[@Name='y']`) and the `changes` removing one (the Data beside an element, else the less
     deep Data; a group's, when the copy is in one). Two typed elements (UserId as EventSource/User/Id and
     Send/Source/User/Id) and the same Data in two rules are not warned of; a top-level field written as it is to an
-    element and as Data keeps its own warning ("the Data entry says it again"; 2026-11-27: a common Data copy of a
-    field the rule writes to an element too, said as a common entry). Seen in chat 182 (rule
-    update_inboxrule): `event.Parameters`' items as Data of `Update/After/Object` and of `Update`, the draft's copy left
-    in as the agent's removal named another path. The mapping's common entries are checked against each rule's too
-    (2026-11-22; two common entries alike are not, as they would be said for every rule): a common entry and a
+    element and as Data keeps its own warning ("the Data entry says it again"; a common Data copy of a
+    field the rule writes to an element too, said as a common entry), e.g. (rule
+    update_inboxrule) `event.Parameters`' items as Data of `Update/After/Object` and of `Update`, the draft's copy left
+    in where the agent's removal names another path. The mapping's common entries are checked against each rule's too
+    (two common entries alike are not, as they would be said for every rule): a common entry and a
     rule's writing the same input as Data and Data, or Data and a typed element (but a top-level field as it is,
     which keeps its own warning), the rule's suggested for removal unless the common one is the Data beside a typed
     element, then `changes={"common": [...]}`, saying every rule's events hold it. A `repeat` entry and a group over
     the same field (`for_each: {array: <field>}`, its field the item) are the same input: each writes the field's
     values one by one.
-  * **The vendor's code kept** (`VendorCodeKept`, 2026-11-20): a confirmed event type whose rule no longer writes its
-    vendor-code Data, nor the code field at EventSource/Generator (which keeps it, searchable there: 2026-12-02), is
+  * **The vendor's code kept** (`VendorCodeKept`): a confirmed event type whose rule no longer writes its
+    vendor-code Data, nor the code field at EventSource/Generator (which keeps it, searchable there), is
     warned of in `sample_check` (`sample: …`), naming the event type, rule, field and Data; the
     XSLT is still built. Not for the catch-all, drop rules or event types not confirmed.
   * **A large result, outside Stroom** (`BuiltRulesTrim`): over 40,000 characters for a client outside Stroom,
     `events` counts each rule's Data rather than listing it, naming the first 12 (`data_names`, then `… N more`;
     `events_note`), and `sample_check` leaves out its
-    `warnings`, which the result's `warnings` repeat (each starting `sample: `; `warnings_note`). Seen in eval cases 35
-    and 36 (2026-11-20): a third of results of 69,000 and 100,000 characters said twice. Still over (eval case 68,
+    `warnings`, which the result's `warnings` repeat (each starting `sample: `; `warnings_note`). Otherwise a third
+    of results of 69,000 and 100,000 characters is said twice. Still over (a mapping of
     300 rules: 110,000): each warning without its example (long rule lists counted past five), then each rule in a
     line with its first Data names (`send_mail: … (16 fields, 23 Data: subject, sender, … 11 more)`; 12, else 6 or
-    3, else counted only, as many as fit the room the warnings left; seen in chats 184-186: 13 reads of the saved
-    result for which fields each rule kept as Data), `changes_applied` counted; problems, `saved` and `xslt` kept whole (`LargeResults`).
-  * **Confirmed event types translated otherwise** (`agreeConfirmedChanged`, before the Unknown review; decided with
-    the user after the chat 163 review, where confirmed logoffs went to Unknown and a confirmed Action Other became
+    3, else counted only, as many as fit the room the warnings left; otherwise the saved result is re-read
+    many times for which fields each rule kept as Data), `changes_applied` counted; problems, `saved` and `xslt` kept whole (`LargeResults`).
+  * **Confirmed event types translated otherwise** (`agreeConfirmedChanged`, before the Unknown review;
+    otherwise confirmed logoffs may go to Unknown and a confirmed Action Other become
     Logon, unsaid): `needs_review` with a table (`| Event type | Recognised by | You confirmed | Records | Now | Rule
     |`), the same table and `review_id` from call to call while the mapping is unchanged, then
     a form: "Keep the mapping's change" (kept with the XSLT, `TranslationBuilds.CONFIRMED_CHANGED`, so asked once,
     its warnings dropped) or "Follow what I confirmed" (nothing saved: `ok: false`, `confirmed`, `hint`), or the
     user's own words (`user_says`). Without forms the review's id coming back is the user's agreement: the change is
     kept as agreed exactly as the form's "Keep the mapping's change" is (`CONFIRMED_CHANGED`, in the build record once
-    saved, its warnings dropped), and the review's hint tells the agent to give the id only once the user agrees
-    (decided by the user, 2026-12-02); kept, the Unknown review's id, the one `reviewed` argument, doesn't bring it
-    back (seen in lane 5b's review: the two asked in turn for up to 40 rounds). The Unknown review lists, under a
+    saved, its warnings dropped), and the review's hint tells the agent to give the id only once the user agrees;
+    kept, the Unknown review's id, the one `reviewed` argument, doesn't bring it
+    back (otherwise the two may ask in turn for up to 40 rounds). The Unknown review lists, under a
     rule, the confirmed event types among its records.
-  * **Field-name notes** (`WrittenFieldNameNotes`, decided by the user 2026-12-02): a Data field a rule writes whose
+  * **Field-name notes** (`WrittenFieldNameNotes`): a Data field a rule writes whose
     name names another action element (`SearchString` under View) or a child of its own few action elements have is
     a `worth a look: rule '<rule>': ...` warning, never a refusal; fields of only numbers or true/false, and those
     the catalogue's `kept_as_data` accounts for, are passed over. One note a rule per other action element, naming
     its fields (at most 10, `and N others`), and rules given the same note one line (`worth a look: rules 'a', 'b':
     its Data fields NetworkId, NetworkName and ... are named with Network, ...`); a field the sample's records hold
     themselves, written under the action element of a confirmed event type, is passed over, as the confirmed
-    catalogue's check noted it already (decided by the user 2026-12-14: 70 notes for 14 fields over 5 rules).
+    catalogue's check noted it already (otherwise 70 notes for 14 fields over 5 rules, say).
   * **After a failed build**, `next_changes_apply_to` says what the next `changes=` start from: this call's mapping,
     kept for its uuid or build and name, not the draft or the saved XSLT; or nothing, without either.
   * **Unknown agreed per rule** (`agreeUnknown`). A rule kept as Unknown (`allow_unknown`) is put to the user with
@@ -9737,8 +9714,8 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     client's agent shows it, as it does the confirmed event types' table), and the agent calls again with
     `reviewed=<review_id>`, and a short confirmation form opens (`Consent.require`). The form was kept short because
     the detail in it was too much small text. What was agreed is kept with the XSLT by rule and by its conditions and
-    reason (`TranslationBuilds.unknownKey`), so only a new or changed rule is asked about again (seen in production:
-    asked on every save); an earlier agreement is audited. A rule that catches none of the sample isn't asked
+    reason (`TranslationBuilds.unknownKey`), so only a new or changed rule is asked about again (not
+    on every save); an earlier agreement is audited. A rule that catches none of the sample isn't asked
     about. Without sample records the call is refused: the form had said "no sample records checked" and logoffs
     went to Unknown unseen.
   * **The sample check** reads the records as the pipeline's parser would (`LocalCheck.sampleRecords`; a
@@ -9747,16 +9724,15 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     written like a call, `lower(x)`, which only a record's field may be: `MappingFacts.namedLikeCall`), time formats the
     values don't fit (a problem: it would fail every record), schema values a constant or map gives, xpaths that
     select nothing, an xpath without `repeat` giving several values (not a Data per pair or per property, the loop
-    writing an element per item, nor a pair or property read by name, one value; 2026-11-23, chat 188: the agent
-    tried `repeat: true` on a Data per pair three times, refused each time), Data a rule's records never hold, required
+    writing an element per item, nor a pair or property read by name, one value; otherwise an agent
+    tries `repeat: true` on a Data per pair, refused each time), Data a rule's records never hold, required
     elements the sample leaves empty, domain-qualified Ids, stand-ins for none, and each extraction regex run with
     XPath's regex rules on the text it reads (`XPathChecks`). It stops after 60 seconds (`CHECK_TIME`), naming the
     extractions left unchecked: a Fortigate sample (10 streams of 1 MB, 60 extract entries) held the call for over
     a minute.
     The lists `pair` and `change` entries read count as read (no "fields in the sample that nothing reads" for them),
-    and a change's xpath is checked as the record holds its values, without the generated XSLT's `mcp:` unwrapping
-    (2026-11-23, chat 188).
-  * **Old/new lists written per property** (2026-11-23, eval case 76: each target's list written as a `for_each`
+    and a change's xpath is checked as the record holds its values, without the generated XSLT's `mcp:` unwrapping.
+  * **Old/new lists written per property** (not each target's list written as a `for_each`
     group of name and value Data, its values JSON text, in After alone): once the sample is read, a JSON input's
     Update rules are given what the draft gives them (`SnapshotChanges`, the records telling the lists by shape): a
     group below a snapshot over items holding an old/new list gains its side's Data per property, a field reading
@@ -9766,7 +9742,7 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     rest. The old key: a change of the list in the mapping, else what a group in Before reads, else the items'
     order. The mapping changed is generated and checked again and kept as changed, and a warning starting "Old/new
     lists written as a Data per property in each Update snapshot" names each change and its rules.
-  * **Structured old/new values** (2026-12-02): a Data per property writes a value that is a JSON object or list
+  * **Structured old/new values**: a Data per property writes a value that is a JSON object or list
     (as parsed, or as JSON text, encoded twice too) as nested Data by its shape (`ChangeData`, the same in the
     XSLT and in the check): an object a Data per key, a list of name/value items a Data per name, any other list a
     Data per item named by its position; a single value (or a list of one) its Value as before. Below
@@ -9781,12 +9757,12 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     includes and theirs, by name or by the UUID in the href, a group's modules as they will be saved; a group whose
     common module imports the library and calls its template follows it.
   * In the chat a form stops the call, which is made again with the answer: the mapping sent is then not kept, or
-    the changes would be merged twice (seen: "changes.common removes 'EventDetail/Purpose', which the mapping does
+    the changes would be merged twice ("changes.common removes 'EventDetail/Purpose', which the mapping does
     not have"). A form that can never be shown (too large, say) fails the call with a refusal telling the model not
     to repeat it, rather than reporting that the user declined.
   * After a save, what was saved is what the next `changes=` start from (`SentMappings.remember` by uuid).
 
-Since 2026-11-24 (chat 192):
+Further group checks:
 
 * A group the registry places nowhere (its folder deleted, say), whose promoted pipeline named for it (`<feed> <group>`,
   with or without a version token: `SourceTypeGroups.isGroupPipelineName`) reads the feed (found as a next version
@@ -9818,7 +9794,7 @@ lookups, dictionaries, and the shared templates and functions of the XSLTs it im
 resolves the import, only when exactly one such XSLT is visible to the user); anything else is kept as an xpath
 entry.
 
-**A loop of one element per value** (`HandLoops`, 2026-11-22): an `xsl:for-each` with no variable holding its item
+**A loop of one element per value** (`HandLoops`): an `xsl:for-each` with no variable holding its item
 (written by hand, or a `repeat` loop of the generator's) that writes one element with elements of its own, e.g. one
 `Email` per address, each with its `From/EmailAddress`, is read back as a `for_each` group on that element: its
 fields relative to it, the loop's current value (`.`) read as the item (`item: true`), its items a field's values
@@ -9832,18 +9808,18 @@ be read. With the
 kept mapping, a `repeat` loop that still reads as it generates keeps its entry. A repeated Data entry's value
 transformed or cut (`substring(upper-case(.[1]), 1, 3)`) is read back with its `transform` and `max_length`.
 
-**A repeated Data outside a named Data** (2026-11-22): a loop writing one Data a value straight into its element
+**A repeated Data outside a named Data**: a loop writing one Data a value straight into its element
 (no `data_parent`; a constant Name, the Value the current value or an expression of it, as the generator writes a
-`repeat` Data entry, or a loop written by hand alike) is read back as that entry, by its Name, lost or kept; it was
-read with no Data name, so no entry wrote it (the remaining problem in reader golden 108). A JSON array's members
+`repeat` Data entry, or a loop written by hand alike) is read back as that entry, by its Name, lost or kept; read with no Data name,
+no entry would write it. A JSON array's members
 (`*[@key='x']/*`) are read as the field `x`, as a group's items are. A Data named from its value (`Name="{.}"`) is
-still not read. **A bare leaf a value** (2026-11-22): a loop writing one leaf element a value (one `xsl:value-of` of
+still not read. **A bare leaf a value**: a loop writing one leaf element a value (one `xsl:value-of` of
 the current value; the generator's `repeat` on a leaf that may occur more than once in its own parent, or a loop
 written by hand) is read back as a `repeat: true` entry where the schema lets that leaf repeat in its own parent
 (`EventSchema.repeatsInPlace`, e.g. `EventSource/System/Tags/Tag`; rebuild_mapping passes the kept schema), else it
 stays a problem, saying the schema allows one there.
 
-**XSLTs written by hand** (`HandLayouts`, 2026-11-24): before reading, a translation not laid out as the generator
+**XSLTs written by hand** (`HandLayouts`): before reading, a translation not laid out as the generator
 writes one (its start template applies templates with no mode) is laid out as it does, changing what is read, never
 what the XSLT does: a template per event (`match="map[string[@key='action'] = 'login']"`), each a rule, its pattern's
 predicates its condition, in the order XSLT picks them (priority, then the last first), an empty one with a pattern a
@@ -9903,19 +9879,19 @@ and puts them to the user.
     and nothing is saved unless the user accepts losing it. Stepping alone missed such an edit when no sample record
     reached it, and the regenerated XSLT would lose it for the whole feed.
   * An XSLT not laid out as the generator writes one (no record template) reads back as nothing: the hint then says
-    the kept mapping is still there and to carry the edit in with build_translation_xslt `changes=` instead (seen:
-    the agent took the empty read for an empty mapping).
+    the kept mapping is still there and to carry the edit in with build_translation_xslt `changes=` instead (otherwise
+    an agent may take the empty read for an empty mapping).
   * Mapping problems from the read, or a rebuilt mapping that doesn't generate, save nothing and say so.
   * The save goes through `TranslationDocs.updateXslt` with the hand-edit gate bypassed (the edit is what the
     rebuilt mapping carries, proven on the sample), and the saved mapping becomes what the next `changes=` start from:
-    in testing, changes= started from the copy sent before the edit, and the edit was lost.
+    otherwise changes= would start from the copy sent before the edit, and the edit be lost.
   * Stepping is within the session's time limit for a long call, and audited.
   * It saves only an XSLT in a build (`checkManaged`); a promoted one is rebuilt through a working copy.
 
-**XSLT stages (2026-11-25).** Refuses a pre-processor, decorator or indexing XSLT, naming the pipeline's
+**XSLT stages.** Refuses a pre-processor, decorator or indexing XSLT, naming the pipeline's
 translation (`XsltStages`); `KeptMappings.keptXslt` orders by stage.
 
-**Read-back failures (2026-11-25, evening).** In a copy start, a copied XSLT that can't be read back (or doesn't
+**Read-back failures.** In a copy start, a copied XSLT that can't be read back (or doesn't
 regenerate) is recorded (`read_back_failed`, `read_back` in the result): the read-back gate lifts and the plan's
 `translation:redraft` step drafts the translation anew into the copy (`draft_translation_mapping` is then allowed).
 The catalogue, `save_xslt` and `build_translation_xslt` otherwise wait for the read-back (`BuildPlan.awaitingReadBack`).
@@ -9952,7 +9928,7 @@ The checks every XSLT save makes (`TranslationDocs.createXslt` / `updateXslt`), 
    is what its mapping generates; for an index plan, `ecs_check` lists its convention problems (saved all the same).
 
 * **Arguments**: none required by the schema (it required `build` and `name`, which an update by `uuid` doesn't
-  give; found reviewing the tools, as were `save_text_converter`'s and `save_dictionary`'s): `build` and `name` for a
+  give, as did `save_text_converter`'s and `save_dictionary`'s): `build` and `name` for a
   new XSLT, or `uuid` to replace one; `code`, or `index_plan` (object or JSON text), or neither (the build's plan);
   `index_name` (a new indexing XSLT from its plan: the index whose plan to save); `version`; `change` (default `Created by hand`, `Created from its index plan`, `Saved again ...`);
   `discard_hand_edit`; `hand_edit_choices`.
@@ -9960,18 +9936,17 @@ The checks every XSLT save makes (`TranslationDocs.createXslt` / `updateXslt`), 
   (shared templates) as they apply, with the build's `next`. Or the hand-edit question (`needs_guidance`, no
   `uuid`, nothing saved).
 * **A group's indexing XSLT**: a new XSLT saved from an index plan in a build of an aggregated feed's source type
-  group is named as the group's indexing pipeline, `<feed> <group> Indexing V1.0`, whatever `name` was given
-  (decided by the user, 2026-12-05).
+  group is named as the group's indexing pipeline, `<feed> <group> Indexing V1.0`, whatever `name` was given.
 * **The build's plan**: with no code and no `index_plan` for an indexing XSLT, the plan drafted in the session for
   its index, else the build's latest for it (`BuildRecords.INDEX_PLANS`), else the one kept with it; the plan saved
-  becomes the build's latest (decided by the user, 2026-12-01). A new indexing XSLT (no `uuid`) takes the plan of
+  becomes the build's latest. A new indexing XSLT (no `uuid`) takes the plan of
   the index `index_name` names, else of the index the build's index doc was created with (an Elastic Index doc's
   index name, a Lucene index doc's name), else of the index the build planned last (`BuildRecords.indexPlannedLast`):
   the build's latest plan for it, else the session's draft; with none of those, the latest drafted or amended in the
-  session (`IndexingMemory` keeps them in that order). Seen in chat 211: two drafts in the session (the agent's first
-  index name and the user's), and some 45 calls refused as "drafted several, or none".
+  session (`IndexingMemory` keeps them in that order). Otherwise two drafts in the session (the agent's first
+  index name and the user's) leave calls refused as "drafted several, or none".
   An `index_name` with no plan is refused naming the index's former name where the build keeps a plan under it
-  (renamed by `rename_index`, as its pipelines record), else the index the build planned last (2026-12-11).
+  (renamed by `rename_index`, as its pipelines record), else the index the build planned last.
 * **Refuses**: no code and no plan to take ("draft_index_mapping drafted none in this session or the build"); an
   `index_name` with no plan (naming those drafted); an index plan kept
   with the XSLT that no longer reads; an `index_plan` that isn't one; a new XSLT without `build` and `name`; any
@@ -10000,7 +9975,7 @@ The checks every XSLT save makes (`TranslationDocs.createXslt` / `updateXslt`), 
     that can hold several values in an event marked from the schema (`IndexingHelpers.withCardinality`; a plan kept
     before they were marked).
 
-**Hand-written calls outside Stroom (2026-11-27).** New code that no longer calls a Stroom function the XSLT being
+**Hand-written calls outside Stroom.** New code that no longer calls a Stroom function the XSLT being
 replaced calls to reach outside Stroom (`stroom:http-call()`, `stroom:fetch-json()`, `stroom:ask-ai()`) is refused,
 whether or not the tools saved that XSLT (`XsltSafety.outsideCallsDropped`): the tools never write one, so it could not
 be put back. Merge the change into the site's code with `code=`, or `discard_hand_edit=true` when the user says to drop
@@ -10017,8 +9992,8 @@ unless one is given; the spec is run on the sample locally (a dry run, up to 2,0
 sample) and the records, the lines that match nothing and the field names come back. With several sample streams
 the spec is inferred over all their lines together (`SplitterDryRun.inferSpec(List)`: a later text's first line
 repeating the first text's read once; where the texts read no one way together, files of different headers say, the
-spec is the text of the most lines') and run on each, every text read as one sample (`StroomInput.together`): seen
-2026-12-04, a NUL-separated feed whose first stream's first part held one record had a ',' header spec inferred from
+spec is the text of the most lines') and run on each, every text read as one sample (`StroomInput.together`): otherwise
+a NUL-separated feed whose first stream's first part held one record could have a ',' header spec inferred from
 that record alone, its NULs taken out. A delimited spec is inferred with a quote character only where some cell is
 quoted (starts and ends with it, between delimiters: `SplitterDryRun.quotedCells`); quotes inside unquoted values
 (`variant "DEFAULT" - 3 lines`) no longer give one, which left content unmatched. Supported specs: delimited (with or without a header, `escape`,
@@ -10041,7 +10016,7 @@ The converter is also run by Stroom's own Data Splitter parser on each sample te
 `stroom_check`, because the dry run once parsed lines Stroom lost (over its read buffer, a key=value value holding
 a space) and kept white space Stroom trims.
 
-**Wide records** (2026-12-02, an ERP feed of about 150 headerless columns): the Data Splitter schema allows at most
+**Wide records** (e.g. a feed of about 150 headerless columns): the Data Splitter schema allows at most
 100 child elements in one element (`DataSplitterSchema.MAX_CHILDREN`), so a converter writing a named data element
 per column is invalid past 100. A header line's names (`$heading$1`) are one data element however many columns.
 Headerless delimited text is inferred with named columns (`col1`...) up to 100 and `positional: true` past it: each
@@ -10061,7 +10036,7 @@ translation mapping's `columns`.
   `not_saved`. A delimited spec of named columns (no quote or escape) whose lines leave some unmatched (another
   source type's lines, in a feed of several envelopes) also gives `with_catch_all`: the spec as an alternatives spec
   of one regex part reading its columns, `catch_all: true` keeping every other line whole as `unparsed` (a delimited
-  spec takes no catch_all; before 2026-12-04 `not_saved` said to give one). For XML fragments: the wrapper converter (`XML_FRAGMENT`, the environment's own where it has one),
+  spec takes no catch_all). For XML fragments: the wrapper converter (`XML_FRAGMENT`, the environment's own where it has one),
   `xslt_input`, and the namespace the mapping reads the fragments in.
 * **Refuses**: a spec whose converter would put more than 100 elements in one element (counted in the converter's
   XML, `DataSplitterSchema.crowded`), before anything is run or saved: for named headerless columns it points to
@@ -10072,11 +10047,11 @@ translation mapping's `columns`.
   spec.
 * **Notes**:
   * `save_as` doesn't save while a record of the sample streams spans lines in a quoted value without
-    `quoted_newlines` (each would be split in two: seen with Netskope, 40 records of 70,000 found only once the
+    `quoted_newlines` (each would be split in two: e.g. 40 records of 70,000 in a Netskope feed, found only once the
     streams were processed; they are measured even when `buffer_size` is given),
     while any record has more cells than the header (its values shift into the wrong
-    fields; the hint says to add the quote when cells start with one: seen in both runs of a 185-column CSV, a spec
-    without a quote reported "Every line parsed"), while any line matches nothing, while the sample's lines end in
+    fields; the hint says to add the quote when cells start with one: otherwise a spec
+    without a quote can report "Every line parsed"), while any line matches nothing, while the sample's lines end in
     a carriage return alone
     (Stroom's Data Splitter takes carriage returns out, so the stream is one line and writes no records, with no
     error; fix at the source or with a FindReplaceFilter), or while `stroom_check` loses records (errors, or a
@@ -10085,14 +10060,14 @@ translation mapping's `columns`.
     default) refilled only once half is read, so only a record up to half of it is sure to fit; a longer one matches
     nothing and is lost. When the sample's longest record (its longest line, or a multi-line record whole) is more
     than half the default, `bufferSize` is written at four times it, rounded, at most 1,000,000,000
-    (`SplitterXml.bufferSizeFor`); `buffer_size` sets it outright. Seen in testing: CSV lines of about 20,000
-    characters lost in processing, and a 751,000-character line with a buffer of 1,000,000. Given `stream_ids`, the
+    (`SplitterXml.bufferSizeFor`); `buffer_size` sets it outright. Otherwise CSV lines of about 20,000
+    characters are lost in processing, as is a 751,000-character line with a buffer of 1,000,000. Given `stream_ids`, the
     sample streams are also read through whole (`StreamReader.recordLengths`, as `measure_records` does), so a
     record further in than the text profiled counts: `longest_record`, with `longest_record_note` when a stream
-    wasn't read through in the call's time (seen: records of over 105,000 characters lost further into a 159 MB
-    stream, with a buffer sized from its start).
-  * The `stroom_check` summary says how many characters of sample it covered: "parses exactly as Stroom does" was
-    taken for the whole feed in testing, where longer records further in were lost. Only a dry run of fewer than
+    wasn't read through in the call's time (otherwise records of over 105,000 characters further into a 159 MB
+    stream may be lost, with a buffer sized from its start).
+  * The `stroom_check` summary says how many characters of sample it covered: "parses exactly as Stroom does" could
+    otherwise be taken for the whole feed, where longer records further in are lost. Only a dry run of fewer than
     2,000 records is compared record by record.
   * `error_hints` come from the bundled error triage rules, for errors classed as blocking (the buffer exhausted,
     unmatched content).
@@ -10111,8 +10086,8 @@ processing · read-only · unlocked by View Data (the streams are read as the us
 Measures the longest record of whole raw streams, every part read through once on the server, holding only a chunk
 at a time, decoded with the feed's encoding as a pipeline decodes it (`StreamReader.recordLengths`,
 `RecordLengths`), and gives the Data Splitter `bufferSize` that holds it (`SplitterXml.bufferSizeFor`: four times
-the longest, rounded). Asked for by the user: an agent whose converter lost records of over 105,000 characters in a
-159 MB stream had no way to find the longest, and guessed from a sample.
+the longest, rounded). Without it, an agent whose converter lost records of over 105,000 characters in a
+159 MB stream has no way to find the longest, and guesses from a sample.
 
 A record is a line, or, with `quote` (delimited text whose quoted values hold new lines: the spec's
 `quoted_newlines`), the lines a quoted value spans joined, counted as `SplitterDryRun.longestRecord` counts a
@@ -10139,9 +10114,9 @@ changes only its build · Classes: `SaveTextConverterTool`, `TranslationDocs`, `
 Creates a text converter in the build (in its Events folder, until create_pipeline moves it), or with `uuid`
 replaces the code of one the tools created. For templates whose parser needs one (`DSParser.textConverter`,
 `xmlFragmentParser.textConverter`). Its description says to prefer `build_data_splitter` with a spec and
-`save_as` for a Data Splitter, and that one written by hand gets the same checks. Seen in testing: for a
-space-delimited Citrix feed the agent wrote one by hand naming its fields with `<entry>` elements under a `<regex
-group="0">`; Stroom's parser ignores both, so the converter saved and its records had no fields.
+`save_as` for a Data Splitter, and that one written by hand gets the same checks. A hand-written one can fail silently: for a
+space-delimited Citrix feed, one naming its fields with `<entry>` elements under a `<regex
+group="0">` saves, but Stroom's parser ignores both, so its records have no fields.
 
 A Data Splitter is checked as Stroom's DSParser checks it before running it (`DataSplitterSchema`, as
 `DS3ParserFactory.configure` does through its schema filter): the `data-splitter:3` namespace and an
@@ -10201,12 +10176,12 @@ pipeline reference and its mapping reads the map with `lookup`.
   (`LookupKeys`: each value normalised, joined by U+241F), and a value part's `copy: true` copies the nodes it
   selects (a table of items for `mask_names`) into its element. From JSON input they are copied in no namespace
   (`ReferenceGenerator.PLAIN_COPY`, each element keeping its `key`): Stroom's reference store refused the JSON
-  namespace copied with them ("Duplicate namespace attribute entry" reading the value back, seen in e2e).
+  namespace copied with them ("Duplicate namespace attribute entry" reading the value back).
 * **Arguments**: `mapping` (required; object or JSON text: input, root, record, maps with name, key (or key_xpath or
   key_fields) and value parts, imports, drop rules, xml_namespace); `schema_version` (default: the highest version of
   the reference-data schemas this
   Stroom holds, compared as versions (`stroom.util.shared.Version`) whatever order they are listed in, else the
-  generator's default; found reviewing the tools: the last listed was taken); `build` (the imports standing
+  generator's default; not the last listed); `build` (the imports standing
   instructions require of reference XSLTs there are added).
 * **Returns**: the generator's result (`ok`, `xslt`, `problems`, `warnings`), `schema_version`, `required_imports`,
   and a `hint` with the steps after (save_xslt, create_pipeline from the reference template, a processor filter on
@@ -10241,7 +10216,7 @@ part's records are matched against that part's own context, as a Context lookup 
 With `outputs` (each `{path, data_name?, from, render: text | fill_template | mask_names, pattern?, values?, mask?,
 mask_field?, name_field?, repeat?, separator?}`) it previews each for two sample records (from as many parts as there
 are) with the Java stand-ins of the generated functions (`FillTemplate.fill`, `MaskNames.named`), as a table for the
-chat (`needs_showing`; in Stroom AI's chat shown there, the form asked at once, since 2026-12-16); a template's
+chat (`needs_showing`; in Stroom AI's chat shown there, the form asked at once); a template's
 pattern left out is the commonest of `%(\d+)`, `\{(\d+)\}` and `\$(\d+)` in its entries. Called again with `confirm=true`, the user agrees in a short plain-text form (the key, its match rate,
 the outputs' count), and the reply gives `reference_mapping` (for build_reference_xslt: input xml, or json with its
 `json_layout` (`array`, else `lines`) and, for wrapped entries, `record` where Stroom's JSON reader puts them with its
@@ -10284,9 +10259,9 @@ tool generates two sections in it and keeps the version control:
   XSLT, stepped over the sample, and put in place of whatever the markdown has there, so it always agrees with the
   XSLT. Where the build has a survey that kept where its shapes are, a translation's section (and a hand-written
   translation's, and the Decoration section's paths) steps the records the survey chooses for coverage, not the
-  streams' first records (`SurveySteps`, decided by the user 2026-12-03): the survey's streams that hold its shapes,
-  picked as the catalogue picks them, within its reading budget (`SampleCover.coverWithin`, 2026-12-04), and the
-  records taken in rounds up to three (decided by the user 2026-12-07): round 1 one record of each event type of the
+  streams' first records (`SurveySteps`): the survey's streams that hold its shapes,
+  picked as the catalogue picks them, within its reading budget (`SampleCover.coverWithin`), and the
+  records taken in rounds up to three: round 1 one record of each event type of the
   build's catalogue (`SurveyEventTypes`: the survey's examples, at most 2,000 taken from both ends of the shapes'
   record counts, read as the catalogue reads its records and judged by each event type's conditions, drop rules'
   records left out; none where the build has no catalogue or none of its event types is told), then one the
@@ -10307,7 +10282,7 @@ tool generates two sections in it and keeps the version control:
   of its Raw Size (`SurveySteps.CAPTURE_MS`, `CAPTURE_MS_PER_MB`), and 50 ms a record stepped (`RECORD_MS`). The answer is kept in the build's record
   (`documentation_sampling`), so later rounds and the build's other pipelines don't ask again, unless what going on
   needs has grown by more than half and by at least 100 records since. An answer to go on that comes after the
-  default sample was stepped steps the whole new sample again from the start (decided by the user, 2026-12-07, to
+  default sample was stepped steps the whole new sample again from the start (to
   keep heap down): a stepping is kept by the records chosen, so nothing of an earlier sample stays in a section. Where the build has no catalogue telling
   event types, the streams' first records fill up to 300 once every round is done (an even share a stream, stepped
   in the walk of its locations), for the kinds of event one shape holds (told by a field's value); with one, the
@@ -10341,16 +10316,16 @@ tool generates two sections in it and keeps the version control:
   or "(no value in the N sampled events)" (`EventFieldDocs.orWhyNone`). A catch-all rule (`catch_all`, or one
   without conditions kept as Unknown) that no sample record reaches, writing only Data below `EventDetail/Unknown`,
   is summarised in a line (it writes Unknown, holding each of its N fields as Data) with no table, and fields only
-  it writes are not asked to be described (2026-11-22, chat 182: a 74-row table of "(no sample record reaches this
+  it writes are not asked to be described (otherwise a 74-row table of "(no sample record reaches this
   rule)", and three of five rounds of descriptions spent on them); one the sample reaches keeps its table, as does
   every rule without a sample. A kept-Unknown reason ends its sentence before "No sample record reaches it". For a translation the pipeline is stepped with the mapping's XSLT
   generated with rule markers (processing instructions, `XsltGenerator.RULE_INSTRUCTION`, which survive stepping
   where comments don't), so each Event is matched to the rule that wrote it. The section opens with "Counts are of
-  N sample records (n of stream ...)" so a reader knows which records were counted (seen: counts from a different
+  N sample records (n of stream ...)" so a reader knows which records were counted (not those of a different
   sample taken for a change in routing); a source type group's adds ", M of them translated by this group (the rest
-  are of source types it passes over)" when some aren't (2026-11-22, chat 182: 206 records, 84 events and the agent's
-  1,207 in one doc). A group's records are its own (above): "Counts are of N of the group's sample records (...); M
-  records of other source types, which it passes over, were stepped past and left out" (2026-12-01, eval case 134:
+  are of source types it passes over)" when some aren't (otherwise 206 records, 84 events and the agent's
+  1,207 can stand in one doc). A group's records are its own (above): "Counts are of N of the group's sample records (...); M
+  records of other source types, which it passes over, were stepped past and left out" (otherwise:
   232 records counted, 4 of them the group's, its table the streams' third part, and "Update-User: none in the
   sample"). The documentation guide asks the agent not to count the sample in Purpose and data. An index XSLT written by hand is documented from the documents it writes
   (`writtenFieldsSection`), a CEF one from the lines it writes (`cefWrittenSection`), to Kafka or as text to a file
@@ -10367,10 +10342,10 @@ tool generates two sections in it and keeps the version control:
   it), and a reprocess processor filter first deletes the stream's documents by StreamId when `purgeOnReprocess` is
   true (the default; said otherwise when the pipeline sets it false), a stream processed again outside one being
   indexed twice; Lucene only adds documents, so a stream indexed again is there twice until its shards are deleted.
-  Seen in chat 177: the agent wrote "The document _id is <StreamId>-<EventId>, so re-indexing the same Events
+  Without it, an agent may write "The document _id is <StreamId>-<EventId>, so re-indexing the same Events
   stream replaces its documents".
 * **Decoration** is generated for an events pipeline that inherits an XSLT running after its translation (a
-  template's decoration step; `FieldMappingSections.decorationSection`, 2026-12-02: the documentation never said
+  template's decoration step; `FieldMappingSections.decorationSection`; otherwise the documentation wouldn't say
   one ran), never written by the agent: each such XSLT and its template, linked, said to be the template's; its
   lookups in a line (`XsltLookupsTool.mapsLookedUp`: each map, with the pipeline's reference loaders that write it,
   as feed via loader); and the Events paths it adds, in the Events it writes for the sample records but not in those
@@ -10385,7 +10360,7 @@ tool generates two sections in it and keeps the version control:
   (`ReferenceEvaluation`), shared, not duplicated. Nothing is kept with it, so no digest closes it.
 * **Errors** is generated from the pipeline's Error streams: every kind of error with counts and an example (the
   same class, element, severity and message pattern merged across the streams, counts added, the first example
-  kept: `BuildDocumentation.acrossStreams`, 2026-11-22, chat 182 listed each kind once per stream), and
+  kept: `BuildDocumentation.acrossStreams`, not each kind once per stream), and
   the errors the user accepted as benign with their reasons (`AcceptedErrors`), kept with the doc so triage doesn't
   raise them again. The agent's own sections on errors stay as written.
 
@@ -10394,23 +10369,23 @@ images and links render), so no markup from the data or the agent reaches it (`M
 sections each value from the data (sample values, examples, kind and rule names, source type groups, conditions'
 values) is inline code (`FieldDocs.sampleValue`, its backticks shown as quotes) or escaped (`&lt;` `&gt;` `&amp;`).
 Text holding code spans of its own (a condition's field and regex, a CEF Event path) is escaped outside them only
-(`MarkdownHtml.textOutsideCode`, 2026-12-03): showdown shows a code span's text as written, so `^<\d+>` escaped
+(`MarkdownHtml.textOutsideCode`): showdown shows a code span's text as written, so `^<\d+>` escaped
 inside one read `^&lt;\d+&gt;`.
 And the whole doc as written (the agent's markdown with the generated sections and the change line) has every tag
 outside code spans and fenced code blocks escaped (`MarkdownHtml.escapeTags`): `<` starting a tag, comment,
 processing instruction or CDATA section becomes `&lt;`. The tools' own `<br>` line breaks, their hidden
-`<!-- stroom-mcp … -->` blocks (to the first `-->`, as a browser ends a comment) and autolinks are kept. Seen in
-the Azure audit sample: mail bodies' HTML, an XSLT fragment and a CDATA section in a subject.
+`<!-- stroom-mcp … -->` blocks (to the first `-->`, as a browser ends a comment) and autolinks are kept. Data can
+hold such markup, e.g. mail bodies' HTML, an XSLT fragment and a CDATA section in a subject.
 
 * **Arguments**: `build` (required); `pipeline_uuid` or `index_uuid` (both left out: the session's one
-  documentation waiting for descriptions, as if named, with a `continued` note saying so; 2026-11-23, chat 187: a
-  second round without `pipeline_uuid` was refused); `markdown`; `change`; `stream_ids`;
+  documentation waiting for descriptions, as if named, with a `continued` note saying so, so a
+  second round without `pipeline_uuid` isn't refused); `markdown`; `change`; `stream_ids`;
   `accept_errors` (a list of `{element, example, reason, matches}`, one object, or JSON text); `field_descriptions`
   (`{field: description}`, or JSON text); `field_mapping_layout` (`by_event_type` or `compact`; else an AGENTS
   doc's Documentation section, else by event type); `index_itself`; `document_missing_fields`; `evaluation`;
   `sampling` (only with the user's answer to the sample question the result asked, where no form can be shown:
   `stop`, `all`, or a number of records in all; kept for the build).
-* **Returns**: `type`, `uuid`, `name`, `written` (`created` or `updated`: seen, `updated: false` on a new doc sent
+* **Returns**: `type`, `uuid`, `name`, `written` (`created` or `updated`, not `updated: false` on a new doc, which sends
   the agent to check it was written), `link` and an open-document action, `field_mapping` (the generated section;
   `reference_maps` instead for a reference data pipeline),
   `note`, `sampling_question` (where the sample stops short and no form can be shown: the question for the agent to
@@ -10418,18 +10393,18 @@ the Azure audit sample: mail bodies' HTML, an XSLT fragment and a CDATA section 
   until then), the build's `next`; for a promoted pipeline `working_copy_of` and a `next` about promote_build. Or
   `needs_descriptions` (nothing written yet): the fields not yet described, 25 a round, fewer when their entries are
   long: no more than come to 8,000 characters as Stroom AI's chat lists them (`BuildDocumentation.
-  DESCRIPTIONS_ROUND_CHARS`, the room its stub gives a round's fields in full; always at least one; 2026-11-22, seen
-  in chats 184 to 186: 25 fields of 7,000 to 8,000 characters cut at 4,000, and the rest read back 30 times), a
+  DESCRIPTIONS_ROUND_CHARS`, the room its stub gives a round's fields in full; always at least one; otherwise
+  25 fields of 7,000 to 8,000 characters are cut at 4,000, and the rest read back 30 times), a
   field's `from` past 1,000 characters cut to its first lines, saying how many more (a value each rule sets lists
-  every rule: eval case 68's TypeId and Description, 300 lines each) (the rest follow once those are given; its hint opens
+  every rule: a TypeId or Description can run to 300 lines) (the rest follow once those are given; its hint opens
   with progress, `Kept 49 of 86 descriptions; 37 to go, the next 25 below; ... The documentation is saved once the last
-  is given: it isn't done until then.`, 2026-12-07: chat 212, Haiku read the old `NOT WRITTEN. Nothing is written yet`
-  as its descriptions refused, though they were kept; `written: false` stays, as in chat 144 an agent called the
+  is given: it isn't done until then.`, as a model read an earlier `NOT WRITTEN. Nothing is written yet`
+  as its descriptions refused, though they were kept; `written: false` stays, so an agent doesn't call the
   documentation done with nothing written; it asks for no code meaning the values or source notes don't show, and whose an Id is only where
-  its name or the notes say, 2026-11-22; no element or event type its from doesn't read, in British English,
-  2026-12-05, chat 211: user.name "the user in an Authorise", read from no Authorise path, and "organization"), each with where it comes from, sample values, `schemas_say` (the vendor notes and the schemas), `under`
+  its name or the notes say; no element or event type its from doesn't read, in British English,
+  not, e.g., user.name "the user in an Authorise", read from no Authorise path, or "organization"), each with where it comes from, sample values, `schemas_say` (the vendor notes and the schemas), `under`
   for a Data name, `was` for one whose source changed.
-* **Large, outside Stroom** (`DocumentationOutline`, 2026-11-20; cases 35, 36, 56: 73k–88k): `field_mapping` (or
+* **Large, outside Stroom** (`DocumentationOutline`; e.g. sections of 73k–88k): `field_mapping` (or
   `reference_maps`) given by size and headings, written to the doc as generated, saved whole a line an entry to
   `/outputs/write_documentation/<build>.json`.
 * **Refuses**: no `build`; empty markdown; neither `pipeline_uuid` nor `index_uuid` with none or several
@@ -10443,7 +10418,7 @@ the Azure audit sample: mail bodies' HTML, an XSLT fragment and a CDATA section 
   (`FieldMappingSections.noEvents` says why, per stream: missing, of another type, or stopped by an error); no
   Stepping permission; an existing doc in the build that isn't the tools' own (`WriteGuard.checkInBuild`).
 * **Notes**:
-  * **Its inputs are kept** (2026-12-02, `InputDigests`): a pipeline's documentation records the digest of its code,
+  * **Its inputs are kept** (`InputDigests`): a pipeline's documentation records the digest of its code,
     and an events pipeline's the survey's kinds of event too; an evaluation report its code. build_status reopens the
     pipeline's own documentation step once one changes (see build_status).
   * **An XSLT edited by hand is documented as it runs** (`GeneratedDrift.editDrift`): the XSLT as saved is stepped
@@ -10451,39 +10426,39 @@ the Azure audit sample: mail bodies' HTML, an XSLT fragment and a CDATA section 
     same place (`EventFieldDocs.runningEvents`; a record where the two give different numbers of events is left
     unmarked, for the rule its elements fit). A note says it was edited by hand, or that it holds what no mapping can
     hold (`HandEditGate.unexpressible`), so it differs from its mapping for good; values and counts are of the XSLT
-    as it runs, where they are read from is the mapping's. Seen: a hand edit making users distinct documented from
-    what the mapping generates, duplicates and all; before that, TWITTER's links left out. Where most of its events
+    as it runs, where they are read from is the mapping's. Otherwise a hand edit making users distinct is documented from
+    what the mapping generates, duplicates and all, or a hand edit's additions (e.g. TWITTER's links) left out. Where most of its events
     carry no rule's marker, it is documented by event type instead (`WrittenEventDocs`), as one written by hand is.
     A section the agent wrote is replaced.
   * **A translation XSLT written by hand** (no mapping kept) is documented from the Events it writes over the
     sample (`FieldMappingSections.writtenEventsSection`, `WrittenEventDocs`): a Common fields table (the EventTime
     and EventSource fields every event type has), then a section per event type (its TypeId, else its action
     element; types grouped on their EventDetail as rules are), each field with its sample values and a description
-    asked for as usual; no From column. A lost mapping is said in the notes. Seen in testing: the agent's own section
-    for one had the common fields and no event type's own.
+    asked for as usual; no From column. A lost mapping is said in the notes. An agent's own section
+    for one tends to have the common fields and no event type's own.
   * **Which streams**: `stream_ids` left out are the streams the pipeline's current code last stepped clean on, kept
-    in the build's record (prompts and agents left them out, and every call was refused once first). An events
+    in the build's record (prompts and agents leave them out, and otherwise every call is refused once first). An events
     pipeline's Events streams given in place of its raw sample stand for the raw streams they were made from
     (`BuildDocumentation.rawParents`).
   * **How the Field mapping is laid out**: event types grouped on what they write besides their Data, an object's
     side ignored, Data every type writes alike as common fields, extractions left to the XSLT; an index's common
     fields only those every event has, each section naming its TypeIds; an event type's section says how many
     elements below the action element its rule types and keeps as Data (`Below the action element: 5 typed, 3 kept
-    as Data.`, 2026-11-21). A constant TypeId's From says it is the event type and what recognises it, from its
+    as Data.`). A constant TypeId's From says it is the event type and what recognises it, from its
     rule's conditions (`event type Send-Item, recognised by `Operation` = Send`; a type's several rules joined with
     "or"; the catch-all `for the records no event type recognises`; a rule with no conditions `event type X`); a row
-    of several event types names each line's rules (2026-11-22, chat 184: the From was the bare `"Send-Item"`;
+    of several event types names each line's rules (not the bare `"Send-Item"`;
     `EventFieldDocs.typeFrom`). A TypeId or Description each event type writes as a constant is described by the
     tool, never asked of the agent (`The event type, Send-Mail.`, `What a Send-Mail event is, in words: ...`;
-    2026-12-05, chat 211: a description is kept one per path, so the first type's "The event type: View-MailItems"
-    was all eight types'); one read from the record is still asked. The Data a `pair` entry writes for each pair
-    of a name/value list are a row per pair name, From `pair of `<list>``, in place of the list's own row (chat 211:
-    each shown "not in the mapping", the list's row with no value); the list's row stays where the sample had none
+    a description is kept one per path, so otherwise the first type's "The event type: View-MailItems"
+    would be all eight types'); one read from the record is still asked. The Data a `pair` entry writes for each pair
+    of a name/value list are a row per pair name, From `pair of `<list>``, in place of the list's own row (otherwise
+    each is shown "not in the mapping", the list's row with no value); the list's row stays where the sample had none
     of its pairs. Where the user chose to cut long values (`long_values=cut`), the rows of the fields read from the
     cut source fields say so (`Cut to its first 10,000 characters where longer, by the user's choice for long
     values.`, `FieldMappingSections.longValueNotes`), not only Errors. An index's section: a field read from several
     paths under action elements is common where they cover every action element the sample has, else under each
-    of theirs with that action's share (chat 211: under its first path's action with every event's share, the
+    of theirs with that action's share (not under its first path's action with every event's share, the
     sections' shares summing to 109%); one also read from outside them (the TypeId, EventSource) is placed by how
     many events have it. A "Not indexed" list follows the tables: the paths the sample's Events have values at that
     no index field reads, by action element with its TypeIds (`IndexFieldDocs.notIndexed`). The agreed template's
@@ -10492,17 +10467,17 @@ the Azure audit sample: mail bodies' HTML, an XSLT fragment and a CDATA section 
     `IndexFieldDocs` under "Field-mapping documentation and the CEF mapping".
   * **Field descriptions**: each field is described by what it means for this source (`Descriptions`): a
     `needs_descriptions` round asks for those not yet described. A Data name read from the same source under
-    several elements is asked once (seen: 224 asked for one feed, its 18 Data names once per action element); a
+    several elements is asked once (otherwise 224 may be asked for one feed, its 18 Data names once per action element); a
     full path still overrides it. Descriptions are kept with the doc with where each field came from (every row's
-    source, a list for a field shown in several rows, as TypeId is in each event type's section: 2026-12-03, eval
-    case 140, where only the last row's was kept and a rewrite asked for 27 again), and one is asked for again when
-    a row's source is none of them (seen: a description outlived the values it described).
+    source, a list for a field shown in several rows, as TypeId is in each event type's section; otherwise
+    only the last row's is kept and a rewrite asks for them again), and one is asked for again when
+    a row's source is none of them (so a description doesn't outlive the values it described).
   * The build's source notes add a "Source fields" table (`sourceFieldsMarkdown`).
   * `accept_errors` are recorded only after the user confirms in a form. One the doc records already (the same
-    element and kind of message) is not put to the user again, and is said in `accept_errors_already_recorded` (seen
-    in eval case 61: the same error given again in a later call, and the user asked to accept it twice).
+    element and kind of message) is not put to the user again, and is said in `accept_errors_already_recorded` (otherwise
+    the same error given again in a later call has the user asked to accept it twice).
   * **Version control**: the title is the doc's name (`DocumentationText.titled`), sections written at `# ` are put
-    at `## ` (seen with Haiku: a survey section above the agent's read as empty); an update replaces the body and
+    at `## ` (otherwise a survey section above the agent's can read as empty); an update replaces the body and
     keeps the version-control rows and accepted errors; the change waits, with the build's others, for one row at
     promotion (`DocumentationVersions`). A row's `by` is `<user> (agent: Stroom <version>, <caller>)`.
   * **A promoted pipeline's** documentation is changed through a working copy in the build, which promote_build
@@ -10511,21 +10486,21 @@ the Azure audit sample: mail bodies' HTML, an XSLT fragment and a CDATA section 
     promoted (an earlier one updated through a working copy), nothing generated, the pipeline's documentation left
     as it is: saved as the documentation it would have replaced it at promotion.
   * **An existing index** (`IndexDocumentation`): the user confirms the index doc in a form, once a session for
-    the same build, index doc, folder and doc beside it (`DocumentAgreements`; seen in chat 177, asked four times
-    for one index doc, each call asking afresh), another target asking again; the section comes
+    the same build, index doc, folder and doc beside it (`DocumentAgreements`; not asked afresh on
+    each call for one index doc), another target asking again; the section comes
     from a survey of the index through Stroom; an index this build made is documented through its indexing pipeline
     unless `index_itself`; fields its feeding pipelines write that the index lacks refuse the call unless
     `document_missing_fields`. `stream_ids` given are ignored (and said to be).
   * Stepping is within the session's time limit for a long call, and audited; cut short, the section is of the
     records stepped by then.
 
-Since 2026-11-24 (chat 192): an events pipeline in a build that stepped clean before but whose current code (its
+An events pipeline in a build that stepped clean before but whose current code (its
 latest saved XSLT) hasn't is refused: `Not written: the pipeline's XSLT was saved after its last clean step ...
 step_sample ... first` (`BuildDocumentation.notSteppedClean`). One never stepped clean is not: documenting it is how
 the user accepts errors its steps leave (`accept_errors`), and a copy compared rather than stepped is documented
 before its first step; promotion still waits for a clean step.
 
-**Many feeds (2026-11-25).** The Field mapping section says which feeds' streams were stepped and which of
+**Many feeds.** The Field mapping section says which feeds' streams were stepped and which of
 the build's feeds weren't ("Feeds: ... Stepped over the streams of ..."); for an index fed by several pipelines with
 different plans, a field's From reads "varies by pipeline: `A` (P1); `B` (P2)".
 
@@ -10544,7 +10519,7 @@ Three modes:
 * **Draft** (stream_ids only): up to 500 sample Events read (`EventStreams`) and a plan inferred (`CefDraft.draft`): the
   header (vendor from System/Organisation, product System/Name, version System/Version, class id TypeId and name
   Description, each falling back to the action; severity 3 unless given; the version read from System/Version however
-  few of the sample's Events have it, as an empty constant stayed empty for the Events that do, asked for by the user;
+  few of the sample's Events have it, as an empty constant would stay empty for the Events that do;
   vendor and product from their path only when at least half the Events have it), the fields every event shares, and per
   kind of event (its action element) the rest: ArcSight's standard keys first with a value's type checked against its
   key (an IPv4 address for `src`), then its custom slots (cs1-cs6, cn1-cn3, cfp1-cfp4, deviceCustomDate1-2,
@@ -10569,8 +10544,8 @@ precedence, as do a topic, vendor and pipeline template the instructions name (`
   template's kind, else kafka); `topic`, `kafka_key`; `pipeline_uuid`; `build`, `name`, `uuid`, `change`; `feeds`,
   `folders` (for standing instructions and templates); `style`; `discard_hand_edit`, `hand_edit_choices`.
 * **Returns**: `custom_keys`, `applied`, `plan` (compact, without its not-sent list), `problems`, `not_sent`
-  (grouped by why, then by event type: seen, 125 entries each repeating the same reason, in results over 100 KB),
-  `documentation` (the Field mapping tables; for a pipeline's administrators, asked for by the user, they also give
+  (grouped by why, then by event type; otherwise 125 entries could each repeat the same reason, in results over 100 KB),
+  `documentation` (the Field mapping tables; for a pipeline's administrators they also give
   an example for each field the sampled lines gave none of, from the sample Events of its kind, the TypeIds each
   event type's Events have, and below each event type the Event values not sent, with a sample of each:
   `CefDocs`), `example_line`, `sample_check` / `sample_check_error`, `notes`,
@@ -10582,12 +10557,12 @@ precedence, as do a topic, vendor and pipeline template the instructions name (`
   to no CEF lines; `uuid` of an XSLT keeping no CEF plan (or whose plan was lost: the lost-mapping text); no
   Stepping permission for a review; a cancelled call ("Reading was stopped: the call was cancelled."). A save is
   not made (`saved: null`) while the plan has problems, or while its XSLT doesn't compile as Stroom compiles it
-  (`XsltCompileCheck`; seen: a record key's undeclared prefix found only by Stroom's log when the pipeline ran).
+  (`XsltCompileCheck`; otherwise a record key's undeclared prefix is found only by Stroom's log when the pipeline runs).
 * **Notes**:
   * **Keys outside the dictionary**: asked first (ArcSight usually indexes none of them), unless `custom_keys` is
     given, the standing instructions say, the plan the call works on (by `uuid` or the reviewed pipeline's) says,
-    or the user answered for this build before (`CefChoices`, per user, in this node's memory). Before that last,
-    the user was asked on every call of one pipeline's building.
+    or the user answered for this build before (`CefChoices`, per user, in this node's memory), so
+    the user isn't asked on every call of one pipeline's building.
   * The save path is `XsltSaves` (save_xslt's checks, hand-edit gate included, carrying an edit into the plan's
     overrides); the imports standing instructions require of CEF XSLTs are added. It asks nothing else itself, so
     over `/mcp` the call is approved as a whole.
@@ -10601,7 +10576,7 @@ precedence, as do a topic, vendor and pipeline template the instructions name (`
   * A review steps within the session's time limit for a long call and is audited; cut short it says
     `stopped_early` and reviews the lines stepped by then.
 
-**Two forwarder shapes (2026-11-25).** `template` (a template or predecessor forwarder, UUID or exact name) or the
+**Two forwarder shapes.** `template` (a template or predecessor forwarder, UUID or exact name) or the
 standing instructions' template or the build's copied forwarder decide the shape; with none, the user is asked only
 where some forwarding template has two stages. Chained (an open XSLT slot, then an inherited XSLT whose output goes
 to a producer, writer or appender and which writes no Events): only the flattener is drafted, in the form the
@@ -10613,7 +10588,7 @@ turn before the output (e.g. one wrapping each line, the next writing the record
 (`shared_stages`), the form is read from the first, and `chain_check` runs the draft through each, the last
 writing kafkaRecords; one that can't be read or run locally leaves it to stepping.
 
-**Intermediate stages in an Events namespace (2026-11-26).** A chained forwarder's own stages (the flattener's
+**Intermediate stages in an Events namespace.** A chained forwarder's own stages (the flattener's
 `records`/`data`, a stage wrapping the line in an element of its own) are written in the namespace the shared XSLT
 reads, often `event-logging:3`: `CefHandoff` takes it from the `xpath-default-namespace` in force where the shared
 XSLT reads the records (the nearest on the template, `xsl:for-each` or stylesheet), and `*:data` matches any
@@ -10642,7 +10617,7 @@ caught kind's streams are counted (`streams`), not its records, and told apart i
 grouped from the Error streams alone, however large the feed, with a few raw records read only for examples
 (`CoverageReads.example`).
 
-Its description says (2026-12-05, eval cases 150/152) that the records a catch-all rule took are grouped into the
+Its description says that the records a catch-all rule took are grouped into the
 shapes the catalogue lacks, for catalogue_event_types to propose: the way to find a feed's unhandled event types.
 
 **Uncatalogued records become proposals** (DESIGN.md, Event type catalogue, After the first build): the records the
@@ -10668,7 +10643,7 @@ kind). What it is judged against:
   (the parents of its Events streams with an Id after `continue_from`, up to the last Error stream read, so each
   falls in one call; `CoverageReads.processedRaws`, at most `SourceTypeCoverage.MAX_PROCESSED_RAWS`, 50, a call):
   each part of each raw stream read whole (to `SourceTypeCoverage.MAX_COUNTED_CHARS`, 64,000,000 characters, far
-  past a sample's: a sample's cut counted 717 of 818 in e2e), split into its records, and those of a source type
+  past a sample's: a sample's cut can count 717 of 818), split into its records, and those of a source type
   outside the group (by the
   registry's rows, the first match winning; a part's meta for a `meta:` field) counted:
   `source_types.processing.passed_over` (`records`, `raw_streams` holding any, `by_source_type`,
@@ -10726,22 +10701,22 @@ is reported with its error, not allowed to hide the others.
   `new_source_types` and `registry`), `passed_over` (the kinds outside what the pipeline translates) and
   `other_groups` (another group's kinds); for a group's pipeline whose feed's groups import different versions of
   its common module or helpers, `module_versions`, one informational line naming the groups and versions
-  (`SourceTypeGroups.mixedModuleVersionsOf`, 2026-11-17). Examples (`holds`) are read with the pipeline's own Data
+  (`SourceTypeGroups.mixedModuleVersionsOf`). Examples (`holds`) are read with the pipeline's own Data
   Splitter (`KeptMappings.dataSplitter`), as processing read them, else a spec inferred from the stream.
 * **Refuses**: no `pipeline_uuid`; a pipeline that can't be read; one that has processed nothing (no Error and no
   Events streams, on a first call); `max_streams` out of range; a cancelled call; no Stepping permission where it
   steps.
 * **Notes**:
   * `events_stream_ids` a build's pipeline made before its code last changed are said (`old_events`, naming the
-    reprocess; `EventsFreshness`), not refused: review_coverage only reads them (decided by the user, 2026-12-01).
+    reprocess; `EventsFreshness`), not refused: review_coverage only reads them.
   * Error streams written before the pipeline's code last changed (`EventsFreshness.codeChange`; their raw streams
     not processed again since) are left out, never read as misses of the current code, and `old_error_streams`
     says how many, when the code changed and up to 20 of their raw streams, reviewed once processed again
-    (2026-12-02, item 8 of a review: a kind the new code translates was still reported missed).
+    (otherwise a kind the new code translates is still reported missed).
   * **Record numbers**: the translation reads `stroom:record-no()` once for every record
     (`XsltGenerator.READ_RECORD_NO`), so every unmatched record is logged with its number. Stroom's split filter
     queues a location per record and only moves on when a location function is called, so reading it only for
-    logged records gave a later record's number, then none (seen in testing: every unmatched record of a 160 MB
+    logged records gave a later record's number, then none (e.g. every unmatched record of a 160 MB
     stream logged without a number, and none found). The log's numbers count from 1; examples are given from 0, as
     step_records takes them.
   * **Reprocessing advice**, by where the pipeline is and how many streams: in a build and at most 200 affected,
@@ -10754,13 +10729,13 @@ is reported with its error, not allowed to hide the others.
     are grouped by TypeId and kind value (`kind`: the values of the Data the mapping's rules test with `equals` or
     `one_of`, and of the fields the catch-all logged, else those named like kind fields, `KindGroups`), else by their
     first six Data names as before (`Data`); and none are sampled when every rule keeping records as Unknown is a
-    catch-all whose XSLT logs what it catches (`Caught by`): its caught groups already say those records (decided by
-    the user 2026-12-14: seen with wide records, 32 entries, the same records twice).
+    catch-all whose XSLT logs what it catches (`Caught by`): its caught groups already say those records (otherwise,
+    with wide records, 32 entries could say the same records twice).
   * Error streams are read until the session's time limit for a long call: `progress.continue_from` is then the
     last stream read and `stopped_early` says why. It reports progress as it goes and stops at once when its thread
     is interrupted.
 
-Since 2026-11-24 (chat 192): each follow-on pipeline whose own XSLTs import a module that no longer exists has
+Each follow-on pipeline whose own XSLTs import a module that no longer exists has
 `imports_broken`, to tell the user.
 
 ## Indexing
@@ -10802,26 +10777,26 @@ agent to ask. With `name` it returns that profile.
 
 The choice goes in order. With neither `name` nor `backend`, while the session's build is still on a step of its
 events pipeline up to processing (`BuildPlan.nextBeforeEvents`), it returns `status: not_yet` with the build's
-`next` and asks nothing: the backend, cluster and naming are stage 2's questions (seen in testing: a CSV
-onboarding's first question was the indexing backend). Once the build has Events: when every indexing template
+`next` and asks nothing: the backend, cluster and naming are stage 2's questions (otherwise a CSV
+onboarding's first question can be the indexing backend). Once the build has Events: when every indexing template
 (`find_pipeline_templates stage=indexing`) has the same backend, that is the backend, and the templates come back
 as `indexing_templates`; when there are both Lucene and Elasticsearch templates, the backend is asked in a form
-first, then the naming in the same call (seen in Ask Stroom AI: given the profiles before the backend, the agent
-asked both in the chat, and the draft asked the naming again). Without forms, only the backend is returned as
+first, then the naming in the same call (otherwise, given the profiles before the backend, an agent
+may ask both in the chat, and the draft ask the naming again). Without forms, only the backend is returned as
 `needs_guidance`, the agent told not to ask about naming yet.
 
 For Elasticsearch the naming choices are, in this order and with these labels: "From an index template" (the user
 pastes it into the chat; a form can't carry it), "Follow an existing index in Stroom" (with `existing_indexes`, up
 to 60 Elastic Index docs with name, uuid and path), then one "<profile> convention" per profile, only for a user
-with no example. The hint says to offer exactly these and recommend none (seen: an agent offered "follow an
-existing index", ECS and Stroom flat, and dropped the template the user had). For Lucene, the profiles are put in
+with no example. The hint says to offer exactly these and recommend none (otherwise an agent may offer "follow an
+existing index", ECS and Stroom flat, and drop the template the user has). For Lucene, the profiles are put in
 a form. An answer given in a form is remembered for the session (`IndexingMemory.chooseNaming`, four hours), so
 `draft_index_mapping` with that `convention` or `like_index` neither asks nor confirms again; the backend and naming
 chosen in these forms are also recorded with the session's build (`indexing_choices` in the build record), so a call
 with neither, after a compacted context or a restart, returns them as settled (`status: chosen`) instead of asking
 again, with `next`: the `draft_index_mapping` call itself (`backend`, `convention` or `like_index`, `index_name`, and
-the build's `events_stream_ids` from its plan; seen in chat 211: given the draft only in a hint, Haiku went back to
-`build_status`, which named `get_field_conventions` again, four times over). `build_status` gives the same call at the
+the build's `events_stream_ids` from its plan; given the draft only in a hint, a model may go back to
+`build_status`, which names `get_field_conventions` again, over and over). `build_status` gives the same call at the
 index step once both are recorded (`index:settled`). Following an existing index with several to choose from asks
 which in a second form.
 
@@ -10871,18 +10846,18 @@ to the paths the sample Events actually populate. It has three modes: a new plan
 (`discovery=`), and an amendment of a kept plan (`changes=`). The reply never holds an indexing XSLT for an Events
 plan: `save_xslt index_plan=` (or with no code, from the plan kept for the session) generates it, as half the reply
 used to be code the agent never read. Every drafted or amended plan is kept for the session (`IndexingMemory`),
-and `save_xslt`, `create_index_doc` and `propose_index_template` take it from there when not given (seen in Ask
-Stroom AI: a 50-field plan pasted inline five times, and extra fields lost after the client's step cap).
+and `save_xslt`, `create_index_doc` and `propose_index_template` take it from there when not given (rather than a
+50-field plan pasted inline five times, and extra fields lost after the client's step cap).
 
 **A plan from Events.** The streams must be Events (`IndexingInputs.requireEvents`, checked first). Where the
 build's latest plan for the index predates the translation's current mapping (`InputDigests`, the plan's
-`indexing_pipeline` step reopened), the plan is drafted again from it (`IndexPlanRedraft`; decided by the user,
-2026-12-02): its fields, names, types, transforms, custom namespaces, `drop_when` and stand-ins stand; a field
+`indexing_pipeline` step reopened), the plan is drafted again from it (`IndexPlanRedraft`):
+its fields, names, types, transforms, custom namespaces, `drop_when` and stand-ins stand; a field
 whose source neither the Events read nor the translation writes is removed; a field of the fresh draft whose source
 it lacks is added, unless the draft it grew from proposed that source too (the user left it out: `still_left_out`;
 each draft's sources are kept in the build record, `index_plan_proposals`) or its name is taken
 (`not_added_name_taken`). Custom namespaces given with the call replace the latest plan's, its fields under a
-replaced one renamed under the first given (`renamed`; eval case 142's change of namespace). `redrafted` says what
+replaced one renamed under the first given (`renamed`). `redrafted` says what
 was added, removed and renamed. For
 Elasticsearch with no example, the naming is settled first: a convention the user chose in `get_field_conventions`'
 form goes ahead; otherwise the choice is put to the user here (the same form), and drafted as they answer; without
@@ -10897,24 +10872,24 @@ The plan starts with `StreamId` (`@StreamId`) and `EventId` (`@EventId`), then t
 whose path the sample populates (a name once, from the first populated of its paths, so a Network source address
 comes from whichever action the event records). An entry with a `fallback` path reads it where the event has none
 at its own (`FieldPlans.orElse`: `A | B[not(../../A)]`, one value an event): ECS's `event.action` is an action's
-`Action`, else the event's `TypeId` (asked for by the user: View, Send, Create and the like have no Action, and seen
-in chat 178 event.action was written by no event, never mapped, and a search on it refused; re-confirmed by the user
-2026-12-05 after chat 211: per event, its own Action where it has one, an Authorise's `Modify`, else its TypeId). The
+`Action`, else the event's `TypeId` (View, Send, Create and the like have no Action, and
+without the fallback event.action would be written by no event, never mapped, and a search on it refused;
+per event, its own Action where it has one, an Authorise's `Modify`, else its TypeId). The
 ECS profile also maps
 `EventSource/EventId` as `event.id`, a Send's or Receive's Payload Email as ECS's `email.*` (`Id` as
 `email.message_id`, `Subject` as `email.subject`, left to ecs@mappings, which gives it a text sub-field, `MimeType`,
 and the `From`/`To`/`Cc`/`Bcc` users' `EmailAddress` as `email.<x>.address`), and a Send's Destination users as
 `user.target.*`. A Data entry read under several action elements (`EventDetail/A/Data[@Name='x']/@Value |
 EventDetail/B/...`) is read under any, `EventDetail/*/Data[@Name='x']/@Value`, in a draft and an amendment alike, so
-an action the sample didn't hold fills it too (`PlanSources.anyActionData`; said in `draft_notes`; seen in chat 211:
+an action the sample didn't hold fills it too (`PlanSources.anyActionData`; said in `draft_notes`; e.g.
 organization.id a union of five actions' Data). Without an example, a field the tool names of its own accord (not
 the profile's, not `extra_fields`) is typed by what the Events hold (`PlanSources.typedByValues`): an Email's or a
 Chat's `Content`, or any value read longer than 1,024 characters, as `text` (searchable by word, indexed whatever its
-length; seen in chat 211: mail and chat bodies planned keyword with ignore_above 8191); whole numbers only, at least
+length, unlike a keyword with ignore_above 8191); whole numbers only, at least
 5 different ones read, as `long` (a measure such as a size; fewer is a code, kept keyword). The event's action element (Alert, Authenticate, Process, Update;
-not Network, not Data) adds up to 20 fields of its own by default, as users asked for them every time; under ECS
+not Network, not Data) adds up to 20 fields of its own by default, as they are wanted every time; under ECS
 these go under the first `custom_namespaces` entry (default: one named after the index), not a top-level group per
-action (seen: `authenticate.*`, `copy.*` drafted and passed). Under ECS a Data element whose name is an ECS field's
+action (not `authenticate.*`, `copy.*`). Under ECS a Data element whose name is an ECS field's
 written another way (`source_ip`, `SourceIp` as `source.ip`) is planned under that name (`ecs_data_elements`);
 abbreviations are not guessed. With an example, fields take the example's names for the same data and the rest are
 named in its style (`ExampleNames.namesFromExample`), its components composed as Elasticsearch composes them;
@@ -10938,13 +10913,13 @@ their types, are read from the shared XSLT itself, found by name as Stroom resol
 keyword with a note.
 
 **Nested Data.** A Data holding Data (a structured old/new value, written as a Data per key, per name or per
-position) is planned by its shape in the sample (`NestedData`; decided by the user, 2026-12-02), after the example
+position) is planned by its shape in the sample (`NestedData`), after the example
 renames the rest so its names follow the plan's style: names the same in each event (at most 10, most of them in
 every event holding it) are a keyword field each, from `<nested Data>/Data/Data[@Name='<name>']/@Value` (a
 position's step has no predicate, so a list's items pool into one field of several values), named after the side
 (Before/After), the Data's Name and the key's names (`after.strong_authentication_method.method_type`; ECS under the
 source's namespace); names that vary between events are one object for Elasticsearch, mapped dynamically (type
-`dynamic`; decided by the user 2026-12-02, replacing a `flattened` field): each name below it a field of its own as
+`dynamic`, not a `flattened` field): each name below it a field of its own as
 it first arrives, searched as `<field>.<name>`, typed by its value (the indexing XSLT writes a value in JSON's number
 form as a number, so long or float; a date by date detection; else a keyword), listed by Stroom's Elastic Index doc
 and read by search_events and esql_query. The template maps the object `dynamic: true, subobjects: false`, a dynamic
@@ -10960,8 +10935,8 @@ what was left out. A dynamic field (`"type": "dynamic"`, its source the nested D
 
 **Stand-ins for none.** For Elasticsearch, values in planned fields that look like stand-ins for none (`-`, `N/A`;
 `Placeholders`) are put to the user in one form: index each as missing, as null, or as written. Answers are kept
-for the session per index and go into the plan's `stand_ins`; without forms, `warnings` say to ask. Seen: W3C logs'
-`-` for a missing address was refused by an Elasticsearch ip field. Lucene takes any text, so isn't asked.
+for the session per index and go into the plan's `stand_ins`; without forms, `warnings` say to ask. E.g. W3C logs'
+`-` for a missing address is refused by an Elasticsearch ip field. Lucene takes any text, so isn't asked.
 
 **A discovery plan.** `discovery={input, timestamp_field, ...}` drafts a discovery index: raw records indexed as they
 are, mapped dynamically by Elasticsearch, with only `StreamId`, `EventId` and `@timestamp` mapped explicitly
@@ -10971,7 +10946,7 @@ proposed field, the user picks in a form, kept for the session, and that field b
 whether the index is a data stream); without forms the reply lists `timestamp_candidates`. JSON and records:2 rows
 are also checked for stand-ins for none, with four treatments (missing, null, empty string, as written). A Records
 stream (records:2) must be drafted with `input: delimited`, which reads each data element as a field by its name
-(seen: profiled as XML it offered only `data@value`, and the agent indexed name/value lists).
+(profiled as XML it offers only `data@value`, and name/value lists get indexed).
 
 A constant field holds the same value in every document, only on the user's request (never by default):
 `{"name": ..., "type": "constant", "value": ...}` with no source, in `extra_fields` or `changes.fields`
@@ -11000,7 +10975,7 @@ value over the example's mapping of the name (`FromExample`).
   for `index_name` to the user, below); `user_answer` (with `confirm`, only where the reply said to ask in the chat:
   the user's answer, `true` for accepting). `plan`, `discovery`, `extra_fields` and `shared` may be given as JSON
   text.
-* **The plan confirmed (decided by the user, 2026-12-05).** `confirm=true` puts the plan for `index_name` (the
+* **The plan confirmed.** `confirm=true` puts the plan for `index_name` (the
   session's draft, else the build's latest) to the user in its own form, as the catalogue's set form: the acceptance
   a button ("Accept the N fields as they are"), their amendments typed under it, bound to the plan's table
   (`IndexPlans.planDigest`). Accepted, it is recorded with the build (`BuildRecords.INDEX_PLANS_CONFIRMED`, the
@@ -11008,23 +10983,23 @@ value over the example's mapping of the name (`FromExample`).
   `create_index_doc` call; amended, `status: amended` with the user's words, for the agent to make as `changes=` and
   put to them again. Where the table was shown long ago (`IndexPlans.SHOWN_FRESH_MS`, 90 s, as catalogue_event_types'
   sets) or the plan changed since, it is shown whole again first (`needs_showing`; shown long ago, the hint says how
-  long, `ShownAgain`) and the next call asks the form (in Stroom AI's chat, since 2026-12-16, the plan's table is
+  long, `ShownAgain`) and the next call asks the form (in Stroom AI's chat, the plan's table is
   always shown whole right above the form, in the same call; and the draft call itself does so, asking the form at
   once, where its result has none of `IndexPlans.AGENT_FIRST`: `problems`, `fields_not_in_sample`, `ecs_check`,
   `core_fields_mostly_empty`, `data_sources`, `fields_not_in_schema`, `replaced`, `old_events`, `warnings`);
   the call that asked the form, made again with the answer, finds it still in view. Without forms (or where the form
   couldn't be shown: `Consent.takesChatAnswer`) the reply is `status: needs_user`, the agent asks in the chat
   (`Consent.askInChat`) and passes `user_answer`; `true` before it was told to ask is its own wish, not the user's yes.
-  Replaces the agent's own `ask_user` questions about the plan (seen in chat 211). A discovery plan has nothing to
+  Replaces the agent's own `ask_user` questions about the plan. A discovery plan has nothing to
   confirm (refused). `create_index_doc` waits for it.
-* **The build's latest plan (decided by the user, 2026-12-01).** A plan drafted or amended (`changes=`) is kept in
+* **The build's latest plan.** A plan drafted or amended (`changes=`) is kept in
   the build's record as its latest for the index (`BuildRecords.INDEX_PLANS`, `IndexPlans.keepForBuild`), as is the
   plan `save_xslt` saves with an indexing XSLT, so it outlives the session and the node; the plan tools take it before
   the one kept with the XSLT (`IndexingHelpers.planGiven`). An amendment given `pipeline_uuid` whose saved indexing
-  XSLT is behind it says so (`indexing_xslt`: `save_xslt uuid=<it> with no code next`). Seen in external test note
-  7(b): an amended namespace lost behind the plan kept with the XSLT. Events a build's pipeline made before its code
+  XSLT is behind it says so (`indexing_xslt`: `save_xslt uuid=<it> with no code next`). Otherwise an amended
+  namespace is lost behind the plan kept with the XSLT. Events a build's pipeline made before its code
   last changed are said (`old_events`), not refused: the plan is only read from them.
-* **A new index name (decided by the user, 2026-12-07).** A draft for an index with no plan of its own (in the
+* **A new index name.** A draft for an index with no plan of its own (in the
   session or the build) carries over the plan drafted or amended last in the session from the same Events streams
   (as a set), for the same backend and under the same convention (none given counts as the same), with every
   change made to it (`IndexPlans.toCarryOver`, `carryOver`): renamed (`FieldPlan.withIndexName`), kept as the
@@ -11036,37 +11011,37 @@ value over the example's mapping of the name (`FromExample`).
   the call gives an input that shapes a draft (`extra_fields`, `drop_when`, `like_index`, `example_template`,
   `component_templates`, `without_components`, `shared`, `replaces`, `custom_namespaces`), where the streams,
   backend or convention differ, or where the build's translation mapping changed under the plan (drafted again
-  from it, above). Seen in chat 212: drafted again under the name the user chose, the plan came back fresh
-  without the two fields added, which were added and confirmed again.
+  from it, above). Otherwise, drafted again under the name the user chose, the plan comes back fresh
+  without the fields added, which must be added and confirmed again.
 * **Returns**: `status: needs_showing` and `table` first (`IndexPlans.shown`): the plan's fields as a
   Markdown table (`#`, field, type, source path; an object field's parts a row each), which Stroom AI's chat shows
   the user itself after the call (the model's copy says it was shown, `ToolOutputs.forModel`) and another client's
-  agent is told to show as it is, before asking about it or creating the index (seen in testing: the user was asked
-  to approve an index of fields never shown to them). Shown once per plan (2026-12-05; seen in chat 211: the whole
-  table eight times): whole the first time the user sees the index's plan; after an amendment or a re-draft only the
+  agent is told to show as it is, before asking about it or creating the index (otherwise the user may be asked
+  to approve an index of fields never shown to them). Shown once per plan (not the whole
+  table on every call): whole the first time the user sees the index's plan; after an amendment or a re-draft only the
   rows it added or changed (numbered as in the whole table) and the fields it removed ("Changes to the index fields
   planned for ..."); no table, and a hint saying so, when the plan is as the user was shown it (`IndexingMemory`
   keeps the rows shown, per user and index, four hours). Then `plan`, `problems` (`FieldPlan.required()`), `rendered`
   (Lucene field list, or Elasticsearch index template), `convention_paths_not_in_sample`, `populated_paths_not_mapped`, `fields_not_in_sample` (no event read
   has the source, and the translation that wrote the Events doesn't write it: the user chooses to leave it out, have
   the translation write it, or keep it), `fields_rare` (no event read has the source, but the translation writes it:
-  kept, as a sample can't show a path is never populated; seen: a byte count early in its stream said to be one the
+  kept, as a sample can't show a path is never populated; otherwise a byte count early in its stream is said to be one the
   index never gets), `data_sources` (`IndexingHelpers.dataSourceProblems`: a field whose source ends at a Data
   element, whose value is its `Value` attribute, or reads a named Data entry the Events also hold at a path it doesn't
-  reach, with that path and its share of events; seen in eval 142: `EventDetail/*/Data[@Name='x']/@Value` missed the
+  reach, with that path and its share of events; e.g. `EventDetail/*/Data[@Name='x']/@Value` misses the
   Network events' Data under `Network/Permit`), `field_mapping` (the Field mapping section's Markdown),
   `core_fields_mostly_empty` (core
   fields of the convention, ECS `level: core`, and the time field, that fewer than half the events read populate:
-  `name <- path: in n% of events read`, or `in no event read`, for the user; `IndexPlans.mostlyEmptyCore`; seen in
-  chat 177: event.action empty in 2,233 of 2,457 documents; in chat 178, in every one), `ecs_check` where it departs from ECS, `from_example`
+  `name <- path: in n% of events read`, or `in no event read`, for the user; `IndexPlans.mostlyEmptyCore`; e.g.
+  event.action empty in 2,233 of 2,457 documents), `ecs_check` where it departs from ECS, `from_example`
   (notes on naming, shared fields and the kept example), `shared_from_pipelines`, `ecs_data_elements`, `replaced`
   (with `replaces=`: `{xslt, fields, not_in_draft, hint}`, the fields the old index wrote that the draft doesn't
   cover by source, each with its source and how often the sample populates it), `warnings`, `hint`. A discovery
   draft returns `plan`, `xslt`, `rendered`, `warnings`, `hint`. An amendment returns `changed` plus the plan reply.
   An amendment is checked against the sample the plan was drafted from, kept for the session, as a draft is:
-  `fields_not_in_sample` and `populated_paths_not_mapped` (seen: a field added by `changes=` from a path no event
-  has, and nothing said). A result past 40,000 characters for a client outside Stroom is given in outline
-  (`IndexMappingOutline`, `whole_result`; seen in eval 140 on Haiku: six results of about 100,000 characters, the
+  `fields_not_in_sample` and `populated_paths_not_mapped` (otherwise a field added by `changes=` from a path no event
+  has goes unsaid). A result past 40,000 characters for a client outside Stroom is given in outline
+  (`IndexMappingOutline`, `whole_result`; otherwise results of about 100,000 characters leave the
   problems and unmapped paths unread): the plan's fields a line each, `rendered` and `field_mapping` by their size,
   the rest cut, with `table`, `problems`, `populated_paths_not_mapped`, `fields_not_in_sample`, `fields_rare`,
   `data_sources`, the notes and `hint` kept whole; `save_xslt` with `index_plan` left out saves from the plan kept
@@ -11074,8 +11049,8 @@ value over the example's mapping of the name (`FromExample`).
   Other rounds: `needs_components` (the example's components not given: `composed_of`, `given`, `missing`,
   `request`), `needs_guidance` (discovery time field), or the naming options with `drafted: false`.
 * **Refuses**: a plan (drafted or amended) following ECS that feeds the user who acted (`user.*`, not
-  `user.target.*`, `user.changes.*` or `user.effective.*`) from a Send's Destination users, its recipients (decided by
-  the user 2026-12-05; seen in chat 211: user.name and user.domain amended to read them): the refusal points to
+  `user.target.*`, `user.changes.*` or `user.effective.*`) from a Send's Destination users, its recipients (e.g.
+  user.name and user.domain amended to read them): the refusal points to
   `user.target.*`, and to `email.to.address` too where the Sends carry an Email (`PlanSources.recipientsAsActor`); a
   Send's Source users are the Event's own user, only redundant. The note offering a tool field's path as a second
   source of a planned field (`IndexFieldClashes.alsoFrom`) never offers one that would be refused so. Also refuses
@@ -11088,8 +11063,8 @@ value over the example's mapping of the name (`FromExample`).
   `index_name` (and no `pipeline_uuid` whose XSLT keeps one); an amended plan that doesn't validate (`The amended
   plan isn't valid: ...`); argument objects that don't validate (`plan isn't a valid field plan: ...`); a plan,
   drafted or amended, in which a name is a value and also the object holding others (`'a.b' is a value and also the
-  object holding ['a.b.c'] ... Nothing was kept`), for nested Elasticsearch names: the plan kept before stays (seen:
-  kept, it failed to render on every later change, an empty one too).
+  object holding ['a.b.c'] ... Nothing was kept`), for nested Elasticsearch names: the plan kept before stays (kept,
+  it would fail to render on every later change, an empty one too).
 * **Notes**:
   * An amendment (`changes=`) merges only what changes (`MappingChanges.applyPlanChanges`): each field replaces the
     one of that name or is added, `{"name": ..., "remove": true}` removes one, any other key replaces it. Without
@@ -11105,17 +11080,17 @@ value over the example's mapping of the name (`FromExample`).
     a problem: plan a field of values per item instead.
   * The example the user pasted, or the index they chose to follow, is kept in the build as a Documentation doc
     `<feed> - Example index template` (role folder Indexing, `IndexExamples.keepExample`), verbatim with its
-    components, so `propose_index_template` follows it even once the conversation no longer holds it (seen: a
-    summarised conversation lost it, and the agent proposed a template of its own as the user's example). Failing
+    components, so `propose_index_template` follows it even once the conversation no longer holds it (otherwise a
+    summarised conversation loses it, and the agent may propose a template of its own as the user's example). Failing
     to keep it is logged; the plan stands. A build with no feed yet is refused before anything is drafted or kept
-    (`example_template=` or `like_index=` given; decided by the user 2026-12-06, as `record_source_notes`
+    (`example_template=` or `like_index=` given, as `record_source_notes`
     refuses): make the feed first (`create_feed build=`, or `start_build build= feeds=[<feed>]` for one already in
     Stroom), never a bare `Example index template`. The user is never asked for an example that would then be
     refused: with no feed, the naming form (which leads to a paste) is refused before it is shown, as is
     `propose_index_template`'s example form ("Do you have an example index template for this index?") and its
     "needs example_template" reply, with the same wording. A draft from a convention with no example
     (`without_example=true`, confirmed), and a template built from the plan, still go on.
-    `propose_index_template` keeps an `example_template=` given to it the same way (2026-12-06, below), under the
+    `propose_index_template` keeps an `example_template=` given to it the same way (below), under the
     same feed rule.
   * A field read from one named Data entry (`.../Data[@Name='x']/@Value`) is counted by that entry's population,
     so it isn't reported as not in the sample.
@@ -11125,8 +11100,8 @@ value over the example's mapping of the name (`FromExample`).
 * **Aggregated feeds** (`FeedIndexDecisions.forPlan`, `FeedIndexes`): for Events of an output feed of the build's
   registry (the feed's own, its test feed standing in for it, or a group's own output feed), the plan is for the
   index of the source type group whose pipeline wrote them (the stream's meta `Pipeline`, matched to the registry
-  rows' `pipeline.uuid`; else the build's scope group). Each group has an index of its own by default (decided
-  2026-11-14), even where several groups' Events go into one feed: its indexing pipeline's processor filter selects
+  rows' `pipeline.uuid`; else the build's scope group). Each group has an index of its own by default,
+  even where several groups' Events go into one feed: its indexing pipeline's processor filter selects
   only its group's pipeline's Events (`create_processor_filter source_pipeline_uuid=`), so nobody is asked whether
   groups share one. An `index_name` another group's index has (recorded, or chosen in the build) is refused, naming
   a name of the group's own (`FeedIndexes.groupIndexName`) and `share_index_with`; once the group's index is
@@ -11153,7 +11128,7 @@ value over the example's mapping of the name (`FromExample`).
   the new name; one field read from both: the field with both sources), and a new version by drafting again with the
   next version's `index_name` and `change_shared=true`, which the user confirms in a form. Amending (`changes=`) is checked the same way. The
   `backend` is the feed's shared one (refused otherwise, as `get_field_conventions` refuses it).
-  **The other groups' indexes** (2026-12-03, `IndexConsistency`): `feed_index.across_groups` says, worth a look
+  **The other groups' indexes** (`IndexConsistency`): `feed_index.across_groups` says, worth a look
   (never refused, never a form), an Events path another group's index names otherwise, and a field name another
   group's index has with another type or reads from another path. A drafted plan takes the other index's name for the
   same path where that name is free in the plan and of the same type (said, with how to rename it back by
@@ -11169,23 +11144,22 @@ must be one the user may view · confirms itself · Classes: `CreateIndexDocTool
 Makes the build's index doc in its folder (role Indexing): a Lucene Index in a volume group (partitioned by month,
 one shard per partition) with the plan's fields, or an Elastic Index doc on an existing Elastic Cluster doc naming
 the index or data stream. The cluster's connection is tested before anything is made: one whose test fails is
-refused with the test's message and the clusters whose test passes, for the agent to ask the user (seen in chat 177:
-made on ES_PROD, its test then failed with "missing authentication credentials"). Named again with another
+refused with the test's message and the clusters whose test passes, for the agent to ask the user (otherwise a doc may be
+made on a cluster whose test then fails with "missing authentication credentials"). Named again with another
 `cluster_uuid`, the build's own Elastic Index doc moves to that cluster once the user confirms ("Change the cluster
 of Elastic Index doc ..."), with the build's pipelines writing to it that name a cluster (`BuildIndexes.setCluster`);
-the reply has `changed` and `pipelines_changed` (seen in chat 177: refused as a name the build has, and the user
-edited the doc by hand). The user confirms the backend, names and target in a form, and
-may correct the doc name and (Elasticsearch) the index name there; the reply carries the names as made (seen in Ask
-Stroom AI: the reply kept the name from before the user's edit, and the agent offered it back to them). With a plan,
+the reply has `changed` and `pipelines_changed` (not refused as a name the build has, leaving the user
+to edit the doc by hand). The user confirms the backend, names and target in a form, and
+may correct the doc name and (Elasticsearch) the index name there; the reply carries the names as made (not
+the name from before the user's edit, which the agent would offer back to them). With a plan,
 the form's `fields` line refers to the table `draft_index_mapping` showed ("12 field(s), as the index field plan
 shown in the chat lists them"; `CreateIndexDocTool.planShown`), as a form is short plain text. A new doc made from
-a plan of fields waits for the user to confirm that plan as it is (`draft_index_mapping confirm=true`, decided by the
-user 2026-12-05): an unconfirmed one is refused, the refusal giving that call as `next`; a discovery plan, adding
+a plan of fields waits for the user to confirm that plan as it is (`draft_index_mapping confirm=true`): an unconfirmed one is refused, the refusal giving that call as `next`; a discovery plan, adding
 fields to the build's Lucene doc, and moving the build's Elastic Index doc to another cluster don't wait.
 
 For a build of an aggregated feed's source type group, an Elastic Index doc is named `<feed> <group> V1.0`
 (`SourceTypeGroups.indexDocName`: no "Index" in the name, the version as the group's pipeline has it), whatever
-`name` the agent gave; the user may still change it in the form (decided by the user, 2026-12-05). Its indexing
+`name` the agent gave; the user may still change it in the form. Its indexing
 pipeline is `<feed> <group> Indexing V1.0` (`create_indexing_pipeline`), and its indexing XSLT is named as that
 pipeline (`save_xslt`), as the group's events XSLT is named as its events pipeline; the verification dashboard is
 the index doc's name with `-VERIFY` (`verify_index`). Only the group's first indexing (no index recorded for the
@@ -11194,7 +11168,7 @@ group in the registry): a later build's indexing pipeline is a new version of th
 
 Given the name of the build's existing Lucene index doc again with a plan, it adds the plan's fields the index lacks
 instead, once the user confirms, and says to reprocess the Events through the indexing pipeline and verify again
-(seen: a field wanted after indexing couldn't be added, and the agent asked the user to add it in Stroom, or made a
+(otherwise a field wanted after indexing can't be added, and the agent asks the user to add it in Stroom, or makes a
 second index).
 
 * **Arguments**: `build`, `backend`, `name` (doc name), `time_field` (required); `index_name` and `cluster_uuid`
@@ -11207,28 +11181,28 @@ second index).
   the plan's fields). With the build's `next`.
 * **Refuses**: an aggregated feed's index an earlier build made (recorded in the registry with its document beside
   the feed, a group's own or shared): promotion adds a later build's fields to it, so no second doc is made; the
-  refusal names the steps in order (`FeedIndexDecisions.groupIndexing`, 2026-12-05): first `copy_pipeline` of the
+  refusal names the steps in order (`FeedIndexDecisions.groupIndexing`): first `copy_pipeline` of the
   newest indexing pipeline outside any build writing to it, with its next version's name, then `save_xslt` into the
   copy's XSLT; the build's plan (`BuildPlan`) takes the index as there already (`index` done) and its `next` is that
   `copy_pipeline` (`indexing_pipeline:joined`), never `create_index_doc` again. Elsewhere, once an indexing XSLT is
   saved from the plan with no pipeline running it, `next` is `create_indexing_pipeline` with its `xslt_uuid` (and the
-  index doc's uuid where the build has one), not `save_xslt` again (`indexing_pipeline:xslt_saved`, eval case 56);
+  index doc's uuid where the build has one), not `save_xslt` again (`indexing_pipeline:xslt_saved`);
   a bad `backend`; Elasticsearch with no index name (from `index_name` or the plan) or no cluster (none
   given, and the existing Elastic Index docs use more than one, or none); a `cluster_uuid` that is an Elastic Index
-  doc (`... is the Elastic Index doc 'x', not an Elastic Cluster: its cluster is 'y' (cluster_uuid=...)`, seen when
-  the index offered to follow was given as the cluster) or no cluster at all; while one of the build's indexing
-  pipelines writes to an index no doc names, an `index_name` none of them writes to (seen in testing: the doc named
+  doc (`... is the Elastic Index doc 'x', not an Elastic Cluster: its cluster is 'y' (cluster_uuid=...)`, as when
+  the index offered to follow is given as the cluster) or no cluster at all; while one of the build's indexing
+  pipelines writes to an index no doc names, an `index_name` none of them writes to (otherwise the doc is named
   one way, the pipeline another; rename later with `rename_index`); renaming a pipeline whose index name is built
   from values (`{...}`); the build's Lucene doc again without a plan; a new doc from a plan the user hasn't confirmed
   as it is (`Not created: the user hasn't confirmed the index plan for '<index>' as it is now ... next {...}`).
-* **Notes**: the cluster defaults to the one every existing Elastic Index doc uses, said in the form (seen in VS
-  Code: refused for want of both though the plan named the index and every doc used one cluster). A name the user
+* **Notes**: the cluster defaults to the one every existing Elastic Index doc uses, said in the form (not
+  refused for want of both where the plan names the index and every doc uses one cluster). A name the user
   changes in the form goes to the build's indexing pipelines writing to the one proposed (`BuildIndexes.setIndexName`).
   The test is Stroom's connection test of the cluster, as its Test Connection button runs it; it doesn't look for
   the index, which a new one won't have yet. Lucene fields are listed and added through Stroom's index service
   (`IndexResource.findFields`, `addField`), only on the build's own index (`WriteGuard.checkInBuild`).
 
-**Many feeds (2026-11-25).** For a build of several feeds, who may read each feed is compared first
+**Many feeds.** For a build of several feeds, who may read each feed is compared first
 (`FeedReadAccess`: explicit View-or-higher users and groups; unknown counts as differing): where they differ one
 index per feed is proposed and sharing needs an explicit choice with the consequence stated (a shared Elastic index
 gives everyone who can use it every feed's events); where they match it is asked (`index_split`, used only where no
@@ -11245,11 +11219,11 @@ build · Classes: `CreateIndexingPipelineTool`, `CreatePipelineTool.fromTemplate
 Stage 2: creates an indexing pipeline as a child of an indexing (or discovery) template, on `create_pipeline`'s
 path (`CreatePipelineTool.fromTemplate`, which `create_pipeline` uses too), so the user confirms the template and
 name in that form, the name editable. In a build of an aggregated feed's source type group the name proposed is
-`<feed> <group> Indexing V1.0` (`SourceTypeGroups.indexingPipelineName`; decided by the user, 2026-12-05), whatever
+`<feed> <group> Indexing V1.0` (`SourceTypeGroups.indexingPipelineName`), whatever
 `name` the agent gave. It sets the XSLT on the template's open XSLTFilter, and where it indexes: the
 Lucene Index doc on the open index property, or the Elasticsearch index name (and the cluster where the template
-leaves it open, or where the Elastic Index doc's cluster differs from the template's: seen in Ask Stroom AI, the doc
-on ES_DEV and the pipeline left on the template's ES_PROD, so its index template was drafted for production). The
+leaves it open, or where the Elastic Index doc's cluster differs from the template's: otherwise, with the doc
+on ES_DEV and the pipeline left on the template's ES_PROD, its index template is drafted for production). The
 tool saves no XSLT: `xslt_uuid` is one saved before (`save_xslt index_plan=...`).
 
 For Lucene, the fields the XSLT writes that the index lacks are added from the plan kept with the XSLT, and are not
@@ -11257,9 +11231,9 @@ asked about. Stroom drops a value for a field the index lacks with only a warnin
 field"), so the pipeline would run and index nothing searchable; an XSLT written by hand (no kept plan) that writes
 such fields (its `<data name="...">`) is refused instead. Fields are added only to the build's own index: one
 outside the build (a production index) lacking the plan's fields is refused before the pipeline is made
-(`WriteGuard.checkInBuild`: make a new version of its pipeline with `copy_pipeline`). Seen in an eval (case 61): the
-pipeline was made, then the fields refused, and the agent's `copy_pipeline` of the production indexing pipeline under
-that name was refused as already in the build, so the build promoted a pipeline that was no new version of it.
+(`WriteGuard.checkInBuild`: make a new version of its pipeline with `copy_pipeline`). Otherwise the
+pipeline is made, then the fields refused, and the agent's `copy_pipeline` of the production indexing pipeline under
+that name is refused as already in the build, so the build promotes a pipeline that is no new version of it.
 
 An indexing pipeline reads Events: an indexing template needs the build's own events pipeline, or
 `events_stream_ids` that are Events. A pipeline whose XSLT keeps a discovery plan reads raw data, so this isn't
@@ -11288,8 +11262,8 @@ nothing, so a change to the environment's templates never reaches it.
   that aren't Events; Lucene without `index_uuid`, or a template that sets its own Lucene index; a hand-written XSLT
   writing fields the index lacks; an XSLT or index doc that can't be read (`XSLT <uuid> can't be read: it doesn't
   exist, or you don't have permission to view it`); a kept plan that doesn't validate; Elasticsearch with no index
-  name; an `index_name` the Elastic Index doc doesn't write to (leave it out, or `rename_index` first: seen in
-  testing, the doc named as the user said, the pipeline the plan's name, and the template made for an index Stroom
+  name; an `index_name` the Elastic Index doc doesn't write to (leave it out, or `rename_index` first: otherwise
+  the doc is named as the user said, the pipeline the plan's name, and the template made for an index Stroom
   doesn't search); a template leaving the cluster open with no cluster; `index_uuid` that isn't an Elastic Index
   doc for an Elasticsearch template; `standalone` while any discovery template exists, or with no discovery plan
   kept with the XSLT; a delimited standalone with no Data Splitter in the build, or several and none named.
@@ -11298,7 +11272,7 @@ nothing, so a change to the environment's templates never reaches it.
   index but the build's own). The build is remembered for the session. A Lucene index's fields are read through
   Stroom's index service.
 
-**One index per feed (2026-11-25).** One indexing pipeline per feed, each writing its feed's own index:
+**One index per feed.** One indexing pipeline per feed, each writing its feed's own index:
 an index naming no feed (or several) is refused; the result says `for_feed`.
 
 ### `rename_index`
@@ -11307,21 +11281,21 @@ Indexing · write · checks View and Edit; the user needs Edit on the build's El
 changed · confirms itself · Classes: `RenameIndexTool`, `BuildIndexes`, `IndexingRuns.dropRequest`, `KeptMapping`
 
 Another Elasticsearch index name wherever the build uses one, when the user asks: the build's Elastic Index doc and
-each of the build's indexing pipelines writing to the old name, together, once the user confirms in a form (asked
-for by the user: a name changed reached only some of the places it was used). The template agreed for the old name
+each of the build's indexing pipelines writing to the old name, together, once the user confirms in a form (so
+a name changed reaches every place it is used). The template agreed for the old name
 doesn't apply to the new one, so the reply says to `propose_index_template` again. Nothing is written to
 Elasticsearch: the reply lists what the old name left on the cluster for the admin, the template the tools agreed
 for it (`DELETE _index_template/<name>`, not one the user brought) and, where a pipeline already had processor
 filters, the index or data stream it wrote to (`DELETE _data_stream/<name>` or `DELETE <name>`, as the agreed
 template made it), each also as a user action: a request shown for the cluster admin to copy. Each names its
 pipeline, which keeps the old name (`KeptMapping` `former index names`), so a client checking an MCP server's requests
-against Stroom shows them too (decided by the user, 2026-12-03).
+against Stroom shows them too.
 
 * **Arguments**: `index_uuid` (the build's Elastic Index doc), `index_name` (the new name); both required.
 * **Returns**: `type`, `uuid`, `name`, `index name`, `was`, `pipelines`, `for_the_cluster_admin`, user actions
   (`remove-old-N` buttons), `hint`, and the build's `next`. The same name again changes nothing and says so.
   `plan` says the build's index plan for the old name was carried to the new one (`IndexPlans.carryOver`: its
-  changes, its confirmation where only the name changed, and its example), so save_xslt finds it (2026-12-11).
+  changes, its confirmation where only the name changed, and its example), so save_xslt finds it.
 * **Refuses**: a uuid that isn't an Elastic Index doc (a Lucene index is named by its doc: nothing to rename); a doc
   outside a build (`WriteGuard.checkInBuild`); a name Elasticsearch won't take (`lowercase letters, digits, '-',
   '_' and '.', not starting with '-', '_' or '+'; no wildcard, space or comma`); a pipeline whose index name is
@@ -11339,8 +11313,8 @@ destination index, for the cluster admin to apply. It follows the user's example
 component templates it is composed of (`ExampleTemplates.fromExample`): their settings and `composed_of`, the new
 index's own pattern, fields they map left as they map them, new fields mapped in their style for the type (keyword
 `ignore_above`, text sub-fields, date formats), and names unlike theirs reported to rename in the plan. An example
-given to it that reads as an index template is kept in the build (`IndexExamples.keepExampleOf`, decided by the user
-2026-12-06; seen in eval case 153: the call after the review, `reviewed=` with the example left out, asked the user
+given to it that reads as an index template is kept in the build (`IndexExamples.keepExampleOf`; otherwise
+the call after the review, `reviewed=` with the example left out, asks the user
 for it again), in the doc `draft_index_mapping` keeps one in (`<feed> - Example index template`), under the
 destination index's name, verbatim, with the component templates it composes as Dev Tools requests; the reply's
 `from_example` says where. Kept before the components are asked for or the template is checked, so a later call
@@ -11350,8 +11324,8 @@ yet is refused before anything is built or kept, as for `draft_index_mapping`; a
 and text that isn't a template is never kept. Given no example (or text that isn't a template), it follows the one
 kept in the build (when the plan was drafted, or given here before) for this index, never another index's. A
 template already agreed for this index and cluster (`KeptMapping.withAgreedTemplate`), with no example given or
-kept, answers the question (decided by the user 2026-12-06; seen in eval case 153: called again after the template
-was agreed, the user was asked for the example once more): no form and no `needs`, but `status: already_agreed`
+kept, answers the question (not asking the user for the example once more after the template
+was agreed): no form and no `needs`, but `status: already_agreed`
 with the template's name, `review_id` and `agreed_at`, and a hint pointing at `check_index_template reviewed=<id>`
 (`TemplateReviews.agreedFor` keeps its request for the session under that id), which checks it against what the
 pipeline writes now (its component templates found in the build, below) and, where the indexing XSLT changed
@@ -11360,10 +11334,10 @@ are kept, so code reverted to one of them needs no new agreement); a new one is 
 only if the user asks (`example_template=`, or `without_example=true`). Its feed isn't required, as nothing is
 asked for or kept. A template agreed for another index (renamed since) doesn't answer it. With neither an example
 nor an agreed template, nothing is built: the reply (`agreed: false`, `needs: example_template`) says to ask the user to paste one
-and end the turn, as a template handed out unagreed would be applied without the user's conventions (seen: a
-plan-only template committed to the cluster unagreed, and indexing still refused). Only `without_example=true`,
+and end the turn, as a template handed out unagreed would be applied without the user's conventions (otherwise a
+plan-only template may be committed to the cluster unagreed, with indexing still refused). Only `without_example=true`,
 when the user has said they have none, builds it from the plan alone. Where a form can be shown, the user is asked
-first (2026-12-05; seen in chat 211: asked in prose, the turn ended on the question): "Do you have an example index
+first (not in prose, where the turn would end on the question): "Do you have an example index
 template for this index?" with "No example: build it from the field plan" (built from the plan in the same call, as
 `without_example=true`) and "I'll paste one in the chat" (nothing built; the hint says they will paste it, the agent
 ends its turn and calls again with `example_template=`). Without forms, or where the form couldn't be shown
@@ -11375,14 +11349,14 @@ session's time limit for a long call. A template that doesn't fit (`self_check`)
 confirmation. One that fits goes to the agreement (`TemplateReviews.agree`): first a `needs_review` round whose
 `dev_tools` is shown in the chat (in Stroom AI by the chat itself, as a JSON code block with `from_example` or
 `notes`, `AiToolMessages.shownTable`, the model's copy holding a note that it was shown; another client's agent shows
-it; seen in testing: told to print it and call again without waiting, the agent called again, and the form asked
+it; otherwise, told to print it and call again without waiting, the agent calls again, and the form asks
 the user to confirm a template never shown), then, called again with `reviewed=<review_id>` in the same turn, a short
-form where the user confirms it (seen: an agent ended its turn after showing it, and the user committed the
-template before it was agreed). Agreed, it is kept with the pipeline (`KeptMapping.withAgreedTemplate`) with its
+form where the user confirms it (otherwise an agent may end its turn after showing it, and the user commit the
+template before it is agreed). Agreed, it is kept with the pipeline (`KeptMapping.withAgreedTemplate`) with its
 index, cluster, component names, the digest of the indexing XSLT, the time and the request; the reply reads which
 template applies to the index on the cluster (`on_cluster`, through the index's Elastic Index doc). Not yet on it, the
 reply carries the `commit-template` request, shown for the cluster admin to copy, and its hint has the agent end the
-turn with an `ask_user` form ("Committed, check it" / "Not yet"; decided by the user 2026-12-01); on "Committed,
+turn with an `ask_user` form ("Committed, check it" / "Not yet"); on "Committed,
 check it" the agent calls `check_index_template` with the review id, which reads the cluster again. Once it applies,
 the hint goes on to `create_processor_filter`. `create_processor_filter` refuses an Elasticsearch pipeline without an agreed template
 for its current index and code.
@@ -11404,15 +11378,15 @@ for its current index and code.
   Elasticsearch; Lucene fields are set with create_index_doc`); a pipeline that isn't an Elasticsearch indexing
   pipeline with an `indexName` (an example given earlier is for `draft_index_mapping`); an index other than the one
   the build's Elastic Index doc names (`rename_index` sets both); a template name that is the example's own or a
-  component's, as committed it would replace the sibling source's (seen in testing); `priority` below 0 or not a
+  component's, as committed it would replace the sibling source's; `priority` below 0 or not a
   whole number; streams that aren't Events, for a pipeline that isn't a discovery one; no Stepping permission;
   stepping that gives no documents; an `ecs@` component Elasticsearch doesn't have; a cancelled call
   (`Stepping was stopped: the call was cancelled.`).
 * **Notes**:
   * The template's name and pattern follow the pipeline's index name (`IndexingHelpers.templateTarget`): values the
-    name is built from (`{_suffix}`) are wildcards in the pattern and left out of the name (seen: a literal pattern
-    `ecs-windows{_suffix}v1*` matched no index). The pattern is the exact index name otherwise
-    (`["acme-events-v1"]`, not `acme-events-v1*`, which also covered `acme-events-v10`; asked for by the user), each
+    name is built from (`{_suffix}`) are wildcards in the pattern and left out of the name (a literal pattern
+    `ecs-windows{_suffix}v1*` would match no index). The pattern is the exact index name otherwise
+    (`["acme-events-v1"]`, not `acme-events-v1*`, which also covers `acme-events-v10`), each
     variable a `*` (`index-name-v1{_suffix}` to `["index-name-v1*"]`; `IndexNamePatterns`); a data stream's template
     matches the data stream's name. A template drafted from an Elastic Index doc's fields does the same.
   * An ECS plan's template composes `ecs@mappings` and leaves the standard ECS fields to it, with dynamic mapping
@@ -11424,20 +11398,20 @@ for its current index and code.
     own nomination wins over an exclusion.
   * A template already agreed for the same index, cluster, components and XSLT digest (any of the last 10 it was
     agreed for), its body equal as JSON with
-    sorted keys, stays agreed without another review (seen in Ask Stroom AI: a committed template checked again,
-    and the user asked to confirm it a second time).
+    sorted keys, stays agreed without another review (so a committed template checked again
+    isn't put to the user a second time).
   * The confirmation form is a few lines (name, patterns, priority, data stream, components, fields mapped, what
     unmapped fields do), bound to what was shown by its review id: with everything in it, a form ran to 2,000
     characters and the client declined it.
   * Cut short by the time limit, the check and any agreement go ahead on the documents stepped, and `stepped` says
     so.
 
-**Several feeding pipelines (2026-11-25).** The template merges every feeding pipeline's kept plan
+**Several feeding pipelines.** The template merges every feeding pipeline's kept plan
 (`FeedingPlanMerges`, a union of fields; `merged_plans` in the result); a type conflict between plans is refused
 naming the field and both pipelines. `check_index_template` warns of another pipeline's agreement under the same
 template name.
 
-**Dense vector fields (2026-11-27).** The example's `dense_vector` fields are kept as mapped (dims, similarity, index
+**Dense vector fields.** The example's `dense_vector` fields are kept as mapped (dims, similarity, index
 options), though the plan doesn't write them, and no planned field is named after one; `self_check` checks one as an
 array of numbers and never says to drop one the stepped documents don't write.
 
@@ -11463,9 +11437,9 @@ then confirmed, then kept. A compatible mapping is not agreed: the hint says to 
 as the example.
 
 Component templates it composes that weren't given, or remembered for the session, are found in the build before
-the user is asked for them (`IndexExamples.withKeptComponents`, decided by the user 2026-12-06; seen: in a new
+the user is asked for them (`IndexExamples.withKeptComponents`; otherwise, in a new
 session, `reviewed=` of a template agreed on component templates, as `propose_index_template`'s `already_agreed` reply
-says, asked the user for them again): first those kept with the index's example (`IndexExamples.keepExampleOf`, or
+says, asks the user for them again): first those kept with the index's example (`IndexExamples.keepExampleOf`, or
 when the plan was drafted), then those kept with the agreed template, whose agreement keeps each component it composes
 as a Dev Tools request (`component_requests`, beside the names in `component_templates`; `TemplateReviews.agree`).
 Only names the template composes are taken; one kept nowhere (or an agreement from before they were kept, names only)
@@ -11492,7 +11466,7 @@ example) the same way.
   an index other than the build's doc names; the kept example's own name; the same input, stepping and cancellation
   refusals as `propose_index_template`.
 * **Notes**: a template composing `ecs@mappings` that also maps the same ECS fields explicitly is noted as mapping
-  them twice (up to 30 named; seen in testing: asked to use `ecs@mappings`, the agent composed it and still mapped
+  them twice (up to 30 named; e.g. asked to use `ecs@mappings`, an agent composes it and still maps
   every ECS field).
 
 ### `verify_index`
@@ -11511,15 +11485,15 @@ columns; and a text pane on the selected row's record, with stepping and no extr
 Stroom's UI lays one out (sized panes, the config's own size, constraints, model version and time range): without
 them the search API ran the dashboard but the UI showed it empty. The build's verification dashboard of the index
 is reused whatever it was named (`verificationDashboard`: the one of that name, else a `-VERIFY` dashboard whose query
-is on the index; seen in chat 177: `<base> -VERIFY`, named by the agent, then `<base> V1-VERIFY`). The form lists every
-column, one per line, never cut (`Consent.Listed`; seen in chat 177: the list cut with "…"). An existing dashboard is laid out again
+is on the index; e.g. `<base> -VERIFY`, named by the agent, then `<base> V1-VERIFY`). The form lists every
+column, one per line, never cut (`Consent.Listed`; not cut with "…"). An existing dashboard is laid out again
 if needed, and its columns changed once the user confirms. The dashboard is the build's when the index is, or when
-`pipeline_uuid` is the build's own pipeline writing to it (seen in production: a new version's verification left no
+`pipeline_uuid` is the build's own pipeline writing to it (otherwise a new version's verification leaves no
 dashboard to promote); any other index is searched through an unsaved dashboard. The columns to suggest are the plan's
 own fields for the time, user, host, address, event type and outcome (`BuildFacts.suggestedColumns`, in build_status's
 `next`, said to be the index's own and that no name it lacks is offered; with no plan, the index's fields as
-describe_data_source lists them): chat 194's agent offered the user ECS `event.type`, which the plan didn't have (it
-had `event.code`), and lost a dozen calls over it.
+describe_data_source lists them): otherwise an agent may offer the user ECS `event.type`, which the plan doesn't have (it
+has `event.code`), and lose a dozen calls over it.
 
 Then the test searches (`IndexChecks.runTestSearches`), each of the sample's streams only and unsorted, as the
 index may hold millions of other documents (a check of the whole index answered for them, and sorting made Stroom
@@ -11534,22 +11508,22 @@ index searched over the same events (a whole stream by StreamId, a longer one by
 when the index finds as many (`expected`, `expected_from`); an `expected` given that differs is reported as the
 assertion's error (`assertion`), not the index's; an exact value no event holds fails, saying so. A check the Events
 can't count (a field the XSLT computes or Stroom writes, analysed text, a date, objects made distinct by a key,
-CONTAINS, MATCHES_REGEX) is `independent: false` and doesn't count towards `passed`. Seen in chat 177: the agent's
-asserted counts were wrong four times, then it took every expected count from the index itself and reran until
-23/23 passed. `expected_counts` says where the counts came from (given, without a kept plan). `findings` names the
+CONTAINS, MATCHES_REGEX) is `independent: false` and doesn't count towards `passed`. Otherwise an agent's
+asserted counts may be wrong several times, until it takes every expected count from the index itself and reruns until
+all pass. `expected_counts` says where the counts came from (given, without a kept plan). `findings` names the
 core fields of the convention (ECS `level: core`, and the time field) empty in more than half the events read, with
-their Events paths, for the user (seen in chat 177: event.action empty in 2,233 of 2,457 documents), and those of
+their Events paths, for the user (e.g. event.action empty in 2,233 of 2,457 documents), and those of
 an Elasticsearch index Stroom doesn't list however many events hold them (`not_in_index`: no document gave it a
-value, so it was never mapped; seen in chat 178); a mostly empty time field fails. A stream of more than 10,000 events is checked
-by its first and last 1,000 and none past its last (asked for by the user: a 100,000-record stream was counted
+value, so it was never mapped); a mostly empty time field fails. A stream of more than 10,000 events is checked
+by its first and last 1,000 and none past its last (otherwise a 100,000-record stream is counted
 seven times over); a count Stroom hadn't finished in time is unproven, not a failure. Given `pipeline_uuid`, each
 check's lowest-EventId hit is traced back to its record by stepping the pipeline at the hit's StreamId and EventId
 (record index EventId - 1), every hit of a stream in one stepping session (each in its own captured the stream
 again: verifying a long stream took over five minutes); the trace passes when the document there holds the value
 searched and is the hit's, matching on the hit's other columns when stepping numbers the record otherwise (stepped
-alone, every record was numbered 1). The stepped document is read as the XML version it declares (found testing awkward values,
-2026-11-18: an Elasticsearch indexing XSLT's XML 1.1 output holding `&#xc;` was read as XML 1.0, giving "no
-document", so the check failed). With `pipeline_uuid`, a field the pipeline's plan writes for these Events that
+alone, every record was numbered 1). The stepped document is read as the XML version it declares (otherwise
+an Elasticsearch indexing XSLT's XML 1.1 output holding `&#xc;` is read as XML 1.0, giving "no
+document", so the check fails). With `pipeline_uuid`, a field the pipeline's plan writes for these Events that
 the index lacks fails the run. On Elasticsearch, `dropped_fields` (`DroppedFields`, read through the core
 `ElasticIgnoredFields`, as the user) lists the fields Elasticsearch left unindexed in the streams' documents (their
 `_ignored`): each with how many documents dropped it, why (a type clash, a keyword past `ignore_above`, or a name past
@@ -11563,7 +11537,7 @@ streams are none of them deleted since (`BuildFacts.goneStreams`) or left out of
 (`BuildPlan.staleIndex`); one merely older than the feed's newest streams the plan lists still counts: after an Events reprocess the next step is
 a new processor filter on the indexing pipeline over the new Events (the index dropped first, as for any index the
 pipeline wrote to), an earlier filter counting only if it selects one of them by id (`BuildPlan.selectsAny`). A
-record made before the streams were kept still counts as done. Seen in testing: after a reprocess the plan said
+record made before the streams were kept still counts as done. Otherwise, after a reprocess the plan would say
 indexed, over an index of the Events it replaced. `checks=false`, when the user asks to skip verification, makes the dashboard and returns its link
 with no searches; nothing is marked verified.
 
@@ -11573,10 +11547,10 @@ with no searches; nothing is marked verified.
   conditions as a dashboard's, default EQUALS); `pipeline_uuid`; `checks` (default true).
 * **Returns**: `dashboard` (`uuid`, `name`, `saved`, `link` when saved, and the design), `passed`, `checks` (each
   with `check`, `pass`, `returned` or `parts`, `errors`, `sample`, `trace`, or `checked: earlier in this session`),
-  `failed` where `passed` is false (2026-11-23, chat 188: the checks that didn't pass, each without its `sample` and
+  `failed` where `passed` is false (the checks that didn't pass, each without its `sample` and
   `trace`, its `errors` the first 3 and how many more; among the parts a large result's stub gives in full, so the
-  failures reach Stroom AI's chat's model past its 4,000-character inline limit, which before showed the dashboard
-  and the first check, passing, and the agent read 130 lines of the saved result), `unfinished` and `next` when time
+  failures reach Stroom AI's chat's model past its 4,000-character inline limit, which otherwise shows only the dashboard
+  and the first check, passing, leaving the agent to read the saved result), `unfinished` and `next` when time
   ran out, `verified` (pipelines recorded), `dropped_fields` (Elasticsearch: `documents`, `documents_dropping`,
   `fields` each `field`, `documents`, `why`, `fix`; any `more`, `blocking`, `next`); or `checks_skipped`.
 * **Refuses**: `stream_ids` a build's pipeline made before its code last changed (`EventsFreshness`, naming the
@@ -11584,7 +11558,7 @@ with no searches; nothing is marked verified.
   `expected_documents` or `retries` not a whole number
   in range; malformed `exact` or `time_range`; a search with no field or a condition dashboards don't take; an
   index doc that can't be read; an Elasticsearch index that doesn't exist on its cluster (`ElasticIndexPresence`
-  says absent; 2026-12-09, seen: called before anything was indexed, failing with Elasticsearch's "no such index"),
+  says absent; called before anything was indexed, it would otherwise fail with Elasticsearch's "no such index"),
   saying nothing was indexed into it, the name the indexing pipeline (`pipeline_uuid`) writes to when it isn't the
   doc's, and that the indexing Error streams say why (a presence not known goes on to the searches); searches that would mislead (`MisleadingSearches`: on Elasticsearch, Stroom finds
   nothing for STARTS_WITH and CONTAINS, nor a wildcard on an ip field, nor a field it doesn't list, and IS_NULL /
@@ -11592,7 +11566,7 @@ with no searches; nothing is marked verified.
   another) / NOT_EQUALS `*`, by the index's field types, `searched_as` saying so; on Lucene, STARTS_WITH,
   ENDS_WITH, CONTAINS on a keyword and a range on a text field find nothing); a field no search finds (not indexed,
   not queryable, or not indexed by the agreed template); a column Stroom doesn't list for the index, with the field
-  an Events path became (seen in Ask Stroom AI: `EventSource.User.Id` chosen in place of `user.name`, verification
+  an Events path became (e.g. `EventSource.User.Id` chosen in place of `user.name`, verification
   passing with the column empty); `checks=false` for an index that isn't the build's; a cancelled call
   (`Verification was stopped: the call was cancelled.`).
 * **Notes**: it runs within the session's time limit for a long call: checks not reached are listed as
@@ -11601,7 +11575,7 @@ with no searches; nothing is marked verified.
   Without the Stepping permission each traced check fails with its reason. An exact value showing several values
   (`retry, timeout`) that finds nothing is explained, as the index holds each on its own.
 
-**Many feeds (2026-11-25).** `feeds_verified`: streams and records per source feed, `missing` for feeds
+**Many feeds.** `feeds_verified`: streams and records per source feed, `missing` for feeds
 with none; the -VERIFY dashboard's query has a StreamId OR term for the verified streams (up to 50).
 
 ## The build layer
@@ -11618,14 +11592,14 @@ with its mapping also carries `mcp-kept-mapping`.
 
 * `create(type, name, build, copyOf, ..., role)` makes an empty tagged document; `createFilled(...)` makes and fills
   one, deleting it again if filling fails. A name the build already has for the type is refused, naming the one there
-  (seen: after a long conversation was summarised, an agent made the same indexing pipeline twice).
+  (otherwise, after a long conversation is summarised, an agent may make the same indexing pipeline twice).
 * Before changing a document: `checkManaged` (it must be tagged `mcp-managed`, else "Make a new version of its pipeline
   in a build (copy_pipeline ...)"), `checkInBuild` (and in a build folder, which it returns: index docs and pipelines change only
   there, whatever their tags, as a doc moved out in Stroom keeps them) or `checkBuilt` (generated, promoted or not).
   Each refusal is a `ToolRefusal` and is audited (`access_denied`).
 * `createFolder` looks for a folder of the name first and uses it (Stroom allows twins under one parent), under a lock
   per parent and name. `resolveFolder(path)` gives the deepest existing folder and the names still to make, creating
-  nothing. `folderParts` takes `System / Feeds`, `System/Feeds/`, `/Feeds` and `Feeds` alike (seen: paths refused for
+  nothing. `folderParts` takes `System / Feeds`, `System/Feeds/`, `/Feeds` and `Feeds` alike (not refused for
   want of `System`). `buildOf`, `copyOf`, `folderContents`, `roleFolder`, `moveToRole`, `moveTo`, `copyTo`, `delete`,
   `tag`, `untag` and `removeBuildFolderIfEmpty` (counting every child, whoever may view it, as Stroom deletes a folder
   with everything in it) complete it.
@@ -11639,11 +11613,11 @@ fenced JSON (```` ```json build-record ````). It is `{"docs": {uuid: entry}}` wi
 `stepped`, `verified`, `validated` (lists of code digests), `stepped_streams`, `indexed_streams` (the streams the
 last passed verification searched: `indexedStreams`), `sample_files` and `user_samples`. `verifiedIndexingBesides`
 names a build's other pipelines that passed a verification, for `reprocess_streams`' hint.
-Since 2026-12-01 (decided by the user) an events pipeline's entry may hold `check_failed` (`code`, the fingerprint
+An events pipeline's entry may hold `check_failed` (`code`, the fingerprint
 digest, and `streams`: the last check_events that reported `ok: false`, cleared by one that passes; `checkFailed`
 holds only for the code saved now), and the record holds the build-level `index_plans` (the build's latest plan for
-each index, by index name) and `skipped_stages` (build_status skip_stage=), each read by any node. Since 2026-12-02
-the build-level `input_digests` holds, by output, the digest of each input it was made from (`InputDigests`; see
+each index, by index name) and `skipped_stages` (build_status skip_stage=), each read by any node.
+The build-level `input_digests` holds, by output, the digest of each input it was made from (`InputDigests`; see
 build_status).
 `recordPassed(pipeline, kind, draftCode, extra)` records a clean step (`STEPPED`), a passed verification (`VERIFIED`) or
 Events that passed `check_events` (`VALIDATED`), only for pipelines in a build. The digest is per element the pipeline
@@ -11666,19 +11640,18 @@ proposed)`, and `consent.changes(context)` gives every changed value (which `Bui
 run stops while the form waits and the same call is made again with the answer (a tool must be safe to re-run up to
 its question); over `/mcp` the call waits on the client's elicitation. No pending id is ever handed to the model to
 pass back, as a model holding one could approve its own call. A form closed or run out unanswered is "no answer yet,
-call again when the user is back", not a refusal (asked for by the user: an agent took a cancel for "did not agree").
+call again when the user is back", not a refusal (so an agent doesn't take a cancel for "did not agree").
 `consent.choose(...)` and `chooseEach(...)` ask the user to pick options. Forms are kept short: the message is cut to
 600 characters (each detail to 160) with the rest left to the chat, because a 2,000-character template confirmation
 was declined by the client as too long. A detail given as `Consent.Listed` is shown whole, one value per line, within
-1,500 characters, for what the user must see in full to agree to (a verification dashboard's columns: seen in chat
-177, cut with "…"). A choice form too large to show at all is not shown: `choose` returns empty
-and the agent asks in the chat (seen: a stand-ins form with a question for each of about 150
+1,500 characters, for what the user must see in full to agree to (a verification dashboard's columns, not
+cut with "…"). A choice form too large to show at all is not shown: `choose` returns empty
+and the agent asks in the chat (e.g. a stand-ins form with a question for each of about 150
 values, and a hand-edit question naming every field of a wide mapping); so does a form the client answers with an
 error. Either is kept for the session, by tool and question (two hours), so the next call, whatever its other
 arguments, takes the user's answer as the chat gave it: `takesChatAnswer(context, action, question)` is true where
 no form can be shown now or that question's form couldn't be, and `whyInChat` begins the tool's hint ("The form was
-too large to show (...)", "The client couldn't show the form") with the argument that takes the answer (decided by
-the user, 2026-11-18: tools build forms that fit; one that still can't be shown has its chat answer honoured on the
+too large to show (...)", "The client couldn't show the form") with the argument that takes the answer (tools build forms that fit; one that still can't be shown has its chat answer honoured on the
 next call, never a loop or a dead end). Forms are built to fit: `pick` asks many options as one multi-select (the
 scope's source types), `firstLines` gives a list in a message as its first five lines and "And N more (where)" with
 the whole list in the chat, and questions past `MAX_FIELDS` are asked the first 19 one by one and one for the
@@ -11686,16 +11659,16 @@ others (stand-ins, index clashes). `require` checks its form first: a yes/no fie
 characters (the message carries the summary); values to edit too many for one form are shown in the chat first (a
 refusal listing them, the values remembered for the session), and the same call made again with the same values asks
 one short confirmation bound to what was shown (a value to change is changed by the call's arguments, which shows
-them again; no argument is passed back, decided by the user 2026-12-12). A confirmation that still can't be shown
+them again; no argument is passed back). A confirmation that still can't be shown
 (or that the client couldn't show) is refused, saying why its form wasn't shown: a confirmation is given only in a
-form, never said in the chat, so the agent can't approve for the user (decided by the user, 2026-11-18). `Consent.reviewId(shown)` and `wasReviewed`
+form, never said in the chat, so the agent can't approve for the user. `Consent.reviewId(shown)` and `wasReviewed`
 bind a `needs_review` reply to what it showed (promotion layouts, index templates, records kept as Unknown). Every
 ask and answer is audited.
 
 A form put aside by a message the user sent in the chat instead of answering it (`McpElicitations.sentInstead`: a
 cancel carrying the message) tells the agent, as the call's result, "The user sent a message instead of answering
 '...': "...". Nothing was done. Reply to their message first. Don't call <tool> again until they've said what they
-want." (one wording, `McpElicitations.sentInsteadText`), never "closed or ran out" (decided by the user, 2026-11-19).
+want." (one wording, `McpElicitations.sentInsteadText`), never "closed or ran out".
 For a question or choice (`answer`, `choose`, `chooseEach`, `answerEach`, `pick`, `review`), the question is then
 answered in the chat: it is kept for the session as a form not shown is, so `takesChatAnswer` is true for it, the
 tool takes its argument as the user's answer, and a call without it is told to pass it (`whyInChat`: "The form isn't
@@ -11724,7 +11697,7 @@ the user is away from (nothing needing agreement is done unattended).
   a discovery, reference-only or CEF build, its survey, its sample's format (from the newest raw sample's head, else
   the survey; a converter isn't needed once the events pipeline reads the data with a JSON or XML parser).
   `plannedSteps(build)` leaves out what the build's kind doesn't need; `next.progress` doesn't count those.
-* **Starting from an existing pipeline** (2026-11-24): on existing data, before the build holds a translation, the
+* **Starting from an existing pipeline**: on existing data, before the build holds a translation, the
   `catalogue` step's call (`catalogue:offer`) says catalogue_event_types first asks the user how the build starts
   (`BuildFacts.existingTranslation`, `ExistingTranslations`). Once they choose the existing pipeline (the record's
   `start_from`), `catalogue` stays to do though the build holds its copy's translation, and its call follows the
@@ -11734,64 +11707,64 @@ the user is away from (nothing needing agreement is done unattended).
   instead leaves the plan as before.
 * A build on existing data does the events stage once it has the work for it: a translation pipeline, a survey, or a
   translation XSLT saved from its mapping. So with such an XSLT saved, with or without a survey first, the
-  translation step is `done` and `next` is the pipeline (seen in an end-to-end run: the XSLT was saved, the plan still
-  said to choose the work, `stream_meta`, and never reached the pipeline).
-* **Events freshness (decided by the user, 2026-12-01).** An Events stream is current when made after its
+  translation step is `done` and `next` is the pipeline (otherwise, with the XSLT saved, the plan would still
+  say to choose the work, `stream_meta`, and never reach the pipeline).
+* **Events freshness.** An Events stream is current when made after its
   pipeline's code last changed (`EventsFreshness.codeChange`: the code of the documents its code fingerprint covers,
-  the XSLTs it inherits from its templates and runs (a template's decoration step, 2026-12-02: a change to it left the
+  the XSLTs it inherits from its templates and runs (a template's decoration step: otherwise a change to it would leave the
   build's Events current), the pipeline's own elements and properties, and every XSLT their imports and includes
   pull in, `ImportClosure`);
   only a build's pipelines are judged. A save that changes no code (a description, the version history comment, a
   source notes link) is no change: the code's digest is kept in the pipeline's record entry with the time it was
   first seen (`code_since`), dated by the latest save when new or changed, and recorded only when the pipeline is
   processed (create_processor_filter, reprocess_streams: `EventsFreshness.recordCodeChange`), or when output is
-  found made at or after the code's latest save (`EventsFreshness.noteMade`, 2026-12-14: check_events and the other
+  found made at or after the code's latest save (`EventsFreshness.noteMade`: check_events and the other
   readers of Events, build_status, wait_for_processing; never for output made before it, which the code may not
   have made), so a later description-only write leaves its Events current. Code changed since is dated by its
-  latest save until output made by it is found or it is processed again. Code is compared as it bears on output
-  (2026-12-14): XSLTs and Data Splitters without comments, the XML declaration or whitespace-only text between
+  latest save until output made by it is found or it is processed again. Code is compared as it bears on output:
+  XSLTs and Data Splitters without comments, the XML declaration or whitespace-only text between
   tags (`SignificantCode`: kept inside `xsl:text` and in a document naming `xml:space`), an XML Fragment as
   written; the pipeline (with its templates) by its elements, links, reference loaders and properties, a Writer's
   or Destination's properties only where they name a document. `StroomBuildFacts.eventsStreams` gives only those as current, never falling back to older
   ones, with `staleRaw` (the raw streams whose Events are older and not made anew since): from the feed's newest 50
   Events streams, and from a query of their own for the Events each build pipeline made before its code last
-  changed (up to `OLD_EVENTS`, 1,000; found in a review, 2026-12-02, L-05: a feed filter's newer Events pushed the
-  old ones out of the newest 50, and `processed` was done while they were still there); `processed` is to do while
+  changed (up to `OLD_EVENTS`, 1,000; otherwise a feed filter's newer Events push the
+  old ones out of the newest 50, and `processed` is done while they are still there); `processed` is to do while
   any are, its call `reprocess_streams` over them (`processed:stale`), then check_events, then the documentation. A
   documented translation stepped again is told to reprocess and check before updating its documentation
   (`documentationAfterStep`). check_events refuses old Events; verify_index, propose_index_template and
   check_index_template refuse them (each records a verdict); evaluate_pipeline, draft_index_mapping and
   review_coverage say `old_events` (they only read). A failed check of the current code (`validated:failed`) sends
-  the build back to the translation; indexing is refused until a check passes (`IndexingHolds`). Seen in eval 142:
-  a TextConverter changed and the old Events were checked and documented as current.
-* **The catalogue once a translation exists (decided by the user, 2026-12-01).** A translation saved from a mapping
+  the build back to the translation; indexing is refused until a check passes (`IndexingHolds`). Otherwise,
+  after a TextConverter changes, the old Events may be checked and documented as current.
+* **The catalogue once a translation exists.** A translation saved from a mapping
   no longer makes `catalogue` "not needed": it is to do until catalogued (with `surveyed`, which the catalogue
   reads), and build_translation_xslt refuses a save into a build whose catalogue is to do (`uncatalogued`). A
   translation written by hand (no mapping), a copy being read back and a pipeline described in place keep their own
-  routes. Seen in eval 140: the catalogue skipped after three prompts.
+  routes. Otherwise the catalogue may be skipped.
 * `next` is the first step to do and **one** call that does it (`nextCall`), with the arguments the build already
   gives and `<...>` placeholders for the rest, plus `then`. One call rather than a list, because a small model given
-  several options deliberated until its context ran out. The call depends on how processing stands (a filter disabled
+  several options may deliberate until its context runs out. The call depends on how processing stands (a filter disabled
   or running, an indexing pipeline not yet stepped, a hand-edited XSLT, the next version of a feed already translated,
   survey locations, reference feeds not yet loaded).
 * `withNext(context, build, result)` adds `next` (with `if_missing`, telling a client that hides tools behind
-  `activate_*` groups how to find it: seen, 360 calls to made-up `activate_*` names), `done: false` until promotion,
+  `activate_*` groups how to find it, not by calls to made-up `activate_*` names), `done: false` until promotion,
   and `changed_by_user` with a note; a confirmation or review reply (a result with `status`) passes through untouched.
-  `nextFor(context, ref, result)` does the same for the build a document is in, when the call named none (seen: such
-  results carried no `next`, and the agent lost its place). The plan is advice: it never fails a write.
+  `nextFor(context, ref, result)` does the same for the build a document is in, when the call named none (otherwise such
+  results carry no `next`, and the agent loses its place). The plan is advice: it never fails a write.
 * `onboardingLabel(tool)` starts each step tool's description (`Onboarding step 5 of 15 (pipeline): `), so a client
   picking tools by similarity pulls the whole chain for an "onboard these logs" request. `TASK_LIST` asks the agent to
-  keep the plan in its task list and go on from stage to stage (seen: no task list, and a stop to report after each
+  keep the plan in its task list and go on from stage to stage (not without a task list, stopping to report after each
   stage); `HIDDEN_TOOLS` explains tools a client may hide.
 * `resolveBuild(context, build, tool)` gives the build a call names, else the one the session last worked on
   (`BuildMemory`: per session, a chat or an MCP session, in this node's memory, up to 10,000 sessions); a call it can't
   help is told to name the build. The stages the user said not to do (`skipStage`) are kept in the build's record
-  (`BuildFacts.skippedStages`), not in `BuildMemory` (decided by the user, 2026-12-01).
+  (`BuildFacts.skippedStages`), not in `BuildMemory`.
 
 **`CallProgress`** (`stroom-ai-impl`): `CallProgress.of(context).say(message)` for each stage of a long call, and
 `nowAndThen(message)` in its loops (at most every 5 seconds). There is one for the whole call, so `nowAndThen`
 counts from whatever was said last in it. Only `/mcp` sends the messages, to a client that asked for progress; it
-never fails the call. Asked for by the user: a survey of an index ran for minutes with nothing to show what it was
+never fails the call. Without it, a survey of an index can run for minutes with nothing to show what it is
 doing.
 
 **Over `/mcp`** (`McpTools`, `McpApprovals`): a call that changes something is refused at once for a client that
@@ -11819,15 +11792,15 @@ fragment wrapper (`FragmentWrappers`).
   `key=value` or `unknown text`), `records`, `fields` (each `field`, `fill_rate` (real values only: an empty
   value or a placeholder such as `-` isn't filled), `placeholder_rate` (when any), `type`, `examples`; types include
   `ip`, `integer`, `decimal`, `embedded json`, `embedded json after prefix`, `embedded xml` and `embedded xml after
-  prefix`, the XML types with a `note` to keep the field whole and read it in the translation through xml_fields; one that reads as a document, `HeldMarkup`, told to keep it as one Data value, 2026-11-22), `suggested_parser`, and what the format
+  prefix`, the XML types with a `note` to keep the field whole and read it in the translation through xml_fields; one that reads as a document, `HeldMarkup`, told to keep it as one Data value), `suggested_parser`, and what the format
   needs (`text_converter`, `parser_properties`, `xslt_input`, `delimiter`, `has_header`, `columns`, `malformed_lines`,
   `note`). Up to 200 records a sample are profiled. Lines that are not records are named from up to 5,000 lines (a JSON
   line cut short, a CSV row short of columns or with an unclosed quote, a key=value line with no pairs, or one the
   inferred key=value split wouldn't parse (over the first 500,000 characters), as build_data_splitter infers it:
-  text around its pairs it doesn't read, such as `[Remote ip = 10.1.2.3]`, 2026-12-02, said early rather than first
+  text around its pairs it doesn't read, such as `[Remote ip = 10.1.2.3]`, said early rather than first
   at build_data_splitter's dry run, which refuses to save over it); a key=value
   line's fields are the pairs the pair scanner reads that a Data Splitter splits (`key=value`, a key's first value; a
-  single-quoted value's pairs in its place; 2026-12-02); a file mostly
+  single-quoted value's pairs in its place); a file mostly
   of JSON lines is still JSON lines, read through a Data Splitter with `json_fields`, as Stroom's JSONParser stops at
   the first bad line. Kubernetes CRI logs get `record_end`. Several files are profiled together with `files` and
   `differences`. Text that starts as JSON and doesn't parse is refused with where and why.
@@ -11839,8 +11812,8 @@ fragment wrapper (`FragmentWrappers`).
   (`long_strings_note`: the choice, whole or cut, is the user's, which `draft_translation_mapping` asks and records
   (`long_values`); raise `jsonParser.stringTruncateLength` or cap the field in the mapping, leave `maxStringLength`
   alone; `nul_strings_note`: `transform: strip_control`), which `draft_translation_mapping` adds to its `notes`
-  (replaced by the choice once made: `askNote`, `wholeNote`, `cutNote`). Seen: audit mail bodies of 20,000 to 46,000 characters cut with a Warning, the agent lowering
-  `maxStringLength` instead (every body an Error), and NULs in them leaving `&nbsp;` and a form feed unescaped
+  (replaced by the choice once made: `askNote`, `wholeNote`, `cutNote`). Otherwise, e.g., audit mail bodies of 20,000 to 46,000 characters are cut with a Warning, an agent may lower
+  `maxStringLength` instead (every body an Error), and NULs in them leave `&nbsp;` and a form feed unescaped
   in the Events streams. The pipeline's own `stringTruncateLength` is not read: the draft has no pipeline.
 * **`TimePatterns`**: a `stroom:format-date` pattern inferred from a value, read left to right into pattern letters,
   and any pattern (inferred or the model's) turned back into a regex and tried on the sample's values before the XSLT
@@ -11861,28 +11834,28 @@ fragment wrapper (`FragmentWrappers`).
   is one whole JSON object has its fields as its view (`RecordSplitter`) and is signed as a JSON line (`fields:`), and
   one that ends in a JSON object after a text prefix (a time and level, a syslog header) is signed by that object's
   fields (`json:`, the prefix left out, as a message field's JSON is), so a kind field such as `logger_name` in them
-  tells their kinds apart (2026-12-03: a PEGA feed's JSON lines, every one with as many keys masked as one text, its
+  tells their kinds apart (otherwise a feed's JSON lines, every one with as many keys masked as one text, have their
   `logger_name` never a kind field). Where no kind field is chosen (an aggregated feed's kinds told within its source
   types, or none chosen yet), a field signed by its name alone is no kind field where its value is a record's own (an
   address, a UUID or long hex number, a time, a number of 10 to 13 digits: `KindFields.ownValue`), nor once its values
   over the records read are each a record's own (nine in ten different over 50 records or more, or more than 64
   different in fewer than twice as many records: `KindFields.valuesPerRecord`); the shapes signed by it so far are
-  merged, and the survey keeps it in `not_kind_fields` so no later call signs by it (2026-12-05, chat 211: a Teams
-  message id beside `Operation`, 252 kinds of one record each).
+  merged, and the survey keeps it in `not_kind_fields` so no later call signs by it (otherwise e.g. a Teams
+  message id beside `Operation` gives 252 kinds of one record each).
 * **`SurveyDoc`** and **`FeedSampling`**: the survey doc (counts, shares, streams, examples' locations, then a
   a `Kind values` section listing every value of each kind field with its records, commonest first (`KindValues`,
   over the doc's shapes: survey_feed's reply shows only the commonest), then a fenced JSON state block: `feed`,
   `format`, `time_range`, `streams_read`, `saturated`, `surveys`, `shapes` (each a kind, by its key, with its field
-  blocks' records, examples with their blocks and `uncovered`), `field_blocks`, `fields_untracked`, `handling`; since
-  2026-12-15 a `Fields of each kind` and a `Field blocks` section too) and the sampling helpers (`pickSpread`, `keep`, `hint`, `charsetEntry`, and the limits `SURVEY_STREAMS`
+  blocks' records, examples with their blocks and `uncovered`), `field_blocks`, `fields_untracked`, `handling`; and
+  a `Fields of each kind` and a `Field blocks` section too) and the sampling helpers (`pickSpread`, `keep`, `hint`, `charsetEntry`, and the limits `SURVEY_STREAMS`
   10, `FEED_CHARS` 250,000, `SAMPLE_CHARS` 2,000,000, `FEED_RECORDS` 1,000, `SAMPLE_RECORDS` 10,000). Example records
   are kept once, in the state block (the Examples section lists each kind's key and its examples' locations,
   `stream:part:record`), and a JSON record's long free-text values are cut to their first 24 characters and
   `… [cut from N characters]` (`ExampleValues`: a string past 60 characters of six words or more, markup aside, not
   structured data a string holds such as JSON, syslog, key=value pairs that are more than one word in five, or XML
   that is mostly elements); the example
-  then carries `values_cut`, and examples kept whole before are cut at the next survey (2026-12-05, chat 211: a 1 MB
-  doc, every example twice, mail and Teams bodies copied whole). A tool needing a whole record reads it from the
+  then carries `values_cut`, and examples kept whole before are cut at the next survey (otherwise a doc can reach 1 MB,
+  every example twice, mail and Teams bodies copied whole). A tool needing a whole record reads it from the
   stream at its location; `SurveyExamples` takes a cut example's record as held by the sample's text by its location,
   not its text. The Kinds of event table's Kind column shows the kind's key (its kind values; a
   field signature's fields not every kind has, then its message's shape). A state keeps at most 1,500,000 characters of
@@ -11901,7 +11874,7 @@ fragment wrapper (`FragmentWrappers`).
 * **`SplitterSpec`**, **`SplitterDryRun`** and **`StroomSplitterRun`**: how a record divides into named fields
   (delimited, regex, key_value, syslog, cef, fields), run on the sample as the generated Data Splitter would, with
   Java regexes as Data Splitter runs them; and the same converter run by Stroom's own DSParser, as the dry run differs
-  from Stroom where it hasn't followed it (seen: records over the read buffer lost in processing, cells Stroom trims).
+  from Stroom where it hasn't followed it (e.g. records over the read buffer lost in processing, cells Stroom trims).
 * **`DelimitedText`**, **`ToolJson`**, **`XmlTree`**: delimited text (cells split as the generated Data Splitter splits them: a quote
   opens a quoted stretch wherever it is, a doubled quote stays doubled; a sniffer guesses the delimiter and header; no
   field length limit),
@@ -11919,8 +11892,8 @@ fragment wrapper (`FragmentWrappers`).
   addresses, numbers, times or booleans (a misfit). A misfit is asked only where the destination would refuse it:
   callers name the fields whose destination takes any text (`LocalCheck.placeholders` from the schema: a Data Value,
   or a string leaf with no pattern or enumeration; `draft_index_mapping` from the plan: `FieldPlans.takesText`, keyword
-  and text), and among numbers a misfit holding a digit is data (`146.0.0.0`, `D02`). Seen: W3C logs' `-` for a missing address went into an Elasticsearch ip field,
-  which refused every document holding it. Used by the translation draft's local check and by `draft_index_mapping`
+  and text), and among numbers a misfit holding a digit is data (`146.0.0.0`, `D02`). Otherwise, e.g., W3C logs' `-` for a missing address goes into an Elasticsearch ip field,
+  which refuses every document holding it. Used by the translation draft's local check and by `draft_index_mapping`
   (its stand-in questions, through `PlaceholderChoices`), not by the tools above.
 
 Raw stream text is read through the stream store (`StreamReader.readHead`, `readWindows`, `cachedRawText`,
@@ -11952,9 +11925,9 @@ longest text is given, its field not); that value still
 reaches profile_sample's and the draft's `long_strings` warning (`JsonStringValues.addSkipped`), so the JSONParser's
 cut of it isn't lost. A part ending inside its last event drops it and says so; a sample cut short by the call's
 time isn't kept in `StreamReader`'s cache, so a later call reads the part again; a part whose every line is too long
-is read from its start instead (a one-line object wrapping its records). Seen in user testing: an OpenWebUI audit
-stream of 787 newline-free JSON arrays (67 MB), its parts read to 100,000 characters, cut inside a `\u` escape, and
-every sampling tool refused the sample as "isn't valid JSON". Text still cut at a read limit (a client's, or a head)
+is read from its start instead (a one-line object wrapping its records). Otherwise an audit
+stream of 787 newline-free JSON arrays (67 MB), its parts read to 100,000 characters, is cut inside a `\u` escape, and
+every sampling tool refuses the sample as "isn't valid JSON". Text still cut at a read limit (a client's, or a head)
 is said to be cut, never invalid: `SampleProfiler` tells a cut from invalid JSON (`JsonCut`: it ends open, no wrong
 escape before the end, the parse failing in its last record), "cut at the read limit (N characters) inside its first
 record" when no record is whole, and `RecordSplitter.Chunk.note` says where a JSON array's split stopped.
@@ -11994,7 +11967,7 @@ The checks `check_xslt`, `check_events`, the translation build and the stepping 
   choice's members are alternatives only when neither it nor anything around it repeats: in 4.x, View's, Move's
   Source's and Authorise's objects are a choice of elements each maxOccurs 1 inside `MultiObjectGroup` with maxOccurs
   unbounded, so several Folders, or an Object and a Folder, go in one View (3.x has the choice itself unbounded).
-  A choice's branch is one member or a sequence of several (`Child.branch`, 2026-12-10): only members of different
+  A choice's branch is one member or a sequence of several (`Child.branch`): only members of different
   branches are alternatives (`Child.excludes`), so 3.0.0-3.4.2 EventSource's Device, Client and Server go together
   and none goes with Door, and Location's Rack and Position go together and neither goes with Desk (every version). A
   member keeps its required-ness within its branch (`Child.requiredInBranch`: Device, minOccurs 1, where its branch
@@ -12025,8 +11998,8 @@ The checks `check_xslt`, `check_events`, the translation build and the stepping 
   is rebuilt as the pipeline's parser presents it (JSONParser map/string elements, Data Splitter `records:2`, or the
   XML record) and evaluated with `LockedSaxon`. Expressions needing Stroom (`stroom:` functions) or variables are not
   evaluated. An xpath without `repeat` that gives several values in a sample record is warned of, as the element is
-  written once with the values joined (seen: an agent dropped `repeat: true` from a mentions entry, the mentions came
-  out joined in one Data, and it took that for something the generator can't do and wrote the XSLT by hand).
+  written once with the values joined (otherwise an agent that drops `repeat: true` from a mentions entry gets the mentions
+  joined in one Data, and may take that for something the generator can't do and write the XSLT by hand).
 * **`LockedSaxon`**: the locked-down Saxon processor used for XPath on samples. See the safety rules below.
 * **`XmlTrees`**: reads XML text as namespace-aware DOM trees; a DOCTYPE is refused and nothing outside the text is
   loaded. `XmlTrees.XSL` is the one XSLT namespace constant.
@@ -12103,10 +12076,10 @@ whatever tool is calling.
   a million (`REGEX_BACKTRACKING_LIMIT`, Saxon's default being ten million) for what Java can't read and for
   `matches()` in an agent's xpath. Search patterns (literal unless a regex is asked for) are at most 200 characters
   (`MAX_PATTERN_LENGTH`).
-* **Regexes over sample and event values hear the Stop** (2026-12-08): the pair reader (`PairScanner`), held text
+* **Regexes over sample and event values hear the Stop**: the pair reader (`PairScanner`), held text
   (`HeldText`), the draft's pair and tail extracts and timeline role conditions read through a
   `DeadlineCharSequence`, so the chat's Stop and the call's time limit end them. Why: built-in tools run on the
-  chat's thread and stop only at such checks; a catalogue call's occurrence regex ran for over an hour, deaf to
+  chat's thread and stop only at such checks; otherwise a catalogue call's occurrence regex can run for over an hour, deaf to
   Stop.
 * **Reading a stream's text needs View Data**, checked by `StreamReader` itself (raw text, its cache, and Error
   streams), whatever the caller checked. Why: Stroom's stream store checks only the feed. Without it,
@@ -12136,15 +12109,15 @@ pipeline would, in `stroom-ai-impl`:
   text whose keys are the record's fields with the same values (`pairsAlreadyRead`), and a body's text whose pair
   values the body's own named parts hold, whatever they are named (`pairsReadByBody`; the parts from a spec's regex
   body, or from a saved Data Splitter's `<group value="$n">` beside the `<data value="$n">` it reads, `SplitterBodies`,
-  so catalogue_event_types reading the build's saved splitter reads alike; eval case 07 on Haiku,
-  2026-12-06: a sudo message's `TTY=`, `PWD=`, `USER=` and `COMMAND=`, read by the body as `tty`, `pwd`, `run_as` and
-  `command`, were read again as `TTY_2` ... `COMMAND_2`, every value written as Data twice). A pair whose value no
+  so catalogue_event_types reading the build's saved splitter reads alike; otherwise e.g.
+  a sudo message's `TTY=`, `PWD=`, `USER=` and `COMMAND=`, read by the body as `tty`, `pwd`, `run_as` and
+  `command`, are read again as `TTY_2` ... `COMMAND_2`, every value written as Data twice). A pair whose value no
   field holds (a part named like a header field, the header's value kept) is still read from the text. The field homes are the
-  generator's `FieldHomes`. Each rule's Data carries only the remaining fields its own records hold (`held`; seen:
-  every rule given the whole rest, 23 SecretServer rules each with the same 63 Data entries, kept by the agent beside
+  generator's `FieldHomes`. Each rule's Data carries only the remaining fields its own records hold (`held`; not
+  every rule given the whole rest, e.g. 23 rules each with the same 63 Data entries, kept by the agent beside
   the elements it then mapped them to). The notes say which field reads as each event's message, so it goes to the
-  event's Description, or, if there is none, which free-text field may be it (`descriptionNote`; seen in eval cases
-  22, 23 and 42, with neither said: the message, a CEF msg or a ticket's comment, went into a Document's Description
+  event's Description, or, if there is none, which free-text field may be it (`descriptionNote`; with neither
+  said, the message, a CEF msg or a ticket's comment, may go into a Document's Description
   or a Data entry).
 * **`LocalCheck`**: reads the sample into records as the pipeline's parser would (`sampleRecords`: JSON keys with
   dots, Data Splitter names through the spec's dry run, XML paths by local name; a record is a map, or an
@@ -12154,42 +12127,40 @@ pipeline would, in `stroom-ai-impl`:
   usual stand-in such as `-`, `N/A` or `null`, or in a field of addresses, numbers, times or booleans a short
   value not of that kind), `dataNotHeld`, `requiredLeftEmpty`, `traits`, `valueOf`. A condition's `matches` and an
   extraction's regex run with Java's regex engine, as Stroom's XSLT runs them. A JSON value that isn't text (a
-  number) is read as its text. Every record of the sample is read, not the first 200 (seen in production: a VPN
-  rule's keys first appeared at the 557th of 3,933 records, and the check said they matched nothing). An
+  number) is read as its text. Every record of the sample is read, not the first 200 (otherwise, e.g., a VPN
+  rule's keys first appearing at the 557th of 3,933 records would be said to match nothing). An
   extraction reading an xpath (XML input) is first checked against the first 200 record documents
   (`XPathChecks.MAX_SOURCE_DOCUMENTS`); one whose regex matches none of them is checked against all of them
-  before it is called a problem; if the check's time runs out before the rest, it is a warning (seen in the agent
-  eval, case 36: a SecretServer export's folder and permission keys, first held after the 200th of 1,000
-  records, refused, and the agent then saved with an empty sample to get past them). It also
+  before it is called a problem; if the check's time runs out before the rest, it is a warning (otherwise, e.g.,
+  an export's folder and permission keys, first held after the 200th of 1,000
+  records, are refused, and the agent may save with an empty sample to get past them). It also
   reports:
-  * a TypeId the same for different event types (`sharedTypeIds`), as a problem, not a warning (seen as a
-    warning: two runs left TypeId the category alone, 'User' for logons, logoffs and lockouts, the warning one among
-    many);
+  * a TypeId the same for different event types (`sharedTypeIds`), as a problem, not a warning (as a
+    warning it may be missed among many, leaving TypeId the category alone, 'User' for logons, logoffs and lockouts);
   * required elements a rule writes only when their inputs have a value, whose inputs are empty in its records
-    (`requiredLeftEmpty`; seen: the schema's error named the element after the one left out, read as Data in the
-    wrong place, two rounds of stepping before the Command entry got a default). EventTime left empty is said once
-    for every rule leaving it so, first and loudly, never with the advice of a default (decided by the user
-    2026-12-11, a SAP onboarding test; `time_fallback` stays for times that don't parse): `EventTime is empty in N of
+    (`requiredLeftEmpty`; otherwise the schema's error names the element after the one left out, read as Data in the
+    wrong place, and rounds of stepping go by before the entry gets a default). EventTime left empty is said once
+    for every rule leaving it so, first and loudly, never with the advice of a default (`time_fallback` stays for times that don't parse): `EventTime is empty in N of
     the M sample records its rules take (rules A (n), B (m))`, the fields of those records whose values look like a
     date or time (`TimePatterns.inferTimePattern`, the first five, most held first), and that the stream's received
     or created time is only the user's choice, through draft_translation_mapping's `time_source` (`TimeSources`,
     its question 'Some records have no time of their own'). The elements every record of their
     rule fills (`requiredFilled`) are dropped from the generator's warning that they may be left out, which then names
-    only what the sample says nothing of (seen in chat 185: kept, the agent asked the user and put 'Unknown' in
+    only what the sample says nothing of (otherwise the agent may ask the user and put 'Unknown' in
     each). Rules' warnings alike are merged, an element only some rules name followed by `(element: rule1, rule2
     only)`;
-  * Data entries reading fields none of the rule's records hold, as a warning (`dataNotHeld`; seen: a SecretServer
+  * Data entries reading fields none of the rule's records hold, as a warning (`dataNotHeld`; e.g. a
     launch rule's rpc_account, target and duration_ms, in none of its records), naming the rules whose sample records
-    do hold each, with how many, where any does (chat 194: step_sample's "in 59 records no rule reads" and this
-    warning, of different records, were taken for a contradiction);
+    do hold each, with how many, where any does (so step_sample's "in 59 records no rule reads" and this
+    warning, of different records, aren't taken for a contradiction);
   * value maps none of whose keys is a value the records give the field, so every record gets the default or nothing,
-    as a warning naming the keys and the values held (`mapKeysNotHeld`; seen in testing: iptables' `PROTO=TCP`
-    mapped by protocol number, 6, 17 and 1, so every dropped packet's TransportProtocol was Other);
+    as a warning naming the keys and the values held (`mapKeysNotHeld`; e.g. iptables' `PROTO=TCP`
+    mapped by protocol number, 6, 17 and 1, so every dropped packet's TransportProtocol is Other);
   * fields mapped as they are into a user's Id whose sample values are domain-qualified, pointing to `strip_domain`
-    (`domainQualifiedIds`; seen in eval cases 35, 36 and 43: the domain kept in every Id).
+    (`domainQualifiedIds`; not the domain kept in every Id).
 
   Schema values (`checkSchemaValues`) are checked on what the mapping's extractions give as well as the record's own
-  fields (seen: SecretServer's fields, read from its message's key/value pairs, were never checked). Where a field's
+  fields (otherwise fields read from a message's key/value pairs are never checked). Where a field's
   values fit the schema's once lower- or upper-cased, it names the entry transform to give (`transform: lower` or
   `upper`) rather than only saying to map the values that fit.
 * **`ActionRules`**: the action elements a sample's own values show, as rules (`actionRules`, `described`, `read`,
@@ -12226,13 +12197,13 @@ A field name that is a function call (`extract(EventData/Data, '...')`, `lower-c
 (`MappingFacts.functionCall`), in an entry's `field`, `any_of` and `join` (`FieldMapping`) and a condition's `field`
 (`Condition`), so every tool reading a mapping refuses it. A name that is a word and one bare word in parentheses
 with nothing after, whose first word is no XPath function, kind test, constructor or text function, is a field's
-name (2026-12-06, Haiku eval case 39: the W3C extended log format's `cs(Referer)`, `rs(Content-Type)` and
-`cs(User-Agent)`, Data Splitter's field names as the header gives them, were refused in draft_translation_mapping's
+name (e.g. the W3C extended log format's `cs(Referer)`, `rs(Content-Type)` and
+`cs(User-Agent)`, Data Splitter's field names as the header gives them, not refused in draft_translation_mapping's
 own mapping); the sample check refuses such a name that no record has, as an expression (a made-up `lower(x)`).
 
 **Conditions and the catch-all** (`Condition`, `EventRule`; DESIGN.md, Event type catalogue, Contracts). A rule's
 `when` is an AND of conditions, each a `field` (or `xpath`) and exactly one test: `equals`, `one_of`, `matches`,
-`present`, `in_dictionary`, and since 2026-11-19 `starts_with` and `contains` (exact, case-sensitive, over the decoded
+`present`, `in_dictionary`, `starts_with` and `contains` (exact, case-sensitive, over the decoded
 value, written as XPath's `starts-with()` and `contains()`, cheap on long values); `not: true` for the test not to
 hold (a missing field makes it hold, as XPath's `not(f = 'x')`; refused with `present`, which says it with
 `present: false`). Over a JSON array field `equals`, `one_of`, `starts_with`, `contains` and `matches` hold when any
@@ -12276,19 +12247,19 @@ log a warning naming the record (`RenderXslt`): placeholders left unfilled, set 
 mask; a key a map lacks is Stroom's own lookup warning. `RenderXslt` writes the functions only when the mapping uses
 them, so other XSLTs are unchanged to the byte.
 
-**A length cap** (`max_length`, 2026-11-21): an entry's value cut to that many characters after any transform,
+**A length cap** (`max_length`): an entry's value cut to that many characters after any transform,
 `substring(…, 1, N)` round the transformed first value (`XPathText.capText`, from `XsltGenerator.scalar`), for every
 input kind and inside groups and `repeat` loops alike. A positive whole number; refused with `value`, `map`,
 `time_format`, `fill_template` and `mask_names`, and on a group entry as its other conversions are. The documentation
-says it beside the transform (`` `body` (strip_control, first 4000 characters) ``). Asked for in chat 182: the
-`long_strings_note` told the agent to cap a long JSON body with an xpath, which it wrote as
-`substring(event.Body.Content, 1, 10000)`, selecting nothing for JSON input; the note now names `max_length`, and says
+says it beside the transform (`` `body` (strip_control, first 4000 characters) ``). Without it, the
+`long_strings_note` would tell the agent to cap a long JSON body with an xpath, such as
+`substring(event.Body.Content, 1, 10000)`, selecting nothing for JSON input; the note names `max_length`, and says
 the JSONParser still cuts (and warns) at its `stringTruncateLength` first. `rebuild_mapping` reads the cap back
 (`ReadIdioms.capped`, by the `max length` shape): the entry it cuts, with its `max_length`, for a plain, transformed,
-defaulted, repeated or group-item entry, so mapping → XSLT → rebuild gives the same mapping (2026-11-22; it was read
-as an xpath before).
+defaulted, repeated or group-item entry, so mapping → XSLT → rebuild gives the same mapping (not
+an xpath).
 
-**`clean`** (a transform, 2026-11-22): control characters out (all but tab, new line and CR, and U+FFFD, as
+**`clean`** (a transform): control characters out (all but tab, new line and CR, and U+FFFD, as
 `HeldText.CONTROL`), then `trim` (`normalize-space`, which makes tab, new line and CR spaces): a value as the tools
 read it, which a source type group's `source-type` function tells its source type by. Unlike `strip_control`, an
 ANSI colour code keeps its parameters (`ESC[1m` gives `[1m`), as the tools' reading does. Written for the per-source
@@ -12304,9 +12275,9 @@ elements use is the XSLT's own `xsl:function` (`style.function_min_uses`, 2); a 
 variable of its non-blank values declared just before its first use (`style.variables`); value maps shared or long
 are `xsl:map` variables read with `?`. An entry reading one field through a `map` with a `default` has the field's
 raw value written beside it as Data, named after the field (`LogonType`), in every event, unless the mapping
-already writes the field or a Data of that name (`MappedCodes`, decided by the user 2026-12-02, eval case 137:
-LogonType 5 written as Other, the 5 lost). A code mapped inside EventDetail is Data of its rule's action element; one
-mapped elsewhere is Data of the nearest ancestor of its element the schema gives a Data (2026-12-03: a code mapped at
+already writes the field or a Data of that name (`MappedCodes`; otherwise e.g.
+LogonType 5 is written as Other, the 5 lost). A code mapped inside EventDetail is Data of its rule's action element; one
+mapped elsewhere is Data of the nearest ancestor of its element the schema gives a Data (e.g. a code mapped at
 EventSource/System/Environment is `EventSource/System/Data` in 4.1.0, `EventSource/Data` in 3.5.2), written once in
 the common entries for a common entry (in each other rule instead where some rule writes the code itself, so no
 event carries it twice); where no ancestor below Event takes a Data, it is not kept. `build_translation_xslt`'s sample check and
@@ -12334,24 +12305,23 @@ pattern letters, an xpath reading `$name` for an extract's name (it wouldn't com
 tools don't run or save it"), and an xpath Stroom's Saxon can't run (`StroomXPath`). Stroom runs Saxon-HE 9.9: XPath
 3.1 and XSLT 3.0, but no higher-order functions, so inline functions, function references (`upper-case#1`),
 functions that take a function (`fold-left`, `for-each`, `filter`, `sort` with a key) and string constructors fail to
-compile, Saxon saying they need Saxon-PE. This was checked case by case against Stroom's own Saxon (seen: `fold-left`
-with an inline function passed as valid XPath and was refused by Stroom). `XsltCompileCheck` says the same in
+compile, Saxon saying they need Saxon-PE. This was checked case by case against Stroom's own Saxon (a `fold-left`
+with an inline function passes as valid XPath and is refused by Stroom). `XsltCompileCheck` says the same in
 Stroom's terms when the compile fails. An extraction's regex is compiled by `XPathRegex` with Saxon's own regex
 engine, in XPath's dialect, as the generated XSLT's `analyze-string()` compiles it: one that doesn't compile is a
 problem, with Saxon's reason, so `\p{L}+` is accepted and lookahead, named groups and inline flags are refused. Its
 capture groups are counted from it (every `(` outside a character class that isn't escaped or `(?:`). One that
 matches the empty text (`^(.*)$`, every part optional) is a problem too (`XPathRegex.matchesEmpty`): Saxon's
 `analyze-string()` refuses it (FORX0003) for every record it reads, whatever the text, and in Stroom each such record
-stopped with a fatal error and the schema validator failed every record after (seen in TestE2eMixedLines,
-2026-12-02, from the draft's prose regex).
+stops with a fatal error and the schema validator fails every record after (as from a draft's prose regex).
 `TestXPathRegex` pins both; the reader counts groups the same way.
 
 A rule no record can reach is a problem too: an earlier rule's conditions take every record it could (told from the
-conditions alone, so a sample with none of a kind doesn't hide it; seen in testing: a draft's `user_logon`, for Login
-or Login Failed, kept above the agent's own `user_login` and `user_login_failed`, which then never wrote an event,
-and the documentation said "none in the sample" of them). A field a rule writes as it is both to an element and as
-Data is a warning, as a copy may be kept on purpose (seen in testing: `item_id` as View/Object/Id and as Data in 13
-SecretServer rules, the drafted Data kept beside the elements the agent mapped); a TypeId joining fields is left out
+conditions alone, so a sample with none of a kind doesn't hide it; e.g. a draft's `user_logon`, for Login
+or Login Failed, kept above the agent's own `user_login` and `user_login_failed`, which then never write an event,
+and the documentation says "none in the sample" of them). A field a rule writes as it is both to an element and as
+Data is a warning, as a copy may be kept on purpose (e.g. `item_id` as View/Object/Id and as Data in 13
+rules, the drafted Data kept beside the elements the agent mapped); a TypeId joining fields is left out
 (`EventTrees.writtenTwice`, `checkReachable`).
 
 What the generated XSLT does at run time that other tools rely on:
@@ -12398,7 +12368,7 @@ gives `mapping` (null if it doesn't validate), `reused`, `added`, `removed`, `ra
 than a `select`), which rebuild_mapping and the hand-edit gate act on. The record-number read and `stroom:log`
 calls are known and not reported as unread. An XSLT with no template matching its input is refused ("there is
 nothing to read"). One written by hand is laid out as the generator's first (`HandLayouts`, see rebuild_mapping). The reader also knows the time conversions earlier generators wrote (a seconds' fraction
-truncated; before 2026-10-24, digits finer than a millisecond rounded rather than cut), so an XSLT saved then still
+truncated; in older generators, digits finer than a millisecond rounded rather than cut), so an XSLT saved by them still
 reads as its format. A reading's maps (`XsltReading`, `RuleReading`, `LeafReading`, `SharedCall`) and the entries
 `ReadIdioms` builds have their keys in a fixed order, which the reader fixtures digest (`TestXsltReaderCases`).
 `RebuiltMapping.summary` is what rebuild_mapping reports: `entries_kept`, then `entries_new`, `entries_removed`,
@@ -12417,18 +12387,18 @@ the whole mapping (or index plan): a rule changed by name (each key given replac
 changed entry by entry by path and Data name, as common entries are; `"replace": true` replaces it whole), a common
 entry by its path (and Data name), an extract entry by the fields it extracts (`names`), any other key whole,
 `{"remove": true}` to remove a rule or an entry. A change naming no rule of the mapping that removes entries is
-refused, naming the rule that writes that event type where one does (seen in chat 246: a TypeId given for the rule's
-name was added as a new rule). A new rule is added after the others, or before the last rule where
-that has no `when` (the catch-all, which a rule after would never reach): seen in testing, a new rule appended after
-the catch-all was refused, and the agent removed the catch-all, added the rule, then added the catch-all back. Seen
-in testing: `changes.extract` replaced the whole list, so the
-few new entries an agent sent wiped the rest (26 cut to 2), and every record fell to the rule for the rest. Seen: with
-rules replaced whole, changing one entry of a rule of about 140 meant resending them all, so the agent edited the
-mapping file by hand (a dozen calls) and lost the TypeId of a rule it resent. The result is an `Applied` (the merged mapping and what each
+refused, naming the rule that writes that event type where one does (otherwise a TypeId given for the rule's
+name is added as a new rule). A new rule is added after the others, or before the last rule where
+that has no `when` (the catch-all, which a rule after would never reach): otherwise a new rule appended after
+the catch-all is refused, and the agent removes the catch-all, adds the rule, then adds the catch-all back.
+`changes.extract` merges too: replacing the whole list, the
+few new entries an agent sent would wipe the rest (26 cut to 2), and every record fall to the rule for the rest. With
+rules replaced whole, changing one entry of a rule of about 140 would mean resending them all, and an agent may edit the
+mapping file by hand (a dozen calls) and lose the TypeId of a rule it resent. The result is an `Applied` (the merged mapping and what each
 change did); a change that can't apply is a `ToolRefusal`. A rule replaced whole, or a rule's `data` list replaced
 by a shorter one, says what it removed: how many of the entries (or names) before are gone, and the first five
-(2026-12-11: a rule replaced whole with one entry lost its other 76, said only as "replaced whole"). Seen with a small local model at about 22 tokens a
-second: each fix resent the whole mapping, some 800 tokens and 40 seconds of writing, five times over.
+(not only as "replaced whole" when a rule replaced with one entry loses its other 76). For a slow model, at about 22 tokens a
+second, resending the whole mapping for each fix costs some 800 tokens and 40 seconds of writing each time.
 
 Tests: every mapping in the golden set is generated and compared with its golden XSLT, problems and warnings
 (`TestXsltGeneratorGolden`); the generator's tests run its XSLT with Saxon over the tests' records and validate the
@@ -12456,21 +12426,21 @@ translation generator (its mapping records, `XsltComments`, `StyledXslt`, `Mappi
     marked XSLT gave the same record's event in the same place, leaving a record unmarked where the two give
     different numbers of events. A section is headed by its event types' TypeIds (a rule whose TypeId isn't fixed by
     its name), each rule under it a way of recognising one, said with what recognises it and named where there are
-    several (`Logon: when ... (rule login_2)`); 2026-11-26, seen in testing: a second way's rule, `searchquery_2`,
+    several (`Logon: when ... (rule login_2)`), so a second way's rule, such as `searchquery_2`, isn't
     listed as an event type of its own. The rules of one TypeId are always in one section. How event types are
     grouped into sections:
     * On what they write besides TypeId, Description and their Data, as Data is what a kind of event carries, not
-      what it is (seen with Data counted: SecretServer rules with the same Data entries, an Alert's and Process
-      ones, in one section). A rule that writes only Data (an Unknown one) is judged on its Data.
+      what it is (with Data counted, rules with the same Data entries, an Alert's and Process
+      ones, would share one section). A rule that writes only Data (an Unknown one) is judged on its Data.
     * Paths are compared without the side an object is on (`FieldDocs.comparedPath`: Source/Destination,
-      Before/After, AddGroups/RemoveGroups, a Network's Connect/Close; seen: a folder's create and move shared
+      Before/After, AddGroups/RemoveGroups, a Network's Connect/Close; otherwise a folder's create and move share
       nothing, each in a section of its own).
     * Data every event type writes alike (same Name, same source) is one row of the Common fields table, and its
-      description is asked for once (seen: a Windows event's System/EventID in each of 23 SecretServer rules,
+      description is asked for once (not, e.g., a Windows event's System/EventID in each of 23 rules,
       repeated in every table and putting them all in one section).
 
     Extractions (each field a regex parses) are left to the XSLT, not listed, as a long list of regexes is more
-    than documentation needs; the fields they give are still named where they are read (asked for by the user). A
+    than documentation needs; the fields they give are still named where they are read. A
     Data holding Data (`data_parent`) has its own keyed under it, as the mapping keys them. A rule kept as Unknown
     is only one that writes Unknown: `allow_unknown` on a rule that writes an action element means nothing, so it
     isn't listed. The events no rule wrote are counted by action element, written `{'Kind': n}`.
@@ -12479,15 +12449,15 @@ translation generator (its mapping records, `XsltComments`, `StyledXslt`, `Mappi
     type, the path it comes from, and how often the sample populated it. By event type, common fields are only
     those every event of the sample has, shown without the In sample column; a field only some events have (or read
     from whichever action element the event has) is shown under each event type whose events have it, from
-    `summarise_streams`' shares by action (seen: `source.ip`, in 40% of the events, and the object's and folder's
+    `summarise_streams`' shares by action (not, e.g., `source.ip`, in 40% of the events, and the object's and folder's
     fields shown as common to all). Each section names its events' TypeIds, most first, with each one's share of
-    all events (up to 15; seen: nothing said which kinds of event a section's fields came from). For a plan, the
+    all events (up to 15), saying which kinds of event a section's fields came from. For a plan, the
     shares are of the Events the indexing XSLT got for the records stepped (`StreamSummaries.summariseEventRecords`
-    over each step's input at the element), so they and the values are of the same records (seen: a field in 2.5%
-    of events, counted from records read spread through the first stream, with "(none in the sample)" for values
+    over each step's input at the element), so they and the values are of the same records (otherwise a field in 2.5%
+    of events, counted from records read spread through the first stream, gets "(none in the sample)" for values
     stepped from others); the streams are read apart only when the steps give no input. Any field the stepped
     documents have no value of, whatever its share, is looked up in the index (`IndexValues.withoutValues`) and its
-    values shown as from the index (asked for by the user); a failed lookup gives none and is logged at INFO. A
+    values shown as from the index; a failed lookup gives none and is logged at INFO. A
     field some events have that still has none says why: `(none in the N documents stepped; not found in the
     index)`, or `index not searched` when no index could be read; one no event has keeps `(none in the sample)`.
     When stepping stopped at the call's time limit, the section says so in a note. Percentages are whole numbers,
@@ -12553,8 +12523,7 @@ them in.
   the golden discovery plans pin it to the byte. 103 golden plan/XSLT pairs
   (`stroom-ai-impl` test resources `golden/indexing`) must be written to the byte (`TestFieldPlanGolden`).
 * **`PlanTemplates`**: a plan's Elasticsearch index template (`FieldPlan.elasticTemplate`), mapping a field of
-  objects as its items. A planned keyword field has `ignore_above: 8191` (`PlanTemplates.KEYWORD_IGNORE_ABOVE`,
-  2026-12-03, decided by the user): Elasticsearch refuses a document whose keyword term is over 32,766 bytes, so a
+  objects as its items. A planned keyword field has `ignore_above: 8191` (`PlanTemplates.KEYWORD_IGNORE_ABOVE`): Elasticsearch refuses a document whose keyword term is over 32,766 bytes, so a
   longer value (a data URI, a form body) is kept in `_source` unindexed; dynamic and discovery strings keep 1024. An
   ECS field mapped so is still left to `ecs@mappings` (`EcsSchema.mappedAsComponent` takes either).
 * **`EcsSchema`**: the Elastic Common Schema as Elastic publishes it (`conventions/ecs_fields.json`) and what
@@ -12608,7 +12577,7 @@ Small classes every tool uses, so behaviour is the same everywhere. Most are in 
 * **`FeedNames`**: feeds by the names users give them. `exact` finds a feed of exactly that name; `feedsNamed` finds
   those whose names match in any case (they share one set of streams); `resolve` offers up to three close matches in
   a form, with a choice to correct the name; `notFound` / `noFeedNamed` refuse a name that is no feed's here, saying
-  the user may mean another Stroom cluster and the work must stop (asked for by the user: a name or UUID from another
+  the user may mean another Stroom cluster and the work must stop (a name or UUID from another
   cluster must not lead the agent to use or make something else).
 * **`DocumentWrites`**: documents read and written through Stroom's stores as the user (View to read, Edit to
   write): a build's Documentation docs, and a working copy's content written back over its original. A Documentation
@@ -12621,7 +12590,7 @@ Small classes every tool uses, so behaviour is the same everywhere. Most are in 
 * **`IpAddresses`**: whether a value is an IPv4 address (four decimal octets, no leading zeros) or IPv6 (at most one
   `::`, an optional IPv4 tail, an optional `%scope`), used by the sample profiler and the index template check; and
   an address with a port (`addressPort`: IPv4, `[IPv6]` or a host name, then `:` and 0 to 65535), with the extract
-  that splits a field of them (2026-12-02).
+  that splits a field of them.
 
 ## Bundled knowledge: guides, conventions and the build instructions
 
@@ -12629,7 +12598,7 @@ The tools' working knowledge is bundled with Stroom in `stroom-mcp-impl`
 (`src/main/resources/stroom/mcp/impl/knowledge/`, read by `BundledKnowledge`, which binds
 `stroom.ai.impl.tools.instructions.AgentKnowledge`). Without that module there is none, and the tools that use it say so.
 
-* **Working guides** (`guides/<name>.md`): `agent-instructions`, `analytics` (2026-11-27: facts only of how
+* **Working guides** (`guides/<name>.md`): `agent-instructions`, `analytics` (facts only of how
   `compare_activity` and `activity_timeline` score, flag and rank, read only when the user asks how something was
   scored; its constants held to the code's by a test), `cef`, `data-splitter`, `documentation`,
   `aggregated-feeds` (source types, the registry, scopes, source type groups and their pipelines, indexes and
