@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.sample.PartSampler;
 import stroom.ai.impl.tools.sample.RecordLengths;
 import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.RecordStream;
+import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.data.shared.DataInfoSection;
@@ -126,9 +127,12 @@ public class StreamReader {
     public static final int MAX_SAMPLE_CHARS = 1_000_000;
     /// The most records a raw stream is split into.
     static final int MAX_SPLIT_RECORDS = 1_000_000;
-    /// Formats with a record a line.
+    /// The formats [RecordSplitter] reads a record a line: a head's records are then its lines as they are in the
+    /// stream, and a record past the head is read through the part. Named by the profiler's and splitter's format
+    /// constants.
     static final Set<String> LINE_FORMATS = Set.of(RecordSplitter.XML_FRAGMENTS, RecordSplitter.JSON_LINES,
-            "key=value", RecordSplitter.DELIMITED, "syslog rfc3164", "syslog rfc5424", "cef",
+            SampleProfiler.KEY_VALUE_FORMAT, RecordSplitter.DELIMITED, SampleProfiler.SYSLOG_3164_FORMAT,
+            SampleProfiler.SYSLOG_5424_FORMAT, SampleProfiler.CEF_FORMAT, SampleProfiler.LEEF_FORMAT,
             RecordSplitter.UNKNOWN_TEXT);
 
     private static final Pattern PREFIXED_ROOT = Pattern.compile(

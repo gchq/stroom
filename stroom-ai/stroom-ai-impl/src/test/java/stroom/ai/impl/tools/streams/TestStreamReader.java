@@ -524,6 +524,20 @@ public class TestStreamReader {
     }
 
     @Test
+    void aLeefRecordPastTheTextReadIsReadThroughThePart() {
+        // LEEF is a record a line, as CEF is.
+        final List<String> lines = IntStream.range(0, 30_000)
+                .mapToObj(n -> "LEEF:2.0|Acme|Gateway|1.0|login|^|usrName=user" + n + "^src=10.0.0.1")
+                .toList();
+        world.addRaw(7, String.join("\n", lines) + "\n");
+
+        final Map<String, Object> deep = reader.splitRaw(7, 29_000, 2, 60_000);
+
+        assertThat(deep.get("records")).isEqualTo(lines.subList(29_000, 29_002));
+        assertThat((String) deep.get("records_are")).contains("read through part 0");
+    }
+
+    @Test
     void recordsAtSeveralIndexesAreThoseSplitRawGivesEachOfThemTheHeadSplitOnce() {
         // A catalogue's example records must not each split the same part again.
         final List<String> lines = IntStream.range(0, 1000)
