@@ -118,7 +118,6 @@ final class DocumentedTypes {
     static final String EACH_LEAVE = "Leave out";
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DocumentedTypes.class);
-    private static final String NAME = ToolName.CATALOGUE_EVENT_TYPES.id();
     private static final String STATUS = CatalogueEventTypesTool.STATUS;
     private static final String HINT = "hint";
     private static final String CALLS = "calls";
@@ -272,7 +271,8 @@ final class DocumentedTypes {
             return Optional.empty();
         }
         return Optional.of(unsettled.size() + " documented event type(s) have no record in the sample and the user "
-                           + "hasn't settled them (" + String.join(", ", unsettled) + "): " + NAME + " build=" + build
+                           + "hasn't settled them (" + String.join(", ", unsettled) + "): "
+                           + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + build
                            + " confirm=true asks them whether to search the feed for them, keep them or leave them "
                            + "out");
     }
@@ -425,7 +425,8 @@ final class DocumentedTypes {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, "documented_decided");
         result.put("decided", said);
-        result.put(HINT, "The user decided: " + String.join("; ", said) + ". Next: " + NAME + " confirm=true puts "
+        result.put(HINT, "The user decided: " + String.join("; ", said) + ". Next: "
+                + ToolName.CATALOGUE_EVENT_TYPES.id() + " confirm=true puts "
                          + "the catalogue's sets to them.");
         result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
                 true), "puts the next set of event types to the user"));
@@ -447,7 +448,7 @@ final class DocumentedTypes {
         final Object given = AbstractBuiltInTool.argsMap(call).get(ARG);
         final Optional<String> chosen;
         final String question = question(FURTHER_QUESTION, searching);
-        if (given != null && consent.takesChatAnswer(context, NAME, question)) {
+        if (given != null && consent.takesChatAnswer(context, ToolName.CATALOGUE_EVENT_TYPES.id(), question)) {
             chosen = Optional.of(furtherInChat(given));
         } else {
             // The types listed in the chat before the form, its message short.
@@ -460,7 +461,8 @@ final class DocumentedTypes {
             if (asking.showsFirst()) {
                 return asking.showing();
             }
-            chosen = consent.choose(call, context.formTitled("Search further"), NAME, asking.message(),
+            chosen = consent.choose(call, context.formTitled("Search further"), ToolName.CATALOGUE_EVENT_TYPES.id(),
+                    asking.message(),
                     List.of(FURTHER_OPTION, STOP_OPTION), question);
         }
         if (chosen.isEmpty()) {
@@ -479,7 +481,8 @@ final class DocumentedTypes {
         result.put("documented", report(searching, stopped, Map.of()));
         result.put(HINT, "The user stopped the search. Show them each type's near misses (documented: the values of "
                          + "its conditions' fields closest to those expected, as the conditions were written from "
-                         + "the documentation and may be wrong); then " + NAME + " confirm=true asks whether to keep "
+                         + "the documentation and may be wrong); then " + ToolName.CATALOGUE_EVENT_TYPES.id()
+                         + " confirm=true asks whether to keep "
                          + "them as documented but not seen yet, or leave them out. If a near miss shows a condition "
                          + "is wrong, propose the corrected condition (op: change) instead.");
         result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
@@ -541,7 +544,8 @@ final class DocumentedTypes {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, "documented_settled");
         result.put("decided", said);
-        result.put(HINT, "The user decided: " + String.join("; ", said) + ". Next: " + NAME + " confirm=true puts "
+        result.put(HINT, "The user decided: " + String.join("; ", said) + ". Next: "
+                + ToolName.CATALOGUE_EVENT_TYPES.id() + " confirm=true puts "
                          + "the catalogue's sets to them.");
         result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
                 true), "puts the next set of event types to the user"));
@@ -559,10 +563,11 @@ final class DocumentedTypes {
         final ToolCall call = calling.call();
         final ToolCallContext context = calling.context();
         final Object given = AbstractBuiltInTool.argsMap(call).get(ARG);
-        if (given != null && consent.takesChatAnswer(context, NAME, question)) {
+        if (given != null && consent.takesChatAnswer(context, ToolName.CATALOGUE_EVENT_TYPES.id(), question)) {
             return Optional.of(inChatAnswers(given, types, options.contains(SEARCH_OPTION)));
         }
-        final Optional<String> chosen = consent.choose(call, context.formTitled("Documented types"), NAME, message,
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Documented types"),
+                ToolName.CATALOGUE_EVENT_TYPES.id(), message,
                 options, question);
         if (chosen.isEmpty()) {
             return Optional.empty();
@@ -575,7 +580,7 @@ final class DocumentedTypes {
         final Map<String, Consent.Question> questions = new LinkedHashMap<>();
         types.forEach(type -> questions.put(type.typeId(), new Consent.Question(line(type), each)));
         final Optional<Map<String, String>> picked = consent.chooseEach(call, context.formTitled("Documented types"),
-                NAME, question + " (each)",
+                ToolName.CATALOGUE_EVENT_TYPES.id(), question + " (each)",
                 questions);
         if (picked.isEmpty()) {
             return Optional.empty();
@@ -594,7 +599,8 @@ final class DocumentedTypes {
                                      final String detail,
                                      final String message) {
         final Object given = AbstractBuiltInTool.argsMap(calling.call()).get(ARG);
-        if (given != null && consent.takesChatAnswer(calling.context(), NAME, question)) {
+        if (given != null && consent.takesChatAnswer(calling.context(), ToolName.CATALOGUE_EVENT_TYPES.id(),
+                question)) {
             return new ShownAgain.Asking(null, message);
         }
         return ShownAgain.asking(calling.call(), calling.context(), consent, buildRecords.get(), calling.build(), key,
@@ -613,12 +619,13 @@ final class DocumentedTypes {
                                        final String message,
                                        final List<EventType> types,
                                        final String answers) {
-        consent.askInChat(calling.context(), NAME, question);
+        consent.askInChat(calling.context(), ToolName.CATALOGUE_EVENT_TYPES.id(), question);
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, "needs_documented_choice");
         result.put("question", question);
         result.put("event_types", types.stream().map(DocumentedTypes::line).toList());
-        result.put(HINT, consent.whyInChat(calling.context(), NAME, question) + ": ask the user in the chat. "
+        result.put(HINT, consent.whyInChat(calling.context(), ToolName.CATALOGUE_EVENT_TYPES.id(), question)
+                + ": ask the user in the chat. "
                          + message + " Then call again with " + ARG + "=" + answers + ", as they answer.");
         result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
                 true, ARG, "<their answer>"), "takes the user's answer"));
@@ -721,7 +728,8 @@ final class DocumentedTypes {
             record(calling, catalogue, next);
             result.put(STATUS, "documented_searched");
             result.put(HINT, "There is no feed to search for the build's records (a build of uploaded samples only): "
-                             + NAME + " confirm=true asks the user whether to keep the documented event types not "
+                             + ToolName.CATALOGUE_EVENT_TYPES.id()
+                             + " confirm=true asks the user whether to keep the documented event types not "
                              + "seen, or leave them out.");
             result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(
                     CatalogueEventTypesTool.CONFIRM_ARG, true), "asks the user about the types not found"));
@@ -970,13 +978,16 @@ final class DocumentedTypes {
             sb.append("Not found yet: ").append(String.join(", ", notYet)).append(" (").append(progressSaid(search))
                     .append("). ");
             sb.append(DocumentedSearch.finished(search)
-                    ? "Every stream is read: show the user their near misses; " + NAME + " confirm=true then asks "
+                    ? "Every stream is read: show the user their near misses; " + ToolName.CATALOGUE_EVENT_TYPES.id()
+                    + " confirm=true then asks "
                       + "whether to keep or leave them out."
                     : step.foundNow().isEmpty()
-                            ? NAME + " confirm=true asks the user whether to search further."
-                            : NAME + " confirm=true carries on searching for them.");
+                            ? ToolName.CATALOGUE_EVENT_TYPES.id()
+                            + " confirm=true asks the user whether to search further."
+                            : ToolName.CATALOGUE_EVENT_TYPES.id() + " confirm=true carries on searching for them.");
         } else {
-            sb.append(NAME).append(" confirm=true checks the catalogue again and puts its sets to the user.");
+            sb.append(ToolName.CATALOGUE_EVENT_TYPES.id())
+                    .append(" confirm=true checks the catalogue again and puts its sets to the user.");
         }
         return sb.toString();
     }

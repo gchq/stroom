@@ -264,7 +264,7 @@ class TestQueryTools {
         Mockito.when(timeline.isReadOnly()).thenReturn(true);
         Mockito.when(timeline.isUsable()).thenReturn(true);
         final BuiltInTools builtInTools = Mockito.mock(BuiltInTools.class);
-        Mockito.when(builtInTools.tool(DescribeDataSourceTool.TIMELINE_TOOL)).thenReturn(Optional.of(timeline));
+        Mockito.when(builtInTools.tool(ToolName.ACTIVITY_TIMELINE.id())).thenReturn(Optional.of(timeline));
         final AtomicReference<ToolGrants> grants = new AtomicReference<>(ToolGrants.all());
         final DescribeDataSourceTool tool = describeTool();
         tool.setElasticEsql(() -> esql);
@@ -289,7 +289,7 @@ class TestQueryTools {
         Mockito.when(timeline.isUsable()).thenReturn(false);
         assertThat(run(tool, arguments)).contains("Aggregations on this index").doesNotContain("activity_timeline");
         // No such tool.
-        Mockito.when(builtInTools.tool(DescribeDataSourceTool.TIMELINE_TOOL)).thenReturn(Optional.empty());
+        Mockito.when(builtInTools.tool(ToolName.ACTIVITY_TIMELINE.id())).thenReturn(Optional.empty());
         assertThat(run(tool, arguments)).doesNotContain("activity_timeline");
     }
 

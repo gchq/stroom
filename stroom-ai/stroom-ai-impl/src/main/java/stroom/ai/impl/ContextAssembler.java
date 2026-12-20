@@ -75,13 +75,7 @@ public class ContextAssembler {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ContextAssembler.class);
 
-    /// The part of the joins bullet of [#TOOL_GUIDANCE] that names sequence_query: left out of a chat's system
-    /// prompt when the chat isn't offered the tool (see [#withoutGuidanceForToolsNotOffered]).
-    static final String SEQUENCE_TOOL = ToolName.SEQUENCE_QUERY.id();
     static final String SEQUENCE_GUIDANCE = ", sequence_query in the sequences group";
-    /// The part of the joins bullet of [#TOOL_GUIDANCE] that names activity_timeline, as the /mcp server
-    /// instructions do: left out of a chat's system prompt when the chat isn't offered the tool.
-    static final String TIMELINE_TOOL = ToolName.ACTIVITY_TIMELINE.id();
     static final String TIMELINE_GUIDANCE = "; a user's activity over time: activity_timeline in the timelines group";
     // The pointer to the joins guide, which holds the facts about joins and sequences (facts, not steps, and one line
     // here).
@@ -90,8 +84,8 @@ public class ContextAssembler {
                                                  + TIMELINE_GUIDANCE
                                                  + "); let Stroom match over all the rows, never by reading them.\n";
     // The guidance bullets about one built-in tool alone, by the tool's name.
-    private static final Map<String, String> GUIDANCE_BY_TOOL = Map.of(SEQUENCE_TOOL, SEQUENCE_GUIDANCE,
-            TIMELINE_TOOL, TIMELINE_GUIDANCE);
+    private static final Map<String, String> GUIDANCE_BY_TOOL = Map.of(ToolName.SEQUENCE_QUERY.id(), SEQUENCE_GUIDANCE,
+            ToolName.ACTIVITY_TIMELINE.id(), TIMELINE_GUIDANCE);
 
     /// What a model with tools is told about using them, after the (configurable) system prompt.
     static final String TOOL_GUIDANCE = """

@@ -16,6 +16,7 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.workspace.WorkspaceStore;
 import stroom.ai.shared.AiAgentMode;
@@ -1257,7 +1258,7 @@ class TestContextAssembler {
 
         assertThat(ContextAssembler.withoutGuidanceForToolsNotOffered(prompt, name -> true)).isEqualTo(prompt);
         final String without = ContextAssembler.withoutGuidanceForToolsNotOffered(prompt,
-                name -> !ContextAssembler.SEQUENCE_TOOL.equals(name));
+                name -> !ToolName.SEQUENCE_QUERY.id().equals(name));
         // The pointer to the joins guide stays, without the tool.
         assertThat(without).doesNotContain("sequence_query").doesNotContain("sequences")
                 .isEqualTo(prompt.replace(ContextAssembler.SEQUENCE_GUIDANCE, ""))
@@ -1266,7 +1267,7 @@ class TestContextAssembler {
         assertThat(ContextAssembler.withoutGuidanceForToolsNotOffered(null, name -> false)).isNull();
         // activity_timeline too, as the /mcp server instructions name it: left out for a chat not offered it.
         final String withoutTimeline = ContextAssembler.withoutGuidanceForToolsNotOffered(prompt,
-                name -> !ContextAssembler.TIMELINE_TOOL.equals(name));
+                name -> !ToolName.ACTIVITY_TIMELINE.id().equals(name));
         assertThat(withoutTimeline).doesNotContain("activity_timeline").doesNotContain("timelines group")
                 .isEqualTo(prompt.replace(ContextAssembler.TIMELINE_GUIDANCE, ""))
                 .contains("(StroomQL joins, sequence_query in the sequences group); let Stroom match");

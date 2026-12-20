@@ -38,7 +38,6 @@ import java.util.Optional;
 /// type recognises), what it is shown and said as, and the translation a call gives it.
 class CatalogueCatchAll {
 
-    private static final String NAME = ToolName.CATALOGUE_EVENT_TYPES.id();
 
     private final RecordSourceNotesTool notes;
 
@@ -94,14 +93,16 @@ class CatalogueCatchAll {
                     .toList()));
         }
         if (untranslatedBy != null && own == null) {
-            return Consent.Request.confirmation(NAME, "Leave the uncatalogued records (those no event type "
+            return Consent.Request.confirmation(ToolName.CATALOGUE_EVENT_TYPES.id(),
+                    "Leave the uncatalogued records (those no event type "
                                                       + "recognises) untranslated (no Event), as '" + untranslatedBy
                                                       + "' leaves them", details);
         }
         if (reason != null && own == null) {
             details.put("why", reason);
         }
-        return Consent.Request.confirmation(NAME, "Keep the uncatalogued records (those no event type recognises) "
+        return Consent.Request.confirmation(ToolName.CATALOGUE_EVENT_TYPES.id(),
+                "Keep the uncatalogued records (those no event type recognises) "
                                                   + "as " + translatedAs(own) + ", their fields kept as Data",
                 details);
     }
@@ -267,14 +268,16 @@ class CatalogueCatchAll {
             return "The user declined the catch-all: they don't want the " + check.uncatalogued().records()
                    + " uncatalogued records " + become + ". Your latest proposals for them were not recorded ("
                    + notRecorded + "): nothing is confirmed. Correct those proposals and send them again ("
-                   + NAME + " build=" + build + " proposals=...), rather than asking the user again; ask them in "
+                   + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + build
+                   + " proposals=...), rather than asking the user again; ask them in "
                    + "the chat only what you can't tell.";
         }
         return "The user declined the catch-all: they don't want the " + check.uncatalogued().records()
                + " uncatalogued records (those no event type recognises) " + become + ". Nothing is confirmed, and "
                + "the "
                + "translation can't be drafted or built until it is. Ask the user in the chat what those records "
-               + "should become, then call " + NAME + " build=" + build + " again with their answer: event types "
+               + "should become, then call " + ToolName.CATALOGUE_EVENT_TYPES.id() + " build=" + build
+               + " again with their answer: event types "
                + "that recognise them (proposals, op: add; drop: true for records they say to drop), or another "
                + "event for them all (confirm=true catch_all={translation: {type_id, event_detail, action, "
                + "description}}). The catch-all is then put to them again in its form, the only place it is "

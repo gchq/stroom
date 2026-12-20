@@ -124,8 +124,6 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
     /// The most records stepped for the Events a follow-on pipeline is checked against.
     static final int FOLLOW_ON_RECORDS = 200;
     static final String CANCELLED = "Reading was stopped: the call was cancelled.";
-    // The tool the uncatalogued records' event types are proposed with (catalogue_event_types).
-    static final String CATALOGUE_EVENT_TYPES = ToolName.CATALOGUE_EVENT_TYPES.id();
     // How a group the catch-all caught is found (found_as).
     private static final String CAUGHT_BY = "caught by catch-all rule";
     // The most logged values and examples a shape of uncatalogued records shows.
@@ -848,14 +846,15 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
                 ? "The pipeline is in production: copy_pipeline into a build first (a new version), then "
                 : "")
                        + "propose an event type for each shape of uncatalogued records (uncatalogued.shapes): "
-                       + CATALOGUE_EVENT_TYPES + " with proposals=[{op: add, type_id, title, event_detail, action, "
+                       + ToolName.CATALOGUE_EVENT_TYPES.id()
+                       + " with proposals=[{op: add, type_id, title, event_detail, action, "
                        + "recognised_by: [{when: [...]}] told by the shape's own fields and values, ...}], "
                        + "stream_ids the build's sample streams and these raw streams, so each is checked against "
                        + "the sample and the records caught; then confirm: true, for the user to confirm them. "
                        + "draft_translation_mapping and build_translation_xslt then apply them in a new version of "
                        + "the translation.");
         final Map<String, Object> call = new LinkedHashMap<>();
-        call.put("tool", CATALOGUE_EVENT_TYPES);
+        call.put("tool", ToolName.CATALOGUE_EVENT_TYPES.id());
         call.put("arguments", arguments);
         next.put("call", call);
         next.put("then", result.get("next") instanceof final List<?> steps

@@ -71,8 +71,6 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
     static final String FIELD_ARG = "field";
     /// The most fields given.
     static final int MAX_FIELDS = 1_000;
-    /// The tool an Elastic Index's footer points one person's activity over time to, where it is offered.
-    static final String TIMELINE_TOOL = ToolName.ACTIVITY_TIMELINE.id();
 
     private final DataSourceAccess dataSourceAccess;
     private final Provider<QueryService> queryServiceProvider;
@@ -424,7 +422,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
         if (builtInToolsProvider == null || currentToolGrants == null) {
             return "";
         }
-        final StroomTool tool = builtInToolsProvider.get().tool(TIMELINE_TOOL).orElse(null);
+        final StroomTool tool = builtInToolsProvider.get().tool(ToolName.ACTIVITY_TIMELINE.id()).orElse(null);
         final ToolGrants grants = currentToolGrants.forCurrentUser();
         final boolean chat = context.session().isChat();
         if (tool == null || grants == null || (!chat && tool.isChatOnly())
@@ -433,10 +431,10 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
             return "";
         }
         return chat
-                ? TIMELINE_TOOL + BuiltInToolGroups.groupOf(TIMELINE_TOOL)
+                ? ToolName.ACTIVITY_TIMELINE.id() + BuiltInToolGroups.groupOf(ToolName.ACTIVITY_TIMELINE.id())
                         .map(group -> " (" + group + " group)")
                         .orElse("")
-                : TIMELINE_TOOL;
+                : ToolName.ACTIVITY_TIMELINE.id();
     }
 
     /// The line for an Elastic Index whose cluster takes ES|QL: aggregations go to esql_query, with an example from
