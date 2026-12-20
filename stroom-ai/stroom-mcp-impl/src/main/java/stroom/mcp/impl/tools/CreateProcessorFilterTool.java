@@ -560,7 +560,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
             summary += " Approve only once the index is dropped, as said below.";
         }
         if (details.containsKey(ProcessingApprovals.INDEX_TEMPLATE)) {
-            summary += " Approve only once the agreed index template is committed to the cluster.";
+            // The details say which: the template agreed here, or the user's own.
+            summary += " Approve only once the index template is committed to the cluster, as said below.";
         }
         consent.require(call, context.formTitled("Start processing"),
                 Consent.Request.approval(ToolName.CREATE_PROCESSOR_FILTER.id(), summary,

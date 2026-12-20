@@ -539,6 +539,23 @@ class TestCreateProcessorFilterTool {
         assertThat(PipelineDocs.addedProperties(w.pipelineDoc("p1"))).isEmpty();
     }
 
+    @Test
+    void elasticsearchIndexingWithTheUsersOwnTemplateIsApprovedWithoutCallingItAnAgreedOne() {
+        // No template agreed here: the user said one of their own is committed.
+        elasticInBuild(null);
+
+        final Gated gated = gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev",
+                "template_committed_by_user", true));
+
+        assertThat(gated.statuses()).last().isEqualTo("needs_approval");
+        assertThat(String.valueOf(gated.gates().getLast().get("summary")))
+                .contains("Approve only once the index template is committed to the cluster")
+                .doesNotContain("agreed");
+        assertThat(String.valueOf(details(gated.gates().getLast()).get("index template")))
+                .startsWith("the user's own index template for Elasticsearch index 'ecs-acme-v2'");
+        assertThat(w.created.getLast().isEnabled()).isTrue();
+    }
+
     // The approval must not say "only once the agreed template is committed" and be accepted before it is, or documents
     // are indexed with a dynamic mapping the template can no longer change.
     @Test
