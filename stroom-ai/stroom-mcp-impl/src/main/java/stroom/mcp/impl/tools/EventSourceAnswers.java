@@ -89,7 +89,8 @@ final class EventSourceAnswers {
     /// Whether the agent's standardised values kept were checked against the sample ([EventSourceStandard]).
     static final String STANDARD_CHECKED = "event_source_standard_checked";
     /// The build record's groups (`System`, `Generator`, `Device`) whose form of required values the user was shown
-    /// (answered, declined or put aside): an agent's [EventSourceForm#CHOICES_ARG] for their elements settles them.
+    /// (answered, declined or put aside), each with the id of the call that first showed it: an agent's
+    /// [EventSourceForm#CHOICES_ARG] for their elements settles them.
     static final String ASKED = "event_source_asked";
     /// The build record's agent's [EventSourceForm#CHOICES_ARG] pre-selected in a form shown and not answered there:
     /// each element's answer, as the argument gives it.
@@ -238,7 +239,7 @@ final class EventSourceAnswers {
             final Set<String> before = new LinkedHashSet<>(asking.answers.keySet());
             askGroup(call, context, action, build, group.getKey(), group.getValue(), reasons, validator, asking);
             if (asking.shown) {
-                markAsked(build, group.getKey());
+                markAsked(call, build, group.getKey());
             }
             if (asking.cancelled) {
                 asking.unanswered.add(group.getKey());
@@ -728,12 +729,17 @@ final class EventSourceAnswers {
                                                 final String build,
                                                 final Map<String, EventSourceForm.Answer> chosen,
                                                 final List<String> required) {
-        // The call made again with a form's answer (Stroom AI's chat): its forms shown in it are not yet "shown" to the
-        // agent, which gave its choices before them (otherwise the agent's choice would settle the element on the call
-        // made again, over the user's answer to its form).
-        final Set<String> asked = madeAgain(call, build)
-                ? Set.of()
-                : choice(build, ASKED).keySet();
+        // The call made again with a form's answer (Stroom AI's chat): the forms first shown in it are not yet "shown"
+        // to the agent, which gave its choices before them (otherwise the agent's choice would settle the element on
+        // the call made again, over the user's answer to its form). Those shown in an earlier call still are, as on the
+        // call's first pass (otherwise a choice settled there is asked again on the next).
+        final boolean madeAgain = madeAgain(call, build);
+        final Set<String> asked = new LinkedHashSet<>();
+        choice(build, ASKED).forEach((group, by) -> {
+            if (!madeAgain || !Objects.equals(call.id(), JsonValues.text(by))) {
+                asked.add(group);
+            }
+        });
         final Map<String, Object> preselected = choice(build, PRESELECTED);
         final List<String> pending = optionalPending(build);
         final Map<String, EventSourceForm.Answer> out = new LinkedHashMap<>();
@@ -824,10 +830,16 @@ final class EventSourceAnswers {
         return choice(build, PRESELECTED).containsKey(element);
     }
 
-    // Marks a group's form of required values shown to the user ([#ASKED]).
-    private void markAsked(final String build, final String group) {
+    /// Marks a group's form of required values shown to the user ([#ASKED]), with the call that first showed it: a
+    /// group shown before keeps its first call.
+    ///
+    /// @param call  The call showing the form.
+    /// @param build The build, or null.
+    /// @param group The group (`System`, `Generator`, `Device`).
+    void markAsked(final ToolCall call, final String build, final String group) {
         final Map<String, Object> asked = new LinkedHashMap<>(choice(build, ASKED));
-        if (asked.put(group, true) == null) {
+        if (!asked.containsKey(group)) {
+            asked.put(group, Objects.requireNonNullElse(call.id(), ""));
             remember(build, ASKED, asked);
         }
     }
