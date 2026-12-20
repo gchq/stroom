@@ -962,6 +962,19 @@ class TestDraftIndexMappingTool {
     }
 
     @Test
+    void aYesTypedInThePlansFormConfirmsItAsEveryFormsYesDoes() {
+        draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        final Map<String, Object> confirm = ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1",
+                "confirm", true);
+
+        final Map<String, Object> accepted = call(confirm, world.forms(question -> question.startsWith("Index plan")
+                ? Map.of("amendments", "Go ahead")
+                : Map.of("value", true)));
+
+        assertThat(accepted).containsEntry("status", "confirmed");
+    }
+
+    @Test
     void thePlanIsConfirmedInItsOwnFormAndAmendmentsComeBackToTheAgent() {
         // The plan's own form before create_index_doc, replacing the agent's own questions.
         draft(Map.of("convention", "ecs", "without_example", true), agreeing());

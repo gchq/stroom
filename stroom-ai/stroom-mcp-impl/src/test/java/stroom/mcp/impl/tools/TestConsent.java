@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiFunction;
@@ -105,6 +106,16 @@ class TestConsent {
         // Saying yes alone is the survey's go-ahead, whatever follows.
         assertThat(Consent.saysYes("Go ahead, but note the gap")).isTrue();
         assertThat(Consent.saysYes("Keep surveying")).isFalse();
+    }
+
+    @Test
+    void everyWholeYesAnswerSaysYesAndAShortYesNeedsToBeWhole() {
+        assertThat(Consent.YES_ANSWERS).allSatisfy(answer -> {
+            assertThat(Consent.saysYes(answer)).as(answer).isTrue();
+            assertThat(Consent.saysYes(" " + answer.toUpperCase(Locale.ROOT) + " ")).as(answer).isTrue();
+        });
+        assertThat(Consent.saysYes("y")).isTrue();
+        assertThat(Consent.saysYes("you should drop message")).isFalse();
     }
 
     @Test

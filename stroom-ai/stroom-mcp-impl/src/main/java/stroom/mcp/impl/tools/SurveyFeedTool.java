@@ -123,6 +123,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
+import java.util.stream.Stream;
 
 /// `survey_feed` - samples a feed's streams spread over its lifetime and groups their records into shapes (kinds of
 /// event), keeping the survey in a build's survey doc when given a build. It reads streams as the user, and writes only
@@ -224,8 +225,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     static final String ACCEPT = "Go ahead with the survey as it is";
     static final String KEEP_SURVEYING = "Keep surveying";
     // The answers in the go-ahead form, each said whole, that go ahead with the survey as it is.
-    private static final List<String> GO_AHEAD_ANSWERS = List.of(ACCEPT, "yes", "true", "ok", "okay", "go ahead",
-            "accept", "proceed");
+    private static final List<String> GO_AHEAD_ANSWERS = Stream.concat(Stream.of(ACCEPT),
+            Consent.YES_ANSWERS.stream()).toList();
     // The answers in the go-ahead form, each said whole, that keep on surveying.
     private static final List<String> KEEP_SURVEYING_ANSWERS = List.of(KEEP_SURVEYING, "no", "keep going",
             "carry on surveying", "survey more");

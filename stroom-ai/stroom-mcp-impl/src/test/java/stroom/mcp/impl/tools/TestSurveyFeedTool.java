@@ -2018,6 +2018,19 @@ class TestSurveyFeedTool {
     }
 
     @Test
+    void aYesTypedInTheGoAheadFormGoesAheadAsEveryFormsYesDoes() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, logins(3), false);
+        json(call("{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}"));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "Confirmed"));
+
+        final Map<String, Object> accepted = json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", "
+                                                       + "\"accept_as_is\": \"true\"}", user.context()));
+
+        assertThat(accepted).containsEntry("saturated", true).containsKey(SurveyDoc.ACCEPTED);
+    }
+
+    @Test
     void theUsersGoAheadStandsUntilReadingOnFindsANewKindOfEvent() {
         // The go-ahead stands unless reading on finds new shapes.
         sampleFeedInABuild();

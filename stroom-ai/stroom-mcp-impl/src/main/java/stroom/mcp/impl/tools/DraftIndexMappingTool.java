@@ -123,9 +123,6 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     private static final List<String> DRAFT_INPUTS = List.of(EXTRA_FIELDS_ARG, DROP_WHEN_ARG, LIKE_INDEX_ARG,
             EXAMPLE_TEMPLATE_ARG, COMPONENT_TEMPLATES_ARG, WITHOUT_COMPONENTS_ARG, SHARED_ARG, REPLACES_ARG,
             CUSTOM_NAMESPACES_ARG);
-    // What the user may say for accepting the plan, where they answer in the chat.
-    private static final List<String> ACCEPTED = List.of("true", "yes", "y", "accept", "accepted", "ok", "okay",
-            "agreed", "confirm", "confirmed");
     /// What a constant field is, as the arguments taking fields say it: only on the user's request.
     static final String CONSTANT_FIELD = "Only when the user asks for one: a field holding the same value in every "
                                          + "document, {\"name\": ..., \"type\": \"constant\", \"value\": ...} "
@@ -590,7 +587,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                                          final String build,
                                          final String answer,
                                          final String accept) {
-        if (answer.equalsIgnoreCase(accept) || Consent.exactly(answer, ACCEPTED).isPresent()) {
+        if (answer.equalsIgnoreCase(accept) || Consent.exactly(answer, Consent.YES_ANSWERS).isPresent()) {
             plans.confirm(build, plan);
             return confirmed(plan, build, "The user accepted the plan as it is.");
         }

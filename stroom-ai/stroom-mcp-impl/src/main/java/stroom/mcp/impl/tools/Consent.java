@@ -85,7 +85,11 @@ import java.util.stream.Stream;
 public class Consent {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(Consent.class);
-    // How a typed answer that says yes starts.
+    /// The whole answers that say yes in any form that takes one typed: [#saysYes] reads them, and the forms that
+    /// match an answer whole ([#exactly]) take them as their yes (survey_feed's go-ahead, draft_index_mapping's plan).
+    public static final List<String> YES_ANSWERS = List.of("yes", "y", "true", "ok", "okay", "accept", "accepted",
+            "agree", "agreed", "confirm", "confirmed", "go ahead", "proceed");
+    // How a longer typed answer that says yes starts ([#saysYes]): each a start of one of [#YES_ANSWERS].
     private static final List<String> YES_STARTS = List.of("yes", "ok", "accept", "go ahead", "proceed", "agree",
             "confirm");
     // Words of a typed answer that asks for a change or asks a question, whatever it starts with.
@@ -451,15 +455,15 @@ public class Consent {
                 .findFirst();
     }
 
-    /// Whether what the user wrote says yes: it starts with an agreeing word (`yes`, `ok`, `accept`, `go ahead`,
-    /// `proceed`, `agreed`, `confirm`, `true`), as a typed answer to a form that goes ahead does (the survey's
-    /// go-ahead form reads its answer so).
+    /// Whether what the user wrote says yes: it is one of [#YES_ANSWERS] whole, or starts with an agreeing word
+    /// (`yes`, `ok`, `accept`, `go ahead`, `proceed`, `agree`, `confirm`), as a typed answer to a form that
+    /// goes ahead does (the survey's go-ahead form reads its answer so).
     ///
     /// @param said What the user wrote, or null.
-    /// @return True if it starts by agreeing.
+    /// @return True if it says yes.
     public static boolean saysYes(final String said) {
         final String text = NullSafe.string(said).strip().toLowerCase(Locale.ROOT);
-        return text.equals("true") || YES_STARTS.stream().anyMatch(text::startsWith);
+        return exactly(text, YES_ANSWERS).isPresent() || YES_STARTS.stream().anyMatch(text::startsWith);
     }
 
     /// Whether what the user wrote accepts what the form put to them as it is: it says yes ([#saysYes]) and asks for no
