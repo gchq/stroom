@@ -27,9 +27,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// The one reader of the key/value pairs a text writes (decided 2026-12-01, root cause B: some twelve readers
-/// disagreed), for the draft, the sample check and the catalogue to find keys and how they are written; each pair it
-/// finds is read by one of [Pairs]' regexes, as the one-pass reader the XSLT runs ([PairMap]) reads it.
+/// The one reader of the key/value pairs a text writes (rather than a dozen readers that disagree), for the draft, the
+/// sample check and the catalogue to find keys and how they are written; each pair it finds is read by one of [Pairs]'
+/// regexes, as the one-pass reader the XSLT runs ([PairMap]) reads it.
 ///
 /// A text is read as spans: a key (one word; one to four words after the text's start, a separator or a bracket)
 /// then `=`, ` = ` or `: `, then its value: quoted (escaped quotes kept in it), `[bracketed]` after a colon, or to its
@@ -41,15 +41,15 @@ import java.util.regex.Pattern;
 /// and JSON objects are no pairs. A quoted `key=` value holding two or more pairs of its own has them read too
 /// ([Pair#nested]).
 ///
-/// A key's letters may be any language's (`Größe`), and a word of a key of words may hold an apostrophe between
-/// letters (`Author's ID`); `key: value`'s colon may be followed by a tab (`Account Name:\t\tSYSTEM`), which also
-/// ends a value written with spaces (decided by the user 2026-12-09).
+/// A key's letters may be any language's (`Größe`), and a word of a key of words may hold an apostrophe between letters
+/// (`Author's ID`); `key: value`'s colon may be followed by a tab (`Account Name:\t\tSYSTEM`), which also ends a value
+/// written with spaces.
 ///
-/// Left to the model, the tools saying what is left ([Scan#leftover]): a run-on unquoted value (`msg=a b c` reads
-/// `a`), `=>` and `->`, JSON in the middle of words, deeper nesting, and `k:v` with no white space after the colon,
-/// never read as a pair (a time, an address or a path is written so too: decided by the user 2026-12-09). Two or
-/// more such items listed with `,` or `;` ([Scan#unreadItems]) are said unread even inside a value a pair reads
-/// (`Case is Viewed: ViewedBy:a@b, CaseID:T-1` reads one pair, its value those items, which are left over).
+/// Left to the model, the tools saying what is left ([Scan#leftover]): a run-on unquoted value (`msg=a b c` reads `a`),
+/// `=>` and `->`, JSON in the middle of words, deeper nesting, and `k:v` with no white space after the colon, never
+/// read as a pair (a time, an address or a path is written so too). Two or more such items listed with `,` or `;`
+/// ([Scan#unreadItems]) are said unread even inside a value a pair reads (`Case is Viewed: ViewedBy:a@b, CaseID:T-1`
+/// reads one pair, its value those items, which are left over).
 public final class PairScanner {
 
     // The characters parting items.
@@ -65,9 +65,9 @@ public final class PairScanner {
     // A colon after a word and before a space or a tab: a `key: value`.
     private static final Pattern COLON_AFTER_WORD = Pattern.compile("[\\p{L}0-9_]" + Pairs.COLON_MARK);
     // A key= in a text (group 1), for which separator parts the text's pairs. Tried only where a run of a key's
-    // characters starts, its digits, dots and dashes before the key passed over, and each run taken whole
-    // (possessive): otherwise a long run with no = after it (a 250,000-character URL) is scanned to its end from
-    // every position in it (lane 2b, 2026-12-02). It finds the keys the plain regex finds.
+    // characters starts, its digits, dots and dashes before the key passed over, and each run taken whole (possessive):
+    // otherwise a long run with no = after it (a 250,000-character URL) is scanned to its end from every position in
+    // it. It finds the keys the plain regex finds.
     private static final Pattern EQUALS_KEY = Pattern.compile(
             "(?<![\\p{L}0-9_.-])[0-9.-]*+([\\p{L}_][\\p{L}0-9_.-]*+)=(?![=>])");
     // The separators a list of pairs is parted by, each value read to it, spaces and all.
@@ -81,12 +81,11 @@ public final class PairScanner {
     // Two words of letters, one with a small letter: words a person wrote.
     private static final Pattern PROSE = Pattern.compile("(?<![\\w.])[A-Za-z]{2,} [A-Za-z]{2,}(?![\\w.])");
     private static final Pattern LOWER = Pattern.compile("[a-z]");
-    // An item written `word:value`, no white space after its colon (`CaseID:T-1`): never read as a pair (decided by
-    // the user 2026-12-09: a time, an address or a path is written so too), only said unread where two or more are
-    // listed ([Scan#unreadItems]). Its word starts with a letter after none of a word's, an address's or a path's
-    // characters (so a time's `T12:30` or an email's `@a:b` is none); its value starts with no `:`, `/` or `\` (an
-    // IPv6 address `fe80::1`, a URL, a Windows path `C:\x`) and runs to white space, a separator, a closing bracket
-    // or a quote.
+    // An item written `word:value`, no white space after its colon (`CaseID:T-1`): never read as a pair (a time, an
+    // address or a path is written so too), only said unread where two or more are listed ([Scan#unreadItems]). Its
+    // word starts with a letter after none of a word's, an address's or a path's characters (so a time's `T12:30` or an
+    // email's `@a:b` is none); its value starts with no `:`, `/` or `\` (an IPv6 address `fe80::1`, a URL, a Windows
+    // path `C:\x`) and runs to white space, a separator, a closing bracket or a quote.
     private static final Pattern COLON_ITEM = Pattern.compile(
             "(?<![\\p{L}0-9_.'/\\\\:@-])\\p{L}[\\p{L}0-9_.-]*+:[^\\s,;:/\\\\)\\]}>\"'][^\\s,;)\\]}>\"]*+");
     // An item of hexadecimal groups parted by two or more colons: an IPv6 or MAC address, no item. Tried only on an
@@ -111,8 +110,8 @@ public final class PairScanner {
     private static final int MAX_PAIRS = 500;
 
     private final String text;
-    // The text as the regexes read it: through the guard, so the chat's Stop and the call's time limit are seen as
-    // they read (seen 2026-12-08: regexes over sample values ran deaf to the Stop).
+    // The text as the regexes read it: through the guard, so the chat's Stop and the call's time limit are seen as they
+    // read (otherwise regexes over sample values run deaf to the Stop).
     private final DeadlineCharSequence guarded;
     private final List<Pair> pairs = new ArrayList<>();
     private final BitSet covered = new BitSet();

@@ -433,7 +433,7 @@ public class SearchEventsTool extends AbstractWorkspaceTool {
 
     /// @param file The events file.
     /// @return It parsed. A file not in the events file's form (e.g. Events records joined one after another, each
-    /// with its own XML declaration) is refused saying so and what to do, not with the parser's error (seen: "The
+    /// with its own XML declaration) is refused saying so and what to do, not with the parser's error (e.g. "The
     /// processing instruction target matching "[xX][mM][lL]" is not allowed").
     static XdmNode parsed(final Path file) {
         try {

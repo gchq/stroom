@@ -405,7 +405,7 @@ final class SteppingWorld {
         return passedOver(stream, part, record, input, new Indicators());
     }
 
-    /// @return A step that found the record, a group's translation filter generated before 2026-11-15 reading the
+    /// @return A step that found the record, a group's translation filter as older builds generated it reading the
     /// input and passing the record over: an empty Events, and its INFO line of the records passed over.
     static SteppingResult passedOverLogged(final long stream,
                                            final long part,

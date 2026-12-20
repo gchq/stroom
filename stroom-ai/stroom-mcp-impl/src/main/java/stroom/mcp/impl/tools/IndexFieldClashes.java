@@ -30,11 +30,11 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /// A whole draft's Elasticsearch names where one is a value and also the object holding another (`user` and
-/// `user.name`), which nested properties can't map. Seen in testing: the tool's own field for an action's path
-/// (`netscaler.authenticate.user.id`) clashed with the agent's names; the draft was refused whole, so nothing was
-/// kept for `changes=` to amend, and no argument could rename the tool's field: the agent looped for a long time.
+/// `user.name`), which nested properties can't map. E.g. the tool's own field for an action's path
+/// (`netscaler.authenticate.user.id`) clashing with the agent's names: were the draft refused whole, nothing would
+/// be kept for `changes=` to amend, and no argument could rename the tool's field, leaving the agent looping.
 ///
-/// The tool's own fields give way (asked for by the user): renamed, and said so. A clash between fields the agent
+/// The tool's own fields give way: renamed, and said so. A clash between fields the agent
 /// gave or the convention plans is refused, naming where each came from and what to change.
 final class IndexFieldClashes {
 

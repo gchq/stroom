@@ -36,8 +36,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/// The tasks (the levels view's middle level) fitted to their themes' pieces, so a task's bar lies within its
-/// theme's (found in chat 202, 2026-11-30: 23 of 48 tasks ran outside the theme piece named as their parent).
+/// The tasks (the levels view's middle level) fitted to their themes' pieces, so a task's bar lies within its theme's
+/// (otherwise many tasks run outside the theme piece named as their parent).
 ///
 /// Code groups a task's spans by what they share (a folder, a term) before any theme is found, so one task could
 /// hold spans of several themes, and run past its theme's pieces, cut at midnight (or Monday's) and by the idle cap;

@@ -32,9 +32,9 @@ import java.util.TreeMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The catalogue's check groups the records no event type recognises by kind value, not by every field they have
-/// (decided by the user, 2026-12-14): records of one kind with different optional fields are one group, and the
-/// catch-all confirmed for a kind stays confirmed when another combination of its fields turns up.
+/// The catalogue's check groups the records no event type recognises by kind value, not by every field they have:
+/// records of one kind with different optional fields are one group, and the catch-all confirmed for a kind stays
+/// confirmed when another combination of its fields turns up.
 class TestKindGroups {
 
     // A JSON input read as it is.

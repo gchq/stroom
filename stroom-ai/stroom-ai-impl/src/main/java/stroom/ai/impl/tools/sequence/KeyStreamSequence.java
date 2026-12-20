@@ -122,9 +122,9 @@ public class KeyStreamSequence {
     static final double NEAR_CAP = 0.8;
     /// Fewer estimated rows than this are read by one worker: cutting them into ranges costs more than it saves.
     static final long MIN_ROWS_FOR_WORKERS = 50_000;
-    /// About how many rows a worker reads a second, for the estimate's time: conservative, from the benchmark of
-    /// 2026-11-23 (`TestBenchStreamingJoin`, single-node test container), where a worker read about 42,000 a second
-    /// alone, 32,000 as one of four, and 19,000 to 23,000 with a transform (a Painless runtime field).
+    /// About how many rows a worker reads a second, for the estimate's time: conservative, from
+    /// `TestBenchStreamingJoin` on a single-node test container, where a worker read about 42,000 a second alone,
+    /// 32,000 as one of four, and 19,000 to 23,000 with a transform (a Painless runtime field).
     static final long ROWS_PER_SECOND = 20_000;
     /// How many times fewer keys a step must have than another step's events to be pushed down: a side as large as
     /// the other costs more to read first and send as terms than it cuts.

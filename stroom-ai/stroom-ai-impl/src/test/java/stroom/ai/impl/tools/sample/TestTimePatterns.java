@@ -41,8 +41,8 @@ class TestTimePatterns {
             "1790600000|epoch seconds",
             "20261001|yyyyMMdd",
             "20261001103000|yyyyMMddHHmmss",
-            // Eight or fourteen digits that are no date and time: a size, an id (seen in testing: a file size of
-            // 14681927 taken for a date in a field of numbers).
+            // Eight or fourteen digits that are no date and time: a size, an id (e.g. a file size of 14681927, not
+            // to be taken for a date in a field of numbers).
             "14681927|None",
             "12345678|None",
             "20261341|None",
@@ -69,8 +69,8 @@ class TestTimePatterns {
 
     @Test
     void patternsAreReadAsStroomReadsThem() {
-        // Seen in testing: [.SSSSSS] (an optional fraction, which Stroom reads) was refused as literal brackets, and
-        // the agent stripped the fraction with an xpath instead.
+        // [.SSSSSS] (an optional fraction, which Stroom reads) must not be refused as literal brackets, or the agent
+        // strips the fraction with an xpath instead.
         final List<String> both = List.of("2026-11-05T00:00:01.110744+00:00", "2026-11-05T00:03:06+00:00");
         assertThat(TimePatterns.checkTimeFormat("yyyy-MM-dd'T'HH:mm:ss[.SSSSSS]XXX", both)).isNull();
         // Alternatives, and quoted literals (NetScaler's own header).
@@ -104,7 +104,7 @@ class TestTimePatterns {
 
     @Test
     void epochSecondsWithAFractionAreATime() {
-        // Seen with a Bluecoat log: 1791712800.123 was a plain decimal, so the time was mapped by hand without its
+        // A Bluecoat log's 1791712800.123 is no plain decimal; taken as one, the time is mapped by hand without its
         // milliseconds.
         assertThat(TimePatterns.inferTimePattern("1791712800.123")).isEqualTo("epoch seconds");
         assertThat(TimePatterns.inferTimePattern("1791712800.123456")).isEqualTo("epoch seconds");
@@ -126,7 +126,7 @@ class TestTimePatterns {
 
     @Test
     void epochMicrosecondsAndNanosecondsAreTimesToo() {
-        // Asked for by the user: microseconds, rounded to the event-logging schema's milliseconds.
+        // Microseconds, rounded to the event-logging schema's milliseconds.
         assertThat(TimePatterns.inferTimePattern("1790841600123456")).isEqualTo("epoch microseconds");
         assertThat(TimePatterns.inferTimePattern("1790841600123456789")).isEqualTo("epoch nanoseconds");
         assertThat(TimePatterns.checkTimeFormat("epoch_us", List.of("1790841600123456"))).isNull();
@@ -144,7 +144,7 @@ class TestTimePatterns {
 
     @Test
     void epochTimesAreKnownByTheirRangeNotALeadingOne() {
-        // Until 2026-11-07 only Sep 2001 to May 2033 was known (1 and nine digits, and so on).
+        // Not only Sep 2001 to May 2033 (1 and nine digits, and so on).
         assertThat(TimePatterns.inferTimePattern("2147483648")).isEqualTo("epoch seconds");
         assertThat(TimePatterns.inferTimePattern("4102444799")).isEqualTo("epoch seconds");
         assertThat(TimePatterns.inferTimePattern("2524608000000")).isEqualTo("epoch milliseconds");

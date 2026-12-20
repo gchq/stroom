@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestSampleFills {
 
     private static final EventSchema SCHEMA = EventSchema.parse(TranslationWorld.resource("event-logging-v4.1.0.xsd"));
-    // Keys holding spaces: inside, nested, and at a key's ends (asked by the user 2026-12-13).
+    // Keys holding spaces: inside, nested, and at a key's ends.
     private static final String SPACED_JSON = """
             {"time": "2026-10-01T10:00:00Z", "Host Name": "web01", "device info": {"host name": "dev01"}, \
             " Pad Name ": "pad01", "action": "login"}
@@ -89,8 +89,7 @@ class TestSampleFills {
     @Test
     void aFieldWhoseNameHoldsSpacesIsAskedItsFallbackFromTheRecordsAsReadInItsOwnRow() {
         final SplitterSpec spec = SplitterDryRun.inferSpec(SPACED_CSV).spec();
-        // A JSON key's white space is normalised as it is read (decided by the user 2026-12-13): ' Pad Name ' is
-        // 'Pad Name', as a CSV heading is.
+        // A JSON key's white space is normalised as it is read: ' Pad Name ' is 'Pad Name', as a CSV heading is.
         Map.of("Host Name", "web01", "device info.host name", "dev01", "Pad Name", "pad01")
                 .forEach((field, value) -> assertAskedInItsRow(true, SPACED_JSON, null, field, value));
         Map.of("Host Name", "web01", "Pad Name", "pad01")
@@ -117,7 +116,7 @@ class TestSampleFills {
 
         assertThat(row.options()).extracting(EventSourceForm.Option::label)
                 .startsWith("Device/HostName: Record field '" + field + "'");
-        // The emptiness is shown in the chat's table above the form (decided by the user 2026-12-17), not in the row.
+        // The emptiness is shown in the chat's table above the form, not in the row.
         assertThat(EventSourceForm.sourcesTable(List.of(row))).hasValueSatisfying(table -> assertThat(table)
                 .contains("| Record field '" + field + "' | " + value + " (1 record); empty in 1 of 2 sampled "
                           + "records |"));

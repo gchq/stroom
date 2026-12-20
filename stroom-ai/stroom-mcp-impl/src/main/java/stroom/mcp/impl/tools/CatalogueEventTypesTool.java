@@ -91,29 +91,27 @@ import java.util.regex.Pattern;
 ///
 /// * **No proposals**: the evidence ([CatalogueEvidence]: the fields that tell records apart, the records' shapes,
 ///   examples, the draft's seed) and the catalogue so far, with its check.
-/// * **proposals**: `add`, `change` or `remove` event types by TypeId ([CatalogueProposals]), then the whole
-///   catalogue checked ([CatalogueCheck]) against the scope's records as processing reads them: compact (counts and
-///   problems), the full listing of what was recorded saved to the workspace. A proposal whose event type the check
-///   finds a problem in is refused by its TypeId, the rest recorded (decided 2026-12-03); overlaps and event types
-///   that may be several are recorded, and refuse confirmation until fixed.
-/// * **confirm**: the next set put to the user, shown in the chat first (`needs_showing`), then a short form
-///   ("Accept all N event types, or type your amendments, or ask about any of them"): at most three sets, then the
-///   catch-all for uncatalogued records (decided by the user 2026-11-20: never many forms). The high-confidence, the
-///   medium, then the low event types, however many, each one set shown as a summary by action with those
-///   worth a look row by row ([CatalogueSummary]: every medium and low one is, as far as the rows listed go, and
-///   every one amended since the set was shown); every row in the source notes' "Event types" table, which the
-///   summary and the form refer to. A confirmation, given only in its form (decided 2026-11-18): amendments come
-///   back for the agent to propose (`op: change`), and the set is put to the user again. A set with timeline roles
-///   the agent proposed is confirmed only once those are answered too, in a form of their own after the set's,
-///   their table shown first, the user's role changes typed under its answers; a change of the roles alone after
-///   the set is accepted asks only the roles again (decided by the user 2026-12-08). A client that can't show forms
-///   confirms through `needs_review` and its `review_id`.
-/// * **explain**: what the user asked about while confirming (decided by the user 2026-11-20: they may ask for
-///   examples or clarification on any item presented): an event type by TypeId, or a group of the summary by its
-///   action element, each its meaning, how it is recognised, how it is translated, its records and a few of them as
-///   read. It changes nothing: the agent answers in the chat and puts the set to the user again. A message the user
-///   types instead of answering the form is the agent's to read: a question is answered so, a change proposed, and
-///   acceptance is only ever the form's.
+/// * **proposals**: `add`, `change` or `remove` event types by TypeId ([CatalogueProposals]), then the whole catalogue
+///   checked ([CatalogueCheck]) against the scope's records as processing reads them: compact (counts and problems),
+///   the full listing of what was recorded saved to the workspace. A proposal whose event type the check finds a
+///   problem in is refused by its TypeId, the rest recorded; overlaps and event types that may be several are recorded,
+///   and refuse confirmation until fixed.
+/// * **confirm**: the next set put to the user, shown in the chat first (`needs_showing`), then a short form ("Accept
+///   all N event types, or type your amendments, or ask about any of them"): at most three sets, then the catch-all for
+///   uncatalogued records (never many forms). The high-confidence, the medium, then the low event types, however many,
+///   each one set shown as a summary by action with those worth a look row by row ([CatalogueSummary]: every medium and
+///   low one is, as far as the rows listed go, and every one amended since the set was shown); every row in the source
+///   notes' "Event types" table, which the summary and the form refer to. A confirmation, given only in its form:
+///   amendments come back for the agent to propose (`op: change`), and the set is put to the user again. A set with
+///   timeline roles the agent proposed is confirmed only once those are answered too, in a form of their own after the
+///   set's, their table shown first, the user's role changes typed under its answers; a change of the roles alone after
+///   the set is accepted asks only the roles again. A client that can't show forms confirms through `needs_review` and
+///   its `review_id`.
+/// * **explain**: what the user asked about while confirming (they may ask for examples or clarification on any item
+///   presented): an event type by TypeId, or a group of the summary by its action element, each its meaning, how it is
+///   recognised, how it is translated, its records and a few of them as read. It changes nothing: the agent answers in
+///   the chat and puts the set to the user again. A message the user types instead of answering the form is the agent's
+///   to read: a question is answered so, a change proposed, and acceptance is only ever the form's.
 ///
 /// The survey comes first: it alone finds an aggregated feed's source type field.
 class CatalogueEventTypesTool extends AbstractBuiltInTool {
@@ -140,11 +138,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String DROPPED_WITH_FIELD = "dropped_with_old_field";
     /// A result's status: the catalogue keeps no event type (only drop rules), and the user wants records kept.
     static final String NEEDS_EVENT_TYPES = "needs_event_types";
-    /// The question put to the user when the catalogue keeps no event type (decided by the user 2026-12-03).
+    /// The question put to the user when the catalogue keeps no event type.
     static final String ALL_DROPPED_QUESTION = "Should the catalogue keep no event type, as its drop rules say?";
     /// The answer that keeps records: event types to propose.
     static final String KEEP_SOME = "No: catalogue the event types to keep (recommended)";
-    /// The question put to the user when no event type is catalogued (decided by the user 2026-12-03).
+    /// The question put to the user when no event type is catalogued.
     static final String NONE_CATALOGUED_QUESTION = "No event types are catalogued. Go on?";
     /// The answer that goes on with every record translated as the catch-all says.
     static final String ALL_TO_CATCH_ALL = "Yes: go on, every record translated as the catch-all says";
@@ -170,7 +168,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     /// A proposals result's key for the placements applied for the agent ([SuggestedPlacements]).
     static final String APPLIED_BY_REVIEW = "applied_by_review";
     // The look's placements the vetting put to the user, by `<TypeId> <path>`, each what it places and why: listed
-    // above the set's table (decided by the user 2026-12-20), not applied unless the user keeps them.
+    // above the set's table, not applied unless the user keeps them.
     static final String PLACEMENTS_TO_CHECK = "placements_to_check";
     // The look's placements the vetting put to the user or rejected, by `<TypeId> <path>`: never suggested again.
     static final String VETTED_OUT = "vetted_out";
@@ -188,18 +186,17 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String EXPLAIN_ARG = "explain";
     private static final String ANSWERED_ARG = "answered";
     private static final String ROLES_ARG = "timeline_roles";
-    // The set's timeline roles question (decided by the user 2026-12-07; in a form of its own, after the set's, since
-    // 2026-12-08), its form's message, its answers, and the no-forms argument's.
+    // The set's timeline roles question (in a form of its own, after the set's), its form's message, its answers, and
+    // the no-forms argument's.
     private static final String ROLES_QUESTION = "Timeline roles for the event types above?";
     private static final String ACCEPT_ROLES = "Accept the proposed roles";
-    // The roles form's message says its answers, as the set's form says its acceptance (eval case 66 on Haiku,
-    // 2026-12-12: a client showing no buttons, the message only named the roles, and the user typed "Unknown").
+    // The roles form's message says its answers, as the set's form says its acceptance (in a client showing no buttons,
+    // a message that only named the roles would leave the user typing "Unknown").
     private static final String ROLES_SUMMARY = ACCEPT_ROLES + " in the table above, leave them for the timeline to "
                                                 + "decide, or type your changes";
     private static final String LEAVE_ROLES = "Leave them for the timeline to decide";
     private static final String CHANGE_ROLES = "Change them";
-    // The roles form's answers, as buttons with a box under them for the user's own words, their role changes
-    // (decided by the user 2026-12-08: a drop-down before).
+    // The roles form's answers, as buttons with a box under them for the user's own words, their role changes.
     private static final List<String> ROLES_ANSWERS = List.of(ACCEPT_ROLES, LEAVE_ROLES, CHANGE_ROLES);
     private static final String ROLES_ACCEPT = "accept";
     private static final String ROLES_LEAVE = "leave";
@@ -216,8 +213,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String FEEDS_SHOWN = "feeds_shown";
     /// The choice of starting from the existing pipeline.
     static final String START_EXISTING = "Start from the existing pipeline (recommended)";
-    /// The choice of describing the existing pipeline in place (decided with the user 2026-11-25): its XSLT read
-    /// into a mapping and catalogue kept with it, no new version.
+    /// The choice of describing the existing pipeline in place: its XSLT read into a mapping and catalogue kept with
+    /// it, no new version.
     static final String START_IN_PLACE = "Describe it in place (no new version)";
     /// The choice of drafting a new translation.
     static final String START_DRAFT = "Draft a new translation";
@@ -232,40 +229,38 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static final String AMENDMENTS_PURPOSE = "your changes";
     static final String STATUS = "status";
     private static final String HINT = "hint";
-    /// What a reply refusing every proposal adds where one was an add of a type recorded already (decided by the
-    /// user 2026-12-07), once, whatever the number of such adds.
+    /// What a reply refusing every proposal adds where one was an add of a type recorded already, once, whatever the
+    /// number of such adds.
     static final String ADDED_AGAIN = "A type added again is recorded already: send op: change to amend it, or call "
                                       + "without proposals to see the check.";
     private static final String TABLE = "table";
     private static final String HIGH = "high";
     private static final List<String> CONFIDENCES = List.of(HIGH, "medium", "low");
-    // The confidences defined in the proposals hint, as the refusal of an undoubted one says them (decided by the user
-    // 2026-12-07).
+    // The confidences defined in the proposals hint, as the refusal of an undoubted one says them.
     private static final String CONFIDENCE_SAID = "Confidence: high where a field's value plainly names what "
                                                   + "happened and you know the product; medium or low only with a "
                                                   + "doubt saying briefly why you're unsure. ";
     // The confirmation in progress, in the notes block: the set last shown (its digest, when, and the call that
     // asked its form), a set the user amended (its digest and their words), and the streams the catalogue is of.
     private static final String SHOWN = "shown";
-    // The roles table of a set the user accepted, as SHOWN is the set's (its digest, when, and the call that asked
-    // its form), while the set's proposed timeline roles are still to answer (decided by the user 2026-12-08).
+    // The roles table of a set the user accepted, as SHOWN is the set's (its digest, when, and the call that asked its
+    // form), while the set's proposed timeline roles are still to answer.
     private static final String ROLES_SHOWN = "roles_shown";
     // The set the user accepted while its proposed timeline roles are still to answer: its digest without the roles
-    // ([#acceptedDigest]), so a change of its roles alone keeps the acceptance and asks only the roles again; any
-    // other change puts the set to them again (decided by the user 2026-12-08). Nothing of the set is confirmed until
-    // the roles are answered.
+    // ([#acceptedDigest]), so a change of its roles alone keeps the acceptance and asks only the roles again; any other
+    // change puts the set to them again. Nothing of the set is confirmed until the roles are answered.
     private static final String SET_ACCEPTED = "set_accepted";
-    // What a call confirmed in Stroom AI's chat, kept while the chat makes it again with each set's answer (its id,
-    // the TypeIds confirmed and those of them their acceptance settled as named otherwise): said whole in the call's
-    // result (found in review 2026-12-16).
+    // What a call confirmed in Stroom AI's chat, kept while the chat makes it again with each set's answer (its id, the
+    // TypeIds confirmed and those of them their acceptance settled as named otherwise): said whole in the call's
+    // result.
     private static final String CONFIRMED_IN_CALL = "confirmed_in_call";
     private static final String AT = "at";
     private static final String ASKED_BY = "asked_by";
     private static final String DIGEST = "digest";
     private static final String AMENDED = "amended";
     // The proposals of the latest call that recorded nothing, and why: a decline of the catch-all's form sends the
-    // agent to correct them (seen in testing: a drop proposal refused, the catch-all form showed the same records to
-    // become Unknown, the user declined, and the agent was sent back to the same proposal).
+    // agent to correct them (otherwise, with a drop proposal refused, the catch-all form shows the same records to
+    // become Unknown, the user declines, and the agent is sent back to the same proposal).
     private static final String NOT_RECORDED = "proposals_not_recorded";
     // The placements applied for the agent so far, each `<TypeId> <path>`: never applied again.
     static final String APPLIED_FOR_AGENT = "applied_for_agent";
@@ -274,9 +269,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static final String WHY = "why";
     private static final String FIELD = "field";
     private static final String REQUIRED = "required";
-    // What the agent is asked of the Data fields it hasn't accounted for (decided by the user 2026-12-01, decision 6,
-    // restating 2026-11-23: typing pressure put fields in elements meaning something else, chat 187; so keeping a
-    // field as Data is as good an answer as placing it, worded neutrally, and nothing is refused for them).
+    // What the agent is asked of the Data fields it hasn't accounted for (typing pressure puts fields in elements
+    // meaning something else, so keeping a field as Data is as good an answer as placing it, worded neutrally, and
+    // nothing is refused for them).
     private static final String ACCOUNT_FOR_DATA = "Before confirm=true, account for each: place it at the element "
                                                    + "that means it, from what you know of the source, or keep it "
                                                    + "as Data, saying why (op: change, kept_as_data: {\"<field>\": "
@@ -287,8 +282,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // The confirmation's mark that the user agreed to go on with a catalogue keeping no event type: its digest
     // ([#droppedDigest]), carried with the notes (to a new version's build, say) and so never asked again for it.
     static final String GO_ON = "go_on_agreed";
-    // The conditions read inside a held field the string cut leaves unreadable (decided 2026-12-03), kept in the
-    // confirmation for the long values' form.
+    // The conditions read inside a held field the string cut leaves unreadable, kept in the confirmation for the long
+    // values' form.
     private static final String HELD_CUTS = "held_cuts";
     // What the proposals changed since the set was shown (the user's amendments, from the form or the chat), kept
     // until the set is confirmed: the amended event types are worth a look when it is shown again.
@@ -586,7 +581,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         // SHOWN_FRESH_MS of it is still in view for its form.
         final long startedMs = clock.getAsLong();
         try {
-            // Field separators read as the sentinels the build recorded (one per build, 2026-12-02).
+            // Field separators read as the sentinels the build recorded (one per build).
             final Map<String, Object> result = SeparatorSentinels.reading(buildRecords, stringArg(call, BUILD_ARG),
                     () -> catalogue(call, context, startedMs));
             // A client outside Stroom takes only so much of a result; Stroom AI's chat keeps a large result itself,
@@ -607,8 +602,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             throw new ToolRefusal("Give build");
         }
         final Optional<String> unsurveyed = unsurveyed(build);
-        // Before the notes are read: a catalogue recorded under another source type field than the survey keeps
-        // now goes (decided by the user, 2026-12-07).
+        // Before the notes are read: a catalogue recorded under another source type field than the survey keeps now
+        // goes.
         final Optional<String> droppedWithField = droppedUnderAnotherField(context, build);
         final Optional<String> carried = carriedFromPromoted(build);
         final String givenSource = stringArg(call, SOURCE_ARG);
@@ -619,8 +614,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         NullSafe.nonBlankStringElse(BuildDocFeed.of(plan, build), build)));
         final Calling asCalled = new Calling(call, context, build, source, notesNow, current(build, notesNow),
                 startedMs, ConfirmedInCall.of(notesNow, call.id()));
-        // Documented event types another group's search found under this build's source types, carried in from
-        // their registry rows (decided by the user, 2026-12-05).
+        // Documented event types another group's search found under this build's source types, carried in from their
+        // registry rows.
         final Optional<DocumentedTypes.Carried> carriedIn = documented.carryFromRegistry(asCalled);
         final Calling calling = carriedIn
                 .map(carriedNow -> new Calling(call, context, build, source, carriedNow.notes(), current(build,
@@ -633,9 +628,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                   + "confirm: explain first, answer the user in the chat, then call again.");
         }
         if (explain.isEmpty()) {
-            // How the build starts is asked first, whatever the call (decided by the user 2026-12-08; seen in eval
-            // case 109 on Haiku: a first call of confirm=true skipped it and confirmed an empty catalogue); what was
-            // sent with it is set aside, and said so.
+            // How the build starts is asked first, whatever the call (otherwise a first call of confirm=true could skip
+            // it and confirm an empty catalogue); what was sent with it is set aside, and said so.
             final Optional<Map<String, Object>> asked = startChoice(calling);
             if (asked.isPresent()) {
                 final Map<String, Object> out = asked.get();
@@ -645,8 +639,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             }
         }
         // Started from an existing pipeline: its catalogue is read back with the copy's XSLT, so nothing is listed,
-        // proposed or confirmed before that (seen in eval case 104 on Haiku: listed before the copy, its origin "0
-        // event types", the proposals refused as not Verb-Object and the catalogue never made).
+        // proposed or confirmed before that (listed before the copy, its origin would be "0 event types", the proposals
+        // refused as not Verb-Object and the catalogue never made).
         final Optional<BuildPlan.ReadBack> waiting = plan.awaitingReadBack(build);
         if (waiting.isPresent()) {
             throw new ToolRefusal("Not yet: " + waiting.get().next() + ". Then " + NAME + " build=" + build
@@ -684,9 +678,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // A pipeline already translates what the build is to, and the user hasn't chosen how the build starts: asked in a
-    // form (decided by the user, 2026-11-24; seen in chat 192: the plan routed to drafting from scratch, and the
-    // agent spent some ten calls copying the old catalogue by hand). Empty where nothing is asked, or the user chose
-    // to draft (the listing goes on).
+    // form (otherwise the plan routes to drafting from scratch, and the agent spends some ten calls copying the old
+    // catalogue by hand). Empty where nothing is asked, or the user chose to draft (the listing goes on).
     private Optional<Map<String, Object>> startChoice(final Calling calling) {
         if (existingProvider == null) {
             return Optional.empty();
@@ -703,9 +696,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final ToolTimeZone zone = UserTimeZones.preference(calling.context());
         final Map<String, Object> described = existingProvider.get().describe(found.get(), zone);
         final String said = ExistingTranslations.said(described);
-        // Its translation described in place (decided with the user 2026-11-25), where one can be told in it: what
-        // that covers stated first, so the user can narrow the survey. Never one Stroom AI built (decided by the user
-        // 2026-12-08): its generated mapping would be replaced by one read back, and its confirmed notes overwritten.
+        // Its translation described in place, where one can be told in it: what that covers stated first, so the user
+        // can narrow the survey. Never one Stroom AI built: its generated mapping would be replaced by one read back,
+        // and its confirmed notes overwritten.
         final boolean builtByTools = Boolean.TRUE.equals(described.get("built_by_tools"));
         final Optional<InPlaceInduction.Scope> scope = inPlaceProvider == null || builtByTools
                 ? Optional.empty()
@@ -733,8 +726,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (given != null && consent.takesChatAnswer(context, NAME, START_QUESTION)) {
             chosen = Optional.of(chatChoice(given, scope.isPresent(), builtByTools));
         } else {
-            // The pipeline and each option's detail shown before the form, its message short (decided by the user
-            // 2026-12-17: form wording short, supporting detail in the chat before the form).
+            // The pipeline and each option's detail shown before the form, its message short (form wording short,
+            // supporting detail in the chat before the form).
             final ShownAgain.Asking asking = ShownAgain.asking(call, context, consent, buildRecords.get(),
                     calling.build(), START_SHOWN, startDetail(said, scope.map(inPlace -> inPlace.said(zone))),
                     calling.startedMs(), "a short form asks the user how the build starts.",
@@ -864,8 +857,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : scope.users().feeds();
         String intro = null;
         if (all.size() > 1 && argsMap(calling.call()).get(SURVEY_FEEDS_ARG) == null) {
-            // The feeds and their streams shown before the form, its message short (decided by the user
-            // 2026-12-17: form wording short, supporting detail in the chat before the form).
+            // The feeds and their streams shown before the form, its message short (form wording short, supporting
+            // detail in the chat before the form).
             final String said = scope.said(UserTimeZones.preference(calling.context()));
             final ShownAgain.Asking asking = ShownAgain.asking(calling.call(), calling.context(), consent,
                     buildRecords.get(), calling.build(), FEEDS_SHOWN, said, calling.startedMs(), "a short form asks "
@@ -1011,7 +1004,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // The words a set's summary starts with when the build started from an existing pipeline: where its event types
-    // came from (decided by the user, 2026-11-24); empty otherwise.
+    // came from; empty otherwise.
     private Optional<String> origin(final Calling calling) {
         final Map<String, Object> startFrom = plan.startFrom(calling.build()).orElse(Map.of());
         final boolean inPlace = InPlaceInduction.inPlace(startFrom);
@@ -1020,17 +1013,16 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         final Optional<String> notRead = InPlaceInduction.mappingNotRead(startFrom);
         if (notRead.isPresent()) {
-            // Described without a mapping (decided by the user, 2026-11-25): nothing read back, its event types the
-            // survey's.
+            // Described without a mapping: nothing read back, its event types the survey's.
             return Optional.of("'" + ToolText.str(JsonValues.mapOrEmpty(startFrom.get("pipeline")).get("name"))
                                + "', the existing pipeline this build describes in place: its XSLT couldn't be read "
                                + "back into a mapping (" + notRead.get() + "), so its event types are proposed from "
                                + "the survey's evidence, as for a new translation.");
         }
         final int count = calling.catalogue().eventTypes().size();
-        // Described in place too (seen in eval case 108 on Haiku: with no origin, the agent took the listing's seed
-        // for the catalogue, removed the types read back and re-added them, its TypeIds then refused as not
-        // Verb-Object): the event types are the pipeline's, kept as it writes them.
+        // Described in place too (with no origin, the agent would take the listing's seed for the catalogue, remove the
+        // types read back and re-add them, its TypeIds then refused as not Verb-Object): the event types are the
+        // pipeline's, kept as it writes them.
         return Optional.of(count + " event type" + (count == 1
                 ? ""
                 : "s") + " from '" + ToolText.str(JsonValues.mapOrEmpty(startFrom.get("pipeline")).get("name"))
@@ -1051,8 +1043,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // The existing pipeline a catalogue read back from it names, where the uncatalogued records are left untranslated
-    // as it leaves them: its read-back has no catch-all rule (seen in eval case 105 on Sonnet: the catch-all put to
-    // the user as Unknown events, the agent then added an Unknown rule the original never had); null otherwise.
+    // as it leaves them: its read-back has no catch-all rule (otherwise the catch-all is put to the user as Unknown
+    // events, and the agent then adds an Unknown rule the original never had); null otherwise.
     private String untranslatedBy(final Calling calling, final Catalogue catalogue) {
         if (catalogue.catchAll().confirmed() || catalogue.catchAll().translation() != null
             || !readBackStart(calling)) {
@@ -1076,8 +1068,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // A next version's build starts from the promoted catalogue beside the feed it works from, whether or not
-    // copy_pipeline has run yet (seen in eval case 70: catalogued before the copy, the confirmed event types were
-    // lost): what was carried, said; empty when nothing was.
+    // copy_pipeline has run yet (otherwise, catalogued before the copy, the confirmed event types are lost): what was
+    // carried, said; empty when nothing was.
     private Optional<String> carriedFromPromoted(final String build) {
         if (catalogueNotesProvider == null) {
             return Optional.empty();
@@ -1125,17 +1117,16 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : scope.names().stream().sorted(ToolText::compare).toList());
     }
 
-    // A build catalogues only once survey_feed has run for it, whether it works from existing feeds or from samples
-    // of its own: the survey finds an aggregated feed's source type field, which nothing else looks for (seen in chat
-    // 176: the survey failed, and the feed's source types were never found; seen in evals 58 and 59: the agent went
-    // straight on with its own uploads, and an aggregated feed was never recognised). Refused until then; once a
-    // survey for the build was refused for nothing readable, it goes on, and says so (returned). Empty for a build
-    // with a survey, or with no streams to survey.
+    // A build catalogues only once survey_feed has run for it, whether it works from existing feeds or from samples of
+    // its own: the survey finds an aggregated feed's source type field, which nothing else looks for (without it, a
+    // feed's source types are never found, or the agent goes straight on with its own uploads and an aggregated feed is
+    // never recognised). Refused until then; once a survey for the build was refused for nothing readable, it goes on,
+    // and says so (returned). Empty for a build with a survey, or with no streams to survey.
     private Optional<String> unsurveyed(final String build) {
         final List<Map<String, Object>> states = builds.surveyStatesInBuild(build);
         if (!states.isEmpty()) {
-            // A build of several feeds catalogues once each is surveyed (decided by the user, 2026-11-25): the
-            // evidence holds every feed's records (seen in eval case 103: one surveyed, the other never read).
+            // A build of several feeds catalogues once each is surveyed: the evidence holds every feed's records
+            // (otherwise one may be surveyed and another never read).
             final List<String> toSurvey = plan.feedsToSurvey(build);
             if (!toSurvey.isEmpty()) {
                 throw new ToolRefusal("Survey every feed first: survey_feed feed=" + toSurvey.getFirst() + " build="
@@ -1144,9 +1135,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         : "") + ", then compare_feeds build=" + build + ". The catalogue's evidence is every "
                                       + "feed's records.");
             }
-            // A pre-processed translation described in place (or copied): a survey of the raw records, made before
-            // the start was chosen, isn't what the translation reads (seen in eval case 106 on Haiku: the catalogue
-            // checked and confirmed against it, the plan's next passed over).
+            // A pre-processed translation described in place (or copied): a survey of the raw records, made before the
+            // start was chosen, isn't what the translation reads (otherwise the catalogue is checked and confirmed
+            // against it, and the plan's next step passed over).
             final Map<String, Object> startFrom = plan.startFrom(build).orElse(null);
             final List<String> stale = states.stream()
                     .filter(state -> TranslationInputs.staleSurvey(startFrom, state))
@@ -1218,8 +1209,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         : SurveyDoc.docName(ToolText.str(states.getFirst().get("feed"))), read.commoner()));
         if (!calling.catalogue().eventTypes().isEmpty()) {
             final CatalogueCheckResult check = check(calling, calling.catalogue(), read);
-            // Documented event types the sample has no record of, put to the user first (decided by the user,
-            // 2026-12-05).
+            // Documented event types the sample has no record of, put to the user first.
             final Optional<Map<String, Object>> documentedStep = documented.step(calling, read, check);
             if (documentedStep.isPresent()) {
                 return documentedStep.get();
@@ -1231,9 +1221,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         acrossGroups(calling, calling.catalogue(), read, result);
         origin(calling).ifPresent(said -> result.put("origin", said));
         if (readBack(calling)) {
-            // The catalogue read back from the existing pipeline is the proposal: put to the user next. Seen in eval
-            // case 106 on Haiku: told to propose the source's event types from the evidence, the agent stopped with
-            // the catalogue read back never confirmed.
+            // The catalogue read back from the existing pipeline is the proposal: put to the user next. Told to propose
+            // the source's event types from the evidence, the agent would stop with the catalogue read back never
+            // confirmed.
             result.put(HINT, "These event types are read back from the existing pipeline's XSLT, its TypeIds kept: "
                              + "they are the proposal, checked against the records (check). Propose changes "
                              + "(proposals=[{op: change, add or remove, ...}]) only for what is worth a look or the "
@@ -1257,9 +1247,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
 
-    // The feed's other source type groups' catalogues beside this group's (decided by the user 2026-12-03: offered and
-    // said, never refused): their event types as candidates to adopt (op: adopt), where the same field or TypeId is
-    // placed otherwise, and where each field of these records was placed by another group (offered first).
+    // The feed's other source type groups' catalogues beside this group's (offered and said, never refused): their
+    // event types as candidates to adopt (op: adopt), where the same field or TypeId is placed otherwise, and where
+    // each field of these records was placed by another group (offered first).
     private static void acrossGroups(final Calling calling,
                                      final Catalogue catalogue,
                                      final CatalogueReading.Records read,
@@ -1339,12 +1329,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
 
     private Map<String, Object> proposed(final Calling calling, final List<Map<?, ?>> given) {
-        // An Action where the action element has none is left out, said in the result, not refused (chat 211).
+        // An Action where the action element has none is left out, said in the result, not refused.
         final CatalogueProposals.ActionsLeftOut leftOut = CatalogueProposals.withoutActions(calling.catalogue(),
                 given, notes.schemaOrNull(calling.context(), calling.build()));
         final List<Map<?, ?>> proposals = leftOut.proposals();
-        // The checks that need no records first (decided by the user 2026-12-07): where every proposal is refused by
-        // them, no stream is read.
+        // The checks that need no records first: where every proposal is refused by them, no stream is read.
         final StaticRefusals early = staticallyRefused(calling, proposals);
         if (early.all(proposals.size())) {
             return refusedStatically(calling, proposals, leftOut, early);
@@ -1359,9 +1348,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (!calling.catalogue().eventTypes().isEmpty()) {
             check(calling, calling.catalogue(), read).problems().forEach(problem -> before.add(said(problem)));
         }
-        // Each proposal is recorded on its own merits (decided by the user 2026-12-03; seen in a PEGA chat: four event
-        // types refused six times over for the drop rule sent with them): one whose event type the check finds a
-        // problem in is refused by its TypeId, and the rest are checked again without it, until none brings one.
+        // Each proposal is recorded on its own merits (otherwise event types could be refused over and over for a drop
+        // rule sent with them): one whose event type the check finds a problem in is refused by its TypeId, and the
+        // rest are checked again without it, until none brings one.
         final Map<Integer, List<String>> withheld = new LinkedHashMap<>(unaskedRoles(calling, proposals));
         final Attempt first = attempt(calling, proposals, read, before, Set.copyOf(withheld.keySet()));
         Attempt attempt = first;
@@ -1375,8 +1364,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             withheld.putAll(bringing);
             attempt = attempt(calling, proposals, read, before, Set.copyOf(withheld.keySet()));
         }
-        // The focused look's and the review's placements applied after the agent's own (decided by the user
-        // 2026-12-19: raised as advice, the agent seldom acted on them).
+        // The focused look's and the review's placements applied after the agent's own (raised as advice, the agent
+        // seldom acts on them).
         final List<String> appliedForAgent = new ArrayList<>();
         final List<String> heldBack = new ArrayList<>();
         final Set<String> appliedBefore = new LinkedHashSet<>(JsonValues.strings(confirming(calling.notesNow())
@@ -1390,10 +1379,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final List<SuggestedPlacements.Doubted> over = new ArrayList<>();
         if (attempt.brought().isEmpty()) {
             final Attempt agents = attempt;
-            // One applied before is never applied again (eval #6, 2026-12-20: removed by the agent or the user, the
-            // side call's kept answer put it straight back, the removal lost and nothing recorded).
-            // Vetted first (decided by the user 2026-12-20): one doubted is put to the user, one rejected said to
-            // the agent; neither applied, nor suggested again.
+            // One applied before is never applied again (otherwise, removed by the agent or the user, the side call's
+            // kept answer puts it straight back, the removal lost and nothing recorded).
+            // Vetted first: one doubted is put to the user, one rejected said to the agent; neither applied, nor
+            // suggested again.
             final SuggestedPlacements.Suggestions vetted = ToolDeadline.paused(() -> SuggestedPlacements.vetted(
                     calling.context().sideCalls(), calling.build(), agents.applied().catalogue(), agents.check(),
                     notes.schemaOrNull(calling.context(), calling.build())));
@@ -1420,9 +1409,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (withSuggested.isPresent()) {
                 attempt = withSuggested.get();
             }
-            // Each placement to check tried on the catalogue as it now stands (chat 247, 2026-12-20): one the check
-            // refuses is held back, never put to the user; one that alone fills an element the schema requires is
-            // applied (left as Data, every event of its type would be invalid) and still put to the user.
+            // Each placement to check tried on the catalogue as it now stands: one the check refuses is held back,
+            // never put to the user; one that alone fills an element the schema requires is applied (left as Data,
+            // every event of its type would be invalid) and still put to the user.
             final List<Map<?, ?>> base = new ArrayList<>(proposals);
             suggested.stream()
                     .filter(one -> appliedForAgent.contains(one.said()))
@@ -1535,7 +1524,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (!attempt.stripped().isEmpty()) {
                 result.put("source_type_conditions_stripped", attempt.stripped());
             }
-            // A change's recognised_by replaces the list: the ways it dropped said (eval case 140, 2026-12-03).
+            // A change's recognised_by replaces the list: the ways it dropped said.
             final List<String> dropped = CatalogueProposals.droppedWays(calling.catalogue(), kept, proposals);
             if (!dropped.isEmpty()) {
                 result.put("ways_dropped", dropped);
@@ -1554,9 +1543,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final boolean amendmentSent = !changed && brought.isEmpty() && refused.isEmpty()
                                       && amendedDigest(confirming(calling.notesNow())) != null;
         if (amendmentSent) {
-            // The user's amendments sent, leaving the set as it was (one the check refuses, the user then choosing
-            // the rule as it was): the set is put to them again. Seen in eval case 61: kept as amended, every
-            // confirm=true replayed the amendment, and the build stopped.
+            // The user's amendments sent, leaving the set as it was (one the check refuses, the user then choosing the
+            // rule as it was): the set is put to them again. Kept as amended, every confirm=true would replay the
+            // amendment, and the build would stop.
             final Map<String, Object> marks = withStreams(confirming(calling.notesNow()), read);
             marks.remove(NOT_RECORDED);
             marks.remove(AMENDED);
@@ -1584,7 +1573,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 byReview.put("to_check", saidWithWhy(toCheck));
             }
             if (!rejected.isEmpty()) {
-                // Advice (decided by the user 2026-12-20): the vetting's reason, for the agent to weigh.
+                // Advice: the vetting's reason, for the agent to weigh.
                 byReview.put("not_applied", saidWithWhy(rejected));
             }
             if (!toCheck.isEmpty() || !rejected.isEmpty()) {
@@ -1619,14 +1608,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                    + "(unless they have)")
                     .toList());
         }
-        // No table of the set the user confirms next: only confirm=true's needs_showing result carries it (decided
-        // by the user 2026-11-23: seen in chats 187 to 189, qwen showed and restyled the check's table before
-        // confirming, and the chat then showed the confirmation's too). The counts, problems and typing are the
-        // agent's to judge the catalogue by.
+        // No table of the set the user confirms next: only confirm=true's needs_showing result carries it (otherwise a
+        // model may show and restyle the check's table before confirming, and the chat then show the confirmation's
+        // too). The counts, problems and typing are the agent's to judge the catalogue by.
         final List<EventType> next = nextSet(kept);
         result.put("catalogue", compact(kept));
-        // The listing is of what was recorded only; proposals not recorded are saved apart, marked so (seen in a
-        // PEGA chat, 2026-12-03: the listing of a refused batch showed its event types as the catalogue).
+        // The listing is of what was recorded only; proposals not recorded are saved apart, marked so (otherwise the
+        // listing of a refused batch would show its event types as the catalogue).
         if (recorded) {
             saved(calling, kept, check).ifPresent(path -> result.put("listing", path));
         } else if (!first.applied().catalogue().equals(calling.catalogue())) {
@@ -1638,8 +1626,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 ? "These proposals leave the catalogue as it was. The user's amendments are taken as sent: "
                   + NAME + " confirm=true puts the set to the user again."
                 : proposedHint(recorded, brought, refused, check, attempt.applied().catalogue()));
-        // Never on to the user while any proposal was refused (seen in a PEGA chat, 2026-12-03: four event types
-        // refused as not in the catalogue, the next call put the drop rule alone to the user).
+        // Never on to the user while any proposal was refused (otherwise, with event types refused as not in the
+        // catalogue, the next call could put the drop rule alone to the user).
         result.put("next", (recorded || amendmentSent) && refused.isEmpty() && !check.refused()
                            && check.unplacedOf(typeIds(next)).isEmpty()
                 ? next(calling.build(), Map.of(CONFIRM_ARG, true), "puts the next set of event types to the user: "
@@ -1648,12 +1636,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return result;
     }
 
-    // The agent's proposals with the suggested changes after them: what each applied places added to applied, and
-    // each held back with the problem it brings to held. A suggested change the check finds a problem in is held
-    // back, never the agent's own proposal: a problem is put down to a proposal by its TypeId, so an agent's add of a
-    // type could otherwise be held for what only the suggested change of that type brought (seen in an eval run,
-    // 2026-12-19: the adds held silently, the catalogue never had them). Empty when no suggested change can be
-    // applied.
+    // The agent's proposals with the suggested changes after them: what each applied places added to applied, and each
+    // held back with the problem it brings to held. A suggested change the check finds a problem in is held back, never
+    // the agent's own proposal: a problem is put down to a proposal by its TypeId, so an agent's add of a type could
+    // otherwise be held for what only the suggested change of that type brought (the adds held silently, the catalogue
+    // never having them). Empty when no suggested change can be applied.
     // Each doubted placement with the vetting's reason, at most MOST_APPLIED_SAID.
     private static List<String> saidWithWhy(final List<SuggestedPlacements.Doubted> doubted) {
         return doubted.stream()
@@ -1683,8 +1670,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // Of the problems put down to a suggested change's event type, the one naming its placement, else the first
-    // (seen in eval case 143, 2026-12-20: the team's Type and Id placements were held back with its Name
-    // placement's problem).
+    // (otherwise, say, a team's Type and Id placements would be held back with its Name placement's problem).
     private static String problemOf(final List<String> problems, final Map<?, ?> change) {
         return placementPath(change)
                 .map(path -> "placement '" + path + "'")
@@ -1748,9 +1734,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // Of the suggested changes, those whose placement the problems name (the check says a placement's problem as
-    // "placement '<path>'"), else all of them. A problem is put down to a proposal by its TypeId alone, so without
-    // this one bad placement held back every suggestion of its event type (seen in an eval run, 2026-12-19: an
-    // AuthService/Id placement the action element hasn't held back the type's five good ones).
+    // "placement '<path>'"), else all of them. A problem is put down to a proposal by its TypeId alone, so without this
+    // one bad placement would hold back every suggestion of its event type (e.g. an AuthService/Id placement the action
+    // element hasn't, holding back the type's five good ones).
     private static List<Integer> named(final List<String> problems,
                                        final List<Integer> suggested,
                                        final List<Map<?, ?>> combined) {
@@ -1797,16 +1783,15 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             final Set<Integer> left) {
         final CatalogueProposals.Applied proposed = CatalogueProposals.apply(calling.catalogue(), proposals, left,
                 GroupCatalogues.others(calling.notesNow()), documentationKept(calling.notesNow()));
-        // A condition on the source type field the proposed event types don't need is left out, and said (decided by
-        // the user 2026-12-05).
+        // A condition on the source type field the proposed event types don't need is left out, and said.
         final CatalogueCheck.Stripped stripped = CatalogueCheck.withoutRedundantSourceTypeConditions(
                 proposed.catalogue(), read.sample(), Set.copyOf(proposed.typeIds().values()));
         final CatalogueProposals.Applied reopened = new CatalogueProposals.Applied(withLeaves(stripped.catalogue(),
                 notes.schemaOrNull(calling.context(), calling.build())), proposed.refused(), proposed.typeIds());
         final CatalogueCheckResult check = check(calling, reopened.catalogue(), read);
-        // The catch-all the user confirmed stays confirmed where the change leaves no shape uncatalogued that it
-        // wasn't confirmed for (decided by the user 2026-11-27: seen in eval case 112, the form asked at 300, 119 and
-        // 28 records as event types were added); one new uncatalogued shape puts it to them again.
+        // The catch-all the user confirmed stays confirmed where the change leaves no shape uncatalogued that it wasn't
+        // confirmed for (otherwise the form is asked again and again, at 300, 119 and 28 records, as event types are
+        // added); one new uncatalogued shape puts it to them again.
         final Catalogue.CatchAll was = calling.catalogue().catchAll();
         final CatalogueProposals.Applied applied = was.confirmed() && !reopened.catalogue().catchAll().confirmed()
                                                    && was.covers(signatures(check))
@@ -1819,9 +1804,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return new Attempt(applied, check, brought, stripped.said());
     }
 
-    // The proposals checked with no records (decided by the user 2026-12-07): each applied over the catalogue (its
-    // basis, its TypeId and its keys) and the catalogue's own checks run (CatalogueValidation: its ways' form, its
-    // action element's meaning), the problems a proposal's event type brings withholding it.
+    // The proposals checked with no records: each applied over the catalogue (its basis, its TypeId and its keys) and
+    // the catalogue's own checks run (CatalogueValidation: its ways' form, its action element's meaning), the problems
+    // a proposal's event type brings withholding it.
     private StaticRefusals staticallyRefused(final Calling calling, final List<Map<?, ?>> proposals) {
         final EventSchema schema = notes.schemaOrNull(calling.context(), calling.build());
         final Map<Integer, List<String>> unasked = unaskedRoles(calling, proposals);
@@ -1847,8 +1832,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // The proposals marking a timeline role as the user's (role_said_by_user) while their latest answer on the set
-    // isn't "Change them" (decided by the user 2026-12-08; seen in eval case 109 on Haiku: sent after the user had
-    // accepted the roles, one overriding the schema's Logon role), withheld with why.
+    // isn't "Change them" (e.g. sent after the user had accepted the roles, one overriding the schema's Logon role),
+    // withheld with why.
     private static Map<Integer, List<String>> unaskedRoles(final Calling calling, final List<Map<?, ?>> proposals) {
         final Map<Integer, List<String>> out = new LinkedHashMap<>();
         if (rolesChangeAsked(confirming(calling.notesNow()))) {
@@ -1900,7 +1885,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 early.applied().notInCatalogue()));
         result.put("refused", refused.stream().map(CatalogueProposals.Refused::toJson).toList());
         result.put("catalogue", compact(calling.catalogue()));
-        // An add sent again of a type recorded already (seen in tests that re-sent one to get a check): said once.
+        // An add sent again of a type recorded already (as an agent may send one to get a check): said once.
         result.put(HINT, "Every proposal was refused before any record was read (refused says why for each): "
                          + "correct them and send them again; the records are checked once a proposal can be "
                          + "applied." + (early.applied().addedAgain()
@@ -1918,9 +1903,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                || !JsonValues.strings(NullSafe.map(notesNow).get(RecordSourceNotesTool.REFERENCES_ARG)).isEmpty();
     }
 
-    // The likely culprits of problems in event types no proposal is of (decided by the user 2026-12-03): each proposal
-    // that brings one of them applied alone, and how many sample records each proposal shares with the event types
-    // that have them, so the agent can send the proposals again without them, or narrow them.
+    // The likely culprits of problems in event types no proposal is of: each proposal that brings one of them applied
+    // alone, and how many sample records each proposal shares with the event types that have them, so the agent can
+    // send the proposals again without them, or narrow them.
     private String culprits(final Calling calling,
                             final List<Map<?, ?>> proposals,
                             final CatalogueReading.Records read,
@@ -2164,12 +2149,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return recordReading.read(calling, rawArg(calling.call(), SPLITTER_ARG));
     }
 
-    // The scope's records, read as processing will, the user asked first for long values where processing's string
-    // cut hides some records' source type (decided by the user 2026-12-07: the long values question, asked by the
-    // draft after the catalogue, came too late; those records can't be routed to any group, and the catalogue refused
-    // their event types). The draft's own question and record of the answer ([LongValues#apply]), so the draft
-    // follows it and never asks again; once kept whole, the records are read again past the cut. Without forms, the
-    // question for the agent to ask in the chat, its answer sent as long_values (as the draft takes it).
+    // The scope's records, read as processing will, the user asked first for long values where processing's string cut
+    // hides some records' source type (the long values question, asked by the draft after the catalogue, would come too
+    // late: those records can't be routed to any group, and the catalogue would refuse their event types). The draft's
+    // own question and record of the answer ([LongValues#apply]), so the draft follows it and never asks again; once
+    // kept whole, the records are read again past the cut. Without forms, the question for the agent to ask in the
+    // chat, its answer sent as long_values (as the draft takes it).
     private LongValuesAsked readAsking(final Calling calling) {
         final CatalogueReading.Records read = read(calling);
         if (!CatalogueLongValues.sourceTypeCut(calling.catalogue().scope().sourceTypeField(), read.sample())) {
@@ -2185,8 +2170,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Optional<Map<String, Object>> showing = LongValues.apply(calling.call(), calling.context(), consent,
                 records, calling.build(), draft, calling.notesNow(), calling.startedMs());
         if (showing.isPresent()) {
-            // The long fields' table shown first, for a client over /mcp; the form follows on the next call
-            // (decided by the user 2026-12-17).
+            // The long fields' table shown first, for a client over /mcp; the form follows on the next call.
             return new LongValuesAsked(read, null, showing.get());
         }
         if (LongValues.recorded(records, calling.build()).isPresent()) {
@@ -2204,12 +2188,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final EventSchema schema = notes.schemaOrNull(calling.context(), calling.build());
         // What the draft writes: for every event (not an event type's Data, its user Authenticate's), and by its own
         // rules, which the translation's rules start from.
-        // Old/new lists by the user's answers for the build, as the draft takes them (2026-11-23).
+        // Old/new lists by the user's answers for the build, as the draft takes them.
         // The drop rules of the draft and of the build's latest mapping: the uncatalogued records they drop are told
-        // apart from those the catch-all writes as Unknown (seen in testing: every record of the sample said to
-        // become Unknown, whatever the drops planned).
-        // The build's own latest mapping, where it writes fields, is judged rather than a fresh draft (root cause D,
-        // 2026-12-01: fields the build's mapping writes at their elements were counted as Data).
+        // apart from those the catch-all writes as Unknown (otherwise every record of the sample is said to become
+        // Unknown, whatever the drops planned).
+        // The build's own latest mapping, where it writes fields, is judged rather than a fresh draft (otherwise fields
+        // the build's mapping writes at their elements are counted as Data).
         final Map<String, Object> latest = builds.latestMapping(calling.context(), calling.build()).orElse(null);
         final Map<String, Object> judged = CatalogueCheck.Drafted.writesFields(latest)
                 ? latest
@@ -2221,8 +2205,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         JsonStringValues.longStringsOf(read.draft()).forEach(entry -> longFields.add(String.valueOf(entry.get(
                 "field"))));
         longFields.addAll(LongValues.longFields(buildRecords, calling.build()));
-        // The same catalogue checked over the same records as before (the catalogue as it was, a proposal sent
-        // again) is checked once (decided by the user 2026-12-03): kept with the reading, by all it is checked with.
+        // The same catalogue checked over the same records as before (the catalogue as it was, a proposal sent again)
+        // is checked once: kept with the reading, by all it is checked with.
         final List<String> kindFields = surveyKindFields(calling);
         final String key = Consent.reviewId(ToolJson.dumpsSortedKeys(Arrays.asList(catalogue.toJson(), judged,
                 latest, sides, schema == null
@@ -2316,15 +2300,15 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         final CatalogueReading.Records read = asked.read();
         final CatalogueCheckResult check = check(calling, given, read);
-        // Documented event types the sample has no record of, put to the user before the sets (decided by the user,
-        // 2026-12-05): searched for, kept, or left out.
+        // Documented event types the sample has no record of, put to the user before the sets: searched for, kept, or
+        // left out.
         final Optional<Map<String, Object>> documentedStep = documented.step(calling, read, check);
         if (documentedStep.isPresent()) {
             return documentedStep.get();
         }
-        // Confirmed again once the survey found a new kind of event no event type recognises: the catch-all is put
-        // to the user again, as a proposal's change puts it (decided by the user, 2026-12-02); more records of the
-        // kinds it was confirmed for don't ask again (decision 7), nor does one whose kinds weren't kept.
+        // Confirmed again once the survey found a new kind of event no event type recognises: the catch-all is put to
+        // the user again, as a proposal's change puts it; more records of the kinds it was confirmed for don't ask
+        // again, nor does one whose kinds weren't kept.
         final Catalogue.CatchAll was = given.catchAll();
         final Catalogue catalogue = !was.confirmed() || was.coversKinds(signatures(check))
                 ? given
@@ -2373,14 +2357,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (amendedAgainst(digest, set).equals(amendedDigest(confirming))) {
             final String amendments = ToolText.str(JsonValues.map(confirming.get(AMENDED)).get(AMENDMENTS));
             if (!catchAll && !rolesChangeAsked(confirming) && Consent.acceptsAsIs(amendments)) {
-                // Recorded before an accepting answer was taken as one (eval case 150, 2026-12-05): the user's own
-                // acceptance, typed in the set's form.
+                // Recorded before an accepting answer was taken as one: the user's own acceptance, typed in the set's
+                // form.
                 return accepted(calling, catalogue, check, set, digest, confirming);
             }
             if (!isTrue(argsMap(calling.call()).get(ANSWERED_ARG))) {
                 if (!catchAll) {
                     // Called again with nothing sent: what the user wrote is said again, as when they wrote it, not
-                    // refused (seen in eval case 150: refused, the agent fell back on asking the user itself).
+                    // refused (refused, the agent would fall back on asking the user itself).
                     return amendedSet(calling, catalogue, set, digest, confirming, amendments,
                             rolesChangeAsked(confirming));
                 }
@@ -2395,8 +2379,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             final Map<String, Object> written = JsonValues.map(confirming.get(AMENDED));
             if (ShownAgain.notRepliedInChat(calling.context(), written.get(ShownAgain.CHAT),
                     written.get(ShownAgain.PLACE))) {
-                // Nothing written to the user since they wrote in the form (decided by the user 2026-12-11; seen in
-                // chat 220: the agent explained, read files, then put the set again without ever answering).
+                // Nothing written to the user since they wrote in the form (otherwise the agent may explain, read
+                // files, then put the set again without ever answering).
                 throw new ToolRefusal("The user wrote in this set's form: \"" + amendments + "\", and nothing has "
                                       + "been said to them since. Answer their question in the chat first, then call "
                                       + NAME + " build=" + calling.build() + " confirm=true " + ANSWERED_ARG
@@ -2409,20 +2393,20 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             return withoutForms(calling, catalogue, check, set, shown, confirming);
         }
         if (!catchAll && acceptedDigest(set).equals(confirming.get(SET_ACCEPTED))) {
-            // The set accepted, unchanged since but for its timeline roles (decided by the user 2026-12-08): its
-            // acceptance stands, its proposed roles asked in their own form; none left to propose, it is confirmed.
+            // The set accepted, unchanged since but for its timeline roles: its acceptance stands, its proposed roles
+            // asked in their own form; none left to propose, it is confirmed.
             return rolesProposed(set)
                     ? rolesAnswered(calling, catalogue, check, set, digest, confirming)
                     : afterConfirming(calling, catalogue.confirmedByUser(typeIds(set)), check,
                             typeIds(set).stream().toList(), withoutMarks(confirming));
         }
-        // In Stroom AI's chat the form's details under the set's table, one message (decided by the user 2026-12-17).
+        // In Stroom AI's chat the form's details under the set's table, one message.
         if (!shownInChat(calling, catalogue, check, confirming, SHOWN, digest, consent.withDetailsInChat(
                 calling.call(), calling.context(), shown, formRequest(calling, catalogue, check, set, shown,
                         confirming)))) {
             if (!freshlyShown(JsonValues.map(confirming.get(SHOWN)), digest, calling)) {
-                // Shown long ago, or another set: shown again, right before its form (seen in chat 169: a set shown,
-                // the agent drafting for some forty calls, then the form asking about a table far up the chat).
+                // Shown long ago, or another set: shown again, right before its form (otherwise, after a set is shown
+                // and the agent drafts for some forty calls, the form would ask about a table far up the chat).
                 return presented(calling, catalogue, check, set, shown, confirming,
                         whyShownAgain(JsonValues.map(confirming.get(SHOWN)), digest, calling));
             }
@@ -2447,10 +2431,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     ? catalogue.withCatchAllConfirmedByUser(catchAllForms.catchAllReason(calling))
                     : catalogue.withCatchAllConfirmedByUser(), check);
         } else {
-            // A drop rule is no event type: counted apart (seen in testing: "How is Drop-PEGAOperational an event
-            // type, sounds like a rule").
-            // One read as one (seen in chat 222: "Accept all 1 event type", "the 1 event type in the chat, as they
-            // are").
+            // A drop rule is no event type: counted apart (a user would otherwise ask how Drop-PEGAOperational is an
+            // event type, when it sounds like a rule).
+            // One read as one (not "Accept all 1 event type", "the 1 event type in the chat, as they are").
             final boolean one = set.size() == 1;
             final String accept = (one
                     ? "Accept the "
@@ -2463,7 +2446,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             }
             final Consent.Change amended = consent.changes(calling.context()).get(AMENDMENTS);
             // Their own words accepting the set as it is (with nothing asked of the agent) accept it, as the button
-            // does (eval case 150, 2026-12-05).
+            // does.
             if (amended != null && NullSafe.isNonBlankString(amended.theirs())
                 && !amended.theirs().strip().equalsIgnoreCase(accept) && !Consent.acceptsAsIs(amended.theirs())) {
                 return amendedSet(calling, catalogue, set, digest, confirming, amended.theirs().strip(), false);
@@ -2475,9 +2458,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : typeIds(set).stream().toList(), withoutMarks(confirming));
     }
 
-    // The set accepted by the user (its form, or their words accepting it as it is): confirmed where it has no
-    // proposed timeline roles; else nothing confirmed yet, its roles table shown for their own form (decided by the
-    // user 2026-12-08), the set confirmed with their answer, so nothing is recorded half-asked.
+    // The set accepted by the user (its form, or their words accepting it as it is): confirmed where it has no proposed
+    // timeline roles; else nothing confirmed yet, its roles table shown for their own form, the set confirmed with
+    // their answer, so nothing is recorded half-asked.
     private Map<String, Object> accepted(final Calling calling,
                                          final Catalogue catalogue,
                                          final CatalogueCheckResult check,
@@ -2493,15 +2476,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         marks.remove(AMENDED);
         marks.put(SET_ACCEPTED, acceptedDigest(set));
         if (calling.context().userQuestions().canShow()) {
-            // Stroom AI's chat: the roles table shown and its form asked in this same call (decided by the user
-            // 2026-12-16).
+            // Stroom AI's chat: the roles table shown and its form asked in this same call.
             return rolesAnswered(calling, catalogue, check, set, digest, marks);
         }
         return rolesPresented(calling, catalogue, check, set, digest, marks, "");
     }
 
     // The proposed timeline roles of a set the user accepted, asked in their own form, right after their table was
-    // shown (else shown again first); the set confirmed with the answer (decided by the user 2026-12-08).
+    // shown (else shown again first); the set confirmed with the answer.
     private Map<String, Object> rolesAnswered(final Calling calling,
                                               final Catalogue catalogue,
                                               final CatalogueCheckResult check,
@@ -2519,15 +2501,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         final String said = askRoles(calling, ROLES_SUMMARY, rolesBinding(digest, set));
         if (said.isEmpty()) {
-            // No default (decided by the user 2026-12-07): a form answered empty (a client not keeping to its
-            // required field) accepts nothing for them.
+            // No default: a form answered empty (a client not keeping to its required field) accepts nothing for them.
             return amendedSet(calling, catalogue, set, digest, confirming, "They didn't answer the timeline roles "
                                                                            + "question: ask them", false);
         }
         final String roles = rolesAnswer(said);
         if (roles == null) {
-            // Their own words, typed in the box: their changes to the roles, as "Change them" with how said
-            // (decided by the user 2026-12-08).
+            // Their own words, typed in the box: their changes to the roles, as "Change them" with how said.
             return amendedSet(calling, catalogue, set, digest, confirming, said, true);
         }
         if (CHANGE_ROLES.equals(roles)) {
@@ -2543,8 +2523,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
     // The roles form, its message as given, bound so: the user's answer, stripped (empty for none).
     private String askRoles(final Calling calling, final String message, final String binding) {
-        // The answers as buttons, a box under them for the user's own words (decided by the user 2026-12-08: as a
-        // drop-down, Stroom AI's chat showed a plain form).
+        // The answers as buttons, a box under them for the user's own words (as a drop-down, Stroom AI's chat shows a
+        // plain form).
         final Consent.Request request = Consent.Request.confirmation(NAME, message, Map.of())
                 .withSuggested(ROLES_ARG, ROLES_QUESTION, ROLES_ANSWERS)
                 .boundTo(binding);
@@ -2561,9 +2541,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return ROLES_ANSWERS.stream()
                 .filter(answer -> answer.equalsIgnoreCase(said))
                 .findFirst()
-                // Their acceptance in their own words (eval case 109 on Haiku, 2026-12-09: a client showing no
-                // buttons, "As proposed in the table above." was taken for role changes and the roles asked again
-                // and again), read as the set's form reads one (decided by the user 2026-12-09).
+                // Their acceptance in their own words (in a client showing no buttons, "As proposed in the table
+                // above." would otherwise be taken for role changes and the roles asked again and again), read as the
+                // set's form reads one.
                 .or(() -> Consent.acceptsAsProposed(said)
                         ? Optional.of(ACCEPT_ROLES)
                         : Optional.empty())
@@ -2609,10 +2589,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return digest + "\n\n" + TimelineRoles.table(set);
     }
 
-    // What a set's acceptance is bound to while its roles are to answer: every event type of the set, whole, but
-    // its timeline role (role, where from, period), so a change of the roles alone keeps it and any other change
-    // (an event type's recognition, placements, title, an event type added to or taken from the set) doesn't
-    // (decided by the user 2026-12-08).
+    // What a set's acceptance is bound to while its roles are to answer: every event type of the set, whole, but its
+    // timeline role (role, where from, period), so a change of the roles alone keeps it and any other change (an event
+    // type's recognition, placements, title, an event type added to or taken from the set) doesn't.
     private static String acceptedDigest(final List<EventType> set) {
         return Consent.reviewId(ToolJson.dumpsSortedKeys(set.stream()
                 .map(type -> type.withTimelineRole(null, null, null).toJson())
@@ -2626,8 +2605,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                 final CatalogueCheckResult check,
                                                 final List<String> confirmedNow,
                                                 final Map<String, Object> confirming) {
-        // Accepting the form settles one named otherwise (decided by the user 2026-12-11): said, with every set
-        // confirmed in the call, in its result (confirmedInCall).
+        // Accepting the form settles one named otherwise: said, with every set confirmed in the call, in its result
+        // (confirmedInCall).
         calling.confirmedInCall().add(confirmedNow, confirmedNow.stream()
                 .filter(typeId -> check.worthALookOf(typeId).stream().anyMatch(CatalogueCheck::isNamedOtherwise))
                 .toList());
@@ -2635,9 +2614,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // confirm=true's result with every set confirmed in the call (confirmed_now, in order) and the named-otherwise
-    // event types their acceptance settled said; a refusal with them too. In Stroom AI's chat a call puts set after
-    // set to the user and is made again with each answer, so this is what it confirmed in all of them (found in
-    // review 2026-12-16: the agent was told only of the last set, and would raise a settled event type again).
+    // event types their acceptance settled said; a refusal with them too. In Stroom AI's chat a call puts set after set
+    // to the user and is made again with each answer, so this is what it confirmed in all of them (told only of the
+    // last set, the agent would raise a settled event type again).
     private Map<String, Object> confirmedInCall(final Calling calling) {
         final Map<String, Object> result;
         try {
@@ -2701,8 +2680,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : shownSet(calling, now, next, check, confirming);
         if (calling.context().userQuestions().canShow()) {
             // Stroom AI's chat: the next set (or the catch-all) put to the user in this same call, its table then its
-            // form (decided by the user 2026-12-16), what is confirmed so far recorded first, with what this call
-            // confirmed, for its result once the chat has made it again with the next answers.
+            // form, what is confirmed so far recorded first, with what this call confirmed, for its result once the
+            // chat has made it again with the next answers.
             final Map<String, Object> marks = new LinkedHashMap<>(confirming);
             calling.confirmedInCall().toJson(calling.call().id()).ifPresent(json -> marks.put(CONFIRMED_IN_CALL,
                     json));
@@ -2725,9 +2704,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // Every event type confirmed, and the catch-all left to put to the user, with no sampled record uncatalogued:
-    // there is nothing to show them, so it stands as proposed with no form (asked for by the user 2026-11-21, chat
-    // 182: a form asking them to keep 0 records as Unknown).
+    // Every event type confirmed, and the catch-all left to put to the user, with no sampled record uncatalogued: there
+    // is nothing to show them, so it stands as proposed with no form (rather than a form asking them to keep 0 records
+    // as Unknown).
     private static boolean catchAllSettles(final Catalogue catalogue, final CatalogueCheckResult check) {
         return nextSet(catalogue).isEmpty()
                && !catalogue.catchAll().confirmed()
@@ -2772,7 +2751,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             // Confirmed over the survey as it is now: a survey that finds new kinds of event later reopens it.
             inputDigests.get().record(calling.build(), InputDigests.CATALOGUE, null, List.of(InputDigests.SURVEY));
         }
-        // A pipeline described in place: the confirmed catalogue written back beside it (decided 2026-11-25).
+        // A pipeline described in place: the confirmed catalogue written back beside it.
         final Optional<Map<String, Object>> inPlace = inPlaceProvider == null
                 ? Optional.empty()
                 : inPlaceProvider.get().confirmed(calling.context(), calling.build());
@@ -2791,11 +2770,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // A catalogue whose every entry is a drop rule keeps no event type: every record dropped, nothing translated. It
-    // isn't sent on to the translation unless the user confirms in a form that this is intended (decided by the user
-    // 2026-12-03; seen in a PEGA chat: a lone drop rule recorded, and the agent sent on to the translation with no
-    // event type kept), their answer kept in the build record and in the notes' confirmation for this catalogue, so
-    // a changed one asks again, and a new version's build that copied it unchanged doesn't (decided by the user
-    // 2026-12-03). Empty where the catalogue keeps an event type, or the user confirmed dropping every record.
+    // isn't sent on to the translation unless the user confirms in a form that this is intended (otherwise a lone drop
+    // rule recorded could send the agent on to the translation with no event type kept), their answer kept in the build
+    // record and in the notes' confirmation for this catalogue, so a changed one asks again, and a new version's build
+    // that copied it unchanged doesn't. Empty where the catalogue keeps an event type, or the user confirmed dropping
+    // every record.
     private Optional<Map<String, Object>> keepsNoEventType(final Calling calling,
                                                            final Catalogue catalogue,
                                                            final CatalogueCheckResult check,
@@ -2812,7 +2791,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final List<String> drops = catalogue.eventTypes().stream().map(EventType::typeId).toList();
         final int uncatalogued = check.uncatalogued().records();
         final String translatedAs = CatalogueCatchAll.translatedAs(catalogue.catchAll().translation());
-        // An empty catalogue (decided by the user 2026-12-03): every record to the catch-all, asked the same way.
+        // An empty catalogue: every record to the catch-all, asked the same way.
         final boolean empty = drops.isEmpty();
         final String question = empty
                 ? NONE_CATALOGUED_QUESTION
@@ -2831,8 +2810,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final ToolCallContext context = calling.context();
         final Optional<String> chosen;
         if (context.userQuestions().canAsk()) {
-            // The drop rules listed in the chat before the form, its message short (decided by the user 2026-12-17:
-            // form wording short, supporting detail in the chat before the form).
+            // The drop rules listed in the chat before the form, its message short (form wording short, supporting
+            // detail in the chat before the form).
             final ShownAgain.Asking asking = ShownAgain.asking(calling.call(), context, consent, buildRecords.get(),
                     calling.build(), DROPS_SHOWN, empty
                             ? ""
@@ -2895,7 +2874,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
     /// @param catalogue A catalogue.
     /// @return True when it keeps no event type: it has none, or every entry is a drop rule (an empty one sends every
-    /// record to the catch-all; decided by the user 2026-12-03, both asked before the translation).
+    /// record to the catch-all; both asked before the translation).
     static boolean keepsNoEventType(final Catalogue catalogue) {
         return catalogue != null && catalogue.eventTypes().stream().allMatch(EventType::drop);
     }
@@ -2922,7 +2901,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // The form putting the set (or, none left, the catch-all) to the user, bound to its table as shown: asked by
-    // putToUser, its details joined to the table where a call over /mcp stops to show it (one stop, 2026-12-17).
+    // putToUser, its details joined to the table where a call over /mcp stops to show it (one stop).
     private Consent.Request formRequest(final Calling calling,
                                         final Catalogue catalogue,
                                         final CatalogueCheckResult check,
@@ -2938,8 +2917,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 ? "Accept the "
                 : "Accept all ") + CatalogueSummary.counted(set);
         final Map<String, Object> details = new LinkedHashMap<>();
-        // Plainly the set in the chat, its confidence aside (decided by the user 2026-12-07: "the 5 medium-
-        // confidence ones summarised in the chat" was unclear).
+        // Plainly the set in the chat, its confidence aside ("the 5 medium-confidence ones summarised in the chat" is
+        // unclear).
         details.put("event types", one
                 ? "the " + (set.getFirst().drop()
                 ? "drop rule"
@@ -2947,21 +2926,17 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : "the " + CatalogueSummary.counted(set) + " in the chat, as they are");
         final DocRef notesDoc = notes.notesDoc(calling.build());
         details.put("every row", notesDoc.getName());
-        // The acceptance alone (decided by the user 2026-12-08: a question beside it made Stroom AI's chat show
-        // a plain form, the acceptance a bare text box); proposed timeline roles are asked in their own form once
-        // the set is accepted.
+        // The acceptance alone (a question beside it makes Stroom AI's chat show a plain form, the acceptance a bare
+        // text box); proposed timeline roles are asked in their own form once the set is accepted.
         final Consent.Request request = Consent.Request.confirmation(NAME, formText(accept, one), details)
-                // The acceptance a button, the user's amendments or question typed under it (asked for by the
-                // user 2026-11-21: a prefilled box, as chat 182 showed, isn't a way to accept). The field's title
-                // short, as the form's message, shown above it, asks the question.
+                // The acceptance a button, the user's amendments or question typed under it (a prefilled box isn't a
+                // way to accept). The field's title short, as the form's message, shown above it, asks the question.
                 .withSuggested(AMENDMENTS, "Your answer", accept)
-                // Its example names an event type of the set shown, never one of no table (decided by the user
-                // 2026-12-18, seen in chat 241).
+                // Its example names an event type of the set shown, never one of no table.
                 .withPlaceholder(AMENDMENTS, FormPlaceholders.of("Leave out " + set.getFirst().typeId(),
                         AMENDMENTS_PURPOSE))
                 .boundTo(binding(shown, set, check, catalogue, confirming))
-                // Only pointers to the table, whose first line links the source notes: left out under it (decided
-                // by the user 2026-12-17, seen in chat 238).
+                // Only pointers to the table, whose first line links the source notes: left out under it.
                 .withShownByTable("event types", "every row");
         // The form links the source notes, where every row is, once the doc is there.
         return notesDoc.getUuid() == null
@@ -2978,11 +2953,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                           final Map<String, Object> confirming,
                                           final String why) {
         final Map<String, Object> result = new LinkedHashMap<>();
-        // Shown to the user as it is (seen in testing: a set's table saved to the workspace, then retyped by the
-        // agent, shortened and restyled): in Stroom AI's chat, by the chat itself; elsewhere, by the agent.
+        // Shown to the user as it is (otherwise a set's table saved to the workspace may be retyped by the agent,
+        // shortened and restyled): in Stroom AI's chat, by the chat itself; elsewhere, by the agent.
         result.put(STATUS, NEEDS_SHOWING);
-        // The form's details shown with the table: the call made again asks the form at once (one stop, decided by
-        // the user 2026-12-17).
+        // The form's details shown with the table: the call made again asks the form at once (one stop).
         result.put(TABLE, consent.withDetails(calling.call(), calling.context(), shown,
                 formRequest(calling, catalogue, check, set, shown, confirming)));
         result.put("catalogue", compact(catalogue));
@@ -3003,8 +2977,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             + "in the chat (" + EXPLAIN_ARG + "=<TypeIds or action elements> gives each one's "
                             + "meaning, recognition and example records), then confirm=true puts the set to them "
                             + "again; propose only a change they ask for; only the form accepts." + roles;
-        // Only where nothing can be shown in the chat: Stroom AI's chat shows the table and asks the form at once
-        // (decided by the user 2026-12-16).
+        // Only where nothing can be shown in the chat: Stroom AI's chat shows the table and asks the form at once.
         result.put(HINT, why + "Show the table to the user in your reply, as it is, whole (Markdown: don't shorten, "
                          + "restyle or summarise it), then, in the same turn and without waiting for a reply (the "
                          + "form is what asks the user), call " + form);
@@ -3043,7 +3016,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             result.put(HINT, result.get(HINT) + Consent.reviewNote(reviewed));
             return result;
         }
-        // The user's answer to the proposed timeline roles, said in the chat (decided by the user 2026-12-07).
+        // The user's answer to the proposed timeline roles, said in the chat.
         final boolean rolesAsked = rolesProposed(set);
         final String roles = ToolText.str(argsMap(calling.call()).get(ROLES_ARG));
         if (rolesAsked && !ROLES_ACCEPT.equals(roles) && !ROLES_LEAVE.equals(roles)) {
@@ -3103,8 +3076,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // The user's amendments, for the agent to propose: nothing confirmed of the set, which is put to them again once
-    // the amendments are proposed; or, for a set they accepted, only its roles, where the amendments change only
-    // those (decided by the user 2026-12-08).
+    // the amendments are proposed; or, for a set they accepted, only its roles, where the amendments change only those.
     private Map<String, Object> amendedSet(final Calling calling,
                                            final Catalogue catalogue,
                                            final List<EventType> set,
@@ -3131,7 +3103,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         if (rolesChange) {
             // They chose to change the timeline roles: a role the schema settles may be proposed as theirs
-            // (role_said_by_user), until the set is answered otherwise (decided by the user 2026-12-08).
+            // (role_said_by_user), until the set is answered otherwise.
             amended.put(ROLES_CHANGE, true);
         }
         marks.put(AMENDED, amended);
@@ -3165,8 +3137,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return result;
     }
 
-    // The agent's hint for the user's answer to the roles form of a set they accepted: the acceptance stands while
-    // only timeline roles change (decided by the user 2026-12-08).
+    // The agent's hint for the user's answer to the roles form of a set they accepted: the acceptance stands while only
+    // timeline roles change.
     private static String rolesAmendedHint(final List<EventType> set, final String amendments) {
         return "The user answered the timeline roles form of the " + set.size() + " event type(s) they accepted: \""
                + amendments + "\". Nothing is confirmed yet. Timeline roles they give you send as proposals (op: "
@@ -3179,10 +3151,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                + TimelineRoles.roleNames();
     }
 
-    // The form follows its table where nothing can be shown in the chat (Stroom AI's chat shows the table and asks
-    // its form in one call: shownInChat): one shown within SHOWN_FRESH_MS of this call's start, however long its own
-    // work takes (seen in an external /mcp onboarding, 2026-12-07, every confirm shown the table again as its sample
-    // read took minutes), or one this call asked already.
+    // The form follows its table where nothing can be shown in the chat (Stroom AI's chat shows the table and asks its
+    // form in one call: shownInChat): one shown within SHOWN_FRESH_MS of this call's start, however long its own work
+    // takes (otherwise, where its sample read takes minutes, every confirm shows the table again), or one this call
+    // asked already.
     private boolean freshlyShown(final Map<String, Object> mark, final String digest, final Calling calling) {
         final String callId = calling.call().id();
         if (mark == null || !digest.equals(mark.get(DIGEST))) {
@@ -3195,8 +3167,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return at instanceof final Number when && ShownAgain.fresh(when.longValue(), calling.startedMs());
     }
 
-    // Why the same table is shown again before its form (said in the result, decided with the user 2026-12-07): the
-    // time since it was shown. Empty for another table.
+    // Why the same table is shown again before its form (said in the result): the time since it was shown. Empty for
+    // another table.
     private String whyShownAgain(final Map<String, Object> mark, final String digest, final Calling calling) {
         if (mark == null || !digest.equals(mark.get(DIGEST))) {
             return "";
@@ -3233,9 +3205,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // In Stroom AI's chat, while the user is watching it: the table shown there now, right above the form this call
-    // asks next (decided by the user 2026-12-16: seen in chats 220 and 223, the agent given the table ended its turn
-    // before calling again for the form), marked as shown by this call as presented marks it (so the changes proposed
-    // while it is put to the user are said with it again). False elsewhere: the table goes back in the result.
+    // asks next (otherwise the agent given the table may end its turn before calling again for the form), marked as
+    // shown by this call as presented marks it (so the changes proposed while it is put to the user are said with it
+    // again). False elsewhere: the table goes back in the result.
     @SuppressWarnings("checkstyle:ParameterNumber")
     private boolean shownInChat(final Calling calling,
                                 final Catalogue catalogue,
@@ -3265,7 +3237,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             marks.put(RecordSourceNotesTool.RECORDS, CatalogueTables.recordsOf(check));
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), catalogue, marks);
         }
-        // Headed as its form is titled (decided by the user 2026-12-20).
+        // Headed as its form is titled.
         ShownAgain.shownInChat(calling.call(), calling.context().formTitled(SHOWN.equals(key)
                 ? "Event types"
                 : "Event type roles"), table);
@@ -3305,8 +3277,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 dropRuleOverlaps(catalogue, check).stream().map(one -> " " + one).toList());
     }
 
-    /// The drop rules that overlap several event types, each said as the one to narrow or remove (decided by the user
-    /// 2026-12-07): one drop rule overlapping many event types is fixed in it, not in each of them.
+    /// The drop rules that overlap several event types, each said as the one to narrow or remove: one drop rule
+    /// overlapping many event types is fixed in it, not in each of them.
     ///
     /// @param catalogue The catalogue checked.
     /// @param check     Its check.
@@ -3339,9 +3311,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
-    /// The set put to the user next (decided by the user 2026-11-20: at most three sets, never many forms): the
-    /// high-confidence event types not yet confirmed, all at once (the build is one source type group); else all
-    /// the medium; else all the low; in the catalogue's order. A confidence with none waiting is passed over.
+    /// The set put to the user next (at most three sets, never many forms): the high-confidence event types not yet
+    /// confirmed, all at once (the build is one source type group); else all the medium; else all the low; in the
+    /// catalogue's order. A confidence with none waiting is passed over.
     ///
     /// @param catalogue The catalogue.
     /// @return The next set; empty when every event type is confirmed (the catch-all's turn).
@@ -3358,12 +3330,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return catalogue.eventTypes().stream().filter(type -> !type.confirmed()).toList();
     }
 
-    // What a set's confirmation is bound to: everything its form accepts (decided by the user 2026-12-11; chat 220:
-    // the set's table, its translations said without their typed placements, caught a placement's default changed
-    // only by the "changed since shown" note). What the chat showed, every row of the set (the summary names only
-    // some TypeIds), each event type whole, its typed placements and their defaults among it, its timeline roles
-    // aside (asked in their own form once the set is accepted), the catch-all's translation, and the event types
-    // removed since shown: any change puts the set to the user again.
+    // What a set's confirmation is bound to: everything its form accepts (otherwise a placement's default changed, with
+    // the set's table saying its translations without their typed placements, would be caught only by the "changed
+    // since shown" note). What the chat showed, every row of the set (the summary names only some TypeIds), each event
+    // type whole, its typed placements and their defaults among it, its timeline roles aside (asked in their own form
+    // once the set is accepted), the catch-all's translation, and the event types removed since shown: any change puts
+    // the set to the user again.
     private static String binding(final String shown,
                                   final List<EventType> set,
                                   final CatalogueCheckResult check,
@@ -3391,9 +3363,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             final CatalogueCheckResult check,
                             final Map<String, Object> confirming) {
         final String notesDoc = notesLink(calling);
-        // No roles (decided by the user 2026-12-08): the proposed timeline roles are shown before their own form,
-        // once the set is accepted.
-        // The placements to check above the table (decided by the user 2026-12-20).
+        // No roles: the proposed timeline roles are shown before their own form, once the set is accepted.
+        // The placements to check above the table.
         final String summary = placementsToCheck(confirming, set) + CatalogueSummary.summary(set, check, notesDoc,
                 CatalogueSummary.Amendments.fromJson(JsonValues.map(confirming.get(CHANGES))),
                 alreadyConfirmed(catalogue, set));
@@ -3402,11 +3373,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 .orElse(summary);
     }
 
-    /// The placements put to the user for the set, above its table (decided by the user 2026-12-20): the look's that
-    /// the vetting doubted, each with why, at most [SuggestedPlacements#MOST_TO_CHECK_A_SET]. Each says how it stands
-    /// now (chat 247, 2026-12-20: rows the agent had placed since were still said to be left as Data): left as Data,
-    /// applied because the schema requires its element, or placed by the agent (its field written anywhere in the
-    /// event type, decided by the user 2026-12-20). Doubted ones past the cap, applied, are counted in one line.
+    /// The placements put to the user for the set, above its table: the look's that the vetting doubted, each with why,
+    /// at most [SuggestedPlacements#MOST_TO_CHECK_A_SET]. Each says how it stands now (not still left as Data where the
+    /// agent has placed it since): left as Data, applied because the schema requires its element, or placed by the
+    /// agent (its field written anywhere in the event type). Doubted ones past the cap, applied, are counted in one
+    /// line.
     ///
     /// @param confirming The confirmation's marks.
     /// @param set        The event types put to the user, as they stand.
@@ -3458,7 +3429,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // The TypeIds of the catalogue's event types confirmed already, none of the set, in its order: said in the set's
-    // summary, so the user knows the form doesn't ask about them again (decided by the user 2026-12-11).
+    // summary, so the user knows the form doesn't ask about them again.
     private static List<String> alreadyConfirmed(final Catalogue catalogue, final List<EventType> set) {
         final Set<String> inSet = typeIds(set);
         return catalogue.eventTypes().stream()
@@ -3468,9 +3439,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 .toList();
     }
 
-    // A set as shown for a client without forms: with the event types whose timeline role the schema doesn't
-    // settle or the agent proposed, in plain words (decided by the user 2026-12-07), where there are some; the set and
-    // its roles answered together.
+    // A set as shown for a client without forms: with the event types whose timeline role the schema doesn't settle or
+    // the agent proposed, in plain words, where there are some; the set and its roles answered together.
     private static String withRoles(final String shown, final List<EventType> set) {
         final String roles = TimelineRoles.table(set);
         return roles.isEmpty()
@@ -3509,7 +3479,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
     // What the user's amendments are bound to: the set as shown and every event type of it whole, its timeline roles
     // too, which the set's table doesn't show, so proposals changing only roles are amendments sent, not the same set
-    // called again (found 2026-12-08: roles changed as the user asked in the roles form, confirm=true said their
+    // called again (otherwise, with roles changed as the user asked in the roles form, confirm=true would say their
     // words again instead of asking the roles).
     private static String amendedAgainst(final String digest, final List<EventType> set) {
         return Consent.reviewId(digest + "\n\n" + ToolJson.dumpsSortedKeys(set.stream()
@@ -3532,9 +3502,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : "any of them");
     }
 
-    // The user sent a message in the chat instead of answering the catalogue's form: the agent's to read (decided by
-    // the user 2026-11-20). A question about the event types is answered in the chat, the set then put to them again;
-    // a change is proposed; acceptance is only ever the form's.
+    // The user sent a message in the chat instead of answering the catalogue's form: the agent's to read. A question
+    // about the event types is answered in the chat, the set then put to them again; a change is proposed; acceptance
+    // is only ever the form's.
     private static String sentInstead(final String build, final String asked, final String sent) {
         final String quoted = NullSafe.isBlankString(sent)
                 ? " (it is in the chat, just before this)"
@@ -3656,7 +3626,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             one.put("type_id", type.typeId());
             one.put("title", type.title());
             one.put(STATUS, type.status());
-            // Its timeline role, filled in from the schema or given (decided 2026-11-25): listed.
+            // Its timeline role, filled in from the schema or given: listed.
             final EventType settled = TimelineRoles.settled(type);
             if (settled.timelineRole() != null) {
                 one.put(EventType.TIMELINE_ROLE, settled.timelineRole());
@@ -3674,8 +3644,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 .toList();
         if (!asked.isEmpty()) {
             // The user is asked for these once they accept their set (the schema doesn't settle them, or the agent
-            // proposed over it), the agent's proposals shown in plain words; the role names are for the agent only
-            // (decided by the user 2026-12-07).
+            // proposed over it), the agent's proposals shown in plain words; the role names are for the agent only.
             out.put("timeline_roles_to_ask", asked);
             if (!unproposed.isEmpty()) {
                 out.put("timeline_roles_to_propose", unproposed);
@@ -3684,8 +3653,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (!unproposed.isEmpty()) {
             out.put("timeline_roles_hint", TimelineRoles.agentHint());
         } else if (catalogue.eventTypes().stream().anyMatch(type -> !type.confirmed() && !type.drop())) {
-            // What takes ignore, while some are to be confirmed, where the schema settles them too (decided by the
-            // user 2026-12-08: alerts and operational noise were left on the timeline as actions).
+            // What takes ignore, while some are to be confirmed, where the schema settles them too (otherwise alerts
+            // and operational noise are left on the timeline as actions).
             out.put("timeline_roles_hint", TimelineRoles.NOT_A_USERS_ACTIVITY);
         }
         if (!catalogue.checkedFeeds().isEmpty()) {
@@ -3775,10 +3744,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
-    /// The conditions of the build's catalogue that processing's string cut may decide otherwise than read whole,
-    /// as the latest check recorded them (decided by the user 2026-12-03: worth a look, never refused; the long
-    /// values' form names them): read inside a held field it leaves unreadable, on a value it shortens, or able to
-    /// read past it on a field that may hold such values ([CatalogueCheckResult.HeldCut]'s kinds).
+    /// The conditions of the build's catalogue that processing's string cut may decide otherwise than read whole, as
+    /// the latest check recorded them (worth a look, never refused; the long values' form names them): read inside a
+    /// held field it leaves unreadable, on a value it shortens, or able to read past it on a field that may hold such
+    /// values ([CatalogueCheckResult.HeldCut]'s kinds).
     ///
     /// @param notesNow The build's source notes.
     /// @return Each one's `type_id`, `field`, `held` (the field cut), `records`, `decided`, `drop` and `kind`; none

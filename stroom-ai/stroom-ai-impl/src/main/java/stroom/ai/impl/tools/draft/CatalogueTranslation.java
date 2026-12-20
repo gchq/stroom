@@ -196,11 +196,11 @@ final class CatalogueTranslation {
                 changeSides, existingRules, List.of());
     }
 
-    /// Replaces the draft's rules with the catalogue's, in place, as
-    /// [#apply(Map, List, Map, Catalogue, String, List, DetailCheck, List, PairMatches, Map, List)] does, keeping the
-    /// build's existing mapping's own drops: its `drop_when` entries given, and its `events` rules with `drop: true`
-    /// (among existingRules), each in its place and order. Found in review (2026-11-26): a fresh draft from the
-    /// catalogue lost them, so processing changed between drafts with no one told.
+    /// Replaces the draft's rules with the catalogue's, in place, as [#apply(Map, List, Map, Catalogue, String, List,
+    /// DetailCheck, List, PairMatches, Map, List)] does, keeping the build's existing mapping's own drops: its
+    /// `drop_when` entries given, and its `events` rules with `drop: true` (among existingRules), each in its place and
+    /// order. Otherwise a fresh draft from the catalogue loses them, so processing changes between drafts with no one
+    /// told.
     ///
     /// @param mapping        The draft's mapping, changed in place.
     /// @param names          The records' fields.
@@ -235,8 +235,8 @@ final class CatalogueTranslation {
 
     /// As [#apply(Map, List, Map, Catalogue, String, List, DetailCheck, List, PairMatches, Map, List, List)], the
     /// records the mapping's own drop rules drop counted over them cut at the pipeline's stringTruncateLength, as
-    /// processing reads them and as the catalogue's check counts them (found in review, 2026-11-27: a drop rule
-    /// testing past the cut was counted as dropping here, and as not dropping in the catch-all's form).
+    /// processing reads them and as the catalogue's check counts them (otherwise a drop rule testing past the cut is
+    /// counted as dropping here, and as not dropping in the catch-all's form).
     ///
     /// @param mapping        The draft's mapping, changed in place.
     /// @param names          The records' fields.
@@ -272,11 +272,11 @@ final class CatalogueTranslation {
     }
 
     /// As [#apply(Map, List, Map, Catalogue, String, List, DetailCheck, List, PairMatches, Map, List, List, int)],
-    /// leaving out of every rule's Data (the catch-all's too) and of the Description the fields the plain draft
-    /// leaves out on purpose: held texts read into their parts, the other paths of held-XML nodes, a wrapped line,
-    /// a record key ([SourceNotes#NOT_MAPPED]). Seen in eval cases 133 and 135 to 137: rules from the catalogue
-    /// wrote held XML, JSON and pairs texts whole as Data, and held-XML nodes' `//` aliases as Data of their own,
-    /// where the draft's note said the text itself isn't mapped.
+    /// leaving out of every rule's Data (the catch-all's too) and of the Description the fields the plain draft leaves
+    /// out on purpose: held texts read into their parts, the other paths of held-XML nodes, a wrapped line, a record
+    /// key ([SourceNotes#NOT_MAPPED]). Otherwise rules from the catalogue write held XML, JSON and pairs texts whole as
+    /// Data, and held-XML nodes' `//` aliases as Data of their own, where the draft's note says the text itself isn't
+    /// mapped.
     ///
     /// @param mapping        The draft's mapping, changed in place.
     /// @param names          The records' fields.
@@ -314,9 +314,8 @@ final class CatalogueTranslation {
     }
 
     // The Name of a field's Data: the item it holds, told apart from another field's of the same item name over the
-    // records' fields (decided by the user 2026-12-01: never a path). A key of JSON by its path below the field
-    // holding the JSON (decided by the user 2026-12-06), told apart from another Data of its event only where one is
-    // named alike (DataNames.apartInEvents, once the draft is made).
+    // records' fields (never a path). A key of JSON by its path below the field holding the JSON, told apart from
+    // another Data of its event only where one is named alike (DataNames.apartInEvents, once the draft is made).
     private String dataName(final String field) {
         final DataNaming naming = naming();
         if (naming.keysBelowHolder(field) != null) {
@@ -328,8 +327,8 @@ final class CatalogueTranslation {
         return dataNames.getOrDefault(field, DataNames.itemName(field));
     }
 
-    // What the mapping's fields are, as their Data are named: keys of JSON named by their path below the field
-    // holding the JSON (decided by the user 2026-12-06).
+    // What the mapping's fields are, as their Data are named: keys of JSON named by their path below the field holding
+    // the JSON.
     private DataNaming naming() {
         return DataNaming.of(mapping);
     }
@@ -364,9 +363,9 @@ final class CatalogueTranslation {
         final List<Map<String, Object>> drops = withExistingDrops(JsonValues.maps(mapping.get("drop_when")),
                 keptDrops);
         // The draft's events rules with drop: true, kept ahead of the catch-all (the events list is replaced): they
-        // drop the records no event type recognises, as they did, so the catch-all's count of what the mapping's
-        // drop rules drop is true (seen: a draft's drop: true rule was discarded, yet its records were said to be
-        // dropped, and the applied draft wrote them as Unknown).
+        // drop the records no event type recognises, as they did, so the catch-all's count of what the mapping's drop
+        // rules drop is true (otherwise a draft's drop: true rule is discarded, yet its records are said to be dropped,
+        // and the applied draft writes them as Unknown).
         final List<Map<String, Object>> keptDropRules = dropRules(JsonValues.maps(mapping.get("events")));
         // The existing mapping's own drop: true rules the draft doesn't have, each kept where it was.
         final List<Map.Entry<Integer, Map<String, Object>>> existingDropRules = existingDropRules(keptDropRules);
@@ -619,9 +618,8 @@ final class CatalogueTranslation {
     }
 
     // One rule for one way of recognising an event type: the draft's own rule that took the way's records first, so
-    // what the draft read stays (asked for by the user; seen in the agent eval, a catalogue rule wrote one fixed
-    // description over each record's message, and lost the severity, names and addresses the sample's rule had),
-    // then what the catalogue says over it.
+    // what the draft read stays (otherwise a catalogue rule writes one fixed description over each record's message,
+    // and loses the severity, names and addresses the sample's rule had), then what the catalogue says over it.
     private Map<String, Object> rule(final EventType type,
                                      final String typeId,
                                      final Way way,
@@ -640,8 +638,8 @@ final class CatalogueTranslation {
                 }
                 if (field.get(FIELD) instanceof final String read && emptyEverywhere(read)
                     && !placedByType(type, read, heldJson())) {
-                    // Empty in every sampled record: nothing to write (seen in chat 182, a time field empty in all
-                    // 1,547 records drafted into several rules, each then warned of and removed by hand).
+                    // Empty in every sampled record: nothing to write (a time field empty in all 1,547 records would
+                    // otherwise be drafted into several rules, each then warned of).
                     continue;
                 }
                 if (path.startsWith(EVENT_DETAIL) && path.chars().filter(c -> c == '/').count() >= 2
@@ -664,8 +662,8 @@ final class CatalogueTranslation {
             put(fields, entry(PATH, prefix + "Action", VALUE, type.action()));
         }
         success(type, prefix, fields);
-        // Who acted, where the catalogue says: only a field of the records, and not one holding addresses (seen in
-        // the eval: a firewall's source address given as the actor of records naming no user).
+        // Who acted, where the catalogue says: only a field of the records, and not one holding addresses (otherwise a
+        // firewall's source address is given as the actor of records naming no user).
         final String actor = person(type.actor());
         if (actor != null) {
             put(fields, entry(PATH, "EventSource/User/Id", FIELD, actor));
@@ -709,8 +707,7 @@ final class CatalogueTranslation {
                 continue;
             }
             if (atGenerator(code, common) || atGenerator(code, fields)) {
-                // What emitted the event, its Generator (decided by the user 2026-12-02): searched there, so the
-                // code is kept without a Data copy.
+                // What emitted the event, its Generator: searched there, so the code is kept without a Data copy.
                 read.add(code);
                 continue;
             }
@@ -864,16 +861,16 @@ final class CatalogueTranslation {
                 entries.removeIf(entry -> !keyed.fullPath(detail).equals(entry.get(PATH)));
             }
             if (keyed.eventSourceData()) {
-                // A Data of an element of EventSource (a logger's name at EventSource/System/Data, decided by the
-                // user 2026-12-06): named as the vendor's code is, as every route names a field's Data.
+                // A Data of an element of EventSource (a logger's name at EventSource/System/Data): named as the
+                // vendor's code is, as every route names a field's Data.
                 final String dataName = vendorCodeName(keyed.field(), naming());
                 entries.forEach(entry -> entry.put(DATA_NAME, dataName));
             }
             // What it writes: an element by its path, a Data by its path and name (another Data there is kept).
             final Set<String> paths = new HashSet<>();
             entries.forEach(entry -> paths.add(writtenKey(entry)));
-            // What it reads, an xpath's fields too (seen in testing: a key of JSON held in a field, placed by an
-            // xpath, kept as Data as well).
+            // What it reads, an xpath's fields too (otherwise a key of JSON held in a field, placed by an xpath, is
+            // kept as Data as well).
             final Set<String> inputs = placement.reads(heldJson());
             // Another placement of the same field is kept: a field may be typed in two places.
             fields.removeIf(existing -> {
@@ -897,15 +894,14 @@ final class CatalogueTranslation {
         return placed;
     }
 
-    // The keys of a placed group's items its fields don't read, kept as Data (chat 211: a folder's items, a moved
-    // item's message id and parent folder, a member's role, an attendee's role and times were in no Event, not even
-    // as Data, as the array counted as placed whole). Inside each item's own element, where the schema lets it hold
-    // Data (decided by the user 2026-12-05: the item's Folder holds its FolderItems, not a Data group beside the
-    // folders matched to them only by position); else as a Data group over the same array at the action element. A
-    // group reading each item whole, or keeping the array as Data too, has none. An old/new list inside the items of
-    // a group in an Update's snapshot is the snapshots' ([SnapshotChanges] writes it as a Data per property of each),
-    // not Data again (seen in eval case 76, 2026-12-06: the targets' property changes written as their raw JSON text
-    // in a Data group at the Update beside the snapshots).
+    // The keys of a placed group's items its fields don't read, kept as Data (otherwise a folder's items, a moved
+    // item's message id and parent folder, a member's role, an attendee's role and times are in no Event, not even as
+    // Data, as the array counts as placed whole). Inside each item's own element, where the schema lets it hold Data
+    // (the item's Folder holds its FolderItems, not a Data group beside the folders matched to them only by position);
+    // else as a Data group over the same array at the action element. A group reading each item whole, or keeping the
+    // array as Data too, has none. An old/new list inside the items of a group in an Update's snapshot is the
+    // snapshots' ([SnapshotChanges] writes it as a Data per property of each), not Data again (otherwise the targets'
+    // property changes are written as their raw JSON text in a Data group at the Update beside the snapshots).
     private void itemsLeftOver(final EventType type,
                                final String detail,
                                final Set<String> placed,
@@ -1046,8 +1042,8 @@ final class CatalogueTranslation {
     }
 
     // Whether a placement of both snapshots names its own (`After/User`), and another of the event type's places the
-    // same object over the same items in the other (`Before/User`): seen in eval case 76, a model placing each
-    // snapshot's targets apart, each then written in both, the second's fields over the first's.
+    // same object over the same items in the other (`Before/User`): a model may place each snapshot's targets apart,
+    // each then written in both, the second's fields over the first's.
     private static boolean otherSidePlaced(final EventType type, final Placement placement, final String detail) {
         final String side = sideGiven(placement, detail);
         if (side == null) {
@@ -1140,7 +1136,7 @@ final class CatalogueTranslation {
     }
 
     // Whether the field is empty in every sampled record (no value, or only the mapping's nil_values): left out of the
-    // rules, said once among the fields not read (asked for by the user 2026-11-21, chat 182).
+    // rules, said once among the fields not read.
     private boolean emptyEverywhere(final String name) {
         if (!values.containsKey(name)) {
             // A name an extraction gives: its values aren't known here.
@@ -1179,9 +1175,9 @@ final class CatalogueTranslation {
             messageElseOwnText(type, own, ownMessage.get(), fields);
             return;
         }
-        // A field of free text a person wrote about each event (a ticket's comment) is the event's message before
-        // the catalogue's words for it (seen in the agent eval: every ticket event described as 'A ticket is
-        // closed', its comment kept as Data).
+        // A field of free text a person wrote about each event (a ticket's comment) is the event's message before the
+        // catalogue's words for it (otherwise every ticket event is described as 'A ticket is closed', its comment kept
+        // as Data).
         final String freeText = names.stream()
                 .filter(name -> DraftMapping.FREE_TEXT.matcher(name).matches() && !notMapped.contains(name)
                                 && !NullSafe.isEmptyCollection(values.get(name))
@@ -1200,7 +1196,7 @@ final class CatalogueTranslation {
             if (NullSafe.isNonBlankString(type.description())
                 && own.stream().anyMatch(record -> !hasText(record.get(freeText)))) {
                 // Some of the way's records have it empty or missing: the type's own text where they do, as
-                // messageElseOwnText gives it (seen in eval case 42: 70 of 300 events with no Description).
+                // messageElseOwnText gives it (otherwise those events have no Description).
                 message.put("default", type.description());
             }
             put(fields, message);
@@ -1209,9 +1205,9 @@ final class CatalogueTranslation {
         }
     }
 
-    // The message read from a field that not every record of the way holds (seen in eval case 47: FortiGate's msg,
-    // in common, held by none of the traffic records, which had no Description at all): the type's own text where
-    // none of them holds it, else the message with the type's text as its default.
+    // The message read from a field that not every record of the way holds (FortiGate's msg, say, in common, held by
+    // none of the traffic records, which would have no Description at all): the type's own text where none of them
+    // holds it, else the message with the type's text as its default.
     private static void messageElseOwnText(final EventType type,
                                            final List<Map<String, Object>> own,
                                            final Map<String, Object> message,
@@ -1343,11 +1339,11 @@ final class CatalogueTranslation {
                 : TypeIds.defaultFor(type);
     }
 
-    /// A rule's name: its TypeId's words in snake case (SearchQuery, Search-Query: search_query), and for a second
-    /// or later way of the type, what tells the way apart from the type's other ways (the values its equals and
-    /// one_of conditions test that no other way of the type tests: search_query_qa), else its number
-    /// (search_query_2), as also where that would be another rule's name. Seen in testing: a rule searchquery_2,
-    /// named nowhere else, read as an event type of its own in the documentation.
+    /// A rule's name: its TypeId's words in snake case (SearchQuery, Search-Query: search_query), and for a second or
+    /// later way of the type, what tells the way apart from the type's other ways (the values its equals and one_of
+    /// conditions test that no other way of the type tests: search_query_qa), else its number (search_query_2), as also
+    /// where that would be another rule's name. Otherwise a rule searchquery_2, named nowhere else, is read as an event
+    /// type of its own in the documentation.
     ///
     /// @param typeId The event type's TypeId.
     /// @param type   The event type.

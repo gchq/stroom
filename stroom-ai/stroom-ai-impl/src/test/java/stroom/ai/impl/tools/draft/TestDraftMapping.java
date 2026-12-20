@@ -126,9 +126,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aFieldOnlyARecordOrTwoHoldIsWrittenByTheRuleTakingThemHoweverLongTheSample() {
-        // Seen in the planted features e2e: a draft from a sample longer than a dry run reads (its records spread
-        // over the lines) wrote no rule reading a field only records near the head held, so processing logged it
-        // as read by no rule.
+        // A draft from a sample longer than a dry run reads (its records spread over the lines) must still write a rule
+        // reading a field only records near the head hold, or processing logs it as read by no rule.
         final Map<String, Object> draft = draft(List.of(rareFieldsSample()), "Mail gateway", "Mail Gateway", "Test");
 
         assertThat(JsonValues.strings(draft.get("fields_seen"))).contains(RARE_DELIVER_FIELD, RARE_REJECT_FIELD);
@@ -138,10 +137,9 @@ class TestDraftMapping extends DraftFixtures {
         assertThat(dataNames(rules.get("reject"))).contains(RARE_REJECT_FIELD).doesNotContain(RARE_DELIVER_FIELD);
     }
 
-    // Chat 212 (2026-12-07): audit records whose `event` object wraps each workload's own fields named their Data
-    // event_Item_Attachments. Where the user says it only wraps them (wrapper_fields, decided by the user 2026-12-07),
-    // its keys' Data are named from below it; unsaid, as before. The records' keys are TitleCase, so a path's keys are
-    // concatenated (decided by the user 2026-12-07).
+    // Audit records whose `event` object wraps each workload's own fields would otherwise name their Data
+    // event_Item_Attachments. Where the user says it only wraps them (wrapper_fields), its keys' Data are named from
+    // below it; unsaid, from the whole path. The records' keys are TitleCase, so a path's keys are concatenated.
     @Test
     void aWrapperTheUserMarksNamesItsKeysDataFromBelowIt() {
         final Map<String, Object> wrapped = wrappedDraft(List.of("event"));
@@ -162,8 +160,8 @@ class TestDraftMapping extends DraftFixtures {
                 .containsEntry("event.MailboxOwnerUPN", Set.of("eventMailboxOwnerUPN"));
     }
 
-    // The draft finds an object holding most of the records' fields, for the user to say whether it only wraps them;
-    // it never marks one itself (decided by the user 2026-12-07).
+    // The draft finds an object holding most of the records' fields, for the user to say whether it only wraps them; it
+    // never marks one itself.
     @Test
     void anObjectHoldingMostOfTheRecordsFieldsIsACandidateWrapper() {
         assertThat(wrappedDraft(List.of()).get(DraftMapping.WRAPPER_CANDIDATE)).isEqualTo(Map.of(
@@ -182,9 +180,8 @@ class TestDraftMapping extends DraftFixtures {
                 """), "App")).doesNotContainKey(DraftMapping.WRAPPER_CANDIDATE);
     }
 
-    // Decided by the user 2026-12-07: wrappers form a chain, each inside the one before, put to the user as one
-    // proposal. 'properties' holds most of the fields in 'event', so it joins; 'User' holds few of those in
-    // 'properties', so it doesn't.
+    // Wrappers form a chain, each inside the one before, put to the user as one proposal. 'properties' holds most of
+    // the fields in 'event', so it joins; 'User' holds few of those in 'properties', so it doesn't.
     @Test
     void aChainOfWrappersIsFoundEachInsideTheOneBefore() {
         final Map<String, Object> candidate = JsonValues.mapOrEmpty(wrappedDraft(CHAINED_AUDIT, List.of())
@@ -254,8 +251,8 @@ class TestDraftMapping extends DraftFixtures {
         assertThat(mappingOf(wrappedDraft(held, List.of("message")))).doesNotContainKey("wrapper_fields");
     }
 
-    // Decided by the user 2026-12-07: a JSON path's keys joined in the records' own key style, kept in the mapping;
-    // the build's join wins over the sample's.
+    // A JSON path's keys joined in the records' own key style, kept in the mapping; the build's join wins over the
+    // sample's.
     @Test
     void aPathsKeysAreJoinedInTheRecordsOwnKeyStyle() {
         final String camel = """
@@ -288,7 +285,7 @@ class TestDraftMapping extends DraftFixtures {
                 .contains("source_ruleName");
     }
 
-    // Records shaped like chat 212's (synthetic): an audit record's own fields, and `event` wrapping each workload's.
+    // Synthetic records: an audit record's own fields, and `event` wrapping each workload's.
     private static Map<String, Object> wrappedDraft(final List<String> wrappers) {
         return wrappedDraft(WRAPPED_AUDIT, wrappers);
     }
@@ -359,8 +356,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aModelsJsonLinesSampleStartingWithAByteOrderMarkIsReadWhole() {
-        // A text sent by a model keeps the file's byte order mark (a stream's is dropped as it is read): the first
-        // line, read as JSON, was not JSON (stream-paths audit, 2026-11-30).
+        // A text sent by a model keeps the file's byte order mark (a stream's is dropped as it is read), so it is
+        // dropped here too; otherwise the first line, read as JSON, is not JSON.
         final Map<String, Object> draft = draft(List.of("\ufeff{\"user\": \"a\", \"action\": \"login\"}\n"
                                                         + "{\"user\": \"b\", \"action\": \"logout\"}\n"), "Acme");
 
@@ -371,8 +368,8 @@ class TestDraftMapping extends DraftFixtures {
     @Test
     void aJsonRecordHoldingARawControlCharacterIsDraftedAsStroomsParserReadsIt() {
         // Stroom's parser takes the characters XML 1.0 can't hold out first (StroomInput.asParsed), as the profiler
-        // does: the profiler read JSON lines, but the draft read each line as it was, and a raw form feed inside a
-        // string isn't JSON, so the line's record was left out (stream-paths audit, 2026-11-30).
+        // does, and so does the draft: a raw form feed inside a string isn't JSON, so a line read as it is would have
+        // its record left out.
         final String lines = "{\"user\": \"a\f1\", \"action\": \"login\"}\n"
                              + "{\"user\": \"b\", \"action\": \"log\u0007out\"}\n";
 
@@ -387,8 +384,7 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void textsOfDifferentFormatsAreDraftedTogetherAndSaidToBe() {
-        // Read together as before (the user, 2026-11-30), but said: a part of another format read by the first's
-        // reading gave rules that matched nothing (stream-paths audit).
+        // Read together, but said: a part of another format read by the first's reading gives rules that match nothing.
         final Map<String, String> samples = new LinkedHashMap<>();
         samples.put("stream 7", "{\"user\": \"a\", \"action\": \"login\"}\n{\"user\": \"b\", \"action\": "
                                 + "\"logout\"}\n");
@@ -404,9 +400,9 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aMessageSomeOfWhoseValuesHoldPairsOrJsonIsNotKeptWholeAsTheDescriptionWhereTheirPartsAreRead() {
-        // Eval case 138 (2026-12-03): the note said to keep the message as the Description in every rule, so the rules
-        // reading an audit line's pairs and a request's JSON wrote the message whole beside them. Decided by the user
-        // 2026-12-01: the Description holds the prose the parts leave over, never the whole body.
+        // The Description holds the prose the parts leave over, never the whole body: a note saying to keep the message
+        // as the Description in every rule must not have the rules reading an audit line's pairs and a request's JSON
+        // write the message whole beside them.
         final Map<String, Object> drafted = draft(List.of("""
                 {"time": "2026-10-02T09:00:00Z", "logger": "pay", "message": "Gateway call timed out"}
                 {"time": "2026-10-02T09:01:00Z", "logger": "web", "message": "request completed {\\"path\\": \\"/a\\"}"}
@@ -428,8 +424,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void theNotesSayWhereTheEventsMessageGoes() {
-        // Seen in eval cases 22, 23 and 42: the message (a CEF msg, a ticket's comment) went into a Document's
-        // Description or a Data entry, not the event's own.
+        // The message (a CEF msg, a ticket's comment) goes in the event's own Description, not a Document's Description
+        // or a Data entry.
         final Map<String, Object> withMsg = draft(List.of("""
                 {"time": "2026-10-02T09:00:00Z", "user": "jdoe", "action": "login", "msg": "SAML login"}
                 {"time": "2026-10-02T09:45:00Z", "user": "jdoe", "action": "logout", "msg": "Session ended"}
@@ -466,8 +462,8 @@ class TestDraftMapping extends DraftFixtures {
         assertThat(byPath.get("EventSource/User/Id").get("field")).isEqualTo("username");
         assertThat(byPath.get("EventDetail/TypeId").get("field")).isEqualTo("event_type");
         assertThat(byPath.get("EventDetail/Description").get("field")).isEqualTo("message");
-        // The source's name is the generator's; the system's name is the user's to give (seen in testing: taken
-        // from the source unasked).
+        // The source's name is the generator's; the system's name is the user's to give (never taken from the source
+        // unasked).
         assertThat(byPath.get("EventSource/System/Name").get("value"))
                 .isEqualTo(DraftMapping.SYSTEM_NAME_PLACEHOLDER);
         assertThat(byPath.get("EventSource/Generator").get("value")).isEqualTo("FortiOS firewall");
@@ -499,8 +495,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aJsonArraysKindIsToldByItsItemsNotItsJsonText() {
-        // Seen in eval case 46 (ECS's event.category): a rule testing event_type equals '["LOGIN"]', the array's JSON
-        // text, which no record's items ever are.
+        // ECS's event.category: a rule must not test event_type equals '["LOGIN"]', the array's JSON text, which no
+        // record's items ever are.
         final String sample = """
                 {"timestamp":"2026-10-01T09:00:12Z","event_type":["LOGIN"],"username":"alice","message":"in"}
                 {"timestamp":"2026-10-01T09:01:12Z","event_type":["LOGIN"],"username":"bob","message":"in"}
@@ -530,8 +526,8 @@ class TestDraftMapping extends DraftFixtures {
     @Test
     @SuppressWarnings("unchecked")
     void columnsReadByPositionAreNamedFromTheColumnListElseByPlace() {
-        // Decided by the user 2026-12-02: an ERP feed of about 150 headerless columns, written unnamed by position.
-        // The draft names a column from the source notes' column list where it gives one, else col<n>: never a guess.
+        // An ERP feed of about 150 headerless columns, written unnamed by position. The draft names a column from the
+        // source notes' column list where it gives one, else col<n>: never a guess.
         final String sample = IntStream.rangeClosed(1, 3).mapToObj(row -> "2026-10-01T10:0" + row + ":00Z|erp0"
                 + row + "|user" + row + "|" + IntStream.rangeClosed(4, 150).mapToObj(n -> "v" + n)
                 .collect(Collectors.joining("|"))).collect(Collectors.joining("\n", "", "\n"));
@@ -587,8 +583,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void timesTheEventTimeLeavesUnreadAreIgnoredWhenItIsInEveryRecord() {
-        // Seen in testing: a proxy's CSV had date and time columns and a precise x-cs-timestamp; EventTime was read
-        // from x-cs-timestamp, and processing logged date and time as fields no rule reads.
+        // A proxy's CSV has date and time columns and a precise x-cs-timestamp; EventTime is read from x-cs-timestamp,
+        // so date and time are ignored rather than logged by processing as fields no rule reads.
         final String csv = """
                 date,time,x-cs-timestamp,host,c-ip,cs-host
                 2026-11-09,10:00:00,2026-11-09T10:00:00.123Z,proxy01,10.0.0.1,example.com
@@ -620,9 +616,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aFirewallsTrafficAndAdminRecordsAreDraftedWithTheirActionElements() {
-        // Seen in VS Code (three sessions on this sample): the draft left every kind Unknown, the agent found
-        // Network's and Authenticate's structure hard, gave up, and asked the user to accept traffic and admin as
-        // Unknown.
+        // Otherwise the draft leaves every kind Unknown, and the agent, finding Network's and Authenticate's structure
+        // hard, gives up and asks the user to accept traffic and admin as Unknown.
         final Map<String, Object> draft = draft(Map.of("fw.csv", FIREWALL_CSV), "Firewall", "FW", "Prod");
         final Map<String, Map<String, Object>> rules = rules(draft);
         // Kinds most common first.
@@ -652,8 +647,7 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void fieldsWithNoElementAreDraftedAsDataOnTheSideTheyName() {
-        // Eval case 21: a connection broker's CONNECT and DISCONNECT records, with fields the schema has no element
-        // for.
+        // A connection broker's CONNECT and DISCONNECT records, with fields the schema has no element for.
         @SuppressWarnings("unchecked")
         final String sample = ((List<String>) samples("21_csv_connections_odd_fields (excerpt)"))
                 .getFirst();
@@ -722,7 +716,7 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void recordsThatEachRunACommandAreDraftedAsProcessWithTheAccountRunAs() {
-        // Eval case 07 on Haiku: sudo lines, with no field naming kinds, were drafted as Unknown and made Authorise.
+        // Sudo lines, with no field naming kinds, would otherwise be drafted as Unknown and made Authorise.
         final String sudo = """
                 <85>Sep 28 14:00:01 web02 sudo:    grace : TTY=pts/0 ; PWD=/home/grace ; USER=root ; \
                 COMMAND=/usr/bin/systemctl restart nginx
@@ -752,9 +746,9 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aBodyTheSplittersRegexReadsIsNotReadAgainForPairs() {
-        // Eval case 07 on Haiku (2026-12-06): the splitter's body regex read the sudo message's TTY, PWD, USER and
-        // COMMAND as tty, pwd, run_as and command, and the draft read the message for its key=value pairs again,
-        // writing each value twice (tty and TTY_2).
+        // The splitter's body regex reads the sudo message's TTY, PWD, USER and COMMAND as tty, pwd, run_as and
+        // command; the draft must not read the message for its key=value pairs again, writing each value twice (tty and
+        // TTY_2).
         final String sudo = """
                 <85>Sep 28 14:00:01 web02 sudo:    grace : TTY=pts/0 ; PWD=/home/grace ; USER=root ; \
                 COMMAND=/usr/bin/systemctl restart nginx
@@ -776,7 +770,7 @@ class TestDraftMapping extends DraftFixtures {
         assertThat(JsonValues.strings(draft.get("fields_seen"))).contains("tty", "pwd", "run_as", "command")
                 .noneMatch(field -> field.endsWith("_2"));
         assertThat(String.valueOf(mapping)).doesNotContain("_2").doesNotContain("field=message");
-        // Nor written whole beside its parts (DESIGN.md decision 15, 2026-12-02).
+        // Nor written whole beside its parts (DESIGN.md decision 15).
         assertThat(notes(draft)).noneMatch(note -> note.startsWith("'message' holds key/value pairs"))
                 .anyMatch(note -> note.startsWith("'message' is the text the splitter's body reads into fields"));
         assertThat(generate(mapping, SCHEMA, "4.1.0").problems()).isEmpty();
@@ -784,9 +778,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aBodyTheSavedDataSplitterReadsIsNotReadAgainForPairs() {
-        // Eval case 07 on Haiku (2026-12-06): catalogue_event_types read the build's saved Data Splitter (its XML,
-        // no spec), and its evidence listed every record shape with TTY_2, PWD_2, USER_2 and COMMAND_2 beside the
-        // body's tty, pwd, run_as and command.
+        // catalogue_event_types reading the build's saved Data Splitter (its XML, no spec) must not list every record
+        // shape with TTY_2, PWD_2, USER_2 and COMMAND_2 beside the body's tty, pwd, run_as and command.
         final String sudo = """
                 <85>Sep 28 14:00:01 web02 sudo:    grace : TTY=pts/0 ; PWD=/home/grace ; USER=root ; \
                 COMMAND=/usr/bin/systemctl restart nginx
@@ -825,8 +818,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void theDeviceAnEventHappenedAtIsDraftedFromTheFieldNamingIt() {
-        // Eval cases 28 and 34 on Haiku: a door controller's door left as Data, with the sender's address
-        // (stroom:meta('RemoteAddress')) as the device; a NAC's switch and the joining device's MAC put elsewhere.
+        // A door controller's door must not be left as Data, with the sender's address (stroom:meta('RemoteAddress'))
+        // as the device; nor a NAC's switch and the joining device's MAC put elsewhere.
         final String badges = """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <records>
@@ -854,7 +847,7 @@ class TestDraftMapping extends DraftFixtures {
         // With nothing naming the device, the note says what the device is, and the sender's address comes last.
         final Map<String, Object> plain = draft(List.of("{\"time\": \"2026-10-02T12:00:00Z\", \"user\": \"alice\"}\n"),
                 "S", "S", "Prod");
-        // It also says the schema requires one (seen in chat 182: "Leave it empty" offered to the user).
+        // It also says the schema requires one (rather than offering the user "Leave it empty").
         assertThat(notes(plain)).anyMatch(n -> n.startsWith("No host field was recognised: EventSource/Device is the "
                                                             + "device where the event happened")
                                                && n.contains("the schema requires it")
@@ -863,8 +856,7 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void theNoHostNotePairsEachKindOfDeviceWithItsElementAHostsNameFirstWithWhatTheSchemaSays() {
-        // Eval cases 41 and 69 on Haiku: a host put in Device/Name, which the note named first with the kinds
-        // unpaired.
+        // Otherwise a host is put in Device/Name, which the note names first with the kinds unpaired.
         final Map<String, Object> plain = draft(List.of("{\"time\": \"2026-10-02T12:00:00Z\", \"user\": \"alice\"}\n"),
                 "S", "S", "Prod");
         final String note = notes(plain).stream().filter(n -> n.startsWith(DraftMapping.NO_HOST_NOTE)).findFirst()
@@ -875,7 +867,7 @@ class TestDraftMapping extends DraftFixtures {
                           + "a reader, a cloud service); or a constant; stroom:meta('RemoteAddress')")
                 .doesNotContain("The schema says");
         assertThat(note.indexOf("Device/HostName")).isLessThan(note.indexOf("Device/Name"));
-        // Chat 212: the user's Device answer was lost on redraft (the draft takes no Device argument).
+        // The user's Device answer would otherwise be lost on redraft (the draft takes no Device argument).
         assertThat(note).endsWith("names none. The user's answer goes to build_translation_xslt in changes= as a "
                                   + "common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\","
                                   + "\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common "
@@ -902,7 +894,7 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void theNoTimestampNoteIsSaidOnlyWhenNoTimeWasMapped() {
-        // Seen: the note hung on the time zone test, so a draft that mapped EventTime said no timestamp was
+        // The note must not hang on the time zone test, or a draft that mapped EventTime says no timestamp was
         // recognised.
         final Map<String, Object> timed = draft(Map.of("fw.jsonl", FW_JSON), "FW", "FW", "Prod");
         assertThat(common(timed)).containsKey("EventTime/TimeCreated");
@@ -917,13 +909,13 @@ class TestDraftMapping extends DraftFixtures {
     @Test
     @SuppressWarnings("unchecked")
     void keyValuePairsInATextFieldAreDraftedAsFieldsOfTheirOwn() {
-        // Seen: survey_feed found the pairs (kv:Action=Login, Event=User) but the draft carried the text whole as
-        // one Data, and the agent made 22 describe_document calls and 33 extractions by hand.
+        // Otherwise survey_feed finds the pairs (kv:Action=Login, Event=User) but the draft carries the text whole as
+        // one Data, and the agent makes dozens of describe_document calls and extractions by hand.
         final Map<String, Object> draft = DraftMapping.draft(samples("test audit"), "Secret Server",
                 "Secret Server", "Prod", null, null, null);
         final Map<String, Object> m = mappingOf(draft);
         final List<Map<String, Object>> pairs = JsonValues.maps(m.get("pairs"));
-        // Named as the text spells each key (decision 11, 2026-12-01).
+        // Named as the text spells each key.
         assertThat(fieldsOf(pairs)).containsExactly("User", "Event", "Action", "By_User", "Item_Id",
                 "Source_IP", "Session_Id", "Client", "Secret", "Secret_Id");
         assertThat(pairs).allMatch(e -> "EventData/Data".equals(e.get("field")));
@@ -1024,7 +1016,7 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void cefsNameIsTakenForTheKindOverAnActThatSaysWhatWasDone() {
-        // Seen in testing (chat 152): NetScaler's CEF split by act (blocked or not), not by its name.
+        // NetScaler's CEF: split by its name, not by act (blocked or not).
         final String text = String.join("\n",
                 "CEF:0|Citrix|NetScaler|NS13.1|APPFW|APPFW_SQL|6|src=10.0.0.1 act=blocked",
                 "CEF:0|Citrix|NetScaler|NS13.1|APPFW|APPFW_XSS|6|src=10.0.0.2 act=not blocked",
@@ -1056,8 +1048,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aKeyValueQuoteEscapedWithABackslashStaysEscapedAsInStroomAndTheDraftUnescapesIt() {
-        // Found testing awkward values (2026-11-18): key=value values quoted with backslash escapes (\" and \\)
-        // were read whole by the converter but kept their backslashes, so the events said 'say \"hi\"'.
+        // Key=value values quoted with backslash escapes (\" and \\) are read whole by the converter but keep their
+        // backslashes, so without unescaping the events would say 'say \"hi\"'.
         final String text = String.join("\n",
                 "ts=2026-11-18T10:00:00Z user=alice msg=\"say \\\"hi\\\" from C:\\\\temp\" action=login",
                 "ts=2026-11-18T10:01:00Z user=bob msg=\"plain words\" action=logout",
@@ -1076,8 +1068,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aSyslogBodysKeyValueQuoteEscapedWithABackslashIsUnescapedToo() {
-        // Seen in the agent eval (case 25): the splitter a syslog header with a key_value body, msg="say \"hi\"",
-        // and the draft read msg with no transform, so the events said 'say \"hi\"'.
+        // The splitter a syslog header with a key_value body, msg="say \"hi\"": with no transform on msg, the events
+        // would say 'say \"hi\"'.
         final String text = String.join("\n",
                 "<134>1 2026-10-02T11:00:00.000Z wf01 webfilter 2211 - - user=alice action=allow msg=\"ok\"",
                 "<134>1 2026-10-02T11:01:00.000Z wf01 webfilter 2211 - - user=bob action=block "
@@ -1162,9 +1154,9 @@ class TestDraftMapping extends DraftFixtures {
         // user.name is user_name.
         assertThat(JsonValues.maps(mappingOf(draft(List.of(format("json_lines")), "")).get("common")))
                 .contains(map("path", "EventSource/User/Id", "field", "user.name"));
-        // Windows events: a rule for each event id, its EventData read by Name. What an id means isn't known here
-        // (asked for by the user: the tools hold no one source's handling): it comes from the agent, the user's
-        // documentation (theDraftFollowsTheDocumentationAndGenerates) and the user.
+        // Windows events: a rule for each event id, its EventData read by Name. What an id means isn't known here (the
+        // tools hold no one source's handling): it comes from the agent, the user's documentation
+        // (theDraftFollowsTheDocumentationAndGenerates) and the user.
         final Map<String, Map<String, Object>> windows = formatRules("xml_fragments_ns");
         assertThat(windows).containsKeys("4624", "4634");
         assertThat(String.valueOf(windows.get("4624"))).contains("data_name=EventID")
@@ -1180,8 +1172,8 @@ class TestDraftMapping extends DraftFixtures {
                 .doesNotContainKey("json_fields");
     }
 
-    // Windows Event XML held in a JSON string (an aggregated feed's source type, Azure Log Analytics), drafted as
-    // the same events read standalone are (2026-12-01 note 10).
+    // Windows Event XML held in a JSON string (an aggregated feed's source type, Azure Log Analytics), drafted as the
+    // same events read standalone are.
     private static String heldWindowsEvents() {
         final List<String> ids = List.of("4624", "4688", "4624", "4688", "4624", "4688");
         return IntStream.range(0, ids.size()).mapToObj(n -> {
@@ -1219,7 +1211,7 @@ class TestDraftMapping extends DraftFixtures {
                 .noneMatch(name -> DataNames.selectorLike((String) name));
         assertThat(String.valueOf(mapping)).doesNotContain("event.EventData/EventData/Data/@Name")
                 .doesNotContain("field=event.EventData/EventData/Data,").doesNotContain("event.EventData//Data");
-        // A Data per pair of the Data list (2026-12-01, decision 1), each named by its Name.
+        // A Data per pair of the Data list, each named by its Name.
         assertThat(pairs(mapping)).contains(Map.of("list", "event.EventData/EventData/Data", "name_key", "@Name",
                 "value_key", "."));
         // The user's name read by its Name too, into the user's element.
@@ -1267,7 +1259,7 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void eachNodeOfAHeldBodyIsDraftedOnceByItsOnePath() {
-        // Seen in chat 182 (a body's //p and /div/p each written as Data): one path a node since 2026-12-01.
+        // A body's //p and /div/p: one path a node, not each written as Data.
         final String lines = Stream.of("alice", "bob", "carol")
                 .map(user -> ToolJson.dumps(Map.of("time", "2026-11-20T10:00:00Z", "user", user, "event",
                         Map.of("Body", Map.of("Content", "<audit><actor id=\"" + user + "\"><name>" + user
@@ -1346,9 +1338,9 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void anArrayInJsonAnXmlRecordsElementHoldsIsRepeated() {
-        // Eval 139 (Haiku, 2026-12-01): XML records whose element holds JSON with an array (topics); its key was
-        // drafted as one Data, without repeat, so the XSLT ran the array's values together ('securitybilling'). A
-        // JSON record's own array is drafted with repeat.
+        // XML records whose element holds JSON with an array (topics): its key is drafted with repeat, as a JSON
+        // record's own array is; drafted as one Data, without repeat, the XSLT would run the array's values together
+        // ('securitybilling').
         final String records = IntStream.range(0, 4)
                 .mapToObj(n -> "<Envelope xmlns=\"urn:s\"><Body><c:Prefs xmlns:c=\"urn:c\"><c:Customer>C" + n
                                + "</c:Customer><c:Json>" + ToolJson.dumps(Map.of("channel", "email", "topics",
@@ -1369,7 +1361,7 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aFieldHoldingEachRecordsOwnIdIsTheEventId() {
-        // Before: never inferred (eval 133/135's _ItemId left as Data).
+        // A field holding each record's own id (_ItemId) is inferred as the event's id, not left as Data.
         final String lines = IntStream.range(0, 5)
                 .mapToObj(n -> ToolJson.dumps(Map.of("time", "2026-11-20T10:0" + n + ":00Z", "action", "login",
                         "user", "u" + n, "_ItemId", "5f0c" + n + "a1e-77b2-4c1d-9e0a-0000000000" + n,
@@ -1410,8 +1402,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aFieldNamedForAnAddressHoldingAddressesWithPortsIsSplitByAnExtract() {
-        // Eval case 136 (2026-12-01): addresses with ports refused as IP addresses; the draft splits them as it reads
-        // a text's pairs, into the address and the port.
+        // Addresses with ports would be refused as IP addresses; the draft splits them as it reads a text's pairs, into
+        // the address and the port.
         final String lines = IntStream.range(0, 4)
                 .mapToObj(n -> ToolJson.dumps(Map.of("time", "2026-11-20T10:0" + n + ":00Z", "action", "login",
                         "src", "10.0.0." + n + ":5040" + n)))
@@ -1454,8 +1446,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aKeyGivenTwiceInOneTextIsReadBothTimesNumbered() {
-        // Eval case 136 (2026-12-01): sshd's "user gus.pereira(uid=1106) by (uid=0)" drafted one uid extract,
-        // which reads the first, and the second was lost (decided by the user 2026-12-02: uid, then uid_2).
+        // sshd's "user gus.pereira(uid=1106) by (uid=0)": one uid extract reads only the first, and the second would be
+        // lost; so uid, then uid_2.
         final String lines = IntStream.range(0, 4)
                 .mapToObj(n -> ToolJson.dumps(Map.of("time", "2026-11-20T10:0" + n + ":00Z", "msg",
                         "pam_unix(sshd:session): session opened for user u" + n + "(uid=110" + n + ") by (uid=0)")))
@@ -1464,7 +1456,7 @@ class TestDraftMapping extends DraftFixtures {
         final Map<String, Object> drafted = draft(List.of(lines), "");
 
         final List<Map<String, Object>> pairs = JsonValues.maps(mappingOf(drafted).get("pairs"));
-        // The second time listed as uid#2 (decided by the user 2026-12-08), its field uid_2.
+        // The second time listed as uid#2, its field uid_2.
         assertThat(pairs).extracting(entry -> entry.get("keys")).anySatisfy(keys -> assertThat(strings(keys))
                 .containsSubsequence("uid", "uid#2"));
         assertThat(fieldsOf(pairs)).contains("uid", "uid_2");
@@ -1510,7 +1502,7 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void theRuleForTheRestAlwaysHasAnActionElement() {
-        // Seen: every field mapped already left the catch-all with nothing, and the whole mapping failed.
+        // Every field mapped already would otherwise leave the catch-all with nothing, and fail the whole mapping.
         for (final String name : List.of("csv_quoted", "json_lines", "xml_records")) {
             assertThat(JsonValues.maps(formatRules(name).get("other").get("fields")))
                     .anyMatch(f -> ((String) f.get("path")).startsWith("EventDetail/Unknown/"));
@@ -1519,9 +1511,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aDraftBeforeAnyCatalogueFlagsItsRuleForTheRestAsTheCatchAll() {
-        // Seen in TestE2eForkedSchema: the draft's last rule wrote Unknown for the records no other rule takes, but
-        // unflagged, so Caught by wasn't logged from it as the catalogue's catch-all's is (the Contracts: never by
-        // inference).
+        // The draft's last rule writes Unknown for the records no other rule takes; it is flagged as the catch-all, so
+        // Caught by is logged from it as the catalogue's catch-all's is (the Contracts: never by inference).
         final Map<String, Object> draft = draft(Map.of("fw.csv", REPLY_SAMPLE), "FW", "FW", "Prod");
         final List<Map<String, Object>> rules = JsonValues.maps(mappingOf(draft).get("events"));
 
@@ -1562,9 +1553,9 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aRecordsOwnArrayStaysOutOfJsonFieldsBesideHeldJson() {
-        // Eval case 61: beside a field holding JSON text, the records' own arrays of objects (event.Parameters, a
-        // name/value list) were taken for arrays held as text and put in json_fields, so the catalogue's pair over
-        // event.Parameters was refused as not a list of a JSON input's records.
+        // Beside a field holding JSON text, the records' own arrays of objects (event.Parameters, a name/value list)
+        // must not be taken for arrays held as text and put in json_fields, or the catalogue's pair over
+        // event.Parameters is refused as not a list of a JSON input's records.
         final List<String> lines = new ArrayList<>();
         for (int n = 0; n < 4; n++) {
             lines.add(ToolJson.dumps(Map.of("Operation", "New-InboxRule", "UserId", "u" + n,
@@ -1580,9 +1571,9 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aMessageHoldingJsonInAFewRecordsIsReadAsHeldJson() {
-        // 2026-12-04: a log's message held JSON in its rare security records and text in the rest; JSON wasn't the
-        // message's commonest type, so it wasn't in json_fields and the security records' keys were never fields.
-        // Three records (or one in twenty) holding JSON objects are enough; the text stays mapped.
+        // A log's message holds JSON in its rare security records and text in the rest; JSON isn't the message's
+        // commonest type, yet it must be in json_fields, or the security records' keys are never fields. Three records
+        // (or one in twenty) holding JSON objects are enough; the text stays mapped.
         final Map<String, Object> threeOfSixHundred = mappingOf(DraftMapping.draft(heldMessageLog(600, 3), "App",
                 "App", "Prod", null, null, null));
         final Map<String, Object> oneOfTen = mappingOf(DraftMapping.draft(heldMessageLog(9, 1), "App", "App",
@@ -1651,8 +1642,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void w3cFieldNamesWithParenthesesAreFieldsTheMappingReads() {
-        // Seen in the agent eval (case 39, 2026-12-06): a W3C extended log's columns cs(Referer), rs(Content-Type)
-        // and cs(User-Agent) were refused by the draft's own mapping as expressions, not input fields.
+        // A W3C extended log's columns cs(Referer), rs(Content-Type) and cs(User-Agent) are input fields, not refused
+        // by the draft's own mapping as expressions.
         final String w3c = """
                 #Software: SGOS 6.7.5.12
                 #Fields: date time c-ip cs-username s-ip sc-status cs(Referer) rs(Content-Type) cs(User-Agent)
@@ -1817,7 +1808,7 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void whoActedAndWhatWasActedOnAreDraftedWhereTheCatalogueSays() {
-        // Asked for by the user: an event type's actor is its event's user, and what it was done to its action
+        // An event type's actor is its event's user, and what it was done to its action
         // element's object, so an action element without an Action (Delete, Create) isn't left empty.
         final List<String> lines = new ArrayList<>();
         for (int i = 0; i < 12; i++) {
@@ -1847,8 +1838,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void anEventTypeKeepsWhatTheSamplesRuleReadAndItsOwnMessage() {
-        // Seen in the agent eval: a catalogue rule wrote one fixed description over each record's message, and its
-        // actor, a label rather than a field, left the event's user empty.
+        // A catalogue rule that writes one fixed description over each record's message, and whose actor is a label
+        // rather than a field, leaves the event's user empty.
         final List<String> lines = new ArrayList<>();
         for (int i = 0; i < 12; i++) {
             lines.add("ts=2026-11-06T09:%02d:00Z action=%s user=user%d src=10.0.0.%d msg=\"said %d\"".formatted(i,
@@ -1878,9 +1869,9 @@ class TestDraftMapping extends DraftFixtures {
                                                   && note.contains("Authenticate-Logoff: actor 'src' holds addresses"));
     }
 
-    // Chat 194, an endpoint log (`<time> <host> <program>[<pid>]: evt=... key=value`): 'app', the window a focus
-    // event names, was drafted as EventSource/Generator for every event type, though only the focus events hold it:
-    // the schema requires Generator, so every other event left it out.
+    // An endpoint log (`<time> <host> <program>[<pid>]: evt=... key=value`): 'app', the window a focus event names,
+    // must not be drafted as EventSource/Generator for every event type, as only the focus events hold it: the schema
+    // requires Generator, so every other event would leave it out.
     @Test
     void aGeneratorFieldEmptyInEveryRecordOfAnEventTypeIsNotDraftedAsTheGenerator() {
         // The records as the build's Data Splitter reads the lines: time, prefix2 (the host), prefix3, then the pairs.
@@ -1993,8 +1984,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void textInsideAQuotedValueStaysThatValue() {
-        // Seen in testing: a mail gateway's subject lines ("[EXT] Invoice: due", "ref=123 status=paid") read as
-        // keys of the text holding them, and their words listed by classify_kinds as fields a kind reads.
+        // A mail gateway's subject lines ("[EXT] Invoice: due", "ref=123 status=paid") must not be read as keys of the
+        // text holding them, nor their words listed by classify_kinds as fields a kind reads.
         final List<String> bodies = new ArrayList<>();
         for (final String subject : List.of("Hello", "ref=123 status=paid", "[EXT] Invoice: due",
                 "Re: lunch; Agenda: menu", "Totals: a=1, b=2", "it's 'done' (code=7)")) {
@@ -2028,9 +2019,9 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aSyslogBodysPairsAreReadOnceThoughItsSubjectsHoldPairs() {
-        // Seen in testing: a mail gateway's syslog key=value body, read into fields by the splitter, read again
-        // for pairs because words in its quoted subjects weren't fields, and those words listed by classify_kinds
-        // as fields a kind reads.
+        // A mail gateway's syslog key=value body, read into fields by the splitter, must not be read again for pairs
+        // because words in its quoted subjects aren't fields, nor those words listed by classify_kinds as fields a kind
+        // reads.
         final StringBuilder sample = new StringBuilder();
         // A few of them like pairs: too few for the subject to be read for pairs itself.
         final List<String> subjects = List.of("Hello", "Weekly report", "Lunch?", "Test email",
@@ -2053,8 +2044,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void pairsASpacedDashPartsAreReadAsFieldsTheirQuotesOff() {
-        // Seen in chat 163: a gateway's bodies written "Key value - Key value", read by some 25 extract entries the
-        // agent wrote by hand, one over-capturing every logout's method.
+        // A gateway's bodies written "Key value - Key value", which would otherwise be read by some 25 extract entries
+        // the agent writes by hand, one over-capturing every logout's method.
         final Map<String, List<String>> values = new LinkedHashMap<>();
         values.put("body", List.of(
                 "Context grace@203.0.113.9 - SessionId: 2639 - User grace - Client_ip 203.0.113.33 - Nat_ip "
@@ -2076,7 +2067,7 @@ class TestDraftMapping extends DraftFixtures {
         assertThat(records.getFirst()).containsEntry("User", "grace").containsEntry("Client_ip", "203.0.113.33")
                 .containsEntry("Nat_ip", "Mapped Ip").containsEntry("Vserver", "192.0.2.10:443")
                 .containsEntry("Browser_type", "Citrix Workspace App 2409").containsEntry("SessionId", "2639");
-        // Each value to its own dash: not the rest of the text (seen: a logout's method read as
+        // Each value to its own dash: not the rest of the text (otherwise a logout's method is read as
         // '"IdleTimeout" - Group(s) "Staff"').
         assertThat(records.get(1)).containsEntry("LogoutMethod", "IdleTimeout")
                 .containsEntry("Group_s", "Staff");
@@ -2092,8 +2083,8 @@ class TestDraftMapping extends DraftFixtures {
     @Test
     @SuppressWarnings("unchecked")
     void aMailLogsRecipientsReachTheMappingOnceAndWhole() {
-        // Seen in testing: a mail gateway's syslog key=value lines. The splitter reads the pairs, and the draft read
-        // its message for them again (every key twice, a list cut at its first comma).
+        // A mail gateway's syslog key=value lines. The splitter reads the pairs, and the draft must not read its
+        // message for them again (every key twice, a list cut at its first comma).
         for (final String separator : List.of(",", "; ")) {
             final String text = IntStream.range(0, 4)
                     .mapToObj(r -> "<22>Nov 10 10:00:0" + r + " mail01 mailgw[123]: id=q" + r
@@ -2116,7 +2107,7 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aMailsSubjectLineIsNotTheEventsUser() {
-        // Seen in testing: a mail log's subject drafted as EventSource/User/Id.
+        // A mail log's subject must not be drafted as EventSource/User/Id.
         final String text = IntStream.range(0, 6)
                 .mapToObj(r -> "time=2026-11-10T09:00:0" + r + "Z host=mx01 from=alice@example.org"
                                + " rcpt=bob@example.org subject=\"" + (r % 2 == 0
@@ -2130,8 +2121,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aMessagesOwnIdIsNotTheKindsOfEvent() {
-        // Seen in testing: a mail log's msgid (a different value in every record) drafted as EventDetail/TypeId,
-        // a rule a message, over its action.
+        // A mail log's msgid (a different value in every record) must not be drafted as EventDetail/TypeId, a rule a
+        // message, over its action.
         final String text = IntStream.range(0, 6)
                 .mapToObj(r -> "time=2026-11-10T09:00:0" + r + "Z host=mx01 msgid=<" + r + "@mx01> action="
                                + (r % 2 == 0
@@ -2195,7 +2186,7 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aListInAPairsValueIsReadWhole() {
-        // Seen in testing: recipients=a@y,b@y read as its first address from a text field's pairs.
+        // recipients=a@y,b@y must not be read as its first address from a text field's pairs.
         final Map<String, List<String>> values = Map.of("msg", List.of(
                 "from=alice@example.org recipients=a@example.org,b@example.org action=sent",
                 "from=bob@example.org recipients=c@example.org,d@example.org;e@example.org action=sent",
@@ -2217,8 +2208,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aQuoteLeftOpenInADashedPairIsReadToTheNextSpacedDash() {
-        // Seen in testing: a browser's name with its quote never closed was read as nothing, or (a quoted value
-        // later in the text) to that value's opening quote.
+        // A browser's name with its quote never closed must not be read as nothing, or (a quoted value later in the
+        // text) to that value's opening quote.
         final String open = "Context john.smith@example.com - User john.smith@example.com - Client_ip 123.0.0.123 "
                             + "- Browser_type \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) - SSLVPN_client_type "
                             + "Clientless";
@@ -2250,8 +2241,8 @@ class TestDraftMapping extends DraftFixtures {
     @Test
     @SuppressWarnings("unchecked")
     void eachRulesDataIsWhatItsOwnRecordsHold() {
-        // Seen: 23 SecretServer rules, each given the same 63 Data entries (a logon's checkout_id and old_role
-        // among them), which the agent kept beside the elements it then mapped them to.
+        // Otherwise every SecretServer rule is given the same dozens of Data entries (a logon's checkout_id and
+        // old_role among them), which the agent keeps beside the elements it then maps them to.
         final String sample = """
                 {"ts": "2026-09-28T11:00:00Z", "event": "User", "user": "pat", "mfa_method": "totp"}
                 {"ts": "2026-09-28T11:01:00Z", "event": "User", "user": "sam", "mfa_method": "sms"}
@@ -2279,8 +2270,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void anEventTypesRuleCarriesAsDataOnlyTheFieldsItsOwnRecordsHold() {
-        // Seen in chat 172: every NetScaler rule given every key any NetScaler message held (a logon's Data its ICA
-        // application, an SNMP trap's cpu), and the documentation listing them "not in the sample".
+        // Otherwise every NetScaler rule is given every key any NetScaler message holds (a logon's Data its ICA
+        // application, an SNMP trap's cpu), and the documentation lists them "not in the sample".
         final StringBuilder lines = new StringBuilder();
         for (int i = 0; i < 4; i++) {
             lines.append("time=2026-11-06T09:00:0%dZ action=login user=u%d session=s%d\n".formatted(i, i, i));
@@ -2315,8 +2306,8 @@ class TestDraftMapping extends DraftFixtures {
 
     @Test
     void aShortFirstTextIsReadAsTheOthersItsFieldsSeparate() {
-        // The catalogue's evidence (2026-12-04): the spec inferred from the first text, a one-record part, read its
-        // NUL-separated fields run together as col1 and split its message at the commas.
+        // Otherwise the spec inferred from the first text, a one-record part, reads its NUL-separated fields run
+        // together as col1 and splits its message at the commas.
         final Map<String, String> named = new LinkedHashMap<>();
         named.put("stream 1", NulDelimitedFixtures.part(0, 1, true));
         named.put("stream 2", NulDelimitedFixtures.part(1, 200, false));

@@ -28,7 +28,7 @@ import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The draft's choice of each event's time (the work package's matrix T1-T16): the record's own time before its
+/// The draft's choice of each event's time: the record's own time before its
 /// container's, a fallback record by record, times that are an object's rather than the event's left as data,
 /// numeric times, and a choice put to the agent where two times could each be the event's. The samples are made by
 /// `event-time/generate.py`, which says what each holds.

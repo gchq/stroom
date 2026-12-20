@@ -65,8 +65,8 @@ public final class TimelineDataConnection {
     public static final String TASKS = "tasks";
     /// Every level of the levels, down to the activities.
     public static final String ACTIVITIES = "activities";
-    /// The levels' details, the broadest first: which of the levels a dashboard's Data Connection holds, chosen
-    /// when it is built (decided by the user 2026-11-30).
+    /// The levels' details, the broadest first: which of the levels a dashboard's Data Connection holds, chosen when it
+    /// is built.
     public static final List<String> DETAILS = List.of(THEMES, TASKS, ACTIVITIES);
     /// The detail a dashboard of the levels is built at where none is chosen.
     public static final String DEFAULT_DETAIL = TASKS;
@@ -216,8 +216,7 @@ public final class TimelineDataConnection {
         if (!text.startsWith(namePrefix(entity))) {
             return false;
         }
-        // The levels' are named by their table, or (since 2026-11-30) by their detail where it is less than every
-        // level.
+        // The levels' are named by their table, or by their detail where it is less than every level.
         final List<String> names = SPANS.equals(table)
                 ? List.of(SPANS)
                 : List.of(LEVELS, THEMES, TASKS);
@@ -314,7 +313,7 @@ public final class TimelineDataConnection {
     }
 
     /// A timeline's name ([#name]) numbered, for a build whose name another build's documents already hold in the
-    /// folder (decided with the user 2026-11-30: each build gets its own Data Connection and Visualisation).
+    /// folder (each build gets its own Data Connection and Visualisation).
     ///
     /// @param name   A timeline's name, numbered or not.
     /// @param number 1 for the name unnumbered; else the number, after the table, e.g. `Timeline sam.patel

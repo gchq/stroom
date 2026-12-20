@@ -154,7 +154,7 @@ public final class CefEvents {
     }
 
     /// A time as CEF sends it: its whole milliseconds since 1970; a time with no offset is read as UTC, the same on
-    /// every Stroom node (decided by the user, 2026-11-28), as the XSLT's `cef:ms` reads it.
+    /// every Stroom node, as the XSLT's `cef:ms` reads it.
     ///
     /// @param value A value.
     /// @return Its milliseconds since 1970, or empty if it is not a time.

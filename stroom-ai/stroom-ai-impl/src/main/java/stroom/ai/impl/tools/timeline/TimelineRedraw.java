@@ -47,9 +47,9 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 /// A timeline's chart redrawn for some of its themes or tasks (`themes`, `tasks`), from the tables its last run
-/// saved in the timeline's folder, with no new scan and no model calls (chat 200, 2026-11-29: "make that software
-/// development" was answered with gantt_chart over themes.csv, which lost the levels, the week rows, the series'
-/// colours and the events' links).
+/// saved in the timeline's folder, with no new scan and no model calls (otherwise "make that software development"
+/// would be answered with gantt_chart over themes.csv, which loses the levels, the week rows, the series' colours and
+/// the events' links).
 ///
 /// The saved tables are reused only where they are of the same run the call asks for: the folder's
 /// `timeline.json` ([TimelineSnapshot]) names the same entity, the call's period (where it gives one; else the
@@ -117,8 +117,8 @@ final class TimelineRedraw {
                                          + Instant.ofEpochMilli(saved.toMs()) + ", not the period asked for: give "
                                          + "its period, or leave time_from and time_to out." + again);
         }
-        // The sources it read, each of them, and of the rest only those it left out (one with no events of the
-        // entity, say), so the first call's sources are its sources again (the headless round of 2026-11-30).
+        // The sources it read, each of them, and of the rest only those it left out (one with no events of the entity,
+        // say), so the first call's sources are its sources again.
         final Set<String> asked = lowered(sources);
         final Set<String> mayName = lowered(saved.sources());
         mayName.addAll(lowered(saved.leftOut()));
@@ -206,8 +206,8 @@ final class TimelineRedraw {
                 keptIds.add(cell(row, idAt));
             }
         }
-        // Every row's parent too, and its parent's, so no row of the file names a parent it hasn't (found in the
-        // invariants audit of 2026-11-30: a span of a theme under a task of another was left without its parent).
+        // Every row's parent too, and its parent's, so no row of the file names a parent it hasn't (otherwise a span of
+        // a theme under a task of another is left without its parent).
         final Map<String, String> parents = new HashMap<>();
         levels.rows().forEach(row -> parents.putIfAbsent(cell(row, idAt), cell(row, parentAt)));
         for (final String id : List.copyOf(keptIds)) {

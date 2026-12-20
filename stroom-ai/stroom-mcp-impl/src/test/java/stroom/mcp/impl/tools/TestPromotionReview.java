@@ -34,8 +34,7 @@ class TestPromotionReview {
 
     @Test
     void inTheChatWhatABackfillDoesIsShownAboveAShortQuestion() {
-        // Decided by the user 2026-12-17: form wording short, the detail in the chat before the form (the 2026-12-17
-        // audit: a 306-character question).
+        // Form wording short, the detail in the chat before the form (otherwise a question of 306 characters).
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
                 "Everything (backfill): existing streams too")).showingTables();
         final ToolCallContext context = user.chatContext();
@@ -62,7 +61,7 @@ class TestPromotionReview {
         ShownFirst.again(() -> review.backfill(BuildToolCalls.call(PromoteBuildTool.NAME, "{}"), context, "acme",
                 UserTimeZones.preference(context)));
 
-        // The detail shown first, over /mcp too (decided by the user 2026-12-17), the question short.
+        // The detail shown first, over /mcp too, the question short.
         assertThat(user.shown()).singleElement().asString().contains("Which streams does the new version's "
                                                                         + "filter read?")
                 .doesNotContain("reprocesses the whole feed");

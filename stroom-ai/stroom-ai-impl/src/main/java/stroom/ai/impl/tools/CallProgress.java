@@ -35,9 +35,9 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /// What a long tool call is doing, told to its client as it goes, through the call's [ToolProgress]:
-/// `CallProgress.of(context).say("Searching ...")`. A client that asked for progress shows each message while the
-/// call runs; for any other, nothing is sent. Asked for by the user: a survey of an index ran for minutes with
-/// nothing to show what it was doing.
+/// `CallProgress.of(context).say("Searching ...")`. A client that asked for progress shows each message while the call
+/// runs; for any other, nothing is sent. Without it, a survey of an index can run for minutes with nothing to show what
+/// it is doing.
 ///
 /// There is one for the whole call, wherever in it it is asked for, so [#nowAndThen] counts from whatever was said
 /// last in the call. It never fails the call: a message that can't be sent is logged and dropped.
@@ -51,9 +51,9 @@ public final class CallProgress {
     private static final Duration SENT_WAIT = Duration.ofMillis(200);
 
     private static final Map<ToolCallContext, CallProgress> CALLS = Collections.synchronizedMap(new WeakHashMap<>());
-    // Times the messages saying long work is still going on (see whileWorking), on one daemon thread for every
-    // call; each message is sent on a virtual thread of its own, so a client slow to take one holds up no other
-    // call's (seen in a review: one shared thread sent them all, so one slow client stalled every session's).
+    // Times the messages saying long work is still going on (see whileWorking), on one daemon thread for every call;
+    // each message is sent on a virtual thread of its own, so a client slow to take one holds up no other call's (with
+    // one shared thread sending them all, one slow client would stall every session's).
     private static final ScheduledExecutorService STILL_WORKING = Executors.newSingleThreadScheduledExecutor(
             runnable -> {
                 final Thread thread = new Thread(runnable, "Tool call progress");
@@ -121,10 +121,10 @@ public final class CallProgress {
         send(message);
     }
 
-    /// Does long work that says nothing as it goes (e.g. a check of a large sample), saying the message first and
-    /// then, every [#EVERY] until it ends, that it is still working: a client that gives up on a call after a time
-    /// with nothing sent on it, unless it is told how the call is getting on, waits (seen in eval case 36 on Haiku
-    /// over Claude Code: build_translation_xslt checked a 1,000-record sample for 61 s and the client gave up).
+    /// Does long work that says nothing as it goes (e.g. a check of a large sample), saying the message first and then,
+    /// every [#EVERY] until it ends, that it is still working: a client that gives up on a call after a time with
+    /// nothing sent on it, unless it is told how the call is getting on, waits (build_translation_xslt can check a
+    /// 1,000-record sample for over a minute).
     ///
     /// @param message What the work is, e.g. "Checking the mapping against 1000 sample records".
     /// @param work    The work, done on this thread.

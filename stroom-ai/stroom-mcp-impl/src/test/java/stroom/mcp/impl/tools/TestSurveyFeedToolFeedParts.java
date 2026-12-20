@@ -44,9 +44,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// survey_feed's streams as the documented search reads them ([FeedParts], decided by the user 2026-12-05): listed
-/// newest first below the oldest read, and each read to the survey's depth, its head and then windows further in,
-/// with where each record is in its part.
+/// survey_feed's streams as the documented search reads them ([FeedParts]): listed newest first below the oldest read,
+/// and each read to the survey's depth, its head and then windows further in, with where each record is in its part.
 class TestSurveyFeedToolFeedParts {
 
     private static final String FEED = "ACME-AUDIT";

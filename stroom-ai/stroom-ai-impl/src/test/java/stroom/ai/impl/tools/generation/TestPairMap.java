@@ -145,7 +145,7 @@ class TestPairMap {
                                                                     final String text,
                                                                     final Map<String, String> scanned,
                                                                     final List<String> leftover) {
-        // One reader (decided 2026-12-01): a key's value read in one pass of the style it is written in is the
+        // One reader: a key's value read in one pass of the style it is written in is the
         // value the scanner reads, the first time it is given.
         final Map<String, String> read = new LinkedHashMap<>();
         for (final PairScanner.Pair pair : PairScanner.scan(text).pairs()) {
@@ -208,7 +208,7 @@ class TestPairMap {
     @Test
     @Timeout(20)
     void hostileTextsAreReadInLinearTime() {
-        // The shapes that hung catalogue_event_types for hours on 2026-12-08, and others made to fail at the end:
+        // Shapes that could hang catalogue_event_types for hours, and others made to fail at the end:
         // each read in every style well within the limit.
         final List<String> texts = List.of(
                 pega(50),

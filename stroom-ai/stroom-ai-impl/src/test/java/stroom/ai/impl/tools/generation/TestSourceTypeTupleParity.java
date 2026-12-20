@@ -75,9 +75,9 @@ class TestSourceTypeTupleParity extends XsltRuns {
         assertSameAsTheTools(spec, rows, tools);
     }
 
-    // Awkward values (2026-11-18, after chat 181's form feed) in both parts of the key: the outer field and the held
-    // JSON's, given to the group's XSLT as Stroom's jsonParser gives them (XML 1.1, references for the characters
-    // only it holds). Each record lands where the tools' rows put it, with the tools' key.
+    // Awkward values in both parts of the key: the outer field and the held JSON's, given to the group's XSLT as
+    // Stroom's jsonParser gives them (XML 1.1, references for the characters only it holds). Each record lands where
+    // the tools' rows put it, with the tools' key.
     @ParameterizedTest
     @ValueSource(strings = {"system + event>logger_name", "system + event>logger_name | event>xml:@logger", "system"})
     void aGroupReadsAwkwardKeysAsTheToolsDo(final String spec) {

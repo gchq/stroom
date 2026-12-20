@@ -28,9 +28,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-/// The working copies a promotion writes back whose originals were changed in production since they were taken
-/// (e.g. edited by hand), said for the promotion's approval. Decided by the user (2026-11-18): such an original is
-/// always overwritten after its backup, never asked about on its own; the approval the user confirms says so.
+/// The working copies a promotion writes back whose originals were changed in production since they were taken (e.g.
+/// edited by hand), said for the promotion's approval. Such an original is always overwritten after its backup, never
+/// asked about on its own; the approval the user confirms says so.
 final class ChangedOriginals {
 
     // When an original was last changed, as the approval says it, in the user's zone (its id after it).

@@ -67,7 +67,7 @@ class TestXsltVersionHistory {
         final String first = saved("Acme events", null, "Created from its mapping", CODE, DAY1, "stroom-mcp 0.16.45");
         final String second = saved(first, new Previous(CODE, null, null), "Mapping changes: rule 'logon' replaced",
                 CHANGED, DAY1, "stroom-mcp 0.16.45, model claude-haiku-5-5");
-        // Asked for by the user: what a build has done, seen before it is released, without a row a save.
+        // What a build has done, seen before it is released, without a row a save.
         assertThat(second).startsWith("Acme events\n\n## Version history");
         assertThat(XsltVersionHistory.history(second)).isEmpty();
         assertThat(second.lines().filter(line -> line.startsWith("| Unreleased |")).toList()).singleElement()
@@ -91,8 +91,8 @@ class TestXsltVersionHistory {
 
     @Test
     void testThePendingBlockIsHiddenAfterANoteAndReadBackExactly() {
-        // Asked for by the user: the mapping (1,400 lines of JSON for one translation) buried the Documentation
-        // tab. A comment can't hold '--'.
+        // The mapping (1,400 lines of JSON for one translation) would bury the Documentation tab. A comment can't hold
+        // '--'.
         final String described = saved("Acme events", null, "a -- b", CODE, DAY1, "x");
         final String[] split = described.split(Pattern.quote(KeptMapping.NOTE));
         assertThat(split[0]).startsWith("Acme events\n\n## Version history").contains("| Unreleased |");
@@ -152,7 +152,7 @@ class TestXsltVersionHistory {
 
     @Test
     void testCodeSavedAsWrittenByHandIsNotWhatTheToolsGenerated() {
-        // Seen: TWITTER's XSLT saved by hand with save_xslt was taken for an earlier generator's code.
+        // An XSLT saved by hand with save_xslt must not be taken for an earlier generator's code.
         final String generated = XsltVersionHistory.withPending("", null, "p", "Created", "by", DAY1, CODE);
         final String hand = XsltVersionHistory.withPending(generated, null, "p", "Mentions", "by", DAY1, CHANGED,
                 true);

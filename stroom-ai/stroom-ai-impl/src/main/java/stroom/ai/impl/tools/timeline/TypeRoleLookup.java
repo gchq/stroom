@@ -39,12 +39,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
-/// An event type's timeline role, decided once per type (never per event; decided with the user 2026-11-25), the
-/// first of: the call's or the skill's (`type_roles`, Event chains); the catalogue in the source notes of the
-/// translation that produced the event's stream ([stroom.ai.impl.tools.streams.StreamProvenance#timelineRoles]), by
-/// its TypeId; an AGENTS doc's `## Event types` line; else the type's own, as classified (the schema's table by its
-/// element and Action, from the index's fields or the Events XML; else its event code, as classified once). Each
-/// type's origin is counted, per source.
+/// An event type's timeline role, decided once per type (never per event), the first of: the call's or the skill's
+/// (`type_roles`, Event chains); the catalogue in the source notes of the translation that produced the event's stream
+/// ([stroom.ai.impl.tools.streams.StreamProvenance#timelineRoles]), by its TypeId; an AGENTS doc's `## Event types`
+/// line; else the type's own, as classified (the schema's table by its element and Action, from the index's fields or
+/// the Events XML; else its event code, as classified once). Each type's origin is counted, per source.
 final class TypeRoleLookup {
 
     /// From the call.
@@ -136,14 +135,14 @@ final class TypeRoleLookup {
         return Collections.unmodifiableMap(origins);
     }
 
-    /// @return The period roles (a start or end) the schema, the catalogue or an AGENTS doc gave a type that the
-    /// call's or the skill's role for it replaced (decided with the user 2026-11-30: the call runs as given and the
-    /// result says so), once per type and origin, in the order decided.
+    /// @return The period roles (a start or end) the schema, the catalogue or an AGENTS doc gave a type that the call's
+    /// or the skill's role for it replaced (the call runs as given and the result says so), once per type and origin,
+    /// in the order decided.
     List<Replaced> replaced() {
         return List.copyOf(replaced.values());
     }
 
-    /// The one line the result gives for the period roles replaced (decided with the user 2026-11-30), e.g.
+    /// The one line the result gives for the period roles replaced, e.g.
     /// "Your type_roles replaced the schema's period roles for Authenticate/Connect and Authenticate/Disconnect (start
     /// and end of remote_session): no remote_session periods were made. Leave them out of type_roles to keep the
     /// periods."

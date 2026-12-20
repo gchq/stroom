@@ -28,11 +28,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/// A draft_index_mapping result too large for a client outside Stroom ([LargeResults]): seen in eval case 140 on
-/// Haiku, six results of about 100,000 characters (a plan of many fields, amended a change at a time), each saved by
-/// the client to a file of its own, so the plan's problems and the sample's paths not mapped went unread. Outlined:
-/// the plan's fields each on a line (name, type and where its value comes from), the template rendered from it and
-/// the field mapping by their size; what to act on and the table to show the user kept whole.
+/// A draft_index_mapping result too large for a client outside Stroom ([LargeResults]): a plan of many fields, amended
+/// a change at a time, can give results of about 100,000 characters each, which a client saves to a file of its own, so
+/// the plan's problems and the sample's paths not mapped go unread. Outlined: the plan's fields each on a line (name,
+/// type and where its value comes from), the template rendered from it and the field mapping by their size; what to act
+/// on and the table to show the user kept whole.
 final class IndexMappingOutline {
 
     // The most characters of where a field's value comes from said in an outline.

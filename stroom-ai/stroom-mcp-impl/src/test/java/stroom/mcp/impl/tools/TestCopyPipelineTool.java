@@ -76,8 +76,8 @@ class TestCopyPipelineTool {
 
     @Test
     void aPipelineCopyLeavesOutTheDocumentsSetPropertiesReplaces() {
-        // Seen in e2e: v2's XSLT was made first, then v1's was copied and renamed to the same name, which the build
-        // refused.
+        // v2's XSLT can be made first; v1's must not then be copied and renamed to the same name, which the build
+        // refuses.
         source();
 
         final BuildToolCalls.FormUser user = BuildToolCalls.declining();
@@ -95,8 +95,8 @@ class TestCopyPipelineTool {
 
     @Test
     void aPipelineNamingItsDocumentsByUuidAloneIsCopiedTheirNamesReadFromStroom() {
-        // Seen in eval case 106 on Sonnet: a hand-written pipeline whose properties name their XSLT by UUID alone
-        // (no name in the reference) failed copy_pipeline with a NullPointerException.
+        // A hand-written pipeline whose properties name their XSLT by UUID alone (no name in the reference) must not
+        // fail copy_pipeline with a NullPointerException.
         source();
         final PipelineDoc doc = pipelines.productionPipeline("p1", "ACME-V1 - Indexing", TEMPLATE,
                 PipelineLayers.layer("p1")
@@ -153,8 +153,8 @@ class TestCopyPipelineTool {
 
     @Test
     void anIndexPlanSavedUnderTheCopysXsltNameBeforeTheCopyIsTheCopysXslt() {
-        // Seen in eval case 61 (2026-12-05): the plan saved as '<group> Indexing V1.1' before the copy, then
-        // copy_pipeline refused the name, and the agent copied the original's code under another name, unused and
+        // The plan can be saved as '<group> Indexing V1.1' before the copy; copy_pipeline
+        // must not then refuse the name, leaving the agent to copy the original's code under another name, unused and
         // promoted. Saved from the plan and run by no pipeline of the build, it is the copy's XSLT.
         source();
         pipelines.world.inBuild(BUILD, XsltDoc.TYPE, "ACME-V2-XSLT", "saved");
@@ -182,9 +182,8 @@ class TestCopyPipelineTool {
 
     @Test
     void aCopyWritingToAProductionLuceneIndexWritesToTheBuildsTestIndexMadeNow() {
-        // Seen in an eval (case 61): the copy of the group's production indexing pipeline said nothing of a test
-        // index (one was made only once it processed), so the agent made test indexes of its own, and promotion
-        // took them to production.
+        // A copy of the group's production indexing pipeline saying nothing of a test index (one made only once it
+        // processed) leads the agent to make test indexes of its own, and promotion takes them to production.
         source();
         final BuildTestIndexes testIndexes = Mockito.mock(BuildTestIndexes.class);
         Mockito.when(testIndexes.redirect(Mockito.any())).thenReturn(List.of(new BuildTestIndexes.TestIndex(
@@ -208,8 +207,8 @@ class TestCopyPipelineTool {
 
     @Test
     void aPromotedPipelineIsAlwaysCopiedAsANewVersionWithoutAsking() {
-        // Decided by the user (2026-11-17): no change in place of a promoted pipeline, so nothing to choose; the
-        // names are proposed and confirmed in the one form.
+        // No change in place of a promoted pipeline, so nothing to choose; the names are proposed and confirmed in
+        // the one form.
         source();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
 
@@ -226,7 +225,7 @@ class TestCopyPipelineTool {
 
     @Test
     void aPipelineDescribedInPlaceIsNotCopied() {
-        // Seen in eval cases 108 and 109 on Haiku: copied as V1.1 after the user chose to describe it in place.
+        // Not copied as V1.1 once the user has chosen to describe it in place.
         source();
         describedInPlace("p1", "x9");
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
@@ -271,8 +270,8 @@ class TestCopyPipelineTool {
 
     @Test
     void aCopyOfTheHandWrittenPipelineOfferedIsRefusedUntilTheUserChoosesHowTheBuildStarts() {
-        // Seen in eval cases 97 (twice) and 104 on Haiku: copied straight after the survey, before
-        // catalogue_event_types offered the start, so the user never chose how the build starts.
+        // Copied straight after the survey, before catalogue_event_types offered the start, the user would never
+        // choose how the build starts.
         source();
         pipelines.feeds.facts.existing = Map.of("name", "ACME-V1 - Indexing", "uuid", "p1");
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
@@ -290,8 +289,8 @@ class TestCopyPipelineTool {
 
     @Test
     void aCopyOfAHandWrittenOfferDescribedInPlaceIsRefusedUntilTheUserChoosesHowTheBuildStarts() {
-        // Decided by the user 2026-12-08: a hand-written XSLT described in place keeps the mapping read back from
-        // it, which the start question still tells as hand-written, offering to describe it in place again.
+        // A hand-written XSLT described in place keeps the mapping read back from it, which the start question still
+        // tells as hand-written, offering to describe it in place again.
         source();
         pipelines.feeds.facts.existing = Map.of("name", "ACME-V1 - Indexing", "uuid", "p1");
         pipelines.feeds.facts.keptXslt = "x1";
@@ -371,10 +370,10 @@ class TestCopyPipelineTool {
 
     @Test
     void aCopyOfAHandWrittenTranslationWithNoStartRecordedStartsTheBuildFromIt() {
-        // Decided by the user (2026-11-26): a copy of a translation whose XSLT keeps no mapping, made with no start
-        // recorded (none offered), starts the build from it as the user's choice would, so every tool reads the
-        // copy back as an existing pipeline's (its catalogue put to the user, its TypeIds kept). Seen in the e2e
-        // suite: such a copy held for its read-back, its catalogue confirmed unasked or its TypeIds refused.
+        // A copy of a translation whose XSLT keeps no mapping, made with no start recorded (none offered), starts the
+        // build from it as the user's choice would, so every tool reads the copy back as an existing pipeline's (its
+        // catalogue put to the user, its TypeIds kept). Otherwise such a copy is held for its read-back, its catalogue
+        // confirmed unasked or its TypeIds refused.
         source();
         pipelines.feeds.facts.stages.put("p1", "translation");
 
@@ -407,7 +406,7 @@ class TestCopyPipelineTool {
     @Test
     void aCopyOfATranslationTheToolsWroteAsCodeWithNoStartRecordedStartsTheBuildFromIt() {
         // Its XSLT tagged as generated but keeping no mapping (onboard, or save_xslt with code): read back as an
-        // existing pipeline's, as a hand-written one is, so its TypeIds are kept (2026-12-12).
+        // existing pipeline's, as a hand-written one is, so its TypeIds are kept.
         source();
         pipelines.feeds.facts.stages.put("p1", "translation");
         pipelines.feeds.facts.translationBuiltByTools = true;
@@ -450,8 +449,7 @@ class TestCopyPipelineTool {
     @ParameterizedTest
     @MethodSource("misplacedVersions")
     void aNewVersionNamedWithItsVersionElsewhereIsRefusedSayingTheNameExpected(final String given) {
-        // Seen in eval cases 97 and 102-105 on Haiku: 'EVAL-102-V1.1-Events' and 'EVAL-103-Events V1.1' for
-        // 'EVAL-102-Events-V1.1'.
+        // E.g. 'EVAL-102-V1.1-Events' and 'EVAL-103-Events V1.1' for 'EVAL-102-Events-V1.1'.
         source();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
 
@@ -467,8 +465,8 @@ class TestCopyPipelineTool {
 
     @Test
     void aVersionAfterASpaceOnANameWithNoneIsRefusedSayingTheHyphenedName() {
-        // Seen in eval cases 150 and 152 on Haiku (2026-12-05): '<name> V1.1' for a name with no version of its own;
-        // the rule (decided: a hyphen, as the documents' names follow it) stands, said plainly.
+        // E.g. '<name> V1.1' for a name with no version of its own: the rule (a hyphen, as the documents'
+        // names follow it) stands, said plainly.
         source();
         pipelines.world.docs.put("p1", pipelines.pipelineDoc("p1").copy().name("ACME - Events").build());
         pipelines.world.nodes.get("p1").name = "ACME - Events";
@@ -544,8 +542,8 @@ class TestCopyPipelineTool {
 
     @Test
     void aVersionTokenOfTheFeedsOwnNameIsLeftAndTheNewVersionIsV11() {
-        // Found in review (2026-11-18): CISCO-ASA-V9-EVENTS of feed CISCO-ASA-V9 was taken as V9, its next version
-        // V10, renaming the feed's part.
+        // CISCO-ASA-V9-EVENTS of feed CISCO-ASA-V9 must not be taken as V9, its next version V10, renaming the feed's
+        // part.
         elasticSource("cisco-asa-v9-events", "CISCO-ASA-V9-EVENTS-Indexing", "CISCO-ASA-V9-EVENTS-XSLT",
                 "CISCO-ASA-V9-Events");
         pipelines.world.records().addSourceFeeds(BUILD, List.of("CISCO-ASA-V9"));
@@ -567,8 +565,8 @@ class TestCopyPipelineTool {
 
     @Test
     void aPromotedPipelineWithNoVersionInItsNameIsProposedV11AndItsIndexV2() {
-        // Seen in part B: promotion files a pipeline with no version token in V1.0, but its next version was
-        // proposed '-V2'. It is V1.1 (V2.0 for a major change), its index's next version -v2.
+        // Promotion files a pipeline with no version token in V1.0, so its next version is not '-V2'. It is V1.1 (V2.0
+        // for a major change), its index's next version -v2.
         elasticSource("acme-events", "Acme-Events-Indexing", "Acme-Events-Indexing-XSLT", "Acme-Events");
 
         final Map<String, Object> asked = PipelineWorld.json(call("{\"build\": \"" + BUILD + "\", \"source_uuid\": "

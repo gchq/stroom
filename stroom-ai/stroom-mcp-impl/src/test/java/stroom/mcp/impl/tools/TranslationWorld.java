@@ -90,7 +90,7 @@ final class TranslationWorld {
     /// Its schema.
     static final EventSchema SCHEMA = schema();
     /// What the user types in an open question's box where the option they take by default needs text there, as
-    /// Stroom's form never lets it be sent blank (decided by the user 2026-12-16).
+    /// Stroom's form never lets it be sent blank.
     static final String TYPED_BY_DEFAULT = "typed-by-user";
 
     final BuildWorld world = new BuildWorld();
@@ -174,7 +174,7 @@ final class TranslationWorld {
     boolean waitsForUser;
     // The id of the calls made ([#call]): the chat makes a call again with its id; the agent's next call has its own.
     String callId = "1";
-    // As Stroom AI's chat since 2026-12-16: a table a tool shows is put in the chat above the form it asks next, once
+    // As Stroom AI's chat does: a table a tool shows is put in the chat above the form it asks next, once
     // for the call (by its id and the table's key).
     boolean showsTables;
     /// What the chat showed, in order, where it shows tables: `table: ` and a table's first line, `form: ` and a

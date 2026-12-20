@@ -35,10 +35,9 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The regexes reading the JSON or XML a text ends with after words of its own ([DraftMapping#JSON_TAIL],
-/// [DraftMapping#XML_TAIL]), written into the mapping's extract entries and so run by the generated XSLT (Saxon),
-/// rewritten on 2026-12-08 (the regex audit): a lazy prefix tried at every place, each trying the rest of the text,
-/// was quadratic, and on JSON or XML cut short reached Saxon's backtracking limit (an error, the stream failed) at
-/// 51 KB.
+/// [DraftMapping#XML_TAIL]), written into the mapping's extract entries and so run by the generated XSLT (Saxon). A
+/// lazy prefix tried at every place, each trying the rest of the text, would be quadratic, and on JSON or XML cut short
+/// reach Saxon's backtracking limit (an error, the stream failed) at 51 KB.
 class TestDraftMappingTails {
 
     private static final Processor SAXON = new Processor(false);

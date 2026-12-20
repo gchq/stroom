@@ -24,8 +24,8 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The scope's readings kept for the calls after (decided by the user 2026-12-03): by all they are derived from,
-/// bounded by their texts' characters, the least recently used dropped first, and dropped a while after last use.
+/// The scope's readings kept for the calls after: by all they are derived from, bounded by their texts' characters, the
+/// least recently used dropped first, and dropped a while after last use.
 class TestCatalogueReadings {
 
     private final AtomicLong now = new AtomicLong(1_000L);

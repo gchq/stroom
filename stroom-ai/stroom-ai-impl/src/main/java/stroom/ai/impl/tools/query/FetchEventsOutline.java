@@ -27,12 +27,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/// A fetch_events read of a stream too large for a client outside Stroom ([LargeResults]): seen in eval case 36 on
-/// Haiku over Claude Code, reads of 50 to 100 Events records of 60,000 to 127,000 characters, which the client saved
-/// to a file of its own that the agent couldn't read through Stroom's tools. Outlined: the first records whole while
-/// they fit, then each of the rest by the keys that find it again (its stream, part, record and, of an Events stream,
-/// event id), with how to read them a few at a time. The rest of the result (counts, hint, where to read on) is kept
-/// whole.
+/// A fetch_events read of a stream too large for a client outside Stroom ([LargeResults]): e.g. a read of 50 to 100
+/// Events records of 60,000 to 127,000 characters, which the client saves to a file of its own that the agent can't
+/// read through Stroom's tools. Outlined: the first records whole while they fit, then each of the rest by the keys
+/// that find it again (its stream, part, record and, of an Events stream, event id), with how to read them a few at a
+/// time. The rest of the result (counts, hint, where to read on) is kept whole.
 final class FetchEventsOutline {
 
     static final String RECORDS = "records";

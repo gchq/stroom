@@ -25,8 +25,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Whether held XML is structured data or a document (decided by the user 2026-11-22): a sibling naming its
-/// format, HTML's vocabulary, then how alike its structure is from record to record.
+/// Whether held XML is structured data or a document: a sibling naming its format, HTML's vocabulary, then how alike
+/// its structure is from record to record.
 class TestHeldMarkup {
 
     private static final String FIELD = "msg.body";

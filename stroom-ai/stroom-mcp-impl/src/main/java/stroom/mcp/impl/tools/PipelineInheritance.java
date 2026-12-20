@@ -38,10 +38,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-/// Which template a pipeline inherits from, as facts for a copy, a new version, a review or a promotion (decided
-/// with the user, 2026-11-25): a site swaps environments (production and pre-production, or Elasticsearch lookups
-/// while reprocessing) by re-parenting pipelines onto another template, so the tools keep every pipeline's parent and
-/// never make an inherited property the child's own; they say what it inherits and flag, changing nothing:
+/// Which template a pipeline inherits from, as facts for a copy, a new version, a review or a promotion: a site swaps
+/// environments (production and pre-production, or Elasticsearch lookups while reprocessing) by re-parenting
+/// pipelines onto another template, so the tools keep every pipeline's parent and never make an inherited property the
+/// child's own; they say what it inherits and flag, changing nothing:
 ///
 /// - a template other than its predecessor's (`inherits 'X'; its predecessor 'P' inherits 'Y'`);
 /// - a template none of its siblings inherit (the other pipelines of its kind in the same folder that inherit one);

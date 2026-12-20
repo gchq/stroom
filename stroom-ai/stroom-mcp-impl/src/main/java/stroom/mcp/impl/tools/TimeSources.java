@@ -139,7 +139,7 @@ final class TimeSources {
         result.put("notes", notes);
     }
 
-    // The zone of times read with no zone or offset: the user's to say (asked for by the user), never assumed. A
+    // The zone of times read with no zone or offset: the user's to say, never assumed. A
     // zone a field names, and an offset guessed from when Stroom received the sample, are offered. The zone the user
     // chose for the build before is used without asking.
     @SuppressWarnings("unchecked")
@@ -162,7 +162,7 @@ final class TimeSources {
         final Map<String, String> answers = new LinkedHashMap<>();
         answers.put("UTC", "UTC");
         if (found.get("zone_field") instanceof final String field) {
-            // Asked for by the user: each record's zone read from it, not one zone for all.
+            // Each record's zone read from it, not one zone for all.
             answers.put("Each record's own zone, from '" + field + "' (UTC where a record gives none)",
                     FIELD_SOURCE + field);
         }
@@ -185,8 +185,8 @@ final class TimeSources {
                       + "(e.g. Australia/Sydney) or offset (+10:00). Until then Stroom reads them as UTC.");
             return;
         }
-        // Chosen: the draft's notes no longer say the zone is the user's to say (seen in chat 182: the note did, and
-        // the agent asked the user again in the chat).
+        // Chosen: the draft's notes no longer say the zone is the user's to say (otherwise the agent asks the user
+        // again in the chat).
         answeredZone(notes);
         final String asChosen = choice.earlier()
                 ? ", the zone the user chose earlier for this build (time_zone= changes it)"
@@ -207,8 +207,8 @@ final class TimeSources {
         notes.add("The times read from " + where + " are read in " + chosen + asChosen + ".");
     }
 
-    // A build of several feeds whose zones the user gave a feed at a time (compare_feeds, decided by the user
-    // 2026-11-25): each record's time read in its own feed's zone, from the stream's Feed meta, the zone most feeds
+    // A build of several feeds whose zones the user gave a feed at a time (compare_feeds): each record's time read in
+    // its own feed's zone, from the stream's Feed meta, the zone most feeds
     // have where a feed isn't listed; every feed in one zone, that zone. True when the zones kept settle it; false
     // when none were kept, which the build's own zone question settles.
     private static boolean byFeed(final Map<String, String> feedZones,
@@ -287,10 +287,10 @@ final class TimeSources {
         return new ChosenZone(askedZone(call, context, consent, action, kept, answers), false);
     }
 
-    // The zone asked in a form: one of the options, or another typed in the box the other-zone option shows (decided
-    // by the user 2026-12-15; seen in chat 222: "Another zone: I'll name it" chose nothing, and the agent asked the
-    // user again in a form of its own). A typed zone Stroom doesn't read is asked again, saying why, and after
-    // MAX_ZONE_ASKS the call is refused naming it; null when no form can be shown, or the user declined it.
+    // The zone asked in a form: one of the options, or another typed in the box the other-zone option shows (otherwise
+    // "Another zone: I'll name it" chooses nothing, and the agent asks the user again in a form of its own). A typed
+    // zone Stroom doesn't read is asked again, saying why, and after MAX_ZONE_ASKS the call is refused naming it; null
+    // when no form can be shown, or the user declined it.
     private static String askedZone(final ToolCall call,
                                     final ToolCallContext context,
                                     final Consent consent,
@@ -500,8 +500,8 @@ final class TimeSources {
     }
 
     // The answer given as the argument, else asked in a form; null when neither (no forms).
-    // As given, else as the user chose for the build in an earlier draft (seen: a redraft asked again what the
-    // user had answered, as the zone was), else asked in a form; given or answered, kept for the build's later drafts.
+    // As given, else as the user chose for the build in an earlier draft (so a redraft doesn't ask again what the
+    // user has answered, as the zone is), else asked in a form; given or answered, kept for the build's later drafts.
     private static String chosen(final ToolCall call,
                                  final ToolCallContext context,
                                  final Consent consent,

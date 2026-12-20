@@ -33,13 +33,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/// The field-name notes ([FieldNameNotes]) on the Data fields a translation's rules write, at its save (decided by
-/// the user, 2026-12-02): worth a look only, never refused, for the agent. Catches a field added after the
-/// catalogue was confirmed. A field an event type of the catalogue keeps as Data with a reason (`kept_as_data`) is
-/// accounted for, and passed over; so is a field whose values the rule's sample records hold are only numbers or
-/// true/false, or that they don't hold at all; and so is one the confirmed catalogue's check already noted (decided
-/// by the user, 2026-12-14): a field the sample's records hold themselves, written under the action element of a
-/// confirmed event type, whose records the check read for these notes.
+/// The field-name notes ([FieldNameNotes]) on the Data fields a translation's rules write, at its save: worth a look
+/// only, never refused, for the agent. Catches a field added after the catalogue was confirmed. A field an event type
+/// of the catalogue keeps as Data with a reason (`kept_as_data`) is accounted for, and passed over; so is a field whose
+/// values the rule's sample records hold are only numbers or true/false, or that they don't hold at all; and so is one
+/// the confirmed catalogue's check already noted: a field the sample's records hold themselves, written under the
+/// action element of a confirmed event type, whose records the check read for these notes.
 ///
 /// A rule's fields named with one other action element are one note, and rules given the same note are one line
 /// (`rules 'a', 'b': ...`).

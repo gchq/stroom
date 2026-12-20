@@ -157,8 +157,8 @@ class TestSearchEventsTool {
 
     @Test
     void aStreamIdItDoesNotTakeRefusesTheCallInsteadOfSearchingTheWholeIndex() {
-        // Seen in the Azure onboarding notes: {index, streamId} searched the whole index, saying only that streamId
-        // was ignored. Every call goes through the guard, in the chat and over /mcp.
+        // {index, streamId} must not search the whole index, saying only that streamId was ignored. Every call goes
+        // through the guard, in the chat and over /mcp.
         final ToolResult result = new ToolCallGuard().run(tool, ToolCalls.call(SearchEventsTool.NAME,
                 "{\"index\": \"azure-signin\", \"streamId\": 123}"), ToolCalls.inChat(1, workspace), tool::execute);
 

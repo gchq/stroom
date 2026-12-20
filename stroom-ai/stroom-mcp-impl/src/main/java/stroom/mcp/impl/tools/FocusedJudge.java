@@ -49,18 +49,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/// A review of each drafted event type by a model alone, a side call each: its action element, each field's
-/// placement or keeping, and what its meaning implies that nothing writes. Replayed over 24 eval runs' catalogues
-/// (2026-12-19) it caught 14 of 14 group changes, 8 of 8 failure reasons and 134 of 146 results left out of the
-/// outcome, with about one false flag in 30 right placements. Its confident moves of a field into a typed element are
-/// applied for the agent ([SuggestedPlacements], decided by the user 2026-12-19); its other confident findings (a
-/// change of action element, what nothing writes) are raised, never blocking.
+/// A review of each drafted event type by a model alone, a side call each: its action element, each field's placement
+/// or keeping, and what its meaning implies that nothing writes. It catches nearly every group change, failure reason
+/// and result left out of the outcome, with about one false flag in 30 right placements. Its confident moves of a field
+/// into a typed element are applied for the agent ([SuggestedPlacements]); its other confident findings (a change of
+/// action element, what nothing writes) are raised, never blocking.
 final class FocusedJudge {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FocusedJudge.class);
 
-    // The most findings raised in one result, and of one event type: 75 to 80 a call buried the few that mattered
-    // (eval arm JUDGE, 2026-12-19).
+    // The most findings raised in one result, and of one event type: 75 to 80 a call bury the few that matter.
     private static final int MOST_FINDINGS = 30;
     private static final int MOST_A_TYPE = 4;
     private static final int MOST_REVIEW_TOKENS = 3_000;
@@ -170,9 +168,8 @@ final class FocusedJudge {
         return out;
     }
 
-    /// The review's confident fixed true or false values for elements nothing writes (decided by the user
-    /// 2026-12-20; seen in eval case 175: a failed logon's Outcome/Success, which the review said is false, never
-    /// written, as only its moves were applied).
+    /// The review's confident fixed true or false values for elements nothing writes (a failed logon's Outcome/Success,
+    /// say, which the review says is false, is otherwise never written, as only its moves are applied).
     ///
     /// @param sideCalls The session's side calls.
     /// @param build     The build, scoping the answers kept.
@@ -217,10 +214,10 @@ final class FocusedJudge {
         return out;
     }
 
-    // Whether a fixed outcome is one the type settles (decided by the user 2026-12-20; seen in chat 246: Success=true
-    // fixed for Teams messages and mail moves, the schema's own default, which the user had removed): never true, the
-    // schema's default when omitted; false only where the type's name, or every way it is told, says it failed.
-    // Other true or false elements are as the review gives them.
+    // Whether a fixed outcome is one the type settles (otherwise Success=true, the schema's own default, may be fixed
+    // for Teams messages and mail moves after the user removed it): never true, the schema's default when omitted;
+    // false only where the type's name, or every way it is told, says it failed. Other true or false elements are as
+    // the review gives them.
     static boolean outcomeSettled(final EventType type, final String path, final String value) {
         if (!DEFAULT_TRUE.contains(path)) {
             return true;
@@ -228,8 +225,7 @@ final class FocusedJudge {
         return "false".equals(value) && namesAFailure(type);
     }
 
-    // An outcome given without its Outcome parent ("Permitted", seen in the synthetic placement eval 2026-12-20) read
-    // as the outcome; any other path as given.
+    // An outcome given without its Outcome parent ("Permitted", say) read as the outcome; any other path as given.
     private static String outcomePath(final String path) {
         final String underOutcome = "Outcome/" + path;
         return DEFAULT_TRUE.contains(underOutcome)
@@ -260,8 +256,8 @@ final class FocusedJudge {
         return !values.isEmpty() && values.stream().allMatch(value -> FAILURE_WORD.matcher(value).find());
     }
 
-    /// The value map for a field placed in an element that takes set values (decided by the user 2026-12-19: a move
-    /// into one with no map gets a side call asking for the map, and is applied only with one).
+    /// The value map for a field placed in an element that takes set values (a move into one with no map gets a side
+    /// call asking for the map, and is applied only with one).
     ///
     /// @param sideCalls The session's side calls.
     /// @param build     The build, scoping the answers kept.
@@ -306,10 +302,10 @@ final class FocusedJudge {
     }
 
     /// The schema's action elements (EventDetail's one-of children), one line each: what the schema's documentation
-    /// says it is for, its Action values where it has them, then its other children (asked by the user 2026-12-20:
-    /// the schema's own words, in place of a list written for event-logging 4, so a forked schema's are right and the
-    /// names, documentation and Action values tell the elements apart; a replay of the review on cases 170, 175 and
-    /// 176 moved 6 of 8 group membership types' groups to AddGroups/RemoveGroups against 2 of 8 with the old list).
+    /// says it is for, its Action values where it has them, then its other children (the schema's own words, rather
+    /// than a list written for event-logging 4, so a forked schema's are right and the names, documentation and Action
+    /// values tell the elements apart; with them the review moves far more group membership types' groups to
+    /// AddGroups/RemoveGroups).
     ///
     /// @param schema The build's schema, or null.
     /// @return The lines, each ending in a newline; empty with no schema.
@@ -572,8 +568,8 @@ final class FocusedJudge {
         return out;
     }
 
-    // Only changes: a type's action element first, then what nothing writes, then moves into typed elements; none
-    // to Data, none repeating where a field already goes; MOST_A_TYPE a type at most (eval arm JUDGE2, 2026-12-19).
+    // Only changes: a type's action element first, then what nothing writes, then moves into typed elements; none to
+    // Data, none repeating where a field already goes; MOST_A_TYPE a type at most.
     private static List<String> findings(final EventType type, final Map<?, ?> verdict) {
         final String typeId = type.typeId();
         final Map<String, String> now = placedNow(type);

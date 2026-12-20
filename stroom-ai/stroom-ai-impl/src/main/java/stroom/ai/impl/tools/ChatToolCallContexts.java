@@ -99,7 +99,7 @@ public class ChatToolCallContexts {
                 // The session's limits, including its time limit.
                 .limits(sessionLimits.forSession(session))
                 .runContext(run)
-                // The run's working line, while the call runs (chat 197: a built-in tool's progress went nowhere).
+                // The run's working line, while the call runs (so a built-in tool's progress is shown).
                 .progress(run == null
                         ? null
                         : message -> run.progress().report(message))

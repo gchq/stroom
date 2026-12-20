@@ -30,14 +30,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
-/// The events a timeline read, each counted once (decided with the user 2026-11-25): the same event read from two
-/// sources (two indexes fed from one stream), or the old and new documents of a reprocessed event in one index, are
-/// one event. An event is known by the raw stream its Events stream was translated from (its stream's parent,
+/// The events a timeline read, each counted once: the same event read from two sources (two indexes fed from one
+/// stream), or the old and new documents of a reprocessed event in one index, are one event. An event is known by the
+/// raw stream its Events stream was translated from (its stream's parent,
 /// [stroom.ai.impl.tools.streams.StreamProvenance]) and its record (`EventId`), not by `(StreamId, EventId)`, as
 /// reprocessing gives an event a new `StreamId`; where a stream's parent isn't known (not seen, or none), by its own
 /// `StreamId`. Of the documents of one event, the newest stream's (the highest `StreamId`, the latest processing) is
-/// kept, the earlier source's where they are of one stream. A source whose index has no `StreamId` and `EventId`
-/// isn't deduplicated, and is said so.
+/// kept, the earlier source's where they are of one stream. A source whose index has no `StreamId` and `EventId` isn't
+/// deduplicated, and is said so.
 final class EventDedupe {
 
     private EventDedupe() {

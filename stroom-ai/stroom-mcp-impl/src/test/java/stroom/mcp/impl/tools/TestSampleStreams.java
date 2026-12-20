@@ -58,7 +58,7 @@ class TestSampleStreams {
 
     @Test
     void theProofRunsOnThePipelinesOriginalSamplesElseItsFeedsNewestStreams() {
-        // Asked for by the user: prove on the original sample data, without the agent having to find it.
+        // The proof runs on the original sample data, without the agent having to find it.
         Mockito.when(streamReader.metaRow(anyLong())).thenAnswer(inv -> {
             final long id = inv.getArgument(0);
             return gone.contains(id)

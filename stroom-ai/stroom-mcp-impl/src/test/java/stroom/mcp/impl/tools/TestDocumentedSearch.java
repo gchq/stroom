@@ -37,9 +37,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The documented search (decided by the user 2026-12-05): a feed read newest first, a step a call, every record
-/// matched whatever its source type, each documented event type's records counted by source type (those of the
-/// build's located to join its sample), and the near misses of those not found.
+/// The documented search: a feed read newest first, a step a call, every record matched whatever its source type, each
+/// documented event type's records counted by source type (those of the build's located to join its sample), and the
+/// near misses of those not found.
 class TestDocumentedSearch {
 
     private static final String FEED = "ACME-AUDIT";

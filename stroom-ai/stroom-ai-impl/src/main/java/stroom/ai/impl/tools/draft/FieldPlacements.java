@@ -31,11 +31,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/// Where each source field was placed, kept in a feed's source notes beside its field dictionary (shared by its
-/// source type groups, decided by the user 2026-12-03): each `{field, path, groups}`, the path from the event's root
-/// (`EventDetail/Authenticate/User/Id`, `EventSource/Client/Name`), from the confirmed event types of each group's
-/// catalogue. A later group's draft and catalogue offer that placement first for a field of the same name as read
-/// ([#offered]); nothing here knows any source's fields.
+/// Where each source field was placed, kept in a feed's source notes beside its field dictionary (shared by its source
+/// type groups): each `{field, path, groups}`, the path from the event's root (`EventDetail/Authenticate/User/Id`,
+/// `EventSource/Client/Name`), from the confirmed event types of each group's catalogue. A later group's draft and
+/// catalogue offer that placement first for a field of the same name as read ([#offered]); nothing here knows any
+/// source's fields.
 public final class FieldPlacements {
 
     /// The notes block's key.

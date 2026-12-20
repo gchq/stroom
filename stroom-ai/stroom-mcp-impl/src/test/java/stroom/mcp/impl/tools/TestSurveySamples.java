@@ -110,7 +110,7 @@ class TestSurveySamples {
 
     @Test
     void aScopeOfMoreStreamsThanAPageIsListedPageByPageAndSpreadInMemory() {
-        // Review #17 (2026-12-04): a scope of more than a page was searched again for each slice of its time.
+        // A scope of more than a page must not be searched again for each slice of its time.
         final List<Meta> many = new ArrayList<>();
         for (int i = 0; i < SurveySamples.MOST_LISTED * 2 + 500; i++) {
             // Two streams a second: a page ends part-way through a second's streams.
@@ -154,8 +154,7 @@ class TestSurveySamples {
         assertThat(SurveySamples.parse("2 days")).contains(new SurveySamples.Choice(SurveySamples.PERIOD, null, 48));
     }
 
-    // Seen in user testing (2026-12-04): "100 streams over the last 24 hours" read as 100 streams over the feed's
-    // life, its hours lost.
+    // "100 streams over the last 24 hours" must not be read as 100 streams over the feed's life, its hours lost.
     @Test
     void anAnswerNamingStreamsAndHoursIsThatManyStreamsOverThePeriod() {
         assertThat(SurveySamples.parse("100 streams over the last 24 hours")).contains(new SurveySamples.Choice(
@@ -169,8 +168,8 @@ class TestSurveySamples {
                 SurveySamples.PERIOD, null, 24));
     }
 
-    // Review #14 (2026-12-04): a stream of several parts was costed as one, so a multi-part feed's cap and time were
-    // too low by as many times as the parts read.
+    // A stream of several parts must be costed by its parts: costed as one, a multi-part feed's cap and time are too
+    // low by as many times as the parts read.
     @Test
     void aStreamCostsEachPartReadUpToItsSize() {
         // 20 parts of 3 MB (60 MB): 20 parts read up to 2 MB each, 40 MB.
@@ -330,8 +329,8 @@ class TestSurveySamples {
                 .build();
     }
 
-    // Decided by the user (2026-12-04): the first source type form's candidates are read from as many of the
-    // sample's streams as 5% of its reading budget holds, at least 3, no more than it has.
+    // The first source type form's candidates are read from as many of the sample's streams as 5% of its reading budget
+    // holds, at least 3, no more than it has.
     @Test
     void theCandidatesStreamsAreAShareOfTheSamplesBudget() {
         // 1,000 MB: 50 MB at 2 MB a head.

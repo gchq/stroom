@@ -37,8 +37,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A build_translation_xslt result too large for a client outside Stroom: each rule's Data counted, not listed.
-/// Seen in eval cases 35 and 36 over Claude Code: results of about 50 KB saved to files, most of them the rules'
-/// Data entries.
+/// Otherwise results of about 50 KB are saved to files, most of them the rules' Data entries.
 class TestBuiltRulesTrim {
 
     private static final ToolCaller CLIENT = new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "claude-code");
@@ -60,8 +59,8 @@ class TestBuiltRulesTrim {
 
     @Test
     void aLargeResultForAClientOutsideStroomSaysTheSampleChecksWarningsOnce() {
-        // Seen in eval cases 35 and 36 (2026-11-20): results of 69,000 and 100,000 characters still, a third of each
-        // the sample check's warnings, which the result's warnings repeat (each starting "sample: ").
+        // Results can still run to 69,000 or 100,000 characters, a third of each the sample check's warnings, which the
+        // result's warnings repeat (each starting "sample: ").
         final Map<String, Object> result = built(1);
         final Map<String, Object> check = new LinkedHashMap<>();
         check.put("records", 33);
@@ -93,8 +92,8 @@ class TestBuiltRulesTrim {
 
     @Test
     void aResultStillTooLargeOnceTrimmedIsOutlinedARuleALineAndSavedWhole() {
-        // Seen in eval case 68 (300 rules): 110,000 characters, the rules' summaries 98,000 even with their Data
-        // counted; in cases 35 and 36, the sample check's warnings, some 430 characters each, most an example.
+        // A result of 300 rules can run to 110,000 characters, the rules' summaries 98,000 even with their Data
+        // counted; and the sample check's warnings run to some 430 characters each, most an example.
         final ChatWorkspace chats = TestLargeResults.writable();
         final Map<String, Object> result = built(300);
         result.put("problems", List.of());
@@ -130,8 +129,8 @@ class TestBuiltRulesTrim {
 
     @Test
     void eachRulesDataNamesAreSaidCappedSoTheAgentNeedNotDigForThem() {
-        // Seen in chats 184-186 (Haiku): the outline said "send_mail: ... (16 fields, 23 Data)", and the agent read
-        // the saved result 13 times to learn which fields each rule kept as Data, to type more of them.
+        // An outline saying only "send_mail: ... (16 fields, 23 Data)" leaves the agent re-reading the saved result
+        // many times to learn which fields each rule kept as Data, to type more of them.
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("ok", true);
         result.put("events", List.of(rule("send_mail", 23), rule("catch_all", 400)));

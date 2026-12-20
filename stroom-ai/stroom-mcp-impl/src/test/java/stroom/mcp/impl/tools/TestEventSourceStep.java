@@ -40,8 +40,8 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// draft_translation_mapping's EventSource values: the sample parts' headers, the agent's matching, one form, and
-/// the answers kept with the build (decided by the user 2026-12-11).
+/// draft_translation_mapping's EventSource values: the sample parts' headers, the agent's matching, one form, and the
+/// answers kept with the build.
 class TestEventSourceStep {
 
     private static final String BUILD = "web-v1";
@@ -64,7 +64,7 @@ class TestEventSourceStep {
             {"time": "2026-10-01T10:01:00Z", "host": "gw01", "user": "bob", "action": "logout"}
             {"time": "2026-10-01T10:02:00Z", "host": "", "user": "carol", "action": "login"}
             """;
-    // Records naming their environment in a field the draft doesn't map (seen in Haiku eval 154).
+    // Records naming their environment in a field the draft doesn't map.
     private static final String ENV_FIELD = """
             {"time": "2026-10-01T10:00:00Z", "host": "web01", "env": "Staging", "user": "alice", "action": "login"}
             {"time": "2026-10-01T10:01:00Z", "host": "web02", "env": "Staging", "user": "bob", "action": "logout"}
@@ -116,9 +116,9 @@ class TestEventSourceStep {
 
     @Test
     void inStroomsChatTheOptionalValuesTableIsShownRightAboveTheirFormInTheSameCall() {
-        // Decided by the user 2026-12-16 (seen in chats 220 and 223: the agent given a table to show ended its turn
-        // before calling again for its form): no needs_showing in the chat, the table right above the last form,
-        // shown once though the chat makes the call again with each form's answer.
+        // No needs_showing in the chat, the table right above the last form, shown once though the chat makes the call
+        // again with each form's answer (an agent given a table to show would otherwise end its turn before calling
+        // again for its form).
         world.forms = true;
         world.sessionKind = ToolSession.Kind.CHAT;
         world.sessionId = "42";
@@ -142,7 +142,7 @@ class TestEventSourceStep {
         assertThat(world.chat).filteredOn(said -> said.startsWith("table: ")).containsExactly(
                 "table: What the sample shows of the required EventSource values:",
                 "table: Optional EventSource values found (the schema doesn't require them):");
-        // The required values' sources right above their first form (decided by the user 2026-12-17).
+        // The required values' sources right above their first form.
         assertThat(world.chat.get(world.chat.indexOf("table: What the sample shows of the required EventSource "
                                                      + "values:") + 1)).startsWith("form: Choose where each required");
         final int table = world.chat.indexOf("table: Optional EventSource values found (the schema doesn't require "
@@ -161,8 +161,7 @@ class TestEventSourceStep {
         final Map<String, Object> args = Map.of("stream_ids", List.of(7), "build", BUILD,
                 EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG, Map.of());
 
-        // The optional values found (the classification header) are shown in the chat first, the draft stopping
-        // there (decided by the user 2026-12-14).
+        // The optional values found (the classification header) are shown in the chat first, the draft stopping there.
         final Map<String, Object> showing = world.callOnce(tool, args);
         assertThat(showing).containsEntry("status", "needs_showing");
         assertThat(String.valueOf(showing.get("table"))).contains("| EventSource element | From | Sample values | "
@@ -172,12 +171,11 @@ class TestEventSourceStep {
 
         // The same call again: the form, the required elements its rows, the optional ones one question.
         final Map<String, Object> draft = world.call(tool, args);
-        // One form a group, one after another in the call, then the optional values' (decided by the user
-        // 2026-12-14).
+        // One form a group, one after another in the call, then the optional values'.
         assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(':')))
                 .containsExactly("EventSource System", "EventSource Generator",
                         "EventSource Device", "EventSource optional values");
-        // Each form titled for its card in the chat (decided by the user 2026-12-17, from chat 232).
+        // Each form titled for its card in the chat.
         assertThat(world.formsShown).extracting(form -> String.valueOf(form.get(UserQuestions.FORM_TITLE)))
                 .filteredOn(title -> title.startsWith(EventSourceForms.FORM))
                 .containsExactly("EventSource System", "EventSource Generator",
@@ -191,7 +189,7 @@ class TestEventSourceStep {
                 "title=Optional values", "Accept all 1", EventSourceForm.LEAVE_ALL, EventSourceForm.CHANGE_SOME)
                 // Not a row of its own, and no Markdown in forms.
                 .doesNotContain("Header 'MySecurityClassification'", "**", "|---")
-                // Carried by every part: no fallback asked for it (decided by the user 2026-12-17).
+                // Carried by every part: no fallback asked for it.
                 .doesNotContain("No value where it is missing");
         final Map<String, Object> mapping = JsonValues.mapOrEmpty(draft.get("mapping"));
         assertThat(JsonValues.maps(mapping.get("common"))).contains(
@@ -226,9 +224,9 @@ class TestEventSourceStep {
 
     @Test
     void anOptionalValuesHeaderSomePartsLackAsksAFallbackWrittenWhereItIsMissingAndNotMapped() {
-        // Seen in chat 238: System/Classification/Text from a header missing from 1 of 15 parts, and 151 of one
-        // stream's 515 events had no classification. Decided by the user 2026-12-17: the optional values' form asks
-        // a fallback for a source some parts or records lack, typed or none (the element left out there, as before).
+        // A header some parts lack (e.g. System/Classification/Text from a header missing from 1 of 15 parts, leaving
+        // 151 of one stream's 515 events with no classification): the optional values' form asks a fallback for a
+        // source some parts or records lack, typed or none (the element left out there, as before).
         classifiedSample(16L);
         world.forms = true;
         world.answers.put("Type another name", "Web shop");
@@ -331,8 +329,7 @@ class TestEventSourceStep {
 
     @Test
     void theBuildsSourceTypeFieldIsNeverAHeaderToMatch() {
-        // Decided by the user 2026-12-15: the header naming the source types is no EventSource value; named in any
-        // case.
+        // The header naming the source types is no EventSource value; named in any case.
         world.sourceTypeField(BUILD, "WEB", "meta:mysecurityclassification");
 
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD));
@@ -343,8 +340,8 @@ class TestEventSourceStep {
 
     @Test
     void theHeadersAreListedFromEveryStreamTheBuildsSurveyReadNotOnlyThoseDrafted() {
-        // Seen in chat 229, decided by the user 2026-12-16: the draft was given the fewest surveyed streams covering
-        // every kind (one of five), so meta_headers missed the other streams' header values.
+        // The draft is given every kind's streams, not only the fewest surveyed streams covering every kind (one of
+        // five), or meta_headers misses the other streams' header values.
         final String survey = world.inBuild(BUILD, DocumentationDoc.TYPE, SurveyDoc.docName("WEB")).getUuid();
         final Map<String, Object> state = Map.of("feed", "WEB", "format", "json lines", "streams_read", List.of(7, 8),
                 "surveys", List.of(), "shapes", Map.of());
@@ -371,7 +368,7 @@ class TestEventSourceStep {
         shownThenCalled(Map.of("stream_ids", List.of(7), "build", BUILD, EventSourceForm.HEADERS_ARG, matching(),
                 EventSourceForm.PROPOSALS_ARG, Map.of()));
         assertThat(EventSourceForms.shown(world)).contains("Header 'Environment' (3 values, e.g. Production)");
-        // Each value's parts are said in the table shown before the form (decided by the user 2026-12-17).
+        // Each value's parts are said in the table shown before the form.
         assertThat(EventSourceForm.sourcesTable(List.of())).isEmpty();
     }
 
@@ -388,7 +385,7 @@ class TestEventSourceStep {
 
     @Test
     void aRedraftWithOnlyChoicesStillHoldsTheFormsForTheHeaders() {
-        // Decided by the user 2026-12-15 (Haiku eval 154): event_source_choices never stands for the headers' answer.
+        // event_source_choices never stands for the headers' answer.
         world.forms = true;
         listHeaders();
 
@@ -403,8 +400,7 @@ class TestEventSourceStep {
 
     @Test
     void standardisedValuesAreOfferedInTheSameFormsWrittenAsProposedOrAsReadAndWrittenAsAMap() {
-        // Decided by the user 2026-12-17 (chat 234): one value written several ways, standardised as the user
-        // confirms, every other value written as read.
+        // One value written several ways, standardised as the user confirms, every other value written as read.
         standardSample();
         world.forms = true;
         world.answers.put("Type another name", "Web shop");
@@ -495,16 +491,15 @@ class TestEventSourceStep {
 
     @Test
     void aRequiredElementSomeSampledRecordsLeaveEmptyIsAskedItsFallbackInTheSameRow() {
-        // Decided by the user 2026-12-13: the fallback is asked at the draft, beside its source, where the sample
-        // shows the source isn't always filled; nothing proposes one here, so it is asked plainly.
+        // The fallback is asked at the draft, beside its source, where the sample shows the source isn't always filled;
+        // nothing proposes one here, so it is asked plainly.
         world.forms = true;
 
         final Map<String, Object> draft = draft(GAPS, Map.of());
 
         final String shown = EventSourceForms.shown(world);
-        // Filled in most records: a question of its own in the set of Device's values (decided by the user
-        // 2026-12-14), the fallback beside the field, needed as the field is empty in some records (decided by the
-        // user 2026-12-16).
+        // Filled in most records: a question of its own in the set of Device's values, the fallback beside the field,
+        // needed as the field is empty in some records.
         assertThat(shown).contains("title=Device/HostName,", "Record field 'host'", "title=" + DEVICE_FALLBACK,
                 Consent.AT_LEAST_ONE + "=Device",
                 Consent.LEAVE_OUT_KEY + "=" + Consent.LEAVE_OUT)
@@ -593,8 +588,8 @@ class TestEventSourceStep {
 
     @Test
     void aRecordFieldGivenAsAPlainValueFallbackIsRefused() {
-        // Kept from 2026-12-13: a record field doesn't fill the records where it is empty, so it is no plain-value
-        // fallback; a source with a fallback (field:host|value) is fine.
+        // A record field doesn't fill the records where it is empty, so it is no plain-value fallback; a source with a
+        // fallback (field:host|value) is fine.
         final Map<String, Object> refused = draft(SAME_HOST, Map.of(EventSourceForm.CHOICES_ARG, Map.of(
                 "Device/HostName", "field:host|user")));
 
@@ -606,9 +601,8 @@ class TestEventSourceStep {
     // The draft of the records given, with the user's System/Name and Environment, and the arguments given.
     @Test
     void aChatAnswerNamingAFieldWithSpacesIsWrittenAsTheToolsNameIt() {
-        // Asked by the user 2026-12-13: a JSON key or CSV heading with spaces in it, or at its ends, given in the
-        // chat syntax: the field is named with its white space normalised, as the records are read (the XSLT reads
-        // the key normalised).
+        // A JSON key or CSV heading with spaces in it, or at its ends, given in the chat syntax: the field is named
+        // with its white space normalised, as the records are read (the XSLT reads the key normalised).
         final String json = """
                 {"time": "2026-10-01T10:00:00Z", "Host Name": "web01", " Pad Name ": "p1", "user": "alice", \
                 "action": "login"}
@@ -641,7 +635,7 @@ class TestEventSourceStep {
 
     @Test
     void aQuotedChatAnswerNamesAFieldHoldingTheSeparatorWrittenToTheMappingAndRead() {
-        // Decided by the user 2026-12-13: field:"a|b"|x names the field a|b, with the fallback x.
+        // field:"a|b"|x names the field a|b, with the fallback x.
         final String json = """
                 {"time": "2026-10-01T10:00:00Z", "host|name": "web01", "user": "alice", "action": "login"}
                 {"time": "2026-10-01T10:01:00Z", "host|name": "", "user": "bob", "action": "logout"}
@@ -675,8 +669,8 @@ class TestEventSourceStep {
 
     @Test
     void aProposalBeforeTheDraftListedTheHeadersIsRefusedOnceWithThem() {
-        // Seen in eval case 154: Haiku read the headers itself and proposed on its first draft, never seeing the
-        // candidates or the matching hint, and left MySecurityClassification unmatched.
+        // The agent must not read the headers itself and propose on its first draft, never seeing the candidates or the
+        // matching hint, leaving MySecurityClassification unmatched.
         world.forms = true;
         final Map<String, Object> early = Map.of("Environment", "System/Environment", "Generator", "Generator");
 
@@ -705,7 +699,7 @@ class TestEventSourceStep {
 
     @Test
     void aDeclinedDraftFormIsKeptAndNotAskedAgainUntilTheUserSaysSomethingNew() {
-        // Decided by the user 2026-12-12: kept with the build, as the save keeps it; the draft goes on.
+        // Kept with the build, as the save keeps it; the draft goes on.
         listHeaders();
         world.forms = true;
         final ChatTalk talk = new ChatTalk();
@@ -737,9 +731,9 @@ class TestEventSourceStep {
 
     @Test
     void theAgentIsAskedForSuggestionsForEveryRequiredRowAndAnUnmappedRecordFieldItSuggestsIsOffered() {
-        // Seen in Haiku eval 154: Environment had a header to offer, so the agent was never asked for its
-        // suggestions, and the records' env field (Staging), which the draft didn't map, was never offered. Decided by
-        // the user 2026-12-14: the suggestions are asked for every required row, still once a build.
+        // A header to offer for Environment must not stop the agent being asked for its suggestions, or the records'
+        // env field (Staging), which the draft doesn't map, is never offered: the suggestions are asked for every
+        // required row, still once a build.
         listHeaders(9L);
         world.forms = true;
 
@@ -773,10 +767,9 @@ class TestEventSourceStep {
 
     @Test
     void theSuggestionsNoteAsksForAlternativesEachWithWhatItRestsOn() {
-        // Seen in chat 225: System/Name and Environment were each offered one constant, where the agent's own forms
-        // had offered 2-3 alternatives with reasons citing the evidence. Decided by the user 2026-12-16: the note asks
-        // for alternatives where the data don't settle an element, each why saying what it rests on, and for record
-        // fields or headers that vary per record.
+        // The note asks for alternatives where the data don't settle an element, each why saying what it rests on, and
+        // for record fields or headers that vary per record (otherwise System/Name and Environment are each offered one
+        // constant, where the agent's own forms would offer 2-3 alternatives with reasons citing the evidence).
         listHeaders(9L);
         world.forms = true;
 
@@ -792,8 +785,8 @@ class TestEventSourceStep {
                           + "or meta:<Header>"));
         assertThat(String.valueOf(JsonValues.mapOrEmpty(wanting.get("next")).get("do")))
                 .contains("2-3 alternatives with reasons where the data don't settle one");
-        // Decided by the user 2026-12-17 (chat 236): case and punctuation differences count as one value written
-        // several ways, as abbreviations do; the agent proposes, the user confirms.
+        // Case and punctuation differences count as one value written several ways, as abbreviations do; the agent
+        // proposes, the user confirms.
         assertThat(JsonValues.strings(wanting.get("notes"))).anySatisfy(note -> assertThat(note)
                 .contains("(in case or punctuation, e.g. Contoso Ltd, CONTOSO LTD, Contoso Ltd., or abbreviated, e.g. "
                           + "Contoso Limited), also give " + EventSourceStandard.ARG));
@@ -801,10 +794,9 @@ class TestEventSourceStep {
 
     @Test
     void nextAsksForStandardisedValuesWhereAHeaderHoldsSeveralValues() {
-        // Seen in chat 237: meta_headers listed Organisation as Contoso Ltd (14 parts) and Contoso Limited (1), the
-        // note said to give event_source_standard mid-paragraph, and next asked only for suggestions: none was given.
-        // Decided by the user 2026-12-17: next says it too, where a header or field holds two values or more; the
-        // agent, not the server, tells which are one value written several ways.
+        // meta_headers listing Organisation as Contoso Ltd (14 parts) and Contoso Limited (1): next says to give
+        // event_source_standard too, not only the note mid-paragraph, where a header or field holds two values or more;
+        // the agent, not the server, tells which are one value written several ways.
         world.forms = true;
 
         final Map<String, Object> listed = world.call(tool, Map.of("stream_ids", List.of(9), "build", BUILD));
@@ -874,8 +866,8 @@ class TestEventSourceStep {
 
     @Test
     void theSuggestionsNoteSaysWhatGeneratorIsWhereItIsWanted() {
-        // Seen in chat 230: Haiku suggested the Generator "Azure Audit Translation" ("Name of this translation"), the
-        // agent told nowhere what Generator is. Decided by the user 2026-12-16: one short line where it is wanted.
+        // One short line where it is wanted tells the agent what Generator is (otherwise it may suggest e.g. "Azure
+        // Audit Translation" ("Name of this translation")).
         listHeaders(9L);
         world.forms = true;
 
@@ -892,8 +884,8 @@ class TestEventSourceStep {
 
     @Test
     void severalSuggestionsForAnElementAreOfferedInTheirOrderEachWithItsReason() {
-        // Decided by the user 2026-12-16: alternatives are shown as options of their own, in the agent's order, each
-        // with its why as the option's note (a guard: nothing caps or merges them).
+        // Alternatives are shown as options of their own, in the agent's order, each with its why as the option's note
+        // (a guard: nothing caps or merges them).
         listHeaders(9L);
         world.forms = true;
         world.call(tool, Map.of("stream_ids", List.of(9), "build", BUILD, EventSourceForm.HEADERS_ARG, matching()));
@@ -921,9 +913,9 @@ class TestEventSourceStep {
 
     @Test
     void whileSuggestionsAreWantedTheNoteAndNextPointAtTheRedraftNotTheUser() {
-        // Seen in chat 222: asked for its suggestions, the agent asked the user System/Name, Environment, Generator
-        // and Device itself (ask_user), so the server's forms never ran. Decided by the user 2026-12-15: the note
-        // says never to, and next is the redraft with the suggestions, not build_translation_xslt.
+        // Asked for its suggestions, the agent must not ask the user System/Name, Environment, Generator and Device
+        // itself (ask_user), or the server's forms never run: the note says never to, and next is the redraft with the
+        // suggestions, not build_translation_xslt.
         listHeaders(9L);
         world.forms = true;
 
@@ -1012,8 +1004,8 @@ class TestEventSourceStep {
 
     @Test
     void aSystemNameTheAgentPassesIsSuggestedInTheSystemFormNotSettledUnasked() {
-        // Decided by the user 2026-12-14: the draft's system_name is the agent's word, not the user's: offered first
-        // (the form's default), tagged as suggested, for the user to confirm or change.
+        // The draft's system_name is the agent's word, not the user's: offered first (the form's default), tagged as
+        // suggested, for the user to confirm or change.
         world.forms = true;
 
         final Map<String, Object> draft = draft(RECORDS, Map.of(EventSourceForm.PROPOSALS_ARG, Map.of()));
@@ -1067,9 +1059,8 @@ class TestEventSourceStep {
 
     @Test
     void aDeviceNothingFillsOffersOneAnotherValueAndAChoiceOfWhichValueItIs() {
-        // Seen in eval 56: the Device question listed a "Type a value for Device/..." option per value (five).
-        // Decided by the user 2026-12-14: one "Another value", which shows a choice of which value beside the typed
-        // box.
+        // The Device question has one "Another value", which shows a choice of which value beside the typed box, not a
+        // "Type a value for Device/..." option per value.
         world.forms = true;
         world.answers.put("Device", EventSourceForm.OTHER);
         world.answers.put("Which Device value", "Device/Name");
@@ -1089,10 +1080,9 @@ class TestEventSourceStep {
 
     @Test
     void theAgentsDeviceSuggestionTheSameAsAHostNameTabsOwnOptionAddsNoDeviceQuestion() {
-        // Seen in chat 230: the Device form had a Device/HostName tab offering header LoggingHostname, and a Device
-        // tab whose only option of its own was the agent's "Device/HostName: Header 'LoggingHostname'". Decided by the
-        // user 2026-12-16: the suggestion giving the same answer as the element's own tab is dropped, and a Device
-        // question left with nothing of its own is not shown.
+        // A suggestion giving the same answer as the element's own tab is dropped (e.g. a Device tab whose only option
+        // of its own was the agent's "Device/HostName: Header 'LoggingHostname'", beside a Device/HostName tab offering
+        // header LoggingHostname), and a Device question left with nothing of its own is not shown.
         hostnameInEveryPart();
         world.forms = true;
 
@@ -1135,10 +1125,9 @@ class TestEventSourceStep {
 
     @Test
     void aHeaderMatchedToADeviceLocationStillAsksTheDeviceForm() {
-        // Seen in Haiku eval 156 (2026-12-16): the Location header matched to Device/Location/Site, no Device value
-        // that identifies the device in the data, and the agent's Device suggestions given, yet no Device form was
-        // shown and the draft still reported Device as required. Decided by the user 2026-12-16: a Device value
-        // other than the set's own children (a Location's, a Classification's) never counts as its value.
+        // A Device value other than the set's own children (a Location's, a Classification's) never counts as its value
+        // (otherwise the Location header matched to Device/Location/Site, with no Device value that identifies the
+        // device in the data, leaves no Device form shown while the draft still reports Device as required).
         Mockito.when(world.sampleStreamTexts.read(List.of(12L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 12", NO_HOST), List.of()));
         Mockito.when(world.sampleStreamTexts.partHeaders(List.of(12L))).thenReturn(List.of(
@@ -1160,9 +1149,9 @@ class TestEventSourceStep {
 
     @Test
     void theAgentsOtherSuggestionForAHostNameWithItsOwnQuestionIsAnOptionThereNotADeviceQuestion() {
-        // Seen in chat 231: two questions both writing Device/HostName, the Device question's "Device/HostName:
-        // 'Microsoft 365' (suggested)" beside the Device/HostName tab of the header, so both were answered. Decided by
-        // the user 2026-12-16: a suggestion for an element with a question of its own is one more option there.
+        // A suggestion for an element with a question of its own is one more option there (otherwise two questions both
+        // write Device/HostName, e.g. the Device question's "Device/HostName: 'Microsoft 365' (suggested)" beside the
+        // Device/HostName tab of the header, and both are answered).
         hostnameInEveryPart();
         world.forms = true;
 
@@ -1178,8 +1167,8 @@ class TestEventSourceStep {
 
     @Test
     void anUnnamedRecordFieldDeviceSuggestionIsAnOptionOfTheHostNamesOwnQuestion() {
-        // A field: or meta: Device suggestion naming no element stays at Device/HostName (decided by the user
-        // 2026-12-16), so it joins that element's own question.
+        // A field: or meta: Device suggestion naming no element stays at Device/HostName, so it joins that element's
+        // own question.
         hostnameInEveryPart();
         world.forms = true;
 
@@ -1191,9 +1180,8 @@ class TestEventSourceStep {
 
     @Test
     void anUnnamedPlainValueDeviceSuggestionIsADeviceName() {
-        // Seen in chat 231: "Microsoft 365", given for Device naming no element, was placed at Device/HostName though
-        // the agent's reason said Device/Name. Decided by the user 2026-12-16: a plain value naming no element is a
-        // Device/Name.
+        // A plain value naming no element is a Device/Name (e.g. "Microsoft 365", given for Device naming no element
+        // with a reason saying Device/Name).
         hostnameInEveryPart();
         world.forms = true;
 
@@ -1231,9 +1219,9 @@ class TestEventSourceStep {
 
     @Test
     void choicesGivenBeforeAnyFormArePreselectedInTheRequiredFormsNotSettledUnasked() {
-        // Seen in Haiku eval 154: the agent's own choices, given with its suggestions before any form, were taken as
-        // settled, so the System, Generator and Device forms were never shown and the records' env field never
-        // offered. Decided by the user 2026-12-16: they are pre-selected (first) in the forms, which are still shown.
+        // The agent's own choices, given with its suggestions before any form, are pre-selected (first) in the forms,
+        // which are still shown, not taken as settled (or the System, Generator and Device forms are never shown and
+        // the records' env field never offered).
         listHeaders(9L);
         world.forms = true;
         world.answers.put("Environment", "Record field 'env'");
@@ -1336,8 +1324,8 @@ class TestEventSourceStep {
 
     @Test
     void aChoiceForAValueOneRecordFieldFillsIsAskedTheSameAsTheDraftNot() {
-        // The host field fills every record, so Device is not asked; the agent's other value for it is still put to
-        // the user (decided by the user 2026-12-16), the record field beside it.
+        // The host field fills every record, so Device is not asked; the agent's other value for it is still put to the
+        // user, the record field beside it.
         world.forms = true;
 
         final Map<String, Object> draft = draft(RECORDS, Map.of(EventSourceForm.CHOICES_ARG,
@@ -1357,7 +1345,7 @@ class TestEventSourceStep {
         assertThat(EventSourceForms.intros(world)).noneMatch(intro -> intro.startsWith("EventSource Device"));
     }
 
-    // The agent's own choices for the required elements, as Haiku gave them in eval 154.
+    // The agent's own choices for the required elements, given with its suggestions.
     private static Map<String, Object> agentsChoices() {
         final Map<String, Object> choices = new LinkedHashMap<>();
         choices.put("System/Name", "Web shop");
@@ -1378,8 +1366,8 @@ class TestEventSourceStep {
 
     @Test
     void valuesDifferingOnlyInCaseOrPunctuationProposedAsOneAreOfferedStandardisedAndWrittenAsAMap() {
-        // Decided by the user 2026-12-17 (chat 236): case and punctuation differences are one value written several
-        // ways; the agent proposes them (same words, so never refused as words added) and the user confirms.
+        // Case and punctuation differences are one value written several ways; the agent proposes them (same words, so
+        // never refused as words added) and the user confirms.
         variantSample();
         world.forms = true;
         world.answers.put("Type another name", "Web shop");

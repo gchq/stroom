@@ -38,7 +38,7 @@ class TestSurveyWindow {
 
     @Test
     void theLatestHoursAreMeasuredBackFromTheNewestStreamNotFromNow() {
-        // Seen in eval case 142: measured from now, the latest 48 hours left out the streams at their start.
+        // Measured from now, the latest 48 hours would leave out the streams at their start.
         final SurveyWindow window = SurveyWindow.of(null, null, 48, () -> NEWEST);
 
         assertThat(window.toMs()).isEqualTo(NEWEST);

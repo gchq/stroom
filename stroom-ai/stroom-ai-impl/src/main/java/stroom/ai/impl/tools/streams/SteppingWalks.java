@@ -53,15 +53,14 @@ import java.util.Optional;
 ///
 /// Stroom's stepping engine captures the whole stream in a session and keeps the session, and its capture, until
 /// it is ended or has been idle for a while; a step with no session starts another capture of the whole stream.
-/// Seen: 500 records stepped with a fresh session a step ran 500 captures of the same stream at once and held
+/// 500 records stepped with a fresh session a step would run 500 captures of the same stream at once and hold
 /// Stroom's CPU at 100%. So every step of a walk is in one session, and the session is ended when the walk ends,
 /// however it ends; except that a walk of a chat or MCP session ([#open(PipelineDoc, long, Map, Duration, String,
 /// ToolSession)]) keeps its session ([KeptSteppingSessions]) for the session's next walk of the same stream, whatever
 /// code that steps with, whose steps then read the capture already made (or wait on it, still going) rather than
-/// start another from the stream's first part (seen 2026-12-03: a record in part 29 of a large stream was never
-/// reached, each call's capture starting again from part 0 and cut at the same place; seen 2026-12-04: the record
-/// after a found one, or the same record with edited code, captured again from part 0). A cancelled walk ends its
-/// session.
+/// start another from the stream's first part (otherwise a record in part 29 of a large stream is never reached,
+/// each call's capture starting again from part 0 and cut at the same place, and the record after a found one, or
+/// the same record with edited code, is captured again from part 0). A cancelled walk ends its session.
 public class SteppingWalks {
 
     /// How long each step request waits for the step before answering, so it can be asked for again.

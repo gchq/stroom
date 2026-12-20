@@ -32,11 +32,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
-/// The links between a person's accounts kept for the chat (decided by the user 2026-11-27): those the user
-/// confirmed or rejected, and those the evidence made (behaviour, an elevation), so the chat's later calls (a
-/// timeline of another period, `compare_activity`) read them too. Kept for the chat only, never as per-person lines
-/// of an AGENTS doc, which at scale would be a directory in a document; a shape several follow is offered as a rule
-/// instead ([AccountLinking#offers]).
+/// The links between a person's accounts kept for the chat: those the user confirmed or rejected, and those the
+/// evidence made (behaviour, an elevation), so the chat's later calls (a timeline of another period,
+/// `compare_activity`) read them too. Kept for the chat only, never as per-person lines of an AGENTS doc, which at
+/// scale would be a directory in a document; a shape several follow is offered as a rule instead
+/// ([AccountLinking#offers]).
 public final class AccountLinksKept {
 
     /// The file the chat's links are kept in.

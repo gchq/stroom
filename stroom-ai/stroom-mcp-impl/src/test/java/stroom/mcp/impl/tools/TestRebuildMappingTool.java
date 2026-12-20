@@ -327,9 +327,9 @@ class TestRebuildMappingTool {
 
     @Test
     void anXsltRewrittenOutsideTheGeneratorsLayoutSaysToCarryTheEditWithChanges() {
-        // Seen: TWITTER's XSLT, rewritten by hand with a plain template per record, read back as nothing; the agent
-        // took that for an empty kept mapping and the edit for one no mapping can express. A template per record is
-        // read now (HandLayouts, 2026-11-24); a loop over the records in the start template still isn't.
+        // An XSLT rewritten by hand with a plain template per record (e.g. TWITTER's) would otherwise read back as
+        // nothing, which the agent takes for an empty kept mapping and the edit for one no mapping can express. A
+        // template per record is read (HandLayouts); a loop over the records in the start template still isn't.
         world.editByHand(uuid, code -> "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" "
                                        + "xmlns=\"event-logging:3\" version=\"3.0\"><xsl:template match=\"records\">"
                                        + "<Events><xsl:for-each select=\"record\"><Event/></xsl:for-each></Events>"
@@ -425,7 +425,7 @@ class TestRebuildMappingTool {
 
     @Test
     void aCopysXsltThatCantBeReadBackIsRecordedSoTheBuildDraftsItAnew() {
-        // Decided by the user (2026-11-25): rebuild_mapping refusing (nothing reads back) lifts the read-back gate.
+        // rebuild_mapping refusing (nothing reads back) lifts the read-back gate.
         final BuildRecords records = world.world.records();
         tool.setBuildRecords(() -> records);
         unreadableByHand();
@@ -460,8 +460,8 @@ class TestRebuildMappingTool {
 
     @Test
     void theSampleFieldsAHandWrittenXsltNeverReadsAreLeftOutOfTheMappingReadBack() {
-        // Decided by the user (2026-11-25; seen in eval case 105): the regenerated XSLT logs what the original did,
-        // not "No rule reads field src_ip", and the form and result say so; mapping src_ip is the user's request.
+        // The regenerated XSLT logs what the original did, not "No rule reads field src_ip", and the form and result
+        // say so; mapping src_ip is the user's request.
         world.world.docs.put(uuid, world.xslt(uuid).copy().description(null).data(HAND_WRITTEN_JSON)
                 .updateUser("bob").build());
         Mockito.when(world.stepping.outputs(any(), any(), any(), anyString(), isNull(), anyInt())).thenAnswer(inv ->
@@ -507,8 +507,8 @@ class TestRebuildMappingTool {
     // The XSLT rewritten by hand into nothing a mapping reads, its kept mapping gone with its description.
     @Test
     void theXsltsAnXsltPullsInAreFoundByNameOrByTheUuidInTheirHref() {
-        // Regression (2026-12-01): an import by doc ref (as Stroom's resolver and the generator's modules use) wasn't
-        // read; nor what an import imports.
+        // An import by doc ref (as Stroom's resolver and the generator's modules use) is read, and so is what an
+        // import imports.
         final DocRef meta = world.inBuild("shared", XsltDoc.TYPE, "Event Meta");
         world.world.docs.put(meta.getUuid(), world.xslt(meta.getUuid()).copy().data(CLOSURE_META).build());
         Mockito.when(world.docFinder.findByName(eq(XsltDoc.TYPE), eq("Event Meta"), anyBoolean()))

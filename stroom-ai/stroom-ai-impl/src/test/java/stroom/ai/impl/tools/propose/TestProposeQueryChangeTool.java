@@ -144,7 +144,7 @@ class TestProposeQueryChangeTool {
 
     @Test
     void aQueryJoiningADataSourceTheUserCantUseIsRefused() {
-        // Decided by the user: the checks before a query is offered cover every data source it names.
+        // The checks before a query is offered cover every data source it names.
         final DocRef secret = new DocRef("Index", "secret-uuid", "Secret events");
         Mockito.when(stroomQlSources.of(Mockito.anyString())).thenReturn(List.of(
                 new StroomQlSources.Source(INDEX, null, false),

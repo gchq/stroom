@@ -93,7 +93,7 @@ public class AnswerLinks {
     private static final Pattern ORDINARY_WORDS = Pattern.compile(
             "(?:[A-Z]?[a-z]+|[A-Z]+)(?: (?:[A-Z]?[a-z]+|[A-Z]+))*");
     // A name of one word in capitals, e.g. 'TWITTER' (a feed's): distinctive, unless it is one of the capitalised
-    // words an answer uses as words (seen: "all of TWITTER's existing data" not linked, as an ordinary word).
+    // words an answer uses as words (e.g. "all of TWITTER's existing data" is not linked, as an ordinary word).
     private static final Pattern CAPITALS = Pattern.compile("[A-Z][A-Z0-9_]{2,}");
     private static final Set<String> CAPITALISED_WORDS = Set.of("XML", "JSON", "CSV", "TSV", "UTC", "GMT", "DNS",
             "HTTP", "HTTPS", "URL", "URI", "UUID", "XSLT", "XSD", "API", "SQL", "CEF", "ECS", "TCP", "UDP", "AND",
@@ -186,7 +186,7 @@ public class AnswerLinks {
     /// The links to documents an answer holds, each checked by its UUID: one to a document the user can view is
     /// written with the document's own type (the model may give the UUID alone:
     /// `[ACME-EVENTS](?action=open-doc&docUuid=...)`), and one to a document that isn't there, or that they may
-    /// not view, becomes its text alone: the document is the UUID's, never a guess (asked for by the user), and a
+    /// not view, becomes its text alone: the document is the UUID's, never a guess, and a
     /// wrong type or a made-up UUID never reaches the user. Code blocks and inline code are left as they are.
     ///
     /// @param answer  An answer, in Markdown.
@@ -363,8 +363,8 @@ public class AnswerLinks {
     }
 
     // The text with the typographic stand-ins for a hyphen or a space a model writes in a name made plain, one
-    // character for one, so a name is found where it was written (seen: a table of pipelines written with
-    // non-breaking hyphens, e.g. 'Twitter‑Events‑V1.1', not linked). An em dash is left, as it parts words.
+    // character for one, so a name is found where it was written (e.g. a table of pipelines written with non-breaking
+    // hyphens, such as 'Twitter‑Events‑V1.1', would otherwise not be linked). An em dash is left, as it parts words.
     private static String plainPunctuation(final String text) {
         final char[] chars = text.toCharArray();
         for (int i = 0; i < chars.length; i++) {
@@ -394,8 +394,8 @@ public class AnswerLinks {
             return named.getFirst();
         }
         // A Documentation doc named as another document is that document's (write_documentation names it after its
-        // pipeline): the name, with no word for a type, means the document (seen: "filter 58 on
-        // Twitter-Events-V1.1" not linked, as the pipeline's documentation shares its name).
+        // pipeline): the name, with no word for a type, means the document (e.g. "filter 58 on
+        // Twitter-Events-V1.1" would otherwise not be linked, as the pipeline's documentation shares its name).
         final List<DocRef> documented = candidates.stream()
                 .filter(docRef -> !DOCUMENTATION.equals(docRef.getType()))
                 .toList();

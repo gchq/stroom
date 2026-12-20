@@ -38,16 +38,15 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-/// Whether a top-level JSON object only wraps the source's own fields (decided by the user 2026-12-07): the user's to
-/// say, never the model's. Where the draft finds one object holding most of the records' fields
-/// ([DraftMapping#WRAPPER_CANDIDATE]), in a build with forms it first shows a table of some of its keys named both
-/// ways ([#showing], the draft stopping there), then asks the user in a short form on the next call ([#ask]), in
-/// plain words (decided by the user 2026-12-07); in Stroom AI's chat the table is shown in the chat and the form asked
-/// in the same call (decided by the user 2026-12-16); the answer is kept in the build's record
-/// ([BuildRecords#rememberDraftChoice], as the old/new list sides are), so a redraft doesn't ask again, not even one
-/// with `user_changed=true` (seen in chat 214: a redraft for the System Names asked it again). Yes keeps the object in
-/// the mapping's `wrapper_fields`, its keys' Data named from below it. Without forms, or a build, the draft's note
-/// tells the agent to ask, and to send `wrapper_fields` with `changes=` on a yes.
+/// Whether a top-level JSON object only wraps the source's own fields: the user's to say, never the model's. Where the
+/// draft finds one object holding most of the records' fields ([DraftMapping#WRAPPER_CANDIDATE]), in a build with forms
+/// it first shows a table of some of its keys named both ways ([#showing], the draft stopping there), then asks the
+/// user in a short form on the next call ([#ask]), in plain words; in Stroom AI's chat the table is shown in the chat
+/// and the form asked in the same call; the answer is kept in the build's record ([BuildRecords#rememberDraftChoice],
+/// as the old/new list sides are), so a redraft doesn't ask again, not even one with `user_changed=true` (e.g. a
+/// redraft for the System Names). Yes keeps the object in the mapping's `wrapper_fields`, its keys' Data named from
+/// below it. Without forms, or a build, the draft's note tells the agent to ask, and to send `wrapper_fields` with
+/// `changes=` on a yes.
 final class WrapperChoice {
 
     /// The build record's draft choice holding the answers: each object's name to whether it only wraps.
@@ -110,12 +109,12 @@ final class WrapperChoice {
         return List.copyOf(out);
     }
 
-    /// The table of the chain's keys named with each choice, for the agent to show before the form asks (decided by
-    /// the user 2026-12-07): in a build with forms, a draft that finds a chain the user hasn't answered of stops there,
-    /// returning the table (`needs_showing`); the next draft call asks the form, if it starts within
-    /// [ShownAgain#SHOWN_FRESH_MS] of the table being shown (or is the call that asked it, made again with the
-    /// answer). A later call shows the table again, saying why ([ShownAgain#why]). Nothing in Stroom AI's chat, which
-    /// shows the table itself right above the form, in the same call ([#ask]).
+    /// The table of the chain's keys named with each choice, for the agent to show before the form asks: in a build
+    /// with forms, a draft that finds a chain the user hasn't answered of stops there, returning the table
+    /// (`needs_showing`); the next draft call asks the form, if it starts within [ShownAgain#SHOWN_FRESH_MS] of the
+    /// table being shown (or is the call that asked it, made again with the answer). A later call shows the table
+    /// again, saying why ([ShownAgain#why]). Nothing in Stroom AI's chat, which shows the table itself right above the
+    /// form, in the same call ([#ask]).
     ///
     /// @param call      The call.
     /// @param context   Its context.
@@ -252,7 +251,7 @@ final class WrapperChoice {
     /// @param candidate The draft's [DraftMapping#WRAPPER_CANDIDATE].
     /// @return The form's message, in plain words for the user, short: the outermost object's share of the fields,
     /// the rest (each inner object's share, what the answer changes and why it matters) in the table before it
-    /// (decided by the user 2026-12-17: form wording short, supporting detail in the chat before the form).
+    /// (form wording short, supporting detail in the chat before the form).
     static String question(final Map<String, Object> candidate) {
         final String held = "The field " + shown(candidate, 0) + " contains " + candidate.get("holds") + " of the "
                             + "records' " + candidate.get("fields") + " fields";
@@ -303,8 +302,8 @@ final class WrapperChoice {
                 .append(tableSaid(candidate)).append("\n\n");
         final List<String> chain = chain(candidate);
         final List<String> shown = shownChain(candidate);
-        // Decided by the user 2026-12-07: the columns in the order of the form's options, the whole chain left out
-        // first, then one wrapper fewer each, then the name that follows the original path.
+        // The columns in the order of the form's options, the whole chain left out first, then one wrapper fewer each,
+        // then the name that follows the original path.
         out.append("| Field |");
         for (int wrapping = chain.size(); wrapping >= 1; wrapping--) {
             out.append(" Name without ").append(joined(shown.subList(0, wrapping))).append(" |");

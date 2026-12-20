@@ -26,10 +26,10 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// What `esql_query` adds to Elasticsearch's own refusal of a query: the text its `line L:C` points at, found in
-/// the query as Elasticsearch was sent it (which the calling model can't map well: `FROM` is written for it, and
-/// each stage is on its own line), and a hint for the slips that are easy to make coming from another query
-/// language, matched on Elasticsearch's wording (as Elasticsearch 9.5.3 gives it; seen in chat 205).
+/// What `esql_query` adds to Elasticsearch's own refusal of a query: the text its `line L:C` points at, found in the
+/// query as Elasticsearch was sent it (which the calling model can't map well: `FROM` is written for it, and each stage
+/// is on its own line), and a hint for the slips that are easy to make coming from another query language, matched on
+/// Elasticsearch's wording (as Elasticsearch 9.5.3 gives it).
 final class EsqlRefusals {
 
     /// The most characters of the query around the place a refusal points at that are quoted.

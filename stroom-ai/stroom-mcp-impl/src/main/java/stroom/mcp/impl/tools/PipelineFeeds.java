@@ -50,8 +50,8 @@ import java.util.TreeSet;
 /// in a Dictionary and the dictionaries it imports, or through a sample stream's id), the stream types, and the
 /// pipelines whose output they read (an indexing pipeline's events pipeline, with the feeds that one reads).
 ///
-/// Seen: asked which feeds a pipeline acts on, an agent found its filters' conditions unreadable (a dictionary of
-/// feeds showed only as 'Feed IN_DICTIONARY'), and fell back on a keyword search for documents.
+/// Asked which feeds a pipeline acts on, an agent would otherwise find its filters' conditions unreadable (a
+/// dictionary of feeds shows only as 'Feed IN_DICTIONARY'), and fall back on a keyword search for documents.
 ///
 /// Read as the user: filters need the Manage Processors permission and View on their pipeline, and dictionaries
 /// and streams are only read where the user may.
@@ -176,9 +176,8 @@ class PipelineFeeds {
     /// name ([#POSITIVE]: one, several between commas, by reference, in a Dictionary), a sample stream by its id, or
     /// the output of a pipeline whose own are known, and anything else it selects only narrows those: a condition
     /// in an AND, every branch of an OR. A filter selecting a stream type alone, a feed under NOT or NOT_EQUALS, a
-    /// feed wildcard, an unreadable Dictionary or upstream pipeline reads any feed (found in review, 2026-11-18: a
-    /// filter of Type only was passed over, so its pipeline's `{feed}` index was taken to be only the other
-    /// filter's feed's).
+    /// feed wildcard, an unreadable Dictionary or upstream pipeline reads any feed (otherwise a filter of Type only is
+    /// passed over, so its pipeline's `{feed}` index is taken to be only the other filter's feed's).
     ///
     /// @param pipelineUuid The pipeline.
     /// @return The feeds; empty when any filter may read a feed not known, or the filters can't be listed.
@@ -314,8 +313,7 @@ class PipelineFeeds {
     /// Feed EQUALS (one, or several between commas), IS_DOC_REF (the feed doc:
     /// its name is in the reference, with no value), IN_DICTIONARY (the feeds a Dictionary lists, and its
     /// imports'), or with no Feed term, the feed of the first stream its Id terms pick (filters on sample
-    /// streams). Seen on a production Stroom: 34 filters named their feed by IS_DOC_REF and 6 by a dictionary,
-    /// which reading the value alone missed.
+    /// streams). Filters often name their feed by IS_DOC_REF or by a dictionary, which reading the value alone misses.
     ///
     /// @param terms The filter's terms.
     /// @param known Caches dictionaries and streams across one walk of the filters.

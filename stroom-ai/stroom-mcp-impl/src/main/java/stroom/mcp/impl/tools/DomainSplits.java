@@ -40,7 +40,7 @@ import java.util.stream.Collectors;
 
 /// A user's Id whose values carry a domain (`domain.com\sam.lee`, `sam.lee@domain.com`), split as the user agrees:
 /// the account name in the Id (`strip_domain`), the domain in the Domain beside it (`domain`). Not in the Stroom
-/// MCP server, which left the Ids whole; asked for by the user (seen: SecretServer's Ids kept the domain).
+/// MCP server, which left the Ids whole (SecretServer's Ids, for one, kept the domain).
 final class DomainSplits {
 
     /// The option that splits the domain off.
@@ -55,8 +55,8 @@ final class DomainSplits {
         // Static only.
     }
 
-    /// The form's short message, its fields shown before it ([#detail]; decided by the user 2026-12-17: form wording
-    /// short, supporting detail in the chat before the form).
+    /// The form's short message, its fields shown before it ([#detail]: form wording short, supporting detail in the
+    /// chat before the form).
     ///
     /// @param found The fields whose values carry a domain, at least one.
     /// @return The message, e.g. `Split the domain off the users' Ids (e.g. sam.taylor@contoso.example: Id
@@ -112,8 +112,8 @@ final class DomainSplits {
     }
 
     /// Whether a call's changes undo a split of a field's Ids: they remove the Domain written beside one of its Ids
-    /// (seen in an eval: the user said in the chat to keep the Ids whole, the agent's changes took the split out,
-    /// and the answer kept with the XSLT split them again on every save).
+    /// (where the user says in the chat to keep the Ids whole and the agent's changes take the split out, the answer
+    /// kept with the XSLT would otherwise split them again on every save).
     ///
     /// @param changes The call's changes, or null.
     /// @param found   A field whose values carry a domain.
@@ -310,8 +310,8 @@ final class DomainSplits {
             final String holder = repeatedHolder(entry, schema);
             if (holder != null && domainFree) {
                 // A repeat writes its User once per value, so nothing else may be mapped below it: a group over the
-                // field's values writes each User with both (seen, chat 183: a Domain beside a repeated recipient's
-                // Id, which the build's own check refused).
+                // field's values writes each User with both (a Domain beside a repeated recipient's Id is refused by
+                // the build's own check).
                 out.add(group(entry, holder, found.field()));
                 record(done, path + ": a for_each group over '" + found.field() + "' at " + holder + ", each "
                              + lastName(holder) + " with its Id (strip_domain) and Domain (domain), in place of the "
@@ -336,8 +336,9 @@ final class DomainSplits {
     }
 
     // A group over the array whose items' key goes into a user's Id, that Id split: given strip_domain, and a Domain
-    // beside it from the same key with domain, where the group maps none and the schema has one (chat 211: a team's
-    // members' Ids kept whole while the user had chosen to split the domain off the others). Any other entry as it is.
+    // beside it from the same key with domain, where the group maps none and the schema has one (otherwise a team's
+    // members' Ids are kept whole while the user has chosen to split the domain off the others). Any other entry as
+    // it is.
     private static Map<String, Object> splitInGroup(final Map<String, Object> entry,
                                                     final List<String> arrayAndKey,
                                                     final QualifiedIds found,

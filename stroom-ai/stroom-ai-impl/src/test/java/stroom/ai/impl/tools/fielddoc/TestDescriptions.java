@@ -39,8 +39,8 @@ class TestDescriptions {
 
     @Test
     void aFieldDocumentedFromTheXsltAsItRunsKeepsItsDescriptionBothWays() {
-        // Seen in testing (2026-11-12): the translation edited by hand (documented as it runs, every field "written
-        // by the XSLT") and rebuilt from its mapping by turns; each turn asked for all ~150 descriptions again.
+        // The translation edited by hand (documented as it runs, every field "written by the XSLT") and rebuilt from
+        // its mapping by turns must not ask for all ~150 descriptions again each turn.
         final Descriptions asRuns = new Descriptions(Map.of("subject", "Subject line."), Map.of("subject",
                 List.of("`subject`")), true, List.of());
         assertThat(asRuns.of("subject", WrittenEventDocs.WRITTEN, List.of("Hello"), "schema words"))
@@ -65,8 +65,8 @@ class TestDescriptions {
 
     @Test
     void aFieldOfRowsOfSeveralSourcesIsKeptWithEachAndAskedAgainOnlyForANewOne() {
-        // Eval case 140 (2026-12-03): TypeId described once, its rows (one an event type section) of several
-        // sources; only the last row's was kept, so every rewrite asked for it again.
+        // TypeId described once, its rows (one an event type section) of several sources; otherwise only the last row's
+        // is kept, so every rewrite asks for it again.
         final Descriptions first = new Descriptions(Map.of("EventDetail/TypeId", "The event type."), true);
         first.of("EventDetail/TypeId", "\"Logon\" (a)", List.of("v"), "schema words");
         first.of("EventDetail/TypeId", "\"View\" (b)", List.of("v"), "schema words");

@@ -41,7 +41,7 @@ import static org.mockito.ArgumentMatchers.eq;
 
 /// Shared XSLTs standing instructions require (the tools' cases; reading the section is `InstructionRules`', the
 /// generator writing imports first the generators' own).
-/// Asked for by the user: every Raw Events to Events translation imports a Stream-Meta-V1 translation: an AGENTS doc
+/// Every Raw Events to Events translation imports a Stream-Meta-V1 translation: an AGENTS doc
 /// says so per stage, the generator adds the import, and an XSLT written by hand without it is refused.
 class TestRequiredImports {
 
@@ -149,7 +149,7 @@ class TestRequiredImports {
 
     @Test
     void theImportsTheUserChoseWhereTheFeedsAgentsDocsDifferAreTheOnesRequired() {
-        // Decided by the user (2026-11-25): a build of feeds whose folders' AGENTS docs require different imports
+        // A build of feeds whose folders' AGENTS docs require different imports
         // asks which applies (compare_feeds), and that is what the build's XSLTs import.
         require(InstructionRules.TRANSLATION, "Stream-Meta-V1");
         world.world.folder("System/" + BuildWorld.WORKSPACE + "/acme");
@@ -166,7 +166,7 @@ class TestRequiredImports {
 
     @Test
     void aRequiredImportReachedThroughALibraryIsNotRefused() {
-        // Regression (2026-12-01, eval case 143's deadlock): reached through a library the XSLT imports, it was
+        // Regression (a deadlock): reached through a library the XSLT imports, it was
         // refused for not importing it, and the direct import the refusal asked for is a double import Saxon refuses.
         require(InstructionRules.TRANSLATION, META);
         libraries();
@@ -189,7 +189,7 @@ class TestRequiredImports {
 
     @Test
     void aRequiredImportByDocRefIsTheSameDocument() {
-        // Regression (2026-12-01): Stroom resolves a doc ref href by the UUID in it; the check compared strings.
+        // Regression: Stroom resolves a doc ref href by the UUID in it; the check compared strings.
         require(InstructionRules.TRANSLATION, META);
         final DocRef meta = libraries();
         final String hand = sheet("<xsl:import href=\"uuid='" + meta.getUuid() + "', name='" + META + "'\"/>"
@@ -215,7 +215,7 @@ class TestRequiredImports {
 
     @Test
     void aRequiredImportsTemplateCalledThroughALibraryIsCalled() {
-        // Regression (2026-12-01): uncalled read only the calls in the XSLT's own text.
+        // Regression: uncalled read only the calls in the XSLT's own text.
         libraries();
         final String hand = sheet("<xsl:import href=\"" + SITE_LIB + "\"/><xsl:template match=\"/\"><Events><Event>"
                                   + "<xsl:call-template name=\"site-wrapper\"/></Event></Events></xsl:template>");

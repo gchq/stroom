@@ -39,12 +39,12 @@ import java.util.regex.Pattern;
 /// declaration. Anything else, e.g. text, or XML with a DOCTYPE, which the workspace's XML tools refuse, is kept as
 /// escaped text.
 ///
-/// The file is XML 1.1, as Stroom writes its Events streams: a control character in a source's value (seen in chat
-/// 181: a form feed in a Teams message) is written by Stroom as a character reference, `&#xc;`, which XML 1.1
-/// allows and XML 1.0 forbids. An XML 1.1 file keeps such an event as XML, the `&#xc;` as stored, where a 1.0 file
-/// could keep it only as escaped text (`&amp;#xc;`), which no search for `&#xc;` finds. An event of another
-/// version has its characters that XML 1.1 reads differently (C1 controls and the line separator U+2028, which
-/// XML 1.0 holds as they are) written as character references, so it reads the same in the file.
+/// The file is XML 1.1, as Stroom writes its Events streams: a control character in a source's value (a form feed in a
+/// Teams message, say) is written by Stroom as a character reference, `&#xc;`, which XML 1.1 allows and XML 1.0
+/// forbids. An XML 1.1 file keeps such an event as XML, the `&#xc;` as stored, where a 1.0 file could keep it only as
+/// escaped text (`&amp;#xc;`), which no search for `&#xc;` finds. An event of another version has its characters that
+/// XML 1.1 reads differently (C1 controls and the line separator U+2028, which XML 1.0 holds as they are) written as
+/// character references, so it reads the same in the file.
 public final class EventsFile {
 
     public static final String ROOT_ELEMENT = "stroom-events";

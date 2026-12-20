@@ -49,9 +49,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// survey_feed over JSON lines some of whose records are longer than a stream's sample takes (chat audit records
-/// holding a multi-megabyte base64 image, seen in testing 2026-12-03), and over a head of no whole record. Since
-/// 2026-12-03 an image is read as its placeholder ([BinaryText]), so its record is read, its other fields seen.
+/// survey_feed over JSON lines some of whose records are longer than a stream's sample takes (e.g. chat audit records
+/// holding a multi-megabyte base64 image), and over a head of no whole record. An image is read as its placeholder
+/// ([BinaryText]), so its record is read, its other fields seen.
 class TestSurveyFeedToolLongRecords {
 
     private static final Random RANDOM = new Random(1203);
@@ -83,9 +83,8 @@ class TestSurveyFeedToolLongRecords {
     @Test
     @SuppressWarnings("unchecked")
     void jsonLinesWhoseFirstRecordHoldsAnImageAreReadEveryRecordTheImageShortened() {
-        // The first record holds a 4 MB image: past the survey's 2,000,000-character read. Seen: no record read, and
-        // the head called CEF; then (2026-12-03) the image records left out of the sample, their other fields with
-        // them.
+        // The first record holds a 4 MB image: past the survey's 2,000,000-character read. Otherwise no record is read
+        // and the head is called CEF, or the image records are left out of the sample, their other fields with them.
         final Map<String, Object> result = survey(jsonLines(30, 0));
 
         assertThat(result.get("format")).isEqualTo(RecordSplitter.JSON_LINES);
@@ -101,7 +100,7 @@ class TestSurveyFeedToolLongRecords {
 
     @Test
     void jsonLinesWithImagesAfterSomeShortRecordsAreReadEveryRecord() {
-        // Seen: only the three records before the first image read, with no word why.
+        // Otherwise only the three records before the first image are read, with no word why.
         final Map<String, Object> result = survey(jsonLines(30, 3));
 
         assertThat(result.get("records_read")).isEqualTo(30);
@@ -136,8 +135,8 @@ class TestSurveyFeedToolLongRecords {
 
     @Test
     void aVeryLongJsonLineAmongMixedTextLinesIsLeftOutAndTheLinesPastItRead() {
-        // Review #13 (2026-12-04): JSON lines past the cut were read so, but mixed text lines (syslog with JSON among
-        // them) were read only to the line before the long one, the rest never seen and nothing said.
+        // JSON lines past the cut were read so, but mixed text lines (syslog with JSON among them) were read only to
+        // the line before the long one, the rest never seen and nothing said.
         final StringBuilder text = new StringBuilder();
         for (int i = 0; i < 30; i++) {
             if (i == 3) {
@@ -168,7 +167,7 @@ class TestSurveyFeedToolLongRecords {
         final Map<String, Object> result = survey(text);
 
         assertThat(String.valueOf(result)).doesNotContain("cef");
-        // Read on past it as lines (review #13, 2026-12-04), the long line left out and said.
+        // Read on past it as lines, the long line left out and said.
         assertThat(result.get("records_read")).isEqualTo(2);
         assertThat(notes(result)).anyMatch(note -> note.contains("1 event over 100,000 characters left out of the "
                                                                  + "sample (largest 2,500,000 characters)"));
@@ -204,8 +203,8 @@ class TestSurveyFeedToolLongRecords {
 
     @Test
     void aHeldMessageListingWordColonValueItemsIsSaidUnread() {
-        // A case management feed's audit messages (2026-12-09): colon items with no space read by no pairs reading,
-        // said so the model knows, with an example.
+        // A case management feed's audit messages: colon items with no space read by no pairs reading, said so the
+        // model knows, with an example.
         final StringBuilder text = new StringBuilder();
         for (int i = 0; i < 6; i++) {
             final String event = "{\"logger_name\": \"Audit\", \"message\": \"Case is Viewed: ViewedBy:u" + i
@@ -223,8 +222,8 @@ class TestSurveyFeedToolLongRecords {
 
     @Test
     void aRareMessageListingWordColonValueItemsOutsideTheExamplesIsSaidUnread() {
-        // The audit messages are a few among thousands of the same shape (2026-12-09): never among the shape's kept
-        // examples, which once alone were looked at, so nothing was said of them.
+        // The audit messages are a few among thousands of the same shape: never among the shape's kept examples, which
+        // once alone were looked at, so nothing was said of them.
         final Map<String, Object> result = survey(auditFeed(3_000, 1_000));
 
         assertThat(JsonValues.strings(result.get(SurveyFeedTool.UNREAD_ITEMS))).singleElement()

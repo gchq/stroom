@@ -39,7 +39,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The confidence cap on a skill's findings (DESIGN item 9): a row citing an event of an incomplete timeline is at
+/// The confidence cap on a skill's findings: a row citing an event of an incomplete timeline is at
 /// most medium, its `why` naming what is missing; a row from a whole timeline, or citing no such event, is left.
 class TestFindingsCompleteness {
 

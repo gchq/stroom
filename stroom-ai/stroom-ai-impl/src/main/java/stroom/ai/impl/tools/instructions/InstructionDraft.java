@@ -32,7 +32,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 
-/// A draft of the `## Fields` lines of a folder's AGENTS doc, from facts (asked for by the user: the tools don't
+/// A draft of the `## Fields` lines of a folder's AGENTS doc, from facts (the tools don't
 /// guess, so people are helped to write the lines): for each key, the candidates of each index where the doc applies,
 /// from what the author said (the agent passes it on, from their words, the chat or `instruction_evidence`), the
 /// AGENTS docs in force there, the index plans kept with the pipelines feeding the index and the field conventions.

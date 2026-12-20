@@ -21,9 +21,9 @@ import stroom.ai.impl.tools.ToolText;
 import java.util.regex.Pattern;
 
 /// A survey example's long free-text values cut to a short prefix, so a survey document doesn't copy whole message
-/// bodies (mail, chat) beyond the feed's own permissions (asked for by the user, 2026-12-05: seen in chat 211, every
-/// Teams message's and mail's body copied into the survey document). The record stays whole in its stream, where
-/// its location says; a tool that needs it reads the stream.
+/// bodies (mail, chat) beyond the feed's own permissions (every Teams message's and mail's body would otherwise be
+/// copied into the survey document). The record stays whole in its stream, where its location says; a tool that needs
+/// it reads the stream.
 ///
 /// Only a JSON record's string values are cut, the rest of its text as it is (its keys, numbers and spacing): a
 /// value of free text longer than [#LONGEST] characters, its words (markup aside) at least [#MIN_WORDS]. Structured

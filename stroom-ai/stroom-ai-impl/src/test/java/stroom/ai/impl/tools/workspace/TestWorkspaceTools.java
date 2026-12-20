@@ -288,8 +288,8 @@ class TestWorkspaceTools {
 
     @Test
     void aFileMissingOverMcpSaysEarlierSessionsFilesAreGoneAndWhichToolToCallAgain() {
-        // Seen in eval case 56: in a new MCP session, jq on a result an earlier session had saved said only "There
-        // is no file", and the agent listed /outputs before calling the tool again.
+        // In a new MCP session, jq on a result an earlier session had saved must say more than "There is no file", or
+        // the agent lists /outputs before calling the tool again.
         final String path = "\"/outputs/draft_index_mapping/EVAL_Messaging.json\"";
         final List<String> calls = List.of(
                 runOverMcp(new JqTool(workspace), "{\"path\":" + path + ",\"query\":\".plan\"}"),
@@ -353,8 +353,8 @@ class TestWorkspaceTools {
         // Literal by default.
         assertThat(run(tool, "{\"path\":\"/outputs/events.log\",\"pattern\":\"event .0 \"}"))
                 .isEqualTo("No lines match.");
-        // A literal miss that looks like a regular expression is searched for as one, saying so (seen: `a|b` sent
-        // again and again without regex, each time matching nothing).
+        // A literal miss that looks like a regular expression is searched for as one, saying so (else `a|b` may be
+        // sent again and again without regex, each time matching nothing).
         assertThat(run(tool, "{\"path\":\"/outputs/events.log\",\"pattern\":\"event 10 |event 20 \"}"))
                 .startsWith("Nothing matched the pattern as literal text, so it was searched for as a regular "
                             + "expression")
@@ -387,8 +387,8 @@ class TestWorkspaceTools {
                 .contains("(100 matching lines in all; 97 not shown.");
         // A directory searches every file in it.
         assertThat(run(tool, "{\"path\":\"/\",\"pattern\":\"fw1 |\"}")).isEqualTo("/attachments/7.md:3: | fw1 | 3 |");
-        // Named without its trailing slash too (seen in chat 177: grep on /outputs/turn-49169 said "There is no
-        // file", and the agent took the directory for missing).
+        // Named without its trailing slash too (otherwise grep on /outputs/turn-49169 says "There is no file", and the
+        // agent takes the directory for missing).
         workspace.write(chatId, WorkspacePath.parse("/outputs/turn-1/call-2.txt"), "fw9 here\n", null);
         assertThat(run(tool, "{\"path\":\"/outputs/turn-1\",\"pattern\":\"fw9\"}"))
                 .isEqualTo("1: fw9 here");
@@ -583,7 +583,7 @@ class TestWorkspaceTools {
                 .startsWith("Error:");
         assertThat(run(new JqTool(workspace), "{\"path\":\"/outputs/events.log\",\"query\":\".\"}"))
                 .startsWith("Error: /outputs/events.log is not JSON");
-        // A path that doesn't fit says what the input holds. Seen: `.name` guessed where the key was `field`.
+        // A path that doesn't fit says what the input holds. E.g. `.name` guessed where the key is `field`.
         workspace.write(chatId, WorkspacePath.parse("/outputs/fields.json"),
                 "{\"fields\": [{\"field\": \"user\", \"fill_rate\": 100}], \"hint\": \"x\"}", null);
         assertThat(run(new JqTool(workspace), "{\"path\":\"/outputs/fields.json\",\"query\":\".hint[]\"}"))
@@ -594,8 +594,8 @@ class TestWorkspaceTools {
 
     @Test
     void testJqOnJsonLines() {
-        // Seen in chat 187: group_by run on a JSON lines file of fetched records failed on each record, and the
-        // error never said the file held many values.
+        // group_by run on a JSON lines file of fetched records would otherwise fail on each record, with an error that
+        // never says the file holds many values.
         workspace.write(chatId, WorkspacePath.parse("/outputs/raw.jsonl"),
                 "{\"Operation\":\"Send\",\"Workload\":\"Exchange\"}\n"
                 + "{\"Operation\":\"Read\",\"Workload\":\"Exchange\"}\n"

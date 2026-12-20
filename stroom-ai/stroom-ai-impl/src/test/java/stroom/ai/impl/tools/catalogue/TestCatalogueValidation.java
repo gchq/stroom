@@ -77,7 +77,7 @@ class TestCatalogueValidation {
 
     @Test
     void aDropRuleNeedsConditionsEvenAlone() {
-        // Seen in a PEGA chat (2026-12-03): a lone drop rule with no conditions was recorded, dropping every record.
+        // A lone drop rule with no conditions, were it recorded, would drop every record.
         final EventType none = EventType.builder()
                 .typeId("Operational")
                 .title("Operational")
@@ -115,7 +115,7 @@ class TestCatalogueValidation {
                 type("Process-Request", "Request", way(equalsTo(field, "Integration"), equalsTo("a", "1"))),
                 type("Process-Response", "Response", way(equalsTo("a", "2"))));
 
-        // The field named, and where it was recorded and how it is changed (seen in testing: the refusal didn't say
+        // The field named, and where it was recorded and how it is changed (otherwise the refusal doesn't say
         // which field the build had recorded).
         assertThat(said(catalogue)).singleElement().asString().startsWith("Process-Request#0: condition on " + field
                                                                           + ": it ")
@@ -130,7 +130,7 @@ class TestCatalogueValidation {
 
     @Test
     void aConditionOnTheSourceTypeFieldIsAllowedInAGroupOfSeveralSourceTypes() {
-        // Decided 2026-12-04: within a group of several source types the source type field tells the group's records
+        // Within a group of several source types the source type field tells the group's records
         // apart; in a group of one it can't (every record holds the one value), so it is still refused there.
         final EventType byType = type("Process-Request", "Request", way(equalsTo("event.log_type", "Integration"),
                 equalsTo("a", "1")));
@@ -201,8 +201,8 @@ class TestCatalogueValidation {
         assertThat(said(catalogue(null, noise.droppedByUser(), seed.confirmedByUser()))).isEmpty();
     }
 
-    // Seen in testing: "How is Drop-PEGAOperational an event type, sounds like a rule": a drop rule writes no event,
-    // so its TypeId is a plain label, never Verb-Object.
+    // A drop rule writes no event, so its TypeId is a plain label, never Verb-Object (Drop-PEGAOperational reads
+    // as a rule, not an event type).
     @Test
     void aDropRulesTypeIdIsAPlainLabelStillUnique() {
         final EventType operational = EventType.builder()
@@ -294,8 +294,8 @@ class TestCatalogueValidation {
 
     @Test
     void anActionThatIsAnActionElementOfItsOwnIsSaidToBeOne() {
-        // Seen in eval case 56 on Haiku (2026-11-20): mail moved to Deleted Items proposed as Update with the action
-        // Move, told only to leave action out, kept as Update: Move is an action element of its own.
+        // Mail moved to Deleted Items proposed as Update with the action Move, told only to leave action out, would
+        // be kept as Update: Move is an action element of its own.
         final EventType moved = EventType.builder()
                 .typeId("Move-ToDeletedItems")
                 .title("Moved")
@@ -326,9 +326,9 @@ class TestCatalogueValidation {
 
     @Test
     void anEventTypeItsConditionsSingleOutNamesItsActionElement() {
-        // Seen in eval case 56 on Haiku (2026-11-20): seven event types proposed with an action but no event_detail,
-        // confirmed by the user as "Unknown", then every save refused ("writes EventDetail/Unknown ... yet its
-        // conditions single these records out"), and the build stuck between the two.
+        // Event types proposed with an action but no event_detail, confirmed by the user as "Unknown", would have
+        // every save refused ("writes EventDetail/Unknown ... yet its conditions single these records out"), and the
+        // build stuck between the two.
         final EventType none = EventType.builder()
                 .typeId("Read-Mail")
                 .title("Mail read")

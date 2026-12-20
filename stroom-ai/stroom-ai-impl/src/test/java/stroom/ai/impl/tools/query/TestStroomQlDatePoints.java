@@ -109,7 +109,7 @@ class TestStroomQlDatePoints {
 
     @Test
     void anIso8601DurationIsThatLongBeforeNow() {
-        // Seen in chat 190: esql_query's timeFrom given as P30D.
+        // esql_query's timeFrom given as P30D.
         assertThat(StroomQlDatePoints.timeInZone("P30D", CANBERRA, NOW))
                 .isEqualTo("2026-10-22T10:42:00+11:00");
         assertThat(StroomQlDatePoints.timeInZone("PT12H", ToolTimeZone.UTC, NOW))

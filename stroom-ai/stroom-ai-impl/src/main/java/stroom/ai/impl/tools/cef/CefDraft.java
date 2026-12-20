@@ -298,8 +298,8 @@ public final class CefDraft {
                 head.put(name, CefValue.from("(" + path + ", " + CefKeys.ACTION_NAME
                                              + ")[normalize-space(.) != ''][1]"));
             } else if (share >= 0.5 || "version".equals(name)) {
-                // The version: from its path however few of the sample's events have it (asked for by the user:
-                // an empty constant stayed empty for the events that do).
+                // The version: from its path however few of the sample's events have it (an empty
+                // constant would stay empty for the events that do).
                 head.put(name, CefValue.from(path));
             } else if ("name".equals(name)) {
                 head.put(name, CefValue.from(CefKeys.ACTION_NAME));

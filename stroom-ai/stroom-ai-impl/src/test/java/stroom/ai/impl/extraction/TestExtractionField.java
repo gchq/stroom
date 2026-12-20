@@ -41,8 +41,8 @@ class TestExtractionField {
 
     @Test
     void anIndexsOwnFieldNamesCanBeGiven() {
-        // As an Elastic index names them, which a table's columns read: seen in a chat whose @timestamp column
-        // couldn't be filled.
+        // As an Elastic index names them, which a table's columns read: otherwise an @timestamp column can't be
+        // filled.
         assertThat(ExtractionField.problems(List.of(
                 new ExtractionField("@timestamp", "EventTime/TimeCreated", "date"),
                 new ExtractionField("user.name", "EventSource/User/Id", null),
@@ -99,7 +99,7 @@ class TestExtractionField {
 
     @Test
     void codeCantBeHiddenInCommentsOrStrings() {
-        // Seen in review: a quote in a comment was taken for the start of a string, hiding the call after it.
+        // A quote in a comment isn't taken for the start of a string, which would hide the call after it.
         assertThat(ExtractionField.xpathProblem("(:':)unparsed-text('file:///etc/passwd')(:':)"))
                 .isEqualTo("its XPath may not have comments.");
         assertThat(ExtractionField.xpathProblem("Id (: a note :)")).isEqualTo("its XPath may not have comments.");
@@ -121,8 +121,8 @@ class TestExtractionField {
 
     @Test
     void aCallAfterAMinusSignIsSeen() {
-        // Seen in review: the text check took the minus for part of a name (as in substring-before), so missed the
-        // call; each call in the compiled expression is checked too.
+        // The text check takes the minus for part of a name (as in substring-before), so would miss the call; each
+        // call in the compiled expression is checked too.
         assertThat(ExtractionField.xpathProblem("-doc('http://example.com/x')")).contains("doc()");
         assertThat(ExtractionField.xpathProblem("1 -doc('x')")).contains("doc()");
         assertThat(ExtractionField.xpathProblem("1-doc('x')")).contains("doc");

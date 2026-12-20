@@ -81,7 +81,7 @@ class TestFieldPlans {
 
     @Test
     void aPathWithAFallbackReadsTheFallbackOnlyWhereTheEventHasNone() {
-        // Asked for by the user: ECS's event.action from an action's Action, else the event's TypeId.
+        // ECS's event.action from an action's Action, else the event's TypeId.
         final String source = FieldPlans.orElse("EventDetail/*/Action", "EventDetail/TypeId");
 
         assertThat(source).isEqualTo("EventDetail/*/Action | EventDetail/TypeId[not(../../EventDetail/*/Action)]");
@@ -100,9 +100,8 @@ class TestFieldPlans {
 
     @Test
     void aDescendantSourceNamesEveryPathBelowIt() {
-        // Seen in Ask Stroom AI: EventDetail//Object/Name in the plan, and View/Object/Name, Delete/Object/Name and
-        // the rest reported as populated paths not mapped; the agent went investigating fields it had already
-        // mapped.
+        // EventDetail//Object/Name in the plan must not leave View/Object/Name, Delete/Object/Name and the rest
+        // reported as populated paths not mapped, or the agent goes investigating fields it has already mapped.
         final String source = "EventDetail//Object/Name";
         for (final String path : List.of("EventDetail/View/Object/Name", "EventDetail/Export/Source/Object/Name",
                 "EventDetail/Object/Name")) {
@@ -120,9 +119,9 @@ class TestFieldPlans {
                 "EventDetail/X/Data[@Name='aXb']/@Value")).isFalse();
     }
 
-    // Lane 11 (2026-12-02): a structured old/new value is nested Data, its items a Data per position. The Events'
-    // paths pool the positions (no predicate on a position's step), and a source is matched step by step as the
-    // XPath it is: one naming a position reads part of the pooled path, one without predicates reads all of them.
+    // A structured old/new value is nested Data, its items a Data per position. The Events' paths pool the positions
+    // (no predicate on a position's step), and a source is matched step by step as the XPath it is: one naming a
+    // position reads part of the pooled path, one without predicates reads all of them.
     @Test
     void aNestedDataSourceMatchesItsPathStepByStep() {
         final String path = "EventDetail/Update/After/User/Data[@Name='StrongAuthenticationMethod']/Data/"
@@ -153,8 +152,8 @@ class TestFieldPlans {
     @Test
     @SuppressWarnings("unchecked")
     void thePlanTakesNetworkFieldsOnceNestedAsTheExampleNests() {
-        // Seen: the plan took IpAddress from the Deny destination only (the first path ending IPAddress), permitted
-        // traffic's addresses went unindexed, and the agent added SourceIp.Permit, SourceIp.Deny and the like.
+        // A plan taking IpAddress from the Deny destination only (the first path ending IPAddress) would leave
+        // permitted traffic's addresses unindexed, and the agent would add SourceIp.Permit, SourceIp.Deny and the like.
         final Map<String, Map<String, Object>> profiles = new LinkedHashMap<>();
         for (final String name : List.of("ecs", "stroom-flat")) {
             profiles.put(name, YamlUtil.getMapper().readValue(IndexingFixtures.bundled(name + ".yaml"), Map.class));

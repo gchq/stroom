@@ -33,14 +33,14 @@ import java.util.Set;
 /// The characterisation's graph of sessions (pass 1, the anchors): sessions linked by a shared artifact, by
 /// significant terms they share, and by being close in time.
 ///
-/// Only sessions that can link are compared (found 2026-11-28: comparing every pair grew with the square of the
-/// sessions, and a full-scale week of the insider dataset ran out of heap): those in one posting list of an artifact
-/// held by two sessions or more, or of a significant term (one with an idf; a term in more than
-/// [ActivityCharacterisation#COMMON_SHARE] of the sessions has none, so is never a key), and each session and the
-/// next to start.
+/// Only sessions that can link are compared (comparing every pair grows with the square of the sessions, and a
+/// full-scale week of the insider dataset would run out of heap): those in one posting list of an artifact held by two
+/// sessions or more, or of a significant term (one with an idf; a term in more than
+/// [ActivityCharacterisation#COMMON_SHARE] of the sessions has none, so is never a key), and each session and the next
+/// to start.
 ///
-/// The links are bounded (decided 2026-11-28: a term in just under half the sessions linked them all, tens of
-/// millions of links for 20,000 sessions):
+/// The links are bounded (otherwise a term in just under half the sessions links them all, tens of millions of links
+/// for 20,000 sessions):
 ///
 /// - Shared terms link two sessions only where their starts are within [#TERM_WINDOW_MS] of each other; the terms'
 ///   posting lists are in start order, so pairs further apart are never visited. Shared artifacts and closeness in

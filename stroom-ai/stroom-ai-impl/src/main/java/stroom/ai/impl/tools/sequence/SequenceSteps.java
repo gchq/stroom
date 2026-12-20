@@ -263,8 +263,8 @@ public final class SequenceSteps {
                 : value != null && "true".equalsIgnoreCase(String.valueOf(value).strip());
     }
 
-    // Field names: a list of strings, or comma-separated text. A list of one-name lists (seen: a small model sent
-    // by as [["username"], ["host"]]) is read as the names, said in notes; any other shape is refused.
+    // Field names: a list of strings, or comma-separated text. A list of one-name lists (e.g. by as [["username"],
+    // ["host"]], as a small model may send) is read as the names, said in notes; any other shape is refused.
     private static List<String> names(final Object value,
                                       final String what,
                                       final String key,

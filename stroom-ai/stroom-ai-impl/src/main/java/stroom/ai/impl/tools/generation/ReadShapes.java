@@ -25,10 +25,10 @@ import java.util.Map;
 /// Shapes: what the generator's functions ([XPathText]) write, called with slots ([XPathTrees#exprSlot(int)] for an
 /// expression, [XPathTrees#stringSlot(int)] for a string) and parsed. Read against them with
 /// [XPathTrees#unify(XPathNode, XPathNode)], the reader follows the generator: one definition, not two that drift
-/// apart (asked for by the user).
+/// apart.
 public final class ReadShapes {
 
-    /// What ends the name of a shape as written before 2026-12-08, its value trimmed by replace().
+    /// What ends the name of a shape as written by an older version, its value trimmed by replace().
     static final String REPLACE_TRIMMED = "trimmed by replace";
     /// The parser of the shapes: the prefixes the generator binds.
     static final XPathTreeParser PARSER = XPathTreeParser.parserFor(Map.of("stroom", "stroom", "mcp",
@@ -106,15 +106,14 @@ public final class ReadShapes {
         // Before seconds' fraction was rounded: still epoch_s.
         out.put("epoch_s, truncated", shape("stroom:format-date(string(xs:integer(xs:decimal(" + expr(1)
                                             + "[1]) * 1000)))"));
-        // Before finer digits were cut rather than rounded (2026-10-24): still the same formats, read from XSLTs
-        // saved then.
+        // From before finer digits were cut rather than rounded: still the same formats, read from XSLTs saved then.
         for (final String epoch : List.of("epoch_s", "epoch_us", "epoch_ns")) {
             out.put(epoch + ", rounded", shape("stroom:format-date(string(xs:integer(round(xs:decimal(" + expr(1)
                                                + "[1]) " + XPathText.EPOCH_SCALE.get(epoch) + "))))"));
         }
         out.put("time, ms", shape(XPathText.timeMsText(text(1), text(2), expr(1) + "[1]")));
-        // Before a time's value was trimmed and an epoch number read with an exponent too (2026-11-26): still the
-        // same formats, read from XSLTs saved then.
+        // From before a time's value was trimmed and an epoch number read with an exponent too: still the same formats,
+        // read from XSLTs saved then.
         out.put("time, untrimmed", shape("stroom:format-date(" + expr(1) + "[1], " + text(1) + ")"));
         out.put("time, zone, untrimmed", shape("stroom:format-date(" + expr(1) + "[1], " + text(1) + ", " + text(2)
                                                + ")"));
@@ -123,8 +122,8 @@ public final class ReadShapes {
             out.put(epoch.getKey() + ", untrimmed", shape("stroom:format-date(string(xs:integer(floor(xs:decimal("
                                                           + expr(1) + "[1]) " + epoch.getValue() + "))))"));
         }
-        // Before a value's white space was trimmed in one pass (2026-12-08): the same times and pieces trimmed by
-        // replace(), read from XSLTs saved then.
+        // From before a value's white space was trimmed in one pass: the same times and pieces trimmed by replace(),
+        // read from XSLTs saved then.
         final String replaced = "replace(" + expr(1) + "[1], '^\\s+|\\s+$', '')";
         out.put("time, " + REPLACE_TRIMMED, shape(XPathText.timeOfTrimmed(text(1), null, replaced)));
         out.put("time, zone, " + REPLACE_TRIMMED, shape(XPathText.timeOfTrimmed(text(1), text(2), replaced)));

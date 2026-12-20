@@ -85,8 +85,8 @@ class TestTimelineFieldHints {
 
     @Test
     void theNoteOfNoObjectOrTitleSaysWhatToGive() {
-        // Said of the call, not the index: eval case 114 (2026-12-06), the agent told the user the index had no
-        // object field, though it has Object.
+        // Said of the call, not the index: otherwise the agent may tell the user the index has no object field, though
+        // it has Object.
         assertThat(TimelineFieldHints.noContent(List.of("Object", "Category"))).isEqualTo(
                 "this call mapped no object or title field, so its events have nothing to group into tasks or "
                 + "themes (maybe Object or Category; give one in the call's sources ({index, object} or {index, "
@@ -119,8 +119,7 @@ class TestTimelineFieldHints {
 
     @Test
     void theCallToMakeNextGivesEachThingItsFirstLikelyField() {
-        // Eval case 113 on Sonnet (2026-12-06): the refusal named the keys, not their fields, and the timeline was
-        // given up for esql_query.
+        // A refusal naming the keys, not their fields, may lead the agent to give up the timeline for esql_query.
         final Map<String, List<String>> hints = new LinkedHashMap<>();
         hints.put(InstructionRules.USER_FIELD, List.of("UserName"));
         hints.put(InstructionRules.EVENT_TYPE_FIELD, List.of("EventCode"));

@@ -30,8 +30,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The field-name notes on the Data fields a translation's rules write, at its save (decided by the user,
-/// 2026-12-02): a field added after the catalogue was confirmed, noted for the agent, never refused.
+/// The field-name notes on the Data fields a translation's rules write, at its save: a field added after the catalogue
+/// was confirmed, noted for the agent, never refused.
 class TestWrittenFieldNameNotes {
 
     private static final EventSchema SCHEMA = EventSchema.parse(HeldSchemasWorld.XSD_4_1_0);
@@ -72,8 +72,7 @@ class TestWrittenFieldNameNotes {
         assertThat(WrittenFieldNameNotes.notes(mapping("SearchString"), SCHEMA, null, null)).isEmpty();
     }
 
-    // Decided by the user 2026-12-14: one note a field a rule, 70 notes for 14 fields over 5 rules, the same
-    // question each time.
+    // One note a field a rule would make 70 notes for 14 fields over 5 rules, the same question each time.
     @Test
     void aRulesFieldsNamedWithOneActionElementAreOneNoteAndRulesWithTheSameNoteOneLine() {
         final List<String> fields = new ArrayList<>();

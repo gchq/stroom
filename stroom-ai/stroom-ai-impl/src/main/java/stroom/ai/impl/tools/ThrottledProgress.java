@@ -26,10 +26,10 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
-/// A call's progress passed on at most once an interval: a report within the interval of the last one sent is held,
-/// and the latest held is sent once the interval is up, so the last thing a call said is always shown, never a count
-/// it has moved on from (seen in chat 197: "Read the Events XML of 40616 of 40616 event(s)" stayed on screen through
-/// the steps after it, as what they said came within the interval and was dropped). Nothing is sent once closed.
+/// A call's progress passed on at most once an interval: a report within the interval of the last one sent is held, and
+/// the latest held is sent once the interval is up, so the last thing a call said is always shown, never a count it has
+/// moved on from (otherwise "Read the Events XML of 40616 of 40616 event(s)" stays on screen through the steps after
+/// it, as what they say comes within the interval and is dropped). Nothing is sent once closed.
 public final class ThrottledProgress implements ToolProgress, AutoCloseable {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ThrottledProgress.class);

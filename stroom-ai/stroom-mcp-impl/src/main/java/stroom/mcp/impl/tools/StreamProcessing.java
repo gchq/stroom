@@ -204,8 +204,8 @@ class StreamProcessing {
 
     /// Why no enabled filter of the pipeline will process these streams.
     ///
-    /// Seen (Gemma, VS Code): a feed-wide filter created after its sample arrived; the agent waited out three
-    /// timeouts of "tasks still running" for a filter whose tracker had matched nothing.
+    /// E.g. a feed-wide filter created after its sample arrived: without this, an agent may wait out three
+    /// timeouts of "tasks still running" for a filter whose tracker has matched nothing.
     ///
     /// @param filters A pipeline's processor filters.
     /// @param metas   Streams with no output yet.

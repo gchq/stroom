@@ -104,7 +104,7 @@ class GeneratedDocs {
     }
 
     /// @param docRef A Documentation doc the user can view.
-    /// @return Its body, or null when Stroom no longer has it (seen: a search still listing a deleted doc).
+    /// @return Its body, or null when Stroom no longer has it (e.g. a search still listing a deleted doc).
     String text(final DocRef docRef) {
         return documentAccess.read(docRef, DocumentationDoc.class)
                 .map(doc -> NullSafe.string(doc.getData()))

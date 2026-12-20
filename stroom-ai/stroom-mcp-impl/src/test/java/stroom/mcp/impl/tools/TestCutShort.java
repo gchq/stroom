@@ -22,8 +22,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A sample stream a call's time cut short: still to read while calls make progress on it (decided by the user,
-/// 2026-12-04).
+/// A sample stream a call's time cut short: still to read while calls make progress on it.
 class TestCutShort {
 
     @Test

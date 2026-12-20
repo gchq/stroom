@@ -61,7 +61,7 @@ class PromotionReview {
     /// What a new version's filter reads, as the user chooses at its promotion: from now on (the default, and
     /// without a form), everything (a backfill: enabled, it reprocesses the whole feed, so both versions' Events
     /// exist for old data), or from a date they give: a day in their Stroom time zone preference, so the filter
-    /// reads from their midnight (decided by the user, 2026-11-28); the question and what is said name the zone.
+    /// reads from their midnight; the question and what is said name the zone.
     ///
     /// @param call    The call.
     /// @param context The call's context.
@@ -75,8 +75,8 @@ class PromotionReview {
                                 + "exist for its old data (a feed no earlier filter selects is read whole, its "
                                 + "history too, whatever is chosen). Which streams does the new version's filter "
                                 + "read?";
-        // What a backfill does shown in Stroom AI's chat above the form, its question short (decided by the user
-        // 2026-12-17: form wording short, supporting detail in the chat before the form).
+        // What a backfill does shown in Stroom AI's chat above the form, its question short (form wording short,
+        // supporting detail in the chat before the form).
         final String asked = ShownAgain.message(call, context, consent, BACKFILL_DETAIL, "a short form asks the user "
                                                                                          + "which streams the new "
                                                                                          + "version's filter reads.",
@@ -140,9 +140,9 @@ class PromotionReview {
         return "promotion:" + build;
     }
 
-    /// The layout for the user to review, shown in the chat first: a list of moves crammed into a form was hard to
-    /// read, and where things would go wasn't plain (asked for by the user). Passed on only with this layout's id
-    /// (seen: reviewed=true on the first call, and the user approved a form whose layout was never shown).
+    /// The layout for the user to review, shown in the chat first: a list of moves crammed into a form is hard to
+    /// read, and where things would go isn't plain. Passed on only with this layout's id (otherwise reviewed=true on
+    /// the first call would let the user approve a form whose layout was never shown).
     ///
     /// @param build     The build.
     /// @param tree      The layout, as a tree of folders.
@@ -185,9 +185,9 @@ class PromotionReview {
             result.put("role_locations", locations);
         }
         final boolean asked = roots.stream().allMatch(root -> !root.toAsk());
-        // The approval form is the user's one confirmation (decided by the user 2026-12-07; seen in chat 212: told
-        // to ask them to confirm the layout in the chat first, the agent asked, and the form asked again). Shown
-        // first all the same: the form takes only this layout's review_id.
+        // The approval form is the user's one confirmation (told to ask them to confirm the layout in the chat first,
+        // the agent would ask, and the form ask again). Shown first all the same: the form takes only this layout's
+        // review_id.
         result.put("hint", "Show the user the layout in your reply exactly as it is (a code block), with any "
                            + "warnings and the processing after promotion"
                            + (asked

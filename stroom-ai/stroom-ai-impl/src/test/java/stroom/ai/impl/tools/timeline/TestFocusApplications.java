@@ -45,7 +45,7 @@ class TestFocusApplications {
 
     @Test
     void aCatalogueBuiltSourcesFocusEventsWithNoApplicationSayWhereTheSchemaPutsIt() {
-        // Chat 197: the window's title placed in Object/Name and its handle in Object/Id, its application nowhere.
+        // Otherwise the window's title is placed in Object/Name and its handle in Object/Id, its application nowhere.
         for (int i = 0; i < 4; i++) {
             window(0, Role.FOCUS, null, "View", "Focus-Window", Map.of("Object/Name", "Report " + i,
                     "Object/Id", "0x" + i));

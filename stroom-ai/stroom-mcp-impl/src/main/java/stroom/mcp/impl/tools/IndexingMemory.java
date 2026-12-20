@@ -84,9 +84,9 @@ class IndexingMemory {
     }
 
     /// Remembers how the user chose, in get_field_conventions' form, to name the index's fields: so
-    /// draft_index_mapping doesn't ask them again. Seen in VS Code: the user picked ECS in the form, the agent
-    /// drafted with convention=ecs but no without_example, and the user was asked the same question again (and with
-    /// it, would have confirmed it again).
+    /// draft_index_mapping doesn't ask them again. Otherwise, with ECS picked in the form and a draft made
+    /// with convention=ecs but no without_example, the user is asked the same question again (and with it, would
+    /// confirm it again).
     ///
     /// @param choice The choice: `convention` or `like_index`.
     void chooseNaming(final Map<String, Object> choice) {
@@ -140,8 +140,8 @@ class IndexingMemory {
     }
 
     /// The component templates given now, by name, with those of names given earlier: kept so the agent needn't
-    /// send them again. Seen in testing: re-sent call after call, the bodies came back corrupted (a GET response
-    /// nested in another, an escaped string), and the user's template could never be agreed.
+    /// send them again. Re-sent call after call, the bodies come back corrupted (a GET response nested in
+    /// another, an escaped string), and the user's template can never be agreed.
     ///
     /// @param parsed The component templates given now, by name.
     /// @param names  The names the template composes.
@@ -163,7 +163,7 @@ class IndexingMemory {
     }
 
     /// Remembers the template a needs_review reply shows, by its review id, so the call after the review needn't
-    /// send it again (seen in testing: retyped by the agent, the template and its components came back corrupted).
+    /// send it again (retyped by the agent, the template and its components come back corrupted).
     ///
     /// @param devTools The template, as shown.
     void showTemplate(final String devTools) {
@@ -183,9 +183,9 @@ class IndexingMemory {
                 : Optional.empty();
     }
 
-    /// Keeps a plan drafted or amended, for changes= and the tools that take a plan. Seen in Ask Stroom AI: after
-    /// the client's step cap the agent had lost its earlier extra_fields and spent eight calls recovering them, and
-    /// pasted the 50-field plan inline five times over.
+    /// Keeps a plan drafted or amended, for changes= and the tools that take a plan. Otherwise, past the client's
+    /// step cap, the agent loses its earlier extra_fields and spends calls recovering them, and pastes a 50-field
+    /// plan inline time after time.
     ///
     /// @param plan The plan.
     void keepPlan(final FieldPlan plan) {
@@ -198,7 +198,7 @@ class IndexingMemory {
     }
 
     /// Remembers the plan's fields as the user was shown them, whole or as its changed rows, so a plan is shown whole
-    /// once and an amendment only as what it changed (seen in chat 211: the whole table shown eight times).
+    /// once and an amendment only as what it changed, rather than the whole table again with every amendment.
     ///
     /// @param indexName The plan's index name.
     /// @param rows      Its rows as the user now knows them, by field name.
@@ -255,8 +255,8 @@ class IndexingMemory {
     }
 
     /// Keeps how often the Events a plan was drafted from populate each path, so an amendment that gives no streams is
-    /// checked against them without reading them again (seen in testing: a field added by changes= from a path no event
-    /// has, unchecked).
+    /// checked against them without reading them again (otherwise a field added by changes= from a path no event has
+    /// goes unchecked).
     ///
     /// @param indexName  The plan's index name.
     /// @param population The % of events each path (and each named Data entry) is populated in; null keeps

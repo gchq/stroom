@@ -119,7 +119,7 @@ class TestExistingTranslations {
 
     @Test
     void anotherBuildsUnpromotedPipelineIsNeverOfferedAndIsOnceOutOfItsWorkspace() {
-        // Decided by the user 2026-12-08: the start question offers only a promoted (or non-tools) pipeline, never a
+        // The start question offers only a promoted (or non-tools) pipeline, never a
         // working copy in any build's workspace.
         Mockito.when(registries.registry(BUILD, "ACME")).thenReturn(Optional.empty());
         final Map<String, Object> working = Map.of("name", "ACME-V1.1-Events", "uuid", "other-work");
@@ -158,7 +158,7 @@ class TestExistingTranslations {
 
     @Test
     void aMappingReadBackFromTheXsltItselfLeavesItHandWrittenAGeneratedOneIsTheTools() {
-        // Decided by the user 2026-12-08: a hand-written XSLT described in place keeps the mapping read back from it
+        // A hand-written XSLT described in place keeps the mapping read back from it
         // (marked inducted, naming it); only a mapping it was generated from makes it the tools'.
         Mockito.when(pipelineShapes.merged("prod-ev")).thenReturn(MergedPipeline.of(List.of(
                 new PipelineLayer(new DocRef(PipelineDoc.TYPE, "prod-ev", "ACME-V1.0-Events"),
@@ -184,7 +184,7 @@ class TestExistingTranslations {
 
     @Test
     void whetherTheToolsBuiltAPipelinesTranslationIsToldAsTheStartQuestionTellsIt() {
-        // Decided by the user 2026-12-08: copy_pipeline's guard asks the start question's test, a mapping read back
+        // copy_pipeline's guard asks the start question's test, a mapping read back
         // from the XSLT itself leaving it hand-written.
         Mockito.when(pipelineShapes.merged("prod-ev")).thenReturn(MergedPipeline.of(List.of(
                 new PipelineLayer(new DocRef(PipelineDoc.TYPE, "prod-ev", "ACME-V1.0-Events"),
@@ -281,8 +281,8 @@ class TestExistingTranslations {
 
     @Test
     void theNewestVersionTranslatingTheFeedsIsOfferedSayingWhichOtherFeedsItServes() {
-        // The many-feeds audit (2026-11-25): the first filter match was offered, and nothing said it served other
-        // feeds. Here ACME-A and ACME-B are on V1.0 and ACME-B and ACME-C moved to V1.10 (after V1.9).
+        // Many feeds: the first filter match must not be offered without saying it serves other feeds. Here ACME-A and
+        // ACME-B are on V1.0 and ACME-B and ACME-C moved to V1.10 (after V1.9).
         Mockito.when(registries.registry(Mockito.eq(BUILD), Mockito.anyString())).thenReturn(Optional.empty());
         Mockito.when(guard.buildOf(Mockito.any())).thenReturn(Optional.empty());
         final List<Map<String, Object>> translating = List.of(

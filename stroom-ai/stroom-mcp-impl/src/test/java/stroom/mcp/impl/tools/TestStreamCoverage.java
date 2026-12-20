@@ -51,8 +51,8 @@ class TestStreamCoverage {
 
     @Test
     void aMostlyQuietReadSuggestsABusierWindow() {
-        // Seen in eval case 142's feed: a spread over three days landed on night and weekend streams (a record a
-        // part, no user activity) as often as the quiet hours came.
+        // A spread over three days would otherwise land on night and weekend streams (a record a part, no user
+        // activity) as often as the quiet hours came.
         final List<Map<String, Object>> perStream = new ArrayList<>();
         perStream.add(stream(1, "2026-11-22T02:00:00.000Z", 2));
         perStream.add(stream(2, "2026-11-22T04:00:00.000Z", 0));

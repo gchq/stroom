@@ -101,7 +101,7 @@ class TestOutputSchemas {
 
     @Test
     void eventsAreCheckedAgainstTheEventLoggingSchemaOrTheFork() {
-        // For stepping a pipeline with no schema filter after its translation (decided 2026-11-25).
+        // For stepping a pipeline with no schema filter after its translation.
         final OutputSchemas events = new OutputSchemas(new HeldSchemasWorld()
                 .hold("file://event-logging-v4.1.0.xsd", "event-logging:3", HeldSchemasWorld.XSD_4_1_0, "EVENTS")
                 .hold(HeldSchemasWorld.FORK_SYSTEM_ID, HeldSchemasWorld.FORK_NS, HeldSchemasWorld.XSD_FORK, "EVENTS")
@@ -137,7 +137,7 @@ class TestOutputSchemas {
 
     @Test
     void theModelOfTheSchemaEventsAreWrittenToIsTheOneTheyAreCheckedAgainst() {
-        // For step_sample's reading of a required EventSource element the schema says is missing (2026-12-12).
+        // For step_sample's reading of a required EventSource element the schema says is missing.
         final OutputSchemas events = new OutputSchemas(new HeldSchemasWorld()
                 .hold("file://event-logging-v4.1.0.xsd", "event-logging:3", HeldSchemasWorld.XSD_4_1_0, "EVENTS")
                 .heldSchemas());

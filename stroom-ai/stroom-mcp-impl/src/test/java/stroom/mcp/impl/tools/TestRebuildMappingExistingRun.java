@@ -24,8 +24,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// How an existing pipeline's XSLT ran over the sample, as rebuild_mapping tells a build that started from it
-/// (decided by the user, 2026-11-24): the records that wrote no Event and those kept as Unknown, listed.
+/// How an existing pipeline's XSLT ran over the sample, as rebuild_mapping tells a build that started from it: the
+/// records that wrote no Event and those kept as Unknown, listed.
 class TestRebuildMappingExistingRun {
 
     @Test

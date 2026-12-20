@@ -52,7 +52,7 @@ import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 
-/// Reads an identity source ([IdentityLine]) as the user (decided by the user 2026-11-27):
+/// Reads an identity source ([IdentityLine]) as the user:
 ///
 /// - an Elastic Index whose accounts are in a nested field, or whose people are in an array (a periodic dump), by
 ///   its documents ([ElasticDocumentPages]: a nested query, which ES|QL can't make);

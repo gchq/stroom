@@ -460,8 +460,8 @@ public record CefPlan(String output,
     }
 
     /// The record key's problems: it is read on each Event, with event-logging as the default namespace, so a
-    /// path names no prefix and doesn't start at the document (seen in testing: `//d:EventSource/d:SessionId`, its
-    /// prefix declared nowhere, which failed to compile only once Stroom ran it).
+    /// path names no prefix and doesn't start at the document (e.g. `//d:EventSource/d:SessionId`, its prefix declared
+    /// nowhere, fails to compile only once Stroom runs it).
     ///
     /// @param key A `kafka_key`, or null.
     /// @return Its problems; none for no key.

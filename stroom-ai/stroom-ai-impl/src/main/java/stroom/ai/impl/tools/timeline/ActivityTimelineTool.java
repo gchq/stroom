@@ -214,7 +214,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String CHARACTERISE_ARG = "characterise";
     static final String CORRECTIONS_ARG = "corrections";
     static final String RUN_ANYWAY_ARG = "run_anyway";
-    /// The argument naming the model effort where no form can be shown (decided by the user 2026-11-28).
+    /// The argument naming the model effort where no form can be shown.
     static final String EFFORT_ARG = "effort";
     /// The efforts it takes.
     static final List<String> EFFORTS = List.of("quick", "standard", "thorough");
@@ -353,8 +353,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     /// chooses.
     static final int MAX_AUTOMATIC_SOURCES = 10;
     /// The paths read from the Events XML where an index doesn't hold an event's type.
-    /// The events of one unsettled event code whose Events XML is read to classify the code (decided with the user
-    /// 2026-11-25): the code is classified once from them and applied to all its events.
+    /// The events of one unsettled event code whose Events XML is read to classify the code: the code is classified
+    /// once from them and applied to all its events.
     static final int XML_EVENTS_PER_CODE = 3;
     static final List<String> TYPE_PATHS = List.of("EventDetail/TypeId", "EventDetail/* (the element)",
             "EventDetail/*/Action");
@@ -787,8 +787,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             return redraw(request, context, redraw);
         }
         // Where the call names no sources, the table or dashboard attached to the chat gives them: a table its
-        // time range too, as the period where the call gives none, only where its query is what is read (decided by
-        // the user 2026-11-28), which the sources' choice says.
+        // time range too, as the period where the call gives none, only where its query is what is read, which the
+        // sources' choice says.
         final AttachedSources.Attached attached = asksSources(request)
                 ? sourceChoice.attached(context)
                 : AttachedSources.Attached.NONE;
@@ -919,7 +919,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final XmlOutcome xml = readXml(context, config, sources, read, plan.fields(), roles, characterising,
                 xmlReads, xmlPaths, eventsXml);
         final Map<Integer, Map<String, CodeRole>> classifiedNow = new LinkedHashMap<>();
-        // Said after the XML read, so its last count isn't left on screen while the events are classified (chat 197).
+        // Said after the XML read, so its last count isn't left on screen while the events are classified.
         final String classifying = "Classifying the types of " + read.events().size() + " event(s)";
         context.progress().report(classifying);
         final Map<Integer, Map<String, CodeRole>> codes = codes(request, context, sources, read, plan.fields(),
@@ -966,8 +966,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final List<PairRule> pairs = new ArrayList<>(plan.pairs());
         pairs.addAll(PairRule.SCHEMA);
         final List<Typed> typed = typed(classification, byId, options);
-        // Each key path checked against the index, so a value other people share isn't taken for a key (chat 205:
-        // a client IP all of an index's users came from).
+        // Each key path checked against the index, so a value other people share isn't taken for a key (e.g. a client
+        // IP all of an index's users came from).
         final Map<Integer, Set<String>> indexFields = new HashMap<>();
         final Inferred inferred = PairInference.infer(typed, pairs, new PairKeyCheck(esql(plan.filters()), sources,
                 (source, path) -> keyField(context, sources.get(source), plan.fields().get(source), path,
@@ -984,8 +984,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 keys.add(found);
             }
         }
-        // Each event labelled in the imperative and each span by its events, in code (decided by the user
-        // 2026-11-28): only the text shown changes, each part with its field's Characterise transform (2026-11-29).
+        // Each event labelled in the imperative and each span by its events, in code: only the text shown changes, each
+        // part with its field's Characterise transform.
         final List<EventLabels.SourceFields> labelSources = new ArrayList<>();
         for (int i = 0; i < sources.size(); i++) {
             final Source source = sources.get(i);
@@ -998,22 +998,21 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // The periods, beside the sessions: a state the person was in, implying no activity.
         final List<TimelinePeriods.Period> periods = TimelinePeriods.build(kept, classification.byId(),
                 period.fromMs(), period.toMs(), options);
-        // A kind's periods paired by kind alone, with the fields that would key them, from their values (decided by
-        // the user 2026-12-06: eval case 113, a flat badge index's on-site periods unkeyed and nothing said so).
+        // A kind's periods paired by kind alone, with the fields that would key them, from their values (otherwise e.g.
+        // a flat badge index's on-site periods are unkeyed and nothing says so).
         final List<PeriodKeyHints.Hint> unkeyed = PeriodKeyHints.find(periods, periodEnds(sources, kept,
                         keyed.extras(), classification.byId(), plan.fields()),
                 i -> periodIndex(sources.get(i), plan.fields().get(i)), esql(plan.filters()), period.timeRange(),
                 deadline, context.stopped());
 
-        // Each event's values of the lanes' parts and the choices a recommendation is made from, worked out before
-        // the model effort is asked, so where the default lanes collapse one form asks both (decided by the user
-        // 2026-11-28).
+        // Each event's values of the lanes' parts and the choices a recommendation is made from, worked out before the
+        // model effort is asked, so where the default lanes collapse one form asks both.
         context.progress().report("Working out the timeline's lanes");
         final Map<String, Map<String, String>> xmlLanes = lanes == null || !lanes.readsXml()
                 ? Map.of()
                 : xmlLaneValues(context, config, lanes, kept, xmlReads, xmlPaths, laneNotes);
         // Lanes by account show the logon accounts: a source read by person id gives each event its account field's
-        // value (decided by the user 2026-11-28).
+        // value.
         final TimelineLanes.Values laneValues = TimelineLanes.values(entity, kept, TimelineLanes.logonAccounts(kept,
                 read.accountOf(), sources, read.extras()), accountsDecided.linked(), read.extras(), xmlLanes,
                 read.multi());
@@ -1037,9 +1036,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 : null;
 
         final String folder = FOLDER + safe(entity) + "/";
-        // The levels view's middle level, the tasks, worked out first (thematic spans and runs), so its questions
-        // for the model are counted in the one form asking the user and spent from the same budget (decided by the
-        // user, 2026-11-28).
+        // The levels view's middle level, the tasks, worked out first (thematic spans and runs), so its questions for
+        // the model are counted in the one form asking the user and spent from the same budget.
         // What characterising sees of the events: each source's ## Characterise lines applied (never to the tables).
         final CharacteriseView characteriseView = characterising
                 ? characteriseView(sources, characterisePolicies, plan.fields(), classification, keyed)
@@ -1066,8 +1064,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // The model asked under the characterisation's choice.
         final Map<String, TimelineSpans.Span> spansById = new LinkedHashMap<>();
         built.spans().forEach(span -> spansById.put(span.id(), span));
-        // The tasks and themes the model didn't name labelled by what they hold, as the spans are (chat 197); each
-        // task cut where its members' theme pieces are, so its bar lies within its theme's (chat 202).
+        // The tasks and themes the model didn't name labelled by what they hold, as the spans are; each task cut where
+        // its members' theme pieces are, so its bar lies within its theme's.
         final ThematicSpans.Levels levels = characterisedAsIs == null
                 ? ThematicSpans.Levels.NONE
                 : TaskPieces.fitted(CodeLabels.themes(themes(context, workspace, themes, characterisedAsIs, config),
@@ -1181,7 +1179,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
 
     // Where the call gives no period and the default's (the last DEFAULT_DAYS days) holds none of the person's
     // events: each source's first and last of theirs at any time (one aggregate each), and the DEFAULT_DAYS whole
-    // days in the zone to the latest across them, said so (decided by the user 2026-11-28); no period where none has
+    // days in the zone to the latest across them, said so; no period where none has
     // any outside the default's, or when isn't known.
     private LatestWeek latestWeek(final ToolCallContext context,
                                   final List<Source> sources,
@@ -1313,7 +1311,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     }
 
     // The last run's chart redrawn for some of its themes or tasks, from the tables it saved, where they are of the
-    // run the call asks for (TimelineRedraw): no new scan, no model calls (chat 200, 2026-11-29).
+    // run the call asks for (TimelineRedraw): no new scan, no model calls.
     private ToolResult redraw(final ToolCall request,
                               final ToolCallContext context,
                               final TimelineRedraw.Asked asked) {
@@ -1402,7 +1400,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     /// @param period    The timeline's period, as the call chose it.
     /// @return The chart drawn as gantt_chart draws it, its title naming the period; or null if it can't be, for any
     /// reason (the result then gives the gantt_chart arguments, and gantt_chart says why), so a chart that fails its
-    /// read-back doesn't fail the timeline's whole call (seen 2026-11-30: a bar across the autumn change of clocks).
+    /// read-back doesn't fail the timeline's whole call (e.g. a bar across the autumn change of clocks).
     static GanttChartTool.Drawn readyChart(final SessionWorkspace workspace,
                                                    final Map<String, Object> args,
                                                    final ToolTimeZone zone,
@@ -1653,8 +1651,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             ruled.indexes().forEach(doc -> specs.add(Map.of(INDEX_KEY, doc.getUuid())));
             chosen = ruled.how();
         } else if (ask || (given instanceof final String text && ALL_SOURCES.equalsIgnoreCase(text.strip()))) {
-            // Where the call gives no period, an index is supported if it holds documents at any time: one holding
-            // the person's older events isn't left out before a period is chosen (the user, 2026-11-28).
+            // Where the call gives no period, an index is supported if it holds documents at any time: one holding the
+            // person's older events isn't left out before a period is chosen.
             final boolean periodGiven = stringArg(request, TIME_FROM_ARG) != null
                                         || stringArg(request, TIME_TO_ARG) != null;
             final Instant from = periodGiven
@@ -1761,7 +1759,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final Map<Integer, Fields> fields = new LinkedHashMap<>();
         final List<Map<?, ?>> kept = new ArrayList<>();
         // The sources with no field holding the user, by their note's place: the call to make next is built from
-        // their likely fields, never used here (decided by the user 2026-12-06).
+        // their likely fields, never used here.
         final Map<Integer, Automatic> noUser = new LinkedHashMap<>();
         for (final Prepared one : prepared) {
             if (one.source() != null) {
@@ -1831,7 +1829,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                     automatic.suggestions(), hints, contentFields(automatic, hints, used)));
         }
         // Every supported index taken with no form to ask: only those holding the user's events are read, and past
-        // about ten the calling model chooses (decided with the user 2026-11-25).
+        // about ten the calling model chooses.
         if (all && !context.session().isChat() && sources.size() > MAX_AUTOMATIC_SOURCES) {
             final StringBuilder sb = new StringBuilder().append(sources.size()).append(" Elastic Indexes hold ")
                     .append(entity).append("'s events in the period, more than the ").append(MAX_AUTOMATIC_SOURCES)
@@ -2022,8 +2020,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
 
     // The other fields the index plans put what an event touched in, where the object's field was found in a plan
     // (not given by the call, a skill or an AGENTS doc, which name the one field): each event takes the first it has
-    // a value in (seen in chat 205: a sent mail's subject and a moved mail's in two fields, a folder's path in a
-    // third).
+    // a value in (e.g. a sent mail's subject and a moved mail's in two fields, a folder's path in a third).
     private List<String> alsoObject(final ToolCallContext context,
                                     final DocRef doc,
                                     final Map<String, Found> mapped,
@@ -2250,8 +2247,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     }
 
     // A later call in a chat that still leaves an automatic source's user or event type field unmapped, after the
-    // result named the likely fields (TimelineFieldHints): those fields put to the user in one form (decided by the
-    // user 2026-11-27); over MCP, or with no form, the result names them again.
+    // result named the likely fields (TimelineFieldHints): those fields put to the user in one form; over MCP, or with
+    // no form, the result names them again.
     private void askHintedFields(final ToolCall request,
                                  final ToolCallContext context,
                                  final List<Prepared> prepared) {
@@ -2653,8 +2650,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // ------------------------------------------------------------------------------------------------
     // Classifying
 
-    // The automatic sources' events' Events XML, read by StreamId and EventId, only for what the index doesn't map
-    // (decided with the user 2026-11-25): an event whose role its index doesn't settle (no element for the schema's
+    // The automatic sources' events' Events XML, read by StreamId and EventId, only for what the index doesn't map: an
+    // event whose role its index doesn't settle (no element for the schema's
     // table, and no event code the call, a skill, its catalogue or an AGENTS doc gives a role), in time order up to
     // the cap, so the schema's table reads its element and Action from the XML before its code is classified; and,
     // characterising, an event of a typed source with no content mapped (its object, title or text), spread over the
@@ -2829,11 +2826,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
 
     // True if the index's fields settle the event's role: its element (and Action) for the schema's table, or an
     // event code something gives a role.
-    // The paths of an event's type the source's index doesn't map, to add to its plan so the timeline reads them
-    // from the index: chat 197 named TypeId too, which its index held.
+    // The paths of an event's type the source's index doesn't map, to add to its plan so the timeline reads them from
+    // the index: not TypeId where its index holds it.
     /// The content paths read from the Events XML that the source has no field for: those of what an event
     /// touched where it has no object field, the title's where it has no title field, the command line's where it
-    /// has no application field (seen in chat 205: every path named as unmapped, though the index held the subject).
+    /// has no application field (not every path named as unmapped where the index holds the subject).
     ///
     /// @param source The source.
     /// @return The paths; empty where it has a field for each, and its events simply hold none of them.
@@ -3072,8 +3069,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         return out;
     }
 
-    // The fields of the periods' keys the classification of a source's codes gave after the first read (decided by
-    // the user 2026-11-27: seen in eval case 119, on-site periods unkeyed), read again for its events and joined to
+    // The fields of the periods' keys the classification of a source's codes gave after the first read (otherwise
+    // on-site periods are unkeyed), read again for its events and joined to
     // them by their documents, so the periods are keyed in this run: one more scan of the source, fetching only the
     // code's field and the keys' (not the host, the lane already).
     private Read withPeriodKeys(final ToolCallContext context,
@@ -3233,7 +3230,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // and not kept). Where nothing gives any of a source's codes a role (no model to ask, as over a client that
     // doesn't sample, nor a skill's or the call's type_roles), the call is refused with the codes, for the calling
     // model to give their roles: a timeline of codes nothing classified has no focus, idle or window, so its
-    // sessions would be wrong (eval case 77 with no roles: 11 sessions for the plan's 63).
+    // sessions would be wrong (e.g. far fewer sessions than the plan's).
     private Map<Integer, Map<String, CodeRole>> codes(final ToolCall request,
                                                       final ToolCallContext context,
                                                       final List<Source> sources,
@@ -3286,7 +3283,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         kept.putAll(asked);
                         classifiedNow.put(source.getKey(), asked);
                     } else if (confirmed) {
-                        // Confirmed with its period's key, if it has one (seen in eval case 119: dropped here).
+                        // Confirmed with its period's key, if it has one (otherwise dropped here).
                         asked.forEach((code, role) -> kept.put(code, new CodeRole(role.role(), role.kind(), true,
                                 role.key())));
                         EventCodes.keep(keptIn, doc.getUuid(), kept);
@@ -3554,7 +3551,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // Noise
 
     // The exclusions written in the AGENTS docs where each source's index is, and in the skill in use (for any
-    // source), applied with no form (decided by the user 2026-11-27); each named with who last edited its doc and
+    // source), applied with no form; each named with who last edited its doc and
     // when, so who chose to hide the events stays in view.
     private List<TimelineNoise.Exclusion> writtenExclusions(final ToolCallContext context,
                                                             final List<Source> sources,
@@ -3583,7 +3580,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
 
     // The exclusions written in an AGENTS doc or the skill applied first, with no form; then the noisy patterns
     // found in what is left, proposed in a chat's form (all ticked, so one click leaves them all out) and decided
-    // there, kept for the chat (decided by the user 2026-11-27: another chat is asked afresh); over MCP, or with no
+    // there, kept for the chat (another chat is asked afresh); over MCP, or with no
     // form, only listed. The exclusions agreed to, now or before in the chat, applied.
     private static TimelineNoise.Outcome noise(final ToolCall request,
                                                final ToolCallContext context,
@@ -3672,10 +3669,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                && USE_CODES.equals(String.valueOf(NullSafe.map(answer.content()).get("use")));
     }
 
-    // The automatic sources' classified events as pairs (and keys bounding spans) are inferred by: never a focus,
-    // which the focus sessions use, so a focus and its loss aren't inferred as a pair that takes the sessions'
-    // events (eval case 77 with no roles). The user going idle or coming back stays: a vendor's connect and
-    // disconnect are a session's pair.
+    // The automatic sources' classified events as pairs (and keys bounding spans) are inferred by: never a focus, which
+    // the focus sessions use, so a focus and its loss aren't inferred as a pair that takes the sessions' events. The
+    // user going idle or coming back stays: a vendor's connect and disconnect are a session's pair.
     private static List<Typed> typed(final TimelineClassification.Result classification,
                                      final Map<String, Event> byId,
                                      final Options options) {
@@ -4018,8 +4014,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     /// @param request The call.
     /// @param lanes   The lanes it asks for, or null for none.
     /// @return The view it asks for; where it names none, the levels ([#view(ToolCall)]), but the spans where its
-    /// lanes are the spans view's alone (e.g. by account), as a call naming no view drew them before the default
-    /// was the levels (decided by the user 2026-11-30).
+    /// lanes are the spans view's alone (e.g. by account), as a call naming no view drew them before the default was
+    /// the levels.
     static View view(final ToolCall request, final TimelineLanes.Choice lanes) {
         final Object given = argsMap(request).get(VIEW_ARG);
         if ((given == null || String.valueOf(given).isBlank()) && !levelsLanes(lanes)) {
@@ -4028,7 +4024,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         return view(request);
     }
 
-    // True for no lanes, or lanes the levels view draws: by day, by theme, by host (decided by the user 2026-11-30),
+    // True for no lanes, or lanes the levels view draws: by day, by theme, by host,
     // or combined.
     private static boolean levelsLanes(final TimelineLanes.Choice lanes) {
         return lanes == null || TimelineLanes.DAY.equals(lanes.text()) || TimelineLanes.THEME.equals(lanes.text())
@@ -4038,10 +4034,10 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static View view(final ToolCall request) {
         final Object given = argsMap(request).get(VIEW_ARG);
         if (given == null || String.valueOf(given).isBlank()) {
-            // Levels by default (decided by the user 2026-11-30): one chart, whose Activities level holds the spans,
-            // with the effort form asked and the Themes/Tasks/Activities drop-down (chat 198's call gave no view and
-            // drew spans only; a default of both drew a second chart of the spans, with no levels, so no Detail,
-            // Colours or pinned tooltips, and its spans' events couldn't be opened).
+            // Levels by default: one chart, whose Activities level holds the spans, with the effort form asked and the
+            // Themes/Tasks/Activities drop-down (a call giving no view would otherwise draw spans only; a default of
+            // both would draw a second chart of the spans, with no levels, so no Detail, Colours or pinned tooltips,
+            // and its spans' events couldn't be opened).
             return View.LEVELS;
         }
         final View view = View.named(String.valueOf(given));
@@ -4510,8 +4506,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         return filters.esql(elasticEsqlProvider.get());
     }
 
-    // The sources asked in the chat's form, once per person in a chat (chat 202, 2026-11-30: asked again for the
-    // same user's second call with a period): the user's answer for them in an earlier call reused where it still
+    // The sources asked in the chat's form, once per person in a chat (not again for the same user's second call with a
+    // period): the user's answer for them in an earlier call reused where it still
     // gives sources, else asked, the answer kept (this call, made again once each of its forms is answered, is given
     // its own answers by the chat). Where no form can ask, chosen as before, nothing reused or kept.
     private TimelineSourceChoice.Chosen askedOnce(final ToolCall request,
@@ -4664,7 +4660,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     }
 
     // Counts events' actions as their labels show them, by the events' ids, for the naming call to offer each
-    // theme and task it names the actions it picks its own from (decided by the user 2026-11-30).
+    // theme and task it names the actions it picks its own from.
     private static ActivityCharacterisation.ActionCounts actionCounts(final EventLabels eventLabels,
                                                                       final Map<String, Event> byId) {
         return eventIds -> eventLabels.actionCounts(NullSafe.list(eventIds).stream()
@@ -4684,8 +4680,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         };
     }
 
-    // Before anything goes to the model, the user is asked for the model effort (decided by the user, 2026-11-26 and
-    // 2026-11-28): Quick, Standard (the default) or Thorough, each with its model calls and rough time, the thematic
+    // Before anything goes to the model, the user is asked for the model effort: Quick, Standard (the default) or
+    // Thorough, each with its model calls and rough time, the thematic
     // spans' counted in. Where no form can be shown, the effort the call names, else Quick: the model (over /mcp the
     // client's, by sampling) isn't spent unasked. Where the default lanes collapse, the same form asks for the lanes.
     private ActivityCharacterisation.Chosen askLevel(final ToolCall request,
@@ -4764,8 +4760,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         return "about " + calls + " model call(s), about " + estimate.minutes(calls) + " min";
     }
 
-    // Where the default lanes collapse and no model effort form asked for the lanes too: a form of its own (decided
-    // by the user 2026-11-28), its recommendation first and the default; declined, the lanes stay by host.
+    // Where the default lanes collapse and no model effort form asked for the lanes too: a form of its own, its
+    // recommendation first and the default; declined, the lanes stay by host.
     private void askLanes(final ToolCall request, final ToolCallContext context, final LaneQuestion laneQuestion) {
         final Map<String, Object> form = new LinkedHashMap<>();
         form.put("type", "object");
@@ -4972,8 +4968,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
 
         // The application, title, window and text are the call's or those mapped for the index ([TimelineFields]):
-        // never guessed from a code or an element field, which say what an event was, not these (eval case 77 with
-        // no roles: focus sessions with no application).
+        // never guessed from a code or an element field, which say what an event was, not these (otherwise focus
+        // sessions have no application).
         Source source(final List<Transform> sourceTransforms, final List<String> extraFields) {
             final boolean ids = mapping.containsKey(EqlSequenceResults.STREAM_ID)
                                 && mapping.containsKey(EqlSequenceResults.EVENT_ID);

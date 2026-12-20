@@ -302,8 +302,8 @@ public class TableTool extends AbstractWorkspaceTool {
         final Source source = source(sessionWorkspace(context), path, args);
         try {
             // Arguments in a shape that can't be read are refused here, before the query is run, so they don't
-            // count as failures of the query towards the fallback (seen: aggregates given as a JSON string in two
-            // parallel calls, the second refusal coming with an unasked-for summary of a column).
+            // count as failures of the query towards the fallback (e.g. aggregates given as a JSON string in two
+            // parallel calls, the second refusal otherwise coming with an unasked-for summary of a column).
             final Query query = query(args, () -> columns(source))
                     .withDateTimeSettings(zone.dateTimeSettings(System.currentTimeMillis()))
                     .withExpressions(expression -> DateFunctionZones.withZone(expression, zone));
@@ -397,8 +397,8 @@ public class TableTool extends AbstractWorkspaceTool {
         return new Source(temp, Format.CSV, table.said() + " ", temp);
     }
 
-    /// A file of another kind isn't read as CSV, which it isn't (seen: a survey's JSON, its first line refused for
-    /// a stray quote).
+    /// A file of another kind isn't read as CSV, which it isn't (e.g. a survey's JSON, whose first line would
+    /// otherwise be refused for a stray quote).
     ///
     /// @param path The file the table is read from.
     /// @throws WorkspaceException if it is a kind of file that is never a table.
@@ -909,7 +909,7 @@ public class TableTool extends AbstractWorkspaceTool {
         return List.of(loose);
     }
 
-    /// An argument as the model meant it. A JSON list or object given as text (seen: aggregates given as
+    /// An argument as the model meant it. A JSON list or object given as text (e.g. aggregates given as
     /// "[{\"as\": \"n\", \"function\": \"count\"}],", with a stray trailing comma) is read as that list or object;
     /// surrounding whitespace and one trailing comma are ignored. Any other value is returned as it is.
     ///

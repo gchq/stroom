@@ -51,9 +51,9 @@ import java.util.regex.Pattern;
 class BuildChecks {
 
     /// Said of a check promotion waits for, rather than one shown in the approval: documentation left behind by the
-    /// build's own change to a mapping or XSLT (asked for by the user, after an agent promoted with it stale and then
-    /// made a second doc trying to fix it). Not when the XSLT was changed by hand: that stays a warning, so a user's
-    /// own edits never hold a promotion up.
+    /// build's own change to a mapping or XSLT (otherwise an agent can promote with it stale and then make a second doc
+    /// trying to fix it). Not when the XSLT was changed by hand: that stays a warning, so a user's own edits never hold
+    /// a promotion up.
     static final String BLOCKS = " (promotion waits for this)";
 
     /// How a check says a pipeline's documentation is older than an input it was made from: followed by the input.
@@ -123,8 +123,8 @@ class BuildChecks {
     /// `documents`, the text the user pasted or attached, kept verbatim beside the feed) nor reference one (a Stroom
     /// doc or web link the user named). The basis is the signal that documentation was given: recorded with each
     /// event type as it is proposed, kept in the notes whatever the chat (a client of /mcp included), and set only
-    /// when the agent says the event type comes from documentation. Seen in eval case 152 (2026-12-05): the user
-    /// attached the vendor's event reference, the new event types were proposed from it, and it was never kept.
+    /// when the agent says the event type comes from documentation. Otherwise, where the user attaches the vendor's
+    /// event reference and the new event types are proposed from it, it is never kept.
     ///
     /// @param docs A build's documents, as the plan lists them (`type`, `uuid`, `name`).
     /// @return What to do, said as a check promotion waits for; empty when no event type rests on documentation, or
@@ -216,8 +216,8 @@ class BuildChecks {
                 // Made before the translation last changed: the Events may hold fields it doesn't place.
                 plansProvider.get().staleInputs(uuid).ifPresent(stale -> problems.add(said + stale));
             }
-            // The feed's modules its XSLT imports, edited by hand: each said once, a warning (decided by the user,
-            // 2026-11-24: promotion checks include the imported modules' drift).
+            // The feed's modules its XSLT imports, edited by hand: each said once, a warning (promotion checks include
+            // the imported modules' drift).
             mappingDrift.moduleEdits(NullSafe.string(kept.get().xslt().getData())).forEach((module, why) -> {
                 if (modulesSaid.add(module)) {
                     problems.add(said + why);
@@ -283,9 +283,9 @@ class BuildChecks {
         }
     }
 
-    // The production pipeline a new version replaces, where its XSLTs import a module that no longer exists: it
-    // fails until the module is restored, whatever the build does (seen in chat 192: production's V1.0 imported the
-    // feed's common module, deleted with its folder, and nothing said so).
+    // The production pipeline a new version replaces, where its XSLTs import a module that no longer exists: it fails
+    // until the module is restored, whatever the build does (e.g. production's V1.0 importing the feed's common module,
+    // deleted with its folder), so it is said.
     private void brokenPredecessor(final Map<String, Object> doc, final String name, final List<String> problems) {
         if (doc.get("version_of") == null) {
             return;

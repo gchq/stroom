@@ -61,10 +61,10 @@ class TestStepRecordsTool {
 
     @Test
     void aLocationTheCallsTimeRunsOutBeforeIsSaidNotReached() {
-        // Seen 2026-12-03 (SAP SM20 records deep in a large gzipped multi-part stream): part 29 record 594 stepped,
-        // Stroom's capture starting from part 0 and cut by the call's time, said as records_stepped 0 with no record
-        // not found, and "Call again ... nothing for the user to do" - each call made again captured from part 0 and
-        // was cut at the same place.
+        // Records deep in a large gzipped multi-part stream (e.g. SAP SM20): with part 29 record 594 stepped, Stroom's
+        // capture starts from part 0 and is cut by the call's time. That was said as records_stepped 0 with no record
+        // not found, and "Call again ... nothing for the user to do", though each call made again captured from part 0
+        // and was cut at the same place.
         world.stepper = (stream, at) -> {
             throw new ToolTimeoutException();
         };
@@ -158,8 +158,8 @@ class TestStepRecordsTool {
 
     @Test
     void aRecordPastTheStreamsEndIsNotFoundWithoutSpoilingTheVerdict() {
-        // Seen in testing: record 12,000 of a stream of 10,000 turned a clean verdict into review, on stepping's
-        // own complaint that it had nothing to replay.
+        // Record 12,000 of a stream of 10,000 would otherwise turn a clean verdict into review, on stepping's own
+        // complaint that it had nothing to replay.
         world.stepper = (stream, at) -> at.getRecordIndex() < 10
                 ? SteppingWorld.step(stream, 0, at.getRecordIndex(), AN_EVENT)
                 : SteppingWorld.none("Reprocess of stream 7 has no replayable SAX output for feed dsParser");
@@ -191,8 +191,8 @@ class TestStepRecordsTool {
 
     @Test
     void theLocationsOfASurveySavedToTheWorkspaceAreSteppedFromIt(@TempDir final Path dir) throws IOException {
-        // A survey too large for a client outside Stroom is saved whole, its locations only counted in the result
-        // (seen in eval cases 56 and 65 on Haiku: 83 and 169 locations, past the client's limit).
+        // A survey too large for a client outside Stroom is saved whole, its locations only counted in the result (e.g.
+        // 83 or 169 locations, past the client's limit).
         world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(), AN_EVENT);
         final Path file = dir.resolve("eval-65.json");
         Files.writeString(file, "{\"feed\": \"EVAL-65\", \"locations\": [{\"stream\": 7, \"part\": 0, "
@@ -237,7 +237,7 @@ class TestStepRecordsTool {
 
     @Test
     void locationsOfStreamsGivenInTurnAreSteppedStreamByStreamSoEachIsWalkedOnce() {
-        // Seen 2026-12-04: [A p29, B p5, A p30] walked A, then B, then A again, capturing A twice in one call.
+        // [A p29, B p5, A p30] would otherwise walk A, then B, then A again, capturing A twice in one call.
         world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(), AN_EVENT);
 
         final Map<String, Object> result = stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": ["
@@ -328,9 +328,8 @@ class TestStepRecordsTool {
 
     @Test
     void aGroupsPipelineStepsOnlyItsOwnSourceTypesLocationsOfASurvey(@TempDir final Path dir) throws IOException {
-        // Decided by the user 2026-11-23: seen in chat 189, step_records over the survey's locations stepped records
-        // of every source type, four of them (holding NUL and ESC) said to produce no Event, and the agent spent ten
-        // calls finding they were passed over.
+        // Otherwise step_records over the survey's locations steps records of every source type, some (holding NUL and
+        // ESC) said to produce no Event, and the agent spends many calls finding they were passed over.
         world.keepsAGroupMapping();
         world.stepper = (stream, at) -> at.getRecordIndex() == 0
                 ? SteppingWorld.step(stream, 0, 0, AN_EVENT)

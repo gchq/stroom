@@ -45,7 +45,7 @@ import java.util.stream.Collectors;
 ///   word.
 /// * `a | b`: readings tried in order, the first with a value giving it (a reading for each format, where the formats
 ///   name it differently: `event>logger_name | event>xml:@logger`). A part's meta attribute is never one of them: it
-///   is read on its own (found in review, 2026-11-18: a source type group's XSLT can't read one among others).
+///   is read on its own (a source type group's XSLT can't read one among others).
 ///
 /// * `system + event>logger_name`: a **combination**, readings joined by ` + `, each a part read as above, where
 ///   only the parts together tell a source (`system` Teams or Skype, and inside `event`, `logger_name` System or
@@ -85,8 +85,8 @@ public final class SourceTypeReading {
     // side, so a part left empty at either end is found too).
     private static final Pattern AND_SPLIT = Pattern.compile("\\s\\+\\s");
 
-    // The step written as an XML entity, as an agent sometimes escapes it (`event&gt;logger_name`, seen in testing
-    // 2026-12-03): read as the step, and only these two spellings.
+    // The step written as an XML entity, as an agent sometimes escapes it (`event&gt;logger_name`): read as the step,
+    // and only these two spellings.
     private static final Pattern ESCAPED_HELD = Pattern.compile("&gt;|&#62;");
     private static final Map<String, SourceTypeReading> CACHE = new ConcurrentHashMap<>();
     private static final int MAX_CACHED = 1000;
@@ -258,7 +258,7 @@ public final class SourceTypeReading {
     /// @return It with each reading's field spelt as the records spell it (matched ignoring case); empty when a
     /// field is none of theirs. Of readings tried in order, one whose field none of the records has is kept as given
     /// (the records read may all be of one envelope format, and another format names the source type otherwise:
-    /// readings spelt per format, decided 2026-12-04), so long as one of them is the records'. The reading as given
+    /// readings spelt per format), so long as one of them is the records'. The reading as given
     /// where there are no records to check it against.
     public static Optional<String> asRecordsSpellIt(final String spec, final List<Map<String, Object>> records) {
         final SourceTypeReading reading = of(spec);

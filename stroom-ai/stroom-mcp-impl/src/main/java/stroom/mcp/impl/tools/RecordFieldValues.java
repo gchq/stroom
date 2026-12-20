@@ -36,11 +36,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/// The field values of the raw records Events streams were translated from, as their pipeline's parser reads them:
-/// its own Data Splitter, else the records' own format (JSON, XML), each separator read as the pipeline's reader
-/// writes it. check_events judges a value that looks to run on into the next field by them: one a record held whole
-/// is as the record held it (seen 2026-12-04: an audit message holding " - " and quotes, read whole from its own
-/// NUL-separated field, held indexing).
+/// The field values of the raw records Events streams were translated from, as their pipeline's parser reads them: its
+/// own Data Splitter, else the records' own format (JSON, XML), each separator read as the pipeline's reader writes it.
+/// check_events judges a value that looks to run on into the next field by them: one a record held whole is as the
+/// record held it (e.g. an audit message holding " - " and quotes, read whole from its own NUL-separated field, which
+/// would otherwise hold up indexing).
 class RecordFieldValues {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(RecordFieldValues.class);

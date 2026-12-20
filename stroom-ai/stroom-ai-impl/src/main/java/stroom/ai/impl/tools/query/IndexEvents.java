@@ -62,7 +62,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /// Finds events in an index through Stroom, as the user would on a dashboard (with their permissions; nothing is
-/// saved): for an event the user describes but can't point at (asked for by the user: one rare event among many
+/// saved): for an event the user describes but can't point at (e.g. one rare event among many
 /// indexed streams, which sampling would miss). Each
 /// hit has its Events stream's StreamId and its EventId; with how many events match in all, and in which streams;
 /// and, for every stream, what a translation change to them reaches. Searches only fields the index has, and

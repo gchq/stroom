@@ -46,8 +46,8 @@ import java.util.Optional;
 /// Which index template applies, on the cluster, to the index an Elasticsearch indexing pipeline writes to: read by
 /// Stroom through the Elastic Index docs naming that index on the pipeline's cluster, as the user, as a search reads
 /// them. Before indexing starts, so a template not yet committed is found then rather than by the dynamic mapping the
-/// index is made with (seen: an approval "only once the template is committed" accepted early, and documents indexed
-/// with a dynamic mapping the template could no longer change).
+/// index is made with (otherwise an approval "only once the template is committed" can be accepted early, and
+/// documents indexed with a dynamic mapping the template can no longer change).
 class ClusterTemplates {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ClusterTemplates.class);
@@ -122,9 +122,9 @@ class ClusterTemplates {
     }
 
     /// Refuses an Elasticsearch indexing run (create_processor_filter, reprocess_streams) while no index template
-    /// matching the index is on the cluster, naming the one to commit (decided by the user, 2026-12-01). Seen: the
-    /// approval said "only once the template is committed", was accepted before it was, and the documents were
-    /// indexed with a dynamic mapping the template could no longer change. Where the cluster's templates can't be
+    /// matching the index is on the cluster, naming the one to commit. An approval saying "only once the template is
+    /// committed" can be accepted before it is, leaving the documents indexed with a dynamic mapping the template can
+    /// no longer change. Where the cluster's templates can't be
     /// read, nothing is refused: the approval still asks the user.
     ///
     /// @param pipeline    The indexing pipeline, its agreed template in its description.

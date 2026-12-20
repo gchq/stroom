@@ -31,7 +31,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The Events written from a catalogue's draft whose placed `for_each` groups leave keys of their items unread: those
-/// keys are Data inside each item's own element where its schema type takes Data (decided by the user 2026-12-05),
+/// keys are Data inside each item's own element where its schema type takes Data,
 /// else a Data group over the array at the action element; either way valid against event-logging 4.1.0.
 class TestDraftedItemData extends XsltRuns {
 
@@ -107,8 +107,8 @@ class TestDraftedItemData extends XsltRuns {
         assertThat(children(find(search, "Query/Advanced"), "Term")).extracting(term -> text(term, "Name"))
                 .containsExactly("subject", "to");
         assertThat(TestListChange.dataTrees(search)).filteredOn(tree -> tree.contains("Boost"))
-                // The group's Data named by the JSON record's key's whole path (2026-12-06), joined as the records'
-                // TitleCase keys are (concatenated, decided by the user 2026-12-07).
+                // The group's Data named by the JSON record's key's whole path, joined as the records' TitleCase keys
+                // are (concatenated).
                 .containsExactly("eventTerms{Boost=2}", "eventTerms{Boost=3}");
         assertThat(logged).noneSatisfy(line -> assertThat(line).contains(XsltGenerator.UNREAD_FIELD));
     }

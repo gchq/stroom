@@ -29,8 +29,8 @@ class TestIndexingArgs {
 
     @Test
     void aPartialPlanIsRefusedSayingWhatIsMissingAndThatLeavingItOutUsesAPlanThereIs() {
-        // As save_xslt's index_plan, seen in a Haiku eval run: the validator's own wording named neither the key
-        // missing nor that the argument could be left out.
+        // As save_xslt's index_plan: the validator's own wording would otherwise name neither the key missing nor that
+        // the argument could be left out.
         final ToolCall call = BuildToolCalls.call("create_index_doc",
                 "{\"plan\": {\"backend\": \"lucene\", \"index_name\": \"acme\", \"time_field\": \"EventTime\"}}");
 

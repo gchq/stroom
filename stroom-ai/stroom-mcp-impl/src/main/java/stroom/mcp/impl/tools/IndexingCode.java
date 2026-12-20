@@ -36,8 +36,7 @@ import java.util.TreeMap;
 
 /// The code an indexing pipeline last indexed with, kept in its build record entry ([#INDEXED_WITH]), so a further
 /// run of Events streams new to its index adds to the index while that code is unchanged, and the index is dropped
-/// first when it changed (decided by the user, 2026-12-02: a build's indexing takes stream ids only, so more Events
-/// come by further runs).
+/// first when it changed (a build's indexing takes stream ids only, so more Events come by further runs).
 ///
 /// The code is what the index's documents and mapping are made from: the code [EventsFreshness] digests (the
 /// pipeline, its own XSLTs and text converters, and the XSLTs they import or include), the index plan kept with the

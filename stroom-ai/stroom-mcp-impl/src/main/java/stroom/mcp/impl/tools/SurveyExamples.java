@@ -28,10 +28,10 @@ import java.util.Map;
 import java.util.Set;
 
 /// The records the build's survey found further into a sample's streams than the sample is read to, added to the
-/// records a mapping is checked against. Seen in testing: a 25,000-record stream's sample was read to its 4,004th
-/// record, so the fields of the rare kinds near its end (a file upload's name and size) were refused as in none of
-/// the sample's records, and the agent read them through raw XPath to get past the check, which then checked none
-/// of them; processing then warned that no rule read them.
+/// records a mapping is checked against. E.g. a 25,000-record stream's sample read to its 4,004th
+/// record would have the fields of the rare kinds near its end (a file upload's name and size) refused as in none
+/// of the sample's records, and the agent read them through raw XPath to get past the check, which then checked
+/// none of them; processing then warns that no rule reads them.
 ///
 /// Only for records a line each: a record of several lines, an XML element or a JSON array's item, can't be told
 /// apart from the text around it, so the survey's examples of those are left out.

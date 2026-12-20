@@ -127,8 +127,8 @@ class TestDocumentDocumentationTool {
 
     @Test
     void aDocumentationDocumentOfTheSameNameBesideItIsNamed() {
-        // Seen: an indexing pipeline's tab, holding only the tools' hidden block, read as its documentation lost,
-        // and its Documentation document rewritten three times over.
+        // An indexing pipeline's tab, holding only the tools' hidden block, would otherwise be read as its
+        // documentation lost, and its Documentation document rewritten three times over.
         canView(true);
         documentation("<!-- stroom-mcp agreed index template ... -->");
         final DocRef folder = new DocRef("Folder", "folder-uuid", "Indexing");
@@ -149,8 +149,8 @@ class TestDocumentDocumentationTool {
 
     @Test
     void aDocumentationDocumentsOwnTextIsItsDocumentation() {
-        // Seen in eval case 150 on Haiku (2026-12-05): a vendor reference kept beside the feed, a Documentation
-        // document, read as "none", and the agent then read it with read_document.
+        // A vendor reference kept beside the feed, a Documentation document, would otherwise be read as "none", and the
+        // agent would then read it with read_document.
         final DocRef reference = new DocRef(DocumentationDoc.TYPE, "ref-uuid", "ACME - Reference - Event codes");
         final DocumentActionHandler<?> documentation = Mockito.mock(DocumentActionHandler.class);
         handlers.put(new DocumentTypeName(DocumentationDoc.TYPE), documentation);

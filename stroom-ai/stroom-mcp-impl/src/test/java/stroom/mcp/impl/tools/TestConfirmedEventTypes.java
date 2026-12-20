@@ -73,7 +73,7 @@ class TestConfirmedEventTypes {
 
     @Test
     void anEventTypeWhoseRecordsGoToTheUnknownCatchAllIsLost() {
-        // From the chat 163 review: the logoffs went into the rule for the rest, written as Unknown.
+        // The logoffs must not go into the rule for the rest, written as Unknown.
         final TranslationMapping mapping = mapping("""
                 [{"name": "logon", "when": [{"field": "action", "equals": "login"}],
                   "fields": [{"path": "EventDetail/Authenticate/Action", "value": "Logon"}]},
@@ -96,7 +96,7 @@ class TestConfirmedEventTypes {
 
     @Test
     void anEventTypeWrittenWithAnotherActionOrTypeIdIsLost() {
-        // From the chat 163 review: an event type confirmed as Action Other became Logon.
+        // An event type confirmed as Action Other must not become Logon.
         final TranslationMapping mapping = mapping("""
                 [{"name": "logon", "when": [{"field": "action", "equals": "login"}],
                   "fields": [{"path": "EventDetail/TypeId", "value": "Authenticate-Logon"},
@@ -114,8 +114,7 @@ class TestConfirmedEventTypes {
 
     @Test
     void anEventTypeConfirmedWithAnActionTheSchemaDoesNotAllowIsNotLostToAnAllowedOne() {
-        // Seen in the agent eval (case 60): "Add member to role" confirmed as an Authorise Action, which takes only
-        // Request or Modify.
+        // "Add member to role" confirmed as an Authorise Action, which takes only Request or Modify.
         final TranslationMapping modify = mapping("""
                 [{"name": "role", "when": [{"field": "action", "equals": "login"}],
                   "fields": [{"path": "EventDetail/Authorise/Action", "value": "Modify"}]}]""");
@@ -192,8 +191,8 @@ class TestConfirmedEventTypes {
 
     @Test
     void recordsOfSourceTypesOutsideAGroupBuildsScopeAreNotCompared() {
-        // Seen (eval 58): a group build of PegaIntegration alone was asked, five to eight times, to keep or follow
-        // what the user confirmed for PegaDB and the other source types parked for later builds.
+        // A group build of PegaIntegration alone must not be asked, again and again, to keep or follow what the user
+        // confirmed for PegaDB and the other source types parked for later builds.
         final List<Object> records = List.of(
                 Map.of("sourcetype", "PegaDB", "action", "query"),
                 Map.of("sourcetype", "PegaDB", "action", "query"),
@@ -239,7 +238,7 @@ class TestConfirmedEventTypes {
 
     @Test
     void aDroppedEventTypeAnEventsRuleDropsIsNotWarnedOf() {
-        // Seen in testing: records taken by an events rule with drop: true were said to be translated by it.
+        // Records taken by an events rule with drop: true must not be said to be translated by it.
         final TranslationMapping dropped = mapping("""
                 [{"name": "logon", "when": [{"field": "action", "equals": "login"}],
                   "fields": [{"path": "EventDetail/Authenticate/Action", "value": "Logon"}]},

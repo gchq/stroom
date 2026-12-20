@@ -37,7 +37,7 @@ class TestEventsFile {
 
     @Test
     void anXml11EventHoldingAFormFeedReferenceIsKeptAsXml() {
-        // Seen in chat 181: the event was written as escaped text (&amp;#xc;), so no grep for &#xc; found it.
+        // The event must not be written as escaped text (&amp;#xc;), or no grep for &#xc; finds it.
         final String element = EventsFile.element(73288, 219, HEADER
                                                               + "<Event><Data Value=\"a&#xc;b\">x&#x7;y&#x1b;z</Data>"
                                                               + "</Event>" + FOOTER);

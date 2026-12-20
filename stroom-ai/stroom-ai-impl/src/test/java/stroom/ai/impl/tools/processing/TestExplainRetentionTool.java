@@ -106,7 +106,7 @@ class TestExplainRetentionTool {
 
     @Test
     void theBehaviourSaysRetentionIsByAgeAndNeverBySpace() {
-        // Seen: asked what happens when the data volumes fill, the agent said Stroom deletes the oldest streams.
+        // Asked what happens when the data volumes fill, the agent must not say Stroom deletes the oldest streams.
         managePolicies(false);
 
         final String behaviour = String.valueOf(run("{}").get("behaviour"));

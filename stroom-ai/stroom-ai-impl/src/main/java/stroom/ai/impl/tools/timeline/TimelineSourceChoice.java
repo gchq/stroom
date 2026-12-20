@@ -191,10 +191,10 @@ class TimelineSourceChoice {
         return choose(request, context, toolName, from, to, attached(context), from, to);
     }
 
-    /// Asks the user which sources to read, the attached table's query or dashboard's sources first; where they
-    /// can't be asked, takes those attached, else all supported. A table's time range is the period only where its
-    /// query is what is read (decided by the user 2026-11-28): the other choices, and the check of every supported
-    /// index, are over the call's period (at any time where it gives none).
+    /// Asks the user which sources to read, the attached table's query or dashboard's sources first; where they can't
+    /// be asked, takes those attached, else all supported. A table's time range is the period only where its query is
+    /// what is read: the other choices, and the check of every supported index, are over the call's period (at any time
+    /// where it gives none).
     ///
     /// @param request   The call.
     /// @param context   The call's context.
@@ -258,8 +258,7 @@ class TimelineSourceChoice {
         final Map<String, Object> properties = new LinkedHashMap<>();
         properties.put(CHOICE, Map.of("type", "string", "title", "Which data sources?", "enum", choices,
                 "default", choices.getFirst()));
-        // Shown only by the last choice (decided by the user 2026-12-18: never a box standing alone under the
-        // options).
+        // Shown only by the last choice (never a box standing alone under the options).
         properties.put(OTHER, Map.of("type", "string", "title", "Other: which, in your words",
                 "description", "e.g. web proxy logs and Windows events", FormPlaceholders.KEY,
                 "The data sources, in your words", TYPED_FOR, Map.of("field", CHOICE, "options",
@@ -372,9 +371,9 @@ class TimelineSourceChoice {
     }
 
     /// The sources the user chose in a form earlier in the chat, for a later call naming none, so they aren't asked
-    /// again (chat 202, 2026-11-30): all supported, checked again over this call's period; those their words named,
-    /// as they confirmed them; or those of the attachment, while it still gives them. Never asked where no form can
-    /// ask: the caller takes the usual way.
+    /// again: all supported, checked again over this call's period; those their words named, as they confirmed them; or
+    /// those of the attachment, while it still gives them. Never asked where no form can ask: the caller takes the
+    /// usual way.
     ///
     /// @param earlier  The user's earlier answer.
     /// @param context  The call's context.

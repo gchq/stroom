@@ -39,10 +39,9 @@ import java.util.Set;
 /// where the build's documents go in a folder named for the feed in it, its role subfolders (Events, Indexing ...)
 /// below, never shared role folders directly under a parent holding other sources.
 ///
-/// Seen in chat 177: the Azure audit feed sat directly in `/Feeds`, its siblings (Netskope, Delinea SecretServer)
-/// each in a folder of their own; the registry and modules went to `/Feeds/Azure-Audit-V1.0-EVENTS`, but the
-/// group's output feed and the source notes to `/Feeds` itself and the pipelines, XSLTs and index to `/Feeds/Events`
-/// and `/Feeds/Indexing`, role folders shared by every source.
+/// Without this, a feed sitting directly in `/Feeds`, its siblings each in a folder of their own, has its registry and
+/// modules put in a folder named for it, but the group's output feed and the source notes in `/Feeds` itself, and the
+/// pipelines, XSLTs and index in `/Feeds/Events` and `/Feeds/Indexing`, role folders shared by every source.
 final class SourceFolders {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SourceFolders.class);

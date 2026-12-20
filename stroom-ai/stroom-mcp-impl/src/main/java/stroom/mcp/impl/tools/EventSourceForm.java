@@ -45,17 +45,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/// The EventSource values asked in one form at draft time (decided by the user 2026-12-11): each element below
-/// EventSource that a single header or record field can mean, asked once, its row holding every candidate for it
-/// (the record fields the draft writes at it, the stream meta headers the agent matched to it, the value the user
-/// gave), and a row only where there is a real choice. The tool matches no header to an element: the agent proposes
-/// that ([#HEADERS_ARG]), told how by [#MATCHING_HINT].
+/// The EventSource values asked in one form at draft time: each element below EventSource that a single header or
+/// record field can mean, asked once, its row holding every candidate for it (the record fields the draft writes at it,
+/// the stream meta headers the agent matched to it, the value the user gave), and a row only where there is a real
+/// choice. The tool matches no header to an element: the agent proposes that ([#HEADERS_ARG]), told how by
+/// [#MATCHING_HINT].
 ///
-/// A required element's row asks its fallback too, the value written where its source is empty (decided by the user
-/// 2026-12-13, in place of a fallback asked at the save from what stepping found): where the sample shows a record
-/// field it reads isn't always filled, and always where it reads a header (parts can differ). A fixed value needs
-/// none. The row's options pair the source with a fallback the tool can soundly propose ([#plan]), and the typed text
-/// beside a source is its fallback; nothing is written without the user's choice.
+/// A required element's row asks its fallback too, the value written where its source is empty: where the sample shows
+/// a record field it reads isn't always filled, and always where it reads a header (parts can differ). A fixed value
+/// needs none. The row's options pair the source with a fallback the tool can soundly propose ([#plan]), and the typed
+/// text beside a source is its fallback; nothing is written without the user's choice.
 final class EventSourceForm {
 
     /// The agent's proposal of which element each header fills.
@@ -64,40 +63,39 @@ final class EventSourceForm {
     static final String CHOICES_ARG = "event_source_choices";
     /// Where the answers are kept: the build's record (a draft choice) and an aggregated feed's registry.
     static final String KEPT_KEY = "event_source";
-    /// The line telling the agent how to match headers (tested on Haiku, 2026-12-11).
+    /// The line telling the agent how to match headers.
     static final String MATCHING_HINT = "Device is the device where the event happened: a header naming another "
                                         + "party (a client, user or server) is not it. Pick the element its value "
                                         + "fits, e.g. an IP address goes to IPAddress whatever the key says.";
-    /// The agent's suggested values for the required elements the data can't fill (decided by the user 2026-12-14).
+    /// The agent's suggested values for the required elements the data can't fill.
     static final String PROPOSALS_ARG = "event_source_proposals";
     /// The end of each group's form's message ([#intro(String)]): a suggested value said to be a guess, with no
-    /// "assistant" named (decided by the user 2026-12-17, seen in chat 234).
+    /// "assistant" named.
     static final String INTRO = "comes from. The first option of each is proposed; choose another, or type one. A "
                                 + "suggested value is a guess, not read from the data. A header is read from each "
                                 + "part's metadata, so parts may differ.";
     /// The option taking the typed value.
     static final String OTHER = "Another value";
-    /// The option of a group's System/Name naming each of its source types, in a form of its own after the System
-    /// form ([#NAMES_EACH_INTRO], decided by the user 2026-12-16).
+    /// The option of a group's System/Name naming each of its source types, in a form of its own after the System form
+    /// ([#NAMES_EACH_INTRO]).
     static final String EACH_SOURCE_TYPE = "A name for each source type";
     /// The form of each source type's System/Name, as its title and a form put aside name it.
     static final String NAMES_EACH = "System/Name for each source type";
-    /// The message of the form of each source type's System/Name: its own wording, not its title's (decided by the
-    /// user 2026-12-17).
+    /// The message of the form of each source type's System/Name: its own wording, not its title's.
     static final String NAMES_EACH_INTRO = "What should each source type's events give as the name of their system, "
                                            + "in EventSource/System/Name? Choose the suggested name, or type another.";
     // How a source type's System/Name question's element starts.
     private static final String PER_TYPE = "System/Name for ";
     /// The optional values' form's title.
     static final String OPTIONAL_FORM_TITLE = "EventSource optional values";
-    /// The optional values' form's message, in words of its own (decided by the user 2026-12-17).
+    /// The optional values' form's message, in words of its own.
     static final String OPTIONAL_INTRO = "Should the events also carry the EventSource values in the table above?";
     /// Its option keeping them all to be changed, typed.
     static final String CHANGE_SOME = "Change some";
     /// Its option leaving them all out.
     static final String LEAVE_ALL = "Leave them all out";
-    /// An optional value's fallback question's option writing nothing where its source is missing (decided by the
-    /// user 2026-12-17, seen in chat 238): the element left out there, as before.
+    /// An optional value's fallback question's option writing nothing where its source is missing: the element left out
+    /// there.
     static final String NO_FALLBACK = "No value where it is missing";
     /// An optional value's fallback question's option taking a value typed for where its source is missing.
     static final String TYPE_FALLBACK = "Type a value for where it is missing";
@@ -112,7 +110,7 @@ final class EventSourceForm {
     static final String FIELD = "field:";
     static final String META = "meta:";
     /// How an answer's standardised values start, kept before its sources: `written:{"<variant>": "<value>"}|`
-    /// (decided by the user 2026-12-17, [EventSourceStandard]).
+    /// ([EventSourceStandard]).
     static final String WRITTEN = "written:";
 
     static final String SYSTEM_NAME = "System/Name";
@@ -137,8 +135,8 @@ final class EventSourceForm {
     private static final String SAMPLED_RECORDS = " sampled records";
     // A stream meta header's read, as a mapping keeps a `meta` entry.
     private static final Pattern HEADER_READ = Pattern.compile("stroom:meta\\('([^']+)'\\)");
-    // The most of a value an option shows: whole for any real value, as the paged forms' options wrap (the user,
-    // 2026-12-14: options must not truncate).
+    // The most of a value an option shows: whole for any real value, as the paged forms' options wrap (options must not
+    // truncate).
     private static final int VALUE_CHARS = 120;
     // The most of a value an option's label shows.
     private static final int LABEL_VALUE_CHARS = 40;
@@ -201,7 +199,7 @@ final class EventSourceForm {
     /// leaf (e.g. `System/Name`) in a row of its own; a required element none of whose children is required (e.g.
     /// `Device`, any one of whose values will do) in the row of its first candidate child (`Device/HostName`), its
     /// candidate leaf children (`Device/HostName`, `Device/IPAddress`, ...) the values that fill it: never one deeper
-    /// (`Device/Location/Site`), which says where the device is, not which it is (decided by the user 2026-12-16).
+    /// (`Device/Location/Site`), which says where the device is, not which it is.
     ///
     /// @param schema The build's event-logging schema, or null where it can't be read.
     /// @return The required elements a row can ask, in the schema's order; none where there is no schema.
@@ -496,8 +494,8 @@ final class EventSourceForm {
         return groupNameRow(null, proposed, sourceTypes);
     }
 
-    /// As [#groupNameRow(String, List)], the name the draft was given (the agent's) first, as suggested (decided by the
-    /// user 2026-12-14): the form's default, unless the agent suggested each source type's own name.
+    /// As [#groupNameRow(String, List)], the name the draft was given (the agent's) first, as suggested: the form's
+    /// default, unless the agent suggested each source type's own name.
     ///
     /// @param drafted     The row the plan asks System/Name in ([#plan]), whose suggested name is offered first, or
     ///                    null.
@@ -518,10 +516,10 @@ final class EventSourceForm {
         return new Row(SYSTEM_NAME, List.copyOf(options), "Type the group's name");
     }
 
-    /// A group's System/Name row as the System form asks it (decided by the user 2026-12-16): [#EACH_SOURCE_TYPE]
-    /// first, the default, where the agent suggested each source type's own name; else after the row's names and
-    /// before another value, which comes first where the row has no name to offer, so a name for each is never the
-    /// default unsuggested. Its note says what the next form names each source type ([#eachNote]).
+    /// A group's System/Name row as the System form asks it: [#EACH_SOURCE_TYPE] first, the default, where the agent
+    /// suggested each source type's own name; else after the row's names and before another value, which comes first
+    /// where the row has no name to offer, so a name for each is never the default unsuggested. Its note says what the
+    /// next form names each source type ([#eachNote]).
     ///
     /// @param row      The group's System/Name row, its options final.
     /// @param typeRows The rows of each source type's System/Name ([#typeRows]), in the group's order.
@@ -542,10 +540,9 @@ final class EventSourceForm {
         return row.withOptions(options);
     }
 
-    // The note of [#EACH_SOURCE_TYPE] (decided by the user 2026-12-16, seen in chat 225): each source type's suggested
-    // name, in the group's order (`db → 'Acme DB', web → (typed in the next form)`); with none suggested, the source
-    // types the next form names. Where the next form offers the records' own names, the note says so (seen in chat
-    // 229).
+    // The note of [#EACH_SOURCE_TYPE]: each source type's suggested name, in the group's order (`db → 'Acme DB', web →
+    // (typed in the next form)`); with none suggested, the source types the next form names. Where the next form offers
+    // the records' own names, the note says so.
     private static String eachNote(final List<Row> typeRows) {
         final List<String> types = typeRows.stream().map(EventSourceForm::typeOf).toList();
         final boolean anySuggested = typeRows.stream()
@@ -588,9 +585,8 @@ final class EventSourceForm {
     }
 
     /// The System/Name of each source type of a group, a question each in a form of its own, asked where
-    /// [#EACH_SOURCE_TYPE] was chosen (decided by the user 2026-12-16): the agent's suggested name first, where it
-    /// suggested one, then the source type's value as the records write it (unless the same as the suggestion), then
-    /// another value, typed.
+    /// [#EACH_SOURCE_TYPE] was chosen: the agent's suggested name first, where it suggested one, then the source type's
+    /// value as the records write it (unless the same as the suggestion), then another value, typed.
     ///
     /// @param sourceTypes The group's source types, in order.
     /// @param suggested   The agent's suggested name of each, by source type.
@@ -607,8 +603,7 @@ final class EventSourceForm {
                 options.add(new Option("'" + cut(name) + "'" + SUGGESTED, new Answer(null, null, name.strip()), null,
                         null, true));
             }
-            // Seen in chat 229 (decided by the user 2026-12-16): with nothing suggested, a tab offered only another
-            // value.
+            // With nothing suggested, a tab would otherwise offer only another value.
             final String own = written.get(type);
             if (NullSafe.isNonBlankString(own) && (name == null || !own.strip().equals(name.strip()))) {
                 options.add(new Option("'" + cut(own) + "'" + AS_WRITTEN, new Answer(null, null, own.strip())));
@@ -654,8 +649,8 @@ final class EventSourceForm {
                 : element.substring(0, slash);
     }
 
-    /// A group's form's message: its own wording, not its title's, though it names the group, as an MCP client
-    /// shows no title (decided by the user 2026-12-17).
+    /// A group's form's message: its own wording, not its title's, though it names the group, as an MCP client shows no
+    /// title.
     ///
     /// @param group The group, e.g. `System`.
     /// @return A group's form's message, e.g. `Choose where each required System value of the events' EventSource
@@ -664,8 +659,8 @@ final class EventSourceForm {
         return "Choose where each required " + group + " value of the events' EventSource " + INTRO;
     }
 
-    /// Says up front that a set's values can't all be left out (decided by the user 2026-12-20: in chat 246 the Device
-    /// form gave no warning, the rule only said once every value was left out).
+    /// Says up front that a set's values can't all be left out (otherwise the rule is only said once every value is
+    /// left out).
     ///
     /// @param sets The sets of values the form asks, at least one of each needed, e.g. `Device`.
     /// @return A sentence for the form's message, e.g. ` Keep at least one Device value.`, or "" with none.
@@ -675,8 +670,8 @@ final class EventSourceForm {
                 : " Keep at least one " + String.join(" and one ", sets) + " value.";
     }
 
-    /// @param form The form, e.g. `System` or [#NAMES_EACH]. No "n of m": a choice can add a form, so the count
-    ///             changed as the user went (seen in chat 234; decided by the user 2026-12-17).
+    /// @param form The form, e.g. `System` or [#NAMES_EACH]. No "n of m": a choice can add a form, so the count would
+    ///             change as the user went.
     /// @return An EventSource form's title, e.g. `EventSource System`.
     static String title(final String form) {
         return "EventSource " + form;
@@ -765,9 +760,9 @@ final class EventSourceForm {
         return out;
     }
 
-    /// The agent's suggested values for the required elements ([#PROPOSALS_ARG]), each checked against the sample
-    /// (decided by the user 2026-12-14): a record field some sampled record fills, a header a sample part carries, a
-    /// value that is no placeholder. What the sample shows of a field is said with the agent's reason.
+    /// The agent's suggested values for the required elements ([#PROPOSALS_ARG]), each checked against the sample: a
+    /// record field some sampled record fills, a header a sample part carries, a value that is no placeholder. What the
+    /// sample shows of a field is said with the agent's reason.
     ///
     /// @param given      The argument: each element to a source (in [#CHOICES_ARG]'s form), an object of its
     ///                   `source` and `why`, or a list of them.
@@ -861,9 +856,9 @@ final class EventSourceForm {
         return new Proposals(byRow, namesEach);
     }
 
-    // The element a suggestion for a set naming none of its values (Device) fills: a plain value its Name (seen in
-    // chat 231: "Microsoft 365" was placed at Device/HostName though the agent's reason said Device/Name; decided by
-    // the user 2026-12-16), a record field or header its first value (Device/HostName), as before.
+    // The element a suggestion for a set naming none of its values (Device) fills: a plain value its Name (so
+    // "Microsoft 365" goes at Device/Name, not Device/HostName, as the agent's reason says), a record field or header
+    // its first value (Device/HostName).
     private static String unnamedAt(final Required owner, final Answer answer) {
         final String name = owner.element() + "/Name";
         return answer.field() == null && answer.header() == null && isChild(owner, name)
@@ -871,11 +866,11 @@ final class EventSourceForm {
                 : owner.row();
     }
 
-    /// Refuses an EventSource value given as JSON (decided by the user 2026-12-16; seen in Haiku eval 156: each source
-    /// type's System/Name suggested as a string holding a JSON object was offered as one System/Name and chosen, so
-    /// the JSON text would have been every event's System/Name). A JSON object or array, or a string that is one
-    /// (it starts with `{` or `[` and parses), is never one value: a plain value, `field:<name>` or `meta:<Header>`
-    /// is unaffected, as is one starting with a bracket that isn't JSON.
+    /// Refuses an EventSource value given as JSON (otherwise each source type's System/Name suggested as a string
+    /// holding a JSON object is offered as one System/Name and, once chosen, the JSON text is every event's
+    /// System/Name). A JSON object or array, or a string that is one (it starts with `{` or `[` and parses), is never
+    /// one value: a plain value, `field:<name>` or `meta:<Header>` is unaffected, as is one starting with a bracket
+    /// that isn't JSON.
     ///
     /// @param element   The EventSource element it is given for, e.g. `System/Name`.
     /// @param given     The source as given: text, or a JSON value.
@@ -983,9 +978,9 @@ final class EventSourceForm {
                 lacking(answer, headers, fill), headerShown(answer, headers), shown(answer, headers, fill));
     }
 
-    // A suggestion of a header alone labelled as the row's own header options are ([#headerLabel]: its values, and
-    // the parts carrying it where some lack it); null for any other (chat 240, 2026-12-18: meta:Version, missing from
-    // 1 of 15 parts, was offered as "Header 'Version'", unlike the Environment header's option beside it).
+    // A suggestion of a header alone labelled as the row's own header options are ([#headerLabel]: its values, and the
+    // parts carrying it where some lack it); null for any other (so meta:Version, missing from 1 of 15 parts, isn't
+    // offered as just "Header 'Version'", unlike the Environment header's option beside it).
     private static String headerShown(final Answer answer, final EventSourceHeaders.Headers headers) {
         if (answer.header() == null || answer.field() != null || answer.value() != null) {
             return null;
@@ -1085,19 +1080,19 @@ final class EventSourceForm {
                 SampleFill.NONE);
     }
 
-    /// The rows to ask, and what is settled without asking, as [#plan(Map, List, EventSourceHeaders.Headers, Map,
-    /// Map, Map, Set)] works them out, with headers no element is matched to offered on every row asked (after its
-    /// own options, a header never its proposal): the save's form where the draft's step was never finished, with
-    /// no proposal of the agent's to match them (decided by the user 2026-12-12).
+    /// The rows to ask, and what is settled without asking, as [#plan(Map, List, EventSourceHeaders.Headers, Map, Map,
+    /// Map, Set)] works them out, with headers no element is matched to offered on every row asked (after its own
+    /// options, a header never its proposal): the save's form where the draft's step was never finished, with no
+    /// proposal of the agent's to match them.
     ///
-    /// A required element's row asks its fallback too (decided by the user 2026-12-13): where a record field it reads
-    /// is empty in some sampled records (an element whose row would otherwise not be asked is asked then), and always
-    /// where it reads a header, as parts can differ; for a required element any one of whose children will do
-    /// (Device), in the row of its first child read from a source, a record counting as empty only where every source
-    /// read below it is. Its options pair a source with the fallback proposed, first: another source of the row that
-    /// is filled in every sampled record where that source is empty (`any_of`, or a field else a header), else the one
-    /// value the source holds in every sampled record or part that holds it; else none is proposed, and the row asks
-    /// plainly. Nothing is proposed from a field's name.
+    /// A required element's row asks its fallback too: where a record field it reads is empty in some sampled records
+    /// (an element whose row would otherwise not be asked is asked then), and always where it reads a header, as parts
+    /// can differ; for a required element any one of whose children will do (Device), in the row of its first child
+    /// read from a source, a record counting as empty only where every source read below it is. Its options pair a
+    /// source with the fallback proposed, first: another source of the row that is filled in every sampled record where
+    /// that source is empty (`any_of`, or a field else a header), else the one value the source holds in every sampled
+    /// record or part that holds it; else none is proposed, and the row asks plainly. Nothing is proposed from a
+    /// field's name.
     ///
     /// @param mapping    The mapping (its `common` entries read).
     /// @param candidates The candidate elements ([#candidates]).
@@ -1127,8 +1122,7 @@ final class EventSourceForm {
 
     /// As [#plan(Map, List, EventSourceHeaders.Headers, Map, Map, Map, Set, List, List, SampleFill)], the elements
     /// given asked too where nothing else would ask them (one record field filling them, say): the agent's choices
-    /// given before their form was shown, which are pre-selected in it rather than settled (decided by the user
-    /// 2026-12-16).
+    /// given before their form was shown, which are pre-selected in it rather than settled.
     ///
     /// @param mapping    The mapping (its `common` entries read).
     /// @param candidates The candidate elements ([#candidates]).
@@ -1168,8 +1162,8 @@ final class EventSourceForm {
         // The required elements whose fallback a row asks already.
         final Set<String> fallbackAsked = new LinkedHashSet<>();
         for (final String element : candidates) {
-            // Written by the site's shared template, which the generator can't override (an entry below a shared
-            // call is written twice): never asked, nor an answer kept for it settled (decided by the user 2026-12-12).
+            // Written by the site's shared template, which the generator can't override (an entry below a shared call
+            // is written twice): never asked, nor an answer kept for it settled.
             if (sharedAt.stream().anyMatch(at -> writesAt(at, element))) {
                 continue;
             }
@@ -1197,8 +1191,8 @@ final class EventSourceForm {
             final int count = sources.size() + theirs.size() + (NullSafe.isBlankString(givenValue)
                     ? 0
                     : 1);
-            // A System/Name given (the draft's system_name, the agent's word) is asked too, never settled unasked
-            // (decided by the user 2026-12-14): offered as suggested, for the user to confirm or change.
+            // A System/Name given (the draft's system_name, the agent's word) is asked too, never settled unasked:
+            // offered as suggested, for the user to confirm or change.
             final boolean asked = count > 1
                                   || !theirs.isEmpty()
                                   || fallback != null
@@ -1209,8 +1203,8 @@ final class EventSourceForm {
                                   || setsUnheld.contains(element);
             final boolean child = required.stream().anyMatch(one -> isChild(one, element));
             if (child && (!sources.isEmpty() || !theirs.isEmpty())) {
-                // A child of a set at least one of whose children will do (Device): its own question where the set
-                // is asked and the data fill it well (decided by the user 2026-12-14).
+                // A child of a set at least one of whose children will do (Device): its own question where the set is
+                // asked and the data fill it well.
                 childRows.put(element, new ChildRow(row(element, sources, theirs, offered, headers.parts(), givenValue,
                         drafted, fallback, isRequired(required, element), fill), filled(sources, theirs,
                         headers.parts(), fill)));
@@ -1229,12 +1223,12 @@ final class EventSourceForm {
                     fallback, isRequired(required, element), fill));
         }
         if (required.isEmpty()) {
-            // No schema to tell what is required: every row asked, as before 2026-12-14.
+            // No schema to tell what is required: every row asked.
             single.forEach((element, source) -> fromRecords.add(fromRecord(element, source)));
             return new Plan(List.copyOf(byElement.values()), settled, List.copyOf(fromRecords), List.of());
         }
-        // Decided by the user 2026-12-14: the form asks only the required elements; the others found are shown in a
-        // table and accepted, left out or changed as a whole.
+        // The form asks only the required elements; the others found are shown in a table and accepted, left out or
+        // changed as a whole.
         final List<Extra> optional = new ArrayList<>();
         for (final Required one : required) {
             if (one.isLeaf()) {
@@ -1311,9 +1305,9 @@ final class EventSourceForm {
     }
 
     // The rows of the required elements any one of whose children will do (Device) none of whose children the mapping
-    // writes, a header is matched to or an answer is kept for: a value deeper below the set (Device/Location/Site)
-    // is not one of them (decided by the user 2026-12-16; seen in Haiku eval 156, where a header matched to
-    // Device/Location/Site left Device unasked). Where there is no schema to tell, Device's direct children.
+    // writes, a header is matched to or an answer is kept for: a value deeper below the set (Device/Location/Site) is
+    // not one of them, as a header matched to Device/Location/Site would otherwise leave Device unasked. Where there is
+    // no schema to tell, Device's direct children.
     private static Set<String> setRowsUnheld(final List<String> candidates,
                                              final List<Required> required,
                                              final List<Map<String, Object>> common,
@@ -1378,10 +1372,10 @@ final class EventSourceForm {
         return best;
     }
 
-    /// The question of a set at least one of whose children will do (Device) for values the data can't give well:
-    /// the options given (each saying the child it fills), then one other value, typed, with a choice of which child
-    /// it is beside the typed box, the set's first child proposed (decided by the user 2026-12-14, in place of an
-    /// option typing a value for each child: seen in eval 56, five of them).
+    /// The question of a set at least one of whose children will do (Device) for values the data can't give well: the
+    /// options given (each saying the child it fills), then one other value, typed, with a choice of which child it is
+    /// beside the typed box, the set's first child proposed (rather than an option typing a value for each child, five
+    /// of them for Device).
     ///
     /// @param one        The set.
     /// @param candidates The candidate elements ([#candidates]).
@@ -1431,8 +1425,7 @@ final class EventSourceForm {
     /// @param one     A required element.
     /// @param element An element below EventSource.
     /// @return True where the element is one of the children that fill a required element any one of whose children
-    /// will do (e.g. Device/Name of Device); a deeper one (Device/Location/Site) never fills it (decided by the user
-    /// 2026-12-16, seen in Haiku eval 156).
+    /// will do (e.g. Device/Name of Device); a deeper one (Device/Location/Site) never fills it.
     static boolean isChild(final Required one, final String element) {
         return one.children().contains(element);
     }
@@ -1672,7 +1665,7 @@ final class EventSourceForm {
             options.add(headerOption(header, parts, fallback, required));
         }
         if (fallback != null && SYSTEM_NAME.equals(element)) {
-            // The draft's system_name: the agent's, so suggested (decided by the user 2026-12-14).
+            // The draft's system_name: the agent's, so suggested.
             options.add(new Option("'" + cut(fallback) + "'" + SUGGESTED, new Answer(null, null, fallback), null,
                     null, true));
         } else if (fallback != null) {
@@ -1685,9 +1678,9 @@ final class EventSourceForm {
                 continue;
             }
             if (options.isEmpty()) {
-                // A row offering only headers no element was matched to (at the save): another value, typed, its
-                // first option, so a header is never taken unchosen (decided by the user 2026-12-16, in place of a
-                // "No header" option that showed no typed box).
+                // A row offering only headers no element was matched to (at the save): another value, typed, its first
+                // option, so a header is never taken unchosen (not a "No header" option, which would show no typed
+                // box).
                 options.add(new Option(OTHER, null));
             }
             final boolean lacks = header.parts() < parts;
@@ -1715,9 +1708,8 @@ final class EventSourceForm {
                         : null);
     }
 
-    /// A header's option's label, short (decided by the user 2026-12-17: option labels about 80 characters at most,
-    /// each value's parts shown in the chat before the form, [#sourcesTable]): its one value, or how many and the
-    /// first, and the parts carrying it where some lack it.
+    /// A header's option's label, short (about 80 characters at most, each value's parts shown in the chat before the
+    /// form, [#sourcesTable]): its one value, or how many and the first, and the parts carrying it where some lack it.
     ///
     /// @param header The header.
     /// @param parts  How many parts the sample has.
@@ -1740,8 +1732,7 @@ final class EventSourceForm {
                 : text.substring(0, LABEL_VALUE_CHARS) + "...";
     }
 
-    // A row's typed box's title, in plain words (decided by the user 2026-12-14): what to type, the fallback beside a
-    // source where the row asks one.
+    // A row's typed box's title, in plain words: what to type, the fallback beside a source where the row asks one.
     private static String typedTitle(final String element, final boolean fallback, final boolean lacking) {
         final String noun = noun(element);
         if (fallback) {
@@ -1757,10 +1748,10 @@ final class EventSourceForm {
                         : "");
     }
 
-    /// The placeholder of a row's typed box ([FormPlaceholders]; decided by the user 2026-12-18, from chat 240): an
-    /// example from its options (a value given or suggested, else the first value its source shows), then what the
-    /// box is for: where it is a fallback, what it is written where (`Office 365 Management Activity API v1.0 (written
-    /// where the Version header is missing)`), else another value (`Exchange Online (another generator)`).
+    /// The placeholder of a row's typed box ([FormPlaceholders]): an example from its options (a value given or
+    /// suggested, else the first value its source shows), then what the box is for: where it is a fallback, what it is
+    /// written where (`Office 365 Management Activity API v1.0 (written where the Version header is missing)`), else
+    /// another value (`Exchange Online (another generator)`).
     ///
     /// @param row A row of the form.
     /// @return The placeholder.
@@ -1831,9 +1822,8 @@ final class EventSourceForm {
     static Map<String, String> optionalFallbacks(final List<Extra> optional,
                                                  final EventSourceHeaders.Headers headers,
                                                  final SampleFill fill) {
-        // An example from the source's own values (decided by the user 2026-12-18): its commonest, then where the
-        // fallback is written, e.g. `OFFICIAL (written where the SecurityClassification header is missing; leave empty
-        // for none)`.
+        // An example from the source's own values: its commonest, then where the fallback is written, e.g. `OFFICIAL
+        // (written where the SecurityClassification header is missing; leave empty for none)`.
         final Map<String, String> out = new LinkedHashMap<>();
         final Set<String> lacking = optionalGaps(optional, headers, fill).keySet();
         for (final Extra extra : optional) {
@@ -1878,8 +1868,8 @@ final class EventSourceForm {
     }
 
     /// @param row A row of the form.
-    /// @return Its short tab label (decided by the user 2026-12-14: forms are paged): `System/Name`, `Environment`,
-    /// `Generator`, `Device`, else its element.
+    /// @return Its short tab label (forms are paged): `System/Name`, `Environment`, `Generator`, `Device`, else its
+    /// element.
     static String title(final Row row) {
         if (isPerType(row)) {
             return typeOf(row);
@@ -1893,8 +1883,8 @@ final class EventSourceForm {
     /// @return The fuller question shown on its page, plain text: what the element is, where it is written, and what
     /// its options are based on.
     static String description(final Row row) {
-        // One or two short sentences (decided by the user 2026-12-17): what the sample shows (how well a source fills
-        // it, where it is empty) is said in the table shown before the form ([#sourcesTable]).
+        // One or two short sentences: what the sample shows (how well a source fills it, where it is empty) is said in
+        // the table shown before the form ([#sourcesTable]).
         final String typedWith = "A value typed with a source fills it where the source is empty.";
         if (row.set() != null && !row.set().equals(row.element())) {
             return "One of the " + row.set() + " values is needed. Choose how this one is filled, or leave it out."
@@ -2164,8 +2154,8 @@ final class EventSourceForm {
 
     /// @param unanswered The groups whose forms were left unanswered as one was put aside, by their short names.
     /// @param tool       The tool to call again.
-    /// @return The note saying so (decided by the user 2026-12-14): the user's message answered first, the forms left
-    /// shown when the tool is called again.
+    /// @return The note saying so: the user's message answered first, the forms left shown when the tool is called
+    /// again.
     static String putAside(final List<String> unanswered, final String tool) {
         return "The user wrote in the chat instead of answering the EventSource form; still unanswered: "
                + String.join(", ", unanswered) + ". Answer them, then, when they want the questions again, call " + tool
@@ -2208,8 +2198,8 @@ final class EventSourceForm {
     }
 
     /// @param given The argument: each element's answer as the user said it in the chat.
-    /// @return The elements given null or a blank answer: an optional value the user left out (decided by the user
-    /// 2026-12-14; blank too, as some clients drop a null).
+    /// @return The elements given null or a blank answer: an optional value the user left out (blank too, as some
+    /// clients drop a null).
     static Set<String> leftOut(final Map<String, Object> given) {
         final Set<String> out = new LinkedHashSet<>();
         NullSafe.map(given).forEach((element, answer) -> {
@@ -2234,7 +2224,7 @@ final class EventSourceForm {
         }
     }
 
-    /// The table of optional values shown in the chat before the form (decided by the user 2026-12-14).
+    /// The table of optional values shown in the chat before the form.
     ///
     /// @param optional The optional values ([Plan#optional]).
     /// @param headers  The sample parts' headers.
@@ -2243,7 +2233,7 @@ final class EventSourceForm {
     static String table(final List<Extra> optional,
                         final EventSourceHeaders.Headers headers,
                         final SampleFill fill) {
-        // A Written as column where a value is standardised (decided by the user 2026-12-17).
+        // A Written as column where a value is standardised.
         final boolean standardised = optional.stream().anyMatch(extra -> !extra.proposed().written().isEmpty());
         final StringBuilder out = new StringBuilder("Optional EventSource values found (the schema doesn't require "
                                                     + "them):\n\n| EventSource element | From | Sample values | "
@@ -2293,10 +2283,9 @@ final class EventSourceForm {
     }
 
     /// The optional values whose source some sample parts or records lack, each asked a fallback in the optional
-    /// values' form (decided by the user 2026-12-17; seen in chat 238: a classification header missing from 1 of 15
-    /// parts left 151 of one stream's 515 events without one): a header missing from some parts, or a record field
-    /// (and those tried after it) empty in some sampled records; not a value given, nor a source whose gaps can't be
-    /// told.
+    /// values' form (a classification header missing from 1 of 15 parts can leave 151 of one stream's 515 events
+    /// without one): a header missing from some parts, or a record field (and those tried after it) empty in some
+    /// sampled records; not a value given, nor a source whose gaps can't be told.
     ///
     /// @param optional The optional values ([Plan#optional]).
     /// @param headers  The sample parts' headers.
@@ -2329,13 +2318,12 @@ final class EventSourceForm {
         return out;
     }
 
-    /// What the sample shows of the required values' sources, shown in the chat before their forms (decided by the
-    /// user 2026-12-17: form wording short, the evidence said before the form, never in it). A row a source of a
-    /// value (decided by the user 2026-12-17, seen in chat 237: a header's values in one row, what it was missing
-    /// from in another, no source named): the element, the source as the forms' options name it (`Header
-    /// 'Environment'`, `Record field 'host'`, `Header 'Org', standardised`), and its values each with its count,
-    /// then where it is missing or empty, or what a standardised source writes. Why a row asks a fallback is said in
-    /// its source's row, once; how well a set's child is filled ([Row#evidence]) is what its sources' rows say.
+    /// What the sample shows of the required values' sources, shown in the chat before their forms (form wording short,
+    /// the evidence said before the form, never in it). A row a source of a value (not a header's values in one row and
+    /// what it is missing from in another, no source named): the element, the source as the forms' options name it
+    /// (`Header 'Environment'`, `Record field 'host'`, `Header 'Org', standardised`), and its values each with its
+    /// count, then where it is missing or empty, or what a standardised source writes. Why a row asks a fallback is
+    /// said in its source's row, once; how well a set's child is filled ([Row#evidence]) is what its sources' rows say.
     ///
     /// @param rows The rows asked.
     /// @return The table, Markdown, with a heading line; empty where there is nothing to show.
@@ -2400,9 +2388,9 @@ final class EventSourceForm {
                 : source;
     }
 
-    /// The table shown before the forms for a client over /mcp ([EventSourceAnswers#showing]): what the sample shows
-    /// of the required values' sources, always (decided by the user 2026-12-17: every form's detail shown first, as
-    /// in Stroom AI's chat), and the optional values' table where their form is asked.
+    /// The table shown before the forms for a client over /mcp ([EventSourceAnswers#showing]): what the sample shows of
+    /// the required values' sources, always (every form's detail shown first, as in Stroom AI's chat), and the optional
+    /// values' table where their form is asked.
     ///
     /// @param rows     The rows asked.
     /// @param optional The optional values' table, or null where their form isn't asked.
@@ -2470,8 +2458,7 @@ final class EventSourceForm {
 
     /// What a standardised source writes over the sample, for the Sample values of its row in the table shown before
     /// the form ([#sourcesTable]): each value as written with its parts or records, the variants counted with their
-    /// value (chat 240, 2026-12-18: the cell said the change, "'Contoso Limited' written as 'Contoso Ltd'", not the
-    /// values).
+    /// value (the values, not the change, "'Contoso Limited' written as 'Contoso Ltd'").
     ///
     /// @param answer  The answer, its [Answer#written] the variants to their values.
     /// @param headers The sample parts' headers.
@@ -2503,8 +2490,8 @@ final class EventSourceForm {
     }
 
     /// The values a standardised source writes over the sample, for an optional value's Written as column ([#table]):
-    /// each value the sample holds as written, once, in the sample's order (chat 240, 2026-12-18: "'Contoso Ltd'
-    /// written as 'Contoso Limited'" doubled the column's name).
+    /// each value the sample holds as written, once, in the sample's order (not "'Contoso Ltd' written as 'Contoso
+    /// Limited'", which doubles the column's name).
     ///
     /// @param answer  The answer, its [Answer#written] the variants to their values.
     /// @param headers The sample parts' headers.
@@ -2606,12 +2593,11 @@ final class EventSourceForm {
             this(field, header, value, List.of());
         }
 
-        /// Reads an answer as [#CHOICES_ARG] gives it: `field:<name>` (more than one tried in turn),
-        /// `meta:<Header>` or a value, joined with `|` in the order tried (fields before a header), a last plain value
-        /// the fallback. A name may be quoted (`field:"a|b"`, `meta:"x"`), so it can hold `|` (decided by the user
-        /// 2026-12-13): inside the quotes `\"` is a quote and `\\` a backslash, and nothing else is special. An
-        /// unquoted part is read without the white space at its ends; a field's name is then normalised as the tools
-        /// name a record's fields ([FieldNames]).
+        /// Reads an answer as [#CHOICES_ARG] gives it: `field:<name>` (more than one tried in turn), `meta:<Header>` or
+        /// a value, joined with `|` in the order tried (fields before a header), a last plain value the fallback. A
+        /// name may be quoted (`field:"a|b"`, `meta:"x"`), so it can hold `|`: inside the quotes `\"` is a quote and
+        /// `\\` a backslash, and nothing else is special. An unquoted part is read without the white space at its ends;
+        /// a field's name is then normalised as the tools name a record's fields ([FieldNames]).
         ///
         /// @param text The answer.
         /// @return It read.
@@ -2776,7 +2762,7 @@ final class EventSourceForm {
                 entry.put("default", value);
             }
             if (!written.isEmpty()) {
-                // The variants written as their value, every other value as read (decided by the user 2026-12-17).
+                // The variants written as their value, every other value as read.
                 entry.put("map", new LinkedHashMap<>(written));
                 entry.put("keep_unmapped", true);
             }
@@ -2909,10 +2895,9 @@ final class EventSourceForm {
                             : typedAt);
         }
 
-        /// @return The options showing the typed box as well as [#other]: those whose typed text is their fallback
-        /// (a header, or a record field in a row asking a fallback). One already carrying its fallback (e.g. `Header
-        /// 'Environment', else 'Production'`) doesn't, where the row offers its source alone to type another beside
-        /// (decided by the user 2026-12-16, seen in chat 229).
+        /// @return The options showing the typed box as well as [#other]: those whose typed text is their fallback (a
+        /// header, or a record field in a row asking a fallback). One already carrying its fallback (e.g. `Header
+        /// 'Environment', else 'Production'`) doesn't, where the row offers its source alone to type another beside.
         List<String> revealing() {
             return options.stream()
                     .filter(option -> option.answer() != null
@@ -2925,8 +2910,8 @@ final class EventSourceForm {
 
         /// @return The options showing the typed box ([#revealing]) whose source some parts or sampled records lack,
         /// for a required value, by label: what typing no fallback leaves without a value (e.g. `leaves 1 part without
-        /// a value`). Their fallback is required (decided by the user 2026-12-16; seen in chat 231: a header missing
-        /// from 1 of 15 parts accepted with its fallback blank). One carrying its own fallback isn't among them.
+        /// a value`). Their fallback is required (otherwise a header missing from 1 of 15 parts could be accepted with
+        /// its fallback blank). One carrying its own fallback isn't among them.
         Map<String, String> fallbacksNeeded() {
             final List<String> revealing = revealing();
             final Map<String, String> out = new LinkedHashMap<>();
@@ -2965,8 +2950,8 @@ final class EventSourceForm {
 
         /// @param chosen The agent's choice ([#CHOICES_ARG]) given before the row's form was shown, as a suggestion
         ///               of the element it fills.
-        /// @return The row with it first, its default (decided by the user 2026-12-16): labelled as the agent's
-        /// suggestions are ([#withProposals]), or the row's option giving the same answer moved first.
+        /// @return The row with it first, its default: labelled as the agent's suggestions are ([#withProposals]), or
+        /// the row's option giving the same answer moved first.
         Row withFirst(final Proposal chosen) {
             final boolean child = !chosen.element().equals(element);
             final List<Option> out = new ArrayList<>(options);
@@ -3018,7 +3003,7 @@ final class EventSourceForm {
         }
 
         // The row, its typed box titled as the fallback where an option it reveals needs one typed (a suggested header
-        // some parts lack; chat 240, 2026-12-18: titled "Type another generator", it read as another value's box).
+        // some parts lack; titled "Type another generator", it would read as another value's box).
         private Row fallbackTitled() {
             if (set != null || asksFallback() || fallbacksNeeded().isEmpty()) {
                 return this;
@@ -3229,8 +3214,8 @@ final class EventSourceForm {
     }
 
 
-    /// An EventSource element that isn't required, with what the draft found for it (decided by the user 2026-12-14):
-    /// shown in the chat's table, accepted, left out or changed as a whole, never a row of the form.
+    /// An EventSource element that isn't required, with what the draft found for it: shown in the chat's table,
+    /// accepted, left out or changed as a whole, never a row of the form.
     ///
     /// @param element     The element below EventSource.
     /// @param proposed    What accepting it writes.

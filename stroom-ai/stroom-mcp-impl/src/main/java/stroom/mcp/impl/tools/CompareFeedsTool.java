@@ -47,12 +47,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/// `compare_feeds` - for a build of two or more feeds of one source, how their surveys differ (decided by the user,
-/// 2026-11-25): the union of their shapes, each feed's differences from the others (fields or kinds of event in
-/// some only, formats, time zones) for the user to confirm, each feed's volume and dates (a dormant feed included
-/// like the others), and the rules the AGENTS docs of their folders give differently for the documents they share,
-/// each asked. The answers are kept in the build's record: each feed's zone (the translation reads each feed's times
-/// in its own), and the rule chosen for each conflict (the tools apply it). Nothing merges silently.
+/// `compare_feeds` - for a build of two or more feeds of one source, how their surveys differ: the union of their
+/// shapes, each feed's differences from the others (fields or kinds of event in some only, formats, time zones) for the
+/// user to confirm, each feed's volume and dates (a dormant feed included like the others), and the rules the AGENTS
+/// docs of their folders give differently for the documents they share, each asked. The answers are kept in the build's
+/// record: each feed's zone (the translation reads each feed's times in its own), and the rule chosen for each conflict
+/// (the tools apply it). Nothing merges silently.
 class CompareFeedsTool extends AbstractBuiltInTool {
 
     static final String NAME = "compare_feeds";
@@ -203,8 +203,7 @@ class CompareFeedsTool extends AbstractBuiltInTool {
             result.put("kept", kept);
             return plan.withNext(context, build, result);
         }
-        // The differences and the AGENTS conflicts shown before the form, its message short (decided by the user
-        // 2026-12-17: form wording short, supporting detail in the chat before the form).
+        // The differences and the AGENTS conflicts shown before the form, its message short.
         final String intro = shortIntro(build, comparison, conflicts);
         final ShownAgain.Asking asking = ToolArgs.raw(call, CONFIRM_ARG) != null
                 ? new ShownAgain.Asking(null, intro)

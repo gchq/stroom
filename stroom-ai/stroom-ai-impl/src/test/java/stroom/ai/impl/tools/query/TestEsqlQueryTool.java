@@ -115,7 +115,7 @@ class TestEsqlQueryTool {
 
     @Test
     void anIso8601DurationIsThatLongBeforeNow() {
-        // Seen in chat 190: timeFrom P30D, which Elasticsearch refused.
+        // timeFrom P30D, which Elasticsearch refuses.
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             final long before = System.currentTimeMillis();
             world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
@@ -500,9 +500,8 @@ class TestEsqlQueryTool {
 
     @Test
     void theDescriptionSaysOnlyTheFieldsStroomListsAreRead() {
-        // As a Stroom search reads them (decided by the user 2026-11-28): Stroom's Elasticsearch module keeps the
-        // query to them, and a field outside them is refused, the names suggested being Stroom's. The description
-        // says so; each result doesn't (decided by the user 2026-11-28).
+        // As a Stroom search reads them: Stroom's Elasticsearch module keeps the query to them, and a field outside
+        // them is refused, the names suggested being Stroom's. The description says so; each result doesn't.
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED)));
@@ -530,8 +529,8 @@ class TestEsqlQueryTool {
 
     @Test
     void everyResultSaysItsCountsMayIncludeStreamsTheUserCantSee() {
-        // The documents' streams aren't looked up (for speed, the user's choice): the description says so, and the
-        // result carries no note of it.
+        // The documents' streams aren't looked up (for speed): the description says so, and the result carries no note
+        // of it.
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED)));
@@ -584,8 +583,8 @@ class TestEsqlQueryTool {
 
     @Test
     void theDescriptionSteersOrderedSequencesToEqlSequence() {
-        // Seen in acceptance runs on a small model: "a clipboard copy, then PowerShell within 2 minutes" answered by
-        // joining STATS results by hand.
+        // Otherwise a small model answers "a clipboard copy, then PowerShell within 2 minutes" by joining STATS results
+        // by hand.
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             assertThat(world.builtInTools().toolMap().keySet().stream()
                     .filter(specification -> EsqlQueryTool.NAME.equals(specification.name()))
@@ -608,8 +607,8 @@ class TestEsqlQueryTool {
 
     @Test
     void describeDataSourceSteersOnePersonsActivityOverTimeToActivityTimelineWhereItIsOffered() {
-        // Seen in eval runs (cases 113 and 127): the model explored the index first, then answered a timeline
-        // question with esql_query, the only tool the footer named.
+        // Otherwise the model explores the index first, then answers a timeline question with esql_query, the only tool
+        // the footer names.
         assertThat(DescribeDataSourceTool.esqlNote("9.5.3", List.of(QueryField.createKeyword("user.name"),
                 QueryField.createLong("bytes")), "activity_timeline (timelines group)"))
                 .isEqualTo("Aggregations on this index (Elasticsearch 9.5.3): use esql_query, which Elasticsearch "
@@ -649,8 +648,8 @@ class TestEsqlQueryTool {
 
     @Test
     void fieldsTheDocListsThatTheIndexDoesntHaveAreNamed() {
-        // Left out by Stroom's Elasticsearch module and the query run again: the result names them, with no advice
-        // the user can't act on (decided by the user 2026-11-28).
+        // Left out by Stroom's Elasticsearch module and the query run again: the result names them, with no advice the
+        // user can't act on.
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             Mockito.when(world.elasticEsql().query(Mockito.any())).thenReturn(Result.builder()
                     .query("FROM test-events\n| LIMIT 2")

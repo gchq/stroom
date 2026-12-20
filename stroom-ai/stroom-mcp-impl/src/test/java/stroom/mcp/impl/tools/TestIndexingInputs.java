@@ -40,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestIndexingInputs {
 
-    // Eval case 134's StrongAuthenticationMethod, as Lane 11 writes it: a list of objects, a Data per position.
+    // StrongAuthenticationMethod as a translation writes it: a list of objects, a Data per position.
     private static final String NESTED = """
             <Events xmlns="event-logging:3"><Event><EventTime><TimeCreated>2026-11-20T08:16:49.863Z</TimeCreated>\
             </EventTime><EventDetail><TypeId>Update user</TypeId><Update><After><User>\
@@ -51,8 +51,8 @@ class TestIndexingInputs {
 
     @Test
     void eachNamedDataEntryIsCountedAsWellAsItsPath() {
-        // Seen: every field read from EventDetail//Data[@Name='...']/@Value documented as "not in the sample", as
-        // the population held the Data paths alone.
+        // Otherwise every field read from EventDetail//Data[@Name='...']/@Value is documented as "not in the
+        // sample", as the population holds the Data paths alone.
         final Map<String, Object> summary = Map.of(
                 "path_population", Map.of("EventDetail/View/Data/@Value", 40.0),
                 "data_names", Map.of("EventDetail/View/Data", Map.of("secret_id", 40.0, "ticket", 12.5)));
@@ -66,9 +66,9 @@ class TestIndexingInputs {
         assertThat(IndexingInputs.populationWithDataNames(Map.of())).isEmpty();
     }
 
-    // Lane 11 (2026-12-02), eval case 134: StrongAuthenticationMethod's new value written as nested Data. Profiled
-    // without its names, a plan reading it as it is held was said to be not populated and to miss the Data, and
-    // each Data level was a populated path not mapped.
+    // StrongAuthenticationMethod's new value written as nested Data. Profiled without its names, a plan reading it as
+    // it is held was said to be not populated and to miss the Data, and each Data level was a populated path not
+    // mapped.
     @Test
     void aPlanReadingNestedDataAsTheEventsHoldItIsPopulatedReadAndMapped() {
         final String sam = "EventDetail/Update/After/User/Data[@Name='StrongAuthenticationMethod']";
@@ -128,8 +128,8 @@ class TestIndexingInputs {
 
     @Test
     void eventsOlderThanTheirTranslationsCodeAreRefusedForATemplateAndSaidForADraft() {
-        // Decided by the user (2026-12-01): refused where a verdict is recorded (the index template agreed or
-        // checked over them), said where they are only read (an index plan drafted from them).
+        // Refused where a verdict is recorded (the index template agreed or checked over them), said where they are
+        // only read (an index plan drafted from them).
         final StreamReader streamReader = Mockito.mock(StreamReader.class);
         Mockito.when(streamReader.meta(6L)).thenReturn(Meta.builder().id(6L).typeName("Events").build());
         final IndexingInputs inputs = new IndexingInputs(streamReader, null, null, null, null);

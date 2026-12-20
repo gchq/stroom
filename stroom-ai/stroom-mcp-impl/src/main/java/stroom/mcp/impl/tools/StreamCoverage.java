@@ -34,10 +34,10 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
-/// What the streams a survey_feed call read cover (asked for by the user, 2026-12-01: a spread over a feed's life can
-/// land mostly on off-peak streams with little user activity, and nothing said so): when they were made (the first
-/// and last, the days, the hours of the day, in UTC), the records each held, which are quiet (few or no records
-/// against the busiest), and, when most are quiet, a busier window to survey.
+/// What the streams a survey_feed call read cover (a spread over a feed's life can land mostly on off-peak streams with
+/// little user activity, and nothing would say so): when they were made (the first and last, the days, the hours of the
+/// day, in UTC), the records each held, which are quiet (few or no records against the busiest), and, when most are
+/// quiet, a busier window to survey.
 final class StreamCoverage {
 
     /// The result's key for it.

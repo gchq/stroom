@@ -62,7 +62,7 @@ class TestMisleadingSearches {
 
     @Test
     void searchesThatWouldMisleadOnLuceneAreRefusedWithWhatToUse() {
-        // On Lucene (eval case 22): STARTS_WITH and ENDS_WITH, CONTAINS on a keyword field, a range on a text field.
+        // On Lucene: STARTS_WITH and ENDS_WITH, CONTAINS on a keyword field, a range on a text field.
         final Map<String, String> text = Map.of("UserId", "KEYWORD", "ClientIPAddress", "KEYWORD",
                 "Description", "ALPHA_NUMERIC");
 
@@ -84,7 +84,7 @@ class TestMisleadingSearches {
 
     @Test
     void inOnLuceneFindsNothingWhenAValueHoldsASpace() {
-        // Seen (eval case 15): IN 'Main entrance,Server room' found 0 where EQUALS 'Server room' found 2.
+        // IN 'Main entrance,Server room' would find 0 where EQUALS 'Server room' found 2.
         final String said = refusal(LUCENE, List.of(
                 new Search("Door", Condition.IN, "Main entrance,Server room"),
                 new Search("Door", Condition.IN, "Main entrance")), Set.of(), Map.of());
@@ -120,7 +120,7 @@ class TestMisleadingSearches {
 
     @Test
     void aWildcardOnAnAddressIsRefusedWithItsCidrRange() {
-        // Seen in VS Code: IpAddress EQUALS 192.0.2.* found nothing on Elasticsearch, and verify_index failed.
+        // IpAddress EQUALS 192.0.2.* finds nothing on Elasticsearch, and verify_index fails.
         final Optional<String> said = MisleadingSearches.refusal(ELASTIC,
                 List.of(new Search("IpAddress", Condition.EQUALS, "192.0.2.*")), Set.of("IpAddress"),
                 List.of(new Exact("IpAddress", "10.0.*")), Map.of(), Map.of());
@@ -147,8 +147,8 @@ class TestMisleadingSearches {
 
     @Test
     void isNotNullIsSearchedAsANonEmptyValueOnAStringFieldAndAnyValueOnAnother() {
-        // Seen in testing: refused with the advice to use EQUALS '*', the agent sent IS_NOT_NULL again and again;
-        // told EQUALS '*' was any value, it saw that passes on empty strings (exists), and dropped checks of fields
+        // Refused with only the advice to use EQUALS '*', the agent would send IS_NOT_NULL again and again; told
+        // EQUALS '*' was any value, it would see that passes on empty strings (exists), and drop checks of fields
         // that were populated.
         for (final String type : List.of("keyword", "text", "wildcard", "match_only_text", "KEYWORD", "TEXT")) {
             assertThat(MisleadingSearches.elasticsearchNullAs(Condition.IS_NOT_NULL, type))

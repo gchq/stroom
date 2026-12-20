@@ -31,7 +31,7 @@ import jakarta.inject.Provider;
 import java.util.Optional;
 
 /// The model a Stroom AI chat runs on, by name, for what records who made a change (a document's version control
-/// names an external client by its own name; a chat by its model, asked for by the user, rather than the generic
+/// names an external client by its own name; a chat by its model rather than the generic
 /// "Stroom AI chat").
 public class ChatModelNames {
 

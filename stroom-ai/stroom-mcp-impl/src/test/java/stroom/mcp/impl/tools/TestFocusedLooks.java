@@ -67,8 +67,8 @@ class TestFocusedLooks {
 
     @Test
     void aPlacementTheVettingSetAsideIsNotSaidToActOn() {
-        // Chat 247 (2026-12-20): the open list told the agent to place one the user had been asked about. Left out
-        // by its key as the look gave the path or as it was resolved below the action element.
+        // The open list would otherwise tell the agent to place one the user had been asked about. Left out by its key
+        // as the look gave the path or as it was resolved below the action element.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(LOOK,
                 "{\"TargetUserName\": \"AddGroups/Group/Name\", \"Result\": \"Group/Id\", "
                 + "\"Extra\": \"Outcome/Description\"}"));

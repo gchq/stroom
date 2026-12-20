@@ -31,7 +31,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The source type census of an aggregated feed's build sample (decided by the user, 2026-12-04): every value of the
+/// The source type census of an aggregated feed's build sample: every value of the
 /// source type field counted over the whole sample, call by call, before the user chooses the build's group.
 class TestSourceTypeCensus {
 
@@ -139,8 +139,8 @@ class TestSourceTypeCensus {
                 "json lines", "sap", "delimited"));
     }
 
-    // Decided by the user (2026-12-04): the census keeps the first few records of each value where it found them, in
-    // the shape locations' form (stream, part, record), to profile a value the first look didn't see.
+    // The census keeps the first few records of each value where it found them, in the shape locations' form (stream,
+    // part, record), to profile a value the first look didn't see.
     @Test
     void theFirstFewRecordsOfEachValueAreLocated() {
         final List<List<Long>> many = new ArrayList<>();

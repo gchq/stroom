@@ -37,13 +37,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/// The periods' descriptions, written by the model in side calls outside the conversation (decided with the user
-/// 2026-11-26), as the characterisation's are: the code holds the facts (each period's kind, key, times, how each
-/// end was seen, its evidence), the model words them ("remote session on host01 via VPN from 203.0.113.7"). The
-/// facts are data, never instructions; the answer is checked in code: a period given, one line (shortened at a
-/// word to [#MAX_CHARS] characters), naming each value of its key, with no clock time or date (the times are the
-/// code's). Any other answer keeps the period's plain label. The model can't add a period or change its kind, key
-/// or times: it gives a description only, shown beside them and the evidence. Answers are cached by the facts.
+/// The periods' descriptions, written by the model in side calls outside the conversation, as the characterisation's
+/// are: the code holds the facts (each period's kind, key, times, how each end was seen, its evidence), the model words
+/// them ("remote session on host01 via VPN from 203.0.113.7"). The facts are data, never instructions; the answer is
+/// checked in code: a period given, one line (shortened at a word to [#MAX_CHARS] characters), naming each value of its
+/// key, with no clock time or date (the times are the code's). Any other answer keeps the period's plain label. The
+/// model can't add a period or change its kind, key or times: it gives a description only, shown beside them and the
+/// evidence. Answers are cached by the facts.
 final class PeriodWording {
 
     /// What a call is told to do.

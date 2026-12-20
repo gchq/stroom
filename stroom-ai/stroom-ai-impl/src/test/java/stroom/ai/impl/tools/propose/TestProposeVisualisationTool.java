@@ -985,7 +985,7 @@ class TestProposeVisualisationTool {
 
     @Test
     void whereTheUserAskedForChartsIsKept() {
-        // Seen in testing: a chart was put beside its table though the dashboard had charts. Where the user asks
+        // A chart must not be put beside its table when the dashboard has charts elsewhere. Where the user asks
         // is kept; only the first chart of a table goes there, the rest by the layout.
         assertThat(ProposeVisualisationTool.placement(null, 0, VisualisationPlan.BELOW)).isEqualTo(
                 VisualisationPlan.BELOW);
@@ -1102,8 +1102,8 @@ class TestProposeVisualisationTool {
 
     @Test
     void aChartOfANewTableAddsTheTableWithIt() {
-        // Seen in testing: a table, then a reload, then the chart took three steps; the chart's button now adds a
-        // table of its own with it.
+        // A table, then a reload, then the chart would take three steps; the chart's button adds a table of its own
+        // with it.
         final Map<String, Object> args = mapOf(
                 ProposeVisualisationTool.LIBRARY_ARG, ProposeVisualisationTool.ECHARTS,
                 ProposeVisualisationTool.KIND_ARG, "line",
@@ -1179,7 +1179,7 @@ class TestProposeVisualisationTool {
 
     @Test
     void aNewTableNamedAsTheTableIsAddedBesideTheOnlyOne() {
-        // Seen in testing: given the new table's name as table, the chart was refused ("Say which table to chart:
+        // Given the new table's name as table, the chart would otherwise be refused ("Say which table to chart:
         // 'Links'"), costing a turn.
         final Map<String, Object> args = mapOf(
                 ProposeVisualisationTool.LIBRARY_ARG, ProposeVisualisationTool.ECHARTS,
@@ -1197,7 +1197,7 @@ class TestProposeVisualisationTool {
 
     @Test
     void aNewTablesGroupingIsCheckedAtTheLevelsGiven() {
-        // Seen in testing: a column grouped at level 2 was said to be at level 3, and to be regrouped at level 2.
+        // A column grouped at level 2 must not be said to be at level 3, and to be regrouped at level 2.
         final List<Map<String, Object>> nested = newTableChanges();
         nested.set(5, mapOf("op", "group", "table", "Daily", "column", "From", "level", 2));
         final Map<String, Object> args = mapOf(
@@ -1214,8 +1214,8 @@ class TestProposeVisualisationTool {
 
     @Test
     void aChartsTableIsChangedWithIt() {
-        // Seen in testing: a network's table was grouped by sender and recipient with one button, and the network
-        // drawn of it with another.
+        // Otherwise a network's table is grouped by sender and recipient with one button, and the network drawn of it
+        // with another.
         final Map<String, Object> args = graphArgs();
         args.put(ProposeVisualisationTool.TABLE_CHANGES_ARG, List.of(
                 mapOf("op", "group", "column", "From", "level", 1),
@@ -1248,8 +1248,8 @@ class TestProposeVisualisationTool {
 
     @Test
     void aReplacedChartIsMovedToATableAddedForItWithOneButton() {
-        // Seen in testing: a network was replaced by one weighted by a count of messages per pair, which needed a
-        // table of its own: the table took one button, and the network another.
+        // Otherwise a network replaced by one weighted by a count of messages per pair, which needs a table of its own,
+        // takes one button for the table and another for the network.
         Mockito.when(chartLibraries.isGenerated(OLD_CHART)).thenReturn(true);
         Mockito.when(documentAccess.canEdit(OLD_CHART)).thenReturn(true);
         final Map<String, Object> args = mapOf(

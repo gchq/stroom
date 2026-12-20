@@ -31,8 +31,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// EventSource values standardised (decided by the user 2026-12-17): the agent's groups of variants checked against
-/// the sample's values and offered in the same forms, written as proposed or as read.
+/// EventSource values standardised: the agent's groups of variants checked against the sample's values and offered in
+/// the same forms, written as proposed or as read.
 class TestEventSourceStandard {
 
     private static final String ORGANISATION = "System/Organisation";
@@ -57,7 +57,7 @@ class TestEventSourceStandard {
 
     @Test
     void aValueReadHoldingEveryWordOfItsValueAndMoreIsRefusedLestAQualifierBeLost() {
-        // Seen as a risk by the user (2026-12-17): a marking's qualifier dropped, e.g. OFFICIAL: Sensitive as OFFICIAL.
+        // A risk: a marking's qualifier dropped, e.g. OFFICIAL: Sensitive as OFFICIAL.
         assertThatThrownBy(() -> EventSourceStandard.read(Map.of("System/Classification/Text", Map.of("OFFICIAL",
                 List.of("OFFICIAL: Sensitive"))), List.of("System/Classification/Text")))
                 .isInstanceOf(ToolRefusal.class)
@@ -77,8 +77,8 @@ class TestEventSourceStandard {
 
     @Test
     void valuesDifferingOnlyInCaseOrPunctuationAreOneValueWrittenSeveralWaysNotWordsAdded() {
-        // Decided by the user 2026-12-17 (chat 236): case and punctuation differences are standardised too; they
-        // hold the same words, so are never refused as a qualifier lost.
+        // Case and punctuation differences are standardised too; they hold the same words, so are never refused as a
+        // qualifier lost.
         assertThat(EventSourceStandard.read(Map.of(ORGANISATION, Map.of("Contoso Ltd",
                 List.of("CONTOSO LTD", "contoso-ltd", "Contoso Ltd.", "contoso  ltd"))), CANDIDATES).get(ORGANISATION))
                 .containsOnlyKeys("CONTOSO LTD", "contoso-ltd", "Contoso Ltd.", "contoso  ltd");
@@ -88,7 +88,6 @@ class TestEventSourceStandard {
 
     @Test
     void atMostFiveValuesInASourceAreStandardised() {
-        // Lowered from 10 by the user (2026-12-17).
         assertThat(EventSourceStandard.MOST_VALUES).isEqualTo(5);
     }
 
@@ -134,9 +133,8 @@ class TestEventSourceStandard {
                 "Header 'Org' (2 values, e.g. Contoso Ltd)" + EventSourceStandard.AS_READ,
                 "'Contoso' (suggested)");
         assertThat(options.getFirst().answer().written()).containsExactly(Map.entry("Contoso Limited", "Contoso Ltd"));
-        // Decided by the user 2026-12-17: the label short, what it writes said in the table before the form; its
-        // Sample values the values as written (2026-12-18, chat 240: "'Contoso Limited' written as 'Contoso Ltd'"
-        // said the change, not the values).
+        // The label short, what it writes said in the table before the form; its Sample values the values as written
+        // (not "'Contoso Limited' written as 'Contoso Ltd'", which says the change, not the values).
         assertThat(options.getFirst().detail()).isEqualTo("Contoso Ltd (5 parts)");
         assertThat(EventSourceForm.sourcesTable(offered.rows())).hasValueSatisfying(table -> assertThat(table)
                 .contains("| System/Organisation | Header 'Org', standardised | Contoso Ltd (5 parts) |")
@@ -195,8 +193,8 @@ class TestEventSourceStandard {
         final EventSourceForm.Extra written = offered.optional().getFirst();
         assertThat(written.proposed().written()).containsExactly(Map.entry("CONTOSO LTD", "Contoso Ltd"));
         final String table = EventSourceForm.table(offered.optional(), HEADERS, FILL);
-        // The Written as column holds the values written (chat 240, 2026-12-18: "'Contoso Ltd' written as 'Contoso
-        // Limited'" doubled the column's "Written as"), each value the sample holds as it is written.
+        // The Written as column holds the values written (not "'Contoso Ltd' written as 'Contoso Limited'", which
+        // doubles the column's "Written as"), each value the sample holds as it is written.
         assertThat(table).contains("| EventSource element | From | Sample values | Filled in | Written as |")
                 .contains("| record field 'org' | Contoso Ltd, CONTOSO LTD, Fabrikam | 3 of 4 records | Contoso Ltd, "
                           + "Fabrikam |")

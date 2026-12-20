@@ -154,7 +154,7 @@ public final class EcsSchema {
     }
 
     /// Whether a planned field is mapped by ecs@mappings as ECS says, and the plan agrees with ECS: the index
-    /// template then leaves it to the component, mapping only the rest (asked for by the user). Not when the
+    /// template then leaves it to the component, mapping only the rest. Not when the
     /// component maps it as a type Stroom can't search (one of [#STROOM_UNLISTED]): the template maps it as
     /// the plan says.
     ///
@@ -280,9 +280,9 @@ public final class EcsSchema {
     }
 
     /// Each planned field's departure from ECS, and each top-level name that is neither ECS's nor a custom
-    /// namespace the plan declares. Seen: an ECS plan drafted authenticate.*, authorise.*, copy.* and create.* (one
-    /// group per event-logging action), the check passed them as fields outside ECS's field sets, and the agent told
-    /// the user only its own secret.* fields weren't ECS.
+    /// namespace the plan declares, e.g. an ECS plan drafting authenticate.*, authorise.*, copy.* and create.* (one
+    /// group per event-logging action): otherwise passed as fields outside ECS's field sets, the agent would tell the
+    /// user only its own secret.* fields weren't ECS.
     ///
     /// @param planned    The planned fields.
     /// @param namespaces The custom namespaces the plan declares.

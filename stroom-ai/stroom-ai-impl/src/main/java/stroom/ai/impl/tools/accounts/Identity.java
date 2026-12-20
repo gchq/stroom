@@ -33,13 +33,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
-/// What an identity source ([IdentityLine]) says of people and their accounts (decided by the user 2026-11-27): each
-/// person by their id, with the accounts they hold (each privileged or not).
+/// What an identity source ([IdentityLine]) says of people and their accounts: each person by their id, with the
+/// accounts they hold (each privileged or not).
 ///
 /// Read from rows (a person id, an account, and where the line has them its privileged value and a dump's time).
-/// Without dumps every row is current. With dumps, each person's accounts are those of the last dump they were in;
-/// the dumps say when each person and account first and last appeared, facts a result states (decided by the user
-/// 2026-11-27: no one is taken to have left because they are missing from the latest dump).
+/// Without dumps every row is current. With dumps, each person's accounts are those of the last dump they were in; the
+/// dumps say when each person and account first and last appeared, facts a result states (no one is taken to have left
+/// because they are missing from the latest dump).
 public final class Identity {
 
     private final IdentityLine line;

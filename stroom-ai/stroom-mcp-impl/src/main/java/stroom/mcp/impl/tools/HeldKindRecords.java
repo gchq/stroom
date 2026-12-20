@@ -33,12 +33,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// A sample's records with the fields the draft reads inside their held values (the keys of a JSON string, the
-/// elements of XML text, the pairs its extractions take from text), for catalogue_event_types to give as evidence among
-/// them as well as among the records' own: asked for by the user (seen in testing, 2026-11-18: an aggregated feed
-/// whose source type was read inside the JSON string `event`, and only its outer fields, both times, put to the user
-/// as the kinds of event). Named as the draft names them (`event.logger_name`), so a kind field chosen inside a held
-/// value is one the draft's rules, and the translation, read.
+/// A sample's records with the fields the draft reads inside their held values (the keys of a JSON string, the elements
+/// of XML text, the pairs its extractions take from text), for catalogue_event_types to give as evidence among them as
+/// well as among the records' own (otherwise, for an aggregated feed whose source type is read inside the JSON string
+/// `event`, only its outer fields are put to the user as the kinds of event). Named as the draft names them
+/// (`event.logger_name`), so a kind field chosen inside a held value is one the draft's rules, and the translation,
+/// read.
 final class HeldKindRecords {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(HeldKindRecords.class);
@@ -78,10 +78,10 @@ final class HeldKindRecords {
         }
     }
 
-    /// The records with the fields the draft reads inside an inner message: the keys of JSON text (json_fields),
-    /// the elements of XML text (xml_fields) and the values its extractions take from text (key/value pairs, say),
-    /// as the translation reads them. Seen in testing: kinds told apart inside a message field listed with no
-    /// records or sample, and no user field to name as the actor.
+    /// The records with the fields the draft reads inside an inner message: the keys of JSON text (json_fields), the
+    /// elements of XML text (xml_fields) and the values its extractions take from text (key/value pairs, say), as the
+    /// translation reads them. Otherwise kinds told apart inside a message field are listed with no records or sample,
+    /// and no user field to name as the actor.
     ///
     /// @param records The records (changed in place).
     /// @param mapping The draft's mapping.
@@ -112,16 +112,16 @@ final class HeldKindRecords {
         }
         final List<String> jsonFields = JsonValues.strings(mapping.get("json_fields"));
         final List<String> xmlFields = JsonValues.strings(mapping.get("xml_fields"));
-        // The draft's extractions alone, each read on its own: the rest of the draft may still be unfinished (seen in
-        // chat 171: its time left for the agent to choose, the whole mapping refused, and every field the draft read
-        // from NetScaler's message bodies missing from the listing).
+        // The draft's extractions alone, each read on its own: the rest of the draft may still be unfinished (its time
+        // left for the agent to choose, say: the whole mapping would be refused, and every field the draft read from
+        // message bodies missing from the listing).
         final List<Extraction> extractions = Extraction.allOf(mapping, e -> LOGGER.info(
                 "An extraction of the draft can't be read, so it isn't applied: {}", e.getMessage()));
         final List<Object> held = new ArrayList<>(records);
-        // Each held value read, JSON and XML held in each other, and the extractions run, in turn to a fixed point:
-        // an extraction may read from a held field, and a held field may be one an extraction gives (words then
-        // JSON read out as <field>.json, its keys through json_fields; 2026-12-04: read before the extraction ran,
-        // its keys never reached the evidence).
+        // Each held value read, JSON and XML held in each other, and the extractions run, in turn to a fixed point: an
+        // extraction may read from a held field, and a held field may be one an extraction gives (words then JSON read
+        // out as <field>.json, its keys through json_fields; read before the extraction ran, its keys would never reach
+        // the evidence).
         LocalCheck.withHeldFields(held, jsonFields, xmlFields);
         for (int pass = 0; pass < MAX_PASSES && !extractions.isEmpty(); pass++) {
             final int before = fieldCount(records);

@@ -111,8 +111,8 @@ class TestSkillDoc {
 
     @Test
     void aTableExpressionsColumnIsNotAParameter() {
-        // ${StreamId} names a column in a table step's expression (seen in the run_skill e2e: check_skill took it
-        // for a parameter, and the skill for one that couldn't be run).
+        // ${StreamId} names a column in a table step's expression (not a parameter, or check_skill would take the
+        // skill for one that couldn't be run).
         final Skill skill = SkillDoc.parse("""
                 # Findings
 

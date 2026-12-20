@@ -58,8 +58,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// What a build's feed is translated by now, and what its XSLT looks up: what a next version whose translation is
-/// written anew loses unless its mapping keeps them (seen in testing: V1.3 drafted from the sample, and V1.2's IP
-/// lookups were gone).
+/// written anew loses unless its mapping keeps them (e.g. V1.3 drafted from the sample, and V1.2's IP lookups gone).
 class CurrentTranslations {
 
     /// The key of the lookups the XSLT makes through the shared functions it calls ([SharedXslt#lookupThrough]).

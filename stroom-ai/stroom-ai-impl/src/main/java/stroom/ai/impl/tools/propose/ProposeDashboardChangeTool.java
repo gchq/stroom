@@ -775,8 +775,8 @@ public class ProposeDashboardChangeTool extends AbstractWorkspaceTool {
     }
 
     // A chart Stroom AI generated can't be made another kind by its pane's settings: its Visualisation's Data tab has
-    // the old kind's columns, so it would ask for columns it can't be given (seen in testing, a line chart made a
-    // bar chart asked for x and y). It is converted with propose_visualisation's replace instead.
+    // the old kind's columns, so it would ask for columns it can't be given (a line chart made a bar chart would
+    // ask for x and y). It is converted with propose_visualisation's replace instead.
     static String kindChangeProblem(final Map<String, String> settings, final VisualisationDoc visualisation) {
         if (ChartLibrary.forFunctionName(visualisation.getFunctionName()).isEmpty()) {
             return null;
@@ -1028,8 +1028,8 @@ public class ProposeDashboardChangeTool extends AbstractWorkspaceTool {
     /// @return The filter's expression.
     static ExpressionOperator filterExpression(final Change change, final String chartId) {
         // Stroom ANDs the terms of an operator that name the same component's selection, whatever the
-        // operator, so for any of them to match, each is put in an operator of its own (seen in testing: a
-        // filter on a sender or a recipient being the clicked node matched only messages to oneself).
+        // operator, so for any of them to match, each is put in an operator of its own (otherwise a filter on a
+        // sender or a recipient being the clicked node would match only messages to oneself).
         final boolean any = "any".equals(change.filter());
         final ExpressionOperator.Builder filter = ExpressionOperator.builder().op(any
                 ? Op.OR
@@ -1059,8 +1059,8 @@ public class ProposeDashboardChangeTool extends AbstractWorkspaceTool {
 
     // A filter matching any of its terms, on a network's link ends (e.g. sender = its source, recipient = its
     // target), also matches a clicked node at either end: a node selects node, not source or target, so without
-    // node terms a clicked node filtered nothing. Seen in testing: asked for "the person as sender or as
-    // recipient", a node click left every row. A field compared with node already is left as it is.
+    // node terms a clicked node filters nothing: asked for "the person as sender or as recipient", a node click
+    // would leave every row. A field compared with node already is left as it is.
     static Change withNodeEnds(final Change change) {
         if (!"any".equals(change.filter()) || change.settings().values().stream()
                 .flatMap(selections -> DashboardChanges.selectionsOf(selections).stream())
@@ -1085,8 +1085,8 @@ public class ProposeDashboardChangeTool extends AbstractWorkspaceTool {
     }
 
     // The filter with each term comparing a field with a date the chart selects (e.g. a time axis's x) made a
-    // range: equal to the date, it would match only the instant the clicked point starts at (seen in testing: a
-    // line chart of days filtered by its x matched nothing). The chart gives a clicked date's time as from and to
+    // range: equal to the date, it would match only the instant the clicked point starts at (a line chart of days
+    // filtered by its x would match nothing). The chart gives a clicked date's time as from and to
     // (e.g. its day), as it does a range dragged along its time axis.
     static Change withDatesAsRanges(final Change change, final Set<String> dateKeys) {
         if (dateKeys.isEmpty()) {

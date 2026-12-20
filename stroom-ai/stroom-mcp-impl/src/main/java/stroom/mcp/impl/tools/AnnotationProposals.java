@@ -139,7 +139,7 @@ class AnnotationProposals {
     /// @param context The call going on from what the user typed in the summary's form.
     /// @param digest  The summary's digest.
     /// @return True if the agent has to answer them in Stroom AI's chat first: they typed it there, and nothing has
-    /// been written to them since (decided by the user 2026-12-11, as for the catalogue's sets).
+    /// been written to them since (as for the catalogue's sets).
     synchronized boolean notAnswered(final ToolCallContext context, final String digest) {
         final Mark mark = marks(context.session()).get(digest);
         return mark != null && mark.changes() != null

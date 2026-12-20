@@ -29,18 +29,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/// A catalogue_event_types result too large for a client outside Stroom ([LargeResults]): seen in eval case 68 (300
-/// event types) on Haiku, results of 61,000 to 93,000 characters, the catalogue, its check's counts and the event
-/// types not in the sample listed in full beside the set's table. Outlined: those not in the sample counted, the
-/// check's counts (problems, overlaps, uncatalogued records and the rest kept whole), and the catalogue by status;
-/// the set's summary (`table`, [CatalogueSummary]), which the user must be shown whole, is cut last of all, by lines,
-/// saying so and where the rest is. The summary is bounded in rows (at most [CatalogueSummary#MOST_LISTED]) but not
-/// in lines or characters: a group a line for every action element of the set, the TypeIds removed as amended, and
-/// each row's conditions and doubt, as long as the agent wrote them. Still past the limit once the rest is cut, the
-/// parts it keeps are shortened in turn, what the agent acts on least first: the event types that may be several but
-/// block nothing (to their TypeIds), the uncatalogued shapes' examples, then the overlaps, the refused proposals and
-/// the unplaced elements (each to its first entries that fit, saying how many more), the summary last (seen in eval
-/// case 170 on Haiku, 2026-12-18: 33 event types, the kept parts alone 51,000 to 60,000 characters).
+/// A catalogue_event_types result too large for a client outside Stroom ([LargeResults]): for 300 event types, results
+/// run to 61,000 to 93,000 characters, the catalogue, its check's counts and the event types not in the sample listed
+/// in full beside the set's table. Outlined: those not in the sample counted, the check's counts (problems, overlaps,
+/// uncatalogued records and the rest kept whole), and the catalogue by status; the set's summary (`table`,
+/// [CatalogueSummary]), which the user must be shown whole, is cut last of all, by lines, saying so and where the rest
+/// is. The summary is bounded in rows (at most [CatalogueSummary#MOST_LISTED]) but not in lines or characters: a group
+/// a line for every action element of the set, the TypeIds removed as amended, and each row's conditions and doubt, as
+/// long as the agent wrote them. Still past the limit once the rest is cut, the parts it keeps are shortened in turn,
+/// what the agent acts on least first: the event types that may be several but block nothing (to their TypeIds), the
+/// uncatalogued shapes' examples, then the overlaps, the refused proposals and the unplaced elements (each to its first
+/// entries that fit, saying how many more), the summary last (for 33 event types, the kept parts alone may be 51,000 to
+/// 60,000 characters).
 final class CatalogueOutline {
 
     private static final String TABLE = "table";
@@ -79,7 +79,7 @@ final class CatalogueOutline {
                 .outline("catalogue", CatalogueOutline::catalogue)
                 .outline("confirmed_now", (value, room) -> typeIds(JsonValues.strings(value), "confirmed now"))
                 .cutTheRest()
-                // Still past the limit: what it keeps, what the agent acts on least first (eval case 170).
+                // Still past the limit: what it keeps, what the agent acts on least first.
                 .lastResort("check.several", CatalogueOutline::severalBlocking)
                 .lastResort("check.uncatalogued", CatalogueOutline::uncataloguedWithoutExamples)
                 .lastResort("check.overlaps", LargeResults.firstEntries("check.overlaps"))
@@ -89,8 +89,8 @@ final class CatalogueOutline {
                 .apply(caller, workspace, result, limit);
     }
 
-    // The event types that may be several: those blocking confirmation whole, the others by their TypeIds (seen in
-    // eval case 170: 33 such, none blocking, each with its field's 8 values, 10,500 characters).
+    // The event types that may be several: those blocking confirmation whole, the others by their TypeIds (e.g. 33
+    // such, none blocking, each with its field's 8 values, would take 10,500 characters).
     private static Object severalBlocking(final Object value, final LargeResults.Room room) {
         final List<Object> shown = new ArrayList<>();
         final List<String> notBlocking = new ArrayList<>();
@@ -227,7 +227,7 @@ final class CatalogueOutline {
         final StringBuilder sb = new StringBuilder();
         int shown = 0;
         // Counted as JSON: each line as JSON gives it, and its newline escaped (two characters, not the one in the
-        // text; seen once the set's actions became a table, a row a short line: 1,400 of them ran over).
+        // text; with the set's actions a table, a row a short line, 1,400 of them would run over).
         long used = 0;
         for (final String line : lines) {
             final long cost = LargeResults.length(line) + 2;

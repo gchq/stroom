@@ -93,8 +93,8 @@ public final class ExampleTemplates {
             }
         }
         if (composedOf.contains(EcsSchema.COMPONENT) && include.contains(EcsSchema.COMPONENT)) {
-            // Seen in testing: asked to use ecs@mappings, the template composed it but still mapped every ECS
-            // field, with dynamic false, so the component mapped nothing. Built in, it has no content given: what
+            // Asked to use ecs@mappings, a template that composed it but still mapped every ECS field, with
+            // dynamic false, would leave the component mapping nothing. Built in, it has no content given: what
             // it maps is known.
             final LeftToEcs leftToEcs = leaveToEcsComponent(mappings, ecs);
             mappings = leftToEcs.mappings();
@@ -170,7 +170,7 @@ public final class ExampleTemplates {
     }
 
     /// The example's component templates the new template references, in their order. A component is referenced
-    /// only if it maps a field the pipeline writes (asked for by the user); ecs@mappings, if a field is left to it.
+    /// only if it maps a field the pipeline writes; ecs@mappings, if a field is left to it.
     /// Those whose fields can't be weighed are referenced, saying why (unsure): one holding settings alone (a
     /// lifecycle policy, shards), one mapping by dynamic templates only, one the user couldn't give, and every one
     /// for a discovery index, whose fields are only known as documents arrive.
@@ -233,8 +233,8 @@ public final class ExampleTemplates {
     /// parameters; a field a component template defines is left to it, a field the example maps keeps the example's
     /// type, and the rest are typed from the plan. Aliases and _meta name the example's own indices: not copied.
     /// ecsBase (an ECS plan): composed of ecs@mappings whatever the example composes, with dynamic mapping on so it
-    /// maps the ECS fields left to it (asked for by the user: an index's mapping never shows composed_of, and
-    /// followed as it was, the template mapped every field explicitly, dynamic false).
+    /// maps the ECS fields left to it (an index's mapping never shows composed_of, and followed as it is, the
+    /// template would map every field explicitly, dynamic false).
     ///
     /// @param planned    The plan's template body ([FieldPlan#elasticTemplate], every field mapped).
     /// @param example    The example: an index template's body, or an index's mapping as `{template: {mappings}}`.
@@ -257,7 +257,7 @@ public final class ExampleTemplates {
     }
 
     /// A discovery index's template as a data stream when every sample document has its time (@timestamp, from the
-    /// source's time field), as event indexes are (asked for by the user); else a plain index, as a data stream
+    /// source's time field), as event indexes are; else a plain index, as a data stream
     /// rejects a document without @timestamp.
     ///
     /// @param body  The template's body.

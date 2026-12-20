@@ -32,7 +32,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /// The sources whose window events (focus, open and close) have no application, all or nearly all of them
-/// (chat 197: a catalogue placed the window's title and handle but not its application), each said once with how to
+/// (e.g. a catalogue placing the window's title and handle but not its application), each said once with how to
 /// add it: a placement of the application in the source's catalogue, or a field in the index plan, named as the
 /// source's application. Meanwhile its focus sessions have no application, so only their window titles tell them
 /// apart. Only the schema's own names are known here; nothing of any source.

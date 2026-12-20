@@ -211,8 +211,8 @@ public final class SourceTypeRegistry {
         out.append(" Environment: ").append(firstSet(registry.get("environment"), null, "not set"))
                 .append("; System Name by default: ").append(firstSet(registry.get("system_name"), null,
                         "not set")).append('.');
-        // Each status's source types, a parked or dropped one's with the reason it was given (seen in chat 211: a
-        // "Why: left for a later build." at the end of the paragraph, after the build's scope, saying of what).
+        // Each status's source types, a parked or dropped one's with the reason it was given (not a lone
+        // "Why: left for a later build." at the end of the paragraph, after the build's scope, not saying of what).
         for (final String status : STATUSES) {
             final Map<String, List<String>> byReason = new LinkedHashMap<>();
             rows.stream()
@@ -250,8 +250,8 @@ public final class SourceTypeRegistry {
         if (indexing.isEmpty() && indexes.isEmpty()) {
             return List.of();
         }
-        // The groups translated whose index isn't recorded yet (seen in chat 211: the section named no index, and
-        // nothing said why).
+        // The groups translated whose index isn't recorded yet (otherwise the section names no index, and
+        // nothing says why).
         final Set<String> indexed = new LinkedHashSet<>();
         FeedIndexes.indexes(registry).forEach(entry -> FeedIndexes.groupsOf(entry).forEach(indexed::add));
         final Set<String> unindexed = new LinkedHashSet<>();
@@ -332,8 +332,8 @@ public final class SourceTypeRegistry {
             return JsonValues.text(profile.get("rests_on"));
         }
         if (Boolean.TRUE.equals(profile.get("census"))) {
-            // Counted, not estimated: every record of the build's sample read (seen in chat 211: "1764 read, about
-            // 1748 in the streams read", the estimate the earlier profile's, below the count).
+            // Counted, not estimated: every record of the build's sample read (not "1764 read, about
+            // 1748 in the streams read", an earlier profile's estimate below the count).
             return percent(profile.get("share_percent")) + " (" + JsonValues.text(profile.get("rests_on")) + ")";
         }
         final long estimate = profile.get("records_estimate") instanceof final Number n
@@ -374,9 +374,9 @@ public final class SourceTypeRegistry {
                 : profiledOf(profile) + String.join(", ", said);
     }
 
-    // What a profile's counts are of, where it profiled fewer records than the row counts (seen in chat 211:
-    // MailItemsAccessed 427, of the 1037 records profiled, beside the survey's 698 of its own, neither saying what
-    // it counted): "of 1037 profiled: ".
+    // What a profile's counts are of, where it profiled fewer records than the row counts (otherwise, e.g.,
+    // MailItemsAccessed 427, of the 1037 records profiled, sits beside the survey's 698 of its own, neither saying
+    // what it counted): "of 1037 profiled: ".
     private static String profiledOf(final Map<String, Object> profile) {
         final Matcher basis = PROFILED.matcher(JsonValues.text(profile.get("profile_basis")));
         if (!basis.find() || basis.group(1).equals(basis.group(2))) {

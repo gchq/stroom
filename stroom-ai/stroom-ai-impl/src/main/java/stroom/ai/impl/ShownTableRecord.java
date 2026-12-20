@@ -17,8 +17,8 @@
 package stroom.ai.impl;
 
 /// A table a tool showed the user in Stroom AI's chat right before the form it then asked in the same call, as
-/// stored (as JSON) in a SHOWN_TABLE message (decided by the user 2026-12-16: table and form in one call, so the
-/// agent can't end its turn between them).
+/// stored (as JSON) in a SHOWN_TABLE message (table and form in one call, so the agent can't end its turn between
+/// them).
 ///
 /// @param kind  Always [#KIND].
 /// @param tool  The tool that showed it.

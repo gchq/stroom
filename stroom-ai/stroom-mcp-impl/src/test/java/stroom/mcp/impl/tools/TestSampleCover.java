@@ -59,8 +59,8 @@ class TestSampleCover {
 
     @Test
     void theSharedCoverTakesMoreThanTwentySmallStreamsWhileTheyFit() {
-        // Decided by the user (2026-12-04): the plan's and the documentation's cover was at most 20 streams, whatever
-        // their size; 30 small streams fit the budget.
+        // The plan's and the documentation's cover isn't capped at 20 streams whatever their size: 30 small streams fit
+        // the budget.
         final Map<String, Set<Long>> shapes = new LinkedHashMap<>();
         for (long i = 1; i <= 30; i++) {
             shapes.put("s" + i, Set.of(i));
@@ -182,8 +182,8 @@ class TestSampleCover {
 
     @Test
     void examplesAreReadBreadthFirstTheRarestKindFirstInEachRound() {
-        // Decided by the user 2026-12-07: one example of every kind before a second of any, the rarest first, so
-        // the budget can't leave a rare kind with none while common kinds keep extras.
+        // One example of every kind before a second of any, the rarest first, so the budget can't leave a rare kind
+        // with none while common kinds keep extras.
         final Map<String, Object> shapes = new LinkedHashMap<>();
         shapes.put("common", counted(500, List.of(1L, 2L, 3L)));
         shapes.put("middling", counted(20, List.of(4L, 5L)));
@@ -287,7 +287,7 @@ class TestSampleCover {
     @Test
     void aShapeHeldOnlyByStreamsLeftOutIsReadFromItsExamples() {
         // c is in stream 2 (given, past the budget) and has an example in stream 7 (not given): read from both
-        // (decided by the user 2026-12-04: examples of streams given or not).
+        // (examples of streams given or not).
         final Map<String, Object> state = state("F", Map.of(
                 "a", shape(List.of(1L), List.of()),
                 "c", shape(List.of(2L), List.of(7L))));
@@ -304,8 +304,7 @@ class TestSampleCover {
 
     @Test
     void aShapeInNoStreamGivenIsReadFromItsExamplesAndSaid() {
-        // Review #12 / 2026-12-04: the plan passes its stream ids; a rarer kind the survey found elsewhere was never
-        // read.
+        // The plan passes its stream ids; a rarer kind the survey found elsewhere must still be read.
         final Map<String, Object> state = state("F", Map.of(
                 "a", shape(List.of(1L), List.of()),
                 "b", shape(List.of(4L), List.of()),
@@ -341,8 +340,8 @@ class TestSampleCover {
 
     @Test
     void aHeldShapeCommonerInTheSurveyIsReadFromItsExamplesNotYetRead() {
-        // Decided by the user (2026-12-09): a logger with a record or two where the catalogue read and dozens past
-        // it; its survey examples are read too, up to three, rarest shape first, those read already left out.
+        // A logger with a record or two where the catalogue read and dozens past it: its survey examples are read too,
+        // up to three, rarest shape first, those read already left out.
         final Map<String, Object> rare = counted(40, List.of(1L));
         rare.put("examples", List.of(example(1L, 1), example(1L, 300), example(1L, 7_000), example(1L, 9_000),
                 example(1L, 9_500)));

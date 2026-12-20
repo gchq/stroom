@@ -22,11 +22,11 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// A text's signature (decided by the user, 2026-11-28; seen in chat 197: 9,374 loose items over a year, most of
-/// them the same few commands and messages with other numbers in them): the text with what varies between near
-/// duplicates masked, so they are asked about once. Format-level only, never a list of products: dates and times,
-/// GUIDs, IP addresses, hex values and numbers masked; a path's folders that hold a digit (a version, a date, a
-/// generated name) masked, its other folders and its file name kept; whitespace made one space, lowercased.
+/// A text's signature (a year's loose items can number 9,374, most of them the same few commands and messages with
+/// other numbers in them): the text with what varies between near duplicates masked, so they are asked about once.
+/// Format-level only, never a list of products: dates and times, GUIDs, IP addresses, hex values and numbers masked; a
+/// path's folders that hold a digit (a version, a date, a generated name) masked, its other folders and its file name
+/// kept; whitespace made one space, lowercased.
 final class TextSignature {
 
     private static final Pattern DATE_TIME = Pattern.compile(

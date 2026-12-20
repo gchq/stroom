@@ -92,8 +92,8 @@ class TestXPathText {
 
     @Test
     void aLiteralHoldsNoCharacterAnXsltCantHold() {
-        // Found testing awkward values (2026-11-18): a source type's value holding a form feed was written into its
-        // group's XSLT as it was, and the XSLT was not well-formed XML.
+        // A source type's value holding a form feed must not be written into its group's XSLT as it is, or the XSLT is
+        // not well-formed XML.
         for (final AwkwardValues.Value value : AwkwardValues.ALL) {
             final String literal = XPathText.literal(value.text());
             final String sheet = "<xsl:stylesheet xmlns:xsl=\"" + XmlTrees.XSL + "\" version=\"3.0\"><xsl:variable "
@@ -107,7 +107,7 @@ class TestXPathText {
 
     @Test
     void unescapeBackslashesTakesOutTheEscapeOfAQuoteOrABackslashOnly() throws SaxonApiException {
-        // Found testing awkward values (2026-11-18): key=value values quoted with backslash escapes kept them.
+        // key=value values quoted with backslash escapes must not keep them.
         final String expression = XPathText.transformExpression("unescape_backslashes", "$v");
         assertThat(evaluate(expression, "say \\\"hi\\\" from C:\\\\temp")).isEqualTo("say \"hi\" from C:\\temp");
         // A backslash before anything else is the source's own: kept.
@@ -117,7 +117,7 @@ class TestXPathText {
 
     @Test
     void urlDecodeReadsAsPairsUrlDecodedReadsInJava() throws SaxonApiException {
-        // Decided by the user 2026-12-03: pairs joined by '&' read decoded, as Stroom's decode-url decodes (Java's
+        // Pairs joined by '&' read decoded, as Stroom's decode-url decodes (Java's
         // URLDecoder: %XX as its byte, + as a space). The tools' reading (Pairs.urlDecoded) gives the same.
         final String expression = XPathText.transformExpression(Pairs.URL_DECODE, "$v");
         assertThat(expression).contains("stroom:decode-url(");
@@ -136,7 +136,7 @@ class TestXPathText {
 
     @Test
     void leaveOutWritesWhatBinaryTextLeftOutGives() throws SaxonApiException {
-        // Decided by the user 2026-12-03: a long value of binary data written as its media type and length, the
+        // A long value of binary data written as its media type and length, the
         // XSLT and the tools' checks alike.
         final String expression = XPathText.transformExpression(FieldMapping.LEAVE_OUT, "$v");
         final String png = "iVBORw0KGgo" + "AbCd".repeat(3000);

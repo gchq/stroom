@@ -347,8 +347,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         if (streamIds.isEmpty()) {
             throw new ToolRefusal("Give stream_ids: the Events streams that were indexed.");
         }
-        // A pass is recorded for the indexing pipeline: never over Events their translation's code no longer writes
-        // (decided by the user, 2026-12-01).
+        // A pass is recorded for the indexing pipeline: never over Events their translation's code no longer writes.
         if (freshnessProvider != null) {
             freshnessProvider.get().oldSaid(streamIds, "index the new Events (create_processor_filter on the "
                                                        + "indexing pipeline) and verify_index over them")
@@ -400,22 +399,21 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         indexFields.refuseColumnsNotInIndex(source, fields, pipelineUuid);
         final List<WriteGuard.BuildDoc> contents = guard.folderContents(build);
         // The build's index, or one from elsewhere that the build's own indexing pipeline writes to (a new version
-        // writing through the existing index doc): the dashboard is the build's, and promoted with it (seen in
-        // production: a new version's verification left no dashboard to promote).
-        // A test index is searched through an unsaved dashboard: a saved one would be promoted searching the test
-        // index, which stays in the workspace.
+        // writing through the existing index doc): the dashboard is the build's, and promoted with it (otherwise a new
+        // version's verification leaves no dashboard to promote). A test index is searched through an unsaved
+        // dashboard: a saved one would be promoted searching the test index, which stays in the workspace.
         final boolean ours = testIndex.isEmpty()
                              && (contents.stream().anyMatch(doc -> doc.uuid().equals(indexUuid))
                                  || contents.stream().anyMatch(doc -> PipelineDoc.TYPE.equals(doc.type())
                                                                       && doc.uuid().equals(pipelineUuid)));
         // The build's verification dashboard of this index, whatever it was named, changed rather than another made
-        // (seen in chat 177: "<base> -VERIFY", named by the agent, then "<base> V1-VERIFY", by the index doc's name).
+        // (e.g. "<base> -VERIFY", named by the agent, then "<base> V1-VERIFY", by the index doc's name).
         final Optional<WriteGuard.BuildDoc> existing = verificationDashboard(contents, indexUuid,
                 dashboardName(index.name()));
         final String name = existing.map(WriteGuard.BuildDoc::name).orElse(dashboardName(index.name()));
-        // The window starts at the sample's earliest event: found by searching its streams first, oldest first,
-        // saving nothing. Seen in testing: the dashboard's own table, newest first, read the 100 newest, and the
-        // window hid a third of the sample's events.
+        // The window starts at the sample's earliest event: found by searching its streams first, oldest first, saving
+        // nothing. Otherwise the dashboard's own table, newest first, reads the 100 newest, and the window hides a
+        // third of the sample's events.
         final IndexChecks.Dashboard probe = IndexChecks.Dashboard.unsaved(name,
                 IndexChecks.dashboardConfig(source, fields, timeField, null)).oldestFirst();
         final Found sample = indexSearches.search(context, probe.probe(IndexChecks.byStream(streamIds)), 1,
@@ -460,8 +458,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         }
         final DocRef dashboardRef = new DocRef(DashboardDoc.TYPE, String.valueOf(dashboard.get("uuid")), name);
         if (!JsonValues.truthy(checksArg(call))) {
-            // Seen in testing: told to skip verification and give the dashboard, the agent went through making a
-            // dashboard of its own (asking the user which kind), and the -VERIFY one was never finished.
+            // Told to skip verification and give the dashboard, the agent must not go through making a dashboard of its
+            // own (asking the user which kind), leaving the -VERIFY one never finished.
             if (!Boolean.TRUE.equals(dashboard.get("saved"))) {
                 throw new ToolRefusal("Index '" + index.name() + "' isn't the build's, nor written by its pipeline "
                                       + "(pipeline_uuid), so no dashboard is saved for it: there is nothing to give "
@@ -496,7 +494,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
             }
             return found;
         });
-        // The link to give the user (seen in VS Code: the user had to ask for it); an unsaved dashboard has none.
+        // The link to give the user (so they needn't ask for it); an unsaved dashboard has none.
         final Map<String, Object> shown = new LinkedHashMap<>(dashboard);
         if (Boolean.TRUE.equals(dashboard.get("saved"))) {
             shown.put("link", context.links().documentTarget(dashboardRef));
@@ -505,14 +503,13 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("dashboard", shown);
         if (Boolean.TRUE.equals(dashboard.get("saved"))) {
-            // Among the user's steps (seen in chat 232: the dashboard was made, but not offered to open).
+            // Among the user's steps (so the dashboard made is offered to open).
             UserActionEntries.withEntries(result, List.of(openDashboard(context, dashboardRef)));
         }
         ignoredName(call, name).ifPresent(note -> result.put("dashboard_name_ignored", note));
         result.putAll(searchedResult);
         if (coverageProvider != null) {
-            // A build of several feeds: the streams verified of each, so a feed missing from them is seen (decided
-            // by the user, 2026-11-25).
+            // A build of several feeds: the streams verified of each, so a feed missing from them is seen.
             coverageProvider.get().ofBuild(build, streamIds, Map.of()).ifPresent(found -> result.put(BY_FEED,
                     found));
         }
@@ -538,10 +535,10 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     }
 
     /// The checks of a verification that didn't pass, as a large result's stub in Stroom AI's chat gives them in full
-    /// ([stroom.ai.impl.tools.LargeResults#ACT_ON]): each without its sample rows and trace (in the saved result),
-    /// its errors the first few. Seen in chat 188: ten checks of a failed verification past the chat's inline limit,
-    /// the stub showing the dashboard and the first check, which passed, and the agent read 130 lines of the saved
-    /// result to find the failures.
+    /// ([stroom.ai.impl.tools.LargeResults#ACT_ON]): each without its sample rows and trace (in the saved result), its
+    /// errors the first few. Otherwise, with ten checks of a failed verification past the chat's inline limit, the stub
+    /// shows the dashboard and the first check, which passed, and the agent reads 130 lines of the saved result to find
+    /// the failures.
     ///
     /// @param checks The verification's checks.
     /// @return Those that didn't pass, in their order.
@@ -565,8 +562,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     }
 
     /// @param indexDocName The index doc's name.
-    /// @return The name of its verification dashboard: the index doc's name with `-VERIFY`, always (seen in chat
-    /// 177: a name the agent made up, dropping part of the index doc's, beside the one the tool made).
+    /// @return The name of its verification dashboard: the index doc's name with `-VERIFY`, always (never a name the
+    /// agent made up, dropping part of the index doc's, beside the one the tool made).
     static String dashboardName(final String indexDocName) {
         return indexDocName + "-VERIFY";
     }
@@ -670,10 +667,10 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         }
     }
 
-    // Where the checks' counts came from, and the core fields most events hold no value for (seen in chat 177:
-    // event.action empty in 2,233 of 2,457 documents, and nothing said so), or that the index doesn't list (an
-    // Elasticsearch index's fields as Stroom lists them; null when not known): a finding for the user, a failure
-    // only for the time field, which every document needs.
+    // Where the checks' counts came from, and the core fields most events hold no value for (e.g. event.action empty in
+    // 2,233 of 2,457 documents, which would otherwise go unsaid), or that the index doesn't list (an Elasticsearch
+    // index's fields as Stroom lists them; null when not known): a finding for the user, a failure only for the time
+    // field, which every document needs.
     @SuppressWarnings("unchecked")
     private void expectationsSaid(final Map<String, Object> found,
                                   final EventsExpectations.Sample events,
@@ -742,8 +739,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                 .findFirst();
     }
 
-    // Every field the pipeline writes for these Events must be in the index (asked for by the user: an index that
-    // lacks one is an error to put to them, not something its documentation leaves out unsaid).
+    // Every field the pipeline writes for these Events must be in the index (an index that lacks one is an error to put
+    // to the user, not something its documentation leaves out unsaid).
     @SuppressWarnings("unchecked")
     private void lacking(final Map<String, Object> found,
                          final String pipelineUuid,
@@ -765,7 +762,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     }
 
     // The fields Elasticsearch dropped from the streams' documents (their _ignored): a finding, failing only for a
-    // field the plan names dropped in every document (decided by the user, 2026-12-02).
+    // field the plan names dropped in every document.
     @SuppressWarnings("unchecked")
     private void dropped(final Map<String, Object> found,
                          final DocRef source,
@@ -822,8 +819,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     }
 
     // Refuses an Elasticsearch index that doesn't exist on its cluster: nothing has been indexed into it, as
-    // Elasticsearch makes an index with its first document (seen: verify_index was offered, and called, before
-    // anything was indexed, and its search failed with Elasticsearch's own "no such index"). Not known (the cluster
+    // Elasticsearch makes an index with its first document (otherwise verify_index offered, and called,
+    // before anything is indexed fails its search with Elasticsearch's own "no such index"). Not known (the cluster
     // can't be reached, say) goes on to the searches, which say what is wrong.
     private void refuseIfAbsent(final Index index, final String pipelineUuid) {
         final DocRef cluster = NullSafe.get(index.elastic(), ElasticIndexDoc::getClusterRef);

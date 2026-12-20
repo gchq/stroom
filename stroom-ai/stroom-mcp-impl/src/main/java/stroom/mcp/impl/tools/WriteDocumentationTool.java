@@ -316,10 +316,10 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         }
     }
 
-    // A call naming neither a pipeline nor an index continues the one documentation waiting for descriptions, as
-    // if it had been named (seen in chat 187: a second round gave build and field_descriptions without
-    // pipeline_uuid and was refused). None waiting: refused below as before; several: refused here, naming them.
-    // Not for an evaluation report, which is a doc of its own.
+    // A call naming neither a pipeline nor an index continues the one documentation waiting for descriptions, as if it
+    // had been named (a second round giving build and field_descriptions without pipeline_uuid would otherwise be
+    // refused). None waiting: refused below as before; several: refused here, naming them. Not for an evaluation
+    // report, which is a doc of its own.
     private Optional<PendingDocumentation.Pending> continuedPending(final ToolCall call,
                                                                     final ToolCallContext context) {
         if (stringArg(call, PIPELINE_UUID_ARG) != null
@@ -360,8 +360,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         final List<Accepted> accepting = acceptedErrors(call, ACCEPT_ERRORS_ARG);
         if (accepting.stream().anyMatch(a -> (a.example() + " " + NullSafe.string(a.matches()))
                 .contains("EventDetail/Unknown"))) {
-            // Seen: the user asked to accept "3 of 50 records come out as EventDetail/Unknown" as benign, with
-            // nothing to say which events those were.
+            // Otherwise the user would be asked to accept "3 of 50 records come out as EventDetail/Unknown" as benign,
+            // with nothing to say which events those were.
             throw new ToolRefusal("Events written as EventDetail/Unknown aren't an error to accept as benign. "
                                   + "Unknown is agreed with the user per rule in build_translation_xslt "
                                   + "(allow_unknown), whose form shows what the records hold; or map them to their "
@@ -369,18 +369,18 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         }
         String markdown = NullSafe.string(rawArg(call, MARKDOWN_ARG));
         // The index's, else the pipeline's; either may be left out (NullSafe.nonBlankStringElse requires a non-null
-        // default, so it isn't used here: seen in testing, a call with neither failed with a NullPointerException).
+        // default, so it isn't used here: a call with neither would fail with a NullPointerException).
         final String documented = NullSafe.isNonBlankString(stringArg(call, INDEX_UUID_ARG))
                 ? stringArg(call, INDEX_UUID_ARG)
                 : stringArg(call, PIPELINE_UUID_ARG);
         if (markdown.isBlank() && documented == null) {
-            // Seen in testing: field_descriptions sent alone, with neither the pipeline nor the markdown.
+            // field_descriptions sent alone, with neither the pipeline nor the markdown.
             throw new ToolRefusal("Give " + PIPELINE_UUID_ARG + " (or " + INDEX_UUID_ARG + "): the pipeline the "
                                   + "documentation is for, as in the call that asked for the descriptions. Nothing "
                                   + "was written.");
         }
         if (markdown.isBlank()) {
-            // Only descriptions given: the markdown of the call that asked for them (seen: refused, then sent whole
+            // Only descriptions given: the markdown of the call that asked for them (otherwise refused, then sent whole
             // again).
             markdown = pendingDocs.of(context.session(), documented)
                     .map(PendingDocumentation.Pending::markdown)
@@ -416,8 +416,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                             ToolArgs.flag(call, DOCUMENT_MISSING_FIELDS_ARG), descriptions,
                             ToolArgs.flag(call, INDEX_ITSELF_ARG))));
             if (!streamIds.isEmpty()) {
-                // Seen: refused for them, the agent sent its whole markdown again without them. They change nothing
-                // here.
+                // They change nothing here, so they aren't refused: refused for them, an agent sends its whole markdown
+                // again without them.
                 result.put("ignored", Map.of(STREAM_IDS_ARG, "an index is surveyed through Stroom, not stepped over "
                                                              + "streams: they are only for a pipeline's "
                                                              + "documentation"));
@@ -436,8 +436,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         if (sampling == null) {
             return documentPipeline(call, context, request);
         }
-        // Asked once for the build where the sample stops short (decided by the user, 2026-12-07); where no form can
-        // be shown, the result asks.
+        // Asked once for the build where the sample stops short; where no form can be shown, the result asks.
         final DocumentationSampling.Asker asker = sampling.asker(call, context, build);
         final Map<String, Object> result;
         sections.askWith(context, asker);
@@ -459,49 +458,48 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         final KeptMappings.KeptXslt kept = keptMappings.keptXslt(pipelineUuid).orElse(null);
         final List<String> noted = new ArrayList<>();
         final BuildDocumentation.Placed placed = docs.documentationOf(request.build(), pipeline);
-        // What each field means, as the agent described it from the sample (asked for by the user), kept with the
-        // doc.
+        // What each field means, as the agent described it from the sample, kept with the doc.
         final DocRef previous = placed.existing() != null
                 ? placed.existing()
                 : placed.beside();
         final Map<String, String> given = new LinkedHashMap<>(docs.keptDescriptions(previous));
-        // And those given by earlier calls that wrote nothing (seen: lost, every field asked for again).
+        // And those given by earlier calls that wrote nothing (otherwise lost, every field asked for again).
         final Map<String, String> pending = pendingDocs.of(context.session(), pipelineUuid)
                 .map(PendingDocumentation.Pending::descriptions)
                 .orElse(Map.of());
         given.putAll(pending);
         given.putAll(request.descriptions());
         // Where each kept one's field came from: one whose field comes from elsewhere now is asked for again. Those
-        // given in this call, or in an earlier one of this doc not yet written, are of the fields as they are (seen
-        // in testing: given ten at a time, each batch's call asked for the earlier batches' fields again, against
-        // their old sources, and the list never shortened).
+        // given in this call, or in an earlier one of this doc not yet written, are of the fields as they are
+        // (otherwise, given ten at a time, each batch's call would ask for the earlier batches' fields again, against
+        // their old sources, and the list never shorten).
         final Map<String, List<String>> givenFrom = new LinkedHashMap<>(docs.keptDescriptionSources(previous));
         givenFrom.keySet().removeAll(pending.keySet());
         givenFrom.keySet().removeAll(request.descriptions().keySet());
         final Descriptions described = new Descriptions(given, givenFrom, true, docs.vendorNotes(request.build()));
         // A translation XSLT keeping no mapping (written by hand): its section is generated from the Events it writes
-        // (asked for by the user: seen in testing, the agent's own section for one had no event type's fields).
+        // (the agent's own section for one would have no event type's fields).
         final boolean handWritten = kept == null
                                     && "translation".equals(pipelineShapes.shape(pipelineUuid).stage());
         final boolean translation = handWritten
                                     || kept != null && KeptMapping.TRANSLATION.equals(kept.kept().kind());
         if (translation) {
-            // Documented once its latest XSLT has stepped clean, never before (seen in chat 192).
+            // Documented once its latest XSLT has stepped clean, never before.
             docs.notSteppedClean(pipelineUuid).ifPresent(why -> {
                 throw new ToolRefusal(why);
             });
         }
         List<Long> streamIds = request.streamIds();
         if (translation && !streamIds.isEmpty()) {
-            // An events pipeline's own Events output, given in place of its raw sample (seen in VS Code): the raw
-            // streams they were made from.
+            // An events pipeline's own Events output, given in place of its raw sample: the raw streams they were made
+            // from.
             final BuildDocumentation.Parents parents = docs.rawParents(streamIds, pipelineUuid);
             streamIds = parents.streamIds();
             noted.addAll(parents.notes());
         }
         if ((kept != null || handWritten) && streamIds.isEmpty()) {
-            // The streams the pipeline's current code last stepped clean on, kept in the build's record (seen:
-            // prompts and agents left stream_ids out, and every documentation call was refused once first).
+            // The streams the pipeline's current code last stepped clean on, kept in the build's record (prompts and
+            // agents leave stream_ids out, and every documentation call would otherwise be refused once first).
             streamIds = docs.steppedStreams(pipelineUuid);
             if (!streamIds.isEmpty()) {
                 noted.add("Generated from the streams the pipeline last stepped clean on: " + streamIds);
@@ -520,9 +518,9 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         // The key the generated section is given as.
         String generatedAs = "field_mapping";
         // An XSLT edited since its mapping was kept is documented as it runs (its own events, by the mapping's rules,
-        // with a note of the edit; by event type where most of its events are no longer the mapping's): documented
-        // from the mapping, the section said what the XSLT no longer writes (seen in testing: TWITTER's links, saved
-        // with save_xslt, left out, and its mentions shown joined as the mapping wrote them).
+        // with a note of the edit; by event type where most of its events are no longer the mapping's): documented from
+        // the mapping, the section would say what the XSLT no longer writes (e.g. a feed's links, added with save_xslt,
+        // left out, and its mentions shown joined as the mapping wrote them).
         if (kept != null || handWritten) {
             if (streamIds.isEmpty()) {
                 throw new ToolRefusal(kept != null
@@ -619,8 +617,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         }
         final String stamp = docs.today();
         // Errors already recorded as benign in the doc (the same element and kind of message) are not put to the user
-        // again (seen in testing: the agent gave the same accept_errors in a later call that only widened field
-        // descriptions, and the user was asked to accept them a second time).
+        // again (as when the agent gives the same accept_errors in a later call that only widens field descriptions).
         final List<AcceptedErrors.Entry> recordedBefore = previous == null
                 ? List.of()
                 : AcceptedErrors.readAccepted(writes.text(previous));
@@ -752,9 +749,9 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         return said;
     }
 
-    // An evaluation report, its own doc beside the pipeline (asked for by the user): saved as the pipeline's
-    // documentation, it would have replaced that at promotion. An earlier report beside the pipeline is updated through
-    // a working copy, written back at promotion after a backup.
+    // An evaluation report, its own doc beside the pipeline: saved as the pipeline's documentation, it would have
+    // replaced that at promotion. An earlier report beside the pipeline is updated through a working copy, written back
+    // at promotion after a backup.
     private Map<String, Object> writeEvaluation(final ToolCallContext context,
                                                 final String build,
                                                 final String pipelineUuid,
@@ -930,8 +927,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // A field's key as the descriptions are matched by it: a Data value's path with its /@Value (seen: given
-    // without it, 28 descriptions matched nothing and were asked for again), single quotes round a name.
+    // A field's key as the descriptions are matched by it: a Data value's path with its /@Value (given without it,
+    // descriptions would match nothing and be asked for again), single quotes round a name.
     static String descriptionKey(final String key) {
         final String quoted = ToolText.strip(key).replaceAll("\\[@Name=\"([^\"]*)\"\\]", "[@Name='$1']");
         return quoted.contains("/") && DATA_NAMED.matcher(quoted).find()
@@ -945,10 +942,10 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                 : String.valueOf(value);
     }
 
-    // Links to documents by UUID alone, each given its document's type: Stroom opens a document from a link only
-    // with both (seen in testing: the template's and the XSLT's links in a pipeline's documentation opened nothing,
-    // the chat having told the model it may leave the type out, as the chat fills it in for its own answers). A
-    // UUID no document the user can open has is refused, as a broken link is.
+    // Links to documents by UUID alone, each given its document's type: Stroom opens a document from a link only with
+    // both (a model may leave the type out, as the chat fills it in for its own answers, and the template's and the
+    // XSLT's links in a pipeline's documentation would open nothing). A UUID no document the user can open has is
+    // refused, as a broken link is.
     private String typedLinks(final String body) {
         final Matcher link = UNTYPED_DOCUMENT_LINK.matcher(body);
         final StringBuilder out = new StringBuilder();
@@ -972,8 +969,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         return out.toString();
     }
 
-    // Links to documents the user can't open: seen in testing, a feed's UUID typed by hand with a digit doubled, its
-    // link broken in the documentation promoted to production. Each link must name a document of its type.
+    // Links to documents the user can't open, such as a feed's UUID typed by hand with a digit doubled, a broken link
+    // in the documentation promoted to production. Each link must name a document of its type.
     private void refuseBrokenLinks(final String body) {
         final Set<String> broken = new LinkedHashSet<>();
         final Matcher link = DOCUMENT_LINK.matcher(body);

@@ -30,7 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 
-/// How `run_skill` runs a skill for each person, read from its numbered steps (decided by the user 2026-11-27):
+/// How `run_skill` runs a skill for each person, read from its numbered steps:
 ///
 /// * **code**: every step has an example call given in full (its tool named, its arguments complete, each
 ///   `{name}` in it `{person}` or one of the skill's parameters), so each person's run makes the calls as written,

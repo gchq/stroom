@@ -44,8 +44,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
-/// The accounts a population screen finds of no one person (item 11 of the framework, decided by the user
-/// 2026-11-27), in a source read by logon id, from one aggregate of its accounts by host and day in the window:
+/// The accounts a population screen finds of no one person, in a source read by logon id, from one aggregate of its
+/// accounts by host and day in the window:
 ///
 /// - a **shared account**: one owning no host of its own, used on the same day from the hosts of several people (a
 ///   host's person the account with most of its days, at least [#MIN_OWNER_DAYS] and [#OWNER_SHARE] of them), on
@@ -56,8 +56,8 @@ import java.util.TreeSet;
 ///   kept in the chat): the finding says whether the owner was seen in the baseline, and when the account was last
 ///   used.
 ///
-/// Where a site names an identity source, an account's owner comes from it instead ([Identity], the identity-source
-/// lane's hook: [Identity#NONE] until then).
+/// Where a site names an identity source, an account's owner comes from it instead ([Identity]; [Identity#NONE] until
+/// one is given).
 ///
 /// Each is a finding of the account's, an indicator for an analyst to weigh, never a conclusion.
 final class ScreenAccounts {

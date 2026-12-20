@@ -86,7 +86,7 @@ class TestXsltCompileCheck {
 
     @Test
     void testTheXsltsOwnMistakesAreErrors() {
-        // Seen: an XSLT saved with "Variable kv has not been declared", which only stepping found.
+        // An XSLT with "Variable kv has not been declared" is refused before saving, not found only by stepping.
         final Compiled compiled = check.compile(sheet("", "<xsl:value-of select=\"$kv\"/>"
                                                           + "<xsl:value-of select=\"nosuch(1)\"/>"));
         assertThat(compiled.errors()).hasSize(2);

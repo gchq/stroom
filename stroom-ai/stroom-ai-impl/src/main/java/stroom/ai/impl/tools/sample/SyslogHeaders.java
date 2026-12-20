@@ -35,9 +35,8 @@ public final class SyslogHeaders {
     /// the stack. Runs as Java's regex (Data Splitter) and XPath's (an extraction in the XSLT).
     public static final String STRUCTURED_DATA = "-|(?:\\[[^\\]\"\\\\]*(?:(?:\\\\.|\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\")"
                                                  + "[^\\]\"\\\\]*)*\\])+";
-    /// What follows the host in an RFC 5424 header: app, process id, message id, structured data, then the
-    /// message, without the byte order mark RFC 5424 lets a UTF-8 message start with (seen in
-    /// testing); XPath's dialect too.
+    /// What follows the host in an RFC 5424 header: app, process id, message id, structured data, then the message,
+    /// without the byte order mark RFC 5424 lets a UTF-8 message start with; XPath's dialect too.
     public static final String TAIL_5424 = "^(\\S+) (\\S+) (\\S+) (" + STRUCTURED_DATA + ")(?: \uFEFF?(.*))?$";
     /// The names of [#TAIL_5424]'s groups.
     public static final List<String> TAIL_5424_NAMES = List.of("app", "pid", "msgid", "structured", "message");
@@ -218,9 +217,9 @@ public final class SyslogHeaders {
     /// @return Whether it is an RFC 5424 tail holding structured data elements (not `-`).
     public static boolean hasStructuredData(final String text) {
         final Matcher m = tailOf(text);
-        // With a parameter or an enterprise's id, as a source's structured data has: a bare bracketed word or number
-        // is a log's own label (seen in testing: a mail gateway's `msw 2026-11-10 00:00:04.6 [1002294] [info] ...`
-        // read as an app, a process id of 2026-11-10 and structured data [1002294]).
+        // With a parameter or an enterprise's id, as a source's structured data has: a bare bracketed word or number is
+        // a log's own label (otherwise a mail gateway's `msw 2026-11-10 00:00:04.6 [1002294] [info] ...` is read as an
+        // app, a process id of 2026-11-10 and structured data [1002294]).
         return m != null && !"-".equals(m.group(4)) && wellFormed(m.group(4))
                && (m.group(4).contains("=\"") || m.group(4).contains("@"));
     }

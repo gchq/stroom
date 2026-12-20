@@ -40,11 +40,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// A focused look at each event type with Data fields not yet accounted for: the type put to a model alone, a side
-/// call each, with its action element's children, and asked where its fields go. Placement eval 2026-12-19: a
-/// single focused call a type placed every key field of a trial set (40 of 40 on Haiku), where the agent drafting
-/// every type at once missed outcomes and group changes; told the look's placements, the agent seldom acted on them,
-/// so they are applied for it ([SuggestedPlacements], decided by the user 2026-12-19).
+/// A focused look at each event type with Data fields not yet accounted for: the type put to a model alone, a side call
+/// each, with its action element's children, and asked where its fields go. A single focused call a type places every
+/// key field far more reliably than the agent drafting every type at once, which misses outcomes and group changes;
+/// told the look's placements, the agent seldom acts on them, so they are applied for it ([SuggestedPlacements]).
 final class FocusedLooks {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FocusedLooks.class);
@@ -73,9 +72,8 @@ final class FocusedLooks {
     private FocusedLooks() {
     }
 
-    /// The fields the look places that are still open, said for the agent to act on (never blocking: decided by the
-    /// user 2026-12-19). After the look's placements are applied ([SuggestedPlacements]), these are the ones the
-    /// check held back.
+    /// The fields the look places that are still open, said for the agent to act on (never blocking). After the look's
+    /// placements are applied ([SuggestedPlacements]), these are the ones the check held back.
     ///
     /// @param sideCalls The session's side calls.
     /// @param build     The build, scoping the answers kept.
@@ -91,8 +89,8 @@ final class FocusedLooks {
     }
 
     /// As [#of(ModelSideCalls, String, Catalogue, CatalogueCheckResult)], leaving out the placements the vetting set
-    /// aside: put to the user or rejected, they are not for the agent to place as the look says (chat 247,
-    /// 2026-12-20: the look's open list told the agent to place one the user had been asked about).
+    /// aside: put to the user or rejected, they are not for the agent to place as the look says (otherwise the look's
+    /// open list would tell the agent to place one the user had been asked about).
     ///
     /// @param sideCalls The session's side calls.
     /// @param build     The build, scoping the answers kept.
@@ -187,8 +185,8 @@ final class FocusedLooks {
         placement.put("field", field);
         if (to instanceof final Map<?, ?> given && given.get("map") instanceof final Map<?, ?> map
             && !map.isEmpty()) {
-            // A map's values as strings, as a placement takes them: a model answers true for "true" (seen in an
-            // eval run, 2026-12-19: each such placement refused, "map.Success: Input should be a valid string").
+            // A map's values as strings, as a placement takes them: a model answers true for "true" (otherwise each
+            // such placement is refused, "map.Success: Input should be a valid string").
             final Map<String, String> asText = new LinkedHashMap<>();
             map.forEach((from, value) -> asText.put(String.valueOf(from), String.valueOf(value)));
             placement.put("map", asText);
@@ -261,12 +259,11 @@ final class FocusedLooks {
         return DETAIL_PREFIX.matcher(String.valueOf(path).strip()).replaceFirst("");
     }
 
-    /// A side call's path as the schema has it below the action element (seen in the synthetic placement eval
-    /// 2026-12-20: "Chat/SessionId" for Payload/Chat/SessionId and "Send/Outcome/Success", each held back by the
-    /// check): the action element's own name left off, and a path it has no place for taken as the one path below
-    /// the action element its first step starts, the shallowest where only one is that shallow. A path given in
-    /// another case (seen in eval case 143, 2026-12-20: "object/Name" for Object/Name, held back by the check) is
-    /// the schema's where each step names one child in any case.
+    /// A side call's path as the schema has it below the action element (a model may give "Chat/SessionId" for
+    /// Payload/Chat/SessionId, or "Send/Outcome/Success", each otherwise held back by the check): the action element's
+    /// own name left off, and a path it has no place for taken as the one path below the action element its first step
+    /// starts, the shallowest where only one is that shallow. A path given in another case (e.g. "object/Name" for
+    /// Object/Name, otherwise held back by the check) is the schema's where each step names one child in any case.
     ///
     /// @param schema The build's schema; null where not known (the path is then as [#pathOf] gives it).
     /// @param detail The type's action element, e.g. `Send`.
@@ -409,8 +406,8 @@ final class FocusedLooks {
                    + "values to the element's values. A field with no element that fits stays as Data.\n\n"
                    + "Fields (each with how many of the type's records hold it, and its values):\n");
         toAccount.data().forEach(line -> out.append("- ").append(line).append('\n'));
-        // The lists as the check words them, with their items' keys or their pairs' names (case 143, 2026-12-20:
-        // without them the look placed a team's members flat, or nothing, and their values stayed Data).
+        // The lists as the check words them, with their items' keys or their pairs' names (without them the look places
+        // a team's members flat, or nothing, and their values stay Data).
         final List<String> lists = toAccount.arrays().stream()
                 .filter(line -> !line.contains(": an old/new list"))
                 .map(line -> line.split(" — ", 2)[0])

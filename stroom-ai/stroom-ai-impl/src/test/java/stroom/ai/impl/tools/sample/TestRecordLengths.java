@@ -29,8 +29,8 @@ class TestRecordLengths {
 
     @Test
     void theLongestLineIsFoundWhereverItIs() throws IOException {
-        // Seen: a sample of a stream's start held records of about 52,000 characters, and one of over 105,000
-        // further in was lost.
+        // A sample of a stream's start may hold records of about 52,000 characters, and one of over 105,000
+        // further in must not be lost.
         final String text = "a,b\n" + "1,2\n".repeat(1000) + "x".repeat(150_000) + "\n" + "3,4\n";
 
         final RecordLengths.Measured measured = measure(text, null);

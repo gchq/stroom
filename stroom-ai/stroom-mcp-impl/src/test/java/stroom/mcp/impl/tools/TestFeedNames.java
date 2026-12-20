@@ -84,7 +84,7 @@ class TestFeedNames {
 
     @Test
     void testAFeedOfTheSameNameInAnotherCaseIsTheOne() {
-        // Seen (Qwen, VS Code): DELINEA-SECRETSERVER-V1.0 made beside an earlier Delinea-SecretServer-V1.0.
+        // E.g. DELINEA-SECRETSERVER-V1.0 made beside an earlier Delinea-SecretServer-V1.0.
         assertThat(feedNames.resolve("delinea-secretserver-v1.0", "describe_feed", null, context))
                 .isEqualTo("Delinea-SecretServer-V1.0");
     }
@@ -97,7 +97,7 @@ class TestFeedNames {
 
     @Test
     void testAMessageSentInsteadOfTheFormIsRepliedNotTakenForNoneOfThem() {
-        // Seen in chat 197 for another tool's form: a form put aside by the user's message taken as an answer.
+        // A form put aside by the user's message is not taken as an answer, as with any tool's form.
         Mockito.when(questions.canAsk()).thenReturn(true);
         Mockito.when(questions.ask(anyString(), any(), anyString(), anyMap()))
                 .thenReturn(new ElicitResult(ElicitResult.Action.CANCEL, null, Map.of(McpElicitations.SENT_INSTEAD,

@@ -90,8 +90,8 @@ class TestChartConversions {
 
     @Test
     void aLineChartConvertedToAStackedBarChartTakesItsFiltersWithIt() {
-        // Seen in testing: 'Chats by User Over Time', a line chart, converted to a stacked bar chart, left its
-        // filter on x, which a bar chart doesn't select, so it stopped filtering.
+        // 'Chats by User Over Time', a line chart, converted to a stacked bar chart, must not leave its filter on x,
+        // which a bar chart doesn't select, or it stops filtering.
         final String text = dashboard(
                 "Query selection filters: [id f1] AND {Day = ${component.vis-1.selection.x}, User = "
                 + "${component.vis-1.selection.series}}",
@@ -178,8 +178,8 @@ class TestChartConversions {
 
     @Test
     void aReplacedChartKeepsItsStyleUnlessGivenAnother() {
-        // Seen in testing: a network graph weighted by a count lost its colours, its nodes coloured each their own
-        // going back to one colour.
+        // A network graph weighted by a count keeps its colours, its nodes coloured each their own rather than going
+        // back to one colour.
         final Component graph = ChartConversions.drawnWith(pane(mapOf("physics", "spread")), mapOf("kind", "graph",
                 "source", "User", "target", "Host", "nodeColours", "node", "directed", "true", "showLabels", "auto",
                 "smooth", "true"));

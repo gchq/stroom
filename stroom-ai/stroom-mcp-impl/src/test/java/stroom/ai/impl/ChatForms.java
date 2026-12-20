@@ -57,8 +57,8 @@ public final class ChatForms {
                 messages().stream()
                         .filter(message -> message.getId() > (int) invocation.getArgument(1))
                         .toList());
-        // The narrower reads a form's helpers make (2026-12-09: a poll, a form or an approval reads only the
-        // messages it needs), over the same messages.
+        // The narrower reads a form's helpers make (a poll, a form or an approval reads only the messages it needs),
+        // over the same messages.
         Mockito.when(aiDao.getMessagesOfTypes(Mockito.eq(chatId), Mockito.any())).thenAnswer(invocation -> {
             final Set<AiMessageType> types = invocation.getArgument(1);
             return messages().stream()

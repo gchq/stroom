@@ -30,8 +30,8 @@ import java.util.Objects;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// What an event-logging element takes, from the schema: Qwen in VS Code spent twelve minutes writing PowerShell to
-/// read the action elements and their children out of the XSD.
+/// What an event-logging element takes, from the schema, so an agent needn't write a script to read the action
+/// elements and their children out of the XSD.
 class TestEventElements {
 
     private final HeldSchemas held = new HeldSchemasWorld()

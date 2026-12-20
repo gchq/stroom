@@ -31,10 +31,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// Binary data written as text in a record (a data URI, a base64 or hex run, escaped bytes, a JSON byte array, a PEM
-/// block, a multipart body's file), as Stroom AI reads records for analysis (decided by the user 2026-12-03): each is
-/// replaced by a placeholder that keeps what it is and how long it was, so a record holding a multi-megabyte image
-/// is read (its other fields seen) rather than left out whole, and no conversation holds the bytes. The pipeline's
-/// data is never changed: only what the tools read.
+/// block, a multipart body's file), as Stroom AI reads records for analysis: each is replaced by a placeholder that
+/// keeps what it is and how long it was, so a record holding a multi-megabyte image is read (its other fields seen)
+/// rather than left out whole, and no conversation holds the bytes. The pipeline's data is never changed: only what the
+/// tools read.
 ///
 /// Detected by format, never by source, each where it is written:
 ///
@@ -221,11 +221,10 @@ public final class BinaryText {
                 : media) + ", " + size.replaceAll("([0-9.])([KMGT]?B)$", "$1 $2"));
     }
 
-    /// A long value of binary data as a mapping entry's `leave_out` transform writes it (decided by the user
-    /// 2026-12-03, the `long_values` choice to leave binary data out): a data URI, or any value longer than Stroom's
-    /// JSON parser keeps by default ([JsonStringValues#DEFAULT_TRUNCATE_LENGTH]), as its media type and length
-    /// (`[left out: image/png, 6370070 characters]`); any other value as it is. The XSLT writes the same
-    /// ([#leftOutExpression]).
+    /// A long value of binary data as a mapping entry's `leave_out` transform writes it (the `long_values` choice to
+    /// leave binary data out): a data URI, or any value longer than Stroom's JSON parser keeps by default
+    /// ([JsonStringValues#DEFAULT_TRUNCATE_LENGTH]), as its media type and length (`[left out: image/png, 6370070
+    /// characters]`); any other value as it is. The XSLT writes the same ([#leftOutExpression]).
     ///
     /// @param value A value, or null; one this class shortened counts as long as it was written.
     /// @return It, or what stands for it; null for null.

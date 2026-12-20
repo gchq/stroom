@@ -27,11 +27,11 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// The indexing and CEF XSLTs written in the Events translation's style (asked for by the user: "they should follow
-/// the Events XSLT styles generally", for readability and maintainability): each part a template of its own (in its
-/// own mode, or named, or inline, as [XsltStyle#layout()] says), named in the style's naming, with a comment saying
-/// what it writes; and an input a template reads at least `variable_min_reads` times read once into a variable,
-/// declared just before its first use (`variables`). The translation generator's own helpers are used
+/// The indexing and CEF XSLTs written in the Events translation's style, for readability and maintainability: each
+/// part a template of its own (in its own mode, or named, or inline, as [XsltStyle#layout()] says), named in the
+/// style's naming, with a comment saying what it writes; and an input a template reads at least
+/// `variable_min_reads` times read once into a variable, declared just before its first use (`variables`). The
+/// translation generator's own helpers are used
 /// ([XsltNames], [XsltGenerator#justInTime(XmlElement)], [XsltComments]), so the three kinds of XSLT can't drift
 /// apart.
 public final class StyledXslt {

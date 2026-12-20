@@ -77,8 +77,8 @@ class TestUpdatePipelineTool {
 
     @Test
     void theResultSaysThePlansNextStep() {
-        // Seen in testing: a chat stopped after update_pipeline set the JSON parser's stringTruncateLength, its
-        // result giving no cue to carry on with the build.
+        // A chat would otherwise stop after update_pipeline set the JSON parser's stringTruncateLength, its result
+        // giving no cue to carry on with the build.
         pipelines.buildPipeline("p", "Acme-Events", null, PipelineLayers.layer("p").chain("jsonParser",
                 "JSONParser", "translationFilter", "XSLTFilter"));
         pipelines.xslt("x1", "Acme-Events", Map.of("input", "json"));
@@ -187,8 +187,7 @@ class TestUpdatePipelineTool {
 
     @Test
     void anUpdateOfAPipelineLackingItsSamplesReadersIsRefused() {
-        // Seen in a SAP onboarding test (2026-12-11): update_pipeline checked the readers only where the pipeline
-        // had a FindReplaceFilter already.
+        // update_pipeline checks the readers whether or not the pipeline has a FindReplaceFilter already.
         pipelines.feeds.facts.separatorSentinelsByFeed = Map.of("ERP", Map.of(0x00, 0x2400));
         pipelines.buildPipeline("p", "ERP-Events", null, PipelineLayers.layer("p").chain("Source", "Source",
                 "dsParser", "DSParser", "translationFilter", "XSLTFilter"));
@@ -241,8 +240,8 @@ class TestUpdatePipelineTool {
 
     @Test
     void aFindReplaceFiltersEmptyOrUnprintableValueIsRefusedAsReadersRefuseIt() {
-        // A colleague's LAW test (2026-12-04): set_properties wrote a Private Use Area replacement (U+E001) that
-        // readers= never would; the tools' sentinels are printable Control Pictures since 2026-12-02.
+        // set_properties must not write a Private Use Area replacement (U+E001) that readers= never would; the tools'
+        // sentinels are printable Control Pictures.
         pipelines.buildPipeline("p", "ERP-Events", null, PipelineLayers.layer("p").chain("Source", "Source",
                 "findReplaceFilter", "FindReplaceFilter", "dsParser", "DSParser", "translationFilter",
                 "XSLTFilter"));

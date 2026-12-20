@@ -23,8 +23,8 @@ import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A block of records at a stream's head, then the rest spread over what follows. Seen in testing: the head alone
-/// missed kinds of event further in, and spread alone missed a field only some events early in the stream had.
+/// A block of records at a stream's head, then the rest spread over what follows. The head alone
+/// misses kinds of event further in, and spread alone misses a field only some events early in the stream have.
 class TestRecordPicks {
 
     @Test

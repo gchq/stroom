@@ -55,8 +55,8 @@ import java.util.UUID;
 /// Searches an index as a dashboard does, through Stroom's dashboard search (as the user, so with their
 /// permissions; nothing is saved): a query on the index and a table of columns, polled until Stroom has finished or
 /// the wait is up, when what it has found by then is the answer, said to be partial. Every search is stopped once
-/// read ([AgentSearches]): a search left behind runs to its end even when nobody asks for its results (seen: three
-/// whole-index scans of a large Elasticsearch index carried on after the survey gave up on them).
+/// read ([AgentSearches]): a search left behind runs to its end even when nobody asks for its results (e.g. whole-index
+/// scans of a large Elasticsearch index carrying on after the survey gave up on them).
 public class IndexSearches {
 
     /// How long a search is polled; past that, what it has found so far is the answer, said to be partial.
@@ -166,7 +166,7 @@ public class IndexSearches {
 
     /// How many documents the expression finds, however many: the table asked for count() grouped on a constant,
     /// so one row holds it. Counting the rows of a search stopped at its first page (100) and at the table's
-    /// maxResults (seen: 32,000 documents counted as 100).
+    /// maxResults would undercount (e.g. 32,000 documents counted as 100).
     ///
     /// @param context The call.
     /// @param probe   The search; its columns are replaced by the count.

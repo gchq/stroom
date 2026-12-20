@@ -377,8 +377,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     }
 
     // In Stroom AI's chat, a plan drafted with nothing in its result for the agent to act on first (IndexPlans
-    // .AGENT_FIRST) is put to the user at once: its table shown and its form asked in this call (decided by the user
-    // 2026-12-16). Not a discovery plan, which has no form, nor a call with changes or confirm.
+    // .AGENT_FIRST) is put to the user at once: its table shown and its form asked in this call. Not a discovery plan,
+    // which has no form, nor a call with changes or confirm.
     private boolean asksAtOnce(final ToolCall call,
                                final ToolCallContext context,
                                final Map<String, Object> drafted) {
@@ -454,8 +454,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         inputs.requireEvents(streamIds);
         if ((draft.exampleTemplate != null || draft.likeIndex != null) && FieldPlan.ELASTICSEARCH.equals(backend)) {
-            // The example is kept in the build, in a doc named for its feed: a build with none yet is refused
-            // before anything is drafted or kept (decided by the user 2026-12-06).
+            // The example is kept in the build, in a doc named for its feed: a build with none yet is refused before
+            // anything is drafted or kept.
             requireFeedForExample(streamIds);
         }
         final Map<String, Map<String, Object>> profiles = IndexingHelpers.conventions(knowledge);
@@ -483,9 +483,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     // The plan confirmed.
     // --------------------------------------------------------------------------------
 
-    // The plan put to the user to accept as it is or amend, in its own form (decided by the user, 2026-12-05:
-    // replacing the agent's own questions, seen in chat 211), its table shown whole again first where it was shown
-    // long ago; without forms, the agent asks in the chat and passes their answer. create_index_doc waits for it.
+    // The plan put to the user to accept as it is or amend, in its own form (in place of the agent's own questions),
+    // its table shown whole again first where it was shown long ago; without forms, the agent asks in the chat and
+    // passes their answer. create_index_doc waits for it.
     private Map<String, Object> confirm(final ToolCall call,
                                         final ToolCallContext context,
                                         final String indexName,
@@ -527,10 +527,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             return answered(plan, build, given, accept);
         }
         if (context.userQuestions().canShow()) {
-            // Stroom AI's chat: the plan's fields shown whole right above its form, both in this call (decided by the
-            // user 2026-12-16: seen in chats 220 and 223, the agent given a table to show ended its turn before its
-            // form).
-            // The form's details under the plan, one message (decided by the user 2026-12-17).
+            // Stroom AI's chat: the plan's fields shown whole right above its form, both in this call (an agent given a
+            // table to show would otherwise end its turn before its form). The form's details under the plan, one
+            // message.
             ShownAgain.shownInChat(call, context.formTitled("Index plan"), consent.withDetails(call, context,
                     plans.showWhole(plan),
                     planRequest(indexName, plan, context, table, accept)));
@@ -542,8 +541,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                     .orElse("");
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put(STATUS, "needs_showing");
-            // The form's details shown with the plan: the call made again asks the form at once (one stop, decided
-            // by the user 2026-12-17).
+            // The form's details shown with the plan: the call made again asks the form at once (one stop).
             result.put("table", consent.withDetails(call, context, plans.showWhole(plan),
                     planRequest(indexName, plan, context, table, accept)));
             result.put("hint", why + "Show the user the plan's fields (table) in your reply, as it is, whole. Then, "
@@ -576,8 +574,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                 .boundTo(table);
     }
 
-    // The amendments box's placeholder: its example names a field of this plan, not its time field (decided by the
-    // user 2026-12-18: an example names the form's own data, never an invented one), else what it is for alone.
+    // The amendments box's placeholder: its example names a field of this plan, not its time field (an example names
+    // the form's own data, never an invented one), else what it is for alone.
     private static String changesPlaceholder(final FieldPlan plan) {
         return FormPlaceholders.of(plan.fields().stream()
                 .map(PlannedField::name)
@@ -629,7 +627,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     }
 
     // A plan drafted from Events their translation's code no longer writes is said, not refused: it is only read
-    // (decided by the user, 2026-12-01: refuse where a verdict is recorded, warn where Events are only read).
+    // (refuse where a verdict is recorded, warn where Events are only read).
     private Map<String, Object> withOldEvents(final Map<String, Object> result, final List<Long> streamIds) {
         final Optional<String> old = inputs.oldEvents(streamIds, "draft_index_mapping again over the new Events "
                                                                  + "streams, as their paths may differ");
@@ -641,12 +639,11 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         return said;
     }
 
-    // A draft under a new index name: the plan drafted for the same Events, backend and convention carried over,
-    // with every change made to it, and its confirmation where its fields are as confirmed (decided by the user
-    // 2026-12-07; seen in chat 212: drafted again under the index name the user chose, the plan came back fresh
-    // without the two fields added, which were added and confirmed again). Drafted afresh where the call gives an
-    // input that shapes a draft (an example, fields of the agent's own, ...), or there is no such plan
-    // (IndexPlans#toCarryOver). Empty to draft.
+    // A draft under a new index name: the plan drafted for the same Events, backend and convention carried over, with
+    // every change made to it, and its confirmation where its fields are as confirmed (otherwise, drafted again under
+    // the index name the user chose, the plan comes back fresh without fields added earlier, which must be added and
+    // confirmed again). Drafted afresh where the call gives an input that shapes a draft (an example, fields of the
+    // agent's own, ...), or there is no such plan (IndexPlans#toCarryOver). Empty to draft.
     private Optional<Map<String, Object>> carriedOver(final ToolCall call,
                                                       final ToolCallContext context,
                                                       final String backend,
@@ -723,13 +720,12 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         // indexing from a convention alone is the user's call, made in a form, not the agent's.
         Map<String, Object> picked = Map.of();
         if (!ToolArgs.flag(call, WITHOUT_EXAMPLE_ARG)) {
-            // The form leads to a paste, kept in a doc named for the build's feed: with no feed yet, refused first
-            // (decided by the user 2026-12-06); a convention with no example (without_example) is still drafted.
+            // The form leads to a paste, kept in a doc named for the build's feed: with no feed yet, refused first; a
+            // convention with no example (without_example) is still drafted.
             requireFeedForExample(streamIds);
             final Map<String, Object> options = conventions.conventions(call, context, null,
                     FieldPlan.ELASTICSEARCH, null);
-            // Answered in the form just now: drafted as the user chose (seen in VS Code: the user picked ECS here
-            // too, and was told to be asked again, a third time, in the chat).
+            // Answered in the form just now: drafted as the user chose (not asked again in the chat).
             picked = "chosen".equals(options.get("status"))
                     ? conventions.namingChosen(context)
                     : Map.of();
@@ -767,8 +763,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     }
 
     // Following another source's index is the user's choice, as the example is. Its index template and component
-    // templates, read by Stroom where it can (asked for by the user: pasting them was cumbersome); else its fields,
-    // read through Stroom. Either way the user confirms what they'd get first. Returns to go on.
+    // templates, read by Stroom where it can (pasting them is cumbersome); else its fields, read through Stroom. Either
+    // way the user confirms what they'd get first. Returns to go on.
     private void follow(final ToolCall call,
                         final ToolCallContext context,
                         final String indexName,
@@ -876,11 +872,10 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                 // which names each action's own (Authenticate.Action).
                 return;
             }
-            // A name is planned once, from the first of its paths the sample populates (the client's address,
-            // else the source address of whichever Network action the event records).
-            // A path with a fallback reads the fallback where the event has none (ECS's event.action: an action's
-            // Action, else the event's TypeId; asked for by the user, as most actions have no Action, and
-            // re-confirmed by the user 2026-12-05: per event, its own Action where it has one).
+            // A name is planned once, from the first of its paths the sample populates (the client's address, else the
+            // source address of whichever Network action the event records). A path with a fallback reads the fallback
+            // where the event has none (ECS's event.action: an action's Action, else the event's TypeId, as most
+            // actions have no Action: per event, its own Action where it has one).
             final String name = String.valueOf(spec.get("name"));
             final String fallback = spec.get(FALLBACK) == null
                     ? null
@@ -910,10 +905,10 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final List<PlannedField> extras = IndexingArgs.fields(call, EXTRA_FIELDS_ARG);
         final List<String> draftNotes = new ArrayList<>();
         if (draft.exampleTemplate == null) {
-            // The agent's own fields first (asked for by the user): one of a path's own takes the path, so the tool
-            // plans no field of its own for it, and one named as a convention field replaces it. Seen in testing:
-            // added last, an extra field of a name already planned was ignored, and one reading an action's path
-            // couldn't stop the tool's own field for it, which then clashed with the agent's names.
+            // The agent's own fields first: one of a path's own takes the path, so the tool plans no field of its own
+            // for it, and one named as a convention field replaces it. Otherwise, added last, an extra field of a name
+            // already planned is ignored, and one reading an action's path can't stop the tool's own field for it,
+            // which then clashes with the agent's names.
             withExtras(fields, extras, draftNotes);
         }
         final Set<String> planned = new LinkedHashSet<>();
@@ -937,8 +932,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             withExtras(fields, extras, draftNotes);
             tools.removeAll(extras.stream().map(PlannedField::name).toList());
         }
-        // Nested Data (a structured old/new value), named as the plan names its fields: after the example, so its
-        // names are the example's style (decided by the user, 2026-12-02).
+        // Nested Data (a structured old/new value), named as the plan names its fields: after the example, so its names
+        // are the example's style.
         final NestedData.Planned nested = nestedData(events, backend, subobjects, fields, profile, own);
         fields.addAll(nested.fields());
         nested.fields().forEach(field -> tools.add(field.name()));
@@ -963,8 +958,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             IndexFieldClashes.refuseOthers(fields, tools, extras, draftNotes);
         }
         IndexFieldClashes.alsoFrom(fields, tools, draftNotes);
-        // A Data entry read under several action elements is read under any (seen in chat 211: organization.id a
-        // union of five actions' Data).
+        // A Data entry read under several action elements is read under any (e.g. organization.id a union of five
+        // actions' Data).
         final PlanSources.Collapsed anyAction = PlanSources.anyActionData(fields);
         fields.clear();
         fields.addAll(anyAction.fields());
@@ -1014,8 +1009,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         final Map<String, Double> withNames = IndexingInputs.populationWithDataNames(events);
         final Predicate<String> written = inputs.translationWrites(streamIds);
-        // The translation mapping changed under the build's plan: drafted again from it, the user's choices kept
-        // (decided by the user, 2026-12-02).
+        // The translation mapping changed under the build's plan: drafted again from it, the user's choices kept.
         final FieldPlan fresh = plan;
         final Optional<IndexPlanRedraft.Redrafted> redrafted = plans.latestBehindMapping(build, indexName)
                 .map(latest -> IndexPlanRedraft.redraft(latest, fresh, plans.proposedBefore(build, indexName),
@@ -1080,9 +1074,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     }
 
     /// Values the Events hold for none in the planned fields (`-`, `N/A`, ...; [Placeholders]), put to the user in one
-    /// form: each indexed as missing (left out), as null, or as written. Asked for by the user (seen: W3C logs' `-` for
-    /// a missing address kept in the Events, and refused by an Elasticsearch ip field). Elasticsearch only: a Lucene
-    /// field takes any text. The answers are kept for the session; without forms the agent is told to ask.
+    /// form: each indexed as missing (left out), as null, or as written (e.g. W3C logs' `-` for a missing address, kept
+    /// in the Events, is refused by an Elasticsearch ip field). Elasticsearch only: a Lucene field takes any text. The
+    /// answers are kept for the session; without forms the agent is told to ask.
     ///
     /// @return The plan with what the user chose.
     @SuppressWarnings("unchecked")
@@ -1163,7 +1157,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     }
 
     // ECS has no place for an action's own elements (Authenticate/User/Id): they go under the source's namespace,
-    // as ECS asks, not a top-level group per action (seen: authenticate.*, authorise.*, copy.* in an ECS plan).
+    // as ECS asks, not a top-level group per action (e.g. not authenticate.*, authorise.*, copy.* in an ECS plan).
     private static String actionNamespace(final Draft draft,
                                           final String indexName,
                                           final EcsSchema ecs,
@@ -1183,11 +1177,10 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         return namespaces.getFirst();
     }
 
-    // What happened, from the event's action element (Alert's Type and Severity, Authenticate's Action and
-    // Outcome, Process, Update), planned by default: a user asked for these each time. Network's are the profile's.
-    // A path a field of the agent's reads as one of a union (all the users an event names) isn't taken by it: the
-    // path keeps a field of its own too (asked for by the user: user.id of every user beside sender.id and
-    // recipient.id).
+    // What happened, from the event's action element (Alert's Type and Severity, Authenticate's Action and Outcome,
+    // Process, Update), planned by default: a user asked for these each time. Network's are the profile's. A path a
+    // field of the agent's reads as one of a union (all the users an event names) isn't taken by it: the path keeps a
+    // field of its own too (e.g. user.id of every user beside sender.id and recipient.id).
     private static void actionFields(final Map<String, Double> populated,
                                      final List<PlannedField> fields,
                                      final List<String> mapped,
@@ -1399,8 +1392,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
     }
 
-    // Followed from an existing index too: seen in testing, the user chose to follow one (nothing to paste), and
-    // propose_index_template, given no example, asked them to paste one.
+    // Followed from an existing index too: where the user chose to follow one (nothing to paste),
+    // propose_index_template, given no example, must not ask them to paste one.
     private void keepExample(final Draft draft,
                              final String indexName,
                              final long firstStream,
@@ -1448,9 +1441,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     // A discovery index.
     // --------------------------------------------------------------------------------
 
-    /// The discovery index's time field, confirmed by the user when the records hold more than one field of times
-    /// (asked for by the user: it becomes @timestamp, and with it whether the index is a data stream), or when the
-    /// one proposed holds no times. The answer is kept for the session, so the user isn't asked again.
+    /// The discovery index's time field, confirmed by the user when the records hold more than one field of times (it
+    /// becomes @timestamp, and with it whether the index is a data stream), or when the one proposed holds no times.
+    /// The answer is kept for the session, so the user isn't asked again.
     ///
     /// @return The discovery to draft, or the reply asking which field.
     private Object discoveryTime(final ToolCall call,
@@ -1535,8 +1528,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             return text;
         }
         // records:2 (a Records stream): each data element is a field by its name, as the delimited input reads them
-        // (seen: a Records stream profiled as XML offered only 'data@value', and the agent indexed name/value
-        // lists).
+        // (a Records stream profiled as XML offers only 'data@value', and the agent would index name/value lists).
         if (!"delimited".equals(discovery.input())) {
             throw new ToolRefusal("These streams hold records:2 records (a Data Splitter's output, a Records "
                                   + "stream): draft with discovery={'input': 'delimited', 'timestamp_field': <a "
@@ -1547,9 +1539,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     }
 
     /// Values the raw records write for none (`-`, `N/A`, ...; [Placeholders]), put to the user in one form: each
-    /// indexed as missing (left out), null, an empty string, or as written. Asked for by the user (seen: W3C logs' `-`
-    /// for a missing address, refused by an Elasticsearch ip field). The answers are kept for the session, so the user
-    /// isn't asked again; without forms the agent is told to ask. Only JSON and records:2 records are read for them.
+    /// indexed as missing (left out), null, an empty string, or as written (e.g. W3C logs' `-` for a missing address is
+    /// refused by an Elasticsearch ip field). The answers are kept for the session, so the user isn't asked again;
+    /// without forms the agent is told to ask. Only JSON and records:2 records are read for them.
     ///
     /// @return The discovery with what the user chose.
     private Discovery discoveryStandIns(final ToolCall call,
@@ -1732,8 +1724,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final List<Long> planStreams = streamIds.isEmpty()
                 ? memory.planStreams(indexName)
                 : streamIds;
-        // A field a change adds from a translation's repeated group is planned as the draft plans one (seen: a
-        // group's field added by changes= stayed a flat field beside the group's field of objects).
+        // A field a change adds from a translation's repeated group is planned as the draft plans one (else a
+        // group's field added by changes= stays a flat field beside the group's field of objects).
         final GroupedFields.Grouped grouped = grouped(call, plan, buildOf(context, planStreams), planStreams);
         plan = grouped.plan();
         // An aggregated feed's source type group: checked against its index again, as a change may clash.
@@ -1759,9 +1751,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                 inputs.translationWrites(streamIds.isEmpty()
                         ? memory.planStreams(indexName)
                         : streamIds)));
-        // The build's latest plan for the index, kept in its record: the saved indexing XSLT is behind it until
-        // saved again (decided by the user, 2026-12-01; seen in external test note 7(b): an amended namespace lost
-        // behind the plan kept with the XSLT).
+        // The build's latest plan for the index, kept in its record: the saved indexing XSLT is behind it until saved
+        // again (otherwise an amended namespace is lost behind the plan kept with the XSLT).
         final String build = pipelineUuid != null
                 ? inputs.buildOfPipeline(pipelineUuid).orElseGet(() -> buildOf(context, planStreams))
                 : buildOf(context, planStreams);
@@ -1792,9 +1783,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                 : feedIndexes.get().groupXslts(call, build, streamIds)));
     }
 
-    /// What the index being replaced wrote that the draft doesn't. Seen in VS Code: asked to make an indexing pipeline
-    /// write ECS, the agent compared its draft with the old XSLT by reading it from a file its client spilled it to,
-    /// and its model fell into a loop.
+    /// What the index being replaced wrote that the draft doesn't, so the agent needn't compare its draft with the old
+    /// XSLT by reading it from a file its client spilled it to, where its model can fall into a loop.
     ///
     /// @param replaces  The old indexing XSLT's uuid, or its pipeline's.
     /// @param plan      The draft.
@@ -1829,8 +1819,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     // Helpers.
     // --------------------------------------------------------------------------------
 
-    // A plan feeding ECS's user who acted from a Send's recipients is refused (decided by the user, 2026-12-05; seen in
-    // chat 211: user.name and user.domain fed from the Send's Destination users), saying where they go instead.
+    // A plan feeding ECS's user who acted from a Send's recipients is refused (e.g. user.name and user.domain fed from
+    // the Send's Destination users), saying where they go instead.
     private static void refuseRecipientsAsActor(final FieldPlan plan, final Set<String> populatedPaths) {
         final List<String> found = PlanSources.recipientsAsActor(plan);
         if (found.isEmpty()) {

@@ -27,9 +27,9 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /// What the usage estimate ([ContextAssembler#estimateUsage(int)]) works out from the text of a finished turn's
-/// messages, kept so that a chat polled every second reads that text once, not on every poll: the tokens of an
-/// answered turn's one-line record of its tool calls, and a compacted turn's digest. Reading every tool result of a
-/// chat on every poll ran a node out of memory (2026-12-09).
+/// messages, kept so that a chat polled every second reads that text once, not on every poll: the tokens of an answered
+/// turn's one-line record of its tool calls, and a compacted turn's digest. Reading every tool result of a chat on
+/// every poll can run a node out of memory.
 ///
 /// Each value is kept for a turn's messages as they stand (which they are, their types, and their token counts,
 /// which change when a message's text does), so a turn changed, e.g. its digest written again, is worked out afresh. A

@@ -26,8 +26,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The Field mapping section of a translation XSLT written by hand, from the Events it writes. Seen in testing: the
-/// agent's own section for one had the common fields and none of each event type's own.
+/// The Field mapping section of a translation XSLT written by hand, from the Events it writes, so it has each event
+/// type's own fields as well as the common ones (an agent's own section may have the common fields alone).
 class TestWrittenEventDocs {
 
     private static final EventSchema SCHEMA = FieldDocFixtures.SCHEMA;

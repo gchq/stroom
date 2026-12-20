@@ -208,9 +208,9 @@ class StepRecordsTool extends AbstractBuiltInTool {
     }
 
     /// A survey's locations stepped: for a source type group's pipeline, only those of the group's source types
-    /// (decided by the user 2026-11-23: seen in chat 189, an Entra ID group stepped 292 records of other source
-    /// types, four said to produce no Event, and the agent spent ten calls finding they were passed over). Those left
-    /// out are counted by source type (`locations_left_out`).
+    /// (otherwise an Entra ID group steps 292 records of other source types, four said to produce no Event, and the
+    /// agent spends ten calls finding they were passed over). Those left out are counted by source type
+    /// (`locations_left_out`).
     ///
     /// @throws ToolTimeoutException if the call is cancelled.
     /// @throws ToolRefusal if the group's source types leave no location to step.
@@ -288,7 +288,7 @@ class StepRecordsTool extends AbstractBuiltInTool {
 
     /// Locations in stream order: each stream's together, the streams in the order of their first location, and a
     /// stream's by part then record (a sort that keeps equal locations in the order given), so each stream is walked
-    /// once, in one capture, onwards through it (seen 2026-12-04: locations of streams A, B, A captured A twice).
+    /// once, in one capture, onwards through it (otherwise locations of streams A, B, A capture A twice).
     ///
     /// @param locations The locations, in any order.
     /// @return They, in stream order.
@@ -337,8 +337,8 @@ class StepRecordsTool extends AbstractBuiltInTool {
                         if (Thread.currentThread().isInterrupted()) {
                             throw e;
                         }
-                        // The step outlasted the call's time: Stroom's capture had not reached the record (seen
-                        // 2026-12-03, part 29 of a large stream, captured from part 0).
+                        // The step outlasted the call's time: Stroom's capture had not reached the record (e.g. part 29
+                        // of a large stream, captured from part 0).
                         walked.notReached(location, walk.progress().orElse(null));
                         walked.cut(walk);
                         break;
@@ -365,8 +365,8 @@ class StepRecordsTool extends AbstractBuiltInTool {
         entry.put("kind", location.shape());
         if (!PipelineStepping.isFound(result)) {
             // Said in records_not_found, with why; judged only if no record was found at all (an XSLT that doesn't
-            // compile). Seen in testing: a record past a stream's end turned a clean verdict into review, on
-            // stepping's own complaint that it had nothing to replay.
+            // compile). Otherwise a record past a stream's end turns a clean verdict into review, on stepping's own
+            // complaint that it had nothing to replay.
             final List<ErrorTriage.Marker> found = SteppingWalks.markers(result, key);
             walked.missingMarkers.addAll(found);
             entry.put("found", false);
@@ -478,8 +478,8 @@ class StepRecordsTool extends AbstractBuiltInTool {
         walked.unvalidated.eventsSaid().ifPresent(said -> result.put("events_schema_check", said));
         result.put("records", records.subList(0, Math.min(100, records.size())));
         if (records.isEmpty() && walked.cut) {
-            // Nothing stepped, not for want of records: the call's time ran out first. Seen 2026-12-03: said as
-            // records_stepped 0 with no record not found, and "call again", which started the capture again.
+            // Nothing stepped, not for want of records: the call's time ran out first. Said as such, not as
+            // records_stepped 0 with no record not found and "call again", which would start the capture again.
             result.put("verdict", ErrorTriage.BLOCKING);
             result.put("hint", "No record was stepped: " + walked.notReachedSaid(locations.getFirst()) + " "
                                + walked.advice());

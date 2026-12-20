@@ -33,10 +33,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// How the catalogue's typing counts an event type's fields (root cause D, external test note 6, 2026-12-01): fields
-/// held in json_fields and read by extractions are the records' fields, an extraction's source text is no Data field
-/// once read into its parts, and what the rule its translation starts from writes at elements of their own (the
-/// build's mapping's, else the draft's) is typed.
+/// How the catalogue's typing counts an event type's fields: fields held in json_fields and read by extractions are
+/// the records' fields, an extraction's source text is no Data field once read into its parts, and what the rule its
+/// translation starts from writes at elements of their own (the build's mapping's, else the draft's) is typed.
 class TestPlacementCheckTyping {
 
     private static final EventSchema SCHEMA = EventSchema.parse(HeldSchemasWorld.XSD_4_1_0);
@@ -180,8 +179,8 @@ class TestPlacementCheckTyping {
 
     @Test
     void everyDataFieldIsListedToAccountForWhateverTheirShare() {
-        // External test note 4 (2026-12-01): four Data fields beside two typed said nothing, under the old note's 5
-        // and 80%. Each is listed with its fill rate and an example until placed or kept as Data with why.
+        // Four Data fields beside two typed must not pass in silence, as they did under the old note's 5 and 80%.
+        // Each is listed with its fill rate and an example until placed or kept as Data with why.
         final TranslationMapping reading = CatalogueSample.reading("json", null, null, null, null, null, null);
         final List<String> lines = new ArrayList<>();
         for (int n = 0; n < 4; n++) {
@@ -206,8 +205,8 @@ class TestPlacementCheckTyping {
 
     @Test
     void everyDataFieldToAccountForIsListedInTheSavedListing() {
-        // Chat 211: the list was cut at 12 and "... N more" in the saved listing too, and the agent read raw records
-        // some 12 times to find the rest it had to place or keep as Data.
+        // A list cut at 12 and "... N more" in the saved listing too left the agent reading raw records some 12
+        // times to find the rest it had to place or keep as Data.
         final TranslationMapping reading = CatalogueSample.reading("json", null, null, null, null, null, null);
         final List<String> lines = new ArrayList<>();
         for (int n = 0; n < 4; n++) {

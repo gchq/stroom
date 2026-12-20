@@ -183,8 +183,8 @@ class IndexChecks {
     /// IS_NOT_NULL and IS_NULL on Elasticsearch searched as what they mean there
     /// ([MisleadingSearches#elasticsearchNullAs]): Stroom matches every document with either on Elasticsearch.
     /// IS_NOT_NULL on a string field is a non-empty value (MATCHES_REGEX '.+'), as EQUALS '*' finds an empty
-    /// string too. Seen: refused with advice, the agent sent IS_NOT_NULL again and again; told EQUALS '*' was any
-    /// value, it saw that passes on empty strings, and dropped checks of fields that were populated.
+    /// string too. Refused with advice, an agent sends IS_NOT_NULL again and again; told EQUALS '*' is any
+    /// value, it sees that pass on empty strings, and drops checks of fields that are populated.
     ///
     /// @param backend  `elasticsearch` or `lucene`.
     /// @param searches The searches.
@@ -240,8 +240,8 @@ class IndexChecks {
         final List<String> problems = new ArrayList<>(MisleadingSearches.problems(backend, List.of(), Set.of(),
                 List.of(), Map.of(), unindexed));
         if (MisleadingSearches.ELASTICSEARCH.equals(backend) && !NullSafe.isEmptyCollection(listed)) {
-            // Seen in production: a field Stroom didn't list (message, as match_only_text before #5878) found nothing
-            // on every search, and after three tries the agent dropped the check.
+            // A field Stroom doesn't list (message, as match_only_text before #5878) would otherwise find nothing on
+            // every search, and the agent drop the check after three tries.
             final Set<String> names = new LinkedHashSet<>();
             searches.forEach(search -> names.add(search.field()));
             NullSafe.list(exact).forEach(check -> {
@@ -291,9 +291,9 @@ class IndexChecks {
         return dashboardConfig(source, fields, timeField, windowStart, List.of());
     }
 
-    /// As [#dashboardConfig(DocRef, List, String, String)], its query also selecting the streams verified (a
-    /// StreamId term each, under OR; at most [#MAX_STREAM_TERMS], else none): an index fed by several feeds shows
-    /// only those streams' events (the many-feeds audit, 2026-11-25: the dashboard had no stream term).
+    /// As [#dashboardConfig(DocRef, List, String, String)], its query also selecting the streams verified (a StreamId
+    /// term each, under OR; at most [#MAX_STREAM_TERMS], else none): an index fed by several feeds shows only those
+    /// streams' events.
     ///
     /// @param source      The index doc.
     /// @param fields      The table's columns.
@@ -418,7 +418,7 @@ class IndexChecks {
     /// every match to sort it. The user's dashboard stays sorted. With the indexing pipeline, each check's first
     /// hit is traced back to its record.
     ///
-    /// @param context      The call, told what each search is as it runs (asked for by the user).
+    /// @param context      The call, told what each search is as it runs.
     /// @param dashboard    The verification dashboard (saved or not).
     /// @param streamIds    The Events streams indexed.
     /// @param expected     The Events records in them.
@@ -443,10 +443,10 @@ class IndexChecks {
     }
 
     /// As [#runTestSearches(ToolCallContext, Dashboard, List, long, List, Map, int, List, String)], with each exact
-    /// match and search counted from the Events as well ([EventsExpectations]): it passes only when the index finds
-    /// as many documents as the Events hold, whatever count was asserted (seen in chat 177: the agent's asserted
-    /// counts were wrong four times, then it took every expected count from the index itself). A check of a field
-    /// the Events can't give the count of is `independent: false`, and doesn't count towards `passed`.
+    /// match and search counted from the Events as well ([EventsExpectations]): it passes only when the index finds as
+    /// many documents as the Events hold, whatever count was asserted (an agent's asserted counts can be wrong, or
+    /// taken from the index itself). A check of a field the Events can't give the count of is `independent: false`, and
+    /// doesn't count towards `passed`.
     ///
     /// @param context      The call.
     /// @param dashboard    The verification dashboard (saved or not).
@@ -529,8 +529,8 @@ class IndexChecks {
             }
         }
         final Map<String, Object> result = new LinkedHashMap<>();
-        // A check the Events can't give the count of doesn't count either way (asked for by the user: an
-        // expectation the index answered for itself is no verification).
+        // A check the Events can't give the count of doesn't count either way (an expectation the index answered for
+        // itself is no verification).
         result.put("passed", checks.stream()
                                      .filter(check -> !Boolean.FALSE.equals(check.get(INDEPENDENT)))
                                      .allMatch(check -> Boolean.TRUE.equals(check.get("pass")))
@@ -622,8 +622,8 @@ class IndexChecks {
         }
         final Found res = search(context, dashboard, scoped(byStream, term(field, Condition.EQUALS, value)), PAGE,
                 "Searching " + label + ": " + field + " = " + value);
-        // A value as a dashboard shows a field of several values ("retry, timeout"): the index holds each value on
-        // its own, so EQUALS finds nothing (asked about by the user).
+        // A value as a dashboard shows a field of several values ("retry, timeout"): the index holds each value on its
+        // own, so EQUALS finds nothing.
         final boolean several = res.rows().isEmpty() && java.util.Arrays.stream(value.split(",", -1))
                 .filter(part -> !part.strip().isEmpty())
                 .count() > 1;
@@ -817,11 +817,10 @@ class IndexChecks {
         return check;
     }
 
-    /// Whether every document of the streams is in the index. A stream of more than [#FULL_COUNT] events is
-    /// checked by its first and last [#ENDS] (EventId is the event's number in its stream, from 1) and by none past
-    /// its last: a few thousand documents read, however large the stream (asked for by the user: a stream of
-    /// 100,000 records was counted through Stroom, seven times over while the index caught up). The others are
-    /// counted whole.
+    /// Whether every document of the streams is in the index. A stream of more than [#FULL_COUNT] events is checked by
+    /// its first and last [#ENDS] (EventId is the event's number in its stream, from 1) and by none past its last: a
+    /// few thousand documents read, however large the stream (otherwise a stream of 100,000 records is counted through
+    /// Stroom, seven times over while the index catches up). The others are counted whole.
     ///
     /// @param context   The call.
     /// @param dashboard The verification dashboard.
@@ -954,7 +953,7 @@ class IndexChecks {
 
     /// Each check's hit traced back to its record ([#traced]), every hit of a stream stepped in one stepping
     /// session. Stroom's stepping captures the whole stream in a session, and each hit stepped in a session of its
-    /// own captured it again (seen: verifying a long stream took over five minutes, 'Tracing the first hit' said
+    /// own captured it again (e.g. verifying a long stream took over five minutes, 'Tracing the first hit' said
     /// check after check, and outlasted the user's token). The hit with the lowest EventId is the one traced: the
     /// record nearest the start of its stream.
     ///
@@ -1201,9 +1200,8 @@ class IndexChecks {
     /// @return True, false, or null when they can't be compared.
     static Boolean sameValue(final String shown, final String written) {
         final Boolean same = whole(shown, written);
-        // A field of several values, which a dashboard shows separated by commas ("80, 443"): the written value is
-        // the hit's when it is one of them (asked about by the user; as a whole, numbers and times couldn't be
-        // compared).
+        // A field of several values, which a dashboard shows separated by commas ("80, 443"): the written value is the
+        // hit's when it is one of them (as a whole, numbers and times couldn't be compared).
         final List<String> parts = java.util.Arrays.stream(shown.split(",", -1))
                 .map(part -> ToolText.strip(part, " []"))
                 .filter(part -> !part.isEmpty())
@@ -1453,8 +1451,7 @@ class IndexChecks {
                                                 final String timeField,
                                                 final String window) {
         final Map<String, Object> design = new LinkedHashMap<>();
-        // Every column, never cut (seen in chat 177: the list cut with "…", so the user couldn't see what they
-        // approved), on one line separated by commas (decided by the user 2026-12-17).
+        // Every column, never cut (a list cut with "…" hides what the user approves), on one line separated by commas.
         design.put("columns (newest first)", Consent.Listed.inline(fields));
         final List<String> hidden = new ArrayList<>(IDS);
         if (timeField != null && !fields.contains(timeField)) {

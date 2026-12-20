@@ -112,11 +112,11 @@ public final class FieldPlans {
     /// Whether a plan source names this event path, step by step as the XPath it is: `*` stands for one element
     /// (EventDetail/Network/*/Source/Device/IPAddress names the source address of a Permit, a Deny, a Connect...),
     /// and `//` for any elements between (EventDetail//Object/Name names View/Object/Name and
-    /// Export/Source/Object/Name). Seen: an agent's EventDetail//Object/Name taken as matching nothing, its paths
-    /// reported as not mapped. An absence test (`TypeId[not(...)]`, as [#orElse] writes) names the path it tests.
-    /// A step's predicate is matched as it is; a step without one names the element whatever the path's predicate
-    /// (`Data/Data` reads `Data[@Name='a']/Data`), and one naming a position of nested Data (`Data[@Name='2']`)
-    /// names the path's pooled step (`Data`, [NestedData]).
+    /// Export/Source/Object/Name). Otherwise an agent's EventDetail//Object/Name would be taken as matching
+    /// nothing, its paths reported as not mapped. An absence test (`TypeId[not(...)]`, as [#orElse] writes) names
+    /// the path it tests. A step's predicate is matched as it is; a step without one names the element whatever the
+    /// path's predicate (`Data/Data` reads `Data[@Name='a']/Data`), and one naming a position of nested Data
+    /// (`Data[@Name='2']`) names the path's pooled step (`Data`, [NestedData]).
     ///
     /// @param source A plan field's source.
     /// @param path   An event path, e.g. `EventDetail/View/Object/Name`.
@@ -198,7 +198,7 @@ public final class FieldPlans {
     }
 
     /// A source reading one path, else (for an event without it) another: a union of the first and the second
-    /// where the event has no first, so each event gives one of them. Asked for by the user: ECS's event.action from
+    /// where the event has no first, so each event gives one of them. E.g. ECS's event.action from
     /// an action's Action, else from the event's TypeId, as most actions have no Action element.
     ///
     /// @param path     The path read first, relative to the Event (e.g. `EventDetail/*/Action`).
@@ -292,8 +292,8 @@ public final class FieldPlans {
     }
 
     /// @param text An XPath.
-    /// @return It as an attribute value written between double quotes. Seen: `Data[@Name="time"]` was written as
-    /// it is, and the XSLT didn't parse.
+    /// @return It as an attribute value written between double quotes. `Data[@Name="time"]` written as it is
+    /// would leave the XSLT unparsable.
     static String quoted(final String text) {
         return text.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;");
     }

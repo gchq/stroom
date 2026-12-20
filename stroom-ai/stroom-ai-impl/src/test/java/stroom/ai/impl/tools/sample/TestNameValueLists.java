@@ -186,7 +186,7 @@ class TestNameValueLists {
         final Map<String, List<Object>> lists = arrays(AZURE + file);
 
         // The sample's items are {Name, NewValue, OldValue}: the keys' names propose OldValue as old, though NewValue
-        // comes first in the items (decided by the user 2026-11-23).
+        // comes first in the items.
         assertThat(NameValueLists.changes(lists.get("event.ModifiedProperties"))).hasValueSatisfying(found -> {
             assertThat(found.nameKey()).isEqualTo("Name");
             assertThat(found.oldKey()).isEqualTo("OldValue");
@@ -252,7 +252,7 @@ class TestNameValueLists {
 
     @Test
     void theOldKeyIsProposedByTheKeysNamesElseTheirOrder() {
-        // Decided by the user 2026-11-23: words meaning before or after, whole or as camelCase or snake_case parts.
+        // Words meaning before or after, whole or as camelCase or snake_case parts.
         assertThat(NameValueLists.changes(List.of("""
                 [{"Name": "Title", "NewValue": "Lead", "OldValue": "Analyst"}]""", """
                 [{"Name": "Title", "NewValue": "Head", "OldValue": "Lead"}]""")))

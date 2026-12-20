@@ -117,8 +117,8 @@ class TestEventCodes {
 
     @Test
     void aPeriodsKeyIsTakenOnlyOfTheFieldsGivenAtMostThreeWithTheirCase() {
-        // Seen in eval case 119 (2026-11-27): the badge codes classified as on-site periods with no key, so an enter
-        // at one site could be closed by a leave at another.
+        // Badge codes classified as on-site periods with no key would let an enter at one site be closed by a leave at
+        // another.
         final List<String> asked = new ArrayList<>();
         final ModelSideCalls model = stub("""
                 {"badge.enter": {"role": "period_start on_site by Site, Zone"},

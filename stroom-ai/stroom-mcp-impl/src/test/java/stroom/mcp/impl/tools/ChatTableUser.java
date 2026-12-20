@@ -34,9 +34,9 @@ import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
-/// The user of Stroom AI's chat, for the tools' tests, as the chat is since 2026-12-16: a table a tool shows is put
-/// in the chat right above the form it asks next, once for the call; a form stops the call (the run waits for the
-/// user), and the chat makes the same call again once the user has answered, the form's answer then found by its id.
+/// The user of Stroom AI's chat, for the tools' tests: a table a tool shows is put in the chat right above the form it
+/// asks next, once for the call; a form stops the call (the run waits for the user), and the chat makes the same call
+/// again once the user has answered, the form's answer then found by its id.
 /// What the chat shows, tables and forms, is kept in order.
 final class ChatTableUser implements UserQuestions {
 

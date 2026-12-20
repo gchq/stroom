@@ -33,7 +33,7 @@ class TestFieldHomes {
 
     @Test
     void subjectLinesDoNotReadAsIdentifiers() {
-        // Seen in testing: a mail log's subject drafted as EventSource/User/Id. A one-word subject among them
+        // A mail log's subject must not be drafted as EventSource/User/Id. A one-word subject among them
         // doesn't make them identifiers.
         assertThat(FieldHomes.readsAsIdentifiers(List.of("Q3 report", "Invoice 4471", "Lunch?", "Q3 report")))
                 .isFalse();

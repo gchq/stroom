@@ -27,11 +27,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 
-/// Key/value pairs in one text, each key a field of its own: read in one pass, left to right, into a map of each key
-/// to its values ([PairMap]), each field the value its key is given one time (decided by the user 2026-12-08, where
-/// a regex a key, a key's later times read by a chained regex, hung a catalogue call for hours). A
-/// [TranslationMapping] holds each as one [Extraction] ([Extraction#pairs()]), so what reads extracted fields reads
-/// these too.
+/// Key/value pairs in one text, each key a field of its own: read in one pass, left to right, into a map of each key to
+/// its values ([PairMap]), each field the value its key is given one time (a regex a key, a key's later times read by a
+/// chained regex, can hang a catalogue call for hours). A [TranslationMapping] holds each as one [Extraction]
+/// ([Extraction#pairs()]), so what reads extracted fields reads these too.
 ///
 /// @param field     The input field holding the text (or a name from an earlier extraction).
 /// @param xpath     Or an XPath expression giving the text.
@@ -45,7 +44,7 @@ import java.util.TreeSet;
 ///                  `uid_2`).
 /// @param names     Field names for keys named otherwise: key (as listed) -> name.
 /// @param transform `url_decode` to read each value URL-decoded (pairs joined by `&`, as the draft gives them by
-///                  default, decided 2026-12-03), `none` for none; null for none.
+///                  default), `none` for none; null for none.
 public record KeyValuePairs(String field,
                             String xpath,
                             String scope,

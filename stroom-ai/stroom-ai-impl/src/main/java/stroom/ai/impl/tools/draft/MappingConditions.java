@@ -30,11 +30,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// A mapping's conditions as the one evaluator ([LocalCheck#holds]) tests them, with what the tests need of the
-/// mapping worked out once rather than once a test: the fields its extractions produce, the unescape transform each
-/// field is compared through ([MappingFacts#unescapeOf]), its nil values as XPath literals give them, and its rules
-/// in the order a record is tried against them. Seen in eval case 36 on Haiku: a mapping of 34 rules over 1,000
-/// records, each test looking up the field's transform among every entry, a fifth of a build's time.
+/// A mapping's conditions as the one evaluator ([LocalCheck#holds]) tests them, with what the tests need of the mapping
+/// worked out once rather than once a test: the fields its extractions produce, the unescape transform each field is
+/// compared through ([MappingFacts#unescapeOf]), its nil values as XPath literals give them, and its rules in the order
+/// a record is tried against them. Otherwise, for a mapping of 34 rules over 1,000 records, each test looking up the
+/// field's transform among every entry takes a fifth of a build's time.
 ///
 /// The mapping is immutable, so one of these stands for it for as long as it is held.
 public final class MappingConditions {

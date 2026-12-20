@@ -25,9 +25,9 @@ import java.util.OptionalInt;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// Data a Data Splitter writes with no name, read by position: a positional spec's columns (decided by the user
-/// 2026-12-02, for records of more than 100 columns, which one named data element a column can't write: the Data
-/// Splitter schema allows at most 100 children in an element), and a cell past a header line's names.
+/// Data a Data Splitter writes with no name, read by position: a positional spec's columns (for records of more than
+/// 100 columns, which one named data element a column can't write: the Data Splitter schema allows at most 100 children
+/// in an element), and a cell past a header line's names.
 ///
 /// The tools key such a data element by its place among its record's data elements, `#1`, `#2`... (as `data[1]`,
 /// `data[2]` read it in an XSLT), in the dry run's and Stroom's own parser's records alike. A translation mapping

@@ -58,12 +58,12 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// A build's survey sample (decided by the user, 2026-12-03): the streams survey_feed reads for the build, chosen on
-/// its first call as a number of streams spread over the feed's life or the streams of a period ending at the
-/// feed's newest stream, each with a recommended cap sized to a reading budget (ai.sampling.surveyBudgetMb) at the
-/// streams' average size, and never more than a ceiling (ai.sampling.surveyMaxStreams). The catalogue and the
-/// build's processing then work from the same sample. Seen in user testing (2026-12-03): a 24-hour window of 1,000
-/// streams was surveyed, and the catalogue read the newest 5 of them and processing 10 the agent picked.
+/// A build's survey sample: the streams survey_feed reads for the build, chosen on its first call as a number of
+/// streams spread over the feed's life or the streams of a period ending at the feed's newest stream, each with a
+/// recommended cap sized to a reading budget (ai.sampling.surveyBudgetMb) at the streams' average size, and never more
+/// than a ceiling (ai.sampling.surveyMaxStreams). The catalogue and the build's processing then work from the same
+/// sample (otherwise a 24-hour window of 1,000 streams could be surveyed while the catalogue read the newest 5 of them
+/// and processing 10 the agent picked).
 ///
 /// It also keeps how fast this node's surveys have read, for the form's estimate of the time a sample takes.
 @Singleton
@@ -75,9 +75,8 @@ class SurveySamples {
     static final String STREAMS = "streams";
     /// The kind of sample that is the streams of a period ending at the feed's newest stream.
     static final String PERIOD = "period";
-    /// The kind of sample that is every one of the feed's streams, as they are when read: a feed the build made
-    /// (its uploaded samples), or one of no more than [#FLOOR] streams (decided by the user, 2026-12-04: every build
-    /// has a pinned sample).
+    /// The kind of sample that is every one of the feed's streams, as they are when read: a feed the build made (its
+    /// uploaded samples), or one of no more than [#FLOOR] streams (so every build has a pinned sample).
     static final String ALL = "all";
     /// A sample of every one of the feed's streams, in words.
     static final String ALL_SAID = "all the feed's streams";
@@ -88,7 +87,7 @@ class SurveySamples {
     /// The stream type a kept sample is of.
     static final String STREAM_TYPE = "stream_type";
     /// The user's stopping the sample early (`at`, `read`, `of`): survey_feed accept_as_is. It opens the build's
-    /// processing gate, and nothing read since undoes it (decided by the user, 2026-12-04).
+    /// processing gate, and nothing read since undoes it.
     static final String STOPPED_EARLY = "stopped_early";
     /// A kept sample's kind: [#STREAMS] or [#PERIOD].
     static final String KIND = "kind";
@@ -110,8 +109,8 @@ class SurveySamples {
     static final String IDS = "stream_ids";
     /// A period's hours, where it was given as the latest hours.
     static final String HOURS = "hours";
-    /// A period's ends ([SurveyWindow#ends()]): the only stored copy of them (review #19, 2026-12-04); the survey
-    /// doc shows a copy derived from it.
+    /// A period's ends ([SurveyWindow#ends()]): the only stored copy of them; the survey doc shows a copy derived from
+    /// it.
     static final String ENDS = "ends";
     /// A period as it was named ([SurveyWindow#key()]), to tell whether a later call names the same one.
     static final String WINDOW_KEY = "window_key";
@@ -211,8 +210,8 @@ class SurveySamples {
                 : measured / counted, true, parts);
     }
 
-    // The average number of parts of the first few streams (1 where it can't be told): a survey reads each part to
-    // its own limit, so a stream of several costs more than one (review #14, 2026-12-04).
+    // The average number of parts of the first few streams (1 where it can't be told): a survey reads each part to its
+    // own limit, so a stream of several costs more than one.
     private double averageParts(final List<MetaRow> rows) {
         long parts = 0;
         int counted = 0;
@@ -244,9 +243,9 @@ class SurveySamples {
         }
     }
 
-    /// Up to `most` of a scope's streams, spread evenly over its time: every one when it holds no more. Its streams
-    /// are listed once, a page of [#MOST_LISTED] at a time, and spread in memory (review #17, 2026-12-04: a scope of
-    /// more was searched again for each of `most` slices of its time, a meta query a slice).
+    /// Up to `most` of a scope's streams, spread evenly over its time: every one when it holds no more. Its streams are
+    /// listed once, a page of [#MOST_LISTED] at a time, and spread in memory (rather than a scope of more searched
+    /// again for each of `most` slices of its time, a meta query a slice).
     ///
     /// @param finder   Finds streams, as the user (survey_feed's, which stops when the call's time is up).
     /// @param live     The scope's streams there to read.
@@ -336,9 +335,9 @@ class SurveySamples {
         return kept.stream().sorted().map(byTime::get).toList();
     }
 
-    /// How many of a build's sample's streams the first source type form's candidates are read from (decided by the
-    /// user, 2026-12-04, in place of a fixed 5): as many as [#CANDIDATE_SHARE_PERCENT] of the sample's reading
-    /// budget holds at what each head costs, at least [#CANDIDATE_FLOOR], no more than the sample holds.
+    /// How many of a build's sample's streams the first source type form's candidates are read from (in place of a
+    /// fixed 5): as many as [#CANDIDATE_SHARE_PERCENT] of the sample's reading budget holds at what each head costs, at
+    /// least [#CANDIDATE_FLOOR], no more than the sample holds.
     ///
     /// @param headBytes About what one stream's head costs to read, in bytes.
     /// @param budgetMb  The sample's reading budget, in megabytes of text.
@@ -381,9 +380,8 @@ class SurveySamples {
         return (int) Math.max(0, Math.min(Math.min(byBudget, ceiling), scope.streams()));
     }
 
-    /// What the survey reads of each of a scope's streams (review #14, 2026-12-04): each part it reads (up to the
-    /// most a stream has read, [SurveyFeedTool#MAX_PARTS]) up to the most read of a part, no more than the streams'
-    /// average size.
+    /// What the survey reads of each of a scope's streams: each part it reads (up to the most a stream has read,
+    /// [SurveyFeedTool#MAX_PARTS]) up to the most read of a part, no more than the streams' average size.
     ///
     /// @param scope           The scope's streams.
     /// @param maxCharsPerPart The most characters read of a part.
@@ -485,9 +483,9 @@ class SurveySamples {
                 .toList();
     }
 
-    /// Asks the user which sample the build's survey of a feed reads (decided by the user, 2026-12-03): a number
-    /// of streams spread over the feed's life (the default), or the latest hours, each with its recommended cap,
-    /// its size and an estimate of its time; or their own number of streams or hours.
+    /// Asks the user which sample the build's survey of a feed reads: a number of streams spread over the feed's life
+    /// (the default), or the latest hours, each with its recommended cap, its size and an estimate of its time; or
+    /// their own number of streams or hours.
     ///
     /// @param call     The call asking.
     /// @param context  The call's context.
@@ -509,8 +507,8 @@ class SurveySamples {
         final int streamsCap = cap(whole, sampling);
         final int periodCap = cap(period, sampling);
         final String intro = intro(feed, whole, period, streamsCap, periodCap, sampling);
-        // Each option's streams, size and time shown in Stroom AI's chat above the form, its message short (decided
-        // by the user 2026-12-17: form wording short, supporting detail in the chat before the form).
+        // Each option's streams, size and time shown in Stroom AI's chat above the form, its message short (form
+        // wording short, supporting detail in the chat before the form).
         final String asked = ShownAgain.message(call, context, consent, detail(whole, period, streamsCap, periodCap,
                 sampling), "a short form asks the user which streams the survey reads.", shortIntro(feed));
         final Optional<Map<String, String>> answers = consent.chooseOrTypeEach(call,
@@ -713,8 +711,8 @@ class SurveySamples {
                     StreamTypeNames.RAW_EVENTS);
         }
 
-        /// @return Whether it is a period holding more streams than it reads, those it reads spread over it (decided
-        /// by the user, 2026-12-04: such a sample is processed as exactly its streams, not the feed over the period).
+        /// @return Whether it is a period holding more streams than it reads, those it reads spread over it (such a
+        /// sample is processed as exactly its streams, not the feed over the period).
         boolean spread() {
             return PERIOD.equals(kind) && !ids.isEmpty() && kept.get(IN_SCOPE) instanceof final Number inScope
                    && inScope.longValue() > streams;

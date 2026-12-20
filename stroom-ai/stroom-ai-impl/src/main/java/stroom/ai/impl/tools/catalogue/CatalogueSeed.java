@@ -35,8 +35,8 @@ import java.util.Set;
 /// catalogue by itself.
 public final class CatalogueSeed {
 
-    /// The seed's doubt: its low confidence's reason, carried by an event type the agent copies from the seed
-    /// (decided by the user 2026-12-07: a medium or low confidence is proposed only with a doubt).
+    /// The seed's doubt: its low confidence's reason, carried by an event type the agent copies from the seed (a medium
+    /// or low confidence is proposed only with a doubt).
     public static final String SEED_DOUBT = "drafted from the records' values only";
 
     private static final String EVENT_DETAIL = "EventDetail/";

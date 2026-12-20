@@ -76,8 +76,7 @@ class TestMappingConditions extends DraftFixtures {
 
     @Test
     void aPathIntoAHeldFieldAnExtractionGivesIsReadFromTheExtractedValue() {
-        // Eval case 58: the SOAP envelope extracted out of the message, held XML (xml_fields), read by
-        // soap//CustomerId.
+        // The SOAP envelope extracted out of the message, held XML (xml_fields), read by soap//CustomerId.
         final TranslationMapping m = mapping(json("""
                 {"input": "json", "json_layout": "lines", "xml_fields": ["soap"],
                  "extract": [{"field": "message", "regex": "^(Request|Response): (.*)$",

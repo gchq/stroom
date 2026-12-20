@@ -47,7 +47,7 @@ class TestDocumentationVersions {
                 .containsExactly("Created", "Mapped CODE");
         assertThat(second).doesNotContain("## Change log").contains("Newer text.").doesNotContain("New text.");
         assertThat(DocumentationVersions.pendingOf(second)).hasSize(2);
-        // A bullet each, a line each, not run together with "; " (asked for by the user).
+        // A bullet each, a line each, not run together with "; ".
         assertThat(second).contains("| • Rule for Checkout events<br>• Field mapping regenerated |");
 
         final String released = DocumentationVersions.consolidate(second, DAY2).orElseThrow();

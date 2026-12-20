@@ -77,8 +77,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void anEventsPipelineWhoseLatestXsltHasntSteppedCleanIsNotDocumented() {
-        // Seen in chat 192: documentation written after a clean step, then the XSLT rebuilt and stepped again, the
-        // doc describing the XSLT the save replaced.
+        // Documentation written after a clean step, then the XSLT rebuilt and stepped again, must not describe the
+        // XSLT the save replaced.
         final DocRef pipeline = world.pipeline(BUILD, "Acme", "p");
         Mockito.when(world.keptMappings.keptXslt("p")).thenReturn(Optional.of(kept("translation",
                 Map.of("mapping", Map.of()))));
@@ -103,8 +103,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void aTranslationXsltWrittenByHandIsDocumentedFromTheEventsItWrites() {
-        // Seen in testing: the agent's own section for an XSLT written by hand had the common fields and no event
-        // type's own; the section is generated (asked for by the user), replacing any the markdown has.
+        // The agent's own section for an XSLT written by hand could have the common fields and no event type's own;
+        // the section is generated, replacing any the markdown has.
         world.pipeline(BUILD, "Acme", "p");
         Mockito.when(world.keptMappings.keptXslt("p")).thenReturn(Optional.empty());
         Mockito.when(world.drift.lostMappings("p")).thenReturn(List.of("Its mapping was lost to save_xslt."));
@@ -130,8 +130,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void aLinkToADocumentThatDoesNotExistIsRefusedBeforeAnythingIsWritten() {
-        // Seen in testing: a feed's UUID typed by hand with a digit doubled, its link broken in documentation bound
-        // for production.
+        // A feed's UUID typed by hand with a digit doubled would leave its link broken in documentation bound for
+        // production.
         world.pipeline(BUILD, "Acme", "p");
         Mockito.when(world.keptMappings.keptXslt("p")).thenReturn(Optional.of(kept("translation",
                 Map.of("mapping", Map.of()))));
@@ -159,8 +159,7 @@ class TestWriteDocumentationTool {
 
     @Test
     void recordsTheCallsTimeDidntReachAreSaidInTheResult() {
-        // Decided by the user (2026-12-03): records the call's time didn't reach are said in the result, not
-        // silently missing from the documentation.
+        // Records the call's time didn't reach are said in the result, not silently missing from the documentation.
         world.pipeline(BUILD, "Acme", "p");
         Mockito.when(world.keptMappings.keptXslt("p")).thenReturn(Optional.of(kept("translation",
                 Map.of("mapping", Map.of()))));
@@ -184,8 +183,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void whereNoFormCanBeShownTheResultAsksHowFarTheSampleGoesAndTheArgumentKeepsTheAnswer() {
-        // Decided by the user (2026-12-07): asked once for the build where the sample stops short; a client
-        // without forms is asked in the result, and its answer comes back as sampling.
+        // Asked once for the build where the sample stops short; a client without forms is asked in the result, and its
+        // answer comes back as sampling.
         final List<DocumentationSampling.Extent> settled = stopsShort();
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
                 "markdown", "# Acme\n\n## Purpose and data\n\nx\n", "stream_ids", List.of(7)));
@@ -254,8 +253,7 @@ class TestWriteDocumentationTool {
 
     @Test
     void descriptionsSentWithoutThePipelineAreRefusedPlainly() {
-        // Seen in testing: field_descriptions sent alone (no pipeline_uuid, no markdown) failed with a
-        // NullPointerException.
+        // field_descriptions sent alone (no pipeline_uuid, no markdown) must not fail with a NullPointerException.
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD,
                 "field_descriptions", Map.of("EventDetail/Description", "What happened."),
                 "stream_ids", List.of(5)));
@@ -267,8 +265,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void aLinkByUuidAloneIsWrittenWithItsDocumentsTypeAndAnUnknownOneIsRefused() {
-        // Seen in testing: the template's and the XSLT's links in a pipeline's documentation, written by UUID
-        // alone as the chat allows, opened nothing.
+        // The template's and the XSLT's links in a pipeline's documentation, written by UUID alone as the chat allows,
+        // would otherwise open nothing.
         world.pipeline(BUILD, "Acme", "p");
         Mockito.when(world.keptMappings.keptXslt("p")).thenReturn(Optional.of(kept("translation",
                 Map.of("mapping", Map.of()))));
@@ -370,7 +368,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void unknownIsNotAcceptedAsABenignError() {
-        // Seen: the user asked to agree to "3 of 50 records" as Unknown, with nothing to say which events they were.
+        // The user must not be asked to agree to "3 of 50 records" as Unknown with nothing to say which events they
+        // were.
         assertThat(world.refusal(tool, context, "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"markdown\": "
                                                 + "\"## Purpose\\n\", \"accept_errors\": [{\"element\": "
                                                 + "\"translationFilter\", \"reason\": \"odd actions\", \"example\": "
@@ -449,8 +448,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void anErrorAlreadyRecordedAsBenignIsNotPutToTheUserAgain() {
-        // Seen in eval case 61: the agent gave the same accept_errors in a later call that only widened field
-        // descriptions, and the user was asked to record the same error as benign a second time.
+        // The agent may give the same accept_errors in a later call that only widens field descriptions; the user must
+        // not be asked to record the same error as benign a second time.
         world.pipeline(BUILD, "Acme", "p");
         world.facts.stages.put("p", "other");
         world.documentation(BUILD, "Acme", "d", "## Purpose and data\n\nx\n\n"
@@ -522,9 +521,9 @@ class TestWriteDocumentationTool {
 
     @Test
     void descriptionsGivenOverSeveralCallsAreKeptUntilTheDocIsWritten() {
-        // Seen in testing (chat 144): descriptions given in batches were lost (kept only with a written doc), keys
-        // without /@Value matched nothing unsaid, the markdown was refused when only descriptions were sent, and
-        // the agent said the documentation was done with nothing written.
+        // Otherwise descriptions given in batches are lost (kept only with a written doc), keys without /@Value match
+        // nothing unsaid, the markdown is refused when only descriptions are sent, and the agent says the documentation
+        // is done with nothing written.
         world.pipeline(BUILD, "Acme", "p");
         Mockito.when(world.keptMappings.keptXslt("p")).thenReturn(Optional.of(kept("index", Map.of())));
         final List<String> fields = List.of("EventDetail/Send/Data[@Name='subject']/@Value",
@@ -547,8 +546,8 @@ class TestWriteDocumentationTool {
         // matching nothing is named.
         assertThat(first).containsEntry("status", "needs_descriptions").containsEntry("written", false)
                 .containsEntry("unmatched", List.of("nothing/here"));
-        // Said as progress, the descriptions given kept, with the not-done signal (chat 212: Haiku read "NOT WRITTEN"
-        // as the descriptions refused; chat 144: an agent called documentation done with nothing written).
+        // Said as progress, the descriptions given kept, with the not-done signal (a model may read "NOT WRITTEN" as
+        // the descriptions refused, or call documentation done with nothing written).
         assertThat(String.valueOf(first.get("hint"))).startsWith("Kept 2 of 3 descriptions; 1 to go, below. The "
                                                                  + "documentation is saved once the last is given: "
                                                                  + "it isn't done until then.");
@@ -571,8 +570,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void aRoundWithoutThePipelineContinuesTheOneDocumentationWaitingForDescriptions() {
-        // Seen in chat 187: the second round gave build and field_descriptions without pipeline_uuid and was
-        // refused, though only one documentation was waiting for them.
+        // A second round giving build and field_descriptions without pipeline_uuid is not refused when only one
+        // documentation is waiting for them.
         world.pipeline(BUILD, "Acme", "p");
         Mockito.when(world.keptMappings.keptXslt("p")).thenReturn(Optional.of(kept("index", Map.of())));
         Mockito.when(world.sections.fieldMappingSection(any(), anyString(), any(), any(), any(), anyString(), any()))
@@ -622,7 +621,7 @@ class TestWriteDocumentationTool {
 
     @Test
     void anXsltEditedSinceItsMappingIsDocumentedAsItRunsEvenWithTheAgentsOwnSection() {
-        // Seen: TWITTER's XSLT saved by hand (save_xslt) with mentions and links in Data arrays, and the Field
+        // An XSLT saved by hand (save_xslt) with mentions and links in Data arrays would otherwise have its Field
         // mapping section generated from the mapping kept before them: links left out, mentions shown joined. The
         // section is generated from the XSLT as it runs (FieldMappingSections), not refused.
         world.pipeline(BUILD, "Acme", "p");
@@ -642,8 +641,7 @@ class TestWriteDocumentationTool {
         Mockito.verify(world.sections).fieldMappingSection(any(), any(), any(), any(), any(), any(), any());
         Mockito.clearInvocations(world.sections);
 
-        // One the agent wrote is replaced too (asked for by the user: always generated; another pipeline, edited
-        // alike).
+        // One the agent wrote is replaced too (always generated; another pipeline, edited alike).
         world.pipeline(BUILD, "Acme2", "q");
         Mockito.when(world.keptMappings.keptXslt("q")).thenReturn(Optional.of(kept));
         args.put("pipeline_uuid", "q");
@@ -658,8 +656,7 @@ class TestWriteDocumentationTool {
 
     @Test
     void aDescriptionIsAskedForAgainOnceItsFieldComesFromElsewhere() {
-        // Seen: TWITTER's Description kept "the tweet's text, including mentions and links" after both were taken
-        // out of it.
+        // A Description must not keep "the tweet's text, including mentions and links" after both are taken out of it.
         world.pipeline(BUILD, "Acme", "p");
         world.documentation(BUILD, "Acme", "d", "## Field mapping\n\n<!-- stroom-mcp field descriptions\n"
                                                 + "{\"Description\": \"The tweet's text.\", \"Id\": \"Its id.\"}\n-->"
@@ -696,9 +693,9 @@ class TestWriteDocumentationTool {
 
     @Test
     void fieldsDescribedAgainInEarlierBatchesAreNotAskedForAThirdTime() {
-        // Seen in testing (2026-11-12): every field's source changed, so all were asked for again; given ten at a
-        // time, the first batch counted, but each later batch's call asked for the earlier batches' fields again
-        // (their old sources still held against them), the count stuck and the list back at its top.
+        // Every field's source changed, so all are asked for again; given ten at a time, the first batch counted, but
+        // otherwise each later batch's call would ask for the earlier batches' fields again (their old sources still
+        // held against them), the count stuck and the list back at its top.
         world.pipeline(BUILD, "Acme", "p");
         world.documentation(BUILD, "Acme", "d", "## Field mapping\n\n<!-- stroom-mcp field descriptions\n"
                                                 + "{\"A\": \"Old a.\", \"B\": \"Old b.\", \"C\": \"Old c.\"}\n-->"
@@ -730,9 +727,9 @@ class TestWriteDocumentationTool {
 
     @Test
     void aFieldDescribedOnceInRowsOfSeveralSourcesIsNotAskedForAgainOnARewrite() {
-        // Eval case 140 (2026-12-03): EventDetail/TypeId, EventTime/TimeCreated, EventSource/User/Id... are rows of
-        // each event type section, each with its own source; described once, only the last row's source was kept,
-        // so every rewrite asked again for each of them (27 fields), their sources unchanged.
+        // EventDetail/TypeId, EventTime/TimeCreated, EventSource/User/Id... are rows of each event type section, each
+        // with its own source; described once, only the last row's source would otherwise be kept, so every rewrite
+        // would ask again for each of them (27 fields), their sources unchanged.
         world.pipeline(BUILD, "Acme", "p");
         Mockito.when(world.keptMappings.keptXslt("p")).thenReturn(Optional.of(kept("index", Map.of())));
         final List<String> sources = new ArrayList<>(List.of("\"Authenticate-Logon\" (logon)", "\"View-Page\" (view)"));
@@ -790,8 +787,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void aPromotedPipelinesDocumentationIsChangedThroughAWorkingCopy() {
-        // Seen in VS Code: documented after promotion, a second doc of its name was made in a new workspace folder
-        // and the promoted one left as it was.
+        // Documented after promotion, the promoted doc is written, not a second doc of its name made in a new workspace
+        // folder with the promoted one left as it was.
         final String feeds = world.world.folder("System/Feeds/Acme").uuid;
         world.world.add(PipelineDoc.TYPE, "ACME-Events", feeds, "prod");
         final String beside = world.world.add(DocumentationDoc.TYPE, "ACME-Events", feeds, "prod-doc").uuid;
@@ -819,7 +816,7 @@ class TestWriteDocumentationTool {
 
     @Test
     void documentingAnIndexIgnoresStreamIdsButNotAcceptedErrors() {
-        // Seen: refused for stream_ids, the agent sent its whole markdown again without them.
+        // Refused for stream_ids, an agent may send its whole markdown again without them.
         final IndexDocumentation indexing = Mockito.mock(IndexDocumentation.class);
         Mockito.when(indexing.documentIndex(any(), any(), any())).thenReturn(Map.of("type", "Documentation"));
         final WriteDocumentationTool withIndexing = new WriteDocumentationTool(world.docs, world.sections, indexing,
@@ -843,8 +840,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void anIndexTheBuildMadeIsDocumentedAsItsIndexingPipeline() {
-        // Seen: asked to document the indexing pipeline, the agent documented the build's new index doc instead (a
-        // minute's survey), then the pipeline as well.
+        // Asked to document the indexing pipeline, an agent may document the build's new index doc instead (a minute's
+        // survey), then the pipeline as well.
         world.world.inBuild(BUILD, ElasticIndexDoc.TYPE, "TWITTER-EVENTS", "i");
         world.world.docs.put("i", ElasticIndexDoc.builder().uuid("i").name("TWITTER-EVENTS").version("v0")
                 .indexName("stroom-ecs-twitter-v1").build());
@@ -858,7 +855,7 @@ class TestWriteDocumentationTool {
         assertThat(world.refusal(tool, context, "{\"build\": \"bb\", \"index_uuid\": \"i\", \"markdown\": \"x\"}"))
                 .contains("pipeline_uuid='p' ('TWITTER-Indexing-V1.0')");
 
-        // Asked for by the user: the index doc itself as well. It goes on, to the user's confirmation.
+        // The index doc itself as well, where the user asks for it. It goes on, to the user's confirmation.
         final BuildToolCalls.FormUser user = BuildToolCalls.declining();
         assertThat(world.refusal(tool, user.context(), "{\"build\": \"bb\", \"index_uuid\": \"i\", "
                                                       + "\"markdown\": \"x\", \"index_itself\": true}"))
@@ -870,8 +867,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void anIndexsDescriptionsGivenInBatchesAreKeptUntilItsDocIsWritten() {
-        // Seen in testing (2026-11-12): an existing index's doc kept no descriptions between calls, so each batch
-        // given was lost with the call that gave it.
+        // An existing index's doc keeps its descriptions between calls, so each batch given is not lost with the call
+        // that gave it.
         world.world.inBuild(BUILD, ElasticIndexDoc.TYPE, "MAIL", "i");
         world.world.docs.put("i", ElasticIndexDoc.builder().uuid("i").name("MAIL").version("v0")
                 .indexName("mail-v1").build());
@@ -905,8 +902,8 @@ class TestWriteDocumentationTool {
 
     @Test
     void theSameIndexDocIsConfirmedOnceASessionAndAnotherAsksAgain() {
-        // Seen in chat 177: "Document the existing Elastic Index doc ..." asked four times for one index doc in one
-        // session, each call (a round of descriptions, say) asking afresh.
+        // "Document the existing Elastic Index doc ..." must not ask afresh for one index doc in one session on each
+        // call (a round of descriptions, say).
         for (final String uuid : List.of("i", "j")) {
             world.world.inBuild(BUILD, ElasticIndexDoc.TYPE, "MAIL-" + uuid, uuid);
             world.world.docs.put(uuid, ElasticIndexDoc.builder().uuid(uuid).name("MAIL-" + uuid).version("v0")

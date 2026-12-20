@@ -128,8 +128,8 @@ class TestMcpElicitations {
 
     @Test
     void anAnswerGivenAsSoonAsTheFormIsShownIsTaken() {
-        // Seen as a flaky test: the form was shown before its run waited for the user, so an answer given at once
-        // was refused as if the tool had stopped waiting. Here the user answers the moment the form is stored.
+        // The form may be shown before its run waits for the user; an answer given at once must not be refused as if
+        // the tool had stopped waiting. Here the user answers the moment the form is stored.
         final McpElicitations elicitations = elicitations(StroomDuration.ofMinutes(1), 5);
         final AtomicReference<Throwable> answerError = new AtomicReference<>();
         Mockito.when(aiDao.storeMessage(Mockito.anyInt(), Mockito.any(), Mockito.anyString())).thenAnswer(inv -> {
@@ -154,8 +154,8 @@ class TestMcpElicitations {
 
     @Test
     void aFormsDocumentLinksAreCheckedAndNoNamesGuessed() throws Exception {
-        // Asked for by the user: the pipeline a form names opens from it, linked by its tool; no name is linked by
-        // guessing (seen: the index a form was to create linked to the feed of its name).
+        // The pipeline a form names opens from it, linked by its tool; no name is linked by guessing (which could link
+        // the index a form was to create to the feed of its name).
         final McpElicitations elicitations = elicitations(StroomDuration.ofMinutes(1), 5);
         final AnswerLinks links = Mockito.mock(AnswerLinks.class);
         Mockito.when(links.checkLinks(CHAT_ID, "Reprocess with 'Twitter-Events-V1.1'?"))
@@ -249,8 +249,8 @@ class TestMcpElicitations {
 
     @Test
     void aFormIsCancelledWhenItsRunStopsAndEndsWhileItWaits() {
-        // Seen: Stop while a form waited gave up on the tool call, so the run ended, and the chat no longer had a
-        // run to say it had been stopped: the form waited on until it expired, shown as needing the user.
+        // Otherwise Stop while a form waits gives up on the tool call, so the run ends, and the chat no longer has a
+        // run to say it has been stopped: the form waits on until it expires, shown as needing the user.
         Mockito.when(runManager.isStopRequested(CHAT_ID)).thenReturn(false);
         final McpElicitations elicitations = elicitations(StroomDuration.ofMinutes(1), 5);
         final Thread stopper = Thread.ofVirtual().start(() -> {
@@ -331,8 +331,8 @@ class TestMcpElicitations {
 
     @Test
     void aToolsFormThatCanNeverBeShownFailsTheCallRatherThanSayingTheUserDeclined() {
-        // Seen: a form too large to show was declined, the tool told the agent "The user made no choice", and the
-        // agent called it again and again, the user asked the same questions each time.
+        // Otherwise a form too large to show is declined, the tool tells the agent "The user made no choice", and the
+        // agent calls it again and again, the user asked the same questions each time.
         final McpElicitations elicitations = elicitations(StroomDuration.ofMinutes(1), 5);
         final Map<String, Object> properties = new LinkedHashMap<>();
         for (int i = 1; i <= ElicitationSchema.MAX_FIELDS + 1; i++) {
@@ -473,9 +473,9 @@ class TestMcpElicitations {
 
     @Test
     void askUsersQuestionsAnsweredAsTheirRunStopsForThemAreTaken() {
-        // Seen in the reference evals (cases 117 and 156, now and then): the form was answered at once, and the run
-        // stopped for it between the check that it was waiting (still running) and the check that it was running (by
-        // then waiting), so neither held and the answer was refused as "no longer waiting".
+        // The form may be answered at once, and the run stop for it between the check that it was waiting (still
+        // running) and the check that it was running (by then waiting); neither holds, and the answer must not be
+        // refused as "no longer waiting".
         final McpElicitations elicitations = elicitations(StroomDuration.ofMinutes(1), 5);
         question();
         assertThatThrownBy(() -> elicitations.askUser(CHAT_ID, "ask_user", "c1", "Which feed?", FORM))
@@ -492,9 +492,9 @@ class TestMcpElicitations {
 
     @Test
     void askUsersQuestionsAnsweredBeforeTheirRunHasStoppedForThemAreTaken() throws Exception {
-        // Seen in TestAskStroomAiWideSampleForms, now and then: the form is stored as the tool call throws, and the
-        // user (the test) answered it before the run had unwound and stopped for it. The answer was refused as "no
-        // longer waiting" and the form cancelled, so the run waited for an answer it could never be given.
+        // The form is stored as the tool call throws, and the user (the test) may answer it before the run has unwound
+        // and stopped for it. The answer must not be refused as "no longer waiting" and the form cancelled, or the run
+        // waits for an answer it can never be given.
         final McpElicitations elicitations = elicitations(StroomDuration.ofMinutes(1), 5);
         question();
         assertThatThrownBy(() -> elicitations.askUser(CHAT_ID, "ask_user", "c1", "Which feed?", FORM))
@@ -537,9 +537,9 @@ class TestMcpElicitations {
 
     @Test
     void askUsersQuestionsPutAsideByAMessageTellTheToolTheUserSentOneAndWhatItSaid() {
-        // Seen in testing: the user typed a question in the chat instead of answering survey_feed's form; the
-        // re-made call was told only "cancel", as for a form closed or run out, so the agent was told to call the
-        // tool again with the same arguments, the form was shown again, and the question was never answered.
+        // The user may type a question in the chat instead of answering survey_feed's form; the re-made call must not
+        // be told only "cancel", as for a form closed or run out, or the agent is told to call the tool again with the
+        // same arguments, the form is shown again, and the question is never answered.
         final McpElicitations elicitations = elicitations(StroomDuration.ofMinutes(1), 5);
         question();
         assertThatThrownBy(() -> elicitations.askUser(CHAT_ID, "survey_feed", "c1", "Which feed?", FORM))
@@ -564,8 +564,8 @@ class TestMcpElicitations {
 
     @Test
     void aFormPutAsideIsFoundForTheSameQuestionUnderAnotherKey() {
-        // Seen in testing: a form's key was worked out from its message, whose counts changed before the call was
-        // made again; the form put aside was missed and a fresh one shown, stopping the run again.
+        // A form's key must not be worked out from its message, whose counts may change before the call is made again,
+        // or the form put aside is missed and a fresh one shown, stopping the run again.
         final McpElicitations elicitations = elicitations(StroomDuration.ofMinutes(1), 5);
         question();
         final Map<String, Object> form = Map.of("type", "object",
@@ -684,9 +684,9 @@ class TestMcpElicitations {
                 .hasMessageContaining("no longer waiting");
     }
 
-    // Found in review (2026-11-27): a provider that numbers its tool calls per response (call_0, call_1, ...)
-    // gives a later turn's call the id an earlier turn's call had. McpAgentChat.resumePending makes a call again
-    // only for forms of the current turn; the earlier turn's answer is never the later call's.
+    // A provider that numbers its tool calls per response (call_0, call_1, ...) gives a later turn's call the id an
+    // earlier turn's call had. McpAgentChat.resumePending makes a call again only for forms of the current turn; the
+    // earlier turn's answer is never the later call's.
     @Test
     void aFormAnsweredInAnEarlierTurnIsNotTheAnswerToALaterTurnsCallOfTheSameId() {
         final String formId = "call_0#form:confirmation-1a2b3c4d5e6f7a8b";
@@ -715,8 +715,8 @@ class TestMcpElicitations {
                 .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
     }
 
-    // A choice answered under the key it had before its options were part of it (2026-11-27) is still the answer to
-    // the same choice asked again; a choice of other options is another form.
+    // A choice answered under the key it had before its options were part of it is still the answer to the same choice
+    // asked again; a choice of other options is another form.
     @Test
     void aChoiceAnsweredUnderItsEarlierKeyIsFoundByItsFormOptionsAndAll() {
         final Map<String, Object> zones = choice(List.of("Europe/London", "UTC"));
@@ -771,7 +771,7 @@ class TestMcpElicitations {
 
     @Test
     void aNeedsReviewResultsReviewedCallIsPendingUntilItIsMade() {
-        // Decided by the user 2026-12-17 (seen in chat 238): while it is pending, ask_user asks nothing.
+        // While it is pending, ask_user asks nothing.
         final String review = "{\"status\": \"needs_review\", \"table\": \"| Source type |\", "
                               + "\"review_id\": \"5f2c9a1b7d3e\", \"hint\": \"...\"}";
         final List<AiChatMessage> turn = List.of(

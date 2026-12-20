@@ -47,7 +47,7 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The readers of stream text agree (stream-paths audit, 2026-11-30): each awkward value, in a part of three records
+/// The readers of stream text agree: each awkward value, in a part of three records
 /// and a part of one, in every format a stream holds records in, with a byte order mark and with CRLF line ends, is
 /// read by survey_feed's record split, the sample streams' texts, the draft, the catalogue's check, the mapping
 /// check's record documents, fetch_events' split and profile_sample's profile: the same records, of the same
@@ -232,7 +232,7 @@ class TestStreamTextParity {
         if (CSV.equals(shape.name()) || KEY_VALUE.equals(shape.name())) {
             // A CSV field's or a key=value value's leading and trailing white space is trimmed, as Stroom's Data
             // Splitter trims it, quoted or not (DS3Parser.normaliseBuffer; TestE2eAwkwardCharacters, the padded
-            // value stored trimmed; the key=value dry run trims it too since 2026-12-08). An XML element's is kept,
+            // value stored trimmed; the key=value dry run trims it too). An XML element's is kept,
             // as Stroom's XML parser keeps it (stored with its spaces there).
             read = read.strip();
         }

@@ -32,8 +32,8 @@ class TestSourceFieldForm {
 
     private static final String READ = "the first records of 5 streams spread over the build's sample (2,000 records)";
 
-    // Chat 235 (2026-12-17): the form's message was about 900 characters, its option about 130; the detail moved to
-    // a table before a short form.
+    // A form's message could run to about 900 characters, its option to about 130; the detail goes in a table before
+    // a short form.
     @Test
     void theAzureAuditCandidateIsARowOfTheTableAndAShortOptionAndMessage() {
         final SourceTypeFields.Candidate workload = workload();
@@ -107,7 +107,7 @@ class TestSourceFieldForm {
 
     @Test
     void aPartsHeaderIsARowOfItsValuesPartsAndWhatTheyHold() {
-        // Decided by the user 2026-12-18: a header offered where each value's parts share one record format.
+        // A header offered where each value's parts share one record format.
         final Map<String, Integer> parts = counts("firewall", 6, "dns", 4);
         final Map<String, List<String>> formats = new LinkedHashMap<>();
         formats.put("firewall", List.of("cef"));

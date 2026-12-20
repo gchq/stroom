@@ -477,8 +477,8 @@ class TestReadDocumentTool {
 
     @Test
     void anXsltsKeptMappingIsSummarisedAndTakenOutOfItsDescription() {
-        // Seen in testing: the whole kept mapping (1,400 lines) was spilled by the client to a
-        // file, which the agent read in parts and then sent back whole to regenerate the XSLT.
+        // Otherwise the whole kept mapping (e.g. 1,400 lines) is spilled by the client to a file, which the agent
+        // reads in parts and then sends back whole to regenerate the XSLT.
         viewable.add(XSLT.getUuid());
         final String description = TestKeptMapping.described("Acme VPN events");
         indexable(XSLT, Map.of("xsl", "<xsl:stylesheet/>", "meta", JsonUtil.writeValueAsString(Map.of(
@@ -537,8 +537,8 @@ class TestReadDocumentTool {
 
     @Test
     void anEventLoggingSchemasElementIsDescribedRatherThanTheWholeXsd() {
-        // Seen in testing: the whole XSD (over 100 KB) was put in a file by the agent's client, and the agent spent
-        // twelve minutes reading it with PowerShell.
+        // Otherwise the whole XSD (over 100 KB) is put in a file by the agent's client, and the agent can spend
+        // many minutes reading it (e.g. with PowerShell).
         final DocRef schema = new DocRef(XmlSchemaDoc.TYPE, "schema-uuid", "event-logging v4.1.0");
         node(schema);
         viewable.add(schema.getUuid());
@@ -638,7 +638,7 @@ class TestReadDocumentTool {
     @Test
     @SuppressWarnings("unchecked")
     void severalElementsAreDescribedInOneCallEachUnderItsPath() {
-        // Seen: the schema read one element a call, 22 calls over about 12 turns.
+        // Otherwise the schema is read one element a call, e.g. 22 calls over about 12 turns.
         final ToolResult result = toolWithSchemas().execute(new ToolCall(null, ReadDocumentTool.NAME,
                 "{\"type\":\"XMLSchema\",\"element\":\"EventSource/User, EventDetail/Authenticate, "
                 + "EventDetail/Acess\"}"),
@@ -746,8 +746,8 @@ class TestReadDocumentTool {
 
     @Test
     void aPipelineIsGivenWithWhatItProcesses() {
-        // Seen in testing: asked which feeds a pipeline acts on, an agent found its filters unreadable and searched
-        // by keyword.
+        // Otherwise, asked which feeds a pipeline acts on, an agent finds its filters unreadable and searches by
+        // keyword.
         node(PIPELINE);
         viewable.add(PIPELINE.getUuid());
         indexable(PIPELINE, Map.of("json", "{\"elements\": {}}"), null);

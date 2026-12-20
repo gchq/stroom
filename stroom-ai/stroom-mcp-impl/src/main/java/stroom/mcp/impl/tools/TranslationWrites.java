@@ -24,8 +24,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// Whether the translation that wrote some Events writes an event path, read from its XSLT rather than from the
-/// Events. Seen in testing: a byte count the Events held early in their stream was "not in the sample" of events read
-/// spread over it, and the index plan's hint said to leave it out. A sample can say how often a path is populated,
+/// Events. E.g. a byte count the Events hold early in their stream can be "not in the sample" of events read
+/// spread over it, and the index plan's hint then say to leave it out. A sample can say how often a path is populated,
 /// never that it isn't: what the translation can write says that.
 ///
 /// Read from the XSLT's text: an element of the path's last name written (`<InboundSize>`, or `xsl:element` named

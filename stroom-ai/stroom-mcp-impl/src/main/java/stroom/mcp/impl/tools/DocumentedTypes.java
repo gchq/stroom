@@ -50,20 +50,20 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongSupplier;
 
-/// Documented event types the build's sample has no record of (decided by the user, 2026-12-05): an event type
-/// catalogued from the vendor's documentation (`basis: documentation`) that no sampled record has is put to the user
-/// in a form once the catalogue is checked (`catalogue_event_types`, listing or `confirm=true`): search the whole
-/// feed for it, keep it as documented but not seen yet, or leave it out, for all of them or each. The search
-/// ([DocumentedSearch]) reads the feed newest first, a step a call; a call that finds nothing asks whether to search
-/// further. A type found in the build's source types has its records join the build's sample ([#joined],
-/// [#joinedStreams]: the catalogue checks them, the translation is checked on their streams and stepping steps them;
-/// the survey's pinned sample and its gate are untouched). One found only under another source type is moved out of
-/// this group's catalogue onto that source type's registry row ([#REGISTRY_KEY]), so that group's build starts with
-/// it ([#carryFromRegistry]). One found nowhere is put to the user again with the near misses of its conditions, to
-/// keep or leave out. Without forms, each question is asked in the chat and answered by `documented=`.
+/// Documented event types the build's sample has no record of: an event type catalogued from the vendor's documentation
+/// (`basis: documentation`) that no sampled record has is put to the user in a form once the catalogue is checked
+/// (`catalogue_event_types`, listing or `confirm=true`): search the whole feed for it, keep it as documented but not
+/// seen yet, or leave it out, for all of them or each. The search ([DocumentedSearch]) reads the feed newest first, a
+/// step a call; a call that finds nothing asks whether to search further. A type found in the build's source types has
+/// its records join the build's sample ([#joined], [#joinedStreams]: the catalogue checks them, the translation is
+/// checked on their streams and stepping steps them; the survey's pinned sample and its gate are untouched). One found
+/// only under another source type is moved out of this group's catalogue onto that source type's registry row
+/// ([#REGISTRY_KEY]), so that group's build starts with it ([#carryFromRegistry]). One found nowhere is put to the user
+/// again with the near misses of its conditions, to keep or leave out. Without forms, each question is asked in the
+/// chat and answered by `documented=`.
 ///
-/// An event type the user named in the chat (`basis: user_named`, decided by the user 2026-12-09) is searched for
-/// alike, the forms speaking of the event types the user named rather than the documentation's.
+/// An event type the user named in the chat (`basis: user_named`) is searched for alike, the forms speaking of the
+/// event types the user named rather than the documentation's.
 ///
 /// What is decided and found is kept with the catalogue's confirmation in the source notes ([#KEY]).
 final class DocumentedTypes {
@@ -369,8 +369,8 @@ final class DocumentedTypes {
                 ? "as documented "
                 : "") + "but not seen yet, or leave them out of the catalogue?";
         final String question = question(DECIDE_QUESTION, pending);
-        // The types listed in the chat before the form, its message short (decided by the user 2026-12-17: form
-        // wording short, supporting detail in the chat before the form).
+        // The types listed in the chat before the form, its message short (form wording short, supporting detail in the
+        // chat before the form).
         final ShownAgain.Asking asking = asking(calling, question, DECIDE_SHOWN, listedBy(pending) + " "
                                                                                 + pending.size() + " event type(s) "
                                                                                 + "the build's sample has no record "
@@ -449,7 +449,7 @@ final class DocumentedTypes {
         if (given != null && consent.takesChatAnswer(context, NAME, question)) {
             chosen = Optional.of(furtherInChat(given));
         } else {
-            // The types listed in the chat before the form, its message short (decided by the user 2026-12-17).
+            // The types listed in the chat before the form, its message short.
             final ShownAgain.Asking asking = asking(calling, question, FURTHER_SHOWN, "Not found by the last search "
                                                                                       + "step:\n\n"
                                                                                       + listed(searching.stream()
@@ -509,8 +509,7 @@ final class DocumentedTypes {
                 : "Their conditions may be wrong. Keep them but not seen yet") + ", or leave them out of the "
                                + "catalogue?";
         final String question = question(SETTLE_QUESTION, searching);
-        // The types and their near misses in the chat before the form, its message short (decided by the user
-        // 2026-12-17).
+        // The types and their near misses in the chat before the form, its message short.
         final ShownAgain.Asking asking = asking(calling, question, SETTLE_SHOWN, searching.size() + " "
                                                                                 + kindSaid(searching) + " not found "
                                                                                 + "in the feed ("

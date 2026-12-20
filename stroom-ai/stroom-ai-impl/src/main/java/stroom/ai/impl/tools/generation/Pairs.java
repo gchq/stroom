@@ -29,17 +29,15 @@ import java.util.regex.Pattern;
 /// [PairMap] reads a text's pairs in one pass, each style's value as these regexes read it.
 public final class Pairs {
 
-    // One reader of pairs (PairScanner, decided 2026-12-01: root cause B) and these regexes, which read what it reads.
-    // A key follows the text's start, white space, an item separator (, ; | &), a quote or a bracket, opening or
-    // closing (`][Username = user0]`); a colon key of one to four words follows the text's start or a separator. A
-    // value runs to its style's separator; a closing bracket ends an unquoted value where white space, a separator,
-    // another closing bracket or the text's end follows it (`{type=ica}`, `[ICAUUID=abc]`), so `audit(1:2):` and
-    // `/a[1]/b` stay whole. Seen in production: Secret Server's audit
-    // text in a Windows event's Data, "... Event: [User] Action: [Login] By User: domain.com\priya.patel (Item Id:
-    // 219); Source IP: 192.0.2.45", its pairs parted by ;, | or ' - ' from record to record.
-    // A key's letters are any language's (`Größe`, `Nom d'hôte`), and a word of a key of words may hold an
-    // apostrophe between letters (`Author's ID`), never at its start or end, so a quoted value is read as before
-    // (decided by the user 2026-12-09).
+    // One reader of pairs (PairScanner) and these regexes, which read what it reads. A key follows the text's start,
+    // white space, an item separator (, ; | &), a quote or a bracket, opening or closing (`][Username = user0]`); a
+    // colon key of one to four words follows the text's start or a separator. A value runs to its style's separator; a
+    // closing bracket ends an unquoted value where white space, a separator, another closing bracket or the text's end
+    // follows it (`{type=ica}`, `[ICAUUID=abc]`), so `audit(1:2):` and `/a[1]/b` stay whole. For example, Secret
+    // Server's audit text in a Windows event's Data, "... Event: [User] Action: [Login] By User: domain.com\priya.patel
+    // (Item Id: 219); Source IP: 192.0.2.45", its pairs parted by ;, | or ' - ' from record to record. A key's letters
+    // are any language's (`Größe`, `Nom d'hôte`), and a word of a key of words may hold an apostrophe between letters
+    // (`Author's ID`), never at its start or end, so a quoted value is read as before.
     /// Where a key starts: the text's start, white space, an item separator, a quote or a bracket; never an
     /// apostrophe after a letter, which is inside a word (`Author's`).
     public static final String KEY_START = "(?:^|[\\s,;|&\"\\[\\](){}<>]|(?<!\\p{L})')";
@@ -82,7 +80,7 @@ public final class Pairs {
     /// The mark between a key and the time it is given, in a `pairs` entry's keys: `uid#2`.
     public static final char OCCURRENCE = '#';
     /// The transform reading a value of pairs joined by `&` as a form or query string encodes it: `%XX` as its byte,
-    /// `+` as a space (decided by the user 2026-12-03: the draft gives each such pair's entries it by default).
+    /// `+` as a space (the draft gives each such pair's entries it by default).
     public static final String URL_DECODE = "url_decode";
     /// A value [#URL_DECODE] leaves as written: a `%` not followed by two hexadecimal digits, which Stroom's
     /// `decode-url` (Java's URLDecoder) can't read. XPath's dialect too, with no repetition of a group (Java's and
@@ -118,14 +116,14 @@ public final class Pairs {
         bodies.put(BRACKETED, "{key}" + COLON_MARK + "\\[([^\\]]*)\\]");
         bodies.put(EQUALS, "{key}=" + UNQUOTED);
         // A quoted value's characters a run at a time, then each escape and the run after it ("unrolled"): the same
-        // values as (?:[^"\\]|\\.)*, which Java's regex repeats with a recursion a character, overflowing its stack
-        // on a long value (lane 2b, 2026-12-02: a 10,000-character value read for a source type).
+        // values as (?:[^"\\]|\\.)*, which Java's regex repeats with a recursion a character, overflowing its stack on
+        // a long value (a 10,000-character value read for a source type, say).
         bodies.put(QUOTED, "{key}=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"");
         bodies.put(SINGLE_QUOTED, "{key}='([^'\\\\]*(?:\\\\.[^'\\\\]*)*)'");
-        // A key (a colon after it or not) and its value after the text's start or a dash, the value (its quotes off)
-        // to the next dash before a part: "Context grace@203.0.113.9 - User grace - Nat_ip \"Mapped Ip\"" (seen in
-        // chat 163: a gateway's bodies so written, read by some 25 extract entries the agent wrote by hand), and
-        // "SessionId: 8- User x", no space before its dash (eval case 140).
+        // A key (a colon after it or not) and its value after the text's start or a dash, the value (its quotes off) to
+        // the next dash before a part: "Context grace@203.0.113.9 - User grace - Nat_ip \"Mapped Ip\"" (a gateway's
+        // bodies so written would otherwise be read by extract entries the agent writes by hand), and "SessionId: 8-
+        // User x", no space before its dash.
         bodies.put(DASHED, "{key}:?\\s+\"?(.*?)\"?(?:\\s*-\\s+|\\s*$)");
         // The same, a key whose value is quoted: to its closing quote, so a spaced dash inside it is kept
         // (`Group(s) "Staff - North"`).
@@ -134,9 +132,9 @@ public final class Pairs {
         // white space, an item holding no = (`a=1,b=2` is two pairs). An item followed by = is given back by the end
         // the match needs.
         bodies.put(LISTED, "{key}=([^\\s,;\"\\])}>]*(?:[,;][^\\s,;\"=\\])}>]+)*)(?:[\\s,;\\])}>]|$)");
-        // A key = value with spaces round the '=', its value to a separator, a bracket or the next key (asked for by
-        // the user: seen in chat 171, NetScaler's SNMP traps' "(cpu = 99, threshold = 90)" read into no field; a
-        // trace's "[Remote ip = ..][Username = ..] Message = Launch requested {..}", eval case 136).
+        // A key = value with spaces round the '=', its value to a separator, a bracket or the next key (otherwise
+        // NetScaler's SNMP traps' "(cpu = 99, threshold = 90)" are read into no field, as is a trace's "[Remote ip =
+        // ..][Username = ..] Message = Launch requested {..}").
         bodies.put(SPACED_EQUALS, "{key} = \\s*+\"?([^;|\\[\\](){}<>\"]*?)" + SPACED_END);
         for (final char separator : List.of(';', ',', '\t')) {
             final String escaped = escaped(separator);
@@ -170,7 +168,7 @@ public final class Pairs {
     }
 
     /// @param written A key as a `pairs` entry lists it: the key as the text writes it, or `key#n` for the value it
-    ///                is given the nth time (decided by the user 2026-12-08: `uid#2`).
+    ///                is given the nth time (`uid#2`).
     /// @return The key and the time; null where it isn't one: blank, or holding a `#` that isn't before a time of
     /// 1 or more (no key holds a `#`: [#KEY] can't read one, nor can [PairMap]).
     public static PairKey pairKey(final String written) {
@@ -208,10 +206,10 @@ public final class Pairs {
     }
 
     /// @param key A key, as the text writes it.
-    /// @return The field its value is, by default: the key as the text spells it (decided by the user 2026-12-01:
+    /// @return The field its value is, by default: the key as the text spells it (
     /// `SHA256`, `Browser_type`, never lower-cased), each run of characters a name can't hold one `_` (`Source IP`
     /// -> `Source_IP`, `Group(s)` -> `Group_s`), with no `_` at either end (`_type` -> `type`: Stroom's Elasticsearch
-    /// indexing drops a key starting with `_`, 2026-12-02); [DataNames#UNNAMED] for a key of underscores only.
+    /// indexing drops a key starting with `_`); [DataNames#UNNAMED] for a key of underscores only.
     public static String keyName(final String key) {
         final String joined = strip(NOT_NAME.matcher(key).replaceAll("_"), '_');
         return joined.isEmpty()

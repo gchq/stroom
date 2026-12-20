@@ -102,7 +102,7 @@ class OutputFeeds {
                               + "test feed (create_feed test_feed=true)");
     }
 
-    /// The build's test feed for a pipeline processing the existing feeds it works from (asked for by the user):
+    /// The build's test feed for a pipeline processing the existing feeds it works from:
     /// the pipeline's StreamAppender writes there (its feed property) instead of into the production feed. The one
     /// the user named (create_feed test_feed=true), or else made here as `<FEED>-MCP-TEST` (the next free name if
     /// another build has it), with the source feed's settings, holding only output: nothing is uploaded to it.

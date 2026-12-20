@@ -521,7 +521,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     @Override
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
         try {
-            // Field separators read as the sentinels the build recorded (one per build, 2026-12-02).
+            // Field separators read as the sentinels the build recorded (one per build).
             final Map<String, Object> result = new LinkedHashMap<>(SeparatorSentinels.reading(buildRecords,
                     SeparatorSentinels.buildOf(stringArg(call, BUILD_ARG), plan.currentBuild(context)),
                     () -> build(call, context)));
@@ -546,8 +546,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     }
 
     // An unsaved XSLT given by its size and its path in the session's workspace, not whole, unless asked for
-    // (include_xslt): seen in a tester's run, the whole XSLT returned on each call that didn't save, most of the 182
-    // results the client spilled to a file. Without a workspace (or one it can't be written to), it stays whole.
+    // (include_xslt): otherwise the whole XSLT is returned on each call that doesn't save, and most results are spilled
+    // by the client to a file. Without a workspace (or one it can't be written to), it stays whole.
     private static void xsltInWorkspace(final ToolCall call,
                                         final ToolCallContext context,
                                         final String key,
@@ -574,18 +574,18 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         try {
             return built(call, context, b);
         } catch (final AiChatRunManager.WaitingForUserException | NeedsShowing e) {
-            // In the chat a form stops the call, which is made again with the answer and merges its changes
-            // again: kept now, they were merged twice (seen: "changes.common removes 'EventDetail/Purpose', which
-            // the mapping does not have", and the user's answer in the form lost with the call). So too a detail
-            // shown first over /mcp, its form on the call made again (2026-12-17).
+            // In the chat a form stops the call, which is made again with the answer and merges its changes again: kept
+            // now, they would be merged twice ("changes.common removes 'EventDetail/Purpose', which the mapping does
+            // not have", and the user's answer in the form lost with the call). So too a detail shown first over /mcp,
+            // its form on the call made again.
             b.sent = null;
             throw e;
         } catch (final ToolRefusal e) {
             throw withEventSourceSaid(e, b);
         } finally {
-            // Only a mapping that parses: seen in testing, changes that left an entry with no source were refused,
-            // yet kept as the mapping later changes merged into, so the agent's next changes (written against the
-            // mapping before them) were refused as removing what "the mapping does not have".
+            // Only a mapping that parses: otherwise changes that leave an entry with no source are refused, yet kept as
+            // the mapping later changes merge into, so the agent's next changes (written against the mapping before
+            // them) are refused as removing what "the mapping does not have".
             if (b.sent != null && b.mapping != null) {
                 if (b.saved == null) {
                     // Nothing saved: its changes are what a call naming the XSLT alone starts from next.
@@ -597,10 +597,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
     }
 
-    // The forms come before the sample check where they can: the check of a large sample takes a minute or more
-    // (seen in eval case 36 on Haiku over Claude Code: 61 s on 1,000 records), and a client may give up on a call
-    // after a time with nothing sent on it (Claude Code: 60 s, the clock reset by a form or by progress). So,
-    // decided by the user (2026-11-20):
+    // The forms come before the sample check where they can: the check of a large sample takes a minute or more (61 s
+    // on 1,000 records), and a client may give up on a call after a time with nothing sent on it (Claude Code: 60 s,
+    // the clock reset by a form or by progress). So:
     // - before the check: the event-logging version (settleVersion) and, for a save of a new source type group to a
     //   client that shows forms, where its Events go (placement; kept for the next call should this one save
     //   nothing);
@@ -620,8 +619,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         // Nor over an XSLT the build's start keeps as it is (described in place, or a copy not read back yet).
         translationDocs.refuseByStart(request.build(), request.uuid());
         if (request.build() != null || request.uuid() != null) {
-            // Nor into a build whose catalogue is to do, said after the gates of its start, which name their own
-            // step (decided by the user, 2026-12-01).
+            // Nor into a build whose catalogue is to do, said after the gates of its start, which name their own step.
             final Optional<String> uncatalogued = plan.uncatalogued(buildOf(request));
             if (uncatalogued.isPresent()) {
                 throw new ToolRefusal(uncatalogued.get());
@@ -647,16 +645,16 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         unsplitDomains(b);
         generate(context, b);
         if (!TranslationBuilds.problems(b.result).isEmpty()) {
-            // Fast: what the schema says is wrong comes back before the sample is read and checked (seen: minutes
+            // Fast: what the schema says is wrong comes back before the sample is read and checked (rather than minutes
             // a call on a large sample, for a mapping that could not have generated anyway).
             sayEventSource(b);
             b.result.put("warnings", MappingCompaction.grouped(TranslationBuilds.warnings(b.result)));
-            // The same problem in many rules said once, naming them, as the draft's are: problems are never
-            // outlined (seen in eval case 68: 300 rules without EventSource/Device, 511 problems, 48,000 characters).
+            // The same problem in many rules said once, naming them, as the draft's are: problems are never outlined
+            // (300 rules without EventSource/Device can give 511 problems, 48,000 characters).
             b.result.put("problems", MappingCompaction.grouped(TranslationBuilds.problems(b.result)));
             // Without what each rule writes, which is for a mapping that generates, so the problems come back whole
-            // rather than in a file read in parts (seen in testing: 20-70 KB results each round, and their problems
-            // fixed a part at a time: 18 rules, then 10, then 1).
+            // rather than in a file read in parts (otherwise 20-70 KB results each round, and their problems fixed a
+            // part at a time).
             b.result.remove("events");
             b.result.put("sample_check", "not run: fix the problems first");
             b.result.put("hint", TranslationBuilds.fixHint(request.uuid(), request.build(), request.name())
@@ -713,16 +711,15 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         return b.result;
     }
 
-    // What the EventSource check said of the user's answers not used (decided by the user 2026-12-12: never dropped
-    // silently), or of rows left to ask in the chat: a warning each, said once.
+    // What the EventSource check said of the user's answers not used (never dropped silently), or of rows left to ask
+    // in the chat: a warning each, said once.
     private static void sayEventSource(final Build b) {
         final List<String> warnings = TranslationBuilds.warnings(b.result);
         b.eventSourceSaid.stream().distinct().filter(line -> !warnings.contains(line)).forEach(warnings::add);
     }
 
-    // A refusal after the EventSource check, with what it said of the user's answers (decided by the user
-    // 2026-12-12: never dropped silently): lost with the call otherwise, where it was the call that gave them, or
-    // a form's.
+    // A refusal after the EventSource check, with what it said of the user's answers (never dropped silently): lost
+    // with the call otherwise, where it was the call that gave them, or a form's.
     private static ToolRefusal withEventSourceSaid(final ToolRefusal refusal, final Build b) {
         final List<String> lines = b.eventSourceSaid.stream()
                 .distinct()
@@ -792,11 +789,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                       + "the workspace is the mapping itself: never read it back (with jq \".mapping\" "
                                       + "it gives none).");
             }
-            // Regenerated from the mapping in hand, as the generator writes it now (seen: an agent asked to restyle
-            // an XSLT sent its 1,400-line kept mapping back whole, after a first attempt written from memory): the
-            // one sent last this session (seen in eval case 61: source_types given alone, after changes that were
-            // refused, took the saved mapping and lost the rules they added), else the one kept with the XSLT, the
-            // build's working copy's for a promoted XSLT.
+            // Regenerated from the mapping in hand, as the generator writes it now (rather than an agent asked to
+            // restyle an XSLT sending its 1,400-line kept mapping back whole): the one sent last this session
+            // (otherwise source_types given alone, after changes that were refused, take the saved mapping and lose the
+            // rules they added), else the one kept with the XSLT, the build's working copy's for a promoted XSLT.
             final TranslationBuilds.Kept kept = builds.keptMapping(context, request.target(), keptFrom(request));
             given = kept.mapping();
             b.version = kept.schemaVersion();
@@ -830,9 +826,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
     }
 
-    // Changes to a saved XSLT whose mapping predates the build's catalogue or its latest draft: refused, nothing
-    // saved (decided by the user 2026-12-11, seen in chat 220: changes merged into the mapping saved before the
-    // catalogue was confirmed again, the redraft never sent, and the user's Generator and Device then lost).
+    // Changes to a saved XSLT whose mapping predates the build's catalogue or its latest draft: refused, nothing saved
+    // (otherwise changes merge into the mapping saved before the catalogue was confirmed again, the redraft is never
+    // sent, and the user's Generator and Device are lost).
     private void refuseStaleBase(final ToolCallContext context, final Request request) {
         final String uuid = request.uuid();
         final String build = uuid == null
@@ -862,9 +858,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
     }
 
-    // The name the call's XSLT has in its build: the name given, else the group's. A source type group's XSLT is
-    // named for the group's pipeline, whatever name is given (chat 185), so where the build has no XSLT of the name
-    // given, the one the registry names for the group is the call's.
+    // The name the call's XSLT has in its build: the name given, else the group's. A source type group's XSLT is named
+    // for the group's pipeline, whatever name is given, so where the build has no XSLT of the name given, the one the
+    // registry names for the group is the call's.
     private String savedName(final Request request) {
         final String given = NullSafe.isNonBlankString(request.name())
                 ? request.name()
@@ -946,9 +942,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     }
 
     // The logging of fields no rule reads turned off by hand in the saved XSLT (its log_unmapped_fields variable
-    // false()), where the mapping kept with it had it on: kept off, as set in Stroom's editor (asked for by the user:
-    // the switch is in the XSLT, so it can be turned off there). Turned on again with the mapping's
-    // log_unmapped_fields true once the kept mapping has it off.
+    // false()), where the mapping kept with it had it on: kept off, as set in Stroom's editor (the switch is in the
+    // XSLT, so it can be turned off there). Turned on again with the mapping's log_unmapped_fields true once the kept
+    // mapping has it off.
     private void keepUnmappedLoggingOff(final Build b) {
         if (b.request.uuid() == null || b.mapping == null || !b.mapping.logUnmappedFields()) {
             return;
@@ -1026,7 +1022,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final TranslationMapping given = b.mapping.withModule(null).withSeenSourceTypes(null);
         final String target = "feed:" + build + "/" + registry.feed();
         // The feed's Generator: given now (where no form can be shown), else the one the user gave in the draft's
-        // EventSource form (decided by the user 2026-12-11: asked there, not here).
+        // EventSource form (asked there, not here).
         // The feed's System Name, a fair Generator where the feed is named after its product.
         final String systemName = feedSystemName(build, registry.found(), null);
         String generator;
@@ -1048,15 +1044,15 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             }
         }
         // The user's EventSource answers and fallbacks kept with the build: those the feed's common module waits for
-        // are written into it (decided by the user 2026-12-12), else they would be written nowhere.
+        // are written into it, else they would be written nowhere.
         final SourceTypeGroups.ModuleAnswers moduleAnswers = new SourceTypeGroups.ModuleAnswers(
                 eventSource.answers().kept(build), eventSource.answers().fallbacks(build));
         b.group = groups.plan(build, registry, group, request.sourceTypes(), keptTypes, given, b.schema, b.version,
                 generator, moduleAnswers, Map.of());
         if (saves(request)) {
-            // A module the save writes, edited by hand since the tools saved it: the user decides first (keep the
-            // edit, discard it, or stop), before the sample check and before anything is written (decided by the
-            // user, 2026-11-24). The helpers are asked first: keeping them leaves the common module's import as it is.
+            // A module the save writes, edited by hand since the tools saved it: the user decides first (keep the edit,
+            // discard it, or stop), before the sample check and before anything is written. The helpers are asked
+            // first: keeping them leaves the common module's import as it is.
             final String feedGenerator = b.group.generator().given();
             final Map<String, String> decided = new LinkedHashMap<>();
             while (!b.group.moduleEdits().asked().isEmpty()) {
@@ -1069,9 +1065,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         b.mapping = b.group.groupMapping();
     }
 
-    // The feed's System Name: the one the user gave the build (a first group's, which the registry takes at its
-    // save; asked in the draft's form, not by record_source_types, from 2026-12-13), else its registry's, else the one
-    // the feed's common module writes; "" where none.
+    // The feed's System Name: the one the user gave the build (a first group's, which the registry takes at its save;
+    // asked in the draft's form, not by record_source_types), else its registry's, else the one the feed's common
+    // module writes; "" where none.
     private String feedSystemName(final String build,
                                   final SourceTypeRegistries.Found found,
                                   final TranslationMapping common) {
@@ -1100,8 +1096,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     }
 
     // The feed's Generator given as the feed's own name is refused: the name says where the events are held, not what
-    // wrote them (seen in a Haiku eval 2026-12-11: the form's answer was the feed's name, saved for every group).
-    // Where the feed is named after its product, the name is also what was proposed or the System Name: kept.
+    // wrote them (otherwise a form's answer of the feed's name is saved for every group). Where the feed is named after
+    // its product, the name is also what was proposed or the System Name: kept.
     private static Optional<String> feedNameRefusal(final String generator,
                                                     final String feed,
                                                     final String systemName) {
@@ -1113,10 +1109,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     }
 
     // The required EventSource values the mapping leaves without one, or writes a placeholder at, asked in the draft's
-    // EventSource form and written in, the group planned again with them (decided by the user 2026-12-12). A save
-    // only: without a build there is nothing to keep the answers with (checkPlaceholders says them), and the user's
-    // answers given then are said not taken, never dropped silently. The result showing the optional values' table
-    // where the draft's step, finished here, shows it first (the save stopping there); else empty.
+    // EventSource form and written in, the group planned again with them. A save only: without a build there is nothing
+    // to keep the answers with (checkPlaceholders says them), and the user's answers given then are said not taken,
+    // never dropped silently. The result showing the optional values' table where the draft's step, finished here,
+    // shows it first (the save stopping there); else empty.
     private Optional<Map<String, Object>> settleEventSource(final ToolCall call,
                                       final ToolCallContext context,
                                       final Build b,
@@ -1149,8 +1145,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         if (b.group != null) {
             final String feed = b.group.feed();
             // The feed's System Name: its registry's, else the one the feed's common module writes (a first group's,
-            // which the registry takes at its save; asked in the draft's form, not by record_source_types, from
-            // 2026-12-13).
+            // which the registry takes at its save; asked in the draft's form, not by record_source_types).
             final String systemName = feedSystemName(build, b.group.registry().found(), b.group.common());
             if (NullSafe.isNonBlankString(systemName)) {
                 proposals.put(EventSourceForm.GENERATOR, systemName);
@@ -1164,8 +1159,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         // The draft's EventSource step, where no draft of the build finished it: its form asked here first.
         TranslationMapping given = asGiven;
         final TranslationMapping effective = checked(b);
-        // The agent's choices for values whose form the user hasn't been shown: pre-selected, not settled (decided by
-        // the user 2026-12-16), worked out once for both forms below.
+        // The agent's choices for values whose form the user hasn't been shown: pre-selected, not settled, worked out
+        // once for both forms below.
         final Map<String, EventSourceForm.Answer> held = eventSource.held(call, context, build, schema);
         final EventSourceCheck.Finished stepped = eventSource.finishDraftStep(call, context, build, schema,
                 asGiven, effective, groups.feedEventSource(build).orElse(null), eachNamed, proposals,
@@ -1223,8 +1218,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         if (recalled != null) {
             return recalled;
         }
-        // What changed shown in Stroom AI's chat above the form, its question short (decided by the user 2026-12-17:
-        // form wording short, supporting detail in the chat before the form).
+        // What changed shown in Stroom AI's chat above the form, its question short.
         final String asked = ShownAgain.message(call, context, consent, ModuleEdits.detail(edit, ask.needs(),
                 UserTimeZones.preference(context)), "a short form asks the user whether to keep the module's hand "
                                                     + "edit, discard it, or stop.", ModuleEdits.shortQuestion(edit));
@@ -1245,9 +1239,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         return answer;
     }
 
-    // The registry with the group's placement recovered from its promoted pipeline, where the registry places none
-    // of its rows but a pipeline named for the group translates the feed (found as a next version finds the
-    // pipeline it follows): said in the group's notes, never asked as for a new group (seen in chat 192).
+    // The registry with the group's placement recovered from its promoted pipeline, where the registry places none of
+    // its rows but a pipeline named for the group translates the feed (found as a next version finds the pipeline it
+    // follows): said in the group's notes, never asked as for a new group.
     private SourceTypeGroups.Registry recovered(final String build,
                                                 final SourceTypeGroups.Registry registry,
                                                 final String group,
@@ -1266,9 +1260,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         return recovered.get().registry();
     }
 
-    // The build the call is in: the one it names, else the one holding the saved XSLT it changes; null for neither
-    // (a whole translation outside a build, or a promoted XSLT changed by its uuid). Seen in testing: a promoted
-    // XSLT changed by its uuid alone, with a sample cut short, failed with a NullPointerException.
+    // The build the call is in: the one it names, else the one holding the saved XSLT it changes; null for neither (a
+    // whole translation outside a build, or a promoted XSLT changed by its uuid). A promoted XSLT changed by its uuid
+    // alone, with a sample cut short, must not fail with a NullPointerException.
     private String buildOf(final Request request) {
         if (NullSafe.isNonBlankString(request.build())) {
             return request.build();
@@ -1285,10 +1279,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 : groups.scopedGroup(build, request.feeds()).orElse(null);
     }
 
-    // The event-logging schema the translation writes. A saved XSLT changed or regenerated with no version given
-    // stays in the XML schema document kept with it (a fork, say). Seen in testing: a new session remembered no
-    // choice, so a change by uuid alone fell back to event-logging's document of the version and moved the fork's
-    // translation into event-logging:3.
+    // The event-logging schema the translation writes. A saved XSLT changed or regenerated with no version given stays
+    // in the XML schema document kept with it (a fork, say). Otherwise a new session remembers no choice, so a change
+    // by uuid alone falls back to event-logging's document of the version and moves the fork's translation into
+    // event-logging:3.
     private EventSchema schemaOf(final ToolCallContext context, final Build b) {
         final Request request = b.request;
         return request.uuid() != null && request.schemaVersion() == null
@@ -1392,8 +1386,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     private SaveSample saveSample(final Build b, final Optional<SourceTypeScope> scope, final List<String> warnings) {
         final Request request = b.request;
         List<String> samples = request.samples();
-        // A save given neither is checked against the build's own sample streams: seen in eval case 36, a save with
-        // "sample": [] and no stream_ids checked no record, returned ok, and every form the check drives was skipped.
+        // A save given neither is checked against the build's own sample streams: otherwise a save with "sample": []
+        // and no stream_ids checks no record, returns ok, and skips every form the check drives.
         final List<Long> streamIds = samples == null && request.streamIds().isEmpty() && saves(request)
                 ? buildSampleStreams(request)
                 : request.streamIds();
@@ -1465,8 +1459,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     }
 
     // What the save's sample's records hold in each record field, for the EventSource form the save shows where the
-    // draft never finished its step: read as the sample check reads them, once, when the form first asks of a field
-    // (decided by the user 2026-12-13). What reading says is not said here: the check says it.
+    // draft never finished its step: read as the sample check reads them, once, when the form first asks of a field.
+    // What reading says is not said here: the check says it.
     private EventSourceForm.SampleFill sampleFill(final Build b, final TranslationMapping mapping) {
         return SampleFills.readOnce(() -> {
             final List<String> unsaid = new ArrayList<>();
@@ -1494,7 +1488,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             warnings.addAll(builds.metaNotSent(mapping, streamIds));
         }
         warnings.addAll(lookupKeyCounts.mismatches(mapping));
-        // Data Names the mapping sent spells with leading underscores, written without them (2026-12-02).
+        // Data Names the mapping sent spells with leading underscores, written without them.
         NullSafe.consume(DataNames.renamedNote(b.sent), warnings::add);
         warnings.addAll(TranslationBuilds.zoneNotKept(mapping));
         warnings.addAll(TranslationBuilds.zoneUnknown(mapping));
@@ -1531,19 +1525,19 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         b.lost = (List<ConfirmedEventTypes.Lost>) check.remove(MappingSampleCheck.CONFIRMED_LOST);
         b.contradictions = (List<String>) check.remove(MappingSampleCheck.CATALOGUE_CONTRADICTIONS);
         b.lost.forEach(one -> warnings.add(lostWarning(one)));
-        // A Data field whose name names another action element, added since the catalogue perhaps: worth a look,
-        // for the agent (decided by the user, 2026-12-02).
+        // A Data field whose name names another action element, added since the catalogue perhaps: worth a look, for
+        // the agent.
         WrittenFieldNameNotes.notes(mapping, b.schema, NullSafe.get(b.earlierCheck,
                         MappingSampleCheck.Earlier::checked), SourceNotes.catalogue(notes))
                 .forEach(note -> warnings.add("worth a look: " + note));
         b.qualified = (List<LocalCheck.QualifiedIds>) check.remove(MappingSampleCheck.DOMAIN_QUALIFIED);
         b.placeholders = (List<Placeholders.Found>) check.remove(MappingSampleCheck.PLACEHOLDERS);
-        // What the sample's records all fill is no longer said to be maybe left out (seen in chat 185: the agent
-        // asked the user about each and put 'Unknown' in all of them).
+        // What the sample's records all fill is no longer said to be maybe left out (otherwise the agent asks the user
+        // about each and puts 'Unknown' in all of them).
         XsltGenerator.withoutRequiredFilled(warnings,
                 (Map<String, Set<String>>) check.remove(MappingSampleCheck.REQUIRED_FILLED));
-        // Still warned of: said in plain words for the agent to pass on when it asks the user (decided by the user
-        // 2026-12-11, seen in chat 220: the user had to ask why a live record could have gaps).
+        // Still warned of: said in plain words for the agent to pass on when it asks the user (otherwise the user is
+        // left to ask why a live record could have gaps).
         final List<String> explained = requiredExplained(warnings,
                 (Map<String, Integer>) check.remove(MappingSampleCheck.RULE_RECORDS));
         if (!explained.isEmpty()) {
@@ -1570,9 +1564,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     }
 
     // An Update's old/new lists written as a Data per property of each snapshot whatever the mapping says of them
-    // (2026-11-23, eval case 76: targets written as for_each groups of name and value Data, their values JSON text,
-    // or in After alone): as the draft writes them, the sample's records telling the lists by shape. True if the
-    // mapping was changed, which is then generated and checked again.
+    // (rather than targets written as for_each groups of name and value Data, their values JSON text, or in After
+    // alone): as the draft writes them, the sample's records telling the lists by shape. True if the mapping was
+    // changed, which is then generated and checked again.
     private static boolean writeSnapshotChanges(final Build b) {
         if (!"json".equals(b.mapping.input()) || b.earlierCheck == null) {
             return false;
@@ -1635,8 +1629,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     }
 
     // A required EventSource element still holding the draft's placeholder, where nothing is saved (no build): never
-    // saved, said as a problem; a save asks the user for it (settleEventSource). Seen in testing: the source's name
-    // went in as the System/Name, and the user was never asked for either.
+    // saved, said as a problem; a save asks the user for it (settleEventSource). Otherwise the source's name goes in as
+    // the System/Name, and the user is never asked for either.
     private void checkPlaceholders(final Build b) {
         if (saves(b.request) || b.schema == null) {
             return;
@@ -1653,9 +1647,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
     }
 
-    // The group's promoted pipeline, where its XSLTs import a module that no longer exists: it fails until the
-    // module is restored, whatever this build does; said plainly for the user (seen in chat 192: production's V1.0
-    // imported the feed's common module, deleted with its folder, and the build made a new one saying nothing).
+    // The group's promoted pipeline, where its XSLTs import a module that no longer exists: it fails until the module
+    // is restored, whatever this build does; said plainly for the user (production's V1.0 importing the feed's common
+    // module, deleted with its folder, say, while the build makes a new one).
     private void warnBrokenProduction(final Build b) {
         if (b.group == null) {
             return;
@@ -1669,11 +1663,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 "Production pipeline '" + JsonValues.text(pipeline.get("name")) + "': " + line + ". Tell the user."));
     }
 
-    // A constant a group writes naming one of the feed's source types outside the group (its Device or System
-    // Name, say): a group's events come only from its own source types (seen in chat 192: a parked source type's
-    // name offered as the Messaging group's Device/Name). Put to the user in a form, as placeholders are: changed, it
-    // is a problem and nothing is saved; kept, it isn't asked again in the session. Without a form, a warning to
-    // check with the user.
+    // A constant a group writes naming one of the feed's source types outside the group (its Device or System Name,
+    // say): a group's events come only from its own source types (not a parked source type's name offered as the
+    // Messaging group's Device/Name). Put to the user in a form, as placeholders are: changed, it is a problem and
+    // nothing is saved; kept, it isn't asked again in the session. Without a form, a warning to check with the user.
     private void checkOtherSourceTypes(final ToolCall call, final ToolCallContext context, final Build b) {
         if (b.group == null || !ok(b)) {
             return;
@@ -1693,7 +1686,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                                          + "group's events, or change it.");
                 continue;
             }
-            // Short (decided by the user 2026-12-17: form wording short and concise).
+            // Short: form wording short and concise.
             final Optional<String> chosen = consent.choose(call, context.formTitled("Other source type"), NAME,
                     SourceTypeGroups.OTHER_SOURCE_TYPE_QUESTION + ": " + other.path() + " is '" + other.value()
                     + "', which names " + other.sourceType() + ", outside group '" + b.group.group() + "'. Keep it, "
@@ -1713,10 +1706,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
     }
 
-    // The translation's rules kept as Unknown on purpose (heartbeats, say), recorded in the build's catalogue as it
-    // was saved with them, so a draft from the catalogue (a next version's, from the promoted notes) keeps them: seen
-    // in eval case 150, a promoted heartbeat rule lost from a new version's draft. Recorded before the catalogue's
-    // digest is, which leaves them out. A catalogue that can't be written is left as it is.
+    // The translation's rules kept as Unknown on purpose (heartbeats, say), recorded in the build's catalogue as it was
+    // saved with them, so a draft from the catalogue (a next version's, from the promoted notes) keeps them, and a
+    // promoted heartbeat rule isn't lost from a new version's draft. Recorded before the catalogue's digest is, which
+    // leaves them out. A catalogue that can't be written is left as it is.
     private void recordKeptUnknown(final ToolCallContext context,
                                    final String build,
                                    final TranslationMapping mapping) {
@@ -1757,7 +1750,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
     }
 
-    // As create_pipeline takes them (set_properties): seen, a dict passed on as is, to a parameter of another name.
+    // As create_pipeline takes them (set_properties), not a dict passed on as is, to a parameter of another name.
     private static void jsonProperties(final Build b) {
         if (!"json".equals(b.mapping.input())) {
             return;
@@ -1855,8 +1848,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                     ? b.placement
                     : placement(call, context, b);
             choice = pipelineChoice(b);
-            // Every gate decided before anything is written (decided by the user, 2026-11-24): the feed's modules'
-            // when the group was planned, and the group's own hand edit now, before its imports are saved.
+            // Every gate decided before anything is written: the feed's modules' when the group was planned, and the
+            // group's own hand edit now, before its imports are saved.
             final String now = request.uuid() != null && groups.isInBuild(b.build, request.uuid())
                     ? request.uuid()
                     : groups.groupTargetNow(b.build, b.group, SourceTypeGroups.xsltName(b.group)).orElse(null);
@@ -1879,8 +1872,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             if (request.includeXslt()) {
                 b.result.put("xslt", xslt);
             }
-            // A group's new XSLT is named for the group, as its pipeline is, whatever name the agent passed (seen in
-            // chat 185: saved under the agent's own name, beside the pipeline create_pipeline named for the group).
+            // A group's new XSLT is named for the group, as its pipeline is, whatever name the agent passed (not under
+            // the agent's own name, beside the pipeline create_pipeline named for the group).
             name = SourceTypeGroups.xsltName(b.group);
             if (target == null || !groups.isInBuild(b.build, target)) {
                 // A group's promoted XSLT given as uuid is changed through the build's copy of it, never in place.
@@ -1966,7 +1959,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                     List.of(InputDigests.CATALOGUE_CONTENT));
             if (saved.containsKey("next")) {
                 // The plan's next step read again over what was just recorded: read before it, a save of the redraft
-                // was still said to predate the catalogue (seen in chat 220).
+                // would still be said to predate the catalogue.
                 final Map<String, Object> withoutNext = new LinkedHashMap<>(saved);
                 withoutNext.remove("next");
                 withoutNext.remove("done");
@@ -2005,10 +1998,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
     }
 
-    // Where a new group's Events go: asked in a form whenever a build makes a group (decided 2026-11-13), the same
-    // feed the default (its index is its own either way, decided 2026-11-14); every group has a pipeline of its own.
-    // Where no form can be shown, the agent asks in the chat and passes the answer (own_output_feed). Null for a
-    // group placed already.
+    // Where a new group's Events go: asked in a form whenever a build makes a group, the same feed the default (its
+    // index is its own either way); every group has a pipeline of its own. Where no form can be shown, the agent asks
+    // in the chat and passes the answer (own_output_feed). Null for a group placed already.
     private SourceTypeGroups.Placement placement(final ToolCall call, final ToolCallContext context, final Build b) {
         final Request request = b.request;
         if (!SourceTypeGroups.needsPlacement(b.group)) {
@@ -2039,7 +2031,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 : String.join(", ", types.subList(0, Consent.LINES_SHOWN)) + " and " + (types.size()
                                                                                        - Consent.LINES_SHOWN)
                   + " more";
-        // Short (decided by the user 2026-12-17: form wording short and concise).
+        // Short: form wording short and concise.
         final Optional<String> chosen = consent.choose(call, context.formTitled("New source type group"), NAME,
                 "Source type group '" + b.group.group() + "' (" + named + ") is new, with a pipeline of its own, '"
                 + pipeline + "'. Where do its Events go?", feeds, question);
@@ -2064,9 +2056,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         return "group:" + b.build + "/" + b.group.group();
     }
 
-    // What a change to a group whose pipeline is promoted makes: always a new version of it (decided by the user,
-    // 2026-11-17: a promoted pipeline and the code it runs are never changed in place), so nothing is asked. Null
-    // for a group whose pipeline isn't promoted.
+    // What a change to a group whose pipeline is promoted makes: always a new version of it (a promoted pipeline and
+    // the code it runs are never changed in place), so nothing is asked. Null for a group whose pipeline isn't
+    // promoted.
     private String pipelineChoice(final Build b) {
         return groups.promotedPipeline(b.build, b.group).isPresent()
                 ? SourceTypeGroups.NEW_VERSION
@@ -2128,17 +2120,15 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     }
 
     // An event type the user confirmed (catalogue_event_types) that the mapping translates otherwise is put to them
-    // before saving
-    // (decided with the user after the chat 163 review, where confirmed logoffs went to Unknown and a confirmed
-    // Action Other became Logon, unsaid): shown in the chat, then a short form, keep the change or follow what they
-    // confirmed. What they keep is kept with the XSLT, so it is asked once; without forms the review's id coming
-    // back is their agreement to keep it (the user's decision, 2026-12-02).
+    // before saving (otherwise confirmed logoffs may go to Unknown and a confirmed Action Other become Logon, unsaid):
+    // shown in the chat, then a short form, keep the change or follow what they confirmed. What they keep is kept with
+    // the XSLT, so it is asked once; without forms the review's id coming back is their agreement to keep it.
     //
-    // Any other answer is the user's own words, for the agent to act on; and the same form (the same kinds, each
-    // still translated as it was) is not put to them again once answered. Seen (evals 58 and 59): a user who typed
-    // their own answer was asked the identical form five to eight times, the mapping unchanged in between, until the
-    // agent wrote the XSLT by hand. Asked again unchanged, words that chose neither answer are put to them once as a
-    // choice of the two; an answer to follow what they confirmed is a refusal saying to act on it.
+    // Any other answer is the user's own words, for the agent to act on; and the same form (the same kinds, each still
+    // translated as it was) is not put to them again once answered. Otherwise a user who types their own answer is
+    // asked the identical form again and again, the mapping unchanged in between, until the agent writes the XSLT by
+    // hand. Asked again unchanged, words that chose neither answer are put to them once as a choice of the two; an
+    // answer to follow what they confirmed is a refusal saying to act on it.
     private Optional<Map<String, Object>> agreeConfirmedChanged(final ToolCall call,
                                                                 final ToolCallContext context,
                                                                 final Build b) {
@@ -2185,9 +2175,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                     "This mapping translates event types you confirmed otherwise, as shown in the chat.",
                     "Keep the mapping's change, or follow what you confirmed", List.of(KEEP_CHANGE, FOLLOW_CONFIRMED));
         }
-        // No form to show: the review's id come back is the user's agreement to the change (the user's decision,
-        // 2026-12-02), kept as a form's answer to keep it is. Kept, the next review's id (the one reviewed argument)
-        // doesn't bring this one back (seen: the two asked in turn for 40 rounds).
+        // No form to show: the review's id come back is the user's agreement to the change, kept as a form's answer to
+        // keep it is. Kept, the next review's id (the one reviewed argument) doesn't bring this one back (or the two
+        // are asked in turn round after round).
         final String given = answer.orElse(KEEP_CHANGE);
         if (startsWith(given, KEEP_CHANGE)) {
             final Map<String, String> kept = ConfirmedEventTypes.keys(asking);
@@ -2220,9 +2210,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 : " This call's: " + String.join("; ", b.applied) + ".");
     }
 
-    // What is said of the changes held for the call's XSLT and not saved (this call's, listed in unsaved_changes,
-    // and any an earlier call left unsaved), where there are some: a whole mapping replaces them (seen in chat 220:
-    // the user's Generator and Device, held as changes, were lost when the redraft was sent whole). "" for none.
+    // What is said of the changes held for the call's XSLT and not saved (this call's, listed in unsaved_changes, and
+    // any an earlier call left unsaved), where there are some: a whole mapping replaces them (the user's Generator and
+    // Device, held as changes, are lost when the redraft is sent whole). "" for none.
     private static String heldChanges(final Build b) {
         final boolean now = b.applied != null && !b.applied.isEmpty();
         if (!now && !b.baseUnsaved) {
@@ -2316,10 +2306,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 : TranslationBuilds.SHOW_USER_FIRST;
     }
 
-    // Unknown says what happened is not known: the user agrees to that per rule, seeing what its records hold (a
-    // form when the client has them, so the model cannot agree for them). Once per rule: what the user agreed to
-    // for this XSLT is kept with it, and only a rule not agreed yet, or whose conditions or reason changed since,
-    // is put to them (seen in production: asked again on every save).
+    // Unknown says what happened is not known: the user agrees to that per rule, seeing what its records hold (a form
+    // when the client has them, so the model cannot agree for them). Once per rule: what the user agreed to for this
+    // XSLT is kept with it, and only a rule not agreed yet, or whose conditions or reason changed since, is put to them
+    // (not asked again on every save).
     private Optional<Map<String, Object>> agreeUnknown(final ToolCall call,
                                                        final ToolCallContext context,
                                                        final Build b,
@@ -2368,17 +2358,17 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             list.stream().filter(Map.class::isInstance).map(item -> mapOf((Map<?, ?>) item))
                     .forEach(item -> sampled.put(String.valueOf(item.get("rule")), item));
         }
-        // A rule keeping none of the sample Unknown (a catch-all for records the sample lacks) holds nothing to
-        // agree to: seen, the user asked to keep 'other' as Unknown for "none of the 1000" records.
+        // A rule keeping none of the sample Unknown (a catch-all for records the sample lacks) holds nothing to agree
+        // to, so the user isn't asked to keep 'other' as Unknown for "none of the 1000" records.
         kept = kept.stream().filter(rule -> sampled.containsKey(rule.name())).toList();
         if (kept.isEmpty()) {
             return Optional.empty();
         }
-        // Shown in the chat first, the form kept short (asked for by the user: "Keep rest as Unknown (what happened
-        // is not known) in the saved XSLT: rest: ..." was cryptic, and the detail too much tiny text in a form).
+        // Shown in the chat first, the form kept short ("Keep rest as Unknown (what happened is not known) in the saved
+        // XSLT: rest: ..." is cryptic, and the detail too much tiny text in a form).
         final String shown = TranslationBuilds.unknownMarkdown(kept, sampled, check.get("records"), b.lost);
         if (!Consent.wasReviewed(request.reviewed(), shown)) {
-            // Passed on only with this id, as promote_build's layout (seen there: reviewed=true from the start).
+            // Passed on only with this id, as promote_build's layout (not reviewed=true from the start).
             final Map<String, Object> review = new LinkedHashMap<>();
             review.put("status", "needs_review");
             review.put("show_user", shown);
@@ -2400,12 +2390,12 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         return Optional.empty();
     }
 
-    // A catalogued build is saved only once its catalogue's catch-all is confirmed: the user agreed in its form
-    // what the records no event type recognises become (seen in a Haiku run: the user declined the catch-all, the
-    // agent drafted without build= and the translation was saved with the catch-all unconfirmed). Only a catalogue
-    // the user is taken through by catalogue_event_types (its notes keep the confirmation's state): one read back
-    // from a hand-written translation has no catch-all to put to them (seen in the full e2e run: a production
-    // pipeline's next version and a restyle refused).
+    // A catalogued build is saved only once its catalogue's catch-all is confirmed: the user agreed in its form what
+    // the records no event type recognises become (otherwise, the user having declined the catch-all, the agent may
+    // draft without build= and save the translation with the catch-all unconfirmed). Only a catalogue the user is taken
+    // through by catalogue_event_types (its notes keep the confirmation's state): one read back from a hand-written
+    // translation has no catch-all to put to them (a production pipeline's next version and a restyle would otherwise
+    // be refused).
     private void refuseUnconfirmedCatchAll(final String build) {
         if (NullSafe.isBlankString(build)) {
             return;
@@ -2424,8 +2414,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     }
 
     // The agreement the user gave the catalogue's catch-all in catalogue_event_types's form (its allow_unknown), or
-    // null when the build's catch-all isn't confirmed: the catch-all rule carrying it is not put to them again (seen
-    // in eval cases 19 and 58: the same records asked about in two forms).
+    // null when the build's catch-all isn't confirmed: the catch-all rule carrying it is not put to them again
+    // (otherwise the same records are asked about in two forms).
     private String catchAllAgreed(final String build) {
         if (NullSafe.isBlankString(build)) {
             return null;
@@ -2439,10 +2429,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     }
 
     // A user's Id whose sample values carry a domain (domain.com\sam.lee) is put to the user, before saving: split it,
-    // the account name in the Id and the domain in the Domain beside it, or keep it whole. Asked for by the user, as
-    // telling only the agent let it through (seen: SecretServer's Ids kept the domain). The choice is kept with the
-    // XSLT, so a field is asked about once (again only if it goes into other Ids); without forms the warning is left
-    // for the agent.
+    // the account name in the Id and the domain in the Domain beside it, or keep it whole. Telling only the agent lets
+    // it through (SecretServer's Ids keeping the domain, say). The choice is kept with the XSLT, so a field is asked
+    // about once (again only if it goes into other Ids); without forms the warning is left for the agent.
     private boolean splitDomains(final ToolCall call, final ToolCallContext context, final Build b) {
         final Request request = b.request;
         if (b.qualified == null || b.qualified.isEmpty()) {
@@ -2450,9 +2439,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
         final Map<String, String> before = new LinkedHashMap<>(agreedSoFar(context, b,
                 TranslationBuilds.DOMAIN_CHOSEN));
-        // The latest word wins: the user's answer as the call gives it, or the call's changes undoing a split (seen
-        // in an eval: the user said in the chat to keep the Ids whole, and the "Split" kept with the XSLT split them
-        // again on every save).
+        // The latest word wins: the user's answer as the call gives it, or the call's changes undoing a split
+        // (otherwise, the user having said in the chat to keep the Ids whole, the "Split" kept with the XSLT splits
+        // them again on every save).
         for (final LocalCheck.QualifiedIds found : b.qualified) {
             if (request.domainSplit() != null) {
                 before.put(DomainSplits.key(found), request.domainSplit());
@@ -2461,16 +2450,16 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             }
         }
         if (!ok(b) || (request.build() == null && request.uuid() == null)) {
-            // Not asked now, but what the user answered before still answers the warning (seen in testing: asked
-            // again on each round of fixing other problems).
+            // Not asked now, but what the user answered before still answers the warning (rather than asking again on
+            // each round of fixing other problems).
             b.qualified.stream()
                     .filter(found -> before.containsKey(DomainSplits.key(found)))
                     .forEach(found -> b.domainChoices.put(DomainSplits.key(found),
                             before.get(DomainSplits.key(found))));
             return false;
         }
-        // One question for the fields not answered before, the answer for them all (seen: an Id written from two
-        // fields, By User in some rules and Target User in others, asked about twice in a row).
+        // One question for the fields not answered before, the answer for them all (an Id written from two fields, By
+        // User in some rules and Target User in others, is not asked about twice in a row).
         final List<LocalCheck.QualifiedIds> unasked = b.qualified.stream()
                 .filter(found -> !before.containsKey(DomainSplits.key(found)))
                 .toList();
@@ -2493,7 +2482,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                     : "The feed's groups differ: " + feedAnswers.entrySet().stream()
                             .map(entry -> entry.getKey() + " in " + ToolText.list(entry.getValue()))
                             .collect(Collectors.joining("; ")) + ".";
-            // The fields shown before the form, its message short (decided by the user 2026-12-17).
+            // The fields shown before the form, its message short.
             final String build = buildOf(request);
             final BuildRecords records = buildRecords == null
                     ? null
@@ -2593,9 +2582,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     }
 
     // Values in the sample that look like stand-ins for none ('-', 'N/A', ...) are put to the user, before saving, all
-    // in one form: leave each out (nil_values) or keep it as written. Asked for by the user (seen: W3C logs' '-' for a
-    // missing address went on into an Elasticsearch ip field, which refused the documents). The choices are kept with
-    // the XSLT, so a value is asked about once; without forms the warning is left for the agent.
+    // in one form: leave each out (nil_values) or keep it as written. Otherwise W3C logs' '-' for a missing address
+    // goes on into an Elasticsearch ip field, which refuses the documents. The choices are kept with the XSLT, so a
+    // value is asked about once; without forms the warning is left for the agent.
     private boolean leavePlaceholdersOut(final ToolCall call, final ToolCallContext context, final Build b) {
         final Request request = b.request;
         if (b.placeholders == null || b.placeholders.isEmpty()) {
@@ -2603,17 +2592,17 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
         final Map<String, String> before = agreedSoFar(context, b, TranslationBuilds.PLACEHOLDERS_CHOSEN);
         if (!ok(b) || (request.build() == null && request.uuid() == null)) {
-            // Not asked now, but what the user answered before still answers the warning (seen in testing: asked
-            // again on each round of fixing other problems).
+            // Not asked now, but what the user answered before still answers the warning (rather than asking again on
+            // each round of fixing other problems).
             b.placeholders.stream()
                     .filter(found -> before.containsKey(found.value()))
                     .forEach(found -> b.placeholderChoices.put(found.value(), before.get(found.value())));
             return false;
         }
-        // A value whose fields are the only source of an element the schema requires, left out, leaves those
-        // events without it (asked for by the user; seen in testing: "Leave out" recommended for '-' in the only
-        // host field, EventSource/Device's). The sender can stand in for a Device; nothing for another element, so
-        // such a value is kept as written, not asked about.
+        // A value whose fields are the only source of an element the schema requires, left out, leaves those events
+        // without it (as "Leave out" recommended for '-' in the only host field, EventSource/Device's, would). The
+        // sender can stand in for a Device; nothing for another element, so such a value is kept as written, not asked
+        // about.
         final Map<String, List<String>> emptied = RequiredSources.emptied(b.mapping, b.schema, b.placeholders);
         final Map<String, List<String>> device = new LinkedHashMap<>();
         final Map<String, List<String>> keptForSchema = new LinkedHashMap<>();
@@ -2692,9 +2681,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         return agreed;
     }
 
-    // The warnings to the agent about what the user has answered (a domain kept on Ids, a stand-in for none), which
-    // the sample's second check, after the mapping changed as the user chose, brings back (seen: 'N/A' kept, warned
-    // about again once '-' was left out).
+    // The warnings to the agent about what the user has answered (a domain kept on Ids, a stand-in for none), which the
+    // sample's second check, after the mapping changed as the user chose, brings back (otherwise 'N/A' kept is warned
+    // about again once '-' is left out).
     private static void dropAnswered(final Build b) {
         final List<String> warnings = TranslationBuilds.warnings(b.result);
         b.placeholderChoices.keySet().forEach(value ->
@@ -2726,7 +2715,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     }
 
     // What the next changes= start from after a build that failed: this call's mapping, kept for its XSLT, not the
-    // draft or the saved XSLT (seen in the chat 163 review: the agent couldn't tell, and re-sent whole mappings).
+    // draft or the saved XSLT (otherwise the agent can't tell, and re-sends whole mappings).
     private static String nextChangesBase(final Request request, final boolean onTheDraft) {
         if (request.target().isEmpty()) {
             return onTheDraft
@@ -2785,8 +2774,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             b.result.put("hint", TranslationBuilds.fixHint(request.uuid(), request.build(), request.name()));
         } else if (b.saved != null) {
             if (request.uuid() != null) {
-                // A change to an events pipeline reaches the pipelines that read its Events (asked for by the
-                // user).
+                // A change to an events pipeline reaches the pipelines that read its Events.
                 b.result.put("follow_on", "This changes an events pipeline: once it has written Events with the "
                                           + "change (step, or reprocess_streams in a build), review_coverage "
                                           + "pipeline_uuid=<its pipeline> events_stream_ids=<those Events> reviews "
@@ -2957,8 +2945,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             if (uuid != null) {
                 return uuid;
             }
-            // Seen in TestE2eAggregatedFeedWalks: a group's call with no name had no target, so the user's answer to
-            // one form was kept nowhere, and two reviews were asked in turn for ever.
+            // A group's call with no name still has a target; otherwise the user's answer to one form is kept nowhere,
+            // and two reviews are asked in turn for ever.
             final String named = NullSafe.isNonBlankString(name)
                     ? name
                     : group;
@@ -2974,8 +2962,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             }
             if (given instanceof final List<?> list) {
                 if (list.isEmpty()) {
-                    // "sample": [] is no sample (seen in eval case 36: taken as one, 0 records were checked and the
-                    // save returned ok).
+                    // "sample": [] is no sample (taken as one, 0 records would be checked and the save return ok).
                     return null;
                 }
                 return list.stream().map(item -> item == null

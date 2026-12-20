@@ -133,9 +133,9 @@ public final class EventFieldDocs {
 
     /// The events an XSLT edited by hand wrote, as it runs, each marked with the rule the mapping's own XSLT
     /// (generated with markers) gave the same record's event in the same place, so they are documented as the
-    /// pipeline writes them and still by rule. Seen: a hand edit making users distinct documented from what the
-    /// mapping generates, its duplicates and all. Where the two give a record different numbers of events, its events
-    /// are left unmarked, for the rule their elements fit.
+    /// pipeline writes them and still by rule (else a hand edit making users distinct is documented from what
+    /// the mapping generates, its duplicates and all). Where the two give a record different numbers of events, its
+    /// events are left unmarked, for the rule their elements fit.
     ///
     /// @param running Each record's output from the XSLT as saved, by record key.
     /// @param marked  Each record's output from the mapping's XSLT with markers, by the same keys.
@@ -170,7 +170,7 @@ public final class EventFieldDocs {
     }
 
     /// `field_mapping_markdown`: the section: how the mapping reads records (items, drops, extractions), then, by
-    /// event type (the default, asked for by the user): a table of the fields common to every event type, and a
+    /// event type (the default): a table of the fields common to every event type, and a
     /// section per event type with a table of the fields particular to it (XPath, description, From, and with a
     /// sample the values written). Compact: the EventSource table and an event types table, one row per rule with
     /// every EventDetail element in a cell.
@@ -191,7 +191,7 @@ public final class EventFieldDocs {
 
     /// [#fieldMappingMarkdown(TranslationMapping, EventSchema, List, String, Descriptions)], with what is said of
     /// some source fields in the rows of every field read from them (the user's choice to cut long values, say:
-    /// seen in chat 211, said under Errors alone, so a reader of the body's row took its values as whole).
+    /// said under Errors alone, a reader of the body's row would take its values as whole).
     ///
     /// @param given     The translation mapping.
     /// @param schema    The event-logging schema.
@@ -281,10 +281,10 @@ public final class EventFieldDocs {
             lines.add("");
             for (final EventRule rule : kept) {
                 final String conditions = FieldDocs.conditionsText(rule.when());
-                // A catch-all the sample never reaches is a safety net, not events kept Unknown (seen: read as a
-                // decision about the sample, beside "0 of 1000" in the event types). The reason ends its sentence
-                // (seen in chat 182: "... confirmed with the catalogue None of the 84 sampled records reach it"),
-                // and the sample is not counted again here: the counts line says it once.
+                // A catch-all the sample never reaches is a safety net, not events kept Unknown (otherwise read as a
+                // decision about the sample, beside "0 of 1000" in the event types). The reason ends its sentence (not
+                // "... confirmed with the catalogue None of the 84 sampled records reach it"), and the sample is not
+                // counted again here: the counts line says it once.
                 lines.add("- `" + rule.name() + "` (" + (conditions.isEmpty()
                         ? "records no other rule matches"
                         : conditions) + "): " + sentence(rule.allowUnknown())
@@ -315,8 +315,8 @@ public final class EventFieldDocs {
             }
             lines.add("");
         }
-        // The extractions (each field a regex parses, from what) are left to the XSLT, not listed: asked for by the
-        // user, as a long list of them is more than documentation needs.
+        // The extractions (each field a regex parses, from what) are left to the XSLT, not listed, as a long list of
+        // them is more than documentation needs.
         return lines;
     }
 
@@ -390,14 +390,14 @@ public final class EventFieldDocs {
             own.put(rule.name(), keys);
         }
         // Judged on what they write besides TypeId and Description, which every event type has, and besides their
-        // Data: what a kind of event is, not what it carries (seen in testing, with Data counted: SecretServer
-        // rules with the same Data entries and few elements of their own, an Alert's and Process ones in one
-        // section). A rule that writes only Data (an Unknown one) is judged on its Data, so such
+        // Data: what a kind of event is, not what it carries (with Data counted, SecretServer rules with the same Data
+        // entries and few elements of their own, an Alert's and Process ones, would share one section). A rule that
+        // writes only Data (an Unknown one) is judged on its Data, so such
         // rules still go together, apart from the rest. Each path is compared without the side an object is on
         // (FieldDocs.comparedPath), so a folder created and a folder moved write the same fields.
         // A catch-all no sample record reaches is summarised, not tabled, and its own fields are not asked to be
-        // described (seen in chat 182: a 74-row table of "(no sample record reaches this rule)", and three of five
-        // rounds of field descriptions spent on its fields alone).
+        // described (otherwise a long table of "(no sample record reaches this rule)", and rounds of field descriptions
+        // spent on its fields alone).
         final List<String> summarised = c.rules().stream()
                 .filter(rule -> unreachedCatchAll(c, rule, own.get(rule.name())))
                 .map(EventRule::name)
@@ -420,8 +420,8 @@ public final class EventFieldDocs {
                     .collect(Collectors.toCollection(LinkedHashSet::new)));
         });
         // A section per event type (its TypeId), not per rule: an event type recognised in several ways has a rule
-        // per way, each listed under it with what recognises it (seen in testing: a second way's rule,
-        // searchquery_2, named nowhere else, read as an event type of its own). Event types with roughly the same
+        // per way, each listed under it with what recognises it (otherwise a second way's rule, searchquery_2, named
+        // nowhere else, reads as an event type of its own). Event types with roughly the same
         // fields share a section, as their rules did.
         final Map<String, String> typeOf = new LinkedHashMap<>();
         final Map<String, String> typeNames = new LinkedHashMap<>();
@@ -447,8 +447,8 @@ public final class EventFieldDocs {
                             ? name -> fixedTypeId(c, name)
                             : name -> null, own, head));
         }
-        // The catch-all is in every mapping, so a section for it when no sample record reached it was in every
-        // build's documentation (seen in chat 204); one sentence says what it does.
+        // The catch-all is in every mapping, so a section for it when no sample record reached it would be in every
+        // build's documentation; one sentence says what it does.
         for (final String name : summarised) {
             final EventRule rule = c.rules().stream().filter(r -> r.name().equals(name)).findFirst().orElseThrow();
             lines.addAll(List.of(unreachedSentence(FieldDocs.conditionsText(rule.when()), c.rules().size()), ""));
@@ -522,9 +522,9 @@ public final class EventFieldDocs {
                         .filter(k -> !fields.containsKey(k))
                         .forEach(extra::add));
                 for (final FieldKey k : extra) {
-                    // A Data the generator writes for each pair of a name/value list, named by the pair's name: a
-                    // row of its own, read from the list (seen in chat 211: each pair's row "not in the mapping",
-                    // and the list's own row with no value).
+                    // A Data the generator writes for each pair of a name/value list, named by the pair's name: a row
+                    // of its own, read from the list (not each pair's row "not in the mapping", and the list's own row
+                    // with no value).
                     final FieldMapping pairs = pairsAt(fields, k);
                     if (pairs != null) {
                         rows.remove(FieldDocs.anyActionPath(FieldKey.of(pairs).xpath()));
@@ -578,9 +578,9 @@ public final class EventFieldDocs {
     }
 
     // The description of a TypeId or Description row whose value each event type writes as a constant, said by the
-    // tools: a description is kept one per path, so one the agent gave for the first event type's TypeId was every
-    // event type's (seen in chat 211: "The event type: View-MailItems" in all eight). Null for any other row, and
-    // for one read from the record: the agent describes those.
+    // tools: a description is kept one per path, so one the agent gave for the first event type's TypeId would be every
+    // event type's (e.g. "The event type: View-MailItems" in all eight). Null for any other row, and for one read from
+    // the record: the agent describes those.
     private static String typeDescription(final Context c, final List<Member> members) {
         final String path = members.getFirst().key().path();
         if (!TYPE_AND_DESCRIPTION.contains(path) || members.stream()
@@ -602,9 +602,9 @@ public final class EventFieldDocs {
                 : "What the event type is, in words: one text for each event type.";
     }
 
-    // How many elements each event type's rule types below its action element, and how many it keeps as Data
-    // (asked for by the user 2026-11-21, after chat 182's events typed almost nothing): `Below the action element:
-    // 5 typed, 3 kept as Data.`, by event type where the section has several.
+    // How many elements each event type's rule types below its action element, and how many it keeps as Data (so events
+    // that type almost nothing are seen): `Below the action element: 5 typed, 3 kept as Data.`, by event type where the
+    // section has several.
     private static String typedAndData(final List<String> names, final Map<String, List<FieldKey>> own) {
         final List<String> counts = new ArrayList<>();
         for (final String name : names) {
@@ -672,10 +672,10 @@ public final class EventFieldDocs {
     }
 
     // A field's row: its path, description, source, and with a sample the values written.
-    // The Data every event type writes alike, each under its own action element: the same Name, from the same
-    // source. Seen in testing, with EventTime's and EventSource's alone as common fields: a Windows event's
-    // System/EventID and the like in each of 23 SecretServer rules, repeated in every event type's table and,
-    // outweighing what told the kinds apart, putting them all in one section.
+    // The Data every event type writes alike, each under its own action element: the same Name, from the same source.
+    // With EventTime's and EventSource's alone as common fields, a Windows event's System/EventID and the like in each
+    // of 23 SecretServer rules would be repeated in every event type's table and, outweighing what told the kinds
+    // apart, put them all in one section.
     private static List<Map<String, FieldKey>> commonData(final Context c) {
         final List<Map<String, FieldKey>> out = new ArrayList<>();
         if (c.rules().size() < 2) {
@@ -815,8 +815,8 @@ public final class EventFieldDocs {
     }
 
     // The From of a TypeId row written as a constant: the event type and what recognises it, from each rule's own
-    // conditions (asked for by the user, chat 184: the From was the constant "Send-Item", which said nothing of
-    // where it came from), e.g. `event type Send-Item, recognised by `Operation` = Send`. The rules of one event
+    // conditions (the constant "Send-Item" alone says nothing of where it came from), e.g. `event type Send-Item,
+    // recognised by `Operation` = Send`. The rules of one event
     // type are its ways, joined with "or"; a row of several event types (or not all its rules') names each line's
     // rules, as a merged row names its sources. Null for any other row, or a TypeId read from the record.
     private static String typeFrom(final Context c, final List<Member> members, final int grouped) {
@@ -1150,9 +1150,8 @@ public final class EventFieldDocs {
                 : path;
     }
 
-    /// The Sample values cell: the values shown, or, where the events gave none, why (asked for by the user: seen
-    /// in chat 173, "(not in the sample)" in rows of rules no sample record reached and of fields the sampled
-    /// events of a kind never hold, alike).
+    /// The Sample values cell: the values shown, or, where the events gave none, why (so "(not in the sample)" isn't
+    /// said alike in rows of rules no sample record reached and of fields the sampled events of a kind never hold).
     ///
     /// @param shown   The values, as shown, or "" for none.
     /// @param sampled The sampled events of the rules the row is of.
@@ -1257,7 +1256,7 @@ public final class EventFieldDocs {
             && children.stream().anyMatch(child -> "Data".equals(child.localName()))) {
             // A Data holding Data (data_parent): its own are keyed
             // under it, e.g. Data[@Name='mentions']/Data and mention, as the mapping keys them. A position in a
-            // list (nested Data, 2026-12-02) is no key of its own: the items pool, one field for all.
+            // list (nested Data) is no key of its own: the items pool, one field for all.
             for (final XmlElement child : children) {
                 walk(child, here + inParent(node.get("Name")), found);
             }

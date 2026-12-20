@@ -191,8 +191,8 @@ class TestAiDaoImpl {
 
     @Test
     void testChangingAMessagesTextCountsItsTokensAgain() {
-        // Seen 2026-12-09: a message whose text was changed kept the token count of its first text, e.g. a form
-        // answered, so the chat's usage estimate (made from the counts) was off.
+        // A message whose text is changed, e.g. a form answered, must not keep the token count of its first text,
+        // or the chat's usage estimate (made from the counts) is off.
         final AiChat chat = aiDao.createChat(UserRef.builder().uuid("user1").build());
         final AiChatMessage updated = aiDao.storeMessage(chat.getId(), AiMessageType.ELICITATION, "x".repeat(40));
         final AiChatMessage swapped = aiDao.storeMessage(chat.getId(), AiMessageType.APPROVAL_REQUEST, "pending");

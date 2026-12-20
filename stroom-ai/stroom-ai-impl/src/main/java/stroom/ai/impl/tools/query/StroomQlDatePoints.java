@@ -165,7 +165,7 @@ public final class StroomQlDatePoints {
     /// @param value         The time as given, or null.
     /// @param zone          The call's zone.
     /// @param referenceTime What now is, in epoch milliseconds.
-    /// An ISO 8601 duration (e.g. `P30D`, seen given as esql_query's time_from in chat 190) is that long before now.
+    /// An ISO 8601 duration (e.g. `P30D`, given as esql_query's time_from) is that long before now.
     ///
     /// @return The time in the zone, in UTC too, so the result can say the time it stood for (e.g. `day()` as
     /// `2026-11-21T00:00:00Z`); the value as given if it has an offset already (e.g. `2026-11-21T02:00:00Z`) or

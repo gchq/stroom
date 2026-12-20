@@ -29,8 +29,8 @@ import java.util.function.BooleanSupplier;
 /// Records of one-record-a-line text read through from its start, as [RecordLengths] reads it: a record ends at a
 /// new line, unless a quote is open (delimited text whose quoted values hold new lines), and blank lines between
 /// records are passed over. Records before the first wanted are passed over without being kept, so a record any way
-/// into a stream of any size can be read. Seen: an agent asked for record 9,000 of a 100 MB CSV part, which a
-/// read of the stream's first million characters never reached, and was given the part's start instead.
+/// into a stream of any size can be read (e.g. record 9,000 of a 100 MB CSV part, which a read of the
+/// stream's first million characters never reaches, giving the part's start instead).
 public final class RecordStream {
 
     private static final int CHUNK = 64 * 1024;

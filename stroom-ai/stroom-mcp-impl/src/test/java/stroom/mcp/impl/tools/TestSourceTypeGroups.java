@@ -78,7 +78,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 class TestSourceTypeGroups {
 
     private static final String BUILD = "pega-v1";
-    // Chat 192's aggregated feed.
+    // An aggregated feed of several source types.
     private static final String AZURE = "Azure-Audit-V1.0-EVENTS";
     private static final String WRAPPER = """
             [{"path": "EventTime/TimeCreated", "field": "timestamp"},
@@ -130,11 +130,11 @@ class TestSourceTypeGroups {
 
     @Test
     void theFeedsSharedModulesAreNamedFeedDashWhatAndNoGroupsXsltReadsAsOne() {
-        // External test note 2 (2026-12-01): '<feed> common' and '<feed> helpers' beside '<feed> - Survey'.
+        // '<feed> common' and '<feed> helpers' beside '<feed> - Survey'.
         assertThat(SourceTypeGroups.commonName("ACME-DOOR")).isEqualTo("ACME-DOOR - Common");
         assertThat(HelpersXslt.docName("ACME-DOOR")).isEqualTo("ACME-DOOR - Helpers");
         assertThat(SourceTypeGroups.feedOfCommon("ACME-DOOR - Common V1.1")).contains("ACME-DOOR");
-        // Probe 2026-12-01: a group called "common" made 'ACME common V1.0', taken for the common module.
+        // A group called "common" must not make 'ACME common V1.0', taken for the common module.
         final String commonGroupXslt = SourceTypeGroups.pipelineName("ACME", "common");
         assertThat(SourceTypeGroups.feedOfCommon(commonGroupXslt)).isEmpty();
         assertThat(VersionNames.isModuleName(SourceTypeGroups.commonName("ACME"), commonGroupXslt)).isFalse();
@@ -154,9 +154,9 @@ class TestSourceTypeGroups {
 
     @Test
     void aGroupsPipelineIsNamedWithV10WhereNeitherTheFeedNorTheGroupHasAVersion() {
-        // Decided by the user (2026-11-17): promotion files a pipeline by the version in its name.
+        // Promotion files a pipeline by the version in its name.
         assertThat(SourceTypeGroups.pipelineName("PEGA", "security")).isEqualTo("PEGA security V1.0");
-        // The feed's own token is not the pipeline's version (found in review, 2026-11-18): V1.0 is added.
+        // The feed's own token is not the pipeline's version: V1.0 is added.
         assertThat(SourceTypeGroups.pipelineName("Azure-Audit-V1.0-EVENTS", "M365 Messaging"))
                 .isEqualTo("Azure-Audit-V1.0-EVENTS M365 Messaging V1.0");
         assertThat(SourceTypeGroups.pipelineName("CISCO-ASA-V9", "vpn")).isEqualTo("CISCO-ASA-V9 vpn V1.0");
@@ -169,7 +169,7 @@ class TestSourceTypeGroups {
 
     @Test
     void aGroupsIndexingDocumentsAreNamedAfterTheFeedAndGroup() {
-        // Decided by the user (2026-12-05): no "Index" in an index doc's name, the version as the pipeline's has it.
+        // No "Index" in an index doc's name, the version as the pipeline's has it.
         assertThat(SourceTypeGroups.indexDocName("Azure-Audit-V1.0-EVENTS", "Messaging"))
                 .isEqualTo("Azure-Audit-V1.0-EVENTS Messaging V1.0");
         assertThat(SourceTypeGroups.indexingPipelineName("Azure-Audit-V1.0-EVENTS", "Messaging"))
@@ -212,8 +212,8 @@ class TestSourceTypeGroups {
 
     @Test
     void aSystemNameTypedWithControlCharactersIsWrittenWithoutThem() {
-        // A source type's System Name recorded with control characters (a bell, a tab): the group's System/Name
-        // has none (user, 2026-11-22).
+        // A source type's System Name recorded with control characters (a bell, a tab): the group's System/Name has
+        // none.
         final Map<String, Object> state = new LinkedHashMap<>(registry().state());
         state.put("rows", List.of(row("PegaSecurityEvent", "PEGA\u0007 Security\t"), row("PegaIntegration", null),
                 row("PegaDB", null)));
@@ -228,9 +228,9 @@ class TestSourceTypeGroups {
 
     @Test
     void aGroupWhoseSourceTypeTheStringCutHidesOnSomeRecordsIsRefused() {
-        // Seen in eval case 112 on Haiku (2026-11-26): the source type field read inside a held JSON string longer
-        // than the JSON parser keeps on some records (logons with long stack traces), the long values cut: the
-        // group's pipeline passed them over as of no source type, untranslated, the save warning of nothing.
+        // The source type field read inside a held JSON string longer than the JSON parser keeps on some records
+        // (logons with long stack traces), the long values cut: the group's pipeline would pass them over as of no
+        // source type, untranslated, so the save must warn of it.
         final Map<String, Object> state = new LinkedHashMap<>(registry().state());
         state.put("field", "message>kind");
         written.add(SourceTypeRegistry.render(state));
@@ -309,8 +309,8 @@ class TestSourceTypeGroups {
 
     @Test
     void aRegistryWithNoEnvironmentTakesTheOneTheUserGaveTheBuildsTranslation() {
-        // Seen in chat 211: the registry said "Environment: not set" while the build's translation wrote Prod, the
-        // user's answer.
+        // The registry must not say "Environment: not set" while the build's translation writes Prod, the user's
+        // answer.
         final Map<String, Object> state = new LinkedHashMap<>(registry().state());
         state.remove("environment");
         written.add(SourceTypeRegistry.render(state));
@@ -345,8 +345,8 @@ class TestSourceTypeGroups {
 
     @Test
     void aFirstGroupsSaveProposesTheSystemNameItWritesAsTheFeedsGeneratorWhereTheRegistryHasNone() {
-        // Seen in eval 147 once record_source_types stopped taking system_name (2026-12-13): a registry with no
-        // System Name before the first group's save left the feed's Generator row with nothing to propose.
+        // A registry with no System Name before the first group's save (record_source_types takes no system_name) must
+        // not leave the feed's Generator row with nothing to propose.
         written.add(withState(registry().doc().text(), state -> state.remove("system_name")));
         world.forms = true;
         world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
@@ -364,8 +364,8 @@ class TestSourceTypeGroups {
 
     @Test
     void aFirstGroupsSaveWithNoSystemNameInTheRegistryOrItsCommonModuleProposesNoGenerator() {
-        // Seen in the e2e walks 2026-12-13: neither the registry nor the mapping held a fixed System/Name, and the
-        // Generator proposal's fallback threw a NullPointerException instead of proposing nothing.
+        // Neither the registry nor the mapping holds a fixed System/Name: the Generator proposal's fallback must
+        // propose nothing, not throw a NullPointerException.
         written.add(withState(registry().doc().text(), state -> state.remove("system_name")));
         world.forms = true;
         world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
@@ -381,8 +381,8 @@ class TestSourceTypeGroups {
 
     @Test
     void theEnvironmentTheUserGaveTheBuildsFormIsWrittenNotAnOlderRegistrys() {
-        // Decided by the user 2026-12-13: the registry's Prod, from an earlier record_source_types call, replaced the
-        // user's answer in the draft's form at the save. The form's answer is the one written, and the feed's.
+        // The registry's Prod, from an earlier record_source_types call, must not replace the user's answer in the
+        // draft's form at the save. The form's answer is the one written, and the feed's.
         draftAnswered("System/Environment", "Staging");
         world.world.records().rememberSystem(BUILD, null, "Staging");
 
@@ -432,7 +432,7 @@ class TestSourceTypeGroups {
 
     @Test
     void theEnvironmentIsAskedOnceInTheFirstGroupsDraftAndALaterGroupOfTheFeedTakesIt() {
-        // Decided by the user 2026-12-13: asked once, in the draft's EventSource form; the save writes the answer,
+        // Asked once, in the draft's EventSource form; the save writes the answer,
         // and a later group's draft counts it as the feed's, settled.
         written.add(withState(registry().doc().text(), state -> {
             state.remove("environment");
@@ -490,8 +490,8 @@ class TestSourceTypeGroups {
 
     @Test
     void aGroupsNewXsltIsNamedForTheGroupAsItsPipelineIsWhateverNameTheAgentPasses() {
-        // Seen in chat 185: the agent passed a name of its own, and the group's XSLT was saved under it, beside the
-        // pipeline create_pipeline proposed with the group's name.
+        // The agent passed a name of its own: the group's XSLT must not be saved under it, beside the pipeline
+        // create_pipeline proposed with the group's name.
         final Map<String, Object> given = args(security(), "PEGA security", List.of("PegaSecurityEvent"));
         given.put("name", "PEGA-V1.0-Events");
 
@@ -579,8 +579,8 @@ class TestSourceTypeGroups {
 
     @Test
     void aGroupNamedPerSourceTypeWritesItsOwnSystemAndALaterGroupItsOwnName() {
-        // Seen in chat 182: a System/Name per source type (field and map) went to the feed's common module, which
-        // every group imports: a later group's records got no System/Name at all.
+        // A System/Name per source type (field and map) must not go to the feed's common module, which every group
+        // imports, or a later group's records get no System/Name at all.
         final Map<String, Object> saved = world.call(tool, args(perSourceType(security(), "PegaSecurityEvent",
                 "PEGA Security"), "PEGA app", List.of("PegaSecurityEvent", "PegaDB")));
 
@@ -620,9 +620,9 @@ class TestSourceTypeGroups {
 
     @Test
     void aGroupsSystemNameChangedToOnePerSourceTypeKeepsTheCommonModulesEnvironment() {
-        // Seen in chat 219: a group saved with one System Name, its System left to the feed's common module, then
-        // changed to a name per source type: the group wrote its own System with the name alone, the module's
-        // Environment lost, and the save was refused for a missing System/Environment.
+        // A group saved with one System Name, its System left to the feed's common module, then changed to a name per
+        // source type: the group must not write its own System with the name alone, losing the module's Environment, so
+        // the save is refused for a missing System/Environment.
         world.call(tool, args(security(), "PEGA app", List.of("PegaSecurityEvent", "PegaDB")));
         final Map<String, String> docs = xsltsInBuild();
         final String commonCode = world.xslt(docs.get("PEGA - Common")).getData();
@@ -664,11 +664,10 @@ class TestSourceTypeGroups {
 
     @Test
     void aLaterGroupsOwnGeneratorIsWrittenInItsOwnXsltAndNeverChangesTheFeedsSharedModule() {
-        // Decided by the user 2026-11-23 (chat 189): a group's own value for a shared part is written in its own
-        // XSLT in place of the module's part, for that group only; a group build never changes the shared module.
-        // Seen there: the feed's registry, promoted into the feed's own folder, wasn't found, the build's registry
-        // was made anew naming no module, and the Entra ID group's mapping made the feed's common module again,
-        // its own Generator in it.
+        // A group's own value for a shared part is written in its own XSLT in place of the module's part, for that
+        // group only; a group build never changes the shared module. Otherwise, where the feed's registry, promoted
+        // into the feed's own folder, isn't found, the build's registry is made anew naming no module, and the Entra ID
+        // group's mapping makes the feed's common module again, its own Generator in it.
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         final Map<String, String> first = xsltsInBuild();
         final String folder = world.world.folder("System/Feeds/PEGA").uuid;
@@ -719,9 +718,9 @@ class TestSourceTypeGroups {
 
     @Test
     void aGeneratorNamingTheGroupsSourceTypesIsItsOwnAndTheFeedsIsTheDraftFormsAnswer() {
-        // Decided by the user 2026-11-23 (chat 188): the first group's source name, naming its source types, became
-        // the shared module's Generator. The group's stays its own; the feed's is the user's answer in the draft's
-        // EventSource form (decided by the user 2026-12-11: asked there, not in a form of the save's).
+        // The first group's source name, naming its source types, must not become the shared module's Generator. The
+        // group's stays its own; the feed's is the user's answer in the draft's EventSource form (asked there, not in a
+        // form of the save's).
         world.forms = true;
         world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
         draftAnswered("Generator", "PEGA audit trail");
@@ -747,7 +746,7 @@ class TestSourceTypeGroups {
 
     @Test
     void withoutFormsTheSharedGeneratorIsAskedForAndNothingIsSavedUntilTheFeedsIsGiven() {
-        // Decided by the user 2026-12-12: a placeholder is never saved, the feed's own asked in the shared
+        // A placeholder is never saved, the feed's own asked in the shared
         // EventSource form, or without one said to ask in the chat.
         final Map<String, Object> mapping = withGenerator(security(), "Pega platform (PEGA Security)");
 
@@ -790,8 +789,8 @@ class TestSourceTypeGroups {
 
     @Test
     void theGeneratorTheUserGaveInTheDraftFormIsTheFeedsOwnForEveryGroup() {
-        // Decided by the user 2026-12-11, seen in chat 220: the agent's own Generator was saved as the feed's, then
-        // asked in prose. Asked once, in the draft's EventSource form; the save takes the answer.
+        // The agent's own Generator must not be saved as the feed's, then asked in prose. Asked once, in the draft's
+        // EventSource form; the save takes the answer.
         world.forms = true;
         world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
         draftAnswered("Generator", "PEGA audit trail");
@@ -818,8 +817,8 @@ class TestSourceTypeGroups {
 
     @Test
     void aDraftFormAnswerThatIsTheFeedsNameIsAskedAgainWithWhyAndNotKept() {
-        // Seen in a Haiku eval 2026-12-11: the Generator form was answered with the feed's name, saved for every group.
-        // Loop guard (b), decided by the user 2026-12-12: asked again once, the reason in the form.
+        // The Generator form answered with the feed's name must not be saved for every group. Loop guard (b): asked
+        // again once, the reason in the form.
         written.add(withState(registry().doc().text(), state -> state.put("system_name", "Pega Platform")));
         world.forms = true;
         world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
@@ -879,8 +878,8 @@ class TestSourceTypeGroups {
 
     @Test
     void aFirstGroupsFeedGeneratorThatIsTheFeedsNameIsKeptWhereTheUserGaveTheBuildTheSameSystemName() {
-        // A feed named after its product (decided before 2026-12-13): the exception read the registry's System Name,
-        // blank before the first group's save once record_source_types stopped taking it, and refused the Generator.
+        // A feed named after its product: the exception must not read the registry's System Name, blank before the
+        // first group's save now record_source_types doesn't take it, and refuse the Generator.
         written.add(withState(registry().doc().text(), state -> state.remove("system_name")));
         world.world.records().rememberSystem(BUILD, "PEGA", null);
         final Map<String, Object> given = args(withValue(withGenerator(security(), FeedGenerators.PLACEHOLDER),
@@ -958,8 +957,8 @@ class TestSourceTypeGroups {
 
     @Test
     void aLaterGroupsPlaceholderGeneratorLeavesTheGeneratorToTheCommonModule() {
-        // Seen in chat 220: a redraft's 'TODO generator', saved whole, became the group's own Generator in place of
-        // the feed's, written by the common module.
+        // A redraft's 'TODO generator', saved whole, must not become the group's own Generator in place of the feed's,
+        // written by the common module.
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         final String common = xsltsInBuild().get("PEGA - Common");
         final String commonCode = world.xslt(common).getData();
@@ -1002,7 +1001,7 @@ class TestSourceTypeGroups {
 
     @Test
     void aGroupsSaveAsksEachSourceTypesNameInAFormOfItsOwnWhereANameForEachIsChosen() {
-        // Decided by the user 2026-12-16 (chat 225): the save's System form offers a name for each source type, no
+        // The save's System form offers a name for each source type, no
         // tab of each beside it; chosen, each one's name is asked in the next form, and written on its registry row.
         // The registry names no system: the group's System/Name is asked.
         written.add(withState(registry().doc().text(), state -> state.remove("system_name")));
@@ -1084,10 +1083,9 @@ class TestSourceTypeGroups {
 
     @Test
     void aFallbackForAnElementOnlyTheCommonModuleWritesIsTheModulesDefaultForEveryGroupImportingIt() {
-        // Decided by the user 2026-12-12: the integration group's Device was empty, its HostName read by the feed's
-        // common module; the group's kept mapping has no Device entry to hold the fallback, which was written
-        // nowhere, so stepping blocked again. The fallback given with its source at the draft (decided by the user
-        // 2026-12-13), kept with the build.
+        // The integration group's Device was empty, its HostName read by the feed's common module; the group's kept
+        // mapping has no Device entry to hold the fallback, which would be written nowhere, so stepping blocks again.
+        // The fallback given with its source at the draft, kept with the build.
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         world.call(tool, args(integration(), "PEGA integration", List.of("PegaIntegration")));
         final String integration = xsltsInBuild().get("PEGA PEGA integration V1.0");
@@ -1152,9 +1150,9 @@ class TestSourceTypeGroups {
 
     @Test
     void aHeaderAnswerForAnElementOnlyTheCommonModuleWritesIsWrittenThereNeitherRefusedNorAsked() {
-        // Decided by the user 2026-12-12: the feed's common module, saved before placeholders were asked, says the
-        // Generator placeholder; the user's draft answer reads a header. The save refused it plainly: the group's
-        // own header read left the module's placeholder in place.
+        // The feed's common module, saved before placeholders were asked, says the Generator placeholder; the user's
+        // draft answer reads a header. The save refuses it plainly: the group's own header read leaves the module's
+        // placeholder in place.
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         final String common = xsltsInBuild().get("PEGA - Common");
         savedWithPlaceholder(common, "EventSource/Generator", "EventSource/Generator");
@@ -1206,7 +1204,7 @@ class TestSourceTypeGroups {
         return Map.of("uuid", uuid, "schema_version", TranslationWorld.VERSION, "feeds", List.of("PEGA"));
     }
 
-    // The feed's common module as the tools saved it before 2026-12-12, which asks no placeholder: the entry at the
+    // The feed's common module as the tools saved it before placeholders were asked: the entry at the
     // path replaced by a placeholder at another (or the same) path, its code generated from that mapping.
     private void savedWithPlaceholder(final String uuid, final String path, final String placeholderPath) {
         final XsltDoc doc = world.xslt(uuid);
@@ -1249,8 +1247,8 @@ class TestSourceTypeGroups {
 
     @Test
     void aRedraftOfAGroupStartsFromTheCommonModulesGeneratorAndDevice() {
-        // Seen in chat 220: the feed's Generator and Device, saved with the first draft as changes, were lost when
-        // the group was drafted again after the catalogue changed ('TODO generator', no Device).
+        // The feed's Generator and Device, saved with the first draft as changes, must not be lost when the group is
+        // drafted again after the catalogue changed ('TODO generator', no Device).
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         final DraftTranslationMappingTool draftTool = world.draftTool();
 
@@ -1282,7 +1280,7 @@ class TestSourceTypeGroups {
 
     @Test
     void aHeaderReadIsTheFeedsWrittenInTheCommonModuleTheRegistrysEnvironmentOnlyItsFallback() {
-        // Decided by the user 2026-12-11: an accepted header replaces the feed-wide fixed value; the value the user
+        // An accepted header replaces the feed-wide fixed value; the value the user
         // gave becomes its fallback, for parts without the header.
         written.add(withState(registry().doc().text(), state -> state.put("environment", "Production")));
         final Map<String, Object> mapping = new LinkedHashMap<>(security());
@@ -1516,9 +1514,9 @@ class TestSourceTypeGroups {
 
     @Test
     void withoutFormsAScopedGroupGivenNoNameKeepsTheFirstReviewsAnswerNotAskingTheTwoInTurn() {
-        // Seen in TestE2eAggregatedFeedWalks (azure, 2026-12-03): a group's call naming neither the group nor the XSLT
-        // (the group the build's scope's) had no target, so the answer to the confirmed-changed review was kept
-        // nowhere, and it and the Unknown review were asked in turn for 40 rounds.
+        // A group's call naming neither the group nor the XSLT (the group the build's scope's) must still have a
+        // target, or the answer to the confirmed-changed review is kept nowhere, and it and the Unknown review are
+        // asked in turn round after round.
         scoped("PEGA security", List.of("PegaSecurityEvent"));
         sample = SECURITY_LOGIN + record("PegaSecurityEvent",
                 "{\\\"eventType\\\": \\\"lock\\\", \\\"operatorId\\\": \\\"carol\\\"}");
@@ -1586,9 +1584,9 @@ class TestSourceTypeGroups {
 
     @Test
     void aPromotedGroupRegeneratedByUuidTakesTheSourceTypesTheScopeJoinsToIt() {
-        // Seen in eval case 61: OneDrive joined the promoted Messaging group in the build's scope, yet
-        // build_translation_xslt group=Messaging uuid=<its promoted XSLT> took the group's source types from the
-        // XSLT's kept mapping: the sample check read no OneDrive record, and the group's XSLT would pass them over.
+        // OneDrive joined the promoted Messaging group in the build's scope, so build_translation_xslt group=Messaging
+        // uuid=<its promoted XSLT> must not take the group's source types from the XSLT's kept mapping, or the sample
+        // check reads no OneDrive record, and the group's XSLT would pass them over.
         final String original = promotedGroup();
         scoped("PEGA security", List.of("PegaSecurityEvent", "PegaDB"));
         final Map<String, Object> again = new LinkedHashMap<>();
@@ -1730,10 +1728,9 @@ class TestSourceTypeGroups {
 
     @Test
     void aNewGroupIsAskedWhereItsEventsGoBeforeTheSampleIsChecked() {
-        // Decided by the user (2026-11-20), seen in eval case 36 on Haiku over Claude Code: on a 1,000-record sample
-        // the check ran ~61 s before the call's first form, and the client, which gives up on a call after 60 s with
-        // nothing sent on it (a form resets its clock), gave up. A question that doesn't depend on the check is
-        // asked before it.
+        // On a 1,000-record sample the check can run ~61 s before the call's first form, and a client that gives up on
+        // a call after 60 s with nothing sent on it (a form resets its clock) gives up. A question that doesn't depend
+        // on the check is asked before it.
         world.forms = true;
         world.answers.put("Source type group 'PEGA security'", "To an output feed of its own (made next)");
         final List<Integer> formsAtTheCheck = new ArrayList<>();
@@ -1813,7 +1810,7 @@ class TestSourceTypeGroups {
 
     @Test
     void aChangeToAGroupWhosePipelineIsPromotedGoesToANewVersionWithoutAsking() {
-        // Decided by the user (2026-11-17): a promoted pipeline and the code it runs are never changed in place, so
+        // A promoted pipeline and the code it runs are never changed in place, so
         // there is nothing to ask: the group's change is a new version of its XSLT, for a new version of its
         // pipeline.
         final String original = promotedGroup();
@@ -1827,8 +1824,8 @@ class TestSourceTypeGroups {
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
         assertThat(world.asked).noneMatch(form -> form.contains("change that pipeline"));
-        // Named for its pipeline's new version, as copy_pipeline names what it copies (seen in testing: under the
-        // original's name, it was told apart only by its version folder).
+        // Named for its pipeline's new version, as copy_pipeline names what it copies (under the original's name, it
+        // would be told apart only by its version folder).
         final String version = xsltsInBuild().get("PEGA PEGA security V1.1");
         assertThat(version).isNotNull().isNotEqualTo(original);
         assertThat(xsltsInBuild()).doesNotContainKey("PEGA PEGA security V1.0");
@@ -1845,9 +1842,9 @@ class TestSourceTypeGroups {
 
     @Test
     void aPromotedGroupTheRegistryHasNoRecordOfIsRecoveredFromItsPipelineNotAskedAsNew() {
-        // Seen in chat 192: the user deleted the folder holding the feed's registry; the build's new one placed no
-        // row of 'Messaging', so the save asked where the Events of a "new" group go and saved its XSLT under the
-        // promoted V1.0 pipeline's name, though that pipeline translated the feed.
+        // The user deleted the folder holding the feed's registry; the build's new one places no row of 'Messaging', so
+        // the save must not ask where the Events of a "new" group go and save its XSLT under the promoted V1.0
+        // pipeline's name, though that pipeline translated the feed.
         final List<String> azure = messagingFeed();
         Mockito.when(world.currentTranslations.groupPipeline(eq(AZURE), eq("Messaging"), any()))
                 .thenReturn(Optional.of(new CurrentTranslations.GroupPipeline("p10", AZURE + " Messaging V1.0",
@@ -1886,8 +1883,8 @@ class TestSourceTypeGroups {
 
     @Test
     void aValueNamingAnotherSourceTypeOfTheFeedIsPutToTheUser() {
-        // Seen in chat 192: the agent offered 'Azure Active Directory', a parked source type of the feed outside
-        // group 'Messaging', as the group's Device/Name.
+        // The agent must not offer 'Azure Active Directory', a parked source type of the feed outside group
+        // 'Messaging', as the group's Device/Name.
         messagingFeed();
         world.forms = true;
         world.answers.put("Source type group 'Messaging'", "Into the same feed (" + AZURE + ")");
@@ -1918,7 +1915,7 @@ class TestSourceTypeGroups {
 
     @Test
     void aGroupsChangeToThePromotedCommonModuleMakesANewVersionOfItThatOnlyThatGroupImports() {
-        // Decided by the user (2026-11-17): a promoted module is never changed in place. The group's new version
+        // A promoted module is never changed in place. The group's new version
         // imports the common module's new version; the feed's other group keeps importing the one it imports.
         final Map<String, String> promoted = promotedFeed();
         final String commonCode = world.xslt(promoted.get("PEGA - Common")).getData();
@@ -1966,7 +1963,7 @@ class TestSourceTypeGroups {
 
     @Test
     void aCommonModulesFeedIsToldFromItsNameOrAVersionOfIt() {
-        // Seen reviewing the docs' group line: a version's name no longer ended with " common".
+        // A version's name still ends with " common".
         assertThat(SourceTypeGroups.feedOfCommon("PEGA - Common")).contains("PEGA");
         assertThat(SourceTypeGroups.feedOfCommon("PEGA - Common V1.1")).contains("PEGA");
         assertThat(SourceTypeGroups.feedOfCommon("ACME common feed - Common V2")).contains("ACME common feed");
@@ -2018,8 +2015,8 @@ class TestSourceTypeGroups {
 
     @Test
     void aLaterGroupWritesItsUsersIdsAsTheFeedsPromotedGroupsDo() {
-        // Seen in an eval: a later build's group was asked again whether to split the domain off users' Ids, "Split"
-        // first, though the feed's promoted group kept them whole; one feed's groups got different Id formats.
+        // A later build's group must not be asked again whether to split the domain off users' Ids, "Split" first,
+        // where the feed's promoted group kept them whole, or one feed's groups get different Id formats.
         promotedGroup();
         final Map<String, Object> db = new LinkedHashMap<>(args(security(), "PEGA db", List.of("PegaDB")));
         db.put("sample", "{\"timestamp\": \"2026-09-28T10:00:00.000Z\", \"hostname\": \"h1\", "
@@ -2276,7 +2273,7 @@ class TestSourceTypeGroups {
         return uuid;
     }
 
-    // Chat 192's aggregated feed, held by the build: Workload tells its source types apart; the build's scope is group
+    // An aggregated feed, held by the build: Workload tells its source types apart; the build's scope is group
     // 'Messaging' (ExchangeOnline, MicrosoftTeams), the rest parked; its promoted V1.0 pipeline and XSLT beside the
     // feed. The registry's texts as written, newest last.
     private List<String> messagingFeed() {

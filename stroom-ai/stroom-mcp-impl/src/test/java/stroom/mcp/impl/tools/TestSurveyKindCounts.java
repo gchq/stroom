@@ -27,7 +27,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The survey's counts of the kind fields' values beside the catalogue's sample (decided by the user, 2026-12-09).
+/// The survey's counts of the kind fields' values beside the catalogue's sample.
 class TestSurveyKindCounts {
 
     private static final String LOGGER = "event.logger_name";
@@ -37,8 +37,8 @@ class TestSurveyKindCounts {
 
     @Test
     void aValueFarCommonerInTheSurveyThanInTheSampleIsCommonerThere() {
-        // Seen in external testing (2026-12-09): a case audit logger, 40 records in the survey's 10,000, 2 in the
-        // catalogue's 5,000; the tail and the commonest as common in both.
+        // A case audit logger, 40 records in the survey's 10,000, 2 in the catalogue's 5,000; the tail and the
+        // commonest as common in both.
         final SurveyKindCounts counts = SurveyKindCounts.of(List.of(state(Map.of(signed(MAIN), 9_955,
                 signed(AUDIT), 40, signed(TAIL), 5))));
         final List<Map<String, Object>> sample = sample(Map.of(MAIN, 4_996, AUDIT, 2, TAIL, 2));
@@ -85,9 +85,9 @@ class TestSurveyKindCounts {
 
     @Test
     void aBuildOfSeveralSourceTypesSignsByTheHeldObjectsField() {
-        // Seen in external testing (2026-12-09): the appender the source type field, no kind field kept by name, the
-        // records signed by their held event's logger.
-        // The survey keys such records by kind (2026-12-15): the held object's pairs named by the field and the key.
+        // The appender the source type field, no kind field kept by name, the records signed by their held event's
+        // logger.
+        // The survey keys such records by kind: the held object's pairs named by the field and the key.
         final String held = KindKeys.kindKey("fields:@timestamp,event,host > event: json:appender_ref,logger_name,"
                                              + "message | logger_name=" + AUDIT);
         final Map<String, Object> state = state(Map.of(held, 40, KindKeys.kindKey("fields:@timestamp,event,host > "

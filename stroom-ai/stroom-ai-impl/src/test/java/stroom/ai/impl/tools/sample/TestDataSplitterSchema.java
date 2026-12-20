@@ -33,7 +33,7 @@ class TestDataSplitterSchema {
 
     @Test
     void anElementOfMoreChildrenThanTheSchemaAllowsIsFoundAndIsInvalid() {
-        // Reported 2026-12-02: an ERP feed of about 150 columns with no header, a data element a column.
+        // An ERP feed of about 150 columns with no header, a data element a column.
         final List<String> columns = IntStream.rangeClosed(1, 150).mapToObj(n -> "c" + n).toList();
         final String named = SplitterXml.converter(SplitterSpec.builder("delimited").delimiter("|")
                 .header(columns).build());
@@ -62,8 +62,8 @@ class TestDataSplitterSchema {
 
     @Test
     void elementsAndAttributesTheSchemaDoesntHaveAreErrorsWithTheirLine() {
-        // Seen in testing: a hand-written converter naming its fields with <entry>, and group on the regex. Stroom's
-        // parser ignores both, so its records had no fields.
+        // A hand-written converter naming its fields with <entry>, and group on the regex. Stroom's parser ignores
+        // both, so its records would have no fields.
         final String converter = DataSplitterSchema.ROOT + "\n"
                                  + "  <regex pattern=\"^(\\S+) (\\S+) (.*)$\" group=\"0\">\n"
                                  + "    <entry>ReceiveTime</entry>\n"

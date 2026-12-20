@@ -40,7 +40,7 @@ import java.util.stream.Collectors;
 /// Whether a pair's key path tells people apart, from the source's index ([PairInference.KeyCheck]): one ES|QL
 /// aggregation over the timeline's period, of how many people (by the user field the timeline reads the source by:
 /// the person id where it is read by person, else the logon id) used each of the person's values of the key's field.
-/// Seen in chat 205: a client IP all 8 users of an index came from, taken for a pair's key.
+/// E.g. a client IP all 8 users of an index came from would otherwise be taken for a pair's key.
 public final class PairKeyCheck implements PairInference.KeyCheck {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PairKeyCheck.class);

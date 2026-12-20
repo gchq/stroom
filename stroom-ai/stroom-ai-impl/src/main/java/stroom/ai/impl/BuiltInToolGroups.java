@@ -27,7 +27,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /// The groups the built-in tools that only some questions need are offered in (see [ToolGroups]): the model is
-/// given a tool to turn each group on, rather than every tool's definition with every request. Seen: the 103
+/// given a tool to turn each group on, rather than every tool's definition with every request. E.g. 103
 /// built-in tools' definitions took about 51k tokens of a 131k context window before the question, so a long
 /// question had its steps shortened at every step.
 ///

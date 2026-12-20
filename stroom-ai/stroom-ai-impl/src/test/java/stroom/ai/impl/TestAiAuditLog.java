@@ -141,7 +141,7 @@ class TestAiAuditLog {
 
     @Test
     void testEventsAreValid() {
-        // The schema needs the process's type, which the audit log once left out, so every event was invalid.
+        // The schema needs the process's type; without it every event would be invalid.
         auditLog.toolCall(ToolSession.chat(7), "stroom__create_pipeline", "{\"name\":\"X\"}", "Run", true, false);
         auditLog.answer(ToolSession.chat(7), "q", "a", false);
         auditLog.userAction(ToolSession.chat(7), "enable_processor_filter", "Enable", "Enabled", true);

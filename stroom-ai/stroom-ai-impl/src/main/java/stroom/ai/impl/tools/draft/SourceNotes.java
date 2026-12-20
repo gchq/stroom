@@ -92,14 +92,13 @@ public final class SourceNotes {
             Catalogue.CHECKED_FEEDS, Catalogue.KEPT_UNKNOWN);
     /// In what [#applyToDraft] returns: true when the rules are the catalogue's.
     public static final String CATALOGUED = "catalogued";
-    /// The notes' key for the user's answers of which value key of each old/new list holds the value before the
-    /// change (2026-11-23): the list's name ([NameValueLists#nestedName] for a list inside an array's items) to its
-    /// key. Put there by the draft's tool from the build's record; never in the user's documentation.
+    /// The notes' key for the user's answers of which value key of each old/new list holds the value before the change:
+    /// the list's name ([NameValueLists#nestedName] for a list inside an array's items) to its key. Put there by the
+    /// draft's tool from the build's record; never in the user's documentation.
     public static final String CHANGE_SIDES = "change_sides";
-    /// The notes' key for the `events` rules of the build's existing mapping, whose names a re-draft from the
-    /// catalogue keeps for the rules the build already has ([KeptRuleNames], decided by the user 2026-11-26). Put
-    /// there by the draft's tool from the build's latest mapping ([#withExistingRules]); never in the user's
-    /// documentation.
+    /// The notes' key for the `events` rules of the build's existing mapping, whose names a re-draft from the catalogue
+    /// keeps for the rules the build already has ([KeptRuleNames]). Put there by the draft's tool from the build's
+    /// latest mapping ([#withExistingRules]); never in the user's documentation.
     public static final String EXISTING_RULES = "existing_rules";
     /// The notes' key for the build's existing mapping's own `drop_when` entries: neither the catalogue's
     /// ([#DROPPED_REASON]) nor a format's (a header line's, [VariantDrafts#HEADER_LINE_REASON]), which a draft writes
@@ -203,9 +202,9 @@ public final class SourceNotes {
                 : null;
     }
 
-    /// The fields' event-logging paths the schema doesn't have, each left out of the notes it was given in, so a
-    /// draft from them maps nothing to an element that doesn't exist. Seen: paths such as
-    /// EventSource/Client/Device/IpAddress copied into the draft, each then costing schema lookups to put right.
+    /// The fields' event-logging paths the schema doesn't have, each left out of the notes it was given in, so a draft
+    /// from them maps nothing to an element that doesn't exist. Otherwise paths such as
+    /// EventSource/Client/Device/IpAddress are copied into the draft, each then costing schema lookups to put right.
     ///
     /// @param schema The event-logging schema of the build's version.
     /// @param fields The field notes given; an invalid `event_logging_path` is removed from its note.
@@ -264,7 +263,7 @@ public final class SourceNotes {
                 return given + "/" + leaf;
             }
         }
-        // Seen in the agent eval: told only to name a leaf, the agent guessed three times before finding one.
+        // Told only to name a leaf, an agent guesses several times before finding one.
         final List<String> leaves = new ArrayList<>();
         leaves(schema, chain.getLast().decl(), given, 3, leaves);
         throw new IllegalArgumentException("affected_as '" + given + "' under " + element + " has no Id, Name, Path "
@@ -318,7 +317,7 @@ public final class SourceNotes {
         final int data = steps.indexOf(DATA);
         if (data > 0) {
             // Data below an action element (Network/Data: the schema lets an element hold Data, and Data holds Data):
-            // values kept, never the action (seen in eval case 136, refused only once the translation was built).
+            // values kept, never the action (otherwise it is refused only once the translation is built).
             final String parent = String.join("/", steps.subList(0, data));
             final String parentProblem = detailProblem(schema, parent);
             return "'" + given + "' is not an EventDetail action element: Data holds values kept as Data, not what "
@@ -346,9 +345,9 @@ public final class SourceNotes {
         return null;
     }
 
-    /// The values the schema allows as an action element's Action, when it holds an enumeration there. Seen in the
-    /// agent eval (cases 60 and 65): "Add member to role" and "MFA" confirmed as Authorise and Authenticate Actions,
-    /// which the schema doesn't allow; the draft then wrote Modify and the build refused it as not what was confirmed.
+    /// The values the schema allows as an action element's Action, when it holds an enumeration there. Otherwise "Add
+    /// member to role" and "MFA" could be confirmed as Authorise and Authenticate Actions, which the schema doesn't
+    /// allow; the draft then writes Modify and the build refuses it as not what was confirmed.
     ///
     /// @param schema The event-logging schema.
     /// @param detail The event's `event_detail`, e.g. `Authorise`, or null.
@@ -403,8 +402,8 @@ public final class SourceNotes {
     }
 
     /// [#applyToDraft(Map, List, Map, Map, DetailCheck)] with the sample's records, so each rule is given as Data only
-    /// the fields left over that its own records hold (asked for by the user: seen in chat 172, every NetScaler rule
-    /// given every key any NetScaler message held), and starts from the draft's rule that took its records.
+    /// the fields left over that its own records hold (not, say, every NetScaler rule given every key any NetScaler
+    /// message held), and starts from the draft's rule that took its records.
     ///
     /// @param mapping     The draft's mapping, changed in place.
     /// @param names       The records' fields.
@@ -473,8 +472,8 @@ public final class SourceNotes {
                 detailFields.add(entry);
             } else {
                 // The dictionary's word wins over a guess from the field's name; but what the draft read from the
-                // field's own values stays (its time format and zone). Seen: TimeCreated replaced by the note's entry
-                // for the same epoch field lost its time_format, and the agent spent turns finding the syntax.
+                // field's own values stays (its time format and zone). Otherwise TimeCreated, replaced by the note's
+                // entry for the same epoch field, loses its time_format, and the agent spends turns finding the syntax.
                 common.stream()
                         .filter(existing -> name.equals(existing.get("field")))
                         .findFirst()
@@ -489,7 +488,7 @@ public final class SourceNotes {
             appliedFields.add(name + " -> " + path);
         });
         // Where another source type group of the feed placed a field the dictionary doesn't: offered first
-        // ([FieldPlacements], decided by the user 2026-12-03).
+        // ([FieldPlacements]).
         FieldPlacements.offered(notes, names).forEach((name, paths) -> {
             if (byField.containsKey(name)
                 && !ToolText.strip(text(byField.get(name).get("event_logging_path")).strip(), "/").isEmpty()) {

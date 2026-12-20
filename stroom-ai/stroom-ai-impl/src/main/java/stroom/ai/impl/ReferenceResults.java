@@ -31,11 +31,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// The tool results the model reads for reference, to work from for the rest of a question (e.g. the schema's
-/// elements, a guide). When a run makes its conversation smaller (see [ConversationShortening#shrink]), they are kept
-/// as they are for longer than other results, and a summary of earlier steps keeps them word for word, after what the
-/// model wrote. Seen: an agent read an event type's elements, the result was shortened a few steps later, and it mapped
-/// fields to another type it remembered better.
+/// The tool results the model reads for reference, to work from for the rest of a question (e.g. the schema's elements,
+/// a guide). When a run makes its conversation smaller (see [ConversationShortening#shrink]), they are kept as they are
+/// for longer than other results, and a summary of earlier steps keeps them word for word, after what the model wrote.
+/// Otherwise an agent that read an event type's elements, the result shortened a few steps later, can map fields to
+/// another type it remembers better.
 final class ReferenceResults {
 
     /// The tools whose results are read for reference.
@@ -46,9 +46,9 @@ final class ReferenceResults {
             "describe_template",
             "describe_feed",
             "describe_data_source");
-    /// The tools whose results are the user's answers (seen in chat 185: ask_user's answers shortened three calls
-    /// later, as other results are, and the agent read 300 KB of history back to find what the user had chosen).
-    /// They are kept as the results read for reference are, and never shortened on their own.
+    /// The tools whose results are the user's answers (otherwise ask_user's answers are shortened three calls later, as
+    /// other results are, and the agent reads 300 KB of history back to find what the user had chosen). They are kept
+    /// as the results read for reference are, and never shortened on their own.
     static final Set<String> ANSWER_TOOLS = Set.of("ask_user");
     /// The most characters a result can have to be kept for reference: a larger one (e.g. a whole XSLT) is
     /// shortened as other results are.

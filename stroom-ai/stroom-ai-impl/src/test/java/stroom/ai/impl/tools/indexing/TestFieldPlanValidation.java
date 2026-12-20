@@ -101,8 +101,8 @@ class TestFieldPlanValidation {
 
     @Test
     void aDiscoveryPlanPassedBackWithoutItsFieldsKeepsThem() {
-        // Seen (records_output eval, Haiku): the plan saved with "fields": [], and the template then mapped
-        // @timestamp as a keyword, so the time range found nothing.
+        // Otherwise the plan is saved with "fields": [], and the template then maps @timestamp as a keyword, so the
+        // time range finds nothing.
         final FieldPlan plan = FieldPlan.fromJson(IndexingFixtures.json("""
                 {"backend": "elasticsearch", "index_name": "assets", "time_field": "last_seen", "fields": [],
                  "discovery": {"input": "delimited", "timestamp_field": "last_seen"}}"""));

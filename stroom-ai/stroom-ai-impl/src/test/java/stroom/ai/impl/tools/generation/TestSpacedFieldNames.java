@@ -36,12 +36,12 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Record fields whose names hold spaces (asked by the user 2026-12-13), read through the real reading paths: a JSON
-/// key `"Host Name"`, a nested `{"device info": {"host name": ...}}` and a key with spaces at its ends, read by the
-/// JSON parser path; a CSV heading `Host Name` and ` Pad Name `, read by the Data Splitter (header row) path. For
-/// each: the name the draft gives it, the sample fill the EventSource form counts gaps from (`RuleFill.values`), and
-/// the XSLT the generator writes from an EventSource answer's entry (`field` or `any_of`, and `default`, as
-/// `EventSourceForm.Answer.entry` writes them), run on a record with the field filled and one with it empty.
+/// Record fields whose names hold spaces, read through the real reading paths: a JSON key `"Host Name"`, a nested
+/// `{"device info": {"host name": ...}}` and a key with spaces at its ends, read by the JSON parser path; a CSV
+/// heading `Host Name` and ` Pad Name `, read by the Data Splitter (header row) path. For each: the name the draft
+/// gives it, the sample fill the EventSource form counts gaps from (`RuleFill.values`), and the XSLT the generator
+/// writes from an EventSource answer's entry (`field` or `any_of`, and `default`, as `EventSourceForm.Answer.entry`
+/// writes them), run on a record with the field filled and one with it empty.
 class TestSpacedFieldNames extends XsltRuns {
 
     private static final String HOST_NAME = "EventSource/Device/HostName";
@@ -60,9 +60,8 @@ class TestSpacedFieldNames extends XsltRuns {
 
     @Test
     void jsonKeysWithSpacesAreNamedAsTheyAreSpeltCountedAndRead() {
-        // The draft names each key with its white space normalised (decided by the user 2026-12-13), a nested key
-        // dotted: ' Pad Name ' is 'Pad Name', and the XSLT reads the key normalised, so the parser's padded key is
-        // read under it.
+        // The draft names each key with its white space normalised, a nested key dotted: ' Pad Name ' is 'Pad Name',
+        // and the XSLT reads the key normalised, so the parser's padded key is read under it.
         assertThat(fieldsOf(DraftMapping.draft(Map.of("s.json", JSON), "App", "App", "Prod", null, null, null)))
                 .contains("Host Name", "device info.host name", "Pad Name")
                 .doesNotContain(" Pad Name ");

@@ -78,7 +78,7 @@ class TestSourceTypeReadingParity extends XsltRuns {
             line("deep", "{\"a\": {\"b\": {\"c\": {\"d\": {\"e\": \"com.x.Five\"}}}}}"),
             line("empty", ""),
             line("duplicate", "{\"logger_name\": \"com.x.First\", \"logger_name\": \"com.x.Last\"}"),
-            // Found in review (2026-11-18): numbers as written, NaN and Infinity no JSON, a DOCTYPE no XML.
+            // Numbers as written, NaN and Infinity no JSON, a DOCTYPE no XML.
             line("decimal", "{\"logger_name\": 2.10}"),
             line("exponent", "{\"logger_name\": 1e10}"),
             line("exponent-signed", "{\"logger_name\": -1.5E+3}"),
@@ -91,8 +91,8 @@ class TestSourceTypeReadingParity extends XsltRuns {
             line("doctype-entity", "<!DOCTYPE Log [<!ENTITY e \"com.x.Entity\">]><Log logger=\"&e;\">"
                                    + "<logger_name>&e;</logger_name></Log>"),
             line("doctype-system", "<!DOCTYPE Log SYSTEM \"log.dtd\"><Log logger=\"com.x.Sys\"/>"),
-            // Lane 2b (2026-12-02): pairs as the pair scanner reads them (eval-1201 kv-bodies): bracketed spaced
-            // pairs, colon pairs parted by | with a value holding spaces, a quoted key=, a list parted by ;, markup.
+            // Pairs as the pair scanner reads them (key=value bodies): bracketed spaced pairs, colon pairs parted by |
+            // with a value holding spaces, a quoted key=, a list parted by ;, markup.
             line("spaced", "\"ns_vpn_csg.c:5120 [TECHSUPPORT][LOGIN][Remote ip = 192.0.2.83:40248]"
                            + "[Username = jun.sato] [ICAUUID=0e533bbb] Message = Session created "
                            + "{session-id=9483,vserver=203.0.113.10}\""),
@@ -161,8 +161,8 @@ class TestSourceTypeReadingParity extends XsltRuns {
                 .containsEntry("spaced", null).containsEntry("colon", "com.x.Colon")
                 .containsEntry("colon-bracketed", "com.x.Bracketed").containsEntry("single", "com.x.Single")
                 .containsEntry("listed", "com.x").containsEntry("markup", null);
-        // A key inside an earlier quoted value is that value's text: the pairs are read in one pass, left to right,
-        // the quoted value whole (decided by the user 2026-12-08; before, read a key at a time, `fake`).
+        // A key inside an earlier quoted value is that value's text: the pairs are read in one pass, left to right, the
+        // quoted value whole (read a key at a time, it would give `fake`).
         assertThat(byId).containsEntry("quoted-pair", "real");
         assertThat(SourceTypeReading.of("event>payload>inner>@n").valueOf(byIdRecord(parsed, "nested-3")))
                 .isEqualTo("com.x.Deep");
@@ -171,10 +171,10 @@ class TestSourceTypeReadingParity extends XsltRuns {
         assertThat(SourceTypeFields.valueOf(byIdRecord(parsed, "syslog"), "event>app")).isEqualTo("sshd");
     }
 
-    // Awkward values (2026-11-18, after chat 181's form feed): held JSON, XML and key=value whose source type and
-    // other values hold control characters, line ends, astral and right-to-left text, XML's specials and quotes; and
-    // a held field longer than the 10,000 characters Stroom's jsonParser keeps of a string. The records are given to
-    // the group's XSLT as Stroom's jsonParser gives them: XML 1.1, the characters only it holds as references.
+    // Awkward values: held JSON, XML and key=value whose source type and other values hold control characters, line
+    // ends, astral and right-to-left text, XML's specials and quotes; and a held field longer than the 10,000
+    // characters Stroom's jsonParser keeps of a string. The records are given to the group's XSLT as Stroom's
+    // jsonParser gives them: XML 1.1, the characters only it holds as references.
     @ParameterizedTest
     @ValueSource(strings = {"event>logger_name", "event>logger_name | event>xml:@logger", "event>kv:logger_name",
             "event>#format", "event>xml:#root", "event>msg>logger_name"})
@@ -299,8 +299,8 @@ class TestSourceTypeReadingParity extends XsltRuns {
     // message longer than Stroom's jsonParser keeps of a string.
     static List<String> awkwardLines() {
         final List<String> lines = new ArrayList<>();
-        // Not NUL, which no XML can hold and the held XML here would drop, written as if it were XML (the values were
-        // merged with the e2e suite's, 2026-11-30, which adds it).
+        // Not NUL, which no XML can hold and the held XML here would drop, written as if it were XML (the values are
+        // shared with the e2e suite's, which adds it).
         for (final AwkwardValues.Value value : AwkwardValues.without(AwkwardValues.ALL, "nul")) {
             lines.add(line("json-" + value.name(), ToolJson.dumps(Map.of("logger_name", value.text(),
                     "msg", ToolJson.dumps(Map.of("logger_name", value.text()))))));

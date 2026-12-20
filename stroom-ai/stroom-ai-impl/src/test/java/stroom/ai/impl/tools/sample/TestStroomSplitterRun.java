@@ -40,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// Stroom's own Data Splitter parser on sample text, and the dry run agreeing with it on what the converter
-/// build_data_splitter writes. The behaviours tested were each seen in Stroom first.
+/// build_data_splitter writes. The behaviours tested are each Stroom's own.
 class TestStroomSplitterRun {
 
     private static final SplitterSpec CSV = SplitterSpec.builder("delimited").delimiter(",").header(true)
@@ -210,7 +210,7 @@ class TestStroomSplitterRun {
 
     @Test
     void schemaErrorsComeBeforeTheRecordsOfTheFirstText() {
-        // As seen in testing: the fields named with <entry>, which Stroom's parser ignores, and group on the regex.
+        // The fields named with <entry>, which Stroom's parser ignores, and group on the regex.
         final String converter = DataSplitterSchema.ROOT + "<regex pattern=\"^(\\S+) (.*)$\" group=\"0\">"
                                  + "<entry>ReceiveTime</entry><entry>Body</entry></regex></dataSplitter>";
 
@@ -226,8 +226,8 @@ class TestStroomSplitterRun {
 
     @Test
     void theBuildsSavedConverterReadsASampleAsTheSpecItWasMadeFromDoes() {
-        // Seen in testing: with no spec given, the sample check guessed one from the sample's first format, so a
-        // stream of two formats read only one. The build's own converter, read by Stroom's parser, reads both.
+        // With no spec given, the sample check would otherwise guess one from the sample's first format, so a stream
+        // of two formats read only one. The build's own converter, read by Stroom's parser, reads both.
         final SplitterSpec spec = SplitterSpec.fromMap(Map.of("kind", "key_value", "delimiter", " "));
         final String sample = "user=alice action=login\nhost=web01 prog=sshd pid=12\n";
 
@@ -286,7 +286,7 @@ class TestStroomSplitterRun {
 
     @Test
     void aLongCellIsReadInHeaderRowMode() {
-        // Reported (2026-12-02): header-row mode failing with a var-store error for a field over 1,000 characters.
+        // Header-row mode must not fail with a var-store error for a field over 1,000 characters.
         // Stroom's RemoteStore refuses a var value of 1,000 characters or more, but only the heading's cells are kept
         // in the var: a record's cell is its own split's value, so any length is read.
         final String longValue = "x".repeat(1_500);
@@ -303,7 +303,7 @@ class TestStroomSplitterRun {
         final StroomSplitterRun.Result run = StroomSplitterRun.run(SplitterXml.converter(CSV),
                 "a," + longHeading + "\n1,2\n");
 
-        // Exactly as reported: "FATAL: You cannot store more than 1000 characters in variable:
+        // The error otherwise given: "FATAL: You cannot store more than 1000 characters in variable:
         // split[0]/group[0]/split[0]/var[0] : <var id="heading">".
         assertThat(run.errors()).anySatisfy(error -> assertThat(error)
                 .contains("FATAL: You cannot store more than 1000 characters in variable: ")
@@ -409,8 +409,8 @@ class TestStroomSplitterRun {
     }
 
     // Characters Stroom keeps inside a line (it splits records at \n only), which a regex's `.` doesn't match unless
-    // only \n ends a line (seen: Azure audit JSON lines whose string values held \u2028, read with ^(.*)$, failed in
-    // Stroom at the first one).
+    // only \n ends a line (Azure audit JSON lines whose string values hold \u2028, read with ^(.*)$, would otherwise
+    // fail in Stroom at the first one).
     private static final String INSIDE_A_LINE = "\u2028\u0085\u2029";
     private static final Pattern LAST_RUN = Pattern.compile("^(.*[A-Za-z0-9]{2})([A-Za-z0-9])", Pattern.DOTALL);
 

@@ -371,8 +371,8 @@ final class FeedDocumentation {
     /// Whether a plan source names this event path: '*' stands for one element, as in the XPath it is
     /// (EventDetail/Network/*/Source/Device/IPAddress names the source address of a Permit, a Deny, a Connect...),
     /// and '//' for any elements between (EventDetail//Object/Name names View/Object/Name and
-    /// Export/Source/Object/Name). Seen: an agent's EventDetail//Object/Name taken as matching nothing, its paths
-    /// reported as not mapped.
+    /// Export/Source/Object/Name). Otherwise an agent's EventDetail//Object/Name would be taken as matching
+    /// nothing, its paths reported as not mapped.
     ///
     /// @param source A plan source, e.g. `EventDetail/*/User/Id`.
     /// @param path   An event path, e.g. `EventDetail/Authenticate/User/Id`.

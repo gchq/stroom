@@ -95,8 +95,8 @@ class XsltHistory {
                 : madeBy();
     }
 
-    // An external client by its own name; a chat by the model it runs on (asked for by the user: "Stroom AI chat"
-    // said nothing of what made the change), else as a chat.
+    // An external client by its own name; a chat by the model it runs on ("Stroom AI chat"
+    // says nothing of what made the change), else as a chat.
     private String callerOf(final ToolSession session) {
         if (session.isChat() && chatModelNamesProvider != null) {
             final Optional<String> model = chatModelNamesProvider.get().of(session.chatId().orElseThrow());

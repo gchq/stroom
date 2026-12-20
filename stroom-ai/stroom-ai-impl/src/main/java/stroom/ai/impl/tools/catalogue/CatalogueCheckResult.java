@@ -84,10 +84,10 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     /// (`schema`), said once in place of in each one's `to_account.schema`.
     public static final String ELEMENTS_ALL = "elements_all";
     /// The compact form's key for each action element's children, one line each, said once for the event types of
-    /// that action element in place of in each one's `to_account` (placement eval 2026-12-18).
+    /// that action element in place of in each one's `to_account`.
     public static final String ELEMENTS_BY_DETAIL = "elements_by_detail";
     /// The compact form's key for the objects the action elements may hold, each with its own leaves, and first what
-    /// every object has: said once for the whole check (schema sweep 2026-12-18).
+    /// every object has: said once for the whole check.
     public static final String OBJECTS_ALL = "objects_all";
     /// The key of an event type's Data fields to account for, in its typing.
     public static final String TO_ACCOUNT = "to_account";
@@ -284,8 +284,7 @@ public record CatalogueCheckResult(Map<String, Count> counts,
         if (!typed.isEmpty()) {
             out.put("typing", typed);
         }
-        // After the typing (field comparison 2026-12-18: said before it, the event types' own outcomes were boxed
-        // less often on Haiku).
+        // After the typing (said before it, the event types' own outcomes are boxed less often).
         final Map<String, String> objects = new LinkedHashMap<>();
         shown.values().stream()
                 .map(Typing::toAccount)
@@ -299,8 +298,8 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     }
 
     // The schema's elements every event type with Data fields to account for has open, in the first one's order,
-    // when two or more have (seen in chats 184 to 186: EventSource's elements and the Outcome, some 370 characters,
-    // repeated in each of 7 event types' list, and the typing cut after the first two in the chat's stub).
+    // when two or more have (otherwise EventSource's elements and the Outcome, some 370 characters, are repeated in
+    // each event type's list, and the typing is cut after the first two in the chat's stub).
     private static List<String> sharedHomes(final Collection<Typing> shown) {
         final List<DataToAccount> could = shown.stream()
                 .map(Typing::toAccount)
@@ -609,8 +608,7 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     // --------------------------------------------------------------------------------
 
 
-    /// Records of one kind (decided by the user, 2026-12-14: [KindGroups]): those with one kind value, or with no
-    /// kind value, one set of fields.
+    /// Records of one kind ([KindGroups]): those with one kind value, or with no kind value, one set of fields.
     ///
     /// @param signature Their key: their kind key (`Operation=Set-Mailbox`), or their fields' signature (as the
     ///                  survey's shapes sign records) where they have no kind value. The catch-all's `caught` keeps
@@ -813,13 +811,13 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     /// @param data      The fields kept as Data.
     /// @param fill      Each placed field's fill rate in the type's records, e.g. `7 of 9`.
     /// @param kept      How many of the Data fields the event type keeps as Data with why (`kept_as_data`).
-    /// @param toAccount The Data fields not yet accounted for (placed, or kept as Data with why: decision 6,
-    ///                  2026-12-01), with the schema's elements, or null when every one is: told to the agent in the
-    ///                  check's result, never to the user, and never refusing anything.
+    /// @param toAccount The Data fields not yet accounted for (placed, or kept as Data with why), with the schema's
+    ///                  elements, or null when every one is: told to the agent in the check's result, never to the
+    ///                  user, and never refusing anything.
     /// @param values    Each of the type's fields' distinct values in its records (placed and Data), at most
-    ///                  [#MOST_VALUES] and one more where it holds more: what a value map must cover (decided by the
-    ///                  user 2026-12-20; seen in eval case 170: a map asked from one example left a value the records
-    ///                  hold, "Partial Success", unmapped, and its events without an outcome). Never in the JSON.
+    ///                  [#MOST_VALUES] and one more where it holds more: what a value map must cover (a map asked from
+    ///                  one example can leave a value the records hold, e.g. "Partial Success", unmapped, and its
+    ///                  events without an outcome). Never in the JSON.
     public record Typing(int typed, int data, Map<String, String> fill, int kept, DataToAccount toAccount,
                          Map<String, List<String>> values) {
 
@@ -873,18 +871,17 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     // --------------------------------------------------------------------------------
 
 
-    /// An event type's Data fields not yet accounted for (decided by the user 2026-12-01, decision 6: the agent
-    /// accounts for each, placed at the element that means it or kept as Data with why; keeping one as Data is as
-    /// good an answer, and nothing is refused for them): the fields, and the schema's elements below its action
-    /// element and in EventSource for the agent to judge by. Generic: no field is matched to an element by its name;
-    /// the agent says what it knows of the source.
+    /// An event type's Data fields not yet accounted for (the agent accounts for each, placed at the element that means
+    /// it or kept as Data with why; keeping one as Data is as good an answer, and nothing is refused for them): the
+    /// fields, and the schema's elements below its action element and in EventSource for the agent to judge by.
+    /// Generic: no field is matched to an element by its name; the agent says what it knows of the source.
     ///
     /// @param data   Every one of the fields, the event type's own first, each with its fill rate and an example
     ///               value, e.g. `event.Subject (3/3, e.g. 'Report 1')`: the compact form cuts a list longer than
-    ///               [#DATA_FIELDS_SHOWN], the saved listing never does (chat 211).
+    /// [#DATA_FIELDS_SHOWN], the saved listing never does.
     /// @param homes  The schema's elements below the action element: those under the objects the event type writes,
     ///               then its action element's other children (capped), e.g. `Email: Id, Subject, From/EmailAddress`.
-    /// @param arrays Those whose values are lists, with their items' keys (capped; chat 184: a team's members), the
+    /// @param arrays Those whose values are lists, with their items' keys (capped; e.g. a team's members), the
     ///               name/value lists with their pairs' names, and the old/new lists with their properties' names.
     /// @param detail   Its action element, whose children are said once in [#ELEMENTS_BY_DETAIL].
     /// @param elements The action element's children, one line each.
@@ -945,8 +942,8 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     // --------------------------------------------------------------------------------
 
 
-    /// A condition processing's string cut may decide otherwise than read whole (decided by the user 2026-12-03):
-    /// recorded, worth a look, never refused, the user's choice for long values deciding it.
+    /// A condition processing's string cut may decide otherwise than read whole: recorded, worth a look, never refused,
+    /// the user's choice for long values deciding it.
     ///
     /// @param typeId     The event type's (or drop rule's) TypeId.
     /// @param way        The way of recognising it, from 0.

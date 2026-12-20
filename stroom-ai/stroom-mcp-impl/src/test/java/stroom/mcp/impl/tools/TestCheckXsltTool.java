@@ -99,7 +99,7 @@ class TestCheckXsltTool {
 
     @Test
     void aDnsLookupIsWarnedOfNotRefused() {
-        // Asked for by the user: stroom:host-name() is saved or stepped once the user agrees, so the check passes
+        // stroom:host-name() is saved or stepped once the user agrees, so the check passes
         // it and says so.
         Mockito.when(docFinder.findByName(eq(XsltDoc.TYPE), eq("IP Lookup"), eq(false))).thenReturn(List.of(
                 new DocRef(XsltDoc.TYPE, "x1", "IP Lookup")));
@@ -208,7 +208,7 @@ class TestCheckXsltTool {
 
     @Test
     void xmlSentHtmlEscapedIsReadUnescapedAndSaidSo() {
-        // Qwen in VS Code sent &lt;?xml ... and was told only "Start tag expected, '<' not found".
+        // A client may send &lt;?xml ... and would otherwise be told only "Start tag expected, '<' not found".
         final Map<String, Object> plain = call(XSLT);
         final Map<String, Object> escaped = call(XSLT.replace("&", "&amp;").replace("<", "&lt;")
                 .replace(">", "&gt;"));
@@ -312,7 +312,7 @@ class TestCheckXsltTool {
     @Test
     @SuppressWarnings("unchecked")
     void anImportWritingTheForkIsNotMixedWithEventLogging() {
-        // Seen in testing: the agent moved the translation to event-logging:3 and dropped the environment's common
+        // Otherwise an agent may move the translation to event-logging:3 and drop the environment's common
         // import, which writes its fork.
         holdingFork();
         Mockito.when(docFinder.findByName(eq(XsltDoc.TYPE), eq("IP Lookup"), eq(false))).thenReturn(List.of(
@@ -525,7 +525,7 @@ class TestCheckXsltTool {
 
     @Test
     void aStroomCallTheSavedXsltAlreadyMakesIsWarnedOfWhereTheCodeReplacesIt() {
-        // Asked for by the user: a site's indexing XSLT calls stroom:http-call() for a dense vector field's
+        // A site's indexing XSLT calls stroom:http-call() for a dense vector field's
         // embeddings, written by hand. Checked as the code replacing it, that is the site's: not an error, and the
         // XSLT is compiled.
         Mockito.when(docFinder.findByName(eq(XsltDoc.TYPE), eq("IP Lookup"), eq(false))).thenReturn(List.of(

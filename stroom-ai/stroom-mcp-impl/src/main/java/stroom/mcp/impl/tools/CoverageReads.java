@@ -226,8 +226,8 @@ class CoverageReads {
                     sourceTypes.add(meta.parentId(), marker.message());
                 }
             }
-            // Seen in the chat 163 review: an Error stream held exactly 1,000 "Kept as Unknown" lines for 2,003
-            // records, Stroom having written no more of that severity.
+            // An Error stream can hold exactly 1,000 "Kept as Unknown" lines for 2,003 records, Stroom writing no more
+            // of that severity.
             if (loggedAt.stream().anyMatch(severity -> bySeverity.get(severity) >= MAX_WRITTEN_MARKERS)) {
                 capped.add(meta.parentId());
             }
@@ -252,8 +252,8 @@ class CoverageReads {
         }
         final List<Object> records;
         try {
-            // The pipeline's own converter where it has one: seen in the chat 163 review, examples read with an
-            // inferred spec split records otherwise than processing did.
+            // The pipeline's own converter where it has one: examples read with an inferred spec can split records
+            // otherwise than processing did.
             final SplitterSpec splitter = !"data_splitter".equals(mapping.input())
                     ? null
                     : converter != null
@@ -288,8 +288,8 @@ class CoverageReads {
 
     /// For an XSLT that logs no Unknown records (saved before they were logged, or by hand): events kept as Unknown in
     /// its newest Events streams, grouped by TypeId and their kind: the values of the kind fields among their Data
-    /// ([KindGroups], decided by the user 2026-12-14: grouped by the Data they carry, optional fields split one kind
-    /// into many), else the names of the Data they carry.
+    /// ([KindGroups]: not by every Data they carry, as optional fields would split one kind into many), else the names
+    /// of the Data they carry.
     ///
     /// @param pipeline   The pipeline.
     /// @param streams    The most Events streams to read.

@@ -29,18 +29,17 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /// Makes a tool's call as a client over /mcp whose agent follows the hint does: where the call stops to show a form's
-/// detail first ([NeedsShowing], decided by the user 2026-12-17: every form's detail shown first), the detail is
-/// shown to a [BuildToolCalls.FormUser] and the same call made again, for its form; so too a `needs_showing` result
-/// of the tables shown first since that decision, whose next call is the same call, asking the user in a short form.
+/// detail first ([NeedsShowing]: every form's detail shown first), the detail is shown to a [BuildToolCalls.FormUser]
+/// and the same call made again, for its form; so too a `needs_showing` result of the tables shown first, whose next
+/// call is the same call, asking the user in a short form.
 final class ShownFirst {
 
     // The most details one call shows first in turn, each followed by the call made again.
     private static final int MOST_SHOWN = 4;
     // What a needs_showing result's next call does where it is a short form's, asked on the same call made again.
     private static final String SHORT_FORM = "asks the user in a short form";
-    // The starts of the tables a result shows first over /mcp since the user's decision of 2026-12-17 (the
-    // EventSource values' table, and the users' Ids the domain split asks about); the tests of the tables shown
-    // first before then read them themselves.
+    // The starts of the tables a result shows first over /mcp (the EventSource values' table, and the users' Ids the
+    // domain split asks about); the tests of the other tables shown first read them themselves.
     private static final List<String> NEWLY_SHOWN_FIRST = List.of(
             "What the sample shows of the required EventSource values", "Users' Ids that carry a domain");
 

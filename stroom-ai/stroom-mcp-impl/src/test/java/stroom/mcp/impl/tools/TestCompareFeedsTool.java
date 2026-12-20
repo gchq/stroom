@@ -33,9 +33,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// `compare_feeds` ([CompareFeedsTool]): for a build of several feeds, their differences shown and the union
-/// confirmed by the user, each feed's zone and each AGENTS conflict answered, all kept in the build (decided by the
-/// user, 2026-11-25: nothing merges silently).
+/// `compare_feeds` ([CompareFeedsTool]): for a build of several feeds, their differences shown and the union confirmed
+/// by the user, each feed's zone and each AGENTS conflict answered, all kept in the build (nothing merges silently).
 class TestCompareFeedsTool {
 
     private static final String BUILD = "acme";
@@ -147,8 +146,8 @@ class TestCompareFeedsTool {
 
     @Test
     void theDifferencesAndTheAgentsConflictsAreShownInTheChatAboveAShortFormOfShortLabels() {
-        // Decided by the user 2026-12-17: form wording short, the detail in the chat before the form (the 2026-12-17
-        // audit: differences over 1,000 characters in the form's message, each AGENTS option over 80).
+        // Form wording short, the detail in the chat before the form: no differences over 1,000 characters in the
+        // form's message, no AGENTS option over 80.
         surveys(state("ACME-A", "Z"), state("ACME-B", "+10:00"));
         conflict();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("q1", CompareFeedsTool.UNION, "q2",

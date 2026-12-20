@@ -27,9 +27,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/// How the keys of a JSON path are joined into one Data Name (decided by the user 2026-12-07): in the style the
-/// source's own keys are written in, so a Name reads as the source's other keys do. Kept in the mapping as
-/// `data_name_join` ([#KEY]); a mapping without it joins with underscores, as every mapping kept before did.
+/// How the keys of a JSON path are joined into one Data Name: in the style the source's own keys are written in, so a
+/// Name reads as the source's other keys do. Kept in the mapping as `data_name_join` ([#KEY]); a mapping without it
+/// joins with underscores, as every mapping kept before did.
 public enum DataNameJoin {
 
     /// `Item_Attachments`: the default, and the join of snake_case keys (`logger_name`).

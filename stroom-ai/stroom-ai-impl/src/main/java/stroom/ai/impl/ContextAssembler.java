@@ -82,8 +82,8 @@ public class ContextAssembler {
     /// instructions do: left out of a chat's system prompt when the chat isn't offered the tool.
     static final String TIMELINE_TOOL = "activity_timeline";
     static final String TIMELINE_GUIDANCE = "; a user's activity over time: activity_timeline in the timelines group";
-    // The pointer to the joins guide, which holds the facts about joins and sequences (the user, 2026-11-21: facts,
-    // not steps, and one line here).
+    // The pointer to the joins guide, which holds the facts about joins and sequences (facts, not steps, and one line
+    // here).
     private static final String JOINS_GUIDANCE = "- Combining data from two places, or \"X, then Y, within N\": "
                                                  + "get_instructions guide=joins (StroomQL joins" + SEQUENCE_GUIDANCE
                                                  + TIMELINE_GUIDANCE
@@ -713,10 +713,10 @@ public class ContextAssembler {
 
     /// @param history    All the messages in the chat, in order, ending with the question being answered.
     /// @param compaction Which earlier turns the model sees as digests or a summary.
-    /// @return The turn id of the question before the one being answered if the model didn't finish it, or 0. It
-    /// didn't if its last reply only said what it would do next ([UnfinishedReplies]), or it stopped at the step
-    /// limit. The user then says to carry on (seen: "go"), and given only the tools it used, the model worked
-    /// everything out again.
+    /// @return The turn id of the question before the one being answered if the model didn't finish it, or 0. It didn't
+    /// if its last reply only said what it would do next ([UnfinishedReplies]), or it stopped at the step limit. The
+    /// user then says to carry on (e.g. "go"), and given only the tools it used, the model would work everything out
+    /// again.
     static int unfinishedTurnId(final List<AiChatMessage> history, final CompactionRecord compaction) {
         final List<AiChatMessage> questions = history.stream()
                 .filter(message -> message.getMessageType() == AiMessageType.USER_MESSAGE)
@@ -1022,8 +1022,8 @@ public class ContextAssembler {
     }
 
     /// @return For a question sent without a tab, after a blank line, which tab was attached to an earlier one and
-    /// that it isn't attached now (seen in testing: the model took an earlier tab's files to be the dashboard as it
-    /// is, and only found the tab wasn't attached when its change was refused); otherwise an empty string.
+    /// that it isn't attached now (otherwise the model can take an earlier tab's files to be the dashboard as it is,
+    /// and only find the tab isn't attached when its change is refused); otherwise an empty string.
     private String detachedTabNote(final int chatId) {
         if (tabSnapshots == null || !tabSnapshots.isEnabled()) {
             return "";
@@ -1123,10 +1123,10 @@ public class ContextAssembler {
      * @return The estimate, with where the tokens go.
      */
     public AiContextUsage estimateUsage(final int chatId) {
-        // Run on every poll of a chat while a run works on it, so the messages are read without their text, and
-        // only the text the estimate can't do without is read: the compaction in use, the digests of the turns it
-        // covers, and (once per turn, see TurnEstimateCache) an answered turn's tool calls and results. Reading
-        // every message in full ran a node out of memory (2026-12-09).
+        // Run on every poll of a chat while a run works on it, so the messages are read without their text, and only
+        // the text the estimate can't do without is read: the compaction in use, the digests of the turns it covers,
+        // and (once per turn, see TurnEstimateCache) an answered turn's tool calls and results. Reading every message
+        // in full can run a node out of memory.
         final List<AiChatMessage> history = aiDao.getMessageHeads(chatId);
         final CompactionRecord compaction = currentCompaction(chatId, history);
         final List<AiChatMessage> relevantHistory = selectHistoryForModel(history);

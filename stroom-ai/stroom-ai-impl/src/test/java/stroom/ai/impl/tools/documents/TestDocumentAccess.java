@@ -120,7 +120,7 @@ class TestDocumentAccess {
 
     @Test
     void pathsFromTheSystemRootAreTakenAsTheToolsTakeThem() {
-        // Seen in testing: Stroom's folder tool refused 'System / Feeds / Events' and took '/Feeds/Events'.
+        // Stroom's folder tool refuses 'System / Feeds / Events' and takes '/Feeds/Events'.
         assertThat(DocumentAccess.withoutSystemRoot("System / Feeds / Events")).isEqualTo("/Feeds / Events");
         assertThat(DocumentAccess.withoutSystemRoot("System/Feeds")).isEqualTo("/Feeds");
         assertThat(DocumentAccess.withoutSystemRoot(" system ")).isEqualTo("/");
@@ -158,8 +158,8 @@ class TestDocumentAccess {
 
     @Test
     void aFolderIsFoundByItsPathWithoutTheLeadingSlash() {
-        // The headless round of 2026-11-30: propose_timeline_dashboard refused folder "Timelines" ("No folder
-        // 'Timelines' that you can see") and took "/Timelines".
+        // propose_timeline_dashboard would otherwise refuse folder "Timelines" ("No folder 'Timelines' that you can
+        // see"), where it takes "/Timelines".
         final ExplorerNode timelines = folder("Timelines");
         final ExplorerNode cases = folder("Cases");
         Mockito.when(explorerNodeService.getNodesByName(ExplorerConstants.SYSTEM_NODE, "Timelines"))

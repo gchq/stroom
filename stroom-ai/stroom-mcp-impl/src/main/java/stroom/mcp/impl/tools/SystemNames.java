@@ -29,11 +29,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// EventSource/System/Name for a stream of several formats, each read by its own rules (a variant). Seen in testing
-/// (chat 144): a feed of five products, the user asked to name the system "from the log documentation", meaning each
-/// product's; the draft held one System/Name for every event and the agent put the reference's title there. So with
-/// several variants and no one name given, each rule gets its own, to ask the user for; and `system_name` may give a
-/// name per variant.
+/// EventSource/System/Name for a stream of several formats, each read by its own rules (a variant). For a feed of five
+/// products where the user asks to name the system "from the log documentation", meaning each product's, one
+/// System/Name for every event would leave the agent putting the reference's title there. So with several variants and
+/// no one name given, each rule gets its own, to ask the user for; and `system_name` may give a name per variant.
 final class SystemNames {
 
     // What a rule's System/Name says until the user names it.
@@ -46,7 +45,7 @@ final class SystemNames {
     /// @param given The `system_name` argument: a name, or a JSON object of each variant's name.
     /// @return The name for every event, or null when none, or one per variant, was given.
     static String single(final Object given) {
-        // A name as it goes into the Event: no control characters (user, 2026-11-22).
+        // A name as it goes into the Event: no control characters.
         final String text = given == null
                 ? null
                 : HeldText.clean(String.valueOf(given));

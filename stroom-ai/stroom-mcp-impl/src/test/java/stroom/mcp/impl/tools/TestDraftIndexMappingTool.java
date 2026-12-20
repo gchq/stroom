@@ -108,9 +108,9 @@ class TestDraftIndexMappingTool {
 
     @Test
     void theNamingFormIsNotShownForABuildWithNoFeedYetButAConventionDraftStillIs() {
-        // Decided by the user 2026-12-06: the naming form leads to a paste, and a pasted example is kept in a doc
-        // named for the build's feed, so with no feed yet it is refused before the form; a draft from a convention
-        // with no example (without_example=true, confirmed) is still made.
+        // The naming form leads to a paste, and a pasted example is kept in a doc named for the build's feed, so with
+        // no feed yet it is refused before the form; a draft from a convention with no example (without_example=true,
+        // confirmed) is still made.
         world.world.inBuild(IndexingWorld.BUILD, PipelineDoc.TYPE, "Acme events", "p-events");
         world.processing.stream(1, "FW", "Events", "p-events", null);
 
@@ -125,7 +125,7 @@ class TestDraftIndexMappingTool {
 
     @Test
     void anExampleForABuildWithNoFeedYetIsRefusedWithNothingMade() {
-        // Decided by the user 2026-12-06: the example is kept in '<feed> - Example index template', so with no feed
+        // The example is kept in '<feed> - Example index template', so with no feed
         // yet the draft is refused, saying to make the feed first, and no doc is made with a bare name.
         world.world.inBuild(IndexingWorld.BUILD, PipelineDoc.TYPE, "Acme events", "p-events");
         world.processing.stream(1, "FW", "Events", "p-events", null);
@@ -140,9 +140,9 @@ class TestDraftIndexMappingTool {
 
     @Test
     void whatHappenedIsPlannedAndNestedWhereFieldsBelongTogether() {
-        // Seen: the plan left out Alert, Authenticate, Process and Update; the user asked for Alert.Type and
-        // Alert.Severity, then "the same wherever we establish nested structures"; the agent named them AuthAction,
-        // then Auth.Action.
+        // A plan must not leave out Alert, Authenticate, Process and Update, leaving the user to ask for Alert.Type and
+        // Alert.Severity, then "the same wherever we establish nested structures", and the agent to name them
+        // AuthAction, then Auth.Action.
         final Map<String, Object> result = draft(Map.of("example_template", EXAMPLE), IndexingWorld.noForms());
         final Map<String, String> names = names(result);
         assertThat(names).containsEntry("EventDetail/Alert/Type", "Alert.Type")
@@ -161,10 +161,9 @@ class TestDraftIndexMappingTool {
         assertThat(field(result, "Authenticate.Outcome.Success").get("type")).isEqualTo("boolean");
     }
 
-    // Lane 11 (2026-12-02), eval case 134: a structured old/new value written as nested Data, planned by its shape
-    // (decided by the user, 2026-12-02): StrongAuthenticationMethod's names are the same in each event, a field
-    // each; AdditionalDetails' vary, one object Elasticsearch maps dynamically (replacing a flattened field the
-    // same day), left out of a Lucene index and said.
+    // A structured old/new value written as nested Data, planned by its shape: StrongAuthenticationMethod's names
+    // are the same in each event, a field each; AdditionalDetails' vary, one object Elasticsearch maps dynamically
+    // (rather than a flattened field), left out of a Lucene index and said.
     @Test
     @SuppressWarnings("unchecked")
     void nestedDataIsPlannedByItsShapeAndNamedAsThePlansFieldsAre() {
@@ -217,8 +216,8 @@ class TestDraftIndexMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void followingEcsANetworkActionsPayloadOutcomeAndAlertAreNamedAsEcsNamesThem() {
-        // Seen: a web proxy's Permit and Deny with a Payload Resource, an Outcome and a port on the Device, and an
-        // Alert/Network, drafted 21 fields; the agent named the rest by hand for 11 minutes.
+        // A web proxy's Permit and Deny with a Payload Resource, an Outcome and a port on the Device, and an
+        // Alert/Network, must not draft only 21 fields, leaving the agent to name the rest by hand for 11 minutes.
         final Map<String, Integer> population = ordered("EventTime/TimeCreated", 100,
                 "EventDetail/Network/Permit/Payload/Resource/URL", 60,
                 "EventDetail/Network/Deny/Payload/Resource/URL", 25,
@@ -246,8 +245,8 @@ class TestDraftIndexMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void followingEcsEventActionIsTheTypeIdOfEventsWhoseActionHasNoActionElement() {
-        // Seen in chat 178: View, Send, Create and Move have no Action, so event.action was never written,
-        // Elasticsearch never mapped it, and verify_index refused a search on it. The user chose its TypeId.
+        // View, Send, Create and Move have no Action, so event.action would never be written, Elasticsearch would
+        // never map it, and verify_index would refuse a search on it. Their TypeId is used instead.
         world.populated(ordered("EventTime/TimeCreated", 100, "EventSource/User/Id", 100, "EventDetail/TypeId", 100,
                 "EventDetail/Send/Source/Device/IPAddress", 60, "EventDetail/View/Resource/URL", 40), Map.of());
 
@@ -265,13 +264,12 @@ class TestDraftIndexMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void followingEcsWhatHappenedAndDataElementsAreNamedAsEcsNamesThem() {
-        // Asked by the user: the full ECS schema, not only the profile's few names.
+        // The full ECS schema, not only the profile's few names.
         world.populated(POPULATED, Map.of("EventDetail/Network/Permit/Data", Map.of("user_agent_original", 35.0,
                 "session_id", 35.0)));
         final Map<String, Object> result = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
                 true), agreeing());
-        // An action's Action, else (most actions have none) the event's TypeId: asked for by the user, and
-        // re-confirmed 2026-12-05.
+        // An action's Action, else (most actions have none) the event's TypeId.
         assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/*/Action | "
                                                                           + "EventDetail/TypeId[not(../../"
                                                                           + "EventDetail/*/Action)]");
@@ -307,8 +305,8 @@ class TestDraftIndexMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void aFieldTheTranslationWritesIsRareNotMissingFromTheSample() {
-        // Seen in testing: a byte count the Events held early in their stream, missed by the events read spread over
-        // it, was said to be one the index never gets, to leave out.
+        // A byte count the Events hold early in their stream, missed by the events read spread over it, must not be
+        // said to be one the index never gets, to leave out.
         final String source = "EventDetail/Alert/Data[@Name='Ticket']/@Value";
         final Map<String, Object> drafted = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
                 true, "extra_fields", List.of(ordered("name", "acme.ticket", "type", "keyword", "source",
@@ -328,8 +326,8 @@ class TestDraftIndexMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void aPlanIsAmendedWithOnlyWhatChangesAndTheToolsTakeItFromTheSession() {
-        // Seen in Ask Stroom AI: past the client's step cap the agent had lost its earlier extra_fields and spent
-        // eight calls recovering them, and the 50-field plan went inline five times in all.
+        // Otherwise, past the client's step cap, the agent loses its earlier extra_fields and spends calls recovering
+        // them, and a 50-field plan goes inline time after time.
         final Map<String, Object> extra = ordered("name", "firewall.configuration", "type", "keyword", "source",
                 "EventDetail//Configuration/Type");
         final Map<String, Object> drafted = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
@@ -355,8 +353,8 @@ class TestDraftIndexMappingTool {
                 "field 'firewall.configuration' replaced", "field 'acme.ticket' added"));
         // No streams given: not read.
         Mockito.verify(world.summaries, Mockito.never()).summariseEvents(anyList(), anyInt());
-        // Checked against what the plan was drafted from, kept for the session (seen: a field added by changes= from
-        // a path no event has).
+        // Checked against what the plan was drafted from, kept for the session (e.g. a field added by changes= from a
+        // path no event has).
         assertThat(amended).containsKey("populated_paths_not_mapped");
         assertThat((List<String>) amended.get("fields_not_in_sample"))
                 .contains("acme.ticket <- EventDetail/Alert/Data[@Name='Ticket']/@Value");
@@ -387,8 +385,8 @@ class TestDraftIndexMappingTool {
 
     @Test
     void aChangeMakingAValueAlsoAnObjectIsRefusedAndTheKeptPlanStillAmends() {
-        // Seen in Ask Stroom AI: netskope.ssl.bypass beside netskope.ssl.bypass.reason failed to render with a
-        // NullPointerException, yet was kept, so every later change= failed the same way, an empty one too.
+        // netskope.ssl.bypass beside netskope.ssl.bypass.reason must not fail to render with a NullPointerException
+        // yet be kept, so every later change= fails the same way, an empty one too.
         final Map<String, Object> drafted = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
                 true, "extra_fields", List.of(ordered("name", "firewall.ssl.bypass", "type", "keyword", "source",
                         "EventDetail//Configuration/Type"))), agreeing());
@@ -413,8 +411,8 @@ class TestDraftIndexMappingTool {
 
     @Test
     void theAgentsFieldForAnActionsPathTakesItAndOneOfAConventionsNameReplacesIt() {
-        // Seen in testing: added after the tool's own fields, an extra field couldn't stop netscaler.authenticate.
-        // user.id, nor replace one of a name already planned (ignored silently).
+        // Added after the tool's own fields, an extra field couldn't otherwise stop netscaler.authenticate.user.id,
+        // nor replace one of a name already planned (ignored silently).
         final Map<String, Object> result = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
                 true, "extra_fields", List.of(
                         ordered("name", "user.name", "type", "keyword", "source", "EventDetail/Authenticate/User/Id"),
@@ -430,8 +428,8 @@ class TestDraftIndexMappingTool {
 
     @Test
     void anExtraFieldForAPathTheToolWouldNameAddsOnlyItself() {
-        // Seen in the e2e suite: a Lucene index's v2 adding Success from Authenticate's Outcome also gained the
-        // tool's own OutcomeSuccess.
+        // A Lucene index's v2 adding Success from Authenticate's Outcome must not also gain the tool's own
+        // OutcomeSuccess.
         final List<String> without = fieldNames(draft(Map.of("backend", "lucene", "convention", "stroom-flat",
                 "without_example", true), agreeing()));
         final List<String> with = fieldNames(draft(Map.of("backend", "lucene", "convention", "stroom-flat",
@@ -444,7 +442,7 @@ class TestDraftIndexMappingTool {
 
     @Test
     void aUnionOfTheAgentsLeavesEachPathItsOwnFieldToo() {
-        // Asked for by the user: user.id of every user an event names, beside a field of each.
+        // user.id of every user an event names, beside a field of each.
         final Map<String, Object> result = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
                 true, "extra_fields", List.of(ordered("name", "related.user", "type", "keyword", "source",
                         "EventSource/User/Id | EventDetail/Authenticate/User/Id"))), agreeing());
@@ -454,8 +452,8 @@ class TestDraftIndexMappingTool {
 
     @Test
     void theToolsOwnFieldGivesWayWhereItClashesAndTheDraftIsKept() {
-        // Seen in testing: the clash refused the whole draft, nothing was kept for changes= to amend, and no
-        // argument could rename the tool's field; the agent looped.
+        // A clash must not refuse the whole draft, keeping nothing for changes= to amend, with no argument able to
+        // rename the tool's field; the agent would loop.
         final Map<String, Object> result = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
                 true, "extra_fields", List.of(
                         ordered("name", "firewall.authenticate.user", "type", "keyword", "source",
@@ -547,7 +545,7 @@ class TestDraftIndexMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void followingAnExistingIndexIsTheUsersChoiceConfirmedInAForm() {
-        // Seen in VS Code: the user chose to paste their own template, and the agent drafted from FortiOS-V1 anyway.
+        // A user who chose to paste their own template must not get a draft from FortiOS-V1 anyway.
         world.elasticIndex("a96e", "FortiOS-V1", "ecs-fortios-v1", null, false);
         world.world.docs.put("a96e", ((ElasticIndexDoc) world.world.docs.get("a96e")).copy().fields(List.of(
                 ElasticIndexField.builder().fldName("source.ip").nativeType("ip").build(),
@@ -566,7 +564,7 @@ class TestDraftIndexMappingTool {
         Mockito.verify(world.summaries, Mockito.never()).summariseEvents(anyList(), anyInt());
         assertThat(world.asked).singleElement().asString()
                 .startsWith("Name the fields of index 'fortinet-firewall-v1' after an existing index in Stroom");
-        // Its details shown first, over /mcp too (decided by the user 2026-12-17).
+        // Its details shown first, over /mcp too.
         assertThat(world.shownFirst).singleElement().asString()
                 .contains("- **Follow:** Elastic Index doc 'FortiOS-V1' (index ecs-fortios-v1)")
                 .contains("- **Read through Stroom:** 2 fields and their types", "source.ip (ip)")
@@ -577,7 +575,7 @@ class TestDraftIndexMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void severalTimeFieldsArePutToTheUserAndTheChoiceKept() {
-        // Asked for by the user: when the records hold times in more than one field, the user picks @timestamp.
+        // When the records hold times in more than one field, the user picks @timestamp.
         rawHead(TWO_TIMES);
         final ToolCallContext forms = world.forms(question -> Map.of("choice", "received"));
         final Map<String, Object> result = call(discovery(Map.of("timestamp_field", "ts")), forms);
@@ -607,8 +605,8 @@ class TestDraftIndexMappingTool {
 
     @Test
     void aRecordsStreamIsReadByDataNameAndOnlyAsDelimitedInput() {
-        // Seen (records_output eval, Haiku): a Records stream profiled as XML offered only 'data@value' as its
-        // time, 'last_seen' was refused, and the agent indexed each record as lists of names and values.
+        // A Records stream profiled as XML would offer only 'data@value' as its time, refuse 'last_seen', and leave
+        // the agent indexing each record as lists of names and values.
         rawHead("<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<records xmlns=\"records:2\" version=\"2.0\">"
                 + "<record><data name=\"hostname\" value=\"ws-0141\"/><data name=\"last_seen\" "
                 + "value=\"2026-10-01T08:00:00Z\"/></record><record><data name=\"hostname\" value=\"ws-0142\"/>"
@@ -624,7 +622,7 @@ class TestDraftIndexMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void standInsForNoneArePutToTheUserAndKeptInTheDiscovery() {
-        // Asked for by the user: W3C logs' '-' for a missing address, refused by an Elasticsearch ip field.
+        // W3C logs' '-' for a missing address, refused by an Elasticsearch ip field.
         rawHead("""
                 {"ts": "2026-10-11T08:00:00Z", "client": {"ip": "10.0.0.1"}, "user": "a"}
                 {"ts": "2026-10-11T08:01:00Z", "client": {"ip": "-"}, "user": "b"}
@@ -655,7 +653,7 @@ class TestDraftIndexMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void standInsForNoneInTheEventsArePutToTheUserAndKeptInThePlan() {
-        // Seen in testing: W3C logs' '-' for a missing address kept in the Events, refused by an ip field.
+        // W3C logs' '-' for a missing address kept in the Events, refused by an ip field.
         world.populated(POPULATED, Map.of(), Map.of("EventDetail/Network/Permit/Source/Device/IPAddress",
                 List.of("10.0.0.1", "-", "10.0.0.2", "-", "10.0.0.3")));
 
@@ -730,8 +728,8 @@ class TestDraftIndexMappingTool {
 
     @Test
     void theDraftReadsEventsInTheNamespaceTheSampleIsIn() {
-        // Seen in testing: Events in an environment's fork of the schema, and an indexing draft that found no
-        // populated paths. The plan now takes the namespace summarise_events found.
+        // Events in an environment's fork of the schema would leave an indexing draft finding no populated paths, so
+        // the plan takes the namespace summarise_events found.
         final String fork = "file://xml/schema/accounting/events";
 
         assertThat(DraftIndexMappingTool.eventsNamespace(Map.of(
@@ -792,8 +790,8 @@ class TestDraftIndexMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void aPlanDraftedAgainOnceTheMappingChangedStartsFromTheBuildsLatestPlan() {
-        // Decided by the user (2026-12-02): the translation mapping changed reopens the index plan, and the plan
-        // drafted again keeps what the user chose in it.
+        // The translation mapping changed reopens the index plan, and the plan drafted again keeps what the user chose
+        // in it.
         final DraftIndexMappingTool tool = toolInBuild();
         translationMapping(Map.of("events", List.of("logon")));
         final Map<String, Integer> before = ordered("EventTime/TimeCreated", 100, "EventSource/Device/HostName",
@@ -874,14 +872,14 @@ class TestDraftIndexMappingTool {
     }
 
     // --------------------------------------------------------------------------------
-    // Messaging Events (chat 211)
+    // Messaging Events
     // --------------------------------------------------------------------------------
 
     @Test
     void messagingEventsArePlannedFromTheEventLoggingStructure() {
-        // Seen in chat 211 (an ECS plan of mail and chat Sends): bodies planned keyword, ECS's email fields left
-        // out for fields of the plan's own, EventSource/EventId not indexed, event.action from two vocabularies,
-        // and organization.id a union of each action's Data.
+        // An ECS plan of mail and chat Sends must not plan bodies keyword, leave ECS's email fields out for fields of
+        // the plan's own, leave EventSource/EventId unindexed, take event.action from two vocabularies, or make
+        // organization.id a union of each action's Data.
         final String org = "Data[@Name='OrganizationId']/@Value";
         world.populated(ordered("EventTime/TimeCreated", 100, "EventSource/EventId", 100,
                         "EventSource/User/Id", 100, "EventDetail/TypeId", 100,
@@ -900,8 +898,7 @@ class TestDraftIndexMappingTool {
                 .containsEntry("EventDetail/Send/Payload/Email/Id", "email.message_id")
                 .containsEntry("EventDetail/Send/Payload/Email/Subject", "email.subject")
                 .containsKey("EventDetail/TypeId");
-        // Per event: its own Action where it has one (an Authorise's), else its TypeId (re-confirmed by the user,
-        // 2026-12-05).
+        // Per event: its own Action where it has one (an Authorise's), else its TypeId.
         assertThat(field(result, "event.action").get("source")).isEqualTo(FieldPlans.orElse("EventDetail/*/Action",
                 "EventDetail/TypeId"));
         assertThat(field(result, "event.code").get("source")).isEqualTo("EventDetail/TypeId");
@@ -920,8 +917,7 @@ class TestDraftIndexMappingTool {
 
     @Test
     void aPlanFeedingTheUserWhoActedFromASendsRecipientsIsRefused() {
-        // Decided by the user (2026-12-05); seen in chat 211: user.name and user.domain amended to read the
-        // Send's Destination users too.
+        // user.name and user.domain amended to read the Send's Destination users too.
         world.populated(ordered("EventTime/TimeCreated", 100, "EventSource/User/Id", 100, "EventDetail/TypeId", 100,
                 "EventDetail/Send/Destination/User/Id", 60, "EventDetail/Send/Payload/Email/Subject", 40), Map.of());
         draft("stroom-ecs-messaging-v1", Map.of("convention", "ecs", "without_example", true), agreeing());
@@ -946,7 +942,7 @@ class TestDraftIndexMappingTool {
 
     @Test
     void thePlanIsShownWholeOnceAndAnAmendmentOnlyAsWhatItChanged() {
-        // Seen in chat 211: every draft and amendment returned the whole table to show, eight times in all.
+        // Not every draft and amendment returns the whole table to show.
         final Map<String, Object> first = draft(Map.of("convention", "ecs", "without_example", true), agreeing());
         assertThat(first).containsEntry("status", "needs_showing");
         assertThat(String.valueOf(first.get("table"))).startsWith("## Index fields planned for 'firewall-edge-v1'");
@@ -967,8 +963,7 @@ class TestDraftIndexMappingTool {
 
     @Test
     void thePlanIsConfirmedInItsOwnFormAndAmendmentsComeBackToTheAgent() {
-        // Decided by the user (2026-12-05): the plan's own form before create_index_doc, replacing the agent's own
-        // questions (seen in chat 211).
+        // The plan's own form before create_index_doc, replacing the agent's own questions.
         draft(Map.of("convention", "ecs", "without_example", true), agreeing());
         final Map<String, Object> confirm = ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1",
                 "confirm", true);
@@ -977,8 +972,8 @@ class TestDraftIndexMappingTool {
                 ? Map.of("amendments", "Drop message")
                 : Map.of("value", true)));
         assertThat(amended).containsEntry("status", "amended").containsEntry("amendments", "Drop message");
-        // The amendments box's example names a field of this plan (seen in chat 241: the catalogue's named an event
-        // type no table showed).
+        // The amendments box's example names a field of this plan (not, as the catalogue's could, an event type no
+        // table showed).
         final String placeholder = String.valueOf(((Map<?, ?>) ((Map<?, ?>) world.forms.getLast().get("properties"))
                 .get("amendments" + Consent.TYPED_SUFFIX)).get("x-stroom-placeholder"));
         assertThat(placeholder).startsWith("Drop '").endsWith("' (your changes)");
@@ -1003,8 +998,8 @@ class TestDraftIndexMappingTool {
 
     @Test
     void inTheChatADraftWithNothingToActOnFirstShowsThePlanAndAsksItsFormAtOnce() {
-        // Decided by the user 2026-12-16: the draft is put to the user in the same call, its table right above its
-        // form, where nothing in it is the agent's to act on first.
+        // The draft is put to the user in the same call, its table right above its form, where nothing in it is the
+        // agent's to act on first.
         final ChatTableUser user = ChatTableUser.suggesting();
 
         final ToolResult result = user.run(BuildToolCalls.call(DraftIndexMappingTool.NAME, ToolJson.dumps(ordered(
@@ -1013,8 +1008,7 @@ class TestDraftIndexMappingTool {
 
         assertThat(result.text()).startsWith("{").doesNotContain("needs_showing");
         assertThat(BuildToolCalls.json(result.text())).containsEntry("status", "confirmed");
-        // The plan's table, its form's details under it (one message, decided by the user 2026-12-17), right above
-        // its own form.
+        // The plan's table, its form's details under it (one message), right above its own form.
         assertThat(user.chat()).filteredOn(said -> said.startsWith(ChatTableUser.TABLE)).containsExactly(
                 ChatTableUser.TABLE + "## Index fields planned for 'firewall-edge-v1'");
         assertThat(user.tables()).singleElement().asString().contains("- **Index:** firewall-edge-v1");
@@ -1045,9 +1039,9 @@ class TestDraftIndexMappingTool {
 
     @Test
     void inTheChatConfirmShowsThePlanWholeRightAboveItsFormInTheSameCall() {
-        // Decided by the user 2026-12-16 (seen in chats 220 and 223: the agent given a table to show ended its turn
-        // before calling again for its form): however lately the plan was shown, confirm=true shows it whole in the
-        // chat and asks its form at once, the call made again with the answer as the chat makes it.
+        // However lately the plan was shown, confirm=true shows it whole in the chat and asks its form at once, the
+        // call made again with the answer as the chat makes it (an agent given a table to show can end its turn
+        // before calling again for its form).
         draft(Map.of("convention", "ecs", "without_example", true), agreeing());
         final ChatTableUser user = ChatTableUser.answering(Map.of());
 
@@ -1056,7 +1050,7 @@ class TestDraftIndexMappingTool {
                 world.draftTool()::execute, user::context);
 
         assertThat(BuildToolCalls.json(result.text())).containsEntry("status", "confirmed");
-        // The plan, its form's details under it (one message, decided by the user 2026-12-17), its form.
+        // The plan, its form's details under it (one message), its form.
         assertThat(user.chat()).hasSize(2);
         assertThat(user.chat().getFirst()).isEqualTo(ChatTableUser.TABLE
                                                      + "## Index fields planned for 'firewall-edge-v1'");
@@ -1068,7 +1062,7 @@ class TestDraftIndexMappingTool {
     @Test
     void aPlanShownLongAgoIsShownWholeAgainBeforeItsForm() {
         // The intended behaviour, kept: a plan the user was shown long ago is shown whole again right before its
-        // form (as catalogue_event_types does a set, seen there in chat 169).
+        // form (as catalogue_event_types does a set).
         draft(Map.of("convention", "ecs", "without_example", true), agreeing());
         world.now.addAndGet(IndexPlans.SHOWN_FRESH_MS + 1_000L);
         final int forms = world.asked.size();
@@ -1083,8 +1077,8 @@ class TestDraftIndexMappingTool {
 
     @Test
     void overMcpAPlanShownAgainStopsOnceItsFormsDetailsWithItThenAsksItsForm() {
-        // Decided by the user 2026-12-17 ("one stop"; seen in eval case 154, the catalogue's sets): the plan shown
-        // again with its form's details, the call made again asks the form, not stopping again for the details.
+        // One stop, as the catalogue's sets have: the plan shown again with its form's details, the call made again
+        // asks the form, not stopping again for the details.
         draft(Map.of("convention", "ecs", "without_example", true), agreeing());
         world.now.addAndGet(IndexPlans.SHOWN_FRESH_MS + 1_000L);
         final int forms = world.asked.size();
@@ -1106,8 +1100,8 @@ class TestDraftIndexMappingTool {
 
     @Test
     void aPlanShownAgainForTakingTooLongSaysWhy() {
-        // Seen in an external /mcp onboarding (2026-12-07): the same table shown again and again, taken by the agent
-        // for forms not round-tripping in its client. Decided with the user: no fallback, the reason said.
+        // Otherwise the same table shown again and again is taken by the agent for forms not round-tripping in its
+        // client. There is no fallback, only the reason said.
         draft(Map.of("convention", "ecs", "without_example", true), agreeing());
         world.now.addAndGet(4 * 60_000L + 10_000L);
         final int forms = world.asked.size();
@@ -1165,9 +1159,9 @@ class TestDraftIndexMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void aNewIndexNameKeepsTheBuildsPlanWithItsChangesAndItsConfirmation() {
-        // Seen in chat 212: the plan amended and confirmed, then drafted under the index name the user chose, came
-        // back fresh without the two fields added, which were added and confirmed again (decided by the user
-        // 2026-12-07: the plan and its changes carried over, no confirmation again for the name alone).
+        // The plan amended and confirmed, then drafted under the index name the user chose, keeps its changes and its
+        // confirmation (rather than coming back fresh without the fields added, to be added and confirmed again): no
+        // confirmation again for the name alone.
         final DraftIndexMappingTool tool = toolInBuild();
         final Map<String, Object> drafted = ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1",
                 "events_stream_ids", List.of(1), "convention", "ecs", "without_example", true);
@@ -1398,7 +1392,7 @@ class TestDraftIndexMappingTool {
         return result.text();
     }
 
-    // An Update event with a structured new value as nested Data (Lane 11): StrongAuthenticationMethod's items, and
+    // An Update event with a structured new value as nested Data: StrongAuthenticationMethod's items, and
     // AdditionalDetails' name/value items, one of whose names differs in each event.
     private static String nestedEvents(final String methodType, final String detail) {
         return "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>2026-11-20T08:16:49.863Z"

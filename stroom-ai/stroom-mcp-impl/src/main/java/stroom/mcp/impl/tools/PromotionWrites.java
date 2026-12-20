@@ -167,7 +167,7 @@ class PromotionWrites {
     }
 
     // A working copy of a feed's source notes: written back with only the build's group's catalogue its own, every
-    // other group's as the original holds it (decided by the user 2026-12-03), so the copy is rewritten so first.
+    // other group's as the original holds it, so the copy is rewritten so first.
     private void groupNotesOnly(final DocRef copy, final DocRef original, final String group) {
         if (!DocumentationDoc.TYPE.equals(copy.getType())
             || !FeedDocNames.isNamed(copy.getName(), FeedDocNames.SOURCE_NOTES)) {

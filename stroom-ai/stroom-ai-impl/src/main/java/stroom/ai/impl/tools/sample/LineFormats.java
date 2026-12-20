@@ -28,9 +28,9 @@ import java.util.regex.Pattern;
 /// stack trace or a wrapped message), and the format of each record's first line, so a format is judged on records
 /// and a stream whose lines come in several formats is told from one that has none.
 ///
-/// Seen in testing: a stream of syslog, key=value and plain log lines read as text, line by line, its parser left
-/// to the agent; and stack traces, each frame a line, outnumbering the entries they belong to, so no format reached
-/// its share of the lines.
+/// Otherwise a stream of syslog, key=value and plain log lines is read as text, line by line, its parser left to
+/// the agent; and stack traces, each frame a line, outnumber the entries they belong to, so no format reaches its
+/// share of the lines.
 public final class LineFormats {
 
     /// A line that starts a record: any line that doesn't continue the one before it. A line continues it when it is
@@ -216,8 +216,8 @@ public final class LineFormats {
         // is a line or two), so the date can be joined with them; otherwise the text would be no format at all.
         final boolean headed = classified.dateless() && byFormat.containsKey(DATE_HEADER);
         // Whole JSON objects a line among them are a format of their own (read by the catch_all, a record a line):
-        // seen in the evals (2026-12-04), log4j text lines and JSON lines alone were read as multi-line text, each
-        // JSON line folded into the text record before it.
+        // otherwise log4j text lines and JSON lines alone are read as multi-line text, each JSON line folded into the
+        // text record before it.
         final long jsonLines = unrecognised.stream().filter(LineFormats::jsonObjectLine).count();
         final int formatsShared = shared.size() + (jsonLines > 0 && jsonLines >= MIXED_SHARE * records.size()
                 ? 1

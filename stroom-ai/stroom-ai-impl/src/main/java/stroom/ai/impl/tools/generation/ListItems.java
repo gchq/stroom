@@ -21,9 +21,9 @@ import stroom.ai.impl.tools.sample.JsonFieldNames;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/// Where the items of a list field (a name/value list's, an old/new list's) are, whatever holds them (decided by
-/// the user 2026-12-01: one shape a field, read the same way from the record's own JSON or XML and from JSON or XML
-/// a field holds): an XPath of the items relative to the record, and how an item's keys are read.
+/// Where the items of a list field (a name/value list's, an old/new list's) are, whatever holds them (one shape a
+/// field, read the same way from the record's own JSON or XML and from JSON or XML a field holds): an XPath of the
+/// items relative to the record, and how an item's keys are read.
 ///
 /// * JSON (the record's, or held): the items are a JSON array's members, a key `*[@key='Name']`.
 /// * XML (the record's, or held): the items are the list's elements themselves (`EventData/Data`), a key an XPath

@@ -31,8 +31,8 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// A held value that is a document (HTML, a mail's body, text whose elements differ from record to record) is kept
-/// as one Data value, not read through xml_fields. Seen in chat 183: a Teams message body (`event.Body.Content`, its
-/// sibling `event.Body.ContentType` `html`) read through xml_fields, each part of the HTML mapped as Data
+/// as one Data value, not read through xml_fields. Otherwise a Teams message body (`event.Body.Content`, its sibling
+/// `event.Body.ContentType` `html`) is read through xml_fields, each part of the HTML mapped as Data
 /// (`.../div/p/at/@id`, `.../emoji/@title`), and the records whose HTML wasn't well-formed warned of.
 class TestDraftHeldMarkup {
 

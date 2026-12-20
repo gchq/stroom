@@ -127,8 +127,8 @@ class TestFieldPlan {
 
     @Test
     void aPlannedKeywordFieldIsGivenIgnoreAbove() {
-        // Repro 2026-12-03 note 6: a planned keyword that may hold a long value (a data URI, a form body) had no
-        // ignore_above, so Elasticsearch refused a document whose term was over 32,766 bytes.
+        // A planned keyword that may hold a long value (a data URI, a form body) needs ignore_above, or Elasticsearch
+        // refuses a document whose term is over 32,766 bytes.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "stroom-chat-v1", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("EventId", "id", "@EventId"),
@@ -150,8 +150,7 @@ class TestFieldPlan {
 
     @Test
     void aPlanForEventsInAForkedNamespaceReadsThemInIt() {
-        // Seen in testing: Events in an environment's fork of the schema; an XSLT reading event-logging:3 matched
-        // none of them.
+        // Events in an environment's fork of the schema: an XSLT reading event-logging:3 matches none of them.
         final String fork = "file://xml/schema/accounting/events";
         final FieldPlan plan = FieldPlan.of("elasticsearch", "acme", "@timestamp", FIELDS).withEventsNamespace(fork);
 
@@ -342,7 +341,7 @@ class TestFieldPlan {
 
     @Test
     void anEventsIndexLeavesOutOrNullsStandInsForNoneAsTheUserChose() {
-        // Seen in testing: W3C logs' '-' for a missing address kept in the Events' Data, refused by an ip field.
+        // W3C logs' '-' for a missing address, kept in the Events' Data, is refused by an ip field.
         final Map<String, String> standIns = new LinkedHashMap<>();
         standIns.put("-", Discovery.LEAVE_OUT);
         standIns.put("N/A", Discovery.NULL);
@@ -387,7 +386,7 @@ class TestFieldPlan {
 
     @Test
     void aJsonDiscoveryIndexesStandInsForNoneAsTheUserChose() {
-        // Asked for by the user: W3C logs' '-' for a missing address, refused by an ip field.
+        // W3C logs' '-' for a missing address, refused by an ip field.
         final Map<String, String> standIns = new LinkedHashMap<>();
         standIns.put("-", Discovery.LEAVE_OUT);
         standIns.put("N/A", Discovery.NULL);
@@ -486,8 +485,8 @@ class TestFieldPlan {
 
     @Test
     void anObjectRepeatedAcrossActionsIsWrittenByOneTemplate() {
-        // Asked for by the user: the SecretServer index wrote Outcome, Resource, Source and Destination out in full
-        // under every action, each object's single field tested twice; the translation XSLT writes each thing once.
+        // Written in full under every action, the SecretServer index's Outcome, Resource, Source and Destination would
+        // test each object's single field twice; the translation XSLT writes each thing once.
         final List<PlannedField> fields = new ArrayList<>();
         under(fields, "Copy", "Source.Resource.Id", "Source.Resource.Type", "Destination.Resource.Id",
                 "Destination.Resource.Type", "Outcome.Success");
@@ -569,8 +568,8 @@ class TestFieldPlan {
 
     @Test
     void aUnionOfPathsIsSeveralValuesEachWrittenOnce() {
-        // Asked for by the user: user.id from every user an event names. Single-valued, the same user as actor and
-        // as the one authenticated was written "alice alice", and two users "alice bob".
+        // user.id from every user an event names. Single-valued, the same user as actor and as the one authenticated
+        // would be written "alice alice", and two users "alice bob".
         final List<PlannedField> fields = List.of(PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
                 PlannedField.builder()

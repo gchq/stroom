@@ -109,9 +109,8 @@ public final class FeedSampling {
                 .build();
     }
 
-    /// The term that keeps only the streams there to read: written (Unlocked), not still being written (Locked)
-    /// nor deleted. Seen in the live-data review (2026-12-02): a stream still being received was picked, failed to
-    /// read, and was counted as read.
+    /// The term that keeps only the streams there to read: written (Unlocked), not still being written (Locked) nor
+    /// deleted. Otherwise a stream still being received may be picked, fail to read, and be counted as read.
     ///
     /// @return The term.
     public static ExpressionOperator available() {
@@ -127,7 +126,7 @@ public final class FeedSampling {
     }
 
     /// Up to `count` unread streams spread over the feed's lifetime, in bisection order. A stream search takes a
-    /// slice of time (seen: 28 of them, 2.4 s each, most of a 35 s survey_feed call): progress is said now and
+    /// slice of time (e.g. 28 of them, 2.4 s each, most of a 35 s survey_feed call): progress is said now and
     /// then.
     ///
     /// @param finder   Finds streams, as the user.
@@ -142,9 +141,9 @@ public final class FeedSampling {
                                     final int count,
                                     final Set<Long> skip,
                                     final Consumer<String> progress) {
-        // Deleted streams left out by Stroom, not after: seen in Ask Stroom AI, TWITTER's oldest stream was deleted,
-        // the one row asked for was dropped, and the survey failed with "list index out of range". Streams still
-        // being written are left out the same way, and counted.
+        // Deleted streams left out by Stroom, not after: otherwise, when a feed's oldest stream was deleted, the one
+        // row asked for would be dropped, and the survey fail with "list index out of range". Streams still being
+        // written are left out the same way, and counted.
         final ExpressionOperator live = ExpressionOperator.builder().op(Op.AND)
                 .addOperator(terms)
                 .addOperator(available())
@@ -244,9 +243,9 @@ public final class FeedSampling {
     /// @param covered   Why the survey counts as covered, or [Covered#NOT_YET].
     /// @param newShapes True if the call found kinds of event, or fields of a kind, not known before.
     /// @param known     True if the call was given known kinds.
-    /// @param planned   True if a build's plan gives the step after the survey (the result's `next`): the hint
-    ///                  leaves it to next rather than saying to translate (chat 239, 2026-12-18: a group's survey,
-    ///                  next catalogue_event_types, said to translate every kind and run the broad check).
+    /// @param planned   True if a build's plan gives the step after the survey (the result's `next`): the hint leaves
+    ///                  it to next rather than saying to translate (otherwise a group's survey, next
+    ///                  catalogue_event_types, would say to translate every kind and run the broad check).
     /// @return What the agent does next after a survey call.
     public static String hint(final Covered covered,
                               final boolean newShapes,
@@ -317,7 +316,7 @@ public final class FeedSampling {
         Map<String, Object> earlier = state;
         if (found == null) {
             // Made by a call just before this one, which Stroom's explorer can leave out for a moment: looked for
-            // again now, and merged into, not refused as a twin at its creation (seen: two survey calls back to
+            // again now, and merged into, not refused as a twin at its creation (e.g. two survey calls back to
             // back).
             found = records.load(build, feed).orElse(null);
             if (found != null) {
@@ -398,9 +397,8 @@ public final class FeedSampling {
     // --------------------------------------------------------------------------------
 
 
-    /// Why a survey call counts as covered (saturated), as its hint says it: told apart since a survey of a
-    /// build's sample read whole was said to have "added no new kinds" with 900 new kinds found (measured
-    /// 2026-12-15).
+    /// Why a survey call counts as covered (saturated), as its hint says it: told apart since otherwise a survey of a
+    /// build's sample read whole may be said to have "added no new kinds" with 900 new kinds found.
     public enum Covered {
         /// A full batch of streams added nothing new to the kinds known.
         NOTHING_NEW("The last streams read added no new kinds of event or fields, so the feed looks covered"),

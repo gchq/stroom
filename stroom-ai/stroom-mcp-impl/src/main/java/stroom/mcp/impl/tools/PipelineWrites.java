@@ -80,8 +80,8 @@ class PipelineWrites {
     /// The parser element types.
     static final Set<String> PARSERS = Set.of("XMLParser", "XMLFragmentParser", "JSONParser", "DSParser",
             "CombinedParser");
-    /// Why a second parser is refused. Seen in testing: the agent read a syslog message's XML with a regex per
-    /// element in the Data Splitter, then pushed for an XMLFragmentParser after the splitter.
+    /// Why a second parser is refused: an agent reading a syslog message's XML with a regex per element in the Data
+    /// Splitter may push for an XMLFragmentParser after the splitter.
     static final String ONE_PARSER = "A pipeline has one parser, reading the raw stream: XML or JSON held in a text "
                                      + "field (a syslog message, say) stays one field in the splitter and is read in "
                                      + "the translation through the mapping's xml_fields or json_fields "
@@ -208,8 +208,8 @@ class PipelineWrites {
         final List<PipelineLink> outgoing = template.links().stream()
                 .filter(link -> link.getFrom().equals(old))
                 .toList();
-        // And the link into it (Source -> parser): seen, an XMLFragmentParser added with only its outgoing links,
-        // which nothing fed; the UI didn't show it, and stepping failed.
+        // And the link into it (Source -> parser): an XMLFragmentParser added with only its outgoing links is fed by
+        // nothing; the UI doesn't show it, and stepping fails.
         final List<PipelineLink> incoming = template.links().stream()
                 .filter(link -> link.getTo().equals(old))
                 .toList();
@@ -217,9 +217,9 @@ class PipelineWrites {
         added.add(new PipelineElement(newId, newType));
         List<String> feeds = incoming.stream().map(PipelineLink::getFrom).toList();
         if (incoming.isEmpty()) {
-            // A template from before Stroom drew its Source element (Event Data (XML), locally and live) has no
-            // link into its parser: the new parser is fed from Source as Stroom's own children write it (seen: the
-            // pipeline processed, but the UI showed Source linked to nothing).
+            // A template from before Stroom drew its Source element (Event Data (XML), locally and live) has no link
+            // into its parser: the new parser is fed from Source as Stroom's own children write it (otherwise the
+            // pipeline processes, but the UI shows Source linked to nothing).
             if (!types.containsKey(SOURCE)) {
                 added.addFirst(new PipelineElement(SOURCE, SOURCE));
             }
@@ -444,9 +444,9 @@ class PipelineWrites {
     }
 
     /// Whether a pipeline is fed Events rather than the build's raw sample: an XSLT the call sets reads them, as the
-    /// stage rules tell it ([EventsNamespaces#readsEvents]: its xpath-default-namespace is an Events namespace, or
-    /// it names an element by a prefix bound to one). Seen in testing: a CEF pipeline reading the build's Events,
-    /// from a template whose XMLParser reads them, was refused for not reading the build's JSON sample.
+    /// stage rules tell it ([EventsNamespaces#readsEvents]: its xpath-default-namespace is an Events namespace, or it
+    /// names an element by a prefix bound to one). Otherwise a CEF pipeline reading the build's Events, from a template
+    /// whose XMLParser reads them, is refused for not reading the build's JSON sample.
     ///
     /// @param properties       The properties the call sets.
     /// @param eventsNamespaces The Events namespaces: event-logging:3 and any environment's fork.
@@ -500,8 +500,8 @@ class PipelineWrites {
         final List<String> readers = BuildPlan.PARSER_FOR_FORMAT.get(String.valueOf(format.get("format")));
         if (!NullSafe.isEmptyCollection(readers) && !readers.contains(parser)) {
             if ("xml fragments".equals(format.get("format")) && "XMLParser".equals(parser)) {
-                // The usual route for fragments: no template has an XMLFragmentParser, so the XMLParser one with
-                // its parser swapped. Said outright, as the general advice below was passed over (seen in testing).
+                // The usual route for fragments: no template has an XMLFragmentParser, so the XMLParser one with its
+                // parser swapped. Said outright, as the general advice below can be passed over.
                 throw new ToolRefusal("The build's sample (stream " + format.get("stream_id") + " of feed "
                                       + format.get("feed") + ") is XML fragments (several root elements), which "
                                       + "this template's XMLParser cannot read: it would keep only part of each "
@@ -510,7 +510,7 @@ class PipelineWrites {
                                       + "(build_data_splitter save_as=<name> saves it first, if the build has none).");
             }
             if (replaceParser != null && !"DSParser".equals(replaceParser) && readers.contains("DSParser")) {
-                // Seen in testing: an XMLFragmentParser asked for to read the XML a syslog message holds.
+                // An XMLFragmentParser asked for to read the XML a syslog message holds.
                 throw new ToolRefusal("The build's sample (stream " + format.get("stream_id") + " of feed "
                                       + format.get("feed") + ") is " + format.get("format") + ", text that only "
                                       + readers.getFirst() + " reads, not " + replaceParser + ". " + ONE_PARSER);
@@ -525,10 +525,10 @@ class PipelineWrites {
         }
     }
 
-    /// `jsonParser.addRootObject` false when the build's sample is a JSON array, or the translation XSLT's
-    /// mapping reads one, unless set already: with the parser's root map, the whole array is one record. Seen: four
-    /// 755 KB arrays stepped as four records of 985 events each, every step outlasting Stroom's wait, until
-    /// stepping failed; and then, with no mapping (the XSLT written by hand), never set at all.
+    /// `jsonParser.addRootObject` false when the build's sample is a JSON array, or the translation XSLT's mapping
+    /// reads one, unless set already: with the parser's root map, the whole array is one record. Otherwise four 755 KB
+    /// arrays are stepped as four records of 985 events each, every step outlasting Stroom's wait, until stepping
+    /// fails; and with no mapping (the XSLT written by hand), it must still be set.
     ///
     /// @param elements      Each element's type, by its id, in the pipeline's order.
     /// @param properties    The properties set.
@@ -595,11 +595,10 @@ class PipelineWrites {
 
     /// The readers a pipeline of the build needs for the control characters that separate its sample's fields: the
     /// sample's own (profile_sample's `readers`), else, for a pipeline whose parser reads text with a Data Splitter,
-    /// one for each sentinel recorded for the pipeline's input (seen in a SAP onboarding test, 2026-12-11: a build on
-    /// an existing feed has no sample stream of its own, its format the survey's, which gives no readers, so the
-    /// check was skipped). The sentinels are kept by feed: a build of one feed (or none) needs its own; in a build of
-    /// several, a pipeline needs those its Data Splitter was built to read (its text converter holds the sentinel),
-    /// so a plain CSV feed's pipeline is never held to another feed's.
+    /// one for each sentinel recorded for the pipeline's input (a build on an existing feed has no sample stream of its
+    /// own, its format the survey's, which gives no readers). The sentinels are kept by feed: a build of one feed (or
+    /// none) needs its own; in a build of several, a pipeline needs those its Data Splitter was built to read (its text
+    /// converter holds the sentinel), so a plain CSV feed's pipeline is never held to another feed's.
     ///
     /// @param build     The build, or null.
     /// @param planned   The pipeline as it will be.
@@ -730,10 +729,10 @@ class PipelineWrites {
         }
     }
 
-    /// Each plain value as the type Stroom declares for its element's property, before anything is written: a
-    /// string "false" for a boolean is false. Seen: jsonParser.addRootObject written as {'string': 'false'}, and
-    /// every step of that pipeline, on any stream, outlasted Stroom's wait. A property the element doesn't have, or
-    /// a value that isn't of its type, is refused.
+    /// Each plain value as the type Stroom declares for its element's property, before anything is written: a string
+    /// "false" for a boolean is false. Otherwise jsonParser.addRootObject is written as {'string': 'false'}, and every
+    /// step of that pipeline, on any stream, outlasts Stroom's wait. A property the element doesn't have, or a value
+    /// that isn't of its type, is refused.
     ///
     /// @param types      Each element's type, by its id.
     /// @param properties The properties.
@@ -1021,9 +1020,8 @@ class PipelineWrites {
         final boolean hadReader = before.elements().values().stream()
                 .anyMatch(PipelineStructure.FIND_REPLACE::equals);
         if (hadReader || PipelineStructure.readsText(planned)) {
-            // A reader the sample's separators need is not removed from under the splitter built for it, nor left
-            // out of a pipeline reading the sample's text (seen in a SAP onboarding test, 2026-12-11: checked only
-            // where the pipeline had a FindReplaceFilter already).
+            // A reader the sample's separators need is not removed from under the splitter built for it, nor left out
+            // of a pipeline reading the sample's text (whether or not the pipeline has a FindReplaceFilter already).
             PipelineStructure.refuseMissingReaders(sampleReaders, before.properties(), typed.properties(), planned);
         }
         final List<String> warnings = PipelineStructure.separatorWarnings(sampleReaders, before.properties(),

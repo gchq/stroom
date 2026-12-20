@@ -34,15 +34,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/// Which value key of each old/new property-change list holds a property's value before the change (decided by the
-/// user 2026-11-23): not settled by the items' key order alone (Microsoft 365 writes `NewValue` before `OldValue`,
-/// Graph `oldValue` before `newValue`). In a build, with forms, the draft asks the user of each list it found,
-/// showing its two keys and an item holding both values, the proposal first: the key whose name says before (old,
-/// previous...; [stroom.ai.impl.tools.sample.NameValueLists#oldKeyByName]), else the first in the items' key order;
-/// the answer is kept in the build's record ([BuildRecords#rememberDraftChoice], as the time source is), so a
-/// redraft doesn't ask again, and `catalogue_event_types` checks the build's placements by it. Without forms, or a
-/// build, the proposal stands, with the draft's note telling the agent to check it and swap `old_key` and `new_key`.
-/// Keys given in a placement or a mapping entry win over both.
+/// Which value key of each old/new property-change list holds a property's value before the change: not settled by the
+/// items' key order alone (Microsoft 365 writes `NewValue` before `OldValue`, Graph `oldValue` before `newValue`). In a
+/// build, with forms, the draft asks the user of each list it found, showing its two keys and an item holding both
+/// values, the proposal first: the key whose name says before (old, previous...;
+/// [stroom.ai.impl.tools.sample.NameValueLists#oldKeyByName]), else the first in the items' key order; the answer is
+/// kept in the build's record ([BuildRecords#rememberDraftChoice], as the time source is), so a redraft doesn't ask
+/// again, and `catalogue_event_types` checks the build's placements by it. Without forms, or a build, the proposal
+/// stands, with the draft's note telling the agent to check it and swap `old_key` and `new_key`. Keys given in a
+/// placement or a mapping entry win over both.
 final class ChangeSides {
 
     /// The question asked of a list, its start (its list, keys and example follow).
@@ -144,8 +144,8 @@ final class ChangeSides {
             final Map<String, String> answers = new LinkedHashMap<>();
             answers.put(first + " holds the value before, " + second + " the value after", first);
             answers.put(second + " holds the value before, " + first + " the value after", second);
-            // The example item shown in Stroom AI's chat above the form, its message short (decided by the user
-            // 2026-12-17: form wording short, supporting detail in the chat before the form).
+            // The example item shown in Stroom AI's chat above the form, its message short (form wording short,
+            // supporting detail in the chat before the form).
             final String asked;
             if (list.get("example") == null) {
                 asked = question(list);
@@ -164,8 +164,8 @@ final class ChangeSides {
                     List.copyOf(answers.keySet()), prompt(list)).map(answers::get);
             if (chosen.isPresent()) {
                 answered.put(name, chosen.get());
-                // Kept as soon as it is given: a later list's detail shown first stops the call (decided by the user
-                // 2026-12-17: every form's detail shown first), and this answer isn't asked again.
+                // Kept as soon as it is given: a later list's detail shown first stops the call (every form's detail is
+                // shown first), and this answer isn't asked again.
                 keep(records, build, answered);
             }
         }

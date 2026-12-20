@@ -282,7 +282,7 @@ class TestStroomMcpServer {
 
     @Test
     void aCallsDefaultTimeZoneIsTheUsersStroomPreferenceReadAsThem() {
-        // Chat 197: the timeline was in UTC though the user's preference named their zone.
+        // Otherwise the timeline is in UTC though the user's preference names their zone.
         final List<UserRef> readAs = Collections.synchronizedList(new ArrayList<>());
         Mockito.when(preferencesService.fetch()).thenAnswer(invocation -> {
             readAs.add(currentUser);
@@ -437,8 +437,8 @@ class TestStroomMcpServer {
 
     @Test
     void noRequestOfAnyKindReachesAnotherUsersSession() throws Exception {
-        // Seen in review: only tools/* and resources/* were checked, so another user could answer a form, listen to
-        // the session's stream, or end it.
+        // Checking only tools/* and resources/* would let another user answer a form, listen to the session's stream,
+        // or end it.
         final String sessionId = rawSession();
         currentUser = BOB;
 
@@ -472,7 +472,7 @@ class TestStroomMcpServer {
 
             assertThat(server.sessionCount()).isZero();
             Mockito.verify(workspaces).delete(Mockito.any());
-            // Seen in review: the transport kept it, pinging and notifying it for ever.
+            // Otherwise the transport keeps it, pinging and notifying it for ever.
             assertThat(new TransportSessions(server.transport()).ids()).isEmpty();
             assertThatThrownBy(() -> client.callTool(new CallToolRequest("read_thing", Map.of())))
                     .hasMessageContaining("session with server terminated");
@@ -502,11 +502,11 @@ class TestStroomMcpServer {
 
     @Test
     void aSessionIsKeptWhenTheAnswerToOneOfItsCallsCantBeSent() throws Exception {
-        // Seen in eval case 36 on Haiku over Claude Code: a build_translation_xslt call ran past the client's time
-        // limit ("The operation timed out."), so the client gave up on that request, and the answer sent later
-        // failed. The transport (MCP SDK 2.0.1) then drops the whole session, though only that request's stream had
-        // gone; the client started a new session, with an empty workspace, and the next changes= was refused:
-        // "changes needs a mapping to apply to", the session's draft gone with the old one.
+        // A build_translation_xslt call that runs past the client's time limit ("The operation timed out."): the client
+        // gives up on that request, and the answer sent later fails. The transport (MCP SDK 2.0.1) then drops the whole
+        // session, though only that request's stream has gone; the client starts a new session, with an empty
+        // workspace, and the next changes= is refused: "changes needs a mapping to apply to", the session's draft gone
+        // with the old one.
         final TransportSessions transportSessions = new TransportSessions(server.transport());
         final String sessionId = rawSession();
         behaviours.put("slow_thing", context -> {
@@ -561,12 +561,11 @@ class TestStroomMcpServer {
 
     @Test
     void aSessionIsKeptWhenAFormCantBeSentToAClientThatGaveUpOnTheCall() throws Exception {
-        // Seen in eval case 36 on Haiku over Claude Code, after the fix above: a build_translation_xslt call worked
-        // for 61 s, past the client's limit of 60 s ("The operation timed out."), then asked the user a form. The
-        // form couldn't be sent on the request's stream, which the client had closed, so the transport (MCP SDK
-        // 2.0.1) dropped the whole session there and then, and never answered the form: the call waited for an
-        // answer that couldn't come, and the client's next request, answered 404, started a new session without
-        // the draft. The form is given up on at once, and the session kept.
+        // A build_translation_xslt call that works for 61 s, past the client's limit of 60 s ("The operation timed
+        // out."), then asks the user a form. The form can't be sent on the request's stream, which the client has
+        // closed, so the transport (MCP SDK 2.0.1) would drop the whole session there and then, and never answer the
+        // form: the call would wait for an answer that can't come, and the client's next request, answered 404, would
+        // start a new session without the draft. The form is given up on at once, and the session kept.
         final TransportSessions transportSessions = new TransportSessions(server.transport());
         final String sessionId = rawSession("{\"elicitation\":{}}");
         final CountDownLatch gaveUp = new CountDownLatch(1);
@@ -831,7 +830,7 @@ class TestStroomMcpServer {
 
     @Test
     void aCallIsWorkedOnByTheThreadServingItWithinATimeLimit() {
-        // Seen in review: calls ran on Reactor's shared boundedElastic pool, with no overall time limit.
+        // Not on Reactor's shared boundedElastic pool, with no overall time limit.
         final List<String> threads = Collections.synchronizedList(new ArrayList<>());
         final List<Optional<Duration>> limits = Collections.synchronizedList(new ArrayList<>());
         behaviours.put("slow_thing", context -> {
@@ -851,7 +850,7 @@ class TestStroomMcpServer {
 
     @Test
     void aHeavyCallGivesBackItsRunSlotWhileItAsksTheUser() {
-        // Seen in review: the slot was held while the call's form waited, up to 10 minutes.
+        // Otherwise the slot is held while the call's form waits, up to 10 minutes.
         final List<String> events = Collections.synchronizedList(new ArrayList<>());
         Mockito.when(runManager.takeToolCallSlot("alice")).thenAnswer(invocation -> {
             events.add("take");
@@ -875,7 +874,7 @@ class TestStroomMcpServer {
 
     @Test
     void sessionsAreToldOfAPolicyChangeOffTheThreadThatSavedIt() throws InterruptedException {
-        // Seen in review: every session was told on the saving thread, each waited for in turn.
+        // Otherwise every session is told on the saving thread, each waited for in turn.
         final ArgumentCaptor<Runnable> listener = ArgumentCaptor.forClass(Runnable.class);
         Mockito.verify(policies).addChangeListener(listener.capture());
         final List<List<Tool>> told = Collections.synchronizedList(new ArrayList<>());
@@ -1055,7 +1054,7 @@ class TestStroomMcpServer {
 
     @Test
     void theInstructionsKeepATaskListAndGoOnBetweenStages() {
-        // Seen in testing: Stroom AI's agent kept no task list and stopped at the end of each stage to report.
+        // Otherwise Stroom AI's agent keeps no task list and stops at the end of each stage to report.
         final String text = String.join(" ", StroomMcpServer.INSTRUCTIONS.split("\\s+"));
         assertThat(text)
                 .contains("With a task-list tool (Stroom AI: task_list), write the plan's steps into it")
@@ -1068,7 +1067,7 @@ class TestStroomMcpServer {
 
     @Test
     void theInstructionsSayAnEarlierSessionsFilesAreGone() {
-        // Seen in eval case 56: in a new session, the agent looked for a result an earlier session had saved.
+        // Otherwise, in a new session, the agent looks for a result an earlier session had saved.
         final String text = String.join(" ", StroomMcpServer.INSTRUCTIONS.split("\\s+"));
 
         assertThat(text).contains("A large result is saved to this session's workspace (a path under /outputs/)")
@@ -1077,8 +1076,8 @@ class TestStroomMcpServer {
 
     @Test
     void theInstructionsSayWhichWorkFitsWhatTheUserWants() {
-        // Seen in testing: a discovery index was never offered, and a table to look values up in was onboarded as
-        // events; with workflow prompts as the entry points, a user had to know which to pick.
+        // Otherwise a discovery index is never offered, and a table to look values up in is onboarded as events; with
+        // workflow prompts as the entry points, a user has to know which to pick.
         final String text = String.join(" ", StroomMcpServer.INSTRUCTIONS.split("\\s+"));
         assertThat(text)
                 .contains("Which work: what the user has and wants decides the path, before any tool.")
@@ -1095,8 +1094,8 @@ class TestStroomMcpServer {
 
     @Test
     void theInstructionsSendTheUsersDecisionsToTheClientsQuestionTool() {
-        // Asked for by the user: Stroom AI's agent has ask_user, but ended its answer with a "Questions for you"
-        // list, following the server's "ask the user" wording.
+        // Stroom AI's agent has ask_user, but could end its answer with a "Questions for you" list, following the
+        // server's "ask the user" wording.
         final String text = String.join(" ", StroomMcpServer.INSTRUCTIONS.split("\\s+"));
         assertThat(text)
                 .contains("a tool for asking the user questions (Stroom AI: ask_user), ask them with it, all in one "

@@ -156,8 +156,8 @@ class TestBuildTestIndexes {
 
     @Test
     void promotionGivesTheProductionIndexThePlansFieldsItLacks() {
-        // Seen in review: a working copy of an ordinary indexing pipeline, its plan adding a field, was written back
-        // with the production index lacking it, and production indexing dropped the field's values.
+        // A working copy of an ordinary indexing pipeline, its plan adding a field, must not be written back with the
+        // production index lacking it, or production indexing drops the field's values.
         Mockito.when(merged.elements()).thenReturn(Map.of("indexingFilter", "IndexingFilter"));
         Mockito.when(merged.properties()).thenReturn(Map.of(new ElementProperty("indexingFilter", "index"),
                 doc(TEST)));
@@ -192,8 +192,8 @@ class TestBuildTestIndexes {
 
     @Test
     void aPipelineNamingItsTestIndexAlreadyGivesItThePlansNewFieldsBeforeProcessing() {
-        // copy_pipeline points a copy at the build's test index at once (seen in an eval, case 61: without it the
-        // agent made test indexes of its own); a field its plan gains later reaches the test index when it processes.
+        // copy_pipeline points a copy at the build's test index at once (without it the agent makes test indexes of
+        // its own); a field its plan gains later reaches the test index when it processes.
         Mockito.when(guard.buildOf(new DocRef(PipelineDoc.TYPE, "p"))).thenReturn(Optional.of(BUILD));
         Mockito.when(guard.buildOf(new DocRef(LuceneIndexDoc.TYPE, TEST))).thenReturn(Optional.of(BUILD));
         Mockito.when(merged.elements()).thenReturn(Map.of("indexingFilter", "IndexingFilter"));

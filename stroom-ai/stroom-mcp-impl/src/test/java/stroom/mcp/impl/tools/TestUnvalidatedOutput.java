@@ -75,8 +75,8 @@ class TestUnvalidatedOutput {
 
     @Test
     void eventsNoSchemaFilterFollowsAreCheckedAsAnErrorOfTheTranslation() {
-        // Decided 2026-11-25: a hand-written pipeline with no schema filter writes invalid Events as they are, and
-        // stepping left them to check_events.
+        // A hand-written pipeline with no schema filter writes invalid Events as they are, and stepping left them to
+        // check_events.
         world.eventsWithoutSchemaFilter();
         world.eventsChecked(true);
         final UnvalidatedOutput check = world.stepping().unvalidatedOutput(world.stepping().load(SteppingWorld.UUID));
@@ -125,8 +125,8 @@ class TestUnvalidatedOutput {
 
     @Test
     void aSchemaFilterLeftUnlinkedChecksNothing() {
-        // Seen in the e2e test: a child layer relinking the translation past the template's schema filter leaves the
-        // filter in the pipeline, reached from nothing, and listed last in its chain.
+        // A child layer relinking the translation past the template's schema filter leaves the filter in the pipeline,
+        // reached from nothing, and listed last in its chain.
         world.pipeline(SteppingWorld.TEMPLATE, "Events", null, new PipelineDataBuilder()
                 .addElement(new PipelineElement("dsParser", "DSParser"))
                 .addElement(new PipelineElement("translationFilter", "XSLTFilter"))

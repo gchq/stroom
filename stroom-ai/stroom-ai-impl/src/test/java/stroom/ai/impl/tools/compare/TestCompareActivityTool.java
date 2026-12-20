@@ -227,8 +227,7 @@ class TestCompareActivityTool {
 
     @Test
     void ofIndexesOverTheSameIndicesOnlyTheWiderIsComparedTheOtherSaying() {
-        // e.g. an Exchange Online doc and a combined Email doc whose pattern covers Exchange's index (the user,
-        // 2026-11-28).
+        // e.g. an Exchange Online doc and a combined Email doc whose pattern covers Exchange's index.
         final DocRef narrower = new DocRef(ElasticIndexDoc.TYPE, "narrower-uuid", "Proxy part");
         Mockito.when(dataSourceAccess.listUsable()).thenReturn(List.of(narrower, CompareFixtures.PROXY));
         final ElasticIndexResolver resolver = Mockito.mock(ElasticIndexResolver.class);
@@ -445,7 +444,7 @@ class TestCompareActivityTool {
                 .contains("Alternatively: ")
                 .contains("**By month**")
                 .contains("To see what happened on the flagged days: activity_timeline on ")
-                // Where a follow-up asking how a finding was scored finds it, reading the turn again (case 128).
+                // Where a follow-up asking how a finding was scored finds it, reading the turn again.
                 .containsPattern("\nIf the user asks how a finding was scored: explain \\{\"feature\": \"[^\"]+\"} "
                                  + "\\(each finding's feature is in /outputs/compare/p1/[^)]+\\.csv\\), with no new "
                                  + "query\\.$");
@@ -823,8 +822,8 @@ class TestCompareActivityTool {
 
     @Test
     void aMessageSentInsteadOfThePeersFormComparesNothingAndIsReplied() {
-        // More active than the peer groups read in a call: the user is asked. Seen in chat 197 for another tool's
-        // form: not "Compared without peers, as the user chose", which they didn't.
+        // More active than the peer groups read in a call: the user is asked, not told "Compared without peers, as the
+        // user chose", which they didn't.
         IntStream.range(0, CompareActivityTool.MAX_PEOPLE).forEach(i -> fixtures.workdays("many" + i, WINDOW_FROM,
                 WINDOW_TO, 9, 10, date -> 1, date -> Map.of()));
         final Map<String, Object> arguments = arguments();
@@ -1156,7 +1155,7 @@ class TestCompareActivityTool {
 
     @Test
     void aDefaultIndexThatCouldntBeCheckedIsLeftOutUnnamed() {
-        // Decided by the user 2026-11-28: as the timeline does, not read with a note naming it.
+        // As the timeline does, not read with a note naming it.
         final DocRef unreachable = new DocRef(ElasticIndexDoc.TYPE, "far-uuid", "Far away");
         Mockito.when(dataSourceAccess.listUsable()).thenReturn(List.of(CompareFixtures.PROXY, unreachable));
         uncheckedIndexes.put(unreachable, "its cluster can't be reached");

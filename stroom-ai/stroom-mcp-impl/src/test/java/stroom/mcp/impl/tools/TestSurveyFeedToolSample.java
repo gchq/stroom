@@ -66,9 +66,9 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// survey_feed's sample for a build (decided by the user, 2026-12-03): asked on the build's first call (a number of
-/// streams spread over the feed's life, or the latest 24 hours, each with a recommended cap), named by the call
-/// instead, or cut to the most a sample reads; then kept in the build's record and read call by call.
+/// survey_feed's sample for a build: asked on the build's first call (a number of streams spread over the feed's life,
+/// or the latest 24 hours, each with a recommended cap), named by the call instead, or cut to the most a sample reads;
+/// then kept in the build's record and read call by call.
 class TestSurveyFeedToolSample {
 
     private static final String FEED = "ACME-VPN";
@@ -169,8 +169,8 @@ class TestSurveyFeedToolSample {
 
     @Test
     void inTheChatEachOptionsSizeAndTimeAreShownAboveAShortForm() {
-        // Decided by the user 2026-12-17: form wording short, the detail in the chat before the form (the 2026-12-17
-        // audit: about 550 characters of costs and rules in the form).
+        // Form wording short, the detail in the chat before the form (otherwise some 550 characters of costs and rules
+        // end up in the form).
         hourly(50);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", SurveySamples.STREAMS_OPTION))
                 .showingTables();
@@ -374,8 +374,8 @@ class TestSurveyFeedToolSample {
         assertThat(result).doesNotContainKey(SurveyFeedTool.SAMPLE);
     }
 
-    // Seen in user testing (2026-12-04): a call naming latest_hours=24 over 2,258 streams of 3 MB read toward the
-    // ceiling (1,000), not the recommended cap, after a form the named period needn't have asked.
+    // Otherwise a call naming latest_hours=24 over 2,258 streams of 3 MB reads toward the ceiling (1,000), not the
+    // recommended cap, after a form the named period needn't have asked.
     @Test
     void aPeriodNamedByTheCallReadsItsRecommendedCapUnasked() {
         day(2_258, "3000000", "time=2020-03-04T10:00:00Z action=login user=u#\n");
@@ -393,7 +393,7 @@ class TestSurveyFeedToolSample {
         assertThat(ids(result.get("streams_read"))).hasSize(500);
     }
 
-    // "100 streams over the last 24 hours" (user testing, 2026-12-04): refused before, a window taking no count.
+    // "100 streams over the last 24 hours": otherwise refused, a window taking no count.
     @Test
     void aPeriodWithAStreamCountReadsThatManySpreadOverIt() {
         day(2_258, "3000000", "time=2020-03-04T10:00:00Z action=login user=u#\n");
@@ -422,7 +422,7 @@ class TestSurveyFeedToolSample {
         assertThat(result.text()).contains("without max_streams outside a build");
     }
 
-    // Seen in user testing (2026-12-04): a later max_streams silently took the place of the window's sample.
+    // Otherwise a later max_streams silently takes the place of the window's sample.
     @Test
     void aLaterCallKeepsTheSampleAndAnotherNamedOneTakesItsPlaceSaid() {
         hourly(50);
@@ -448,15 +448,15 @@ class TestSurveyFeedToolSample {
                 .containsEntry(SurveySamples.COUNT, 30);
     }
 
-    // Seen in user testing (2026-12-04): the source type candidates of a 24-hour sample were read from its 5 oldest
-    // streams, said "spread over the feed's life".
+    // Otherwise the source type candidates of a 24-hour sample are read from its 5 oldest streams, said "spread over
+    // the feed's life".
     @Test
     void theSourceCandidatesOfAPeriodAreReadSpreadOverIt() {
         hourly(50);
         metas.forEach(meta -> Mockito.when(streamReader.readHead(eq(meta.getId()), anyInt(), anyInt()))
                 .thenReturn(new StreamReader.RawHead(aggregated(meta.getId()), false, 1)));
-        // Decided by the user (2026-12-04): as many streams as 5% of the sample's budget holds (1 MB of 20 MB, at
-        // 100 KB a head: 10), not a fixed 5; the form says its values are an indication only.
+        // As many streams as 5% of the sample's budget holds (1 MB of 20 MB, at 100 KB a head: 10), not a fixed 5; the
+        // form says its values are an indication only.
         sampling(20, 1_000);
         Mockito.when(streamReader.partSize(anyLong(), eq(0))).thenReturn(100_000L);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "none"));
@@ -505,8 +505,8 @@ class TestSurveyFeedToolSample {
     }
 
     // The sample isn't covered while a stream of it is left (here, one still being written), until the user stops it
-    // early: kept with the sample, it stands whatever is read after (repro 2026-12-04: reading on, or a stream
-    // deleted, dropped the go-ahead).
+    // early: kept with the sample, it stands whatever is read after (otherwise reading on, or a stream deleted, drops
+    // the go-ahead).
     @Test
     void aSampleWithAStreamLeftIsNotCoveredUntilTheUserStopsItEarly() {
         hourly(15);
@@ -538,8 +538,8 @@ class TestSurveyFeedToolSample {
         assertThat(later).containsEntry("saturated", true);
     }
 
-    // Decided by the user (2026-12-04): a sample stream a call's time cut short stays to read for the gate, and the
-    // next call reads it again; read to the survey's depth, it counts.
+    // A sample stream a call's time cut short stays to read for the gate, and the next call reads it again; read to the
+    // survey's depth, it counts.
     @Test
     void aStreamCutShortByTheCallsTimeIsReadAgainAndCountsOnceReadToTheDepth() {
         hourly(3);
@@ -562,8 +562,8 @@ class TestSurveyFeedToolSample {
         assertThat(surveyState(again)).doesNotContainKey(SurveyDoc.CUT_SHORT);
     }
 
-    // Decided by the user (2026-12-04): a cut stream stays to read only while calls make progress on it; after two
-    // calls with none it is read as far as a call can, said, and no longer holds the gate shut.
+    // A cut stream stays to read only while calls make progress on it; after two calls with none it is read as far as a
+    // call can, said, and no longer holds the gate shut.
     @Test
     void aStreamNoCallReadsFurtherOfIsReadAsFarAsACallCanAndOpensTheGate() {
         hourly(3);
@@ -601,9 +601,9 @@ class TestSurveyFeedToolSample {
         });
     }
 
-    // Decided by the user (2026-12-04): once the user confirms the source type field, the census reads the field of
-    // every record of the whole sample (no shapes, kinds or profiles), counting each value's records and streams; a
-    // value in one stream's records only (here, its last) is found and flagged rare. The source types step comes next.
+    // Once the user confirms the source type field, the census reads the field of every record of the whole sample (no
+    // shapes, kinds or profiles), counting each value's records and streams; a value in one stream's records only
+    // (here, its last) is found and flagged rare. The source types step comes next.
     @Test
     void theSourceTypeCensusReadsTheFieldOfTheWholeSampleBeforeAnythingElse() {
         hourly(6);
@@ -640,8 +640,8 @@ class TestSurveyFeedToolSample {
                 .containsEntry(SourceTypeCensus.NOT_PROFILED, 0L);
         assertThat(JsonValues.maps(map(map(map(state.get(SurveyDoc.CENSUS)).get("values")).get("rare"))
                 .get("locations"))).containsExactly(Map.of("stream", 4L, "part", 0L, "record", 40L));
-        // Profiled before the group is chosen (decided by the user, 2026-12-04): the candidates' values from their
-        // heads, the rare one from its located record; marked so the group's survey replaces them.
+        // Profiled before the group is chosen: the candidates' values from their heads, the rare one from its located
+        // record; marked so the group's survey replaces them.
         final Map<String, Object> sources = map(state.get("source_types"));
         assertThat(sources).containsEntry("field", "src").containsEntry(SourceTypeProfiles.BEFORE_GROUP, true);
         assertThat(map(sources.get("values"))).containsKeys("vpn", "proxy", "rare");
@@ -656,9 +656,8 @@ class TestSurveyFeedToolSample {
         Mockito.verify(streamReader, Mockito.never()).readHead(anyLong(), anyInt(), anyInt());
     }
 
-    // Decided by the user (2026-12-04): an aggregated feed the user chooses to translate whole is surveyed with no
-    // source type scope once the census is done (in the same call), every record of the sample read; values never
-    // seen go to the catch-all in processing.
+    // An aggregated feed the user chooses to translate whole is surveyed with no source type scope once the census is
+    // done (in the same call), every record of the sample read; values never seen go to the catch-all in processing.
     @Test
     void aFeedChosenWholeIsSurveyedWithNoScopeOnceTheCensusIsDone() {
         hourly(3);
@@ -678,9 +677,8 @@ class TestSurveyFeedToolSample {
         assertThat(SourceTypeCensus.holdsSurveyBack(state)).isFalse();
     }
 
-    // Decided by the user (2026-12-07; seen in external testing): another source type field given once every
-    // stream of the sample was read surveys the sample again under it, its census first, and says so; the same
-    // field given again (in another spelling) changes nothing.
+    // Another source type field given once every stream of the sample was read surveys the sample again under it, its
+    // census first, and says so; the same field given again (in another spelling) changes nothing.
     @Test
     void anotherSourceTypeFieldAfterTheSampleIsAllReadSurveysTheSampleAgainUnderIt() {
         hourly(3);

@@ -37,10 +37,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/// The mapping a pipeline's own XSLT was generated from, kept with the XSLT (read by [KeptMapping]). Where the
-/// pipeline runs several XSLTs of its own, they are read in the order of their stages ([XsltStages], decided with
-/// the user 2026-11-25): the translation's first, then the indexing XSLT's, then any other's, so a pre-processor
-/// before the translation, or a decorator after it, is never taken for it.
+/// The mapping a pipeline's own XSLT was generated from, kept with the XSLT (read by [KeptMapping]). Where the pipeline
+/// runs several XSLTs of its own, they are read in the order of their stages ([XsltStages]): the translation's first,
+/// then the indexing XSLT's, then any other's, so a pre-processor before the translation, or a decorator after it, is
+/// never taken for it.
 class KeptMappings {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(KeptMappings.class);

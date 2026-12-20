@@ -165,8 +165,8 @@ class TestExtractionActions {
             assertThat(property.getValue().getEntity().getUuid()).isEqualTo("x1");
         });
         assertThat(written.pipeline().getUuid()).isEqualTo("p1");
-        // Tagged as an extraction pipeline, as the pipeline pickers list only those (seen in testing: a column's new
-        // extraction pipeline didn't show in the table's settings).
+        // Tagged as an extraction pipeline, as the pipeline pickers list only those (otherwise a column's new
+        // extraction pipeline doesn't show in the table's settings).
         Mockito.verify(explorerService).addTags(List.of(written.pipeline()), Set.of("extraction"));
         // The table: its extraction pipeline set (which turns extraction on), and a column for the new field.
         @SuppressWarnings("unchecked") final List<Map<String, Object>> changes =

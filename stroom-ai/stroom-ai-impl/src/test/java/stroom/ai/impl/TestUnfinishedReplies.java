@@ -26,7 +26,7 @@ class TestUnfinishedReplies {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            // Seen in testing.
+            // Replies that announce a next step and stop.
             "There are 779 pipelines total. I need to examine their structures to find which ones have tee (fork) "
             + "elements. Let me use the pipeline tool to look at their structures.",
             "Let me check the generated XSLT:",
@@ -35,7 +35,7 @@ class TestUnfinishedReplies {
             "I’m going to reprocess the streams now.",
             "Okay, let me look at the Connect events…",
             "Time to step the sample again.",
-            // Seen in testing: the run ended there, and the user had to say "continue".
+            // A run ending here leaves the user to say "continue".
             "Processed clean: input 12 -> Events stream 13, no Error stream. Now validating the Events",
             "Next: indexing the Events.",
             "Next up: the index template.",

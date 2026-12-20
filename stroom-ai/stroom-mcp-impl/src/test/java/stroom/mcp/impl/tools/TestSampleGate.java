@@ -31,9 +31,9 @@ import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The processing gate of a build's survey sample (decided by the user, 2026-12-04): its streams read as sampled,
-/// or the sample stopped early by the user. Repro 2026-12-04 (TestRepro1204SurveyGate): the go-ahead was dropped by
-/// reading on and by deleting a surveyed stream, and read-in-part streams were never read whole.
+/// The processing gate of a build's survey sample: its streams read as sampled, or the sample stopped early by the
+/// user. The go-ahead is not dropped by reading on or by deleting a surveyed stream, and read-in-part streams are read
+/// whole.
 class TestSampleGate {
 
     private static final SurveySamples.Kept SAMPLE = SurveySamples.Kept.of(Map.of(
@@ -122,8 +122,7 @@ class TestSampleGate {
                 "stream(s) [4] unreadable");
     }
 
-    // Decided by the user (2026-12-04): a stream a call's time cut short stays to read until a later call reads it to
-    // the survey's depth.
+    // A stream a call's time cut short stays to read until a later call reads it to the survey's depth.
     @Test
     void aStreamCutShortByACallsTimeKeepsItShutUntilReadAgain() {
         final Map<String, Object> state = state(List.of(1L, 2L, 3L, 4L, 5L));
@@ -141,8 +140,8 @@ class TestSampleGate {
         assertThat(SampleGate.progress(SAMPLE, List.of(state, state(List.of(5L))), live(1, 5)).open()).isTrue();
     }
 
-    // Decided by the user (2026-12-04): after calls in a row read no further of it, a cut stream is read as far as a
-    // call can: said with how far, and not holding the gate shut.
+    // After calls in a row read no further of it, a cut stream is read as far as a call can: said with how far, and not
+    // holding the gate shut.
     @Test
     void aStreamReadAsFarAsACallCanIsSaidButDoesNotShutIt() {
         final Map<String, Object> state = state(List.of(1L, 2L, 3L, 4L, 5L));
@@ -157,8 +156,7 @@ class TestSampleGate {
                                                  + "as a call can");
     }
 
-    // Decided by the user (2026-12-04): find= reads for one source type, outside the sample or in it, and changes
-    // neither the sample nor its gate.
+    // find= reads for one source type, outside the sample or in it, and changes neither the sample nor its gate.
     @Test
     void aStreamFindReadForOneSourceTypeIsNotReadAsSampledForTheGroup() {
         final Map<String, Object> state = state(List.of(1L, 2L, 3L, 4L, 5L));

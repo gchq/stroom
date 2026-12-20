@@ -53,7 +53,7 @@ class TestSessionWorkspace {
 
     @Test
     void twoCallsInTheSameSecondGetDifferentPaths() {
-        // Seen in eval case 72: two parallel run_stroomql calls both wrote query-20261121-004949.md.
+        // Two parallel run_stroomql calls must not both write query-20261121-004949.md.
         final ChatWorkspace chatWorkspace = workspaceWith(Set.of());
         final int chatId = CHAT_IDS.incrementAndGet();
         // Each tool call has its own SessionWorkspace.

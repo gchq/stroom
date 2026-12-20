@@ -25,9 +25,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// An aggregated feed's shared Generator names no source type (decided by the user 2026-11-23): a Generator naming
-/// the registry's source types is told by their names, in any case or spacing, and the feed's own proposed without
-/// them.
+/// An aggregated feed's shared Generator names no source type: a Generator naming the registry's source types is told
+/// by their names, in any case or spacing, and the feed's own proposed without them.
 class TestFeedGenerators {
 
     private static final String FEED = "Azure-Audit-V1.0-EVENTS";
@@ -36,7 +35,7 @@ class TestFeedGenerators {
 
     @Test
     void aGeneratorNamingSourceTypesIsToldAndTheFeedsProposedWithoutThem() {
-        // Seen in chat 188: the first group's source name became the shared module's Generator.
+        // Otherwise the first group's source name becomes the shared module's Generator.
         final String generator = "Microsoft 365 audit (Exchange Online and Teams)";
 
         assertThat(FeedGenerators.named(generator, NAMES, FEED)).containsExactly("ExchangeOnline", "MicrosoftTeams");

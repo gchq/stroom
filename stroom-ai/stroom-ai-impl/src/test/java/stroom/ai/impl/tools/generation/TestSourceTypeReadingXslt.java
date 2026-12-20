@@ -35,9 +35,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /// A source type group over XML records reads each record's source type field as the survey names and reads it
 /// ([RecordSplitter]'s XML records: a leaf by its local name, an attribute as `Element@name`, the last in document
-/// order), wherever it sits below the record. Found in eval 137 (2026-12-02): the survey and the registry took
-/// Windows events' `Channel` (under `System`), the group's XSLT read `$record/Channel`, and every record was passed
-/// over as of no source type.
+/// order), wherever it sits below the record. Otherwise, where the survey and the registry take Windows events'
+/// `Channel` (under `System`) and the group's XSLT reads `$record/Channel`, every record is passed over as of no source
+/// type.
 class TestSourceTypeReadingXslt extends XsltRuns {
 
     private static final String COMMON_HREF = "uuid='c0000000-0000-0000-0000-000000000003', name='Xml common'";

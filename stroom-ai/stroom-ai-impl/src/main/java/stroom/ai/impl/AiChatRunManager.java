@@ -398,9 +398,9 @@ public class AiChatRunManager {
             runDao.compareAndSetStatus(run.getId(), ACTIVE, AiChatRunStatus.FAILED, null,
                     NullSafe.nonBlankStringElse(e.getMessage(), e.toString()));
         } catch (final Error e) {
-            // E.g. a class Stroom can't load (seen: its jar rewritten under the running node). The run fails, saying
-            // why, rather than being left for its heartbeats to stop and taken for one whose node has. The error
-            // goes on up, as one the JVM may not recover from.
+            // E.g. a class Stroom can't load (its jar rewritten under the running node). The run fails, saying why,
+            // rather than being left for its heartbeats to stop and taken for one whose node has. The error goes on up,
+            // as one the JVM may not recover from.
             LOGGER.error(() -> "Run " + run.getId() + " for chat " + run.getChatId() + " failed", e);
             runDao.compareAndSetStatus(run.getId(), ACTIVE, AiChatRunStatus.FAILED, null, e.toString());
             throw e;
@@ -408,7 +408,7 @@ public class AiChatRunManager {
             // Anything the user sent that the run didn't pick up stays in the conversation, as sent, for the model to
             // see on the chat's next run, rather than being shown as waiting forever. A run that stopped to wait for
             // the user leaves it for the listener told below: sent as it stopped, it may be the user's reply to what
-            // the run stopped for (seen: a message typed as a form was shown was left unread, the form unanswered).
+            // the run stopped for (otherwise a message typed as a form was shown is left unread, the form unanswered).
             if (!waitingForUser) {
                 aiDao.changeMessageTypes(run.getChatId(), QUEUED_STEERS, AiMessageType.STEER_MESSAGE);
             }

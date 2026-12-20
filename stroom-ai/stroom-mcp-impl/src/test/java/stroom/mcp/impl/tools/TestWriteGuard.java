@@ -70,8 +70,8 @@ class TestWriteGuard {
                 WriteGuard.GENERATED).docRef();
         assertThatThrownBy(() -> guard.checkManaged(SESSION, generatedOnly))
                 .isInstanceOf(ToolRefusal.class)
-                // A new version, not a working copy (decided by the user, 2026-11-17): copy_pipeline refuses
-                // working_copy=true, so the hint must not send the agent there.
+                // A new version, not a working copy: copy_pipeline refuses working_copy=true, so the hint must not send
+                // the agent there.
                 .hasMessage("XSLT 'ACME-VPN-Events-V1.0' was not created by this server. Make a new version of "
                             + "its pipeline in a build (copy_pipeline, which copies the code it runs) and change "
                             + "that instead; promote_build puts it beside the original after approval.");
@@ -167,8 +167,8 @@ class TestWriteGuard {
 
     @Test
     void twoDocsMadeOneAfterTheOtherShareOneBuildFolder() {
-        // Seen in the translation suite: copy_pipeline made a pipeline and its XSLT in a new build, and the second
-        // doc made a twin folder of the same name.
+        // Where copy_pipeline makes a pipeline and its XSLT in a new build, the second doc must not make a twin folder
+        // of the same name.
         world.folder(WORKSPACE);
         guard.create(PipelineDoc.TYPE, "ACME-Events-WORKING", "acme-fix", null, false, null);
         guard.create(XsltDoc.TYPE, "ACME-Events-WORKING", "acme-fix", null, false, null);
@@ -315,7 +315,7 @@ class TestWriteGuard {
 
     @Test
     void aNameTheBuildAlreadyHasIsNotCreatedAgain() {
-        // Seen: after Copilot summarised a long conversation, the agent created the same indexing pipeline twice.
+        // After a client summarises a long conversation, the agent must not create the same indexing pipeline twice.
         world.inBuild("b1", PipelineDoc.TYPE, "Firewall Indexing", "p1");
         assertThatThrownBy(() -> guard.create(PipelineDoc.TYPE, "Firewall Indexing", "b1", null, false, null))
                 .hasMessage("A Pipeline named 'Firewall Indexing' is already in build b1 (uuid p1): carry on with "

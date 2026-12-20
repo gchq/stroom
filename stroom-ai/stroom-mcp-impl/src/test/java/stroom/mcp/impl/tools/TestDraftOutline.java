@@ -42,9 +42,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 
-/// A draft too large for a client to take whole is saved to the workspace, and its result gives the mapping's
-/// outline: seen in eval cases 35, 36 and 56 on Haiku, drafts of 74,000 to 168,000 characters past Claude Code's
-/// limit, so the agent never saw them and wrote mappings of its own.
+/// A draft too large for a client to take whole is saved to the workspace, and its result gives the mapping's outline:
+/// drafts of 74,000 to 168,000 characters are past Claude Code's limit, so the agent would otherwise never see them and
+/// write mappings of its own.
 class TestDraftOutline {
 
     // A draft past it only by its long Description, which the outline cuts.
@@ -77,8 +77,8 @@ class TestDraftOutline {
 
     @Test
     void theRulesFillNeverPutsADraftThatFitsWithoutItIntoOutline() {
-        // Seen in the e2e tests (2026-12-12): a draft put past the limit by its rule_fill alone had its mapping
-        // outlined. The fill is cut instead: examples first, then the last rules counted.
+        // A draft put past the limit by its rule_fill alone doesn't have its mapping outlined. The fill is cut instead:
+        // examples first, then the last rules counted.
         final ChatWorkspace chats = Mockito.mock(ChatWorkspace.class);
         final Map<String, Object> result = drafted();
         final int whole = JsonUtil.writeValueAsString(result, false).length();
@@ -142,8 +142,8 @@ class TestDraftOutline {
 
     @Test
     void theOutlineListsEachEventTypeByTheNameEventTypesTakesBeforeItsRules() {
-        // Decided by the user 2026-12-15: the outline names each event type as event_types= takes it, with its
-        // rules and Data counted, so a type's rules are asked for by name, not dug out of the saved file.
+        // The outline names each event type as event_types= takes it, with its rules and Data counted, so a type's
+        // rules are asked for by name, not dug out of the saved file.
         final ChatWorkspace chats = Mockito.mock(ChatWorkspace.class);
         Mockito.when(chats.write(anyInt(), any(WorkspacePath.class), anyString(), any())).thenReturn(7);
         final Map<String, Object> result = largeDraft();
@@ -182,8 +182,8 @@ class TestDraftOutline {
 
     @Test
     void anOutlinedDraftWaitingForEventSourceSuggestionsKeepsTheAskAndTheRedraftNext() {
-        // Decided by the user 2026-12-15 (seen in chat 222): while the agent's suggestions are wanted, next is the
-        // redraft and the note says never to ask the user the values; outlined, both are kept.
+        // While the agent's suggestions are wanted, next is the redraft and the note says never to ask the user the
+        // values; outlined, both are kept.
         final ChatWorkspace chats = Mockito.mock(ChatWorkspace.class);
         Mockito.when(chats.write(anyInt(), any(WorkspacePath.class), anyString(), any())).thenReturn(7);
         final List<Map<String, Object>> rules = new ArrayList<>();
@@ -311,8 +311,8 @@ class TestDraftOutline {
 
     @Test
     void aDraftStillTooLargeOnceOutlinedHasItsOtherPartsOutlinedAndSavedWhole() {
-        // Seen in eval case 68 (300 event types): 58,000 characters outlined, the source notes, the notes and
-        // data_placement each some 15,000, listing every event type.
+        // 300 event types: otherwise 58,000 characters outlined, the source notes, the notes and data_placement each
+        // some 15,000, listing every event type.
         final ChatWorkspace chats = TestLargeResults.writable();
         final Map<String, Object> result = new LinkedHashMap<>();
         final List<Map<String, Object>> rules = new ArrayList<>();
@@ -351,7 +351,7 @@ class TestDraftOutline {
                                                                              + "EventSource/System/Name and "
                                                                              + "Environment.");
         assertThat((String) ((Map<?, ?>) result.get("source_notes")).get("events")).startsWith("300: ");
-        // Cut further since the outline lists each event type (2026-12-15): event_types= gives a type's whole.
+        // Cut further since the outline lists each event type: event_types= gives a type's whole.
         assertThat(JsonValues.maps(((Map<?, ?>) result.get("data_placement")).get("rules"))).containsExactly(
                 Map.of("rules", List.of("process_code0", "process_code1", "process_code2",
                                 "(7 more in the saved file: whole_result says where)"), "more_rules", 290,
@@ -368,7 +368,7 @@ class TestDraftOutline {
 
     @Test
     void theChatsStubOfALargeDraftCarriesItsNotesAndItsOutline() {
-        // Seen in chat 183: a 61 KB draft stubbed with its first 30 lines, its notes read with jq.
+        // A 61 KB draft would otherwise be stubbed with its first 30 lines, its notes read with jq.
         final ChatWorkspace chats = TestLargeResults.writable();
         final Map<String, Object> result = largeDraft();
         final Map<String, Object> before = JsonValues.deepCopy(result);
@@ -398,8 +398,8 @@ class TestDraftOutline {
 
     @Test
     void theChatsStubOfALargeDraftCarriesItsSchemaCheckOnce() {
-        // Seen in chats 184 to 186: the schema check's problems, unfilled and warnings read from the saved draft 17
-        // times, as only the draft's top-level problems were among the parts given in full.
+        // The schema check's problems, unfilled and warnings are given in full: otherwise they are read from the saved
+        // draft again and again, as only the draft's top-level problems were among the parts given in full.
         final ChatWorkspace chats = TestLargeResults.writable();
         final Map<String, Object> result = largeDraft();
         final List<String> problems = new ArrayList<>();
@@ -439,9 +439,9 @@ class TestDraftOutline {
 
     @Test
     void aDraftTooLargeToShowWholeStillListsEveryMetaHeader() {
-        // Seen in chat 236 (an aggregated feed's parts carrying 7 stream meta headers): a 69K draft outlined, its
-        // meta_headers cut to the first 3, so the agent matched only those and Organisation was never asked. Decided
-        // by the user 2026-12-17: never cut; a header of very many values lists its commonest.
+        // An aggregated feed's parts carrying 7 stream meta headers, in a 69K draft outlined: its meta_headers are
+        // never cut (cut to the first 3, the agent matched only those and Organisation was never asked); a header of
+        // very many values lists its commonest.
         final ChatWorkspace chats = TestLargeResults.writable();
         final Map<String, Object> result = new LinkedHashMap<>();
         final List<Map<String, Object>> rules = new ArrayList<>();
@@ -493,7 +493,7 @@ class TestDraftOutline {
         assertThat(JsonValues.maps(result.get("meta_headers"))).isEqualTo(metaHeaders());
     }
 
-    // Chat 236's seven headers, as meta_headers gives them; Location of 40 values, one a part.
+    // An aggregated feed's seven headers, as meta_headers gives them; Location of 40 values, one a part.
     private static List<Map<String, Object>> metaHeaders() {
         final List<Map<String, Object>> out = new ArrayList<>();
         for (final String name : List.of("SecurityDomain", "Version", "SecurityClassification", "Environment",
@@ -519,7 +519,7 @@ class TestDraftOutline {
         assertThat(result).containsKey("mapping").doesNotContainKey("mapping_outline");
     }
 
-    // A draft of 60 event types, its notes long, as chat 183's was (61 KB).
+    // A draft of 60 event types, its notes long (61 KB).
     private static Map<String, Object> largeDraft() {
         final List<Map<String, Object>> rules = new ArrayList<>();
         final List<String> notes = new ArrayList<>();

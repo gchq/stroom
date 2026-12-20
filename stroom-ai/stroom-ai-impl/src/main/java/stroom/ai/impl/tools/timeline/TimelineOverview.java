@@ -33,12 +33,11 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 
-/// A long period's events by aggregation, before any is read (decided with the user 2026-11-25): first each source's
-/// events of the user in the period, counted (with the first and last) in one aggregate; where they are more than a
-/// timeline reads (the events cap), no event is read: the period is given a day at a time instead (events per day by
-/// source, and by type where the index holds one, and the active days), for the user, or the calling model, to pick
-/// days to read in detail. Elasticsearch counts them as the user; the days are in the user's zone (the query's
-/// `time_zone`).
+/// A long period's events by aggregation, before any is read: first each source's events of the user in the period,
+/// counted (with the first and last) in one aggregate; where they are more than a timeline reads (the events cap), no
+/// event is read: the period is given a day at a time instead (events per day by source, and by type where the index
+/// holds one, and the active days), for the user, or the calling model, to pick days to read in detail. Elasticsearch
+/// counts them as the user; the days are in the user's zone (the query's `time_zone`).
 final class TimelineOverview {
 
     /// The most days an overview gives per source.

@@ -36,14 +36,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntFunction;
 
-/// The lanes of a timeline's spans view, as the user chooses them (decided by the user 2026-11-27): by `host` (the
-/// default) or `source` as before; by `account` (the logon account: the person's own and each linked one, across
-/// hosts; a source read by person id by its account field, [#logonAccounts]); `combined`
-/// (one lane, each bar's label naming its host, source and account); a pair of those or of fields (e.g.
-/// `host+account`); or any field: an indexed field (fetched in the one scan, as kept fields are) or an Events XML
-/// value by its path below `Event` (e.g. `EventSource/Device/IPAddress`, read from each event's XML within the cap,
-/// and only once the user agrees). The levels view keeps `day` and `theme` only (`activity` read as `theme`, as an
-/// older Stroom named it).
+/// The lanes of a timeline's spans view, as the user chooses them: by `host` (the default) or `source` as before; by
+/// `account` (the logon account: the person's own and each linked one, across hosts; a source read by person id by its
+/// account field, [#logonAccounts]); `combined` (one lane, each bar's label naming its host, source and account); a
+/// pair of those or of fields (e.g. `host+account`); or any field: an indexed field (fetched in the one scan, as kept
+/// fields are) or an Events XML value by its path below `Event` (e.g. `EventSource/Device/IPAddress`, read from each
+/// event's XML within the cap, and only once the user agrees). The levels view keeps `day` and `theme` only (`activity`
+/// read as `theme`, as an older Stroom named it).
 ///
 /// The spans are worked out as before (by host); the lanes are what each span is drawn in, from its own events: one
 /// value where its events share it, else its values joined (` + `, the most frequent first), so a span is never
@@ -226,11 +225,11 @@ final class TimelineLanes {
                 NullSafe.map(multi));
     }
 
-    /// Each event's account as lanes by account show it (decided by the user 2026-11-28): the logon account. An event
-    /// of a source read by logon id has the account it was matched on (as `accountOf` gives it); one of a source read
-    /// by person id has its value of the source's account field ([Source#accountField], e.g. `user.name`), so the
-    /// person's own and each other account carrying the person id is a lane of its own; the person id where the
-    /// source has no account field or the event no value of it.
+    /// Each event's account as lanes by account show it: the logon account. An event of a source read by logon id has
+    /// the account it was matched on (as `accountOf` gives it); one of a source read by person id has its value of the
+    /// source's account field ([Source#accountField], e.g. `user.name`), so the person's own and each other account
+    /// carrying the person id is a lane of its own; the person id where the source has no account field or the event no
+    /// value of it.
     ///
     /// @param events    The timeline's events.
     /// @param accountOf Each event's account, by event id: the value its user (or person) field was matched on.
@@ -285,8 +284,8 @@ final class TimelineLanes {
     }
 
     /// The lanes a span is drawn in: its one lane ([#lane]); or, where the lanes are by a field some event holds
-    /// several values of (decided by the user 2026-11-27), one lane per value its events hold (the most frequent
-    /// first), so an email to two recipients is drawn in each recipient's lane.
+    /// several values of, one lane per value its events hold (the most frequent first), so an email to two recipients
+    /// is drawn in each recipient's lane.
     ///
     /// @param choice     The lanes chosen, or null for by host.
     /// @param span       A span of the person's own activity.

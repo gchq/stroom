@@ -73,15 +73,15 @@ import java.util.stream.Stream;
 /// `StreamId:EventId`, empty where it has none), for the chat's chart to open them.
 final class TimelineTables {
 
-    /// The column of how many events fell during a period's time (decided by the user 2026-11-29: its bar's
-    /// tooltip says so, as a link to them, where its `events` are the two it starts and ends at).
+    /// The column of how many events fell during a period's time (its bar's tooltip says so, as a link to them, where
+    /// its `events` are the two it starts and ends at).
     static final String DURING = "events_during";
     /// How a theme's piece was made where the levels are in a lane a host ([Cut#HOST]): it holds only its host's
     /// (else source's) members and events, as its events dialog lists them ([SpanEvents]).
     static final String BY_HOST_HOW = "characterisation, by host";
-    /// The column of what was done in a level's row (decided by the user 2026-11-29, for the chat's chart's "By
+    /// The column of what was done in a level's row (for the chat's chart's "By
     /// action" colours): a theme's or task's the model named the action it picked with its name from its events'
-    /// (every piece or part of it alike; decided by the user 2026-11-30), a run's event's action, any other row's
+    /// (every piece or part of it alike), a run's event's action, any other row's
     /// its events' commonest ([EventLabels#leadAction]), as their labels show it; empty for a row of no events known.
     static final String ACTION = "action";
     /// The columns of `spans.csv`, each row's `start_detail` and `end_detail` the labels of the events it starts and
@@ -532,7 +532,7 @@ final class TimelineTables {
     }
 
     // The rows of each activity made of loose items alone (messages, commands: in no span of it), so it has a bar
-    // and a level-1 row as one of spans has, its runs' parent (found building eval case 115, 2026-11-27): its items
+    // and a level-1 row as one of spans has, its runs' parent: its items
     // following each other within the idle cap make one interval, from the first's time to the last's, split at
     // the cut; its evidence the activity's, else its first items' text.
     private static List<ActivityRow> looseRows(final Set<String> withSpans,
@@ -608,9 +608,9 @@ final class TimelineTables {
     }
 
     // A marker for each span of an activity's minor part ([Activity#minorParts()]), where it happened, named
-    // "<artifact>, in <activity>", so what doesn't shape the activity's name stays in view on its chart (asked for by
-    // the user, 2026-11-26; seen in chat 197: a 6-second archive inside seven hours of build work, its bar too short
-    // to be drawn). A span is a part's where its label names the part's artifact.
+    // "<artifact>, in <activity>", so what doesn't shape the activity's name stays in view on its chart (e.g. a
+    // 6-second archive inside seven hours of build work, its bar too short to be drawn). A span is a part's where its
+    // label names the part's artifact.
     private static List<ActivityRow> minorMarkers(final Map<String, List<Span>> byActivity,
                                                   final Characterised characterised,
                                                   final Map<String, String> labels,
@@ -669,8 +669,8 @@ final class TimelineTables {
     // Every level's rows of the levels view: the themes and period bands (1), the tasks (thematic spans and
     // runs, 2), the activities (the finest spans and the runs' events, 3), each naming its parent and how many
     // events it holds (as its events dialog lists them, [SpanEvents]); each within its parent, of its parent's
-    // theme, and cut where the themes are (an activity crossing midnight in day rows a piece each day, decided by the
-    // user 2026-11-30), as the invariants audit of 2026-11-30 found they weren't ([TimelineInvariants]).
+    // theme, and cut where the themes are (an activity crossing midnight in day rows a piece each day)
+    // ([TimelineInvariants]).
     private static List<List<String>> levelRows(final TimelineRun run,
                                                 final List<ActivityRow> rolledUp,
                                                 final Membership membership,
@@ -684,8 +684,8 @@ final class TimelineTables {
         final Map<String, String> reasons = new HashMap<>();
         NullSafe.list(NullSafe.get(run.characterised(), Characterised::activities)).forEach(activity ->
                 NullSafe.consume(activity.reason(), reason -> reasons.put(activity.id(), reason)));
-        // The action the model picked for each theme it named, which its every piece takes (decided by the user
-        // 2026-11-30); a theme code labelled keeps its pieces' commonest.
+        // The action the model picked for each theme it named, which its every piece takes; a theme code labelled keeps
+        // its pieces' commonest.
         final Map<String, String> picked = pickedActions(run.characterised());
         final Pieces pieces = Pieces.of(rolledUp, cut.byHost());
         // Each theme's events, as events.csv's theme column has them, for its pieces' counts.
@@ -705,8 +705,8 @@ final class TimelineTables {
             }
             // A period's its start and end events; a minor part's marker its span's; a theme's piece its theme's
             // events in its time (the theme's own, its loose items' too, not another's in its spans), as its
-            // events dialog lists them (found in the invariants audit of 2026-11-30: a piece counted every event
-            // of each span touching it, a span crossing midnight whole in both).
+            // events dialog lists them (not every event of each span touching it, which would count a span crossing
+            // midnight whole in both).
             final int events = row.activity().startsWith("pr")
                     ? NullSafe.list(run.periods()).stream().filter(period -> period.id().equals(row.activity()))
                     .mapToInt(period -> period.eventIds().size()).sum()
@@ -786,8 +786,8 @@ final class TimelineTables {
             final List<String> eventIds = membership.eventsOf(unit);
             // Cut where the themes' rows are (at midnight in day rows, at Monday's in week rows) where it is in no
             // theme, so no piece of it is held by another day's row: a part each (`t5`, `t5_2`), each holding its
-            // events in its time, as its events dialog lists them (the headless round of 2026-11-30: a task in no
-            // theme over midnight was one row holding both days' pieces of its activities). Within its theme's piece
+            // events in its time, as its events dialog lists them (otherwise a task in no theme over midnight is one
+            // row holding both days' pieces of its activities). Within its theme's piece
             // it is one part.
             long from = start;
             int number = 1;
@@ -959,9 +959,9 @@ final class TimelineTables {
     /// Labels each piece of a theme drawn in pieces (a bar a day, or between gaps past the idle cap: `a1`, `a1_2`)
     /// that code labelled by its own children, as its tooltip's Contains lists them (the levels rows naming it as
     /// their parent, the most events first), within the label budget ([CodeLabels#listed]), rather than by the whole
-    /// theme's (decided by the user 2026-11-29); a piece with no children by its own events, as an activity's bar is
+    /// theme's; a piece with no children by its own events, as an activity's bar is
     /// ([EventLabels#span(List)]: their commonest actions and thing, and how many there are), not the whole theme's
-    /// list its tooltip doesn't show (decided by the user 2026-11-29). A theme the model or the analyst named keeps its
+    /// list its tooltip doesn't show. A theme the model or the analyst named keeps its
     /// name on every piece; one drawn in a single piece keeps its label, as does a piece with neither children nor
     /// events of its own.
     ///
@@ -1215,8 +1215,8 @@ final class TimelineTables {
     }
 
     // The label of the event a span starts (or ends) at, its start (or end) ref's: an activity span ends at the event
-    // after its own (e.g. a screen lock, or the next application's), not its own last one (the headless checks of
-    // 2026-11-29); else its first (or last) event's; empty for none known.
+    // after its own (e.g. a screen lock, or the next application's), not its own last one; else its first (or last)
+    // event's; empty for none known.
     private static String spanEdge(final TimelineRun run,
                                    final Map<String, Event> byRef,
                                    final Span span,
@@ -1259,7 +1259,7 @@ final class TimelineTables {
     /// @param how    How its members were chosen, as the `how` column says it.
     /// @return What the row is, in plain words, for its bar's tooltip in the chat: the model's reason where it gave
     /// one, else how it was made, e.g. `Grouped in code: spans sharing pull request` for `code: sharing pull
-    /// request` (asked for by the user, 2026-11-28: the tooltip read "About: code: sharing pull request").
+    /// request` (rather than the tooltip reading "About: code: sharing pull request").
     static String described(final String reason, final String how) {
         if (NullSafe.isNonBlankString(reason)) {
             return reason.strip();
@@ -1548,8 +1548,8 @@ final class TimelineTables {
             final ThematicSpans.Levels levels = run.levels() == null
                     ? ThematicSpans.Levels.NONE
                     : run.levels();
-            // One task a span: the first listing it (found in the invariants audit of 2026-11-30: where tasks
-            // overlapped, a span's parent was the last listing it, its events' task the first).
+            // One task a span: the first listing it (where tasks overlap, a span's parent would otherwise be the last
+            // listing it, its events' task the first).
             final Map<String, String> owners = new HashMap<>();
             levels.units().stream()
                     .filter(unit -> !ThematicSpans.Unit.RUN.equals(unit.kind()))
@@ -1678,8 +1678,8 @@ final class TimelineTables {
     /// The pieces each level-1 row of the activities' table is of an activity or period (split at a cut, or by
     /// the idle cap): each an id of its own, the first the activity's (`a1`), the rest numbered after it in time order
     /// (`a1_2`), and a minor part's marker its own (`a1_m1`); and the piece a finer row of the activity belongs to,
-    /// the one covering its start (found in chat 197, 2026-11-28: every child named the first piece, so the chat's
-    /// links ran across the chart). A task's members are cut to the pieces by the same ([TaskPieces]).
+    /// the one covering its start (otherwise every child names the first piece, so the chat's links run across the
+    /// chart). A task's members are cut to the pieces by the same ([TaskPieces]).
     static final class Pieces {
 
         private final Map<ActivityRow, String> ids = new IdentityHashMap<>();
@@ -1733,7 +1733,7 @@ final class TimelineTables {
         /// @param activity An activity's (a theme's) id.
         /// @param time     A time.
         /// @return The id of its piece covering the time: the one whose time holds it ([#holds]: an instant at a
-        /// cut is the later piece's, found in the invariants audit of 2026-11-30, as its day is), else the last
+        /// cut is the later piece's, as its day is), else the last
         /// starting before it, else the first; the activity's own id where it has no pieces (or none is given).
         String covering(final String activity, final long time) {
             return covering(activity, null, time);
@@ -1920,9 +1920,9 @@ final class TimelineTables {
 
 
     /// Where a level-1 row (a theme's interval, or a period's band) is cut, as the chart's lanes are: a row a day in
-    /// day lanes, a row a week in week lanes (Monday to Monday), uncut in one continuous lane (decided by the user
-    /// 2026-11-29 for lanes combined: a bar crossing midnight was drawn as two bars side by side; a lane a theme is
-    /// as continuous, so is uncut too).
+    /// day lanes, a row a week in week lanes (Monday to Monday), uncut in one continuous lane (for lanes combined, a
+    /// bar crossing midnight would be drawn as two bars side by side; a lane a theme is as continuous, so is uncut
+    /// too).
     enum Cut {
         /// At midnight, in day lanes.
         DAY,
@@ -1930,7 +1930,7 @@ final class TimelineTables {
         WEEK,
         /// Nowhere, in one continuous lane (lanes combined, or a lane a theme).
         NONE,
-        /// Nowhere in time, in a continuous lane a host (decided by the user 2026-11-30): a theme a piece for each
+        /// Nowhere in time, in a continuous lane a host: a theme a piece for each
         /// host (else source) its members were on, holding only that host's.
         HOST;
 

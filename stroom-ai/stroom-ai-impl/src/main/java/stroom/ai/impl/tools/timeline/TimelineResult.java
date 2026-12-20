@@ -64,10 +64,10 @@ final class TimelineResult {
 
     /// The sessions and themes shown in the result; the rest are in the tables.
     static final int SHOWN = 15;
-    // How a dense chart is drawn for one theme: redrawn from the saved tables (chat 200).
+    // How a dense chart is drawn for one theme: redrawn from the saved tables.
     private static final String ONE_THEME = TimelineRedraw.THEMES_ARG + " with its label or id, which redraws the "
                                             + "chart from the saved tables";
-    /// What the active time by host and application is said to be, so it isn't taken for the themes' (chat 200).
+    /// What the active time by host and application is said to be, so it isn't taken for the themes'.
     static final String BY_APPLICATION = "Active time by host (or source) and application (or place), not by "
                                          + "theme (each theme's own figures are with the themes)";
     /// Which table answers "which events make up a span": one line in the result.
@@ -258,8 +258,8 @@ final class TimelineResult {
             map.put("borderline_pairs", run.borderline().stream().map(candidate -> borderline(run, candidate))
                     .toList());
         }
-        // Active time by lane and label over the period (focus sessions and activity periods), the most first: not
-        // the themes' (chat 200's answer gave a theme an application's minutes).
+        // Active time by lane and label over the period (focus sessions and activity periods), the most first: not the
+        // themes' (so a theme isn't given an application's minutes).
         map.put("rows_are", BY_APPLICATION);
         map.put("columns", List.of("host", "process", "sessions", "active_minutes"));
         map.put("rows", byApplication(run.built().combined()).stream()
@@ -668,7 +668,7 @@ final class TimelineResult {
         return sb.toString();
     }
 
-    // The spans view's lanes as drawn and what is recommended (decided by the user 2026-11-28), e.g. "Lanes by host
+    // The spans view's lanes as drawn and what is recommended, e.g. "Lanes by host
     // (1 lane). Recommended: application (4 values, 98% of events), or account (2 accounts: pat, admin adm-pat).":
     // account first where the person has linked accounts; where the default (by host) collapses, the best candidate
     // too; the other candidates that fit one chart as also possible.
@@ -736,9 +736,8 @@ final class TimelineResult {
 
     // The levels' chart: of every level where there are levels (the chat draws them a level at a time, from the
     // broadest, the themes), else of the themes.
-    // Lanes combined (asked for in chat 197, 2026-11-29: "a continuous timeline with a single lane") draw them in one
-    // lane, with no day sections.
-    // Lanes by day are a row a week past a week (decided by the user 2026-11-29: chat 199's 30 days were 23 rows).
+    // Lanes combined ("a continuous timeline with a single lane") draw them in one lane, with no day sections. Lanes by
+    // day are a row a week past a week (30 days would otherwise be 23 rows).
     private static Map<String, Object> activitiesChart(final TimelineRun run, final Files files) {
         return levelsChart((files.levelRows() > 0
                 ? files.levels()
@@ -779,7 +778,7 @@ final class TimelineResult {
                 : ": themes by " + byColumn), reasons));
     }
 
-    // True for lanes by host: the levels a lane a host (decided by the user 2026-11-30).
+    // True for lanes by host: the levels a lane a host.
     private static boolean isByHost(final String lanes) {
         final TimelineLanes.Choice choice = TimelineLanes.parse(lanes);
         return choice != null && TimelineLanes.HOST.equals(choice.text());
@@ -844,7 +843,7 @@ final class TimelineResult {
 
     // A gantt_chart call: its title says what the lanes (the chart's sections) are, as a gantt has no lane axis, in a
     // word (by day, host, source or theme): the lanes' fuller titles (a host field's description, the days' zone)
-    // made titles cut short with the zone twice (chat 197), and the chart adds the zone itself.
+    // made titles cut short with the zone twice, and the chart adds the zone itself.
     private static Map<String, Object> chart(final String path,
                                              final String label,
                                              final String lane,
@@ -889,8 +888,8 @@ final class TimelineResult {
                 null, null));
     }
 
-    // An activity's minor parts, said apart so they stay in view without shaping its name (asked for by the user,
-    // 2026-11-26; seen in chat 197: a 6-second archive named seven hours of build work).
+    // An activity's minor parts, said apart so they stay in view without shaping its name (e.g. a 6-second archive must
+    // not name seven hours of build work).
     static String alsoInIt(final Activity activity) {
         final List<String> minor = activity.minorParts().stream()
                 .map(part -> part.artifact() + " (" + Math.round(part.activeMs() / 6_000.0) / 10.0 + " min)")
@@ -916,7 +915,7 @@ final class TimelineResult {
             one.put("found_by", activity.fromModel()
                     ? "the model (a theme several items share)"
                     : "the sessions' graph (Leiden clusters)");
-            // Its own figures, as its rows of themes.csv and its events give them (chat 200).
+            // Its own figures, as its rows of themes.csv and its events give them.
             one.putAll(ThemeFigures.structured(figureOf(activity, figures), zone));
             one.put("sessions", activity.sessionCount());
             one.put("items", activity.items());
@@ -946,7 +945,7 @@ final class TimelineResult {
         map.put("items", characterised.allItems().size());
         map.put("items_placed", placed);
         map.put("model_calls", characterised.calls());
-        // The effort that ran, its budget, and what it left to code (decided by the user, 2026-11-28).
+        // The effort that ran, its budget, and what it left to code.
         final ActivityCharacterisation.Spend spend = characterised.spend();
         map.put("effort", spend.level().name().toLowerCase(Locale.ROOT));
         map.put("budget_calls", spend.budget());
@@ -1574,9 +1573,9 @@ final class TimelineResult {
         return sb.toString();
     }
 
-    // A source's things not mapped, with what is lost where the event type is among them: its events nothing
-    // classified (seen in eval case 113 on Sonnet, 2026-11-27: the hint for the event type passed over, 162 of 174
-    // events unclassified and no periods). Null where the source has nothing unmapped.
+    // A source's things not mapped, with what is lost where the event type is among them: its events nothing classified
+    // (otherwise the hint for the event type is passed over, most events left unclassified and no periods). Null where
+    // the source has nothing unmapped.
     private static String unmappedText(final TimelineRun run, final int i, final SourceNote note) {
         final String unmapped = note.unmapped(contentSaid(run, i, note));
         if (unmapped == null) {
@@ -1593,10 +1592,9 @@ final class TimelineResult {
                 : unmapped;
     }
 
-    // True where a characterising run's source maps neither an object nor a title field and none of its events
-    // holds either as classified (an object from its Events XML, say), so nothing of it could form a thematic span
-    // or theme: said once, with its likely fields, for the calling model to give (seen in eval case 114 on Haiku,
-    // 2026-11-28).
+    // True where a characterising run's source maps neither an object nor a title field and none of its events holds
+    // either as classified (an object from its Events XML, say), so nothing of it could form a thematic span or theme:
+    // said once, with its likely fields, for the calling model to give.
     private static boolean contentSaid(final TimelineRun run, final int i, final SourceNote note) {
         return note.leftOut() == null && note.contentFields() != null && run.characterised() != null
                && run.classification().events().stream()

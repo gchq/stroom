@@ -34,9 +34,9 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The regex for a record of named columns without a header line, quoted cells allowed
-/// ([SplitterDryRun#namedColumnsPattern]), rewritten on 2026-12-08 (the regex audit): a quoted cell read as a
-/// repeat of "a character or a doubled quote" took a level of Java's stack a character, and overflowed it at a
-/// cell of 2 KB (Data Splitter, which runs it in processing, failing the stream).
+/// ([SplitterDryRun#namedColumnsPattern]): a quoted cell read as a repeat of "a character or a doubled quote" would
+/// take a level of Java's stack a character, and overflow it at a cell of 2 KB (Data Splitter, which runs it in
+/// processing, failing the stream).
 class TestSplitterDryRunQuotedCells {
 
     @Test

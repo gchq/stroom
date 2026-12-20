@@ -300,9 +300,8 @@ class StepSampleTool extends AbstractBuiltInTool {
         final SteppedPipeline pipeline = stepping.load(pipelineUuid);
         pipeline.refuseMistyped();
         stepping.refuseUnloadedReferences(pipeline);
-        // Stepped without the readers its splitter was built for, every record would read as fused fields (seen in
-        // a SAP onboarding test, 2026-12-11). stroom_check and sample_check apply the readers themselves (decided
-        // 2026-12-02), so only stepping, which runs the pipeline as it is, refuses.
+        // Stepped without the readers its splitter was built for, every record would read as fused fields. stroom_check
+        // and sample_check apply the readers themselves, so only stepping, which runs the pipeline as it is, refuses.
         if (writesProvider != null) {
             writesProvider.get().refuseMissingReaders(stepping.buildOf(pipeline.ref()).orElse(null), pipelineUuid,
                     List.of());
@@ -315,9 +314,9 @@ class StepSampleTool extends AbstractBuiltInTool {
         final Integer perStreamLimit = recordsPerStream == null && maxRecords == null
                 ? Integer.valueOf(perStream)
                 : recordsPerStream;
-        // With the build's catalogue, and the head of each stream to step by default, the sample is stepped on
-        // until each event type has been (seen in chat 182: of 100 records stepped, 57 were passed over, and nothing
-        // said whether any of the build's 7 event types was among the rest).
+        // With the build's catalogue, and the head of each stream to step by default, the sample is stepped on until
+        // each event type has been (otherwise, of 100 records stepped with 57 passed over, nothing says whether any of
+        // the build's event types is among the rest).
         final SteppedEventTypes eventTypes = SteppedEventTypes.of(catalogue(pipeline));
         final boolean search = eventTypes != null && recordsPerStream == null && maxRecords == null;
         final Walked walked;
@@ -384,8 +383,7 @@ class StepSampleTool extends AbstractBuiltInTool {
                         final EmptyFields emptyFields) {
         final Walked walked = new Walked(keepOutputs, stepping.unvalidatedOutput(pipeline),
                 stepping.finalEvents(pipeline), stepping.passedOver(pipeline), eventTypes, search, emptyFields);
-        // Only with the default limits, as the search (seen in TestE2eExistingFeed, 2026-12-12: records_per_stream=2
-        // asked for the heads alone).
+        // Only with the default limits, as the search (e.g. records_per_stream=2 asks for the heads alone).
         walked.examples = eventTypes == null || childType != null || !search
                 ? ExampleSteps.none()
                 : exampleSteps(pipeline, streamIds);
@@ -407,10 +405,10 @@ class StepSampleTool extends AbstractBuiltInTool {
                          + pipeline.name() + ": up to " + limit + " records");
             final StreamState state = new StreamState();
             walked.states.put(streamId, state);
-            // A stream's head is its first perStreamLimit records of the group's own: records a group's pipeline
-            // passes over aren't counted (seen in eval case 136: the group's source types in a stream's later parts,
-            // and its first 50 records, every one passed over, all that was stepped), stepped past within the
-            // stream's share of the cap.
+            // A stream's head is its first perStreamLimit records of the group's own: records a group's pipeline passes
+            // over aren't counted (otherwise, with the group's source types in a stream's later parts, its first 50
+            // records, every one passed over, are all that is stepped), stepped past within the stream's share of the
+            // cap.
             final int past = search
                     ? share
                     : Math.max(share, perStreamLimit == null
@@ -450,8 +448,8 @@ class StepSampleTool extends AbstractBuiltInTool {
     }
 
     // The survey's example records of each catalogued event type the heads didn't step, stepped directly in each
-    // stream's session (decided by the user, 2026-12-11), a round at a time, until each is stepped or tried at
-    // ExampleSteps.MOST_TRIED records; past the cap for one call (bounded by the catalogue), within the call's time.
+    // stream's session, a round at a time, until each is stepped or tried at ExampleSteps.MOST_TRIED records; past the
+    // cap for one call (bounded by the catalogue), within the call's time.
     private void stepExamples(final ToolCallContext context,
                               final CallProgress progress,
                               final SteppedPipeline pipeline,
@@ -680,7 +678,7 @@ class StepSampleTool extends AbstractBuiltInTool {
             walked.unknown.add(key);
             walked.unknownOutputs.add(output);
         }
-        // The group's own first record: one passed over writes an empty Events (seen in chat 238).
+        // The group's own first record: one passed over writes an empty Events.
         if (walked.firstOutput == null && !sifted.passedOver()) {
             walked.firstOutput = new LinkedHashMap<>();
             for (final String element : pipeline.defaultOutputs()) {
@@ -755,8 +753,8 @@ class StepSampleTool extends AbstractBuiltInTool {
                 ? NONE_OF_THE_GROUPS
                 : walked.firstOutput);
         if (keys.size() >= cap) {
-            // Seen in production: max_records=1000 stepped 500 and said only that the sample had more; the agent
-            // called it again the same way, three more minutes for the same 500 records.
+            // Otherwise max_records=1000 steps 500 and says only that the sample had more; the agent calls it again the
+            // same way, three more minutes for the same 500 records.
             final String asked = maxRecords != null && maxRecords > cap
                     ? " (max_records=" + maxRecords + " is more than it steps)"
                     : "";
@@ -825,7 +823,7 @@ class StepSampleTool extends AbstractBuiltInTool {
     }
 
     // A clean verdict made partial by the catalogued event types with an example record in the sample that still
-    // weren't stepped (decided by the user, 2026-12-11), unless the agent accepts them once the user is told.
+    // weren't stepped, unless the agent accepts them once the user is told.
     private static void partial(final Map<String, Object> result,
                                 final Walked walked,
                                 final Set<String> acceptedNotStepped) {

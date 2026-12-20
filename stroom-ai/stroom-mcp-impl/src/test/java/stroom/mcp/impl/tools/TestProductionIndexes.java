@@ -45,8 +45,8 @@ import static org.mockito.ArgumentMatchers.eq;
 
 /// A production Elasticsearch index is never processed into, nor put up for deletion, by a build: production is
 /// decided by the index name, written by a pipeline outside the build or named by an Elastic Index doc outside it.
-/// Seen in a user's test: after a feed was promoted, its indexing pipeline was copied into a build under the same
-/// names, and the user was prompted to delete the production index (and did) before the build's copy was refused.
+/// Otherwise, after a feed is promoted and its indexing pipeline copied into a build under the same names, the user is
+/// prompted to delete the production index before the build's copy is refused.
 class TestProductionIndexes {
 
     private static final String BUILD = ProcessingWorld.BUILD;
@@ -258,8 +258,8 @@ class TestProductionIndexes {
     @Test
     void childrenOfAFeedTemplateClaimOnlyTheirOwnFeedsIndex() {
         // A template's {feed}-events, its indexing XSLT writing the feed field as the feed's name (lower-cased), so
-        // Stroom writes each child's documents to its own feed's index. Seen in review: compared unfilled, the
-        // children told no feeds apart, and a build pipeline for a feed with one wasn't claimed by it.
+        // Stroom writes each child's documents to its own feed's index. Compared unfilled, the children would tell no
+        // feeds apart, and a build pipeline for a feed with one wouldn't be claimed by it.
         feedTemplate();
         templateChild("child-a", "Acme-A-Indexing", "ACME-A");
         templateChild("child-b", "Acme-B-Indexing", "ACME-B");
@@ -306,9 +306,9 @@ class TestProductionIndexes {
 
     @Test
     void aChildWithAFilterNamingNoFeedClaimsEveryFeedsIndex() {
-        // Found in review (2026-11-18): a child reading feed A by one filter and every feed's Events by another
-        // (Type only) was taken to claim only acme-a-events, so a build pipeline for feed B writing {feed}-events
-        // was let through into the child's index for B.
+        // A child reading feed A by one filter and every feed's Events by another (Type only) must not be taken to
+        // claim only acme-a-events, or a build pipeline for feed B writing {feed}-events is let through into the
+        // child's index for B.
         feedTemplate();
         templateChild("child-a", "Acme-A-Indexing", "ACME-A");
         w.filter("child-a", 60, true, ExpressionOperator.builder()
@@ -369,8 +369,8 @@ class TestProductionIndexes {
 
     @Test
     void aNewVersionsNameIsTakenOnlyByWhatItsOwnFeedsNameStandsFor() {
-        // A's v2 is named outside the build: a new version for feed B fills {feed}-events-v2 as acme-b-events-v2,
-        // which it doesn't take. Seen in review: compared unfilled (*-events-v2), any feed's new version was refused.
+        // A's v2 is named outside the build: a new version for feed B fills {feed}-events-v2 as acme-b-events-v2, which
+        // it doesn't take. Compared unfilled (*-events-v2), any feed's new version would be refused.
         feedTemplate();
         templateChild("child-a", "Acme-A-Indexing", "ACME-A");
         w.world.add(ElasticIndexDoc.TYPE, "Acme-A-Events-V2", w.world.folder("System/Feeds/Acme").uuid, "es-a2");

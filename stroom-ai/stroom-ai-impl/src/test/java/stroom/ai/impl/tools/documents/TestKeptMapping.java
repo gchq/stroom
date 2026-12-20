@@ -140,8 +140,8 @@ class TestKeptMapping {
 
     @Test
     void anXsltsKeptMappingIsSummarisedUnlessAskedForWhole() {
-        // Seen in production: describe_document returned a 1,400-line kept mapping; the client spilled it to a
-        // file, and the agent read it in parts and sent it back whole to regenerate the XSLT.
+        // A large kept mapping (1,400 lines, say) returned whole by describe_document is spilled to a file by the
+        // client, and the agent reads it in parts and sends it back whole to regenerate the XSLT.
         final String description = described("Acme VPN events");
 
         assertThat(KeptMapping.withoutBlock(description, null)).isEqualTo("Acme VPN events");

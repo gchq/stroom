@@ -47,7 +47,7 @@ class TestSafeJq {
 
     @Test
     void aPathThatDoesntFitTheDataSaysHowToLookBeforeGuessingAgain() throws Exception {
-        // Seen: 29 of 77 failed jq calls were guesses at the data's shape, often several in a row.
+        // Failed jq calls are often guesses at the data's shape, several in a row.
         final JsonNode input = MAPPER.readTree("{\"fields\": \"x\", \"rows\": [1]}");
 
         assertThatThrownBy(() -> run(".fields.name", input))
@@ -67,7 +67,7 @@ class TestSafeJq {
 
     @Test
     void jqsInAndDateFunctionsAreThere() throws Exception {
-        // Seen: IN and todate refused as unknown, a failed call each.
+        // IN and todate would otherwise be refused as unknown, a failed call each.
         final JsonNode input = MAPPER.readTree("""
                 {"events": [{"host": "fw1", "t": 1790000000}, {"host": "fw2", "t": 1790000060},
                             {"host": "fw3", "t": 0}]}""");

@@ -203,7 +203,7 @@ class StartOnboardingTool extends AbstractBuiltInTool {
             if (!files.isEmpty() && samples == null && streamIds.isEmpty()) {
                 return JsonResults.of(filesFirst(context, sourceName, files, build, folders, kind));
             }
-            // Field separators read as the sentinels the build recorded, if it has any (one per build, 2026-12-02).
+            // Field separators read as the sentinels the build recorded, if it has any (one per build).
             return JsonResults.of(SeparatorSentinels.reading(() -> buildRecords, build, () -> start(context,
                     sourceName, samples, build, folders, streamIds, kind)));
         } catch (final ToolRefusal e) {
@@ -292,9 +292,9 @@ class StartOnboardingTool extends AbstractBuiltInTool {
         return result;
     }
 
-    // Onboarding from files on the user's disk: the build now, the profile once they are uploaded. Seen (Gemma 4
-    // 31B in VS Code, ~22 tokens a second): the sample's text written into profile_sample and again into
-    // start_onboarding took 77 s each; reading 100 lines of it, the next call would have taken over ten minutes.
+    // Onboarding from files on the user's disk: the build now, the profile once they are uploaded. For a model
+    // writing ~22 tokens a second, the sample's text written into profile_sample and again into start_onboarding
+    // takes 77 s each; reading 100 lines of it, the next call would have taken over ten minutes.
     private Map<String, Object> filesFirst(final ToolCallContext context,
                                            final String sourceName,
                                            final List<String> files,
@@ -344,7 +344,7 @@ class StartOnboardingTool extends AbstractBuiltInTool {
                                   + "in Stroom; no samples).");
         }
         if (registriesProvider != null) {
-            // One open build per aggregated feed (decided 2026-11-12).
+            // One open build per aggregated feed.
             registriesProvider.get().refuseOpenBuild(feed.strip(), build, false);
         }
         final WriteGuard.Folder folder = guard.buildFolder(build);
@@ -419,7 +419,7 @@ class StartOnboardingTool extends AbstractBuiltInTool {
     }
 
     /// The environment's translation templates whose parser reads the format, by name as they are there: no
-    /// template is assumed to exist, or to be called anything (seen: guidance naming 'Event Data (XML)' wherever).
+    /// template is assumed to exist, or to be called anything (not guidance naming 'Event Data (XML)' wherever).
     ///
     /// @param format A profiled format.
     /// @return Which templates read it, or what to do when none does.
@@ -443,7 +443,7 @@ class StartOnboardingTool extends AbstractBuiltInTool {
                    + readers.getFirst() + ", reads " + format + "; find_pipeline_templates stage=translation)";
         }
         // No template has the parser: one whose parser can be swapped for it, the XMLParser's first for XML
-        // fragments (seen: a Stroom with no XMLParser template was told only to ask the user).
+        // fragments (rather than only telling the agent to ask the user, as for a Stroom with no XMLParser template).
         final String reader = readers.getFirst();
         if (PipelineWrites.PARSERS.contains(reader)) {
             final List<Map<?, ?>> parsing = candidates.stream()

@@ -98,8 +98,8 @@ class TestWorkspaceArguments {
 
     @Test
     void testAReferenceGivenAsAStringIsPutIn() {
-        // Seen: write_documentation's markdown (a string) given '{"$workspace": ...}', written into the
-        // documentation as it was, in place of the file's text.
+        // E.g. write_documentation's markdown (a string) given '{"$workspace": ...}' would otherwise be written into
+        // the documentation as it is, in place of the file's text.
         file("/outputs/doc.md", "# Doc\n\nText.\n");
 
         final Expansion expansion = workspaceArguments.expand(CHAT_ID,
@@ -220,8 +220,8 @@ class TestWorkspaceArguments {
 
     @Test
     void testAPlaceholderInPlaceOfAPathIsSaidToBeOne() {
-        // Seen in chat 177: create_index_doc's plan given as {"$workspace": "PENDING"}, answered "'PENDING' is not
-        // in the workspace", which the agent couldn't act on.
+        // create_index_doc's plan given as {"$workspace": "PENDING"} must not be answered only "'PENDING' is not in the
+        // workspace", which the agent can't act on.
         final Expansion expansion = workspaceArguments.expand(CHAT_ID, "{\"plan\":{\"$workspace\":\"PENDING\"}}");
 
         assertThat(expansion.error()).isEqualTo("plan: 'PENDING' isn't a workspace path, so there is no file to put "

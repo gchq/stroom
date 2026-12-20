@@ -24,19 +24,18 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 /// The fields of the records a mapping's xpath reads, named as the records spell them: a JSON record's keys
-/// (`*[@key='event']/*[@key='app']` is `event.app`), a Data Splitter record's names (`data[@name='a']/@value` is
-/// `a`), an XML record's element and attribute paths (`System/EventID`, `System/@Name`), and the keys of the JSON a
-/// field holds, read with `json-to-xml()` (`json-to-xml(*[@key='msg'])/*/*[@key='user']` is `msg.user`, JSON held in
-/// a key of held JSON read the same way again). Seen in testing: a field placed by an xpath into the JSON a field
-/// held was kept as Data too, as nothing knew the xpath read it.
+/// (`*[@key='event']/*[@key='app']` is `event.app`), a Data Splitter record's names (`data[@name='a']/@value` is `a`),
+/// an XML record's element and attribute paths (`System/EventID`, `System/@Name`), and the keys of the JSON a field
+/// holds, read with `json-to-xml()` (`json-to-xml(*[@key='msg'])/*/*[@key='user']` is `msg.user`, JSON held in a key of
+/// held JSON read the same way again). Otherwise a field placed by an xpath into the JSON a field holds is kept as Data
+/// too, as nothing knows the xpath reads it.
 ///
-/// Only a path the records' own shape names is read; anything else (a variable, an absolute path, a step by any
-/// other axis, a function whose result isn't the node it is given) reads nothing here, and an expression that
-/// doesn't parse reads nothing: a field is never taken as read when it may not be. What a predicate tests is not
-/// counted, as it isn't written. Given the mapping's json_fields, a key of held JSON stepped to through the record's
-/// own tree (`*[@key='msg']/*[@key='ref']`, msg held as text) reads nothing: in processing msg is text, with no key
-/// below it but through json-to-xml (found in the audit of 2026-11-26: the placed key's Data copy was dropped, and
-/// the element written from it was empty).
+/// Only a path the records' own shape names is read; anything else (a variable, an absolute path, a step by any other
+/// axis, a function whose result isn't the node it is given) reads nothing here, and an expression that doesn't parse
+/// reads nothing: a field is never taken as read when it may not be. What a predicate tests is not counted, as it isn't
+/// written. Given the mapping's json_fields, a key of held JSON stepped to through the record's own tree
+/// (`*[@key='msg']/*[@key='ref']`, msg held as text) reads nothing: in processing msg is text, with no key below it but
+/// through json-to-xml (otherwise the placed key's Data copy is dropped, and the element written from it is empty).
 public final class XPathFieldReads {
 
     // The operators whose right side is read from their left side's nodes.

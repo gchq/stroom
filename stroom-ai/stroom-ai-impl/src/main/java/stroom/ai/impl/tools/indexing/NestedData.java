@@ -31,9 +31,8 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// Nested Data in the Events (a Data holding Data, as a structured old/new value is written: an object a Data per
-/// key, name/value items a Data per name, any other list a Data per position, 1-based) and how an index plans it
-/// (decided by the user, 2026-12-02).
+/// Nested Data in the Events (a Data holding Data, as a structured old/new value is written: an object a Data per key,
+/// name/value items a Data per name, any other list a Data per position, 1-based) and how an index plans it.
 ///
 /// Paths name each Data a path passes through by its Name (`Data[@Name='StrongAuthenticationMethod']/Data/...`),
 /// except a position's, whose step has no predicate: the items of a list pool, so one field holds every item's
@@ -41,12 +40,11 @@ import java.util.regex.Pattern;
 ///
 /// * its names the same in each event (at most [#MAX_NAMED], most of them in every event that holds it): a
 ///   keyword field per name, several values each where a list's items pool;
-/// * its names varying between events (more than [#MAX_NAMED], most of them not in every event, or a list mixing
-///   single values and objects): one Elasticsearch object mapped dynamically ([PlannedField#DYNAMIC]), each name
-///   below it a field of its own as it first arrives, typed by its value, searched as `<field>.<name>` (decided by
-///   the user, 2026-12-02, replacing a `flattened` field, which Stroom doesn't list). A Lucene index has no dynamic
-///   mapping, and Elasticsearch refuses a dynamic object in an index of `subobjects: false`, so there it is left
-///   out and said.
+/// * its names varying between events (more than [#MAX_NAMED], most of them not in every event, or a list mixing single
+///   values and objects): one Elasticsearch object mapped dynamically ([PlannedField#DYNAMIC]), each name below it a
+///   field of its own as it first arrives, typed by its value, searched as `<field>.<name>` (not a `flattened` field,
+///   which Stroom doesn't list). A Lucene index has no dynamic mapping, and Elasticsearch refuses a dynamic object in
+///   an index of `subobjects: false`, so there it is left out and said.
 ///
 /// A plan holds at most [#MAX_FIELDS] named fields of nested Data (a nested Data whose names would pass it is
 /// mapped dynamically instead) and [#MAX_DYNAMIC] dynamic objects; the rest are left out and said.

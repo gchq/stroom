@@ -31,10 +31,10 @@ import java.util.Map;
 import java.util.Set;
 
 /// The feeds a promotion gave new filters, kept in the session's workspace (the chat's, or the MCP session's), so
-/// `build_status` can say how they are selected once the build is promoted and its record gone: a feed selected by
-/// two pipelines' filters, or by no enabled one, and the old filters' tasks still open (decided by the user,
-/// 2026-11-25). Only what the promotion made is kept; how the feeds are selected is read live each time. A session
-/// without a workspace keeps nothing, and only the promotion's own result says it.
+/// `build_status` can say how they are selected once the build is promoted and its record gone: a feed selected by two
+/// pipelines' filters, or by no enabled one, and the old filters' tasks still open. Only what the promotion made is
+/// kept; how the feeds are selected is read live each time. A session without a workspace keeps nothing, and only the
+/// promotion's own result says it.
 final class PromotedFeeds {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PromotedFeeds.class);

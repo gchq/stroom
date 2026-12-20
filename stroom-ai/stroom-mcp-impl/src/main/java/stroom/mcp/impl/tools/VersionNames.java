@@ -32,9 +32,9 @@ import java.util.regex.Pattern;
 /// `acme-events-v1`, `Acme_v2`), never anything a product calls its versions. A number of more than
 /// [#MAX_DIGITS] digits is no version's (a timestamp, say: `Acme-v20261117093000123456`).
 ///
-/// A token inside a name the pipeline's name holds (its feed's, its source type group's: `CISCO-ASA-V9-EVENTS` of
-/// feed `CISCO-ASA-V9`) is part of that name, not the pipeline's version (found in review, 2026-11-18: taken as V9,
-/// the next version was V10, renaming the feed's part). The methods taking `held` names leave such tokens alone.
+/// A token inside a name the pipeline's name holds (its feed's, its source type group's: `CISCO-ASA-V9-EVENTS` of feed
+/// `CISCO-ASA-V9`) is part of that name, not the pipeline's version (taken as V9, the next version would be V10,
+/// renaming the feed's part). The methods taking `held` names leave such tokens alone.
 final class VersionNames {
 
     /// What a name with no version token of its own is given for its new version: promotion files such a pipeline
@@ -238,10 +238,10 @@ final class VersionNames {
         return next(name, held);
     }
 
-    /// A document's name for another version, where it is named for one version: its version token (its last
-    /// outside the names held, as [#token(String, Collection)] finds it) where that is `from`, any case, replaced by
-    /// `to`. Seen in chat 192: a group's XSLT saved under its pipeline's V1.0 name went with the pipeline's V1.1 into
-    /// the V1.1 folder, still named V1.0.
+    /// A document's name for another version, where it is named for one version: its version token (its last outside
+    /// the names held, as [#token(String, Collection)] finds it) where that is `from`, any case, replaced by `to`.
+    /// Otherwise a group's XSLT saved under its pipeline's V1.0 name goes with the pipeline's V1.1 into the V1.1
+    /// folder, still named V1.0.
     ///
     /// @param name A document's name, e.g. `Acme-V1.0-EVENTS Messaging V1.0`.
     /// @param from The version it is named for, e.g. `V1.0`.
@@ -284,10 +284,10 @@ final class VersionNames {
         return moduleVersion(base, name).isPresent();
     }
 
-    /// The name of a new version of an aggregated feed's shared module (its common module or helpers): the base
-    /// name and the highest version of those given with its last part one higher. A name that is the base alone
-    /// is [#FIRST_MODULE_VERSION], so the first new version of `ACME - Common` is `ACME - Common V1.1` (decided by the
-    /// user, 2026-11-17: a promoted module changes only by a new version).
+    /// The name of a new version of an aggregated feed's shared module (its common module or helpers): the base name
+    /// and the highest version of those given with its last part one higher. A name that is the base alone is
+    /// [#FIRST_MODULE_VERSION], so the first new version of `ACME - Common` is `ACME - Common V1.1` (a promoted module
+    /// changes only by a new version).
     ///
     /// @param base  The module's name with no version, e.g. `ACME - Common`.
     /// @param names The module's names known (the version changed, the feed's newest): those not the module's

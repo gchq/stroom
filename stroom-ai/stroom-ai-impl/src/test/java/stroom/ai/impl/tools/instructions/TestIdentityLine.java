@@ -108,8 +108,7 @@ class TestIdentityLine {
 
     @Test
     void aLineStillGivingTheRemovedStatusOptionIsAProblemSayingSo() {
-        // The tools no longer infer who has left (decided by the user 2026-11-27): an old line is fixed, not read
-        // with its status silently ignored.
+        // The tools no longer infer who has left: an old line is fixed, not read with its status silently ignored.
         for (final String status : List.of("status Persona.Status", "status S left Gone|Moved on", "Status S")) {
             final String line = "- identity: X, person P, accounts A, " + status;
             assertThat(IdentityLine.problem(line)).contains("'" + status + "' option was removed")

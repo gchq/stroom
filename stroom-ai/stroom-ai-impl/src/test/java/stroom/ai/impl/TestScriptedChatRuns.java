@@ -273,7 +273,7 @@ class TestScriptedChatRuns {
     void aReplyThatOnlySaysWhatComesNextCarriesOn() {
         ask("Which pipelines fork to more than one translation?");
 
-        // Seen in testing: the run ended on the first reply, with nothing done.
+        // Otherwise the run ends on the first reply, with nothing done.
         run(new ScriptedChatModel(
                 ScriptedChatModel.answer("There are 779 pipelines. Let me use the pipeline tool to look at their "
                                          + "structures."),

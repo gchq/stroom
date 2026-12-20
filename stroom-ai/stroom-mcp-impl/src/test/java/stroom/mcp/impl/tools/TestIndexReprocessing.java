@@ -29,8 +29,8 @@ class TestIndexReprocessing {
 
     @Test
     void anElasticsearchPipelinePurgesOnReprocessByDefault() {
-        // Seen in chat 177: the documentation claimed an _id of <StreamId>-<EventId>, so re-indexing replaced a
-        // stream's documents. Stroom assigns no id, and only a reprocess filter deletes the stream's documents.
+        // Documentation claiming an _id of <StreamId>-<EventId> would say re-indexing replaces a stream's documents.
+        // Stroom assigns no id, and only a reprocess filter deletes the stream's documents.
         final String note = IndexReprocessing.note(Map.of("xsltFilter", "XSLTFilter",
                 "elasticIndexingFilter", "ElasticIndexingFilter"), Map.of());
 

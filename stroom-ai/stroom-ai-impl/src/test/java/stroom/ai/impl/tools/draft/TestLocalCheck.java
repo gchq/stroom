@@ -90,9 +90,9 @@ class TestLocalCheck extends DraftFixtures {
                 .containsExactly("request", "fault", "rest", "fault", "rest");
     }
 
-    // Chat 194 (an endpoint log): 'app' added as Data to every rule, held only by the focus events' records. The
-    // build said none of the logon rule's records hold it, step_sample that 59 records hold it that no rule reads:
-    // both true, of different records, and taken for a contradiction. The warning now names whose records hold it.
+    // An endpoint log: 'app' added as Data to every rule, held only by the focus events' records. The build says none
+    // of the logon rule's records hold it, step_sample that 59 records hold it that no rule reads: both true, of
+    // different records, and easily taken for a contradiction. The warning names whose records hold it.
     @Test
     void dataNoRecordOfTheRuleHoldsSaysWhichRulesRecordsDo() {
         final TranslationMapping m = mapping(json("""
@@ -136,7 +136,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void everyFieldNothingReadsIsListedWithHowManyThereAre() {
-        // Seen: a list cut at 12 ("...") on a 184-column CSV cost about 20 calls working out the rest.
+        // A list cut at 12 ("...") on a 184-column CSV would cost about 20 calls working out the rest.
         final StringBuilder record = new StringBuilder("{\"ts\": \"2026-10-01T10:00:00Z\"");
         for (int n = 1; n <= 20; n++) {
             record.append(", \"f").append(n).append("\": \"v\"");
@@ -156,8 +156,8 @@ class TestLocalCheck extends DraftFixtures {
                 .contains("'f12', 'f13'", "'f20']").doesNotContain("...");
     }
 
-    // wrapper_fields (decided by the user 2026-12-07) name JSON objects of the records: one that is a field with a
-    // value, or holds none of the records' fields, is a problem.
+    // wrapper_fields name JSON objects of the records: one that is a field with a value, or holds none of the records'
+    // fields, is a problem.
     @Test
     void aWrapperThatIsNoObjectOfTheSampleRecordsIsAProblem() {
         final String sample = """
@@ -185,8 +185,8 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void aFieldTheMappingLeavesOutOnPurposeIsNotSaidToBeReadByNothing() {
-        // Seen in eval case 105 on Haiku: src_ip listed in ignored_fields, as the user asked, and still warned of as
-        // read by nothing, so the agent took the warning as one it couldn't clear.
+        // src_ip listed in ignored_fields, as the user asked, must not still be warned of as read by nothing, or the
+        // agent takes the warning as one it can't clear.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines", "ignored_fields": ["src_ip"], "common": [
                  {"path": "EventTime/TimeCreated", "field": "ts"}],
@@ -203,7 +203,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void aMapNoneOfWhoseKeysTheSampleHoldsIsWarnedOf() {
-        // Seen in testing: iptables' PROTO=TCP mapped by protocol number, so every dropped packet was Other.
+        // iptables' PROTO=TCP mapped by protocol number would make every dropped packet Other.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines", "common": [],
                  "events": [{"name": "drop", "fields": [{"path": "EventDetail/TypeId", "value": "drop"},
@@ -238,8 +238,8 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void rulesNoSampleRecordReachesAreNamed() {
-        // Seen in testing: a sample of mostly one kind of event checked clean, and the rules it never reached
-        // failed only in processing.
+        // A sample of mostly one kind of event could check clean, and the rules it never reached fail only in
+        // processing.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines", "common": [],
                  "events": [{"name": "login", "when": [{"field": "action", "equals": "login"}],
@@ -258,7 +258,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void timesInAnotherLayoutAreNamedWithWhatToDo() {
-        // Seen: a stream's times in two layouts, the second's records each written with an empty time.
+        // A stream's times in two layouts, the second's records otherwise each written with an empty time.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines", "common": [
                  {"path": "EventTime/TimeCreated", "field": "ts", "time_format": "yyyy-MM-dd HH:mm:ss"}],
@@ -275,7 +275,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void aTypedEntryReadingItemsWithFieldsOfTheirOwnIsWarnedOf() {
-        // Chat 183: an array of {Name, Value} written to Configuration/Name, each item's key and value run together.
+        // An array of {Name, Value} written to Configuration/Name, each item's key and value run together.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines",
                  "events": [{"name": "a", "fields": [{"path": "EventDetail/TypeId", "value": "x"},
@@ -298,7 +298,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void aGroupWritingItemsWithFieldsOfTheirOwnWholeIsWarnedOfWithAKeySuggested() {
-        // Chat 184: each {Name, Value} item read whole with item: true, written to Configuration/Name as
+        // Each {Name, Value} item read whole with item: true, written to Configuration/Name as
         // "NameFW to personal".
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines",
@@ -321,7 +321,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void aDataEntryReadingItemsWithFieldsOfTheirOwnIsWarnedOfWithADataGroupSuggested() {
-        // Eval case 143 (2026-12-20): a sent mail's attachments written as one Data, "export.csvtext/csv519920".
+        // A sent mail's attachments written as one Data, "export.csvtext/csv519920".
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines",
                  "events": [{"name": "a", "fields": [{"path": "EventDetail/TypeId", "value": "x"},
@@ -358,7 +358,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void aFieldEmptyInEveryRecordIsSaidToBeEmptyNotMissing() {
-        // Seen in an eval: "field 'AppAccessContext.IssuedAtTime' is in none of the 72 sample records; did you mean
+        // Not "field 'AppAccessContext.IssuedAtTime' is in none of the 72 sample records; did you mean
         // ['AppAccessContext.IssuedAtTime', ...]", of a field null in every record.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines", "common": [
@@ -422,7 +422,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void theArrayForEachReadsIsNotAnUnreadField() {
-        // Seen (eval 69): the alerts array for_each reads item by item was said to be read by nothing.
+        // The alerts array for_each reads item by item must not be said to be read by nothing.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "array", "for_each": "alerts", "common": [
                  {"path": "EventTime/TimeCreated", "field": "time", "time_format": "yyyy-MM-dd'T'HH:mm:ssX"},
@@ -438,8 +438,8 @@ class TestLocalCheck extends DraftFixtures {
     @Test
     @SuppressWarnings("unchecked")
     void anXmlSamplesCheckListsItsFieldsAndSaysWhatItCouldNotCheck() {
-        // Seen: 1000 XML records checked clean with fields_seen [], every rule testing a field extracted from an
-        // xpath, so no record was checked against its rule and no field was said to be unread.
+        // 1000 XML records could check clean with fields_seen [], every rule testing a field extracted from an xpath,
+        // so no record was checked against its rule and no field was said to be unread.
         final TranslationMapping m = mapping(json("""
                 {"input": "xml_fragments", "record": "Event",
                  "xml_namespace": "http://schemas.microsoft.com/win/2004/08/events/event",
@@ -470,7 +470,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void aNearMissOfASampleFieldIsAProblemAndAFieldNothingLikeIsAWarning() {
-        // Haiku mapped srcip, dstport and msg (FortiOS names) over a CSV with src_ip, dst_port and message.
+        // srcip, dstport and msg (FortiOS names) mapped over a CSV with src_ip, dst_port and message.
         final String csv = "timestamp,src_ip,dst_port,message\n2026-10-01T09:00:12+10:00,192.0.2.10,443,allowed\n";
         final TranslationMapping m = mapping(json("""
                 {"input": "data_splitter", "common": [
@@ -522,7 +522,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void theRecordsRulesKeepAsUnknownAreNamedByWhatTheyHold() {
-        // Haiku kept a firewall's ADMIN records (logins) and SYSTEM records as Unknown, through allow_unknown: true.
+        // A firewall's ADMIN records (logins) and SYSTEM records kept as Unknown, through allow_unknown: true.
         final TranslationMapping m = firewallMapping(null);
         final List<Object> records = records(m, FIREWALL, CSV);
         assertThat(records.stream().map(r -> LocalCheck.ruleOf(m, r, null)).toList())
@@ -536,8 +536,8 @@ class TestLocalCheck extends DraftFixtures {
         assertThat(other).contains("the rule for records no other rule matches", "VPN_TUNNEL_DOWN", "allow_unknown");
         // And the rules to add.
         assertThat(admin).contains("Authenticate for action LOGIN_SUCCESS; Authenticate for action LOGOUT");
-        // A reason doesn't keep logons Unknown (seen in VS Code: the agent gave up on the schema and asked the user
-        // to agree): refused, with the rules that describe them.
+        // A reason doesn't keep logons Unknown (otherwise the agent gives up on the schema and asks the user to
+        // agree): refused, with the rules that describe them.
         final Map<String, Object> kept = LocalCheck.checkMapping(firewallMapping(
                 "admin console activity has no action element"), records);
         final String refused = problems(kept).stream().filter(p -> p.startsWith("[admin]")).findFirst()
@@ -576,7 +576,7 @@ class TestLocalCheck extends DraftFixtures {
     @Test
     @SuppressWarnings("unchecked")
     void theSampleCheckLooksInItemsAndRecordsByScope() {
-        // Eval case 16, its batches' items one event each.
+        // Batches whose items are one event each.
         final Map<String, Object> batches = check("16_json_batches_items reference");
         final Map<String, Object> plain = new LinkedHashMap<>((Map<String, Object>) batches.get("mapping"));
         plain.put("unmatched", "skip");
@@ -614,7 +614,7 @@ class TestLocalCheck extends DraftFixtures {
                                                       + ToolJson.dumps(payload) + "}\n", null);
         @SuppressWarnings("unchecked")
         final Map<String, Object> first = (Map<String, Object>) records.getFirst();
-        // One path a node (decided by the user 2026-12-01): `//` is how a mapping may read one, never a field.
+        // One path a node: `//` is how a mapping may read one, never a field.
         assertThat(first).containsEntry("payload/Envelope/Body/Login/User", "alice")
                 .containsEntry("payload/Envelope/Body/Login/Account/@id", "ACC-1")
                 .doesNotContainKeys("payload//User", "payload//Account/@id");
@@ -627,8 +627,8 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void aPathIntoXmlAnExtractionGivesIsFoundInTheRecords() {
-        // Eval 58 (2026-12-02): `soap//CorrelationId`, soap extracted from a text and read through xml_fields, said to
-        // be in none of the records once `//` paths stopped being fields of the list.
+        // `soap//CorrelationId`, soap extracted from a text and read through xml_fields, must not be said to be in
+        // none of the records now `//` paths are not fields of the list.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines", "xml_fields": ["soap"],
                  "extract": [{"field": "msg", "regex": "^.*?(<[A-Za-z_?].*>)\\\\s*$", "flags": "s",
@@ -669,16 +669,14 @@ class TestLocalCheck extends DraftFixtures {
                 .containsEntry(body + "Text", "a & b < c ")
                 // A blank leaf, like an empty one, is an empty value: its white space isn't kept.
                 .containsEntry(body + "Note", "").containsEntry(body + "Empty", "")
-                // Mixed content: its whole string value, as XPath's string() gives it (2026-12-01: the text before
-                // its first child only disagreed with what the XSLT writes); an element holding only elements is no
-                // field.
+                // Mixed content: its whole string value, as XPath's string() gives it (the text before its first
+                // child only disagrees with what the XSLT writes); an element holding only elements is no field.
                 .containsEntry(body + "Mixed", " lead bold").doesNotContainKey(body + "Wrap")
                 .containsEntry(body + "Wrap/Inner", "x");
         assertThat(LocalCheck.valueOf(first, "payload//User")).isEqualTo(" bob ");
     }
 
-    // Held XML read by the one reader (2026-12-01 probe 1201D): a held value's paths as a record's own, its field
-    // and root before them.
+    // Held XML read by the one reader: a held value's paths as a record's own, its field and root before them.
     private static Map<String, Object> heldRecord(final String mappingJson, final List<String> payloads) {
         final TranslationMapping mapping = mapping(json(mappingJson));
         final StringBuilder lines = new StringBuilder();
@@ -804,8 +802,8 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void sampleValuesAreCheckedAgainstTheSchemasPatterns() {
-        // Seen in eval case 40: CloudTrail's sourceIPAddress is sometimes an AWS service's name, which Stroom's
-        // schema check refuses in an IPAddress; the step failed where the mapping check could have said so.
+        // CloudTrail's sourceIPAddress is sometimes an AWS service's name, which Stroom's schema check refuses in an
+        // IPAddress; the mapping check says so rather than the step failing.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines", "nil_values": ["-"],
                  "common": [{"path": "EventSource/Client/IPAddress", "field": "ip"},
@@ -822,8 +820,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void addressesWithPortsAreGivenTheExtractThatSplitsThem() {
-        // Eval case 136 (Haiku, 2026-12-01): '203.0.113.10:443' refused at Device/IPAddress, told only to map the
-        // values that fit.
+        // '203.0.113.10:443' refused at Device/IPAddress, told only to map the values that fit.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines",
                  "common": [{"path": "EventSource/Device/IPAddress", "field": "vserver"},
@@ -847,8 +844,8 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void extractedValuesAreCheckedAgainstTheSchemasPatterns() {
-        // Seen: SecretServer's fields, read from its message's key/value pairs, were never checked (only the
-        // record's own fields were), so a value the schema refuses would have failed only at stepping.
+        // SecretServer's fields, read from its message's key/value pairs, are checked too (not only the record's own
+        // fields), so a value the schema refuses doesn't fail only at stepping.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines",
                  "extract": [{"field": "msg", "regex": "Source IP: (\\\\S+)", "names": ["source_ip"]}],
@@ -865,8 +862,8 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void valuesThatFitOnceCasedAreGivenTheTransformThatFitsThem() {
-        // Seen in eval case 34: upper-case IPv6 addresses (the schema's pattern is lower case) were left out, as the
-        // problem said to map only the values that fit, when transform: lower makes them fit.
+        // Upper-case IPv6 addresses (the schema's pattern is lower case) must not be left out, as a problem saying to
+        // map only the values that fit would have them, when transform: lower makes them fit.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines",
                  "common": [{"path": "EventSource/Device/IPAddress", "field": "ip"},
@@ -883,8 +880,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void domainQualifiedUserIdsAreWarnedOf() {
-        // Seen in eval cases 35, 36 and 43: every Id kept its domain (domain.com\priya.patel, ACME\alice), the
-        // account name alone wanted.
+        // Every Id keeping its domain (domain.com\priya.patel, ACME\alice), the account name alone wanted.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines",
                  "common": [{"path": "EventSource/User/Id", "field": "by_user"},
@@ -911,8 +907,8 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void domainQualifiedUserIdsAreFoundInExtractedFields() {
-        // Seen: SecretServer's By User, read from its message's key/value pairs, was never checked (only the
-        // record's own fields were), and the domain was kept in every Id.
+        // SecretServer's By User, read from its message's key/value pairs, is checked too (not only the record's own
+        // fields), so the domain isn't kept in every Id.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines",
                  "extract": [{"field": "msg", "regex": "By User: (\\\\S+)", "names": ["by_user"]}],
@@ -932,8 +928,8 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void aRepeatedIdsArrayValuesAreCheckedOneByOne() {
-        // Seen (chat 183): recipients held in a JSON array, written with repeat, were read as the array's text, so
-        // a record with two recipients was never found and one with a single one gave '["sam@acme.example"]'.
+        // Recipients held in a JSON array, written with repeat, must not be read as the array's text, or a record with
+        // two recipients is never found and one with a single one gives '["sam@acme.example"]'.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines",
                  "common": [{"path": "EventDetail/TypeId", "value": "x"}],
@@ -950,8 +946,8 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void aGroupsIdsReadFromItsItemsAreCheckedByTheirKey() {
-        // Chat 211: a team's members' UPN, each written as a User/Id by a for_each group, stayed whole while the
-        // user had chosen to split the domain off the other Ids: only the record's own fields were looked at.
+        // A team's members' UPN, each written as a User/Id by a for_each group, must not stay whole while the user has
+        // chosen to split the domain off the other Ids, as it would if only the record's own fields were looked at.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines",
                  "common": [{"path": "EventDetail/TypeId", "value": "x"}],
@@ -976,7 +972,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void theIdsCheckedAreTheSchemasUsersButNotAnEmailsAddressees() {
-        // Asked for by the user: every element of the schema's user type (RunAs, Send/Destination/User), not only
+        // Every element of the schema's user type (RunAs, Send/Destination/User), not only
         // those named User; an email's From, To, Cc and Bcc hold email addresses, the domain part of them.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "json", "json_layout": "lines",
@@ -995,8 +991,8 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void everySampleTextIsReadNotTheFirst200() {
-        // Seen in production: a VPN rule's keys first appeared at the 557th of 3,933 records; reading only the
-        // first 200, the check said they matched nothing.
+        // A VPN rule's keys may first appear at the 557th of 3,933 records; reading only the first 200, the check
+        // would say they matched nothing.
         final StringBuilder sample = new StringBuilder();
         for (int n = 0; n < 600; n++) {
             final String body = n == 557
@@ -1107,7 +1103,7 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void aValueOnlyMisfittingItsFieldIsAskedOnlyWhereTheSchemaWouldRefuseIt() {
-        // Seen in testing: 'orgname' in a field of numbers going into a string element was asked as a stand-in.
+        // 'orgname' in a field of numbers going into a string element must not be asked as a stand-in.
         final TranslationMapping mapping = mapping(json("""
                 {"input": "data_splitter", "common": [
                  {"path": "EventSource/Device/HostName", "field": "instance"},
@@ -1140,9 +1136,9 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void anXml11SampleIsReadAsXml11() {
-        // Found testing awkward values (2026-11-18): an XML 1.1 sample holding a form feed, as Stroom stores what it
-        // writes (&#xc;), was read with its declaration taken off, so as XML 1.0, in which &#xc; is not allowed: the
-        // sample check said "the sample is not XML a parser could read" and checked nothing.
+        // An XML 1.1 sample holding a form feed, as Stroom stores what it writes (&#xc;), must not be read with its
+        // declaration taken off, so as XML 1.0, in which &#xc; is not allowed: the sample check would say "the sample
+        // is not XML a parser could read" and check nothing.
         final TranslationMapping xml = TranslationMapping.fromJson(JsonValues.map(ToolJson.loads("""
                 {"input": "xml", "root": "records", "record": "record",
                  "common": [{"path": "EventSource/User/Id", "field": "user"}], "events": [{"name": "a"}]}""")));
@@ -1166,9 +1162,9 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void jsonAnXmlRecordsElementHoldsIsReadByItsKeys() {
-        // Eval 139 (Haiku, 2026-12-01): json_fields named an element of XML records, as the draft gives it, and the
-        // sample check refused its keys as "in none of the sample records", though the XSLT writes them; the agent
-        // then kept the JSON as one text, its values lost.
+        // json_fields naming an element of XML records, as the draft gives it: the sample check must not refuse its
+        // keys as "in none of the sample records", though the XSLT writes them, or the agent keeps the JSON as one
+        // text, its values lost.
         final TranslationMapping mapping = TranslationMapping.fromJson(JsonValues.map(ToolJson.loads("""
                 {"input": "xml_fragments", "record": "Envelope", "xml_namespace": "urn:s",
                  "json_fields": ["Body/*:Prefs/*:Json"],
@@ -1195,8 +1191,8 @@ class TestLocalCheck extends DraftFixtures {
 
     @Test
     void jsonLinesWhoseLinesHoldArraysOfObjectsAreReadAsLines() {
-        // Seen in the catalogue's lanes (2026-11-19): JSON lines whose first line holds an array of objects were read
-        // as one object wrapping the records, and the second line then failed to parse ("Extra data").
+        // JSON lines whose first line holds an array of objects must not be read as one object wrapping the records,
+        // or the second line then fails to parse ("Extra data").
         final TranslationMapping json = TranslationMapping.fromJson(JsonValues.map(ToolJson.loads("""
                 {"input": "json",
                  "common": [{"path": "EventSource/User/Id", "field": "user"}], "events": [{"name": "a"}]}""")));
@@ -1227,7 +1223,7 @@ class TestLocalCheck extends DraftFixtures {
     void aJsonRecordHoldingARawControlCharacterIsReadAsStroomsParserReadsIt() {
         // Stroom's parser takes the characters XML 1.0 can't hold out before its JSONParser reads the text
         // (StroomInput.asParsed), as the survey's split and the profiler do: read as it was, a raw form feed inside
-        // a string isn't JSON, and the record was refused (stream-paths audit, 2026-11-30).
+        // a string isn't JSON, and the record would be refused.
         final TranslationMapping json = TranslationMapping.fromJson(JsonValues.map(ToolJson.loads("""
                 {"input": "json",
                  "common": [{"path": "EventSource/User/Id", "field": "user"}], "events": [{"name": "a"}]}""")));

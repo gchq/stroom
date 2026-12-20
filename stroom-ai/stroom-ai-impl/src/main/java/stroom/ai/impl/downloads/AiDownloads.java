@@ -62,8 +62,8 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-/// Files Stroom AI's chat offers for download (decided by the user 2026-12-04): `offer_downloads` records an offer
-/// of files in the chat's `/outputs/` ([#offer]), and the chat's cards download them ([#download]).
+/// Files Stroom AI's chat offers for download: `offer_downloads` records an offer of files in the chat's `/outputs/`
+/// ([#offer]), and the chat's cards download them ([#download]).
 ///
 /// A download names no path, only the chat, the offer and which of its files: the offer is found in the chat's own
 /// messages, only the chat's owner may download (chats aren't shared), the user's access to each file's sources is

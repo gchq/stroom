@@ -67,23 +67,22 @@ public final class SurveyDoc {
     public static final String STREAMS_IN_PART = "streams_in_part";
     /// The streams read short of the depth the survey reads them to, in a survey's result and its state: a part of
     /// one was skipped (it read as another format than the survey's) or couldn't be split into records. Such a
-    /// stream is read in part ([#STREAMS_IN_PART]) and never counts as read for a build's sample (seen in user
-    /// testing, 2026-12-04: a part of another format skipped, and its stream said read whole). One read again in
-    /// full later leaves it.
+    /// stream is read in part ([#STREAMS_IN_PART]) and never counts as read for a build's sample (otherwise a
+    /// part of another format is skipped, and its stream said read whole). One read again in full later leaves it.
     public static final String SHORT_OF_SAMPLE = "short_of_sample";
     /// The key, in a survey_feed call's result and the state, for the streams of a build's sample a call's time cut
-    /// short (decided by the user, 2026-12-04), by stream id, each with how far it was read (`parts`, `records`,
-    /// `windows`) and the calls since that read no further of it (`stalls`): still to read, so a later call reads it
-    /// again, and it doesn't count as read for the sample until one reads it to the survey's depth.
+    /// short, by stream id, each with how far it was read (`parts`, `records`, `windows`) and the calls since that
+    /// read no further of it (`stalls`): still to read, so a later call reads it again, and it doesn't count as read
+    /// for the sample until one reads it to the survey's depth.
     public static final String CUT_SHORT = "cut_short";
     /// The key, in a survey_feed call's result and the state, for the streams of a build's sample read as far as a
-    /// call can (decided by the user, 2026-12-04): cut short by the calls' time, and calls in a row read no further
-    /// of them ([#CUT_SHORT]'s `stalls`). By stream id, each with how far it was read: said, and no longer holding
-    /// the sample's gate shut, as a stream Stroom can't read doesn't.
+    /// call can: cut short by the calls' time, and calls in a row read no further of them ([#CUT_SHORT]'s `stalls`).
+    /// By stream id, each with how far it was read: said, and no longer holding the sample's gate shut, as a stream
+    /// Stroom can't read doesn't.
     public static final String AS_FAR_AS_A_CALL_CAN = "read_as_far_as_a_call_can";
-    /// The key, in a survey_feed call's result and the state, for an aggregated feed's source type census (decided
-    /// by the user, 2026-12-04): the source type field's values counted over the whole of the build's sample before
-    /// the user chooses the build's group. A call's census takes the place of the one kept (it is made from it).
+    /// The key, in a survey_feed call's result and the state, for an aggregated feed's source type census: the source
+    /// type field's values counted over the whole of the build's sample before the user chooses the build's group. A
+    /// call's census takes the place of the one kept (it is made from it).
     public static final String CENSUS = "census";
     /// The state's key for the fields that tell the kinds of event apart: `fields` (a list; [KindFields#ONE_KIND]
     /// alone for one kind) and `by` (`user` or `tool`); or, for an aggregated feed, `by` [#WITHIN_SOURCE_TYPES],
@@ -91,8 +90,8 @@ public final class SurveyDoc {
     public static final String KIND_FIELDS = "kind_fields";
     /// The key, in a survey_feed call's result and the state, for the fields named like kind fields whose values
     /// turned out each a record's own (an id, a counter: [Shapes#notKinds()]): records are not signed by them, and
-    /// shapes kept signed by them are merged (seen in chat 211, 2026-12-05: a per-message id made 252 kinds of one
-    /// record each).
+    /// shapes kept signed by them are merged (otherwise a per-message id can make hundreds of kinds of one record
+    /// each).
     public static final String NOT_KINDS = "not_kind_fields";
     /// The key, on an example the state keeps, for how many of its long free-text values were cut
     /// ([ExampleValues]): the record isn't the stream's text any more, which its location says where to read.
@@ -116,11 +115,11 @@ public final class SurveyDoc {
     /// as they chose, until reading on finds a new kind of event.
     public static final String ACCEPTED = "accepted";
     /// The state's key for the records read in each envelope format, where a survey read more than one (each part
-    /// is read in its own format: decided 2026-12-04, a format per source type).
+    /// is read in its own format: a format per source type).
     public static final String FORMATS = "formats";
     /// The state's key for where its records were read, when not as the parser reads them:
     /// [#AT_TRANSLATION_INPUT] for a pipeline described in place (or copied) whose translation a pre-processor
-    /// feeds. A survey of the raw records no longer counts for such a build (decided 2026-11-25).
+    /// feeds. A survey of the raw records doesn't count for such a build.
     public static final String READ_AT = "read_at";
     /// [#READ_AT]'s value: at the translation's input, the pre-processor's output.
     public static final String AT_TRANSLATION_INPUT = "translation_input";
@@ -148,8 +147,8 @@ public final class SurveyDoc {
     /// The key, in a survey_feed call's result as [#merge] takes it (never said), for the blocks the call's records
     /// split, new block to the block it split from: the kinds kept split alike before the call's are added.
     public static final String BLOCK_SPLITS = "block_splits";
-    /// The most characters of example records a survey state keeps before each kind keeps only one more, cut short
-    /// (decided by the user, 2026-12-15), so the document stays small whatever is read.
+    /// The most characters of example records a survey state keeps before each kind keeps only one more, cut short,
+    /// so the document stays small whatever is read.
     public static final int MOST_EXAMPLE_CHARS = 1_500_000;
     /// The most characters of an example record kept once a survey keeps [#MOST_EXAMPLE_CHARS] of them.
     public static final int SHORT_EXAMPLE_CHARS = 1_000;
@@ -225,9 +224,9 @@ public final class SurveyDoc {
         return ids;
     }
 
-    /// The state without streams that are gone (deleted, or no longer there). Seen in testing: a feed's streams
-    /// deleted part-way through a build and uploaded again; the shapes the survey knew kept examples only in the
-    /// deleted streams, so a later survey took them as known and gave no locations to step them at. So the gone
+    /// The state without streams that are gone (deleted, or no longer there). A feed's streams can be deleted
+    /// part-way through a build and uploaded again; the shapes the survey knew would keep examples only in the
+    /// deleted streams, so a later survey would take them as known and give no locations to step them at. So the gone
     /// streams are no longer read; a shape's examples in them are dropped; a shape left with no example is dropped,
     /// to be found again (how the user said to handle it is kept, by signature); and the survey is no longer
     /// covered.
@@ -296,7 +295,7 @@ public final class SurveyDoc {
                 : null;
     }
 
-    /// The kinds of event named (decided by the user, 2026-12-15): a kind's key, its kind pairs (`Operation=Send`, or
+    /// The kinds of event named: a kind's key, its kind pairs (`Operation=Send`, or
     /// `Workload=Exchange` naming every kind holding that pair, all of them shown in the table the user confirms), or
     /// text found in exactly one key (`loggerName=org.jgroups`, a text template's words).
     ///
@@ -412,8 +411,8 @@ public final class SurveyDoc {
                 : SampleProfiler.map("feed", result.get("feed"), "format", result.get("format"),
                         "streams_read", new ArrayList<>(), "surveys", new ArrayList<>(),
                         "shapes", new LinkedHashMap<String, Object>());
-        // The survey's format is its first call's, but a call within a build's scope reads its group's (decided
-        // 2026-12-04: a format per source type), which a group's pipeline parses.
+        // The survey's format is its first call's, but a call within a build's scope reads its group's (a format per
+        // source type), which a group's pipeline parses.
         merged.put("format", JsonValues.truthy(merged.get("format"))
                              && !(result.get("scope") instanceof Map<?, ?> && JsonValues.truthy(result.get("format")))
                 ? merged.get("format")
@@ -480,8 +479,8 @@ public final class SurveyDoc {
         } else if (!resultStreams.isEmpty() && result.get("new_kinds") instanceof final Number found
                    && found.intValue() > 0) {
             // Read on since, and new kinds of event found: covered or not by what it reads now. Reading on that
-            // finds nothing new leaves the go-ahead standing (decided by the user, 2026-12-01; seen in lane 5a's
-            // review: any read-on dropped it, and the plan sent the agent back to the survey at indexing time).
+            // finds nothing new leaves the go-ahead standing (were any read-on to drop it,
+            // the plan would send the agent back to the survey at indexing time).
             merged.remove(ACCEPTED);
         }
         // Covered while the user's go-ahead stands, whatever a later call read.
@@ -628,7 +627,7 @@ public final class SurveyDoc {
         return stream.longValue() + ":" + part + ":" + ToolText.str(map.get("record"));
     }
 
-    // The examples a state kept before their long free-text values were cut (2026-12-05), cut now.
+    // The examples a state kept from before long free-text values were cut, cut now.
     @SuppressWarnings("unchecked")
     private static void cutKeptExamples(final Map<String, Object> keptShapes) {
         keptShapes.values().forEach(shape -> {
@@ -938,8 +937,8 @@ public final class SurveyDoc {
     }
 
     // The kinds of event of the kept shapes a known shape's text template widens: a routine record differing from a
-    // known kind in one word is no new kind (seen in the live-data review, 2026-12-02: `user root` then `user alice`
-    // widened the template, survey_feed said no new kind, and the survey digest changed all the same).
+    // known kind in one word is no new kind (e.g. `user root` then `user alice` widen the
+    // template: survey_feed says no new kind, so the survey digest must not change either).
     private static List<String> kindsWidened(final Map<String, Object> keptShapes, final String signature) {
         final Set<String> kinds = new TreeSet<>();
         keptShapes.forEach((kept, shape) -> {
@@ -993,9 +992,9 @@ public final class SurveyDoc {
                 : ToolText.head(flat, width - 1) + "…";
     }
 
-    /// The kind fields an aggregated feed's survey keeps (asked for by the user, 2026-11-18: an aggregated feed of 65
-    /// source types, its kind field chosen over all of them together, and only the times they share put to the user):
-    /// none chosen feed-wide, the kinds told apart within each source type.
+    /// The kind fields an aggregated feed's survey keeps: none chosen feed-wide, the kinds told apart within each
+    /// source type (a kind field chosen over dozens of source types together would put only the times they share to
+    /// the user).
     ///
     /// @param sourceTypeField The source type field, as the survey reads it.
     /// @return The [#KIND_FIELDS] entry: `fields` empty, `by` [#WITHIN_SOURCE_TYPES], `within` the field, and
@@ -1109,7 +1108,7 @@ public final class SurveyDoc {
             n++;
         }
         // Each kind's signature whole and where its examples are: the records themselves are in the survey state, kept
-        // once (seen in chat 211, 2026-12-05: every example written here and again in the state, a 1 MB document).
+        // once (rather than every example written here and again in the state, a 1 MB document).
         lines.addAll(List.of("", "## Examples", "", "Where each kind's examples are (stream:part:record); the records "
                                                     + "are in the survey state, `shapes`, by the kind's signature.",
                 ""));
@@ -1155,8 +1154,8 @@ public final class SurveyDoc {
         return String.join("\n", lines);
     }
 
-    // Each kind's field blocks, and the blocks' fields (decided by the user, 2026-12-14: a wide record's fields said a
-    // block at a time, each field once in the document); none for a survey of no fields (text).
+    // Each kind's field blocks, and the blocks' fields (a wide record's fields said a block at a time, each field once
+    // in the document); none for a survey of no fields (text).
     private static List<String> fieldsSaid(final Map<String, Object> state,
                                            final List<Map.Entry<String, Object>> kinds) {
         final FieldBlocks blocks = FieldBlocks.of(state.get(FIELD_BLOCKS), 0L);
@@ -1238,8 +1237,8 @@ public final class SurveyDoc {
     }
 
     // What the survey found, as the document's first line starts: the kinds and the records they are of; within a
-    // build's scope, said to be its source types' (seen in chat 211, 2026-12-05: "found in feed ... the feed looks
-    // covered" over the kinds of 41% of the records read).
+    // build's scope, said to be its source types' (not "found in feed ... the feed looks covered"
+    // over the kinds of 41% of the records read).
     private static String found(final Map<String, Object> state,
                                 final SourceTypeScope scope,
                                 final int kinds,
@@ -1308,8 +1307,8 @@ public final class SurveyDoc {
     }
 
     // A shape as the table shows it: a structured one by what tells it apart first, its kind values, then the keys
-    // not every shape has, then its message's shape (seen in chat 211, 2026-12-05: every shape cut to the same first
-    // 90 characters of its keys); any other as it is.
+    // not every shape has, then its message's shape (rather than every shape cut to the same first 90
+    // characters of its keys); any other as it is.
     private static String shapeSaid(final String signature, final Set<String> everyShapeHas) {
         final List<String> keys = keysOf(signature);
         if (keys == null) {

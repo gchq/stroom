@@ -36,9 +36,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// One index per feed ([FeedIndexes]): decided by the user (2026-11-25), where a build's feeds' readers differ each
-/// feed's events go into an index of its own, by an indexing pipeline of its own processing only that feed's Events,
-/// in the build and once promoted.
+/// One index per feed ([FeedIndexes]): where a build's feeds' readers differ each feed's events go into an index of its
+/// own, by an indexing pipeline of its own processing only that feed's Events, in the build and once promoted.
 class TestFeedIndexes {
 
     private static final String BUILD = "acme";

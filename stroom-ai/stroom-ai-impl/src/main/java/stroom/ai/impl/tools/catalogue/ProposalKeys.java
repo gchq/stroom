@@ -23,7 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/// The keys of a catalogue proposal no reader takes (decided by the user 2026-12-07): an event type's, each way's of
+/// The keys of a catalogue proposal no reader takes: an event type's, each way's of
 /// `recognised_by`, each condition's of its `when`, and each placement's (a `for_each` group's fields too). The
 /// readers are lax, so a key misspelt was dropped unsaid: `recognized_by` left the event type with no ways, refused as
 /// "recognised_by is empty". Each one is named with the key it most likely meant.

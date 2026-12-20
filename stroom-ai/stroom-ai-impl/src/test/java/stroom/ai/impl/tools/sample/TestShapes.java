@@ -52,10 +52,10 @@ class TestShapes {
 
     @Test
     void aKindFieldsQualifiedValueLongerThanSixtyCharactersStillSignsTheRecords() {
-        // Fail-first repro (2026-12-09, a case management feed's loggers): KindFields chooses a Java class path as a
-        // kind field at up to 200 characters (KindFields#qualifiedName), but Shapes signs by a kind value only up to
-        // 60, so a logger of 61 or more is left out of the signature and its records are signed by their masked
-        // message: two loggers writing alike messages become one shape.
+        // KindFields chooses a Java class path (a case management feed's loggers) as a kind field at up to 200
+        // characters (KindFields#qualifiedName), but Shapes signs by a kind value only up to 60, so a logger of 61 or
+        // more would be left out of the signature and its records signed by their masked message: two loggers writing
+        // alike messages would become one shape.
         final String longer = "com.pega.pegarules.session.internal.async.agent.QueueProcessor";
         final String other = "com.pega.pegarules.integration.engine.internal.services.soap.SOAPService";
         assertThat(longer.length()).isGreaterThan(60);
@@ -165,8 +165,8 @@ class TestShapes {
 
     @Test
     void aPartWhoseRecordsHoldNoneOfTheKindFieldsIsSignedByItsOwnNames() {
-        // A feed of JSON arrays and delimited lines (decided 2026-12-04: each part signed within its own format):
-        // the JSON records' kind field is no column of the delimited lines.
+        // A feed of JSON arrays and delimited lines (each part signed within its own format): the JSON records' kind
+        // field is no column of the delimited lines.
         final Shapes shapes = new Shapes();
         shapes.useKindFields(List.of("action"));
         final RecordSplitter.Chunk json = RecordSplitter.split("{\"action\": \"login\", \"user\": \"u1\"}\n"
@@ -241,8 +241,8 @@ class TestShapes {
 
     @Test
     void linesDifferingInABracketedLabelAreShapesOfTheirOwn() {
-        // Seen in testing (2026-11-12): a mail gateway's [SEGTrap], [SEGDeliver] and [SEGQuarantine] lines, 89% of
-        // its records, surveyed as one shape, the label a wildcard.
+        // A mail gateway's [SEGTrap], [SEGDeliver] and [SEGQuarantine] lines, 89% of its records, must not be surveyed
+        // as one shape, the label a wildcard.
         final String lines = String.join("\n",
                 "Nov  9 00:02:23 svr01.example.com msw 2026-11-09 00:01:23.1 [1080890] [required] [SEGTrap] "
                 + "id=\"q1\"; subject=\"Test\"; recipients=\"a@x.com\"",
@@ -405,9 +405,9 @@ class TestShapes {
 
     @Test
     void aHeldTextOfPairsIsSignedByItsKeysAsHeldJsonIsByItsOwn() {
-        // A probe (2026-12-08): a held text's keys showed in its signature only where named like a kind field's, so
-        // its user, case and operator never did. A syslog line's pairs are read from its message, not its header.
-        // (Where nothing names the event, its masked text signs it as before.)
+        // A held text's keys must show in its signature, not only where named like a kind field's, so its user, case
+        // and operator do too. A syslog line's pairs are read from its message, not its header. (Where nothing names
+        // the event, its masked text signs it as before.)
         final String text = json(
                 SampleProfiler.map("logger", "CaseAudit", "msg", "2026-12-08 10:00:00,100 [exec-0] INFO  CaseAudit - "
                                                                  + "user=alice case=C-1 operator=op1 "
@@ -428,9 +428,8 @@ class TestShapes {
 
     @Test
     void theKindOfEventInsideFreeTextIsReadByItsNamingPairs() {
-        // Seen in production: Secret Server's audit events, every one an identical Windows event but for the
-        // message in Data ("Event: [User] Action: [Login]"); the survey found one kind of event where there were
-        // 32.
+        // Secret Server's audit events: every one an identical Windows event but for the message in Data ("Event:
+        // [User] Action: [Login]"); the survey must find the 32 kinds of event there are, not one.
         final String line = "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><EventID>"
                             + "1000</EventID></System><EventData><Data>Sep 27 2026 23:48:10 - User: domain.com\\"
                             + "Patel, Priya - [[SecretServer]] Event: [%s] Action: [%s] By User: domain.com\\"
@@ -516,8 +515,8 @@ class TestShapes {
         }
     }
 
-    // The recorded shapes, signed as the survey signs records, grouped by kind as the survey groups them since
-    // 2026-12-15 (Shapes#kindOf), the kinds in the order their first signature was recorded.
+    // The recorded shapes, signed as the survey signs records, grouped by kind as the survey groups them
+    // (Shapes#kindOf), the kinds in the order their first signature was recorded.
     private static Map<String, Object> byKind(final Map<?, ?> recorded) {
         final Shapes keyed = new Shapes();
         final Map<String, Object> out = new LinkedHashMap<>();
@@ -589,8 +588,8 @@ class TestShapes {
 
     @Test
     void kindFieldsChosenOnceSignEveryPartAlike() {
-        // Seen in testing: a CSV mail log's kind columns chosen afresh in each part (msg_act; then msg_act with
-        // direction; then none, past eight values), 16 kinds from 3, and the survey never covered.
+        // A CSV mail log's kind columns must not be chosen afresh in each part (msg_act; then msg_act with direction;
+        // then none, past eight values), 16 kinds from 3, the survey never covering.
         final Shapes shapes = new Shapes(List.of(), 1);
         shapes.useKindFields(List.of("msg_act"));
         addAll(shapes, csv(i -> List.of("allow", "quarantine", "reject").get(i % 3), i -> "inbound"));
@@ -681,8 +680,8 @@ class TestShapes {
 
     @Test
     void anExampleKeptWrittenAgainIsTheSameRecordAsItsTextAsTheStreamHoldsIt() {
-        // Survey docs kept before 2026-11-30 hold a JSON array's examples written again by ToolJson.dumps; a survey
-        // since reads them as the stream holds them, and must not take one record for two.
+        // Survey docs kept by an older survey hold a JSON array's examples written again by ToolJson.dumps; a survey
+        // now reads them as the stream holds them, and must not take one record for two.
         final String asHeld = "{\"user\": \"José\", \"n\": 1}";
 
         assertThat(Shapes.exampleKey(asHeld)).isEqualTo(Shapes.exampleKey(ToolJson.dumps(ToolJson.loads(asHeld))));
@@ -692,8 +691,8 @@ class TestShapes {
 
     @Test
     void jsonLinesAmongMixedLinesAreSignedByTheirKindValues() {
-        // Seen in testing (2026-12-03): a feed of log text and JSON lines, its JSON lines with as many keys signed
-        // as one masked text, so records of different loggers made one shape.
+        // A feed of log text and JSON lines: its JSON lines with as many keys must not be signed as one masked text,
+        // which made records of different loggers one shape.
         final Shapes shapes = new Shapes();
         final RecordSplitter.Chunk chunk = RecordSplitter.split(mixedWithJson(8));
         for (int i = 0; i < chunk.records().size(); i++) {
@@ -787,8 +786,8 @@ class TestShapes {
 
     @Test
     void aFieldNamedLikeAKindFieldHoldingARecordsOwnNumberIsNoKind() {
-        // Seen in chat 211 (2026-12-05): a per-message id beside the operation, a 13-digit number a record, taken by
-        // its name as a kind field, so every message was a kind of its own (252 of 266 kinds one record each).
+        // A per-message id beside the operation, a 13-digit number a record, would otherwise be taken by its name as a
+        // kind field, making every message a kind of its own (252 of 266 kinds one record each).
         final Shapes shapes = shapesOf(RecordSplitter.split(auditLines("MessageId", i -> String.valueOf(
                 6_100_214_132_535L + 7_919L * i))), List.of());
 
@@ -881,7 +880,7 @@ class TestShapes {
 
     @Test
     void recordsOfOneKindWithDifferentOptionalFieldsAreOneKind() {
-        // Measured 2026-12-15: with optional fields, every wide record was a shape of its own.
+        // With optional fields, every wide record would otherwise be a shape of its own.
         final String text = json(SampleProfiler.map("Operation", "Send", "UserId", "a", "ClientIP", "1"),
                 SampleProfiler.map("Operation", "Send", "UserId", "b", "Folder", "x"),
                 SampleProfiler.map("Operation", "Send", "UserId", "c", "ClientIP", "2", "Folder", "y"),

@@ -40,11 +40,10 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
-/// The confidence cap on a skill's findings made from an incomplete timeline (DESIGN item 9, decided by the user
-/// 2026-11-27): a finding that cites an event of a timeline whose `timeline.json` says it is incomplete
-/// ([TimelineSnapshot#incomplete()]) carries at most medium confidence, and its `why` names the incompleteness, so a
-/// partial answer never reads as a whole one, whichever tool wrote the row (`write_file`, `table`'s `out`,
-/// `run_skill`'s gathering).
+/// The confidence cap on a skill's findings made from an incomplete timeline: a finding that cites an
+/// event of a timeline whose `timeline.json` says it is incomplete ([TimelineSnapshot#incomplete()]) carries at most
+/// medium confidence, and its `why` names the incompleteness, so a partial answer never reads as a whole one, whichever
+/// tool wrote the row (`write_file`, `table`'s `out`, `run_skill`'s gathering).
 ///
 /// A finding is tied to a timeline by its evidence: one of its `StreamId:EventId` events is in the timeline's
 /// `events.csv` (the timeline's folder is the one holding its `timeline.json`). The evidence is what a finding rests

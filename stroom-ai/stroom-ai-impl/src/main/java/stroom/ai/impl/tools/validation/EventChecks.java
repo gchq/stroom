@@ -153,10 +153,10 @@ public class EventChecks {
         return checkEventQuality(eventsXml, Set.of());
     }
 
-    /// As [#checkEventQuality(String)], knowing the field values of the records the events were translated from,
-    /// as the pipeline's parser read them: a value one of them holds whole is as its record held it, not run on
-    /// into the next field, whatever its shape (seen 2026-12-04: an audit message holding " - " and quotes, read
-    /// whole from its own NUL-separated field, held indexing).
+    /// As [#checkEventQuality(String)], knowing the field values of the records the events were translated from, as the
+    /// pipeline's parser read them: a value one of them holds whole is as its record held it, not run on into the next
+    /// field, whatever its shape (an audit message holding " - " and quotes, read whole from its own NUL-separated
+    /// field, would otherwise hold up indexing).
     ///
     /// @param eventsXml   An `<Events>` document (or one `<Event>`).
     /// @param wholeValues The records' field values; none to judge by shape alone.
@@ -303,10 +303,10 @@ public class EventChecks {
         return found;
     }
 
-    // Values the extraction took too little or too much of (from the chat 163 review: every user of a kind had a
-    // trailing full stop, "frank.", and a logout method took the next field with it, `"IdleTimeout" - Group(s)
-    // "Staff"`): an identifier with punctuation at an end, and any value (an element's, or a Data Value) that runs
-    // on into the next field, unless a record held it whole (a field of its own, as the parser read it).
+    // Values the extraction took too little or too much of (e.g. every user of a kind with a trailing full stop,
+    // "frank.", or a logout method taking the next field with it, `"IdleTimeout" - Group(s) "Staff"`): an identifier
+    // with punctuation at an end, and any value (an element's, or a Data Value) that runs on into the next field,
+    // unless a record held it whole (a field of its own, as the parser read it).
     private static void extractionFindings(final Element node,
                                            final Element event,
                                            final Set<String> wholeValues,
@@ -331,9 +331,9 @@ public class EventChecks {
     }
 
     // The system id to validate against.
-    // Why a document isn't Events. One in an Events namespace with another root is a later stage's own form; seen
-    // with a CEF forwarder: its flattener's pairs, in the namespace the shared Kafka XSLT reads, are no Events and
-    // no translation's input.
+    // Why a document isn't Events. One in an Events namespace with another root is a later stage's own form, e.g. a CEF
+    // forwarder: its flattener's pairs, in the namespace the shared Kafka XSLT reads, are no Events and no
+    // translation's input.
     private String notEventsMessage(final String name, final String namespace) {
         final boolean eventsNamespace = namespace != null
                                         && (EventsNamespaces.isStandard(namespace)

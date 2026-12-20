@@ -70,8 +70,8 @@ import java.util.regex.Pattern;
 ///                     for a record whose time doesn't parse, with a warning naming the record, in place of an empty
 ///                     time the schema refuses; only as the user agreed, as it is an approximation.
 /// @param metaFallback `meta_fallback`: stream meta attributes (e.g. `RemoteAddress`) tried in order, the first with
-///                     a value written, for a record whose input gives none (blank, or one of nil_values): asked for
-///                     by the user, for a required element (EventSource/Device) whose only source holds a stand-in
+///                     a value written, for a record whose input gives none (blank, or one of nil_values): for a
+///                     required element (EventSource/Device) whose only source holds a stand-in
 ///                     for none, which left out would leave the element empty, which the schema refuses. With a
 ///                     `default` too, the default is written only where the stream has none of them (the input, then
 ///                     the headers, then the default). Null for none.
@@ -89,15 +89,15 @@ import java.util.regex.Pattern;
 /// @param maskNames    `mask_names`: the input is a bit mask, written as the names of its set bits; null for none.
 /// @param maxLength    `max_length`: the value cut to this many characters (after any transform), for a value longer
 ///                     than the user wants kept (a message body); null for no cap.
-/// @param pair         A JSON name/value list read by its pairs' names ([ListPair], 2026-11-23): one pair's value
+/// @param pair         A JSON name/value list read by its pairs' names ([ListPair]): one pair's value
 ///                     (read as the xpath it gives, held in xpath), or at a Data path a Data per pair (its xpath the
 ///                     pairs written, its data_name the list's, as the entry's own name). Null for none.
-/// @param change       A JSON old/new property-change list ([ListChange], 2026-11-23), its side the path's (Before
+/// @param change       A JSON old/new property-change list ([ListChange]), its side the path's (Before
 ///                     the old values, After the new): one property's value (held in xpath, as a pair's), or at a
 ///                     Data path a Data per property. Null for none.
 /// @param keepUnmapped `keep_unmapped`: with map, an input matching no key is written as read, not left out (nor
 ///                     given the default, which is then only for an empty input): variants of one value written as
-///                     one, the rest as they are (decided by the user 2026-12-17, EventSource values).
+///                     one, the rest as they are (EventSource values, say).
 public record FieldMapping(String path,
                            String field,
                            List<String> anyOf,
@@ -134,13 +134,12 @@ public record FieldMapping(String path,
     public static final List<String> TRANSFORMS = List.of("lower", "upper", "trim", "strip_domain", "domain",
             "digits", "unescape_quotes", "unescape_backslashes", "strip_control", "clean", Pairs.URL_DECODE,
             FieldMapping.LEAVE_OUT, FieldMapping.NO_TRANSFORM, FieldMapping.UNWRAP_JSON);
-    /// The transform unwrapping a value held as JSON text of one string or scalar (`"Sam T"`, `["Sam T"]`,
-    /// `[true]`) to it; any other text (a longer array, an object, text not JSON) as it is. As the change form writes
-    /// an old/new list's values ([ListChange], decided 2026-11-23), wherever such a list is written as Data (decided
-    /// by the user 2026-12-06).
+    /// The transform unwrapping a value held as JSON text of one string or scalar (`"Sam T"`, `["Sam T"]`, `[true]`) to
+    /// it; any other text (a longer array, an object, text not JSON) as it is. As the change form writes an old/new
+    /// list's values ([ListChange]), wherever such a list is written as Data.
     public static final String UNWRAP_JSON = "unwrap_json";
     /// The transform writing a long value of binary data as its media type and length, not the value
-    /// (`BinaryText.leftOut`, the user's `long_values` choice to leave binary data out, 2026-12-03).
+    /// (`BinaryText.leftOut`, the user's `long_values` choice to leave binary data out).
     public static final String LEAVE_OUT = "leave_out";
     /// The transform saying none is wanted where the draft would give one by default ([Pairs#URL_DECODE] for pairs
     /// joined by `&`): the value as written.
@@ -196,8 +195,7 @@ public record FieldMapping(String path,
             return null;
         }
         if (fields.input().get("choose_from") instanceof final List<?> choices) {
-            // A time the draft put to the agent, not yet chosen (asked for by the user: seen, the draft's first kept
-            // without a word).
+            // A time the draft put to the agent, not yet chosen (otherwise the draft's first is kept without a word).
             fields.valueError("'" + fields.input().get("path") + "' still has choose_from " + ToolText.repr(
                     choices.stream().map(String::valueOf).toList()) + ": the draft couldn't tell which is the event's "
                               + "time (its time_candidates say what tells them apart). Choose one from that and what "
@@ -487,7 +485,7 @@ public record FieldMapping(String path,
         }
         if (meta != null) {
             // Stream meta is read as stroom:meta('Name'), which the generator, the documentation and rebuild_mapping
-            // already handle as an xpath: kept in that one form (asked for by the user: values like MyHostName).
+            // already handle as an xpath: kept in that one form (for values like MyHostName).
             final List<String> others = given();
             if (!others.isEmpty() || ToolText.isBlank(meta) || meta.contains("'")) {
                 return "'" + path + "': meta names one stream meta attribute (e.g. 'MyHostName'), and is the entry's "
@@ -498,8 +496,8 @@ public record FieldMapping(String path,
         }
         final Matcher spilled = SPILLED.matcher(path);
         if (spilled.find()) {
-            // Seen: 'EventDetail/View/User/Id**,xpath:': the call's JSON ran the next key into the path's string, and
-            // the reply said only "give exactly one of", about a field whose xpath was inside its path.
+            // E.g. 'EventDetail/View/User/Id**,xpath:': the call's JSON runs the next key into the path's string, and a
+            // reply saying only "give exactly one of" would be about a field whose xpath is inside its path.
             final String before = path.substring(0, spilled.start());
             return "path " + ToolText.repr(path) + " holds more than a path (from " + ToolText.repr(spilled.group())
                    + " on): the next key ran into its string. Close the path's string and give the input as a key of "
@@ -555,7 +553,7 @@ public record FieldMapping(String path,
             return "'" + path + "': transform applies to an input, not a constant";
         }
         if (value != null && ToolText.isBlank(value)) {
-            // Seen: Network/Permit/Source/Device/IPAddress given value '' for want of the address (inside a string
+            // E.g. Network/Permit/Source/Device/IPAddress given value '' for want of the address (inside a string
             // field, unextracted): an empty element in every event, which the schema refuses.
             return "'" + path + "': value '' writes an empty element, which the schema refuses: map the field that "
                    + "holds it (extract it first if it is inside another field's text), or leave the entry out";
@@ -605,7 +603,7 @@ public record FieldMapping(String path,
         }
         if (maxLength != null && (value != null || hasMap() || isSet(timeFormat) || fillTemplate != null
                                   || maskNames != null)) {
-            // Asked for by the user (chat 182: message bodies cut at 10,000 characters): a cap of an input's text.
+            // A cap of an input's text (message bodies cut at 10,000 characters, say).
             return "'" + path + "': max_length cuts the input's text (after any transform) to that many characters, "
                    + "so it goes with an input (field, any_of, join, xpath or lookup): no value, map, time_format, "
                    + "fill_template or mask_names with it";

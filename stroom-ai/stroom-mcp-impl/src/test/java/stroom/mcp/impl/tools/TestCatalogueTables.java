@@ -90,7 +90,7 @@ class TestCatalogueTables {
                 + "from the agent's knowledge | - |"));
     }
 
-    // Seen in testing: a drop proposed as an event type ('Drop-PEGAOperational'); the user read it as a rule.
+    // A drop must not be proposed as an event type ('Drop-PEGAOperational'), which a user reads as a rule.
     @Test
     void aDropRuleIsSaidAsOneInTheNotesAndTheSetsTable() {
         final EventType logon = type("Authenticate-Logon", "Authenticate", "high", EventType.DOCUMENTATION);
@@ -116,8 +116,8 @@ class TestCatalogueTables {
         assertThat(CatalogueTables.translatedAs(operational)).isEqualTo("drop rule (not translated)");
     }
 
-    // Decided by the user 2026-12-14: optional fields made every uncatalogued record a shape of its own (88 of 88),
-    // the form's list of them some 276,000 characters; grouped by kind, every record's fields said once.
+    // Optional fields would make every uncatalogued record a shape of its own (88 of 88), the form's list of them some
+    // 276,000 characters; grouped by kind, every record's fields said once.
     @Test
     void theCatchAllFormSaysTheUncataloguedRecordsByKindAndTheFieldsEveryOneHasOnce() {
         final Map<String, Integer> loginSometimes = new LinkedHashMap<>();
@@ -160,9 +160,8 @@ class TestCatalogueTables {
                 .endsWith("- and 5 more kinds of record (5 records)");
     }
 
-    // Found in review (2026-11-27): the notes' "Uncatalogued records" row said how many become "Unknown events"
-    // counting every uncatalogued record, those the build's mapping drops among them; the catch-all form, from the
-    // same check, said only the rest.
+    // The notes' "Uncatalogued records" row says how many become "Unknown events" without those the build's mapping
+    // drops, as the catch-all form, from the same check, does.
     @Test
     void theNotesUncataloguedRowCountsWhatTheCatchAllFormSaysBecomesUnknown() {
         final List<Map<String, Object>> records = codes("4624", "1102", "1102", "1102", "7777");
@@ -184,9 +183,9 @@ class TestCatalogueTables {
                           + "rules) |");
     }
 
-    // Found in review (2026-11-27): a drop rule labelled "Unknown" had its count kept under the same key as the
-    // uncatalogued records', and overwritten by theirs. The label is refused now (it is what the uncatalogued
-    // records go by), and the uncatalogued records are kept under a key of their own either way.
+    // A drop rule labelled "Unknown" would have its count kept under the same key as the uncatalogued records', and
+    // overwritten by theirs. The label is refused (it is what the uncatalogued records go by), and the uncatalogued
+    // records are kept under a key of their own either way.
     @Test
     void aDropRuleLabelledUnknownIsRefusedAndKeepsItsOwnCountInTheNotes() {
         final List<Map<String, Object>> records = codes("4624", "1102", "1102", "1102", "7777");
@@ -197,7 +196,7 @@ class TestCatalogueTables {
                 drop)));
         final CatalogueCheckResult check = CatalogueCheck.check(catalogue, sample(records), null);
 
-        // Adapted from the audit's expectation (no problem): the label is refused, as agreed for the fix.
+        // The label is refused, rather than passing with no problem.
         assertThat(check.problems()).anySatisfy(problem -> assertThat(problem.problem())
                 .contains("is what the uncatalogued records go by"));
         assertThat(check.counts().get("Unknown").records()).isEqualTo(3);
@@ -208,9 +207,9 @@ class TestCatalogueTables {
         assertThat(CatalogueTables.recordsOf(check).get(CatalogueTables.UNCATALOGUED_KEY)).isEqualTo(1);
     }
 
-    // Found in review (2026-11-27): an event type recognised by a condition the check can't evaluate (a
-    // dictionary) was counted 0, and the set's table said "0 (not in the sample)" (and not_in_sample listed it)
-    // though three sampled records have its code.
+    // An event type recognised by a condition the check can't evaluate (a dictionary) must not be counted 0, with the
+    // set's table saying "0 (not in the sample)" (and not_in_sample listing it) though three sampled records have its
+    // code.
     @Test
     void anEventTypeWithAConditionNotCheckedIsNotSaidToBeOutOfTheSample() {
         final List<Map<String, Object>> records = codes("4624", "4624", "4624", "7777");
@@ -273,8 +272,8 @@ class TestCatalogueTables {
         return notes;
     }
 
-    // Decided by the user 2026-12-08: the set's roles table names at most three event types a role, so each event
-    // type's role, proposed or settled, is in its row of the notes, in the same plain words.
+    // The set's roles table names at most three event types a role, so each event type's role, proposed or settled, is
+    // in its row of the notes, in the same plain words.
     @Test
     void eachRowOfTheNotesSaysItsTimelineRoleInPlainWords() {
         final EventType logon = type("Authenticate-Logon", "Authenticate", "high",

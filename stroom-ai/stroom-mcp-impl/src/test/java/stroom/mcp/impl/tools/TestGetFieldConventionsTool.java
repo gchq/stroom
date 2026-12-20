@@ -55,8 +55,8 @@ class TestGetFieldConventionsTool {
 
     @Test
     void aBackendTheAgentGivesIsStillPutToTheUserWhereBothCanBeUsed() {
-        // Seen in chat 172: the agent called with backend=lucene unasked, the user was never asked which backend,
-        // and the reply said they had chosen it.
+        // Otherwise the agent calls with backend=lucene unasked, the user is never asked which backend, and the reply
+        // says they chose it.
         final Map<String, Object> elastic = Map.of("uuid", "t1", "name", "Events to Elasticsearch", "path",
                 "System", "backend", "elasticsearch");
         final Map<String, Object> lucene = Map.of("uuid", "t2", "name", "Indexing", "backend", "lucene");
@@ -76,8 +76,7 @@ class TestGetFieldConventionsTool {
 
     @Test
     void aBackendTheAgentGivesIsKeptWhereOnlyOneHasATemplate() {
-        // Found in testing the fix above: with only a Lucene indexing template, the agent's elasticsearch was
-        // swapped for Lucene, unasked.
+        // With only a Lucene indexing template, the agent's elasticsearch must not be swapped for Lucene, unasked.
         final Map<String, Object> lucene = Map.of("uuid", "t2", "name", "Indexing", "backend", "lucene");
         Mockito.when(world.pipelineTemplates.find(anyString())).thenReturn(Map.of("candidates", List.of(lucene)));
         final ToolCallContext forms = world.forms(question -> Map.of("choice", "Stroom flat convention"));
@@ -90,7 +89,7 @@ class TestGetFieldConventionsTool {
     @Test
     @SuppressWarnings("unchecked")
     void withoutABackendTheOnlyIndexingBackendIsTaken() {
-        // Seen: asked without the backend, the agent got the profiles, looked the backend up and asked again.
+        // Asked without the backend, the agent would otherwise get the profiles, look the backend up and ask again.
         final Map<String, Object> elastic = Map.of("uuid", "t1", "name", "Events to Elasticsearch", "path",
                 "System", "backend", "elasticsearch");
         Mockito.when(world.pipelineTemplates.find(anyString())).thenReturn(Map.of("candidates", List.of(elastic)));
@@ -105,8 +104,8 @@ class TestGetFieldConventionsTool {
         Mockito.when(world.pipelineTemplates.find(anyString())).thenReturn(Map.of("candidates", List.of(elastic,
                 lucene)));
         asked = call("{}", IndexingWorld.noForms());
-        // Both backends: the backend alone is asked first. Seen in Ask Stroom AI: given the profiles before the
-        // backend, the agent asked the naming in the chat, and draft_index_mapping asked it again in its form.
+        // Both backends: the backend alone is asked first. Given the profiles before the backend, the agent would ask
+        // the naming in the chat, and draft_index_mapping ask it again in its form.
         assertThat(asked).doesNotContainKey("profiles");
         assertThat(asked.get("question")).isEqualTo("Which backend should the new index use?");
         assertThat(String.valueOf(asked.get("hint"))).contains("Don't ask how fields are named yet");
@@ -121,8 +120,8 @@ class TestGetFieldConventionsTool {
         assertThat(world.memory.namingChosen()).containsEntry("convention", "ecs");
         assertThat(world.asked).containsExactly("Which backend should the new index use?",
                 "How should the new index's fields be named?");
-        // What is settled comes back, so the agent asks none of it again (seen: told only the naming, it asked the
-        // backend again, with an example template to follow, in its own form), with the backend's templates.
+        // What is settled comes back, so the agent asks none of it again (else, told only the naming, it asks
+        // the backend again, with an example template to follow, in its own form), with the backend's templates.
         assertThat(chosen.get("backend")).isEqualTo("elasticsearch");
         assertThat(String.valueOf(chosen.get("settled"))).startsWith("The user chose the backend (Elasticsearch) "
                                                                      + "and how fields are named (ECS")
@@ -136,7 +135,7 @@ class TestGetFieldConventionsTool {
     @Test
     @SuppressWarnings("unchecked")
     void theBackendIsNotAskedWhileTheBuildIsOnItsEventsPipeline() {
-        // Seen in testing: onboarding a CSV source, the agent's first question was the indexing backend.
+        // Onboarding a CSV source, the agent's first question must not be the indexing backend.
         final Map<String, Object> elastic = Map.of("uuid", "t1", "name", "Events to Elasticsearch", "backend",
                 "elasticsearch");
         final Map<String, Object> lucene = Map.of("uuid", "t2", "name", "Indexing", "backend", "lucene");
@@ -158,8 +157,8 @@ class TestGetFieldConventionsTool {
 
     @Test
     void theBackendAndNamingChosenInABuildAreNotAskedAgain() {
-        // Seen in testing: asked twice which indexing backend to use in one build, once the agent's context was
-        // compacted (which lost the answer); kept with the build, they survive that and a restarted node.
+        // Otherwise the indexing backend is asked twice in one build once the agent's context is compacted (which loses
+        // the answer); kept with the build, they survive that and a restarted node.
         final Map<String, Object> elastic = Map.of("uuid", "t1", "name", "Events to Elasticsearch", "backend",
                 "elasticsearch");
         final Map<String, Object> lucene = Map.of("uuid", "t2", "name", "Indexing", "backend", "lucene");
@@ -188,7 +187,7 @@ class TestGetFieldConventionsTool {
         assertThat(String.valueOf(again.get("settled"))).contains("earlier in this build", "don't ask about either "
                                                                                           + "again");
         assertThat(world.memory.namingChosen()).containsEntry("convention", "ecs");
-        // The draft is the next call, not only a hint (seen in chat 211: the model went back to build_status).
+        // The draft is the next call, not only a hint (otherwise the model goes back to build_status).
         assertThat(again.get("next")).isEqualTo(Map.of("tool", DraftIndexMappingTool.NAME, "arguments",
                 Map.of("backend", "elasticsearch", "index_name", "<the index name: the Elasticsearch index or data "
                                                                  + "stream, or the Lucene index doc's name>",

@@ -23,14 +23,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
-/// The one recorded sample a build's records are judged on when a call names no streams: the streams the
-/// catalogue was checked against and kept, else the fewest of the survey's streams that hold every kind of event it
-/// found within the catalogue's reading budget ([SampleCover#within]; decided by the user 2026-12-03, as the survey's
-/// newest few missed most of a 24-hour sample's kinds), else the build's own sample streams. catalogue_event_types and
-/// build_translation_xslt both read it, so a translation is checked on the records the catalogue judged. Seen in the
-/// live-data review (2026-12-02): on an existing feed the catalogue read the survey's oldest streams and the
-/// translation its newest, and once the survey read on, the translation was checked on streams the catalogue never
-/// judged.
+/// The one recorded sample a build's records are judged on when a call names no streams: the streams the catalogue was
+/// checked against and kept, else the fewest of the survey's streams that hold every kind of event it found within the
+/// catalogue's reading budget ([SampleCover#within]; the survey's newest few miss most of a 24-hour sample's kinds),
+/// else the build's own sample streams. catalogue_event_types and build_translation_xslt both read it, so a translation
+/// is checked on the records the catalogue judged. Otherwise, on an existing feed, the catalogue could read the
+/// survey's oldest streams and the translation its newest, and once the survey read on, the translation would be
+/// checked on streams the catalogue never judged.
 final class RecordedSample {
 
     private RecordedSample() {
@@ -54,8 +53,8 @@ final class RecordedSample {
                               final int most,
                               final Supplier<SampleCover.Costs> costs) {
         final List<Long> picked = picked(notes, plan, builds, build, most, costs).streams();
-        // The streams holding the records the documented search found in the build's scope join it (decided by the
-        // user, 2026-12-05), so the translation is checked on them too.
+        // The streams holding the records the documented search found in the build's scope join it, so the translation
+        // is checked on them too.
         final List<Long> joined = DocumentedTypes.joinedStreams(notes).stream()
                 .filter(stream -> !picked.contains(stream))
                 .toList();
@@ -87,8 +86,8 @@ final class RecordedSample {
         if (!catalogued.isEmpty()) {
             return new Picked(catalogued, null);
         }
-        // A survey's cover before the build's own newest streams (decided by the user 2026-12-03: a build that made
-        // its own feed read its newest 5, and the survey's rarer kinds of event were never read).
+        // A survey's cover before the build's own newest streams (otherwise a build that made its own feed reads its
+        // newest 5, and the survey's rarer kinds of event are never read).
         final List<Map<String, Object>> states = builds.surveyStatesInBuild(build);
         if (!states.isEmpty()) {
             final SampleCover.Read cover = SampleCover.within(states, null, costs.get());

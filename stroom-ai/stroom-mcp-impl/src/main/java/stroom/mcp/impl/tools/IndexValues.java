@@ -39,7 +39,7 @@ import java.util.Map;
 import java.util.Set;
 
 /// Example values an index holds for fields the documentation's sample doesn't show, so a reader sees what kind of data
-/// each holds (asked for by the user). One search of the index the pipeline writes to, through Stroom's dashboard
+/// each holds. One search of the index the pipeline writes to, through Stroom's dashboard
 /// search as the user, bounded in time and rows; anything it can't do gives no values, as they are a nicety.
 class IndexValues {
 
@@ -156,8 +156,8 @@ class IndexValues {
     }
 
     /// The fields to ask the index for: any whose values the stepped documents lack, whatever share of the sample's
-    /// events has its source (seen: a field in 2.5% of events, in none of the documents stepped, shown with no
-    /// values and never looked up).
+    /// events has its source (e.g. a field in 2.5% of events, in none of the documents stepped, would otherwise be
+    /// shown with no values and never looked up).
     ///
     /// @param plan      The plan.
     /// @param documents The documents the pipeline wrote from the sample, as field to values.

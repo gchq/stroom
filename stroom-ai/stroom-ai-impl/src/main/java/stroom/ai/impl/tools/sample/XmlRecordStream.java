@@ -22,14 +22,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
-/// The records of an XML part read through from its start a character at a time, tracking only markup (tags,
-/// comments, CDATA, processing instructions and declarations) and nesting, nothing parsed, so a document of any size
-/// can be sampled. The records are as [SampleProfiler] and [XmlTree] take them: the children of a document's root,
-/// or, for XML fragments (several top-level elements), the top-level elements. A record's binary data is shortened,
-/// each run replaced by its placeholder ([BinaryText], 2026-12-03); a record still longer than the most kept is read
-/// through to its end without being held, and left out; no record kept is ever cut. The records kept are
-/// written back as the same document: its prolog and root start tag (namespace declarations and attributes as they
-/// are), the records, and the root's end tag.
+/// The records of an XML part read through from its start a character at a time, tracking only markup (tags, comments,
+/// CDATA, processing instructions and declarations) and nesting, nothing parsed, so a document of any size can be
+/// sampled. The records are as [SampleProfiler] and [XmlTree] take them: the children of a document's root, or, for XML
+/// fragments (several top-level elements), the top-level elements. A record's binary data is shortened, each run
+/// replaced by its placeholder ([BinaryText]); a record still longer than the most kept is read through to its end
+/// without being held, and left out; no record kept is ever cut. The records kept are written back as the same
+/// document: its prolog and root start tag (namespace declarations and attributes as they are), the records, and the
+/// root's end tag.
 public final class XmlRecordStream {
 
     private static final int CHUNK = 64 * 1024;

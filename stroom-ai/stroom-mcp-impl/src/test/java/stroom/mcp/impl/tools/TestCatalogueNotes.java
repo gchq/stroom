@@ -117,8 +117,8 @@ class TestCatalogueNotes {
         assertThat(SourceNotes.readNotes(text)).containsEntry("source", "Acme");
     }
 
-    // Eval case 150 (2026-12-05): a promoted heartbeat rule kept as Unknown was lost from a new version's draft, as
-    // the catalogue carried had no entry for it.
+    // A promoted heartbeat rule kept as Unknown must not be lost from a new version's draft when the catalogue carried
+    // has no entry for it.
     @Test
     void theTranslationsRulesKeptAsUnknownAreRecordedTheRestOfTheCatalogueAsItWas() {
         notes.carryInto(BUILD, promoted());
@@ -221,7 +221,7 @@ class TestCatalogueNotes {
 
         final String said = notes.carryBesideFeeds(BUILD, List.of("ACME")).orElseThrow();
 
-        // Seen in the PEGA walk (2026-12-03): the second group's build started with the first group's event types.
+        // The second group's build must not start with the first group's event types.
         assertThat(said).contains("source type group 'Integration' starts with a catalogue of its own, empty",
                 "'Security'");
         assertThat(notes.catalogue(BUILD)).isEmpty();
@@ -275,9 +275,8 @@ class TestCatalogueNotes {
     }
 
     // A promoted feed: its pipeline in its Events folder, its source notes beside the feed.
-    // Decided by the user (2026-12-07; seen in external testing): the source type field switched, the old group's
-    // catalogue was offered back as another group's. Dropped, and said by TypeId; one of the field kept now, and one
-    // recorded with no field, stay.
+    // Where the source type field switched, the old group's catalogue would otherwise be offered back as another
+    // group's. Dropped, and said by TypeId; one of the field kept now, and one recorded with no field, stay.
     @Test
     void theCataloguesRecordedUnderAnotherSourceTypeFieldAreDroppedAndSaid() {
         world.folder("System/" + BuildWorld.WORKSPACE + "/" + BUILD);

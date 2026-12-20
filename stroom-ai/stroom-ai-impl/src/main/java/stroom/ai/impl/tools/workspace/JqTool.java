@@ -175,9 +175,9 @@ public class JqTool extends AbstractWorkspaceTool {
         return all;
     }
 
-    // A query that failed on one value of a file holding several says so, as the query ran on each on its own and
-    // a query written for all of them (group_by, .[]) fails on any one. Seen in chat 187: group_by on a JSON
-    // lines file of fetched records, then grep in its place.
+    // A query that failed on one value of a file holding several says so, as the query ran on each on its own and a
+    // query written for all of them (group_by, .[]) fails on any one, e.g. group_by on a JSON lines file of fetched
+    // records, which would otherwise leave grep used in its place.
     private static WorkspaceException withValueCount(final WorkspaceException e,
                                                      final MappingIterator<JsonNode> inputs,
                                                      final long failedValue) {

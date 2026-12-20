@@ -278,7 +278,7 @@ record TimelineRun(String entity,
     // --------------------------------------------------------------------------------
 
 
-    /// Which events' Events XML a timeline reads (decided with the user 2026-11-25).
+    /// Which events' Events XML a timeline reads.
     enum EventsXml {
         /// Only what the index doesn't map: an unsettled code classified once from a few of its events, the rest
         /// of its events read for their keys within the cap (the default).
@@ -303,7 +303,7 @@ record TimelineRun(String entity,
         /// and their activities.
         LEVELS("activities"),
         /// The finest spans, the activities: lanes by host (or source). Called `actions` for a while, and `detail`
-        /// before that (decided by the user 2026-11-29: `activities` keeps naming the levels view, as it did).
+        /// before that (`activities` keeps naming the levels view, as it did).
         SPANS("actions", "detail"),
         /// Both.
         BOTH;

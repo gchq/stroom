@@ -336,10 +336,10 @@ final class PipelineStructure {
         return SplitRequest.of(given, SPLIT_ARG);
     }
 
-    /// Refuses a pipeline for a sample whose fields a control character separates when no FindReplaceFilter before
-    /// its parser writes their sentinel: the splitter was built from the text as that reader gives it, and Stroom's
-    /// parser would run the fields together. A FindReplaceFilter writing anything else (noise made a space, say) is
-    /// not the reader (seen in a SAP onboarding test, 2026-12-11: any FindReplaceFilter passed the check).
+    /// Refuses a pipeline for a sample whose fields a control character separates when no FindReplaceFilter before its
+    /// parser writes their sentinel: the splitter was built from the text as that reader gives it, and Stroom's parser
+    /// would run the fields together. A FindReplaceFilter writing anything else (noise made a space, say) is not the
+    /// reader (otherwise any FindReplaceFilter passes the check).
     ///
     /// @param sampleReaders The readers the build's sample needs ([stroom.ai.impl.tools.sample.StroomInput#readers]).
     /// @param inherited     The properties the pipeline has before the call.
@@ -505,7 +505,7 @@ final class PipelineStructure {
         }
         for (final int c : written) {
             if (c < ' ' && c != '\t' && c != '\n') {
-                // Seen 2026-12-04: NUL replaced by US still ran the fields together.
+                // NUL replaced by US still runs the fields together.
                 throw new ToolRefusal(at + ".replacement holds " + String.format("U+%04X", c) + ", a control "
                                       + "character: Stroom's Data Splitter drops it (it drops every character "
                                       + "below a space but tab and new line before it splits), so the fields "

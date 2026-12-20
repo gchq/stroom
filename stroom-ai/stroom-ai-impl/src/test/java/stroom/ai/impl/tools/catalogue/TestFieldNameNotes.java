@@ -35,15 +35,15 @@ import java.util.function.IntFunction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Field-name notes (decided by the user 2026-12-01, decision 5; user note 5: a `SearchString` field on an event type
-/// written as View): worth a look only, never refused, from the schema's own element names word for word.
+/// Field-name notes (a `SearchString` field on an event type written as View, say): worth a look only, never refused,
+/// from the schema's own element names word for word.
 class TestFieldNameNotes {
 
     private static final EventSchema SCHEMA = EventSchema.parse(HeldSchemasWorld.XSD_4_1_0);
     private static final TranslationMapping READING = CatalogueSample.reading("json", null, null, null, null, null,
             null);
 
-    // Before (probe 1201FB): nothing said of any of them.
+    // Otherwise nothing is said of any of them.
     @ParameterizedTest
     @ValueSource(strings = {"SearchString", "search_query", "ExportFormat", "PrintJob", "DeleteReason", "CopyTarget",
             "MoveDestination", "InstallPath", "event.SearchString"})
@@ -56,8 +56,8 @@ class TestFieldNameNotes {
         assertThat(check.refused()).isFalse();
     }
 
-    // Decided by the user 2026-12-14: one note a field repeated one question 14 times over (14 Network* fields of
-    // an event type written as Process), and again for each event type.
+    // One note a field: otherwise one question is repeated 14 times over (14 Network* fields of an event type written
+    // as Process), and again for each event type.
     @Test
     void theFieldsNamedWithOneOtherActionElementAreOneNote() {
         final List<String> fields = new ArrayList<>(List.of("NetworkId", "SearchString", "NetworkName"));
@@ -131,7 +131,7 @@ class TestFieldNameNotes {
         final CatalogueCheckResult check = CatalogueCheck.check(catalogue(denied, verb), sample(List.of(
                 Map.of("kind", "deny", "user", "u1"), Map.of("kind", "allow", "user", "u2"))), SCHEMA);
 
-        // A plain reason saying how to change it (decided by the user 2026-12-11).
+        // A plain reason saying how to change it.
         assertThat(check.worthALookOf("Allow-Traffic")).containsExactly("recognised by kind 'deny', written as "
                                                                         + "Network/Permit: accept, or type "
                                                                         + "'Allow-Traffic as Deny'");
@@ -142,8 +142,8 @@ class TestFieldNameNotes {
 
     @Test
     void anEventTypeNamedAndRecognisedForAnotherActionElementHasOneReason() {
-        // Seen in chat 220: Move-MailItems written as Update, recognised by Operation 'MoveToDeletedItems', had both
-        // notes joined into one long cell (decided by the user 2026-12-11: one reason, saying how to change it).
+        // Move-MailItems written as Update, recognised by Operation 'MoveToDeletedItems', must not have both notes
+        // joined into one long cell: one reason, saying how to change it.
         final EventType moved = EventType.builder()
                 .typeId("Move-MailItems")
                 .title("Mail moved")

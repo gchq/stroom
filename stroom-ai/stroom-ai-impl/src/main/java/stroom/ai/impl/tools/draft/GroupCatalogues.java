@@ -27,9 +27,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-/// A feed's catalogues of event types, one a source type group, in its one source notes doc (decided by the user
-/// 2026-12-03). The notes block keeps them as a list, `catalogues`, each entry a catalogue's keys ([#ENTRY_KEYS])
-/// and the `group` it is for; a feed with no source type groups keeps one entry, naming no group:
+/// A feed's catalogues of event types, one a source type group, in its one source notes doc. The notes block keeps them
+/// as a list, `catalogues`, each entry a catalogue's keys ([#ENTRY_KEYS]) and the `group` it is for; a feed with no
+/// source type groups keeps one entry, naming no group:
 ///
 /// ```
 /// "catalogues": [{"group": "Security", "event_types": [...], "catch_all": {...}, "scope": {...}},

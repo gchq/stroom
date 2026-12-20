@@ -165,7 +165,8 @@ public class TaskListTool extends AbstractBuiltInTool {
         return false;
     }
 
-    // A status as given, or a common word for one (seen: "pending" refused, a call wasted): null if it is neither.
+    // A status as given, or a common word for one (e.g. "pending", which would otherwise be refused, a call wasted):
+    // null if it is neither.
     private static String status(final String given) {
         final String word = given.strip().toLowerCase(Locale.ROOT).replace(' ', '_').replace('-', '_');
         return switch (word) {

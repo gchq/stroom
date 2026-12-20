@@ -59,7 +59,7 @@ class TestKindValues {
 
     @Test
     void aKindKeyIsItsOwnNamingPartSoItsValuesAreCounted() {
-        // The survey keys its kinds by their kind pairs since 2026-12-15.
+        // The survey keys its kinds by their kind pairs.
         final Map<String, Long> counts = new LinkedHashMap<>();
         counts.put("Operation=Send, Workload=Exchange", 5L);
         counts.put("Operation=Delete, Workload=Exchange", 2L);

@@ -54,11 +54,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/// Which of an index's feeding (indexing) pipelines indexed each Events stream (decided with the user 2026-11-25),
-/// for a timeline reading a thing the pipelines' plans put in different fields. Each distinct stream is traced once:
-/// by its processing tasks where they still exist (exact: the task ran that pipeline on it), else by the candidate
-/// pipelines' processor filters matched against its meta (feed, type, producing pipeline), as Stroom matches a
-/// filter, by a stream search with the filter's expression.
+/// Which of an index's feeding (indexing) pipelines indexed each Events stream, for a timeline reading a thing the
+/// pipelines' plans put in different fields. Each distinct stream is traced once: by its processing tasks where they
+/// still exist (exact: the task ran that pipeline on it), else by the candidate pipelines' processor filters matched
+/// against its meta (feed, type, producing pipeline), as Stroom matches a filter, by a stream search with the filter's
+/// expression.
 ///
 /// The candidates are the caller's: only pipelines feeding the index whose plans the analyst can view. Tasks and
 /// filters need the Manage Processors permission, so they are read as the processing user, as Stroom's own

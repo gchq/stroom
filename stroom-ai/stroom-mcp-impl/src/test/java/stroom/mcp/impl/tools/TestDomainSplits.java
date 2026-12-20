@@ -61,7 +61,7 @@ class TestDomainSplits {
 
     @Test
     void theShortQuestionGivesAnExampleAndLeavesTheFieldsToTheDetailShownBeforeIt() {
-        // Decided by the user 2026-12-17: form wording short, the fields shown in the chat before the form.
+        // Form wording short, the fields shown in the chat before the form.
         final QualifiedIds upn = new QualifiedIds("event.MailboxOwnerUPN", List.of("EventSource/User/Id"),
                 List.of("sam.taylor@contoso.example"));
 
@@ -109,7 +109,7 @@ class TestDomainSplits {
 
     @Test
     void aGroupsIdsReadFromItsItemsAreSplitInTheGroup() {
-        // Chat 211: a team's members' UPN stayed whole while the user had chosen to split the other Ids.
+        // A team's members' UPN must not stay whole while the user has chosen to split the other Ids.
         @SuppressWarnings("unchecked")
         final TranslationMapping mapping = TranslationMapping.fromJson((Map<String, Object>) ToolJson.loads("""
                 {"input": "json",
@@ -172,8 +172,8 @@ class TestDomainSplits {
 
     @Test
     void aRepeatedIdIsSplitInAGroupOverTheFieldsValues() {
-        // Seen (chat 183): the split put a Domain beside a repeat entry, which writes its User once per value, so
-        // the tool's own check refused it and the agent rewrote both rules as groups by hand.
+        // A split putting a Domain beside a repeat entry, which writes its User once per value, is refused by the
+        // tool's own check, leaving the agent to rewrite both rules as groups by hand.
         @SuppressWarnings("unchecked")
         final TranslationMapping mapping = TranslationMapping.fromJson((Map<String, Object>) ToolJson.loads("""
                 {"input": "json",

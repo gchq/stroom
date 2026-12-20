@@ -93,8 +93,8 @@ class TestXsltReaderGroups extends XsltRuns {
 
     @Test
     void anXsltTrimmedByReplaceAsSavedBeforeIsReadBackAlike() {
-        // Before 2026-12-08 a time's value and a split's pieces were trimmed by replace(v, '^\\s+|\\s+$', ''):
-        // XSLTs saved then read back as the generator's own.
+        // A time's value and a split's pieces were once trimmed by replace(v, '^\\s+|\\s+$', ''): XSLTs saved so read
+        // back as the generator's own.
         final TranslationMapping mapping = sendMapping("data_splitter", entry("""
                 {"path": "EventDetail/Send/Destination/User", "for_each": {"split": "recipients", "on": ","},
                  "as": "recipient", "fields": [{"path": "Id", "item": true}]}"""), entry("""
@@ -524,7 +524,7 @@ class TestXsltReaderGroups extends XsltRuns {
 
     @Test
     void anOldNewListsUnwrappedValuesAreReadBackWithTheirTransform() {
-        // The draft's Data of an old/new list's values outside snapshots, unwrap_json (decided 2026-12-06).
+        // The draft's Data of an old/new list's values outside snapshots, unwrap_json.
         final TranslationMapping mapping = sendMapping("json", entry("""
                 {"path": "EventDetail/Send/Destination/User/Id", "field": "sender"}"""), entry("""
                 {"path": "EventDetail/Send/Data", "data_name": "recipients", "for_each": {"array": "recipients"},

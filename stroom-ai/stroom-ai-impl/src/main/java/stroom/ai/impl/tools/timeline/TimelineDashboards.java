@@ -58,15 +58,14 @@ import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
-/// Writes what a `create_timeline_dashboard` button offers ([ProposeTimelineDashboardTool]), when the user clicks
-/// it, as the user, in the folder they chose: the timeline's table as a CSV Data Connection ([TimelineDataConnection])
-/// and its timeline chart as a Visualisation drawn with ECharts, then gives the settings of the dashboard of them
+/// Writes what a `create_timeline_dashboard` button offers ([ProposeTimelineDashboardTool]), when the user clicks it,
+/// as the user, in the folder they chose: the timeline's table as a CSV Data Connection ([TimelineDataConnection]) and
+/// its timeline chart as a Visualisation drawn with ECharts, then gives the settings of the dashboard of them
 /// ([TimelineDashboardConfig]) for Stroom's New Dashboard dialog. The table must be as it was when the button was
-/// offered. Each build gets its own Data Connection and Visualisation (decided with the user 2026-11-30): a name
-/// another build's documents hold in the folder is numbered ([TimelineDataConnection#numbered]), and the earlier
-/// build's are left as they are for the dashboards built on them. Writing again (a second click, e.g. after the
-/// user cancelled the dialog) rewrites the same documents: a Data Connection of the name holding this build's table
-/// and description ([#isThisBuilds]).
+/// offered. Each build gets its own Data Connection and Visualisation: a name another build's documents hold in the
+/// folder is numbered ([TimelineDataConnection#numbered]), and the earlier build's are left as they are for the
+/// dashboards built on them. Writing again (a second click, e.g. after the user cancelled the dialog) rewrites the same
+/// documents: a Data Connection of the name holding this build's table and description ([#isThisBuilds]).
 public class TimelineDashboards {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TimelineDashboards.class);

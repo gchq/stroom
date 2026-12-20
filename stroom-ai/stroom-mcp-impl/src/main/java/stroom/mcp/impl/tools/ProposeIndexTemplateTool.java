@@ -275,8 +275,8 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         final Object reviewed = argsMap(call).get(REVIEWED_ARG);
         final CallProgress progress = CallProgress.of(context);
 
-        // The template is built from the build's latest plan: an indexing XSLT saved from an earlier one writes
-        // other fields, so it is saved again first (decided by the user, 2026-12-01).
+        // The template is built from the build's latest plan: an indexing XSLT saved from an earlier one writes other
+        // fields, so it is saved again first.
         final Optional<String> behind = plans.behind(pipelineUuid);
         if (behind.isPresent()) {
             throw new ToolRefusal("Nothing proposed: " + behind.get() + "; then propose_index_template again.");
@@ -300,8 +300,8 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         plan = merged.plan();
         // An index name already holding documents on the cluster, said now so the user can choose another before
         // anything is indexed (the first processing run stops until it is dropped or renamed). A production index is
-        // said to be one, never to be dropped (seen in a user's test: told the cluster admin drops it, they deleted
-        // the production index a build's copy of its pipeline wrote to).
+        // said to be one, never to be dropped (told the cluster admin drops it, a user may delete the production index
+        // a build's copy of its pipeline wrote to).
         final Optional<String> production = productionIndexes.productionWarning(pipelineUuid, destination);
         final Optional<String> existing = production.isPresent()
                 ? production
@@ -311,19 +311,18 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                                       && IndexExamples.isTemplate(given);
         if (givenTemplate) {
             // Kept in a doc named for the build's feed, as draft_index_mapping keeps one: with no feed yet, refused
-            // first (decided by the user 2026-12-06).
+            // first.
             examples.requireFeedOf(pipelineUuid);
         } else if (!withoutExample && NullSafe.isBlankString(given)
                    && examples.keptExample(pipelineUuid, List.of(index, NullSafe.string(plan.indexName()))).isEmpty()) {
-            // A template agreed for this index answers whether the user has an example: they aren't asked again
-            // (decided by the user 2026-12-06).
+            // A template agreed for this index answers whether the user has an example: they aren't asked again.
             final Optional<TemplateReviews.Agreed> agreed = reviews.agreedFor(pipelineUuid, destination);
             if (agreed.isPresent()) {
                 return alreadyAgreed(agreed.get(), index, destination, existing, streamIds,
                         context.links().documentTarget(new DocRef(PipelineDoc.TYPE, pipelineUuid)));
             }
-            // The user would be asked for an example to paste, which is kept in a doc named for the build's feed:
-            // with no feed yet, refused first, before any form (decided by the user 2026-12-06).
+            // The user would be asked for an example to paste, which is kept in a doc named for the build's feed: with
+            // no feed yet, refused first, before any form.
             examples.requireFeedOf(pipelineUuid);
         }
         final TemplateTarget target = IndexingHelpers.templateTarget(index);
@@ -375,8 +374,8 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             final IndexExamples.Filled filled = components(componentTemplates, composition, example, pipelineUuid,
                     index, without);
             components = filled.components();
-            // Kept in the build before anything is asked or checked, so a later call that leaves it out still
-            // follows it (decided by the user 2026-12-06).
+            // Kept in the build before anything is asked or checked, so a later call that leaves it out still follows
+            // it.
             final Optional<String> keptIn = keep(pipelineUuid, index, example, keptExample, givenTemplate,
                     givenComponents, components, composition);
             final Map<String, Object> wanted = IndexingHelpers.componentsWanted(Map.of("composed_of", composition),
@@ -405,7 +404,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         }
         final String link = context.links().documentTarget(new DocRef(PipelineDoc.TYPE, pipelineUuid));
         // A template shown for review with no example was built from the plan (one to paste builds none), so the call
-        // after the review isn't asked again whether the user has one (seen in chat 232).
+        // after the review isn't asked again whether the user has one.
         final boolean reviewedFromPlan = example == null && reviewed != null;
         final Optional<String> exampleAnswer = example == null && !withoutExample && !reviewedFromPlan
                 ? askForExample(call, context)
@@ -574,9 +573,9 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         return result;
     }
 
-    // Whether the user has an example, asked in a form (seen in chat 211: the agent asked in prose "until the user
-    // says they have none", and its turn ended on the question). Empty where no form can be shown, or this one
-    // couldn't be: the agent then asks in the chat, as before.
+    // Whether the user has an example, asked in a form (otherwise the agent asks in prose "until the user says they
+    // have none", and its turn ends on the question). Empty where no form can be shown, or this one couldn't be: the
+    // agent then asks in the chat, as before.
     private Optional<String> askForExample(final ToolCall call, final ToolCallContext context) {
         if (consent == null || consent.takesChatAnswer(context, NAME, EXAMPLE_QUESTION)) {
             return Optional.empty();
@@ -590,9 +589,8 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         return chosen;
     }
 
-    // The component templates given or remembered, with any still missing filled in from those kept in the build
-    // (with the index's example, or with the agreed template): the user is never asked again for those they gave
-    // (decided by the user 2026-12-06).
+    // The component templates given or remembered, with any still missing filled in from those kept in the build (with
+    // the index's example, or with the agreed template): the user is never asked again for those they gave.
     private IndexExamples.Filled components(final Object given,
                                             final List<String> names,
                                             final String example,

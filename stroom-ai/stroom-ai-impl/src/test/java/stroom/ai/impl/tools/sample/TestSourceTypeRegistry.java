@@ -64,8 +64,8 @@ class TestSourceTypeRegistry {
 
     @Test
     void aCensusRowSaysWhatItCountsAndWhatItsProfileCountsAreOf() {
-        // Seen in chat 211: "1764 read, about 1748 in the streams read" (the estimate below the count), and
-        // MailItemsAccessed 427 (of the 1037 records profiled) saying nothing of what it counted.
+        // Not "1764 read, about 1748 in the streams read" (the estimate below the count), nor a kind's 427 (of the 1037
+        // records profiled) saying nothing of what it counted.
         final Map<String, Object> registry = registry();
         final Map<String, Object> row = JsonValues.maps(registry.get("rows")).getFirst();
         row.put("profile", map("records_read", 1764, "share_percent", 29.5, "records_estimate", 1748, "rests_on",
@@ -93,7 +93,7 @@ class TestSourceTypeRegistry {
 
     @Test
     void aTranslatedGroupWithNoIndexRecordedSaysWhenItWillBe() {
-        // Seen in chat 211: the Indexes section named no index for the group, and said nothing of why.
+        // Not an Indexes section naming no index for the group and saying nothing of why.
         final Map<String, Object> registry = registry();
         final Map<String, Object> row = JsonValues.maps(registry.get("rows")).getFirst();
         row.put("status", SourceTypeRegistry.TRANSLATED);

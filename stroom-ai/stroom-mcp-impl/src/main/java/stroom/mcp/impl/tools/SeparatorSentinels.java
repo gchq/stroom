@@ -29,7 +29,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
-/// One sentinel per build for each field separator (decided by the user 2026-12-02): the pipeline's one reader
+/// One sentinel per build for each field separator: the pipeline's one reader
 /// (a FindReplaceFilter before the parser) writes the same sentinel for every stream, so every tool reads the build's
 /// samples with it ([StroomInput#within]). The first chosen for the build is recorded
 /// ([BuildRecords#SEPARATOR_SENTINELS]) by profile_sample, survey_feed and build_data_splitter; a later sample whose

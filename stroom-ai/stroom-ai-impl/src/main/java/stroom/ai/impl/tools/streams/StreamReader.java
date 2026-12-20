@@ -115,8 +115,8 @@ public class StreamReader {
     /// The key, in [#splitRawEach(long, int, Collection, int)]'s result for a record, set when the call's time ran
     /// out before the part was read through to it.
     public static final String TIMED_OUT = "timed_out";
-    /// How long a raw stream's text is kept between calls: a stream never changes, and the same sample is read on
-    /// every attempt at a mapping (seen: a hundred attempts, each reading it from Stroom again).
+    /// How long a raw stream's text is kept between calls: a stream never changes, and the same sample is read on every
+    /// attempt at a mapping (rather than each attempt reading it from Stroom again).
     static final long SAMPLE_TTL_MS = 900_000L;
     /// The most text kept, in all.
     static final long SAMPLE_CACHE_CHARS = 64_000_000L;
@@ -265,9 +265,9 @@ public class StreamReader {
         final long total = Math.max(1, fetched.totalItems() == null
                 ? 1
                 : fetched.totalItems());
-        // A child the data viewer holds as one record a part (e.g. Meta Data, each part's receipt headers): its
-        // records are the stream's parts, read by part. Seen: fetch_events childType 'Meta Data' gave part 0's
-        // headers for every firstRecord and part asked, of a five-part stream whose parts came from five hosts.
+        // A child the data viewer holds as one record a part (e.g. Meta Data, each part's receipt headers): its records
+        // are the stream's parts, read by part. Otherwise fetch_events childType 'Meta Data' gives part 0's headers for
+        // every firstRecord and part asked, of a five-part stream whose parts came from five hosts.
         final boolean byPart = childType != null && !fetched.segmented();
         if (byPart && first >= total) {
             return new Records(List.of(), fetched);
@@ -285,9 +285,9 @@ public class StreamReader {
         while (true) {
             final String whole = NullSafe.string(fetched.data());
             if ((fetched.segmented() || byPart) && !records.isEmpty() && whole.length() > budget - used) {
-                // An event cut at the budget is not well-formed XML: seen validated as "attributes construct
-                // error". It is left for the next page (first_record) rather than returned cut; only a first
-                // record is ever cut.
+                // An event cut at the budget is not well-formed XML: validated, it gives "attributes construct error".
+                // It is left for the next page (first_record) rather than returned cut; only a first record is ever
+                // cut.
                 return new Records(records, firstFetched);
             }
             final String data = whole.substring(0, Math.min(whole.length(), Math.max(0, budget - used)));
@@ -339,8 +339,8 @@ public class StreamReader {
                 NullSafe.list(result.getErrors()));
     }
 
-    // The child streams the data viewer says the stream has. Seen reading a processed Events stream in Stroom: the
-    // set holds a null, which List.copyOf refuses (check_events failed on every Events stream).
+    // The child streams the data viewer says the stream has. For a processed Events stream the set can hold a null,
+    // which List.copyOf refuses (check_events would fail on every Events stream).
     private static List<String> childTypes(final AbstractFetchDataResult result) {
         return result.getAvailableChildStreamTypes() == null
                 ? null
@@ -482,14 +482,13 @@ public class StreamReader {
         }
     }
 
-    /// The start of one part of a raw stream (a stream of several files received at once has a part each), as a
-    /// survey reads it: up to `maxChars` and then cut at a line end, decoded with its feed's encoding as a pipeline
-    /// decodes it (each byte the encoding can't decode replaced, and what was replaced remembered for the stream:
-    /// see [#charsetReport(long)]). Read through the stream store, the text is the stream as stored, emoji and all,
-    /// however big the part, but for its binary data (a data URI, a base64 run...), each read as its placeholder
-    /// ([BinaryText], decided by the user 2026-12-03): a record holding an image is read whole within the budget,
-    /// its other fields seen. As much of the part is read as gives `maxChars` so shortened, up to
-    /// [#HEAD_READ_FACTOR] times as many characters as stored.
+    /// The start of one part of a raw stream (a stream of several files received at once has a part each), as a survey
+    /// reads it: up to `maxChars` and then cut at a line end, decoded with its feed's encoding as a pipeline decodes it
+    /// (each byte the encoding can't decode replaced, and what was replaced remembered for the stream: see
+    /// [#charsetReport(long)]). Read through the stream store, the text is the stream as stored, emoji and all, however
+    /// big the part, but for its binary data (a data URI, a base64 run...), each read as its placeholder
+    /// ([BinaryText]): a record holding an image is read whole within the budget, its other fields seen. As much of the
+    /// part is read as gives `maxChars` so shortened, up to [#HEAD_READ_FACTOR] times as many characters as stored.
     ///
     /// @param streamId The stream.
     /// @param part     The zero-based index of the part.
@@ -584,8 +583,8 @@ public class StreamReader {
         }
         final boolean truncated = moreBytes || text.length() > maxChars;
         if (truncated) {
-            // Cut at its last line end, as a part's head is (readHead): its last line, cut at the limit, was read
-            // as a whole one (stream-paths audit, 2026-11-30).
+            // Cut at its last line end, as a part's head is (readHead): its last line, cut at the limit, would
+            // otherwise be read as a whole one.
             text = text.substring(0, Math.min(text.length(), maxChars));
             final int lineEnd = text.lastIndexOf('\n');
             if (lineEnd >= 0) {
@@ -643,12 +642,12 @@ public class StreamReader {
     }
 
     /// Text from further into one part of a raw stream than its head: windows spread evenly from `fromByte` to the
-    /// part's end, the last one its tail, each starting at the start of a line and cut at a line end, with the
-    /// number of the line it starts on, so a record in it can be stepped where it is. Seen in testing: a survey read
-    /// only the first 5,000,000 characters of a 160 MB part, and the kinds of event only further in were found
-    /// only once the whole feed was processed. The part is read through once (the store can't jump into it), holding
-    /// only a window's text at a time; reading stops, with the windows read so far, when the call's time is nearly
-    /// up. Only for an encoding whose line end is one byte (not UTF-16 or UTF-32).
+    /// part's end, the last one its tail, each starting at the start of a line and cut at a line end, with the number
+    /// of the line it starts on, so a record in it can be stepped where it is. Otherwise a survey reads only the first
+    /// 5,000,000 characters of a 160 MB part, and the kinds of event only further in are found only once the whole feed
+    /// is processed. The part is read through once (the store can't jump into it), holding only a window's text at a
+    /// time; reading stops, with the windows read so far, when the call's time is nearly up. Only for an encoding whose
+    /// line end is one byte (not UTF-16 or UTF-32).
     ///
     /// @param streamId The stream.
     /// @param part     The zero-based index of the part.
@@ -685,12 +684,12 @@ public class StreamReader {
         }
     }
 
-    /// The longest line of each part of a raw stream, and, given the quote of delimited text whose quoted values
-    /// may hold new lines, the longest record with them joined ([RecordLengths]): what a Data Splitter's read buffer
-    /// must hold. Every part is read through once, decoded with its feed's encoding as a pipeline decodes it, holding
-    /// only a chunk at a time, so a stream of any size can be measured. Seen in testing: a buffer sized from a
-    /// sample of a 159 MB stream's start lost records of over 105,000 characters further in. Reading stops, with the
-    /// parts measured so far (the last one perhaps only partly), when the call's time is nearly up.
+    /// The longest line of each part of a raw stream, and, given the quote of delimited text whose quoted values may
+    /// hold new lines, the longest record with them joined ([RecordLengths]): what a Data Splitter's read buffer must
+    /// hold. Every part is read through once, decoded with its feed's encoding as a pipeline decodes it, holding only a
+    /// chunk at a time, so a stream of any size can be measured. A buffer sized from a sample of a 159 MB stream's
+    /// start would lose records of over 105,000 characters further in. Reading stops, with the parts measured so far
+    /// (the last one perhaps only partly), when the call's time is nearly up.
     ///
     /// @param streamId The stream.
     /// @param quote    The quote character, or null to measure lines only.
@@ -776,9 +775,9 @@ public class StreamReader {
                 atLineStart = buffer[read - 1] == '\n';
                 position += read;
             }
-            // Never past the next window's start, which would then be passed over: seen in the e2e suite, the
-            // windows read as many bytes as a window's characters could take (four a character), the last
-            // windows' starts passed, so the part's tail, the last window, was never read.
+            // Never past the next window's start, which would then be passed over: windows reading as many bytes as a
+            // window's characters could take (four a character) would pass the last windows' starts, so the part's
+            // tail, the last window, would never be read.
             final long next = n + 1 < starts.size()
                     ? starts.get(n + 1)
                     : Long.MAX_VALUE;
@@ -812,11 +811,11 @@ public class StreamReader {
         return out;
     }
 
-    // Why a stream couldn't be read, for the agent: a stream still being written says so, and what to do, by how it
-    // is made. Seen: "You cannot view locked streams" and "Unable to find meta data ... with valid status" read as
-    // faults, five calls retrying a stream its processing hadn't finished writing. A stream received (one with no
-    // parent stream, as a raw stream is) is still arriving, so it is read later: seen in the live-data review
-    // (2026-12-02), a raw stream being received was said to wait for "the processing that makes it".
+    // Why a stream couldn't be read, for the agent: a stream still being written says so, and what to do, by how it is
+    // made. Otherwise "You cannot view locked streams" and "Unable to find meta data ... with valid status" are read as
+    // faults, call after call retrying a stream its processing hasn't finished writing. A stream received (one with no
+    // parent stream, as a raw stream is) is still arriving, so it is read later, never said to wait for "the processing
+    // that makes it".
     private StreamReadException couldNotRead(final long streamId, final String reason) {
         final String said = NullSafe.string(reason);
         if (!LOCKED.matcher(said).find()) {
@@ -1064,8 +1063,8 @@ public class StreamReader {
         }
     }
 
-    /// Records of a raw stream Stroom holds as one record, split from its text as a survey splits them: seen in
-    /// production, reads of records 200, 450, 700 and 950 of a 1,000-fragment sample each returned its first four.
+    /// Records of a raw stream Stroom holds as one record, split from its text as a survey splits them: otherwise reads
+    /// of records 200, 450, 700 and 950 of a 1,000-fragment sample each return its first four.
     ///
     /// @param streamId The raw stream.
     /// @param first    The zero-based index of the first record.
@@ -1078,9 +1077,9 @@ public class StreamReader {
     }
 
     /// As [#splitRaw(long, int, int, int)], of one part of the stream, numbered as a pipeline numbers them
-    /// (step_records' and review_coverage's `part` and `record`). Records past the part's first
-    /// [#MAX_SAMPLE_CHARS] characters, held a record a line, are read through the part ([#rawRecords]): seen, an
-    /// agent asking for record 9,000 of a 100 MB part was given the stream's start.
+    /// (step_records' and review_coverage's `part` and `record`). Records past the part's first [#MAX_SAMPLE_CHARS]
+    /// characters, held a record a line, are read through the part ([#rawRecords]), so an agent asking for record 9,000
+    /// of a 100 MB part isn't given the stream's start.
     ///
     /// @param streamId The raw stream.
     /// @param part     The zero-based index of the part.
@@ -1104,9 +1103,9 @@ public class StreamReader {
         return head.records(first, count, budget);
     }
 
-    /// As [#splitRaw(long, int, int, int, int)] for one record at each index given, the part's head split once for
-    /// them all and the records past it read through the part once (seen in a timed reproduction, 2026-12-07: a
-    /// catalogue's example records each split the same 1 MB part again, 49 s of a call against 0.7 s split once).
+    /// As [#splitRaw(long, int, int, int, int)] for one record at each index given, the part's head split once for them
+    /// all and the records past it read through the part once (a catalogue's example records each splitting the same 1
+    /// MB part again take 49 s of a call, against 0.7 s split once).
     ///
     /// @param streamId The raw stream.
     /// @param part     The zero-based index of the part.
@@ -1471,8 +1470,8 @@ public class StreamReader {
             result.put("total_records", truncated
                     ? null
                     : total);
-            // The header line names the columns: given apart from the records (seen in e2e: it was dropped from
-            // the records and given nowhere, so the fields a translation never reads couldn't be named).
+            // The header line names the columns: given apart from the records (otherwise it is dropped from the records
+            // and given nowhere, so the fields a translation never reads can't be named).
             if (chunk.header() != null) {
                 result.put("header", chunk.header());
             }

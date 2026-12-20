@@ -33,9 +33,9 @@ import java.util.Set;
 
 /// The fields a flat index likely holds a timeline's things in, where nothing names them (no call's field, AGENTS doc's
 /// `## Fields`, index plan, index documentation or convention): found by the thing's own words, as describe_data_source
-/// splits a field's name ([FieldMatches#words]), never by a list of vendors' names, and never used unasked (decided by
-/// the user 2026-11-27; seen in eval cases 113 to 115 on Haiku and Sonnet: `UserName`, `Host`, `Object` and `EventCode`
-/// unread, the first call refused, and the event codes unclassified). The first call's result names them for the
+/// splits a field's name ([FieldMatches#words]), never by a list of vendors' names, and never used unasked (otherwise
+/// `UserName`, `Host`, `Object` and `EventCode` can go unread, the first call refused, and the event codes
+/// unclassified). The first call's result names them for the
 /// calling model to give; a later call in the same chat that still leaves the user's or the event type's field unmapped
 /// puts the likely fields to the user in a form, and their answer is used for the chat's later calls and offered as `##
 /// Fields` lines.
@@ -124,8 +124,8 @@ final class TimelineFieldHints {
                + String.join(", ", keys) + "}) or an AGENTS doc's ## Fields lines";
     }
 
-    /// The likely fields of a source's object or title, where it has neither (seen in eval case 114 on Haiku,
-    /// 2026-11-28: the user's field alone given, so no thematic span or theme formed and nothing said why): those
+    /// The likely fields of a source's object or title, where it has neither (with the user's field alone
+    /// given, no thematic span or theme forms and nothing would say why): those
     /// whose names have the words, then the index's other text fields, by what the index says of them, never by a
     /// list of names.
     ///
@@ -149,8 +149,8 @@ final class TimelineFieldHints {
         return out.stream().limit(MOST).toList();
     }
 
-    /// Said of what the call mapped, not of the index (seen in eval case 114 on Haiku, 2026-12-06: the agent told the
-    /// user the index had no object field, though it has `Object`).
+    /// Said of what the call mapped, not of the index (otherwise an agent can tell the user the index has no object
+    /// field, though it has `Object`).
     ///
     /// @param fields The likely fields of the object or title ([#contentFields]).
     /// @return The source's note where it gives neither, e.g. "this call mapped no object or title field, so its
@@ -167,7 +167,7 @@ final class TimelineFieldHints {
     }
 
     /// The note of a source with no field holding the user: its likely user fields, and the other things it doesn't
-    /// map with theirs, so that one more call can give them all (seen in eval case 114 on Haiku: the user given on a
+    /// map with theirs, so that one more call can give them all (rather than the user given on a
     /// retry, then the object on another).
     ///
     /// @param hints The likely fields of the things not mapped, by thing ([#unmapped]).
@@ -207,9 +207,9 @@ final class TimelineFieldHints {
                + " to the call's sources, or ## Fields lines to the AGENTS doc where it is";
     }
 
-    /// The call to make next, where no source has a field holding the user (seen in eval case 113 on Sonnet,
-    /// 2026-12-06: the keys to give named, not their fields, and the timeline given up for esql_query; decided by the
-    /// user 2026-12-06). Built from the likely fields, the first of each thing's; never used by the tool itself.
+    /// The call to make next, where no source has a field holding the user (naming only the keys to give, not their
+    /// fields, can leave the timeline given up for esql_query). Built from the likely fields, the first of each
+    /// thing's; never used by the tool itself.
     ///
     /// @param sources The sources with no field holding the user: their index's name, and the likely fields of the
     ///                things they don't map ([#unmapped]).

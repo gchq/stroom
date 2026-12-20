@@ -25,11 +25,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/// Record field names in one spelling (decided by the user 2026-12-13): white space at either end taken off, and each
-/// run of white space inside made one space, as XPath's `normalize-space()` makes it (XML's white space: space, tab,
-/// new line and carriage return). Case is kept. The sample readers name a record's fields so, so every tool sees one
-/// name for a field however the records pad or space it (` user ` is `user`, `Host  Name` is `Host Name`); every
-/// argument naming a record field is normalised the same way before it is compared or kept ([#normalise(String)]).
+/// Record field names in one spelling: white space at either end taken off, and each run of white space inside made one
+/// space, as XPath's `normalize-space()` makes it (XML's white space: space, tab, new line and carriage return). Case
+/// is kept. The sample readers name a record's fields so, so every tool sees one name for a field however the records
+/// pad or space it (` user ` is `user`, `Host Name` is `Host Name`); every argument naming a record field is normalised
+/// the same way before it is compared or kept ([#normalise(String)]).
 ///
 /// Two names a record (or a JSON object) holds that normalise alike clash: the one already so spelt (else the first)
 /// takes the normalised name, and each other keeps its own spelling ([#names(Collection)]), so neither's value is

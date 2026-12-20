@@ -34,8 +34,8 @@ import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The draft of a stream whose records come in several formats, some with stack traces. Seen in testing: such a
-/// stream's splitter split it on lines, and the agent hand-wrote the XSLT over many turns.
+/// The draft of a stream whose records come in several formats, some with stack traces. Otherwise such a stream's
+/// splitter splits it on lines, and the agent hand-writes the XSLT over many turns.
 class TestDraftMixedLines {
 
     private static final String MIXED = resource("/stroom/ai/impl/tools/sample/mixed-lines.log");
@@ -89,7 +89,7 @@ class TestDraftMixedLines {
 
     @Test
     void eachFormatHasItsOwnTimeAndWhatEveryFormatWritesIsCommon() {
-        // Seen: one draft over every format's records took one time field and format, so the others' times were
+        // Otherwise one draft over every format's records takes one time field and format, so the others' times are
         // written empty.
         final Map<String, Object> draft = DraftMapping.draft(List.of(MIXED), "Mixed", "Mixed", "Test", null, null,
                 null);
@@ -118,8 +118,8 @@ class TestDraftMixedLines {
     @SuppressWarnings("unchecked")
     @Test
     void anEventTypeIsTheRuleOfTheFormatWhoseRecordsItRecognisesNotOfEveryFormat() {
-        // Seen in chat 163: confirmed kinds applied to every format with an 'event' field gave a rule for each kind
-        // in each format (linux_icastart, netscaler_history), failing the schema checks.
+        // Confirmed kinds applied to every format with an 'event' field must not give a rule for each kind in each
+        // format (linux_icastart, netscaler_history), which fails the schema checks.
         final StringBuilder text = new StringBuilder();
         for (int i = 0; i < 6; i++) {
             text.append("2026-11-06T09:00:0%d gw01 GW %s alice%d\n".formatted(i, i % 2 == 0
@@ -174,8 +174,8 @@ class TestDraftMixedLines {
 
     @Test
     void aSavedConvertersFormatsAreDraftedEachOnItsOwnAsTheSpecsAre() {
-        // Seen in chat 165: classify_kinds read the build's saved converter, its formats' field the agent's own
-        // ('srcfmt'), and the draft took every record as one format: three kinds listed, the rest one catch-all.
+        // classify_kinds may read the build's saved converter, its formats' field the agent's own ('srcfmt'); the draft
+        // must not then take every record as one format (three kinds listed, the rest one catch-all).
         final StringBuilder text = new StringBuilder();
         for (int i = 0; i < 6; i++) {
             text.append("2026-11-06T09:00:0%d gw01 GW %s alice%d\n".formatted(i, i % 2 == 0
@@ -208,8 +208,8 @@ class TestDraftMixedLines {
 
     @Test
     void aPatternWayIsTheRuleOfTheFormatWhoseMessagesItMatches() {
-        // Asked for by the user after chat 166: an event said in free text told apart by a pattern, in its own
-        // format's rules only, before that format's rule for the rest.
+        // An event said in free text told apart by a pattern, in its own format's rules only, before that format's rule
+        // for the rest.
         final StringBuilder text = new StringBuilder();
         for (int i = 0; i < 4; i++) {
             text.append("2026-11-06T09:00:0%d gw01 GW %s alice%d\n".formatted(i, i % 2 == 0
@@ -257,7 +257,7 @@ class TestDraftMixedLines {
     @Test
     @SuppressWarnings("unchecked")
     void anEventTypeTheUserDroppedIsDroppedNotTranslatedNorLogged() {
-        // Asked for by the user: a drop left to the agent could be forgotten, the records kept as Unknown and logged.
+        // A drop left to the agent could be forgotten, the records kept as Unknown and logged.
         final StringBuilder text = new StringBuilder();
         for (int i = 0; i < 4; i++) {
             text.append("2026-11-06T09:00:0%d gw01 GW %s alice%d\n".formatted(i, i % 2 == 0

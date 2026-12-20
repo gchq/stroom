@@ -128,8 +128,8 @@ class TestCreateIndexingPipelineTool {
 
     @Test
     void theIndexDocsClusterIsSetOverTheTemplatesOwn() {
-        // Seen in Ask Stroom AI: the index doc on ES_DEV, the user's choice, and the pipeline left on the template's
-        // ES_PROD, so its index template was drafted for production.
+        // The index doc on ES_DEV, the user's choice, must not leave the pipeline on the template's ES_PROD, or its
+        // index template is drafted for production.
         template("elasticsearch", List.of(slot("xsltFilter", "XSLTFilter", "xslt"),
                         slot("elasticIndexingFilter", "ElasticIndexingFilter", "indexName")),
                 List.of(shared("elasticIndexingFilter", "cluster", Map.of("type", "ElasticCluster", "uuid", "prod",
@@ -201,8 +201,8 @@ class TestCreateIndexingPipelineTool {
 
     @Test
     void anElasticsearchIndexGivenToALuceneTemplateNamesTheTemplateAsTheFault() {
-        // Seen in Ask Stroom AI: told the Elastic Index doc it had just made didn't exist, the agent tried
-        // index_name and cluster_uuid before finding it had picked the Lucene template.
+        // Otherwise, told the Elastic Index doc it had just made didn't exist, the agent tries index_name and
+        // cluster_uuid before finding it had picked the Lucene template.
         template("lucene", List.of(slot("xsltFilter", "XSLTFilter", "xslt"),
                 slot("indexingFilter", "IndexingFilter", "index")), List.of());
         elasticIndex("acme-v1", "c");
@@ -217,10 +217,10 @@ class TestCreateIndexingPipelineTool {
 
     @Test
     void anIndexingPipelineGetsTheFieldsItsXsltWrites() {
-        // Haiku created the Lucene index without its plan: every value was dropped with only a warning ("Attempt to
-        // index unknown field"). The refusal that followed told it to call set_index_fields, which is not a tool;
-        // now the plan kept with the XSLT supplies the fields, and only an XSLT written by hand is refused, naming
-        // steps it can take.
+        // A Lucene index created without its plan drops every value with only a warning ("Attempt to index unknown
+        // field"), and a refusal telling the agent to call set_index_fields, which is not a tool, is no help: the plan
+        // kept with the XSLT supplies the fields, and only an XSLT written by hand is refused, naming steps it can
+        // take.
         final FieldPlan lucene = FieldPlan.of("lucene", "acme", "EventTime", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("EventTime", "date", "EventTime/TimeCreated")));
@@ -289,9 +289,9 @@ class TestCreateIndexingPipelineTool {
 
     @Test
     void aProductionIndexLackingThePlansFieldsIsRefusedBeforeThePipelineIsMade() {
-        // Seen in an eval (case 61): the pipeline was made, then the production index's fields refused; the agent's
-        // copy_pipeline of the production indexing pipeline under that name was refused in turn, so the build
-        // promoted a pipeline that was no new version of it, and both indexed the new Events into the same index.
+        // Otherwise the pipeline is made, then the production index's fields refused; the agent's copy_pipeline of the
+        // production indexing pipeline under that name is refused in turn, so the build promotes a pipeline that is no
+        // new version of it, and both index the new Events into the same index.
         final FieldPlan lucene = FieldPlan.of("lucene", "acme", "EventTime", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("EventTime", "date", "EventTime/TimeCreated")));
@@ -352,7 +352,7 @@ class TestCreateIndexingPipelineTool {
 
     @Test
     void aDiscoveryPipelineOfItsOwnIsMadeOnlyWhenThereIsNoDiscoveryTemplate() {
-        // Asked for by the user: discovery's fallback is a last resort, as the events one is.
+        // Discovery's fallback is a last resort, as the events one is.
         Mockito.when(pipelines.templateNames("discovery")).thenReturn(List.of("Discovery JSON"));
         discoveryXslt("json");
         assertThat(standalone("\"index_name\": \"d\", \"cluster_uuid\": \"c\"").text())

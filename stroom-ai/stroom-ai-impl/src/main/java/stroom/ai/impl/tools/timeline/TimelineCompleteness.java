@@ -26,11 +26,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/// Whether a timeline is whole, worked out in code (decided by the user 2026-11-27): past a threshold it is
-/// incomplete, its result leads with "Incomplete: ..." saying what is missing and how to complete it, its charts'
-/// titles say so, and its snapshot ([TimelineSnapshot]) carries the reasons for whatever is made from it later (a
-/// skill's findings: their confidence at most medium, their `why` naming it), so a partial answer never reads as a
-/// whole one. Incomplete where:
+/// Whether a timeline is whole, worked out in code: past a threshold it is incomplete, its result leads with
+/// "Incomplete: ..." saying what is missing and how to complete it, its charts' titles say so, and its snapshot
+/// ([TimelineSnapshot]) carries the reasons for whatever is made from it later (a skill's findings: their confidence at
+/// most medium, their `why` naming it), so a partial answer never reads as a whole one. Incomplete where:
 ///
 /// - **unclassified**: at least [#UNCLASSIFIED_SHARE] of its events were classified by no route (shown as bare
 ///   actions of their source);

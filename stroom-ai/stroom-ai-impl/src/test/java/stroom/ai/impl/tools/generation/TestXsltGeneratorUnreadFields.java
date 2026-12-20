@@ -24,9 +24,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The fields of a record no rule reads, logged by the generated XSLT (decided by the user 2026-12-15: every field
-/// left out of the Events is flagged): a record's own fields read by their own names, not by a name a nested read
-/// shares; the keys of held JSON; a Data Splitter record's nested data, and data holding only data.
+/// The fields of a record no rule reads, logged by the generated XSLT (every field left out of the Events is
+/// flagged): a record's own fields read by their own names, not by a name a nested read shares; the keys of held
+/// JSON; a Data Splitter record's nested data, and data holding only data.
 class TestXsltGeneratorUnreadFields extends XsltRuns {
 
     private static final String JSON_HEAD = "<array xmlns=\"http://www.w3.org/2013/XSL/json\"><map>"
@@ -41,8 +41,8 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
 
     @Test
     void aRecordsOwnFieldIsUnreadThoughANestedReadSharesItsName() {
-        // Probe of 2026-12-15: Role and NewFlag at the top were taken as read as Actor.Role was, every key name any
-        // template read counting as the record's own.
+        // Role and NewFlag at the top must not be taken as read as Actor.Role is, every key name any template read
+        // counting as the record's own.
         final List<String> logged = run(jsonMapping(List.of(
                         entry("""
                                 {"path": "EventDetail/TypeId", "field": "Operation"}"""),
@@ -77,7 +77,7 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
 
     @Test
     void aDataSplitterRecordsOwnFieldIsUnreadThoughANestedReadSharesItsName() {
-        // Probe of 2026-12-15: pid at the top was taken as read as SYSCALL/pid was.
+        // pid at the top must not be taken as read as SYSCALL/pid is.
         final List<String> logged = run(dataMapping(), DATA_HEAD
                 + "<data name=\"SYSCALL\" value=\"hdr\"><data name=\"exe\" value=\"/bin/sh\"/>"
                 + "<data name=\"pid\" value=\"42\"/></data>"
@@ -104,7 +104,7 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
 
     @Test
     void keysOfHeldJsonNoRuleReadsAreLoggedByTheirPaths() {
-        // Probe of 2026-12-15: the keys of the JSON Payload holds that no rule read were never logged.
+        // The keys of the JSON Payload holds that no rule reads are logged.
         final List<String> logged = run(heldPayloadMapping("Payload.user", "Payload"),
                 JSON_HEAD + "<string key=\"Operation\">Set</string>"
                 + "<string key=\"Payload\">{\"user\":\"u1\",\"unreadHeld\":\"x\",\"obj\":{\"a\":1},"
@@ -116,7 +116,7 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
 
     @Test
     void heldJsonInAnObjectIsReadInPartNotLoggedWhole() {
-        // Probe of 2026-12-15: event.Payload, read in part (event.Payload.user), was logged as no rule's.
+        // event.Payload, read in part (event.Payload.user), must not be logged as no rule's.
         final List<String> logged = run(jsonMapping(List.of(
                         entry("""
                                 {"path": "EventDetail/TypeId", "field": "Operation"}"""),
@@ -191,7 +191,7 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
 
     @Test
     void nestedDataNoRuleReadsIsLoggedByItsPath() {
-        // Probe of 2026-12-15: with SYSCALL/exe and SYSCALL/pid read, SYSCALL/uid was never logged.
+        // With SYSCALL/exe and SYSCALL/pid read, SYSCALL/uid is still logged.
         final List<String> logged = run(dataMapping(), DATA_HEAD
                 + "<data name=\"SYSCALL\" value=\"hdr\"><data name=\"exe\" value=\"/bin/sh\"/>"
                 + "<data name=\"pid\" value=\"42\"/><data name=\"uid\" value=\"0\"/>"
@@ -202,7 +202,7 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
 
     @Test
     void dataHoldingOnlyDataIsLoggedWhenNoRuleReadsIt() {
-        // Probe of 2026-12-15: grp, with no value of its own, was never logged, its data with it.
+        // grp, with no value of its own, is logged, its data with it.
         final List<String> logged = run(dataMapping(), DATA_HEAD
                 + "<data name=\"SYSCALL\"><data name=\"exe\" value=\"/bin/sh\"/>"
                 + "<data name=\"pid\" value=\"42\"/><data name=\"sub\"><data name=\"x\" value=\"1\"/></data>"

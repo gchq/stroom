@@ -143,7 +143,7 @@ class TestPersonScope {
 
     @Test
     void aPersonIdAloneWhereTheIndexHasOnlyAUserFieldSaysToGiveItAsALogonId() {
-        // Chat 195: compare_activity with person ssato (a logon id) and userField user.name, but no logonIds.
+        // compare_activity with person ssato (a logon id) and userField user.name, but no logonIds.
         final Scope named = PersonScope.resolve(fields, SESSION, PROXY, "ssato", List.of(), List.of(),
                 List.of("user.name"), Set.of("user.name", "host.name")::contains);
         assertThat(named.usable()).isFalse();

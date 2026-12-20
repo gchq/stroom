@@ -78,10 +78,10 @@ public class TimelineFields {
     static final String PROCESS_ID = "process id";
     /// The event-logging paths of what is found, as the conventions map them.
     static final Map<String, String> CONVENTION_PATHS = InstructionRules.CONVENTION_PATHS;
-    /// What else a timeline reads of an event, with no field convention: the event-logging paths an index plan (or
-    /// the From column of an index's documentation) may map, the most telling first, `**` for one or more elements
-    /// (seen in chat 205: a Subject at `EventDetail/Send/Payload/Email/Subject` not found by
-    /// `EventDetail/*/*/Subject`). Only the schema's own names.
+    /// What else a timeline reads of an event, with no field convention: the event-logging paths an index plan (or the
+    /// From column of an index's documentation) may map, the most telling first, `**` for one or more elements (e.g. a
+    /// Subject at `EventDetail/Send/Payload/Email/Subject` not found by `EventDetail/*/*/Subject`). Only the schema's
+    /// own names.
     static final Map<String, List<String>> PLAN_PATHS = Map.of(
             InstructionRules.APPLICATION_FIELD, List.of("EventDetail/Process/Command"),
             InstructionRules.OBJECT_FIELD, List.of("EventDetail/*/**/Subject", "EventDetail/*/**/URL",
@@ -242,8 +242,8 @@ public class TimelineFields {
 
     /// Every field the plans of the pipelines feeding an index put a thing with no convention in (the object, the
     /// title...), by each of its paths in turn, an array of objects' items included: where one index holds it at
-    /// several paths (seen in chat 205: a sent mail's subject and a moved mail's), each event takes the first of
-    /// them it has a value in.
+    /// several paths (e.g. a sent mail's subject and a moved mail's), each event takes the first of them it has a value
+    /// in.
     ///
     /// @param session The session.
     /// @param index   The index.

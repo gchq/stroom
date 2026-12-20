@@ -26,7 +26,7 @@ import java.util.List;
 
 /// The feed a build's own shared documents are named for ([FeedDocNames]): its source notes, the reference documents
 /// kept beside them and the user's example index template. Never the free text a tool was given, nor the build's
-/// name (decided by the user, 2026-12-01).
+/// name.
 final class BuildDocFeed {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(BuildDocFeed.class);

@@ -27,13 +27,13 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// XML name/value lists (decided by the user 2026-12-01, extending [stroom.ai.impl.tools.sample.NameValueLists] to
-/// XML element lists): siblings told apart by an attribute naming each (found by shape,
-/// [stroom.ai.impl.tools.sample.XmlFields#layout]), each holding one value, its text or another attribute
-/// (`<Data Name="TargetUserName">alice</Data>`, `<Item Name="UserId" Value="u1"/>`). The draft's Data entry per
-/// keyed sibling (`EventData/Data[@Name='TargetUserName']`) becomes one Data per pair of the list, each named by its
-/// pair's name: names the sample didn't show are written too. A sibling placed elsewhere by its key keeps that entry
-/// and is left out of the pairs ([stroom.ai.impl.tools.generation.ListPair#nameReadBy]).
+/// XML name/value lists (extending [stroom.ai.impl.tools.sample.NameValueLists] to XML element lists): siblings told
+/// apart by an attribute naming each (found by shape, [stroom.ai.impl.tools.sample.XmlFields#layout]), each holding one
+/// value, its text or another attribute (`<Data Name="TargetUserName">alice</Data>`, `<Item Name="UserId"
+/// Value="u1"/>`). The draft's Data entry per keyed sibling (`EventData/Data[@Name='TargetUserName']`) becomes one Data
+/// per pair of the list, each named by its pair's name: names the sample didn't show are written too. A sibling placed
+/// elsewhere by its key keeps that entry and is left out of the pairs
+/// ([stroom.ai.impl.tools.generation.ListPair#nameReadBy]).
 final class XmlPairs {
 
     // A keyed sibling's field: the list, the attribute naming it, its name, and the step to its value (none: its

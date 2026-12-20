@@ -21,9 +21,9 @@ import java.util.function.Function;
 
 /// Whether conditions hold on a record, as every count of records by conditions tells it: they hold, they don't, or
 /// it can't be told here (an xpath, a dictionary, a record-scope test, a field an extraction gives). A record whose
-/// verdict is unknown is counted apart, as one that may be recognised, never as one that is or isn't (found in
-/// review, 2026-11-27: the catalogue's check counted such records as never recognised, the translation as always,
-/// so the catch-all's form and the draft's notes disagreed).
+/// verdict is unknown is counted apart, as one that may be recognised, never as one that is or isn't (otherwise the
+/// catalogue's check would count such records as never recognised, the translation as always, and the catch-all's
+/// form and the draft's notes would disagree).
 public enum Verdict {
 
     /// They hold.

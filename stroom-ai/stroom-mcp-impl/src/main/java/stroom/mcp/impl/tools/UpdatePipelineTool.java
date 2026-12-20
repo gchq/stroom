@@ -158,8 +158,8 @@ class UpdatePipelineTool extends AbstractBuiltInTool {
         }
         if (!structure) {
             // Every update of a pipeline reading the build's sample text: one lacking the readers its separators
-            // need (seen in a SAP onboarding test, 2026-12-11: checked only on a change of its readers) is put
-            // right first, readers= in this call (changeStructure checks those).
+            // need (not only checked on a change of its readers) is put right first, readers= in this call
+            // (changeStructure checks those).
             writes.refuseMissingReaders(plan.buildOf(new DocRef(PipelineDoc.TYPE, pipelineUuid, null)).orElse(null),
                     pipelineUuid, properties);
         }
@@ -215,7 +215,7 @@ class UpdatePipelineTool extends AbstractBuiltInTool {
                                       + "chose to keep string values longer than the JSON parser's default limit "
                                       + "whole.");
         }
-        // The plan's next step, as every write tool's result has it (seen in testing: a chat stopped after setting
+        // The plan's next step, as every write tool's result has it (otherwise a chat can stop after setting
         // the JSON parser's stringTruncateLength, the build half done).
         return plan.nextFor(context, new DocRef(PipelineDoc.TYPE, pipelineUuid, (String) result.get("name")),
                 result);

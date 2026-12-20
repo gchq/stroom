@@ -103,7 +103,7 @@ class TestIndexChecks {
                 .hasMessageContaining("tags IS_NULL")
                 .hasMessageContaining("tags IS_NOT_NULL: Stroom matches every document")
                 .hasMessageContaining("EQUALS '*'");
-        // On Lucene (eval case 22): STARTS_WITH and ENDS_WITH, CONTAINS on a keyword field, a range on a text field.
+        // On Lucene: STARTS_WITH and ENDS_WITH, CONTAINS on a keyword field, a range on a text field.
         final Map<String, String> text = Map.of("UserId", "KEYWORD", "ClientIPAddress", "KEYWORD", "Description",
                 "ALPHA_NUMERIC");
         assertThatThrownBy(() -> IndexChecks.searchable("lucene", List.of(search("UserId", "STARTS_WITH", "ca"),
@@ -134,9 +134,9 @@ class TestIndexChecks {
 
     @Test
     void aSearchOnAFieldStroomDoesntListSaysWhy() {
-        // Seen in production: message EQUALS '*connection*', MATCHES_REGEX and the rest all found 0, as Stroom listed
-        // no match_only_text field (before #5878); the agent dropped the check after three tries without knowing why.
-        // Stroom still lists no geo_point field.
+        // Without the field listed (Stroom listed no match_only_text field before #5878), message EQUALS
+        // '*connection*', MATCHES_REGEX and the rest all find 0, and the agent drops the check after three tries
+        // without knowing why. Stroom still lists no geo_point field.
         final Set<String> listed = Set.of("@timestamp", "event.code", "source.ip");
         assertThatThrownBy(() -> IndexChecks.searchable("elasticsearch",
                 List.of(search("source.geo.location", "EQUALS", "41*")), Set.of(), List.of(), Map.of(), listed,
@@ -160,9 +160,9 @@ class TestIndexChecks {
 
     @Test
     void isNotNullIsSearchedAsANonEmptyValueOnAnElasticsearchStringField() {
-        // Seen in testing: refused with the advice to use EQUALS '*', the agent sent IS_NOT_NULL again and again.
-        // Then, told EQUALS '*' was any value, it saw that passes on empty strings (Stroom searches it as exists),
-        // and dropped three checks of fields that were populated.
+        // Refused with the advice to use EQUALS '*', the agent would send IS_NOT_NULL again and again. Then, told
+        // EQUALS '*' was any value, it would see that passes on empty strings (Stroom searches it as exists), and drop
+        // checks of fields that are populated.
         final Map<String, String> types = Map.of("tags", "keyword", "message", "text", "bytes", "long",
                 "source.ip", "ip");
         final List<SearchCheck> searched = IndexChecks.asSearched("elasticsearch", List.of(
@@ -261,8 +261,8 @@ class TestIndexChecks {
 
     @Test
     void aHitTracesWhenSteppingOneRecordNumbersIt1() {
-        // Seen on the live Stroom: verify_index failed every check but the one whose hit was EventId 1, as each
-        // record stepped alone came out as EventId 1; the agent then told the user the tracer was off by one.
+        // Otherwise verify_index fails every check but the one whose hit was EventId 1, as each record stepped alone
+        // comes out as EventId 1, and the agent tells the user the tracer is off by one.
         final Function<Integer, String> output = id -> "<array xmlns=\"http://www.w3.org/2005/xpath-functions\">"
                                                        + "<map><number key=\"StreamId\">9</number><number "
                                                        + "key=\"EventId\">" + id + "</number><string "
@@ -306,9 +306,8 @@ class TestIndexChecks {
 
     @Test
     void hitsOfALongStreamAreTracedInOneSteppingSession() {
-        // Seen in testing: verifying a long stream took over five minutes, 'Tracing the first hit' check after
-        // check: each trace stepped in a session of its own, and Stroom captures the whole stream for every
-        // session.
+        // Otherwise verifying a long stream takes over five minutes, 'Tracing the first hit' check after check: each
+        // trace stepped in a session of its own, and Stroom captures the whole stream for every session.
         steppingWorld.stepper = (stream, at) -> SteppingWorld.step(stream, 0, at.getRecordIndex(),
                 "<array xmlns=\"http://www.w3.org/2005/xpath-functions\"><map><number key=\"StreamId\">6</number>"
                 + "<number key=\"EventId\">" + (at.getRecordIndex() + 1) + "</number><string key=\"user.name\">"
@@ -345,8 +344,8 @@ class TestIndexChecks {
 
     @Test
     void exactMatchesAndSearchesAreCountedFromTheEventsNotTheAgent() {
-        // Seen in chat 177: the agent's asserted counts were wrong four times, then it took every expected count
-        // from the index itself, and the index was verified against itself.
+        // Otherwise the agent's asserted counts may be wrong, then it takes every expected count from the index itself,
+        // and the index is verified against itself.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "web", "@timestamp", List.of(
                 PlannedField.of("user.name", "keyword", "EventSource/User/Id"),
                 PlannedField.of("message", "text", "EventDetail/Description")));
@@ -421,7 +420,7 @@ class TestIndexChecks {
 
     @Test
     void documentsAreCountedNotTheRowsOfOnePage() {
-        // Seen: 32,000 indexed events verified as 100, the first page of a search, and the index failed
+        // Otherwise 32,000 indexed events are verified as 100, the first page of a search, and the index fails
         // verification.
         answer(probe -> counting(probe)
                 ? found(List.of(Map.of("All", "all", "Count", "32000")), true)
@@ -442,9 +441,8 @@ class TestIndexChecks {
 
     @Test
     void verificationChecksOnlyTheSampleUnsortedAndALargeStreamByItsEnds() {
-        // Asked for by the user: an index of millions of documents, a stream of 100,000. Checks of the whole index
-        // answered for other streams' documents, sorted searches read every match, and the count read every
-        // document, 7 times.
+        // An index of millions of documents, a stream of 100,000. Otherwise checks of the whole index answer for other
+        // streams' documents, sorted searches read every match, and the count reads every document, 7 times.
         answer(probe -> {
             if (counting(probe)) {
                 final Map<String, String> terms = new LinkedHashMap<>();
@@ -507,7 +505,7 @@ class TestIndexChecks {
 
     @Test
     void verificationOutOfTimeSaysWhatIsLeftAndTheNextCallRunsOnlyThat() {
-        // Seen in testing: on a long stream verification outlasted the user's token, and the call failed part way.
+        // Otherwise, on a long stream, verification outlasts the user's token, and the call fails part way.
         answer(probe -> {
             if (counting(probe)) {
                 return found(List.of(Map.of("All", "all", "Count", "3")), true);
@@ -584,8 +582,7 @@ class TestIndexChecks {
 
     @Test
     void theDashboardsQuerySelectsTheStreamsVerified() {
-        // The many-feeds audit (2026-11-25): the -VERIFY dashboard had no stream term, so an index several feeds
-        // feed showed every feed's events.
+        // Otherwise the -VERIFY dashboard has no stream term, so an index several feeds feed shows every feed's events.
         final DashboardConfig config = IndexChecks.dashboardConfig(WEB, List.of("user.name"), "@timestamp",
                 "2026-09-01T00:00:00.000Z", List.of(7L, 9L));
         final QueryComponentSettings query = (QueryComponentSettings) config.getComponents().get(0).getSettings();

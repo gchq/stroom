@@ -78,8 +78,8 @@ class TestStroomBuildFacts {
 
     @Test
     void aReopenedCatalogueSaysConfirmAgainReChecksItAndOnlyKindsNothingRecognisesGoBackToTheUser() {
-        // Decided by the user 2026-12-07: the reopen text sent the agent to list the evidence and propose again,
-        // where confirm=true re-checks and asks only of the kinds nothing recognises.
+        // The reopen text must not send the agent to list the evidence and propose again: confirm=true re-checks and
+        // asks only of the kinds nothing recognises.
         final BuildWorld world = new BuildWorld();
         final StroomBuildFacts facts = new StroomBuildFacts(null, world.records(), world.documentAccess, null, null,
                 null, null, null, null, null, null, null, null);
@@ -140,8 +140,8 @@ class TestStroomBuildFacts {
 
     @Test
     void surveysReadAtTheTranslationsInputSaySoTogether() {
-        // Seen in eval case 106 on Haiku: the survey read at the translation's input, the combined state left out
-        // where it read, and the plan asked for the survey again and again.
+        // The survey read at the translation's input: if the combined state leaves out where it read, the plan asks for
+        // the survey again and again.
         final Map<String, Object> atInput = state(true, "json array", 5, 1);
         atInput.put(SurveyDoc.READ_AT, SurveyDoc.AT_TRANSLATION_INPUT);
         final Map<String, Object> raw = state(true, "json array", 6, 1);
@@ -183,8 +183,8 @@ class TestStroomBuildFacts {
 
     @Test
     void aScopesShapeHandsOnOnlyTheScopesExamples() {
-        // Seen in chat 177: a shape of the messaging group's held a SharePoint record too (the same fields), and
-        // the agent checked the group's translation with its address, which the group's pipeline passes over.
+        // A shape of the messaging group's may hold a SharePoint record too (the same fields), and the agent may check
+        // the group's translation with its address, which the group's pipeline passes over.
         final Map<String, Object> state = new LinkedHashMap<>();
         state.put("saturated", true);
         state.put("streams_read", List.of(5L));
@@ -206,7 +206,8 @@ class TestStroomBuildFacts {
 
     @Test
     void thePlansStreamsAreTheCataloguesCoverWithinItsReadingBudget() {
-        // Decided by the user (2026-12-04): the plan's streams were the cover of at most 20, whatever their size.
+        // The plan's streams are the catalogue's cover within its reading budget, not the cover of at most 20 whatever
+        // their size.
         final Map<String, Object> state = coverState(30);
 
         // Five streams of 10 fit the budget of 50: the rarer shapes past it are read from their examples.
@@ -220,9 +221,9 @@ class TestStroomBuildFacts {
                 .containsExactly(100L, 101L, 102L, 103L, 104L);
     }
 
-    // Decided by the user (2026-12-04): the plan's surveyed step waits for a feed's source type census; the state the
-    // plan reads (combined over the build's surveys) says so (seen in the e2e walks: the combined state left the census
-    // out, and the plan went on to the catalogue with no survey of the group).
+    // The plan's surveyed step waits for a feed's source type census; the state the plan reads (combined over the
+    // build's surveys) says so (otherwise the combined state leaves the census out, and the plan goes on to the
+    // catalogue with no survey of the group).
     @Test
     void theSurveyStateThePlanReadsSaysACensusHoldsTheSurveyBack() {
         final Map<String, Object> result = new LinkedHashMap<>();
@@ -277,8 +278,8 @@ class TestStroomBuildFacts {
 
     @Test
     void theSourceFeedsOfABuildWhoseDocsAreNoCopiesAreFound() {
-        // Seen in an integration test: every upload_sample to a build's feed failed, as no doc in the build was a
-        // working copy or a version, and requireNonNullElse refused the two nulls.
+        // upload_sample to a build's feed must not fail when no doc in the build is a working copy or a version
+        // (requireNonNullElse refuses the two nulls).
         final BuildRecords buildRecords = Mockito.mock(BuildRecords.class);
         Mockito.when(buildRecords.load("b")).thenReturn(Map.of("docs", Map.of(),
                 BuildRecords.SOURCE_FEEDS, List.of("UPSTREAM", "ACME")));
@@ -297,8 +298,8 @@ class TestStroomBuildFacts {
 
     @Test
     void theFeedsABuildIsForAreThoseItNamesNotEveryFeedItsPredecessorReads() {
-        // Decided by the user (2026-11-25): a new version of a translation serving ACME-A and ACME-B, built for
-        // ACME-A, moves only ACME-A; ACME-B stays with the earlier version.
+        // A new version of a translation serving ACME-A and ACME-B, built for ACME-A, moves only ACME-A; ACME-B stays
+        // with the earlier version.
         final BuildRecords buildRecords = Mockito.mock(BuildRecords.class);
         Mockito.when(buildRecords.load("b")).thenReturn(Map.of("docs", Map.of(),
                 BuildRecords.SOURCE_FEEDS, List.of("acme-a")));
@@ -341,8 +342,8 @@ class TestStroomBuildFacts {
 
     @Test
     void theEventsStreamsTheBuildUsesAreThoseItsCurrentTranslationMadeFromRawStreamsStillThere() {
-        // Seen in testing: a build's documentation step named the Events of an earlier run, whose raw stream had
-        // been deleted; and a test feed collects the Events of every run, older code's too.
+        // A build's documentation step must not name the Events of an earlier run, whose raw stream may have been
+        // deleted; and a test feed collects the Events of every run, older code's too.
         final BuildWorld world = new BuildWorld();
         final DocRef xslt = new DocRef(XsltDoc.TYPE, "x1", "ACME-Translation");
         PipelineLayers.given(world.pipelineService, "events", PipelineLayers.of(PipelineLayers.layer("events")
@@ -375,9 +376,9 @@ class TestStroomBuildFacts {
 
     @Test
     void eventsMadeBeforeAnyCodeChangeAreNotCurrentAndTheirRawStreamsAreToReprocess() {
-        // Seen in eval 142: the TextConverter changed after processing, the XSLT not; the old Events were taken as
-        // current (only the XSLT's save was compared, and with none since, every Events of the build's pipeline
-        // was used), so check_events and the documentation went on over what the old code wrote.
+        // The TextConverter changed after processing, the XSLT not; the old Events must not be taken as current
+        // (comparing only the XSLT's save, with none since, every Events of the build's pipeline would be used), or
+        // check_events and the documentation go on over what the old code wrote.
         final BuildWorld world = new BuildWorld();
         final DocRef xslt = new DocRef(XsltDoc.TYPE, "x1", "ACME-Translation");
         final DocRef converter = new DocRef(TextConverterDoc.TYPE, "tc1", "ACME-CSV");
@@ -422,10 +423,10 @@ class TestStroomBuildFacts {
 
     @Test
     void eventsOfTheOldCodePastTheNewestFiftyAreStillToReprocess() {
-        // Found in a review (L-05, 2026-12-02): the translation's code changed at 2,000. Ten raw streams were
-        // processed before it (old Events 101-110); a feed filter then processed 50 newly arrived raw streams with
-        // the new code (Events 111-160). Only the feed's newest 50 Events streams were read, so the old ones were
-        // missed: no raw stream to reprocess, and the plan's processing done. Now counted by their own query.
+        // The translation's code changed at 2,000. Ten raw streams were processed before it (old Events 101-110); a
+        // feed filter then processed 50 newly arrived raw streams with the new code (Events 111-160). Reading only the
+        // feed's newest 50 Events streams would miss the old ones: no raw stream to reprocess, and the plan's
+        // processing done. So they are counted by their own query.
         final BuildWorld world = new BuildWorld();
         final EventsWorld events = new EventsWorld(world);
         for (long id = 101; id <= 110; id++) {
@@ -465,8 +466,8 @@ class TestStroomBuildFacts {
 
     @Test
     void theFieldsProcessingReportedAsReadByNoRuleAreThoseTheXsltDoesNotNameNow() throws IOException {
-        // Asked for by the user: a build doesn't go on with fields silently unmapped. Found from the Events streams'
-        // parents, so a build working from an existing feed is covered too.
+        // A build doesn't go on with fields silently unmapped. Found from the Events streams' parents, so a build
+        // working from an existing feed is covered too.
         final BuildWorld world = new BuildWorld();
         final DocRef xslt = new DocRef(XsltDoc.TYPE, "x1", "ACME-Translation");
         PipelineLayers.given(world.pipelineService, "events", PipelineLayers.of(PipelineLayers.layer("events")
@@ -499,7 +500,7 @@ class TestStroomBuildFacts {
         assertThat(facts.unmappedFields(List.of(), List.of("events"))).isEmpty();
     }
 
-    // Decided by the user (2026-12-04): the build's processing waits for its sample read as sampled.
+    // The build's processing waits for its sample read as sampled.
     @Test
     void theBuildsSampleIsReadAsSampledOnceEveryOneOfItsStreamsIsRead() {
         final BuildWorld world = new BuildWorld();
@@ -557,8 +558,8 @@ class TestStroomBuildFacts {
 
     @Test
     void thePipelinesTranslatingAFeedAreThoseOfItsReadersThatTranslate() {
-        // Seen: TWITTER's raw data was read by an archiving pipeline and by Twitter-Events; the archiver came first,
-        // so the plan offered it as the pipeline a new version follows.
+        // TWITTER's raw data read by an archiving pipeline and by Twitter-Events, the archiver first: only
+        // Twitter-Events translates, so the archiver must not be offered as the pipeline a new version follows.
         final BuildWorld world = new BuildWorld();
         PipelineLayers.given(world.pipelineService, "archive", PipelineLayers.of(PipelineLayers.layer("archive")
                 .chain("Source", "Source", "xmlParser", "XMLParser", "writer", "XMLWriter",
@@ -586,7 +587,7 @@ class TestStroomBuildFacts {
 
     @Test
     void everyFeedIsCheckedForATranslationEachPipelineWithTheFeedsItReads() {
-        // The many-feeds audit (2026-11-25): only the first 3 feeds were checked.
+        // Every feed is checked, not only the first few.
         final BuildWorld world = new BuildWorld();
         PipelineLayers.given(world.pipelineService, "events", PipelineLayers.of(PipelineLayers.layer("events")
                 .chain("Source", "Source", "xmlParser", "XMLParser", "translationFilter", "XSLTFilter",

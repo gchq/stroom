@@ -30,16 +30,15 @@ import java.util.regex.Pattern;
 
 /// Quoted key=value values holding a quote escaped with a backslash (`msg="say \"hi\""`): Stroom's Data Splitter reads
 /// the value whole (the converter's regex reads past the escape) but keeps the backslash, so the draft reads such a
-/// field with `transform: unescape_backslashes`. Found testing awkward values (2026-11-18): the events said
-/// `say \"hi\"`. Format-level knowledge only: whether the sample's values hold the escape. The key_value spec may be
-/// the splitter's own or nested in it: a syslog (or other) header's body, an alternatives part, or a part's body. Seen
-/// in the agent eval (case 25): a syslog header with a key_value body read with no transform, its events saying
-/// `say \"hi\"`. A quoted delimited spec's doubled quote (a CSV's `""`), which Data Splitter keeps doubled, is read
-/// with `transform: unescape_quotes` the same way, wherever the delimited spec is nested ([#undouble]). A saved Data
+/// field with `transform: unescape_backslashes` (otherwise the events say `say \"hi\"`). Format-level knowledge only:
+/// whether the sample's values hold the escape. The key_value spec may be the splitter's own or nested in it: a syslog
+/// (or other) header's body, an alternatives part, or a part's body (e.g. a syslog header with a key_value body). A
+/// quoted delimited spec's doubled quote (a CSV's `""`), which Data Splitter keeps doubled, is read with
+/// `transform: unescape_quotes` the same way, wherever the delimited spec is nested ([#undouble]). A saved Data
 /// Splitter (a converter spec, its XML and no spec: the draft of a build whose splitter is saved) is read the same way
-/// from the sample's text: a field is a quoted pair's value where the text writes its key, a separator and the value
-/// in quotes, and a quoted cell where the text writes the value in quotes. Seen in the agent eval (case 25,
-/// 2026-12-06): the draft read the build's saved splitter and its events said `blocked \"x.bin\": malware`.
+/// from the sample's text: a field is a quoted pair's value where the text writes its key, a separator and the value in
+/// quotes, and a quoted cell where the text writes the value in quotes (otherwise the events of a build with a saved
+/// splitter say e.g. `blocked \"x.bin\": malware`).
 final class EscapedQuotes {
 
     // The quotes a saved splitter's quoted values may be in.

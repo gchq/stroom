@@ -30,9 +30,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// The namespace Events are written in. Most environments write Stroom's standard `event-logging:3`, but some hold
-/// a fork of the event-logging schema in a namespace of their own (seen: `file://xml/schema/accounting/events`),
-/// with the same elements. Seen in testing: Events in such a namespace were profiled as no events at all, so an
-/// index plan found no populated paths and check_events refused them as "not an Events document".
+/// a fork of the event-logging schema in a namespace of their own (e.g. `file://xml/schema/accounting/events`),
+/// with the same elements. Read by namespace alone, Events in such a namespace would be profiled as no events at all,
+/// so an index plan would find no populated paths and check_events would refuse them as "not an Events document".
 ///
 /// An Events document is told by its shape, `<Events>` holding `<Event>`s in one namespace, not by its namespace.
 public final class EventsNamespaces {

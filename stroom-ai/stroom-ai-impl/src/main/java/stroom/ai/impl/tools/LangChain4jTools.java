@@ -173,9 +173,9 @@ public final class LangChain4jTools {
                         .map(run -> ToolDeadline.stoppable(run.getCancelled(),
                                 () -> guard.run(tool, toolCall(request), context, tool::execute)))
                         .orElseGet(() -> guard.run(tool, toolCall(request), context, tool::execute));
-                // The form it asked waits for the user, however the tool took the stop (seen in Ask Stroom AI:
-                // get_field_conventions' catch-all gave it as a refusal, the agent called again and asked with
-                // ask_user too, and the chat's forms stacked up).
+                // The form it asked waits for the user, however the tool took the stop (otherwise, where a catch-all
+                // such as get_field_conventions' gives it as a refusal, the agent calls again and asks with ask_user
+                // too, and the chat's forms stack up).
                 final Optional<AiChatRunManager.WaitingForUserException> waiting =
                         context.userQuestions().waitingForUser();
                 if (waiting.isPresent()) {

@@ -37,8 +37,8 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The guides, the server instructions and every tool's description name only tools that exist: knowledge lives in
-/// several places, and this keeps it from drifting apart from the tools. Seen in testing: hints still sent the agent
-/// to find_documents, find_streams and describe_document, which Stroom doesn't have.
+/// several places, and this keeps it from drifting apart from the tools, such as hints sending the agent to
+/// find_documents, find_streams and describe_document, which Stroom doesn't have.
 class TestBundledKnowledge {
 
     // A word that looks like a tool's name: snake_case, a known verb first.
@@ -132,10 +132,9 @@ class TestBundledKnowledge {
 
     @Test
     void joinsAndOrderedQuestionsArePointedToTheJoinsGuide() {
-        // Seen in acceptance runs on a small model: "a USB device connected, then a file copied to it within 10
-        // minutes" answered by joining esql_query results by hand, and wrongly; and in eval cases 71 to 74, Haiku
-        // joining two queries' rows by reading them. The instructions point to the guide in one line, and the
-        // guide holds the facts (the user, 2026-11-21: facts, not steps, and no bloat).
+        // A small model may answer "a USB device connected, then a file copied to it within 10 minutes" by joining
+        // esql_query results by hand, and wrongly, or join two queries' rows by reading them. The instructions point
+        // to the guide in one line, and the guide holds the facts (facts, not steps, and no bloat).
         final String text = String.join(" ", BundledKnowledge.serverInstructions().split("\\s+"));
 
         assertThat(text).contains("Combining data from two places, \"X, then Y, within N\", or a user's activity "
@@ -152,8 +151,8 @@ class TestBundledKnowledge {
 
     @Test
     void theJoinsGuideSaysActivityTimelineAsksForItsOwnSourcesAndFindsItsPeriod() {
-        // Chat 197: the agent called list_data_sources and asked the user for sources and a guessed period
-        // ("Last 7 days / Last 30 days") before activity_timeline, whose own form asks for the sources.
+        // Otherwise the agent calls list_data_sources and asks the user for sources and a guessed period ("Last 7
+        // days / Last 30 days") before activity_timeline, whose own form asks for the sources.
         final String guide = String.join(" ", new BundledKnowledge().guide("joins").orElseThrow().split("\\s+"));
 
         assertThat(guide).contains("activity_timeline asks for its sources itself (in a chat's form, the attached "
@@ -164,8 +163,8 @@ class TestBundledKnowledge {
 
     @Test
     void theJoinsGuideSaysAPeriodRoleMayNameTheFieldsItIsPairedBy() {
-        // Eval case 113: Haiku gave on-site periods no site key, as nothing it read said a period role takes one.
-        // The fact is in the guide, not activity_timeline's description (the user, 2026-11-29).
+        // Otherwise a model gives on-site periods no site key, as nothing it reads says a period role takes one.
+        // The fact is in the guide, not activity_timeline's description.
         final String guide = String.join(" ", new BundledKnowledge().guide("joins").orElseThrow().split("\\s+"));
 
         assertThat(guide).contains("A period role (`period_start <kind>`, `period_end <kind>`, in `type_roles` or a "
@@ -176,8 +175,8 @@ class TestBundledKnowledge {
 
     @Test
     void theEventLoggingGuideSaysACloudServicesEventNamesTheServiceAsItsDevice() {
-        // From a colleague's LAW test (2026-12-04): cloud-only records have no device, yet the schema requires
-        // EventSource/Device, and the collector's host is not the event's device. One fact line, no steps.
+        // Cloud-only records have no device, yet the schema requires EventSource/Device, and the collector's host is
+        // not the event's device. One fact line, no steps.
         final String guide = String.join(" ", new BundledKnowledge().guide("event-logging").orElseThrow()
                 .split("\\s+"));
 
@@ -188,9 +187,9 @@ class TestBundledKnowledge {
 
     @Test
     void theInstructionsFitWhatStroomAiGivesAServer() {
-        // Seen: the instructions grew to 20,675 characters, past the 20,000 Stroom AI gives one server's
-        // instructions, and its agent never saw the last rules: they were cut without a word. Stroom's own must fit
-        // whole; trim or move detail to a guide rather than raising the cap.
+        // Instructions past the 20,000 characters Stroom AI gives one server's instructions are cut without a
+        // word, and its agent never sees the last rules. Stroom's own must fit whole; trim or move detail to a guide
+        // rather than raising the cap.
         final String sent = new BundledKnowledge().buildInstructions().orElseThrow();
 
         assertThat(sent.strip().length())

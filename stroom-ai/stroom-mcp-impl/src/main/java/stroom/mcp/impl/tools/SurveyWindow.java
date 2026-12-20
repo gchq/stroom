@@ -30,10 +30,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
-/// A survey_feed window of time (asked for by the user, 2026-12-01: "only the latest 48 hours", taken as a spread
-/// over the feed's whole life, missed what those hours held): every stream of the feed created in it is read. Given
+/// A survey_feed window of time (a request for "only the latest 48 hours", taken as a spread over the feed's whole
+/// life, would miss what those hours held): every stream of the feed created in it is read. Given
 /// as `time_from` and `time_to`, either end left open, or as `latest_hours`, measured back from the feed's newest
-/// stream, not from now (seen in eval case 142: measured from now, the latest 48 hours left out the streams at their
+/// stream, not from now (measured from now, the latest 48 hours would leave out the streams at their
 /// start).
 ///
 /// @param fromMs        The window's start, in milliseconds, or null for the feed's first stream.
@@ -51,7 +51,7 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, 
     /// The window as the latest hours before the feed's newest stream.
     static final String LATEST_HOURS_ARG = "latest_hours";
     /// The most of a window's streams one call reads: a call reads as many as its time allows, up to this many, and
-    /// the next call reads on from there (asked for by the user, 2026-12-03: a 24-hour window of 1,000 streams was
+    /// the next call reads on from there (rather than, say, a 24-hour window of 1,000 streams
     /// read 100 a call).
     static final int STREAMS_A_CALL = 1_000;
     /// The most of a window's streams read without asking: a window of more is put to the user first, as reading it
@@ -163,8 +163,8 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, 
     }
 
     /// The window at the ends kept with the user's go-ahead: a multi-call `latest_hours` window measured from the
-    /// newest stream when they agreed, not slid on to the newest now (seen in the live-data review, 2026-12-02:
-    /// re-measured at each call, the oldest streams not read yet fell out of it, and it was still said covered).
+    /// newest stream when they agreed, not slid on to the newest now (re-measured at each call, the oldest streams
+    /// not read yet would fall out of it, and it would still be said covered).
     ///
     /// @param ends The ends kept ([#ends()]).
     /// @return This window at those ends; this window as it is where they don't parse.

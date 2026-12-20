@@ -51,8 +51,8 @@ class TestSplitterXml extends DraftFixtures {
 
     @Test
     void theBlankLineCheckLooksOnlyAtTheStartOfTheBuffer() {
-        // Seen: with "^a|^b", Java searched every position of the read buffer before failing, on every record,
-        // so a 211 MB stream with a 3,010,000-character buffer ran over 745 seconds against 241 with 210,000.
+        // With "^a|^b", Java searches every position of the read buffer before failing, on every record, so a
+        // 211 MB stream with a 3,010,000-character buffer takes over 745 seconds against 241 with 210,000.
         // hitEnd says whether a failed search read to the end of the input.
         final String buffer = "NSClient,syd1,10.0.0.1,\"a,b\",x\n".repeat(100_000);
         final Matcher record = Pattern.compile(SplitterXml.BLANK_LINE).matcher(buffer);
@@ -95,7 +95,7 @@ class TestSplitterXml extends DraftFixtures {
 
     @Test
     void everyIdTheConverterWritesIsOneTheSchemaAllows() {
-        // Seen: 'blank_line' broke the schema's id pattern, and Stroom refused every converter built.
+        // An id such as 'blank_line' breaks the schema's id pattern, and Stroom refuses every converter built.
         final List<SplitterSpec> specs = List.of(
                 SplitterSpec.builder("delimited").delimiter(",").header(true).build(),
                 SplitterSpec.builder("delimited").delimiter(" ").header(true).commentPrefix("#")
@@ -217,7 +217,7 @@ class TestSplitterXml extends DraftFixtures {
 
     @Test
     void keyValuePairsAreOneRegexWithOneValueGroupQuotedOrNot() {
-        // Seen in Stroom: a split on '=' with $2 (a split has none), then $2$3 (a group that took no part can't be
+        // Stroom refuses a split on '=' with $2 (a split has none), then $2$3 (a group that took no part can't be
         // named).
         final String xml = SplitterXml.generateSplitter(SplitterDryRun.inferSpec(format("kv_quoted"))
                 .spec());
@@ -252,7 +252,7 @@ class TestSplitterXml extends DraftFixtures {
 
     @Test
     void terminalOutputAndAByteOrderMark() {
-        // Seen in eval case 51: Stroom keeps a byte order mark, which became part of the first key.
+        // Stroom keeps a byte order mark, which would otherwise become part of the first key.
         final XmlElement root = XmlParser.parse(SplitterXml.generateSplitter(SplitterSpec.builder("key_value")
                 .delimiter(" ").build()));
         final XmlElement first = root.childElements().getFirst();

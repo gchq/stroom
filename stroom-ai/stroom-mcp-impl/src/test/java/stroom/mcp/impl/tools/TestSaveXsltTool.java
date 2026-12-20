@@ -89,8 +89,8 @@ class TestSaveXsltTool {
 
     @Test
     void aPartialPlanIsRefusedSayingWhatIsMissingAndThatLeavingItOutUsesTheDraftedOne() {
-        // Seen in a Haiku eval run: index_plan without its fields was refused with "1 validation error for
-        // FieldPlan fields Field required"; the agent then left index_plan out, which used the drafted plan.
+        // index_plan without its fields must not be refused only with "1 validation error for FieldPlan fields Field
+        // required": an agent would then leave index_plan out, which uses the drafted plan.
         final Map<String, Object> partial = new LinkedHashMap<>(lucenePlan());
         partial.remove("fields");
         final SaveXsltTool tool = world.saveXsltTool(Map.of("acme", FieldPlan.fromJson(lucenePlan())));
@@ -106,8 +106,8 @@ class TestSaveXsltTool {
 
     @Test
     void aCopysXsltIsNotEditedByHandBeforeItIsReadBack() {
-        // Seen in eval case 97 on Haiku: the copy's XSLT saved by hand straight after copy_pipeline, never read
-        // back, so the build had no mapping and no catalogue.
+        // The copy's XSLT saved by hand straight after copy_pipeline, never read back, would leave the build with no
+        // mapping and no catalogue.
         final SaveXsltTool tool = world.saveXsltTool();
         final String code = HAND.replace("{BODY}", "");
         final String uuid = String.valueOf(world.call(tool, Map.of("build", BUILD, "name", "n", "code", code))
@@ -132,8 +132,8 @@ class TestSaveXsltTool {
 
     @Test
     void aCopysXsltReadBackIsNotChangedBeforeItsCatalogueIsConfirmed() {
-        // Seen in eval case 97 on Haiku and Sonnet: the source IP added straight after the read-back, the catalogue
-        // read back put to the user only when promotion refused.
+        // The source IP added straight after the read-back, the catalogue read back must not be put to the user only
+        // when promotion refuses.
         final SaveXsltTool tool = world.saveXsltTool();
         final String code = HAND.replace("{BODY}", "");
         final String uuid = String.valueOf(world.call(tool, Map.of("build", BUILD, "name", "n", "code", code))
@@ -160,8 +160,8 @@ class TestSaveXsltTool {
 
     @Test
     void theXsltABuildDescribesInPlaceIsNotSaved() {
-        // Seen in eval case 109 on Haiku: build_translation_xslt over the described XSLT; the guard's refusal sent
-        // the agent to copy_pipeline, a new version the user had ruled out.
+        // build_translation_xslt over the described XSLT: the guard's refusal must not send the agent to copy_pipeline,
+        // a new version the user had ruled out.
         final SaveXsltTool tool = world.saveXsltTool();
         final String code = HAND.replace("{BODY}", "");
         final String uuid = String.valueOf(world.call(tool, Map.of("build", BUILD, "name", "n", "code", code))
@@ -201,9 +201,9 @@ class TestSaveXsltTool {
 
     @Test
     void theSessionsAmendedPlanIsSavedWithNoCodeAndNoPlan() {
-        // Seen in Ask Stroom AI: after the client's step cap the agent had lost its earlier extra_fields, and the
-        // 50-field plan went inline to save_xslt, create_index_doc and more. Saved with no code and no plan: the one
-        // amended in the session, not pasted again.
+        // After the client's step cap the agent may have lost its earlier extra_fields, and the 50-field plan go inline
+        // to save_xslt, create_index_doc and more. Saved with no code and no plan: the one amended in the session, not
+        // pasted again.
         final FieldPlan drafted = FieldPlan.fromJson(lucenePlan());
         final SaveXsltTool tool = world.saveXsltTool(Map.of("acme", drafted));
 
@@ -217,8 +217,8 @@ class TestSaveXsltTool {
 
     @Test
     void withSeveralDraftedTheBuildsIndexTellsWhichPlanIsSaved() {
-        // Seen in chat 211: drafts for two index names in the session (the agent's first, the user's chosen), and
-        // save_xslt with no code refused as "drafted several, or none" some 45 times.
+        // Drafts for two index names in the session (the agent's first, the user's chosen): save_xslt with no code must
+        // not be refused as "drafted several, or none" again and again.
         final FieldPlan first = FieldPlan.fromJson(lucenePlan()).withIndexName("stroom-first-v1");
         final FieldPlan chosen = FieldPlan.fromJson(lucenePlan()).withIndexName("stroom-chosen-v1");
         final FieldPlan last = FieldPlan.fromJson(lucenePlan()).withIndexName("stroom-last-v1");
@@ -262,8 +262,8 @@ class TestSaveXsltTool {
         assertThat(world.xslt(String.valueOf(latest.get("uuid"))).getData()).isEqualTo(last.xslt());
     }
 
-    // Seen in a SAP onboarding test (2026-12-11): after rename_index the build's plan was left under the index's
-    // old name, and "No plan for index" for the new one said nothing of it.
+    // After rename_index the build's plan must not be left under the index's old name, with "No plan for index" for the
+    // new one saying nothing of it.
     @Test
     void noPlanForARenamedIndexNamesItsFormerName() {
         final FieldPlan old = FieldPlan.fromJson(lucenePlan()).withIndexName("acme-v1");
@@ -356,8 +356,8 @@ class TestSaveXsltTool {
 
     @Test
     void aDnsLookupIsSavedOnceTheUserAgreesInAForm() {
-        // Asked for by the user: an agent's XSLT may call stroom:host-name() once they agree, as the lookup carries
-        // a record's data to the DNS server.
+        // An agent's XSLT may call stroom:host-name() once the user agrees, as the lookup carries a record's data to
+        // the DNS server.
         world.forms = true;
         world.answers.put("Save XSLT 'n'", "yes");
 
@@ -365,7 +365,7 @@ class TestSaveXsltTool {
                 "code", lookingUp("stroom:host-name(@ip)")));
 
         assertThat(made).containsKey("uuid");
-        // Its details shown first (decided by the user 2026-12-17), the form's one line cut short.
+        // Its details shown first, the form's one line cut short.
         assertThat(world.asked).singleElement().asString()
                 .startsWith("Save XSLT 'n', which calls stroom:host-name(): it ")
                 .endsWith("\n" + Consent.DETAILS_ABOVE);

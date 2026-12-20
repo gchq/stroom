@@ -528,9 +528,9 @@ public record SplitterSpec(String kind,
     }
 
     /// A spec that is a saved Data Splitter, read by Stroom's own parser, as processing reads it: the sample check's
-    /// records where no spec was given. Seen in testing: without one, the check guessed a spec from the sample's
-    /// first format, so a stream of two read only one, its records had none of the mapping's fields, and the agent
-    /// took the Unknown gate's refusal to mean a spec reads one pattern only.
+    /// records where no spec was given. Without one, the check would guess a spec from the sample's first format, so a
+    /// stream of two would read only one, its records would have none of the mapping's fields, and the agent would
+    /// take the Unknown gate's refusal to mean a spec reads one pattern only.
     ///
     /// @param converter The Data Splitter's XML.
     /// @return The spec.
@@ -689,8 +689,8 @@ public record SplitterSpec(String kind,
     }
 
     /// The formats a saved converter reads, as written by an alternatives spec: the field each record's variant is
-    /// written in, and the variants. Seen in chat 165: classify_kinds read a build's saved converter, its variant
-    /// field the agent's own (`srcfmt`), and the draft took every record as one format, so all but three kinds went
+    /// written in, and the variants. Otherwise, where classify_kinds reads a build's saved converter whose variant
+    /// field is the agent's own (`srcfmt`), the draft takes every record as one format, so all but three kinds go
     /// into one catch-all no one was asked about.
     ///
     /// @return For a [#CONVERTER] spec, the field written with a value of its own in the most data elements (two

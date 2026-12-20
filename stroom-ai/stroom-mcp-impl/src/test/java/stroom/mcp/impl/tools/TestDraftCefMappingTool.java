@@ -181,7 +181,7 @@ class TestDraftCefMappingTool {
 
     @Test
     void theUsersAnswerIsKeptForTheBuildSoItIsAskedOnce() throws Exception {
-        // Seen: asked whether keys outside ArcSight's dictionary may be used on every call of one CEF pipeline's
+        // Otherwise whether keys outside ArcSight's dictionary may be used is asked on every call of one CEF pipeline's
         // building.
         Mockito.when(consent.choose(any(), any(), eq(DraftCefMappingTool.NAME),
                         startsWith(DraftCefMappingTool.CUSTOM_PROMPT), anyList(),
@@ -203,7 +203,7 @@ class TestDraftCefMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void theFieldsNotSentAreGivenOnceByWhy() throws Exception {
-        // Seen: 125 not-sent entries, each saying the same why, given in the plan and again beside it.
+        // Otherwise 125 not-sent entries, each saying the same why, are given in the plan and again beside it.
         final Map<String, Object> result = draft("{\"stream_ids\": [7], \"topic\": \"t\", \"custom_keys\": false, "
                                                  + "\"overrides\": [{\"path\": "
                                                  + "\"EventDetail/Authenticate/Data[@Name='note']/@Value\", "
@@ -263,8 +263,8 @@ class TestDraftCefMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void anXsltThatDoesNotCompileIsNotSaved() throws Exception {
-        // Seen: a record key's undeclared prefix (//d:EventSource/d:SessionId) found only by Stroom's log when the
-        // pipeline ran.
+        // Otherwise a record key's undeclared prefix (//d:EventSource/d:SessionId) is found only by Stroom's log when
+        // the pipeline runs.
         Mockito.when(compileCheck.compile(anyString())).thenReturn(new XsltCompileCheck.Compiled(List.of(
                 "XPST0081 Namespace prefix 'q' has not been declared")));
 
@@ -496,8 +496,8 @@ class TestDraftCefMappingTool {
 
     @Test
     void theTemplatesFormsLabelsAreShortTheirStagesShownBeforeIt() {
-        // Decided by the user 2026-12-17: form wording short, the detail in the chat before the form (the 2026-12-17
-        // audit: a 295-character question, its labels over 80).
+        // Form wording short, the detail in the chat before the form (otherwise a question of 295 characters, its
+        // labels over 80).
         final List<String> offered = List.of("'Kafka Forwarding' (two stages: its shared XSLT 'Shared Kafka output' "
                                              + "writes the Kafka records and sets the topic)",
                 "'CEF Kafka' (one stage: the pipeline's own XSLT writes the records)");

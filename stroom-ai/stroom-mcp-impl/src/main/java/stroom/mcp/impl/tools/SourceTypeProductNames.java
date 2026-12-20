@@ -31,9 +31,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// The names a reader knows each source type's product by, asked of a side call for the per-source-type System/Name
-/// form (decided by the user 2026-12-20; seen in chat 246: the agent gave no name for ExchangeOnline and
-/// MicrosoftTeams though asked to, so the form offered only the records' own values and the user typed "Exchange
-/// Online" and "Microsoft Teams"). Only for the source types the agent named none for: its own names come first.
+/// form, as the agent may name none (for ExchangeOnline and MicrosoftTeams, say) though asked to, leaving the form only
+/// the records' own values and the user to type "Exchange Online" and "Microsoft Teams". Only for the source types the
+/// agent named none for: its own names come first.
 final class SourceTypeProductNames {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SourceTypeProductNames.class);

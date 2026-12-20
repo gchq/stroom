@@ -81,7 +81,7 @@ class TestTypeIds {
         }
     }
 
-    // Seen in testing: a drop rule given a made-up Verb-Object TypeId ('Drop-PEGAOperational') to pass the check.
+    // A drop rule needs no made-up Verb-Object TypeId (e.g. 'Drop-PEGAOperational') to pass the check.
     @ParameterizedTest
     @ValueSource(strings = {"Operational logging", "PEGA operational", "Heartbeats (load balancer)", "Drop-Rule1",
             "noise", "4624 events"})
@@ -98,8 +98,8 @@ class TestTypeIds {
         assertThat(TypeIds.dropProblem("a".repeat(TypeIds.MAX_DROP_LENGTH + 1))).contains("at most 60");
     }
 
-    // Found in review (2026-11-27): a drop rule labelled Unknown had its count overwritten by the uncatalogued
-    // records', which go by that label.
+    // A drop rule labelled Unknown must not have its count overwritten by the uncatalogued records', which go by that
+    // label.
     @ParameterizedTest
     @ValueSource(strings = {"Unknown", "unknown", "UNKNOWN", "Uncatalogued records", "uncatalogued Records"})
     void aDropRuleMayNotTakeTheLabelTheUncataloguedRecordsGoBy(final String label) {

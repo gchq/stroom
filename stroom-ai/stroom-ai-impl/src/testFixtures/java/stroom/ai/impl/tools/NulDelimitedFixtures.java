@@ -16,10 +16,10 @@
 
 package stroom.ai.impl.tools;
 
-/// Audit lines of 15 NUL-separated fields and no header (an ERP audit feed's shape, seen 2026-12-04): date, time,
-/// instance, client, user, terminal, transaction, program, message id, audit class, severity, terminal address,
-/// process id, parameter and message text, the messages holding commas, quotes and " - ". A stream's first part
-/// may hold only a record or two, whose message is an odd one.
+/// Audit lines of 15 NUL-separated fields and no header (an ERP audit feed's shape): date, time, instance, client,
+/// user, terminal, transaction, program, message id, audit class, severity, terminal address, process id, parameter and
+/// message text, the messages holding commas, quotes and " - ". A stream's first part may hold only a record or two,
+/// whose message is an odd one.
 public final class NulDelimitedFixtures {
 
     /// The odd message of a short first part.

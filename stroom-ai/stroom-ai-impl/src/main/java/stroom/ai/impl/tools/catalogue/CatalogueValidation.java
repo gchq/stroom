@@ -43,14 +43,13 @@ import java.util.regex.Pattern;
 public final class CatalogueValidation {
 
     /// The longest a condition's regex may be: a way of recognising an event type tells records by a short pattern;
-    /// one longer is a sign it reads the whole value (lessons: no regex over whole long values, 2026-11-12; Saxon's
-    /// limits).
+    /// one longer is a sign it reads the whole value (no regex over whole long values; Saxon's limits).
     public static final int MAX_REGEX_LENGTH = 500;
 
     // What separates the names of a field, in any of its spellings: JSON's dots, XML's slashes, a held value's >,
     // an attribute's @.
     private static final Pattern NAME_PARTS = Pattern.compile("[./>@]+");
-    // The shape of recognised_by, briefly, with the tests a condition may have (decided by the user 2026-12-07).
+    // The shape of recognised_by, briefly, with the tests a condition may have.
     // The action element saying what happened is not known.
     private static final String UNKNOWN = "Unknown";
 
@@ -105,7 +104,7 @@ public final class CatalogueValidation {
                              final List<Problem> problems) {
         final String id = type.typeId();
         // A drop rule always needs conditions, even alone: one recognised by every record drops every record, and
-        // nothing is translated (seen in a PEGA chat, 2026-12-03: a lone drop rule with no conditions recorded).
+        // nothing is translated.
         final boolean everyRecordAllowed = sole && !type.drop();
         if (type.recognisedBy().isEmpty() && !everyRecordAllowed) {
             problems.add(new Problem(id, -1, (type.drop()
@@ -143,8 +142,8 @@ public final class CatalogueValidation {
 
     /// The ways whose conditions can never hold together while each field holds one value
     /// ([Condition#neverTogether]): said, never refused, as a field holding several values (a repeated element, an
-    /// array, a duplicated key) can meet two equals at once. Seen in a SAP onboarding test (2026-12-11): two
-    /// conditions on one field with different values, meant as either, recognised no record.
+    /// array, a duplicated key) can meet two equals at once. E.g. two conditions on one field with different values,
+    /// meant as either, recognise no record.
     ///
     /// @param catalogue The catalogue.
     /// @return A note for each such way, worth the user's look.
@@ -242,7 +241,7 @@ public final class CatalogueValidation {
         final String label = "event type " + type.typeId();
         if (detail == null || detail.isBlank() || UNKNOWN.equals(ToolText.strip(detail.strip(), "/"))) {
             // As the translation has it (a rule its conditions single out writes an action element, not Unknown):
-            // seen in eval case 56, seven event types confirmed as Unknown, then every save refused.
+            // otherwise event types confirmed as Unknown have every save refused.
             if (!type.drop() && type.recognisedBy().stream().anyMatch(way -> !way.when().isEmpty())) {
                 problems.add(new Problem(type.typeId(), -1, label + ": no event_detail, so its records would be "
                                                             + "translated as Unknown, which the translation refuses "

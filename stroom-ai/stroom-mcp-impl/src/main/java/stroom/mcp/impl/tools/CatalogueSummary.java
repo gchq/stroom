@@ -33,17 +33,17 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/// A set of event types as the user confirms it (decided by the user 2026-11-20: never a table of hundreds of rows,
-/// never many forms): whatever its number and confidence, a short summary: a table by action (the action element
-/// each is written under), at most a few event types an action each with their records and how they are recognised,
-/// then the event types worth a look in a table of the same columns with why (decided by the user 2026-12-07). Every
-/// row is in the source notes' "Event types" table, which the summary and its form refer to.
+/// A set of event types as the user confirms it (never a table of hundreds of rows, never many forms): whatever its
+/// number and confidence, a short summary: a table by action (the action element each is written under), at most a few
+/// event types an action each with their records and how they are recognised, then the event types worth a look in a
+/// table of the same columns with why. Every row is in the source notes' "Event types" table, which the summary and its
+/// form refer to.
 ///
 /// **Worth a look** is a generic rule, explainable to the user in a few words, with no knowledge of any source: an
 /// event type is listed when
 ///
-/// * it changed since the user last saw the set, whoever changed it (decided by the user 2026-11-20), and the set is
-///   shown again (`changed since shown: title, recognised by`): they check their amendment landed;
+/// * it changed since the user last saw the set, whoever changed it, and the set is shown again (`changed since shown:
+///   title, recognised by`): they check their amendment landed;
 /// * no record of the sample is of it (from documentation, say): nothing has shown its conditions hold;
 /// * its records are translated as no event at all: no action element, or an action of `Other` or `Unknown` (the
 ///   event-logging schema's own words for an action it can't name), or a TypeId whose verb is `Unknown`;
@@ -124,9 +124,9 @@ final class CatalogueSummary {
         return summary(set, check, notesDoc, amendments, List.of());
     }
 
-    /// The summary the chat shows before a set's form, with the event types the catalogue holds confirmed already
-    /// said in one line, so the user knows the form doesn't ask about them again (decided by the user 2026-12-11;
-    /// chat 220: a set of 3 put to them after others were confirmed, the earlier ones unsaid).
+    /// The summary the chat shows before a set's form, with the event types the catalogue holds confirmed already said
+    /// in one line, so the user knows the form doesn't ask about them again (otherwise a set put to them after others
+    /// were confirmed leaves the earlier ones unsaid).
     ///
     /// @param set              The event types put to the user, of one confidence, in the catalogue's order.
     /// @param check            The check of their catalogue (for their records), or null.
@@ -145,8 +145,8 @@ final class CatalogueSummary {
         final List<EventType> drops = set.stream().filter(EventType::drop).toList();
         final List<EventType> types = set.stream().filter(type -> !type.drop()).toList();
         final List<Unusual> unusual = worthALook(types, check, amendments);
-        // Those the table lists are only in the table, not in the table by action as well (seen in chat 192:
-        // four of seven event types in both).
+        // Those the table lists are only in the table, not in the table by action as well (otherwise an event type can
+        // be in both).
         final List<Unusual> listed = unusual.subList(0, Math.min(MOST_LISTED, unusual.size()));
         final Set<EventType> inTable = new HashSet<>();
         listed.forEach(one -> inTable.add(one.type()));
@@ -154,23 +154,22 @@ final class CatalogueSummary {
                 .filter(type -> !inTable.contains(type))
                 .toList();
         final List<String> lines = new ArrayList<>();
-        // Where every row is, for both tables; then each table under a header of its own, as Worth a look's
-        // (decided by the user 2026-12-07). A medium or low set is the agent's doubt, each with why (chats 214 and
-        // 216: "medium-confidence ... each is doubtful" said of event types the agent had given no reason to doubt).
+        // Where every row is, for both tables; then each table under a header of its own, as Worth a look's. A medium
+        // or low set is the agent's doubt, each with why (not "medium-confidence ... each is doubtful" said of event
+        // types the agent gave no reason to doubt).
         lines.add("Each event type, row by row, is in the source notes " + notesDoc + "; ask about any of them in "
                   + "the chat.");
         lines.add("");
         if (!types.isEmpty()) {
-            // The set's confidence heads it always, its table by action or not (decided by the user 2026-12-08:
-            // chat 218's medium set, every one worth a look, showed only Worth a look, its confidence unsaid).
+            // The set's confidence heads it always, its table by action or not (otherwise a medium set, every one worth
+            // a look, shows only Worth a look, its confidence unsaid).
             lines.add("**" + (doubtful
                     ? "Event types the agent isn't sure of"
                     : capitalised(confidence) + "-confidence event types") + "**");
             lines.add("");
         }
         if (!rest.isEmpty()) {
-            // A table by action, each event type a row of its own, sorted by action, then event type,
-            // alphabetically (decided by the user 2026-12-07).
+            // A table by action, each event type a row of its own, sorted by action, then event type, alphabetically.
             lines.add(BY_ACTION_HEADER);
             lines.add("| --- | --- | --- | --- |");
             final List<Group> byAction = new ArrayList<>(groups(rest, check));
@@ -202,7 +201,7 @@ final class CatalogueSummary {
                       + "element, with a description of its own.");
             return String.join("\n", lines);
         }
-        // Their confidence in the count too (decided by the user 2026-12-08).
+        // Their confidence in the count too.
         lines.add("**Worth a look** (" + unusual.size() + " " + confidence.toLowerCase(Locale.ROOT)
                   + "-confidence event type" + plural(unusual.size()) + "):");
         lines.add("");
@@ -210,7 +209,7 @@ final class CatalogueSummary {
         lines.add("| --- | --- | --- | --- | --- |");
         for (final Unusual one : listed) {
             final EventType type = one.type();
-            // The same columns as the table by action, then why (decided by the user 2026-12-07).
+            // The same columns as the table by action, then why.
             lines.add(row(whatHappened(type), type, String.valueOf(CatalogueTables.records(type, check)))
                       + " "
                       + CatalogueTables.cell(String.join("; ", one.why())) + " |");
@@ -355,17 +354,17 @@ final class CatalogueSummary {
         return out;
     }
 
-    // Why a medium or low event type is doubted: the agent's doubt, which every proposal of one gives (decided by the
-    // user 2026-12-07); its confidence where none was given (one recorded before).
+    // Why a medium or low event type is doubted: the agent's doubt, which every proposal of one gives; its confidence
+    // where none was given (one recorded before).
     private static String doubtSaid(final EventType type) {
         return type.doubt() != null
                 ? type.doubt()
                 : type.confidence() + " confidence";
     }
 
-    // Whether why records that look like several event types are one adds to what the row shows: where it is
-    // recognised in more than one way, or by more than plain values (decided 2026-12-07; chats 214 and 216: "one
-    // event type because Operation Send" beside a row recognised by Operation = Send said nothing new).
+    // Whether why records that look like several event types are one adds to what the row shows: where it is recognised
+    // in more than one way, or by more than plain values ("one event type because Operation Send" beside a row
+    // recognised by Operation = Send says nothing new).
     private static boolean oneTypeBecauseAdds(final EventType type) {
         if (NullSafe.isBlankString(type.oneTypeBecause())) {
             return false;
@@ -434,8 +433,8 @@ final class CatalogueSummary {
         return out;
     }
 
-    // A group's rows: its action in the first, each event type in its own with its records and how it is
-    // recognised, alphabetically, at most MOST_A_ACTION, then how many more (decided by the user 2026-12-07).
+    // A group's rows: its action in the first, each event type in its own with its records and how it is recognised,
+    // alphabetically, at most MOST_A_ACTION, then how many more.
     private static List<String> rows(final Group group, final CatalogueCheckResult check) {
         final List<EventType> listed = group.types().stream()
                 .sorted(Comparator.comparing(EventType::typeId, ALPHABETICAL))
@@ -490,8 +489,8 @@ final class CatalogueSummary {
                 : type.eventDetail();
     }
 
-    // True if no sampled record is, or may be, of an event type (one a condition can't be checked on may be: found
-    // in review, 2026-11-27, said to be out of the sample).
+    // True if no sampled record is, or may be, of an event type (one a condition can't be checked on may be, so it
+    // isn't wrongly said to be out of the sample).
     private static boolean notInSample(final EventType type, final CatalogueCheckResult check) {
         final CatalogueCheckResult.Count count = check.counts().get(type.typeId());
         return count == null || count.none() && count.droppedFirst() == 0;

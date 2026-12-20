@@ -96,9 +96,9 @@ public abstract class AbstractBuiltInTool implements StroomTool {
         }
     }
 
-    // A text argument's value: JSON given where text is taken (an object, as a workspace file holding JSON is put
-    // in) written out as JSON, not as Java writes a map, which no tool can read (seen in testing: an example index
-    // template refused as not JSON, as "{index_patterns=[...").
+    // A text argument's value: JSON given where text is taken (an object, as a workspace file holding JSON is put in)
+    // written out as JSON, not as Java writes a map, which no tool can read (e.g. an example index template would be
+    // refused as not JSON, as "{index_patterns=[...").
     private static String text(final Object value) {
         return value instanceof Map<?, ?> || value instanceof List<?>
                 ? JsonUtil.writeValueAsString(value)

@@ -31,12 +31,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
-/// An Update's old/new property-change lists ([NameValueLists#changes]) written as a Data per property of each
-/// snapshot whatever the mapping says of them (decided 2026-11-23, from eval case 76: Haiku and Sonnet wrote the
-/// Graph targets as their own for_each groups in the catalogue, `{"path": "After/Object", "for_each": {"array":
-/// "targetResources"}, "fields": [{"path": "Id", "field": "id"}]}`, After only or in both snapshots, never with the
-/// change form, and no property's old or new value was written; in a build, each target's list as a for_each group of
-/// name and value Data, its values JSON text).
+/// An Update's old/new property-change lists ([NameValueLists#changes]) written as a Data per property of each snapshot
+/// whatever the mapping says of them (otherwise the Graph targets are written as their own for_each groups in the
+/// catalogue, `{"path": "After/Object", "for_each": {"array": "targetResources"}, "fields": [{"path": "Id", "field":
+/// "id"}]}`, After only or in both snapshots, never with the change form, and no property's old or new value is
+/// written; in a build, each target's list as a for_each group of name and value Data, its values JSON text).
 ///
 /// In each rule, as the draft writes an old/new list ([ListFields]) and the change form's Data per property does
 /// ([ListChange]):

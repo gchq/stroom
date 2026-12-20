@@ -32,25 +32,24 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/// One typed placement of an event type (its `placements`, decided by the user 2026-11-21): a field of its records
-/// (or a constant value) written to a schema path below the event type's action element, as a translation mapping's
-/// fields entry writes it, so the field is typed rather than kept as Data. The entry is the mapping's own form, its
-/// path below the action element (`Email/From/EmailAddress` under `Send`), read from a field, a constant, `any_of`,
-/// `join`, an `xpath` or a `lookup` (2026-11-22: an element the schema requires is often read by an xpath, e.g. a
-/// value out of an array of name/value pairs; its values aren't checked here), with the mapping's conversions
-/// (`transform`, `time_format`, `timezone`, `map`, `default`, `repeat`) and its repeated groups (`for_each` with
-/// `fields`, each reading the item with `item: true` or a key of it), or (2026-11-23) one pair of a name/value list
-/// read by its name, `pair: {list, name}` (its keys filled from the sample by the check, the list's other pairs Data
-/// named by their names), or (2026-11-23) one property of an old/new property-change list read by its name for an
-/// Update's both snapshots, `change: {list, name}` (`{"path": "User/Name", "change": {...}}` writes `Before/User/Name`
-/// from its old value and `After/User/Name` from its new; the list's other properties Data of the snapshots' object;
-/// in a group's fields over targets each holding a list, the list a key of the item, the group written in both
-/// snapshots); `also_data: true` keeps the field as Data too.
+/// One typed placement of an event type (its `placements`): a field of its records (or a constant value) written to a
+/// schema path below the event type's action element, as a translation mapping's fields entry writes it, so the field
+/// is typed rather than kept as Data. The entry is the mapping's own form, its path below the action element
+/// (`Email/From/EmailAddress` under `Send`), read from a field, a constant, `any_of`, `join`, an `xpath` or a `lookup`
+/// (an element the schema requires is often read by an xpath, e.g. a value out of an array of name/value pairs; its
+/// values aren't checked here), with the mapping's conversions (`transform`, `time_format`, `timezone`, `map`,
+/// `default`, `repeat`) and its repeated groups (`for_each` with `fields`, each reading the item with `item: true` or a
+/// key of it), or one pair of a name/value list read by its name, `pair: {list, name}` (its keys filled from the sample
+/// by the check, the list's other pairs Data named by their names), or one property of an old/new property-change list
+/// read by its name for an Update's both snapshots, `change: {list, name}` (`{"path": "User/Name", "change": {...}}`
+/// writes `Before/User/Name` from its old value and `After/User/Name` from its new; the list's other properties Data of
+/// the snapshots' object; in a group's fields over targets each holding a list, the list a key of the item, the group
+/// written in both snapshots); `also_data: true` keeps the field as Data too.
 /// The agent places a field from what it knows of the source; nothing matches field names to schema names. A path
-/// starting `EventSource/` (2026-11-22: `EventSource/Client/Name` for a field naming the client application) is
-/// written by the event type's rule in its EventSource, checked the same way. One there may be a Data the schema
-/// gives an element of EventSource (2026-12-06: `EventSource/System/Data` for a logger's name, a code naming the
-/// component that wrote the record), reading one field, the Data named after it ([#eventSourceData()]).
+/// starting `EventSource/` (e.g. `EventSource/Client/Name` for a field naming the client application) is written by
+/// the event type's rule in its EventSource, checked the same way. One there may be a Data the schema gives an element
+/// of EventSource (e.g. `EventSource/System/Data` for a logger's name, a code naming the component that wrote the
+/// record), reading one field, the Data named after it ([#eventSourceData()]).
 ///
 /// @param entry The entry as given (its path below the action element, or from `EventDetail/<element>/`).
 public record Placement(Map<String, Object> entry) {
@@ -71,9 +70,9 @@ public record Placement(Map<String, Object> entry) {
     public static final String FIELDS = "fields";
     /// Keeps the placed field as Data too.
     public static final String ALSO_DATA = "also_data";
-    /// A placement's pair of a name/value list, read by its name (2026-11-23).
+    /// A placement's pair of a name/value list, read by its name.
     public static final String PAIR = "pair";
-    /// A placement's property of an old/new list, read by its name for both snapshots (2026-11-23).
+    /// A placement's property of an old/new list, read by its name for both snapshots.
     public static final String CHANGE = "change";
     /// The keys a placement may have: the mapping's for a field, a constant, an xpath, a lookup or a pair, its
     /// conversions and its groups.
@@ -81,7 +80,7 @@ public record Placement(Map<String, Object> entry) {
             "transform", "time_format", "timezone", "map", "default", "repeat", FOR_EACH, "as", FIELDS, "item",
             "scope", ALSO_DATA, PAIR, CHANGE);
 
-    /// A placement's path starting here is in the event's EventSource, not below its action element (2026-11-22).
+    /// A placement's path starting here is in the event's EventSource, not below its action element.
     public static final String EVENT_SOURCE = "EventSource/";
 
     private static final String EVENT_DETAIL = "EventDetail/";
@@ -209,7 +208,7 @@ public record Placement(Map<String, Object> entry) {
     }
 
     /// @return True if it writes a Data of an element of EventSource (`EventSource/System/Data`), not a group: its
-    /// field kept there, named after it, rather than as Data of the action element (decided by the user 2026-12-06).
+    /// field kept there, named after it, rather than as Data of the action element.
     public boolean eventSourceData() {
         return inEventSource() && !group() && path().endsWith("/Data");
     }

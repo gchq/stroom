@@ -38,13 +38,12 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /// The labels code gives the activities view's broader levels where the model named none (Quick effort, the budget
-/// spent, or its names unreadable), action-oriented as a span's are ([EventLabels#span]) rather than an artifact's
-/// path (asked for by the user 2026-11-29, seen in chat 197: activities and themes titled
-/// `\\fs01\engineering\mail.pst`). A theme or run code grouped is labelled by its events' commonest actions and
-/// what they share, with its count, e.g. `View/Edit ledger redesign (50 events)` ([EventLabels#theme]). An activity
-/// is labelled by its main children (its themes and runs, the most events first), e.g. `Build agent, Run tests +2`,
-/// within [TimelineSpans#MAX_LABEL_CHARS]; one with none by its spans' events, as a span is. The model's names, and
-/// the analyst's, always win.
+/// spent, or its names unreadable), action-oriented as a span's are ([EventLabels#span]) rather than an artifact's path
+/// (not activities and themes titled `\\fs01\engineering\mail.pst`). A theme or run code grouped is labelled by its
+/// events' commonest actions and what they share, with its count, e.g. `View/Edit ledger redesign (50 events)`
+/// ([EventLabels#theme]). An activity is labelled by its main children (its themes and runs, the most events first),
+/// e.g. `Build agent, Run tests +2`, within [TimelineSpans#MAX_LABEL_CHARS]; one with none by its spans' events, as a
+/// span is. The model's names, and the analyst's, always win.
 final class CodeLabels {
 
     // A label's count of events, as EventLabels#counted gives it.

@@ -222,8 +222,8 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                                   + "documentation}], which checks them against the records; send the fields and "
                                   + "documents here without events.");
         }
-        // Named for the build's feed, never the source's free text (decided by the user, 2026-12-01); a build with
-        // no feed yet is refused, so no notes or reference doc is made with a bare name (decided 2026-12-06).
+        // Named for the build's feed, never the source's free text; a build with no feed yet is refused, so no notes or
+        // reference doc is made with a bare name.
         final String feed = BuildDocFeed.of(plan, build);
         if (NullSafe.isBlankString(feed)) {
             throw new ToolRefusal(noFeed(build));
@@ -368,7 +368,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         final String notesName = notesName(contents, BuildDocFeed.of(plan, build));
         final Map<String, Object> earlier = earlierNotes(contents, notesName, build);
         // Each event type's timeline role settled as it is written: the schema's filled in (again, should its element
-        // or Action have changed), a given one kept (decided 2026-11-25).
+        // or Action have changed), a given one kept.
         final Map<String, Object> kept = new LinkedHashMap<>(TimelineRoles.filled(catalogue).toJson());
         kept.put(CONFIRMING, NullSafe.map(confirming));
         kept.put(MADE_BY, MADE_BY_TOOL);

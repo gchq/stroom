@@ -42,13 +42,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
 
-/// A bar's events as the chat's table of them shows them (asked for by the user 2026-11-29: a paged, sortable,
-/// filterable grid, as a dashboard table's): their times in the chart's zone ([SpanEventZone]), filtered by each
-/// column's filter (the text its value contains, in any case, and the values ticked in its list of values), sorted
-/// by a column (time order where none is asked for, and among equal values), and a page of them; any column of the
-/// table (decided by the user 2026-11-30: every column of the events), the time's sorted as times; and a column's
-/// distinct values for its filter's list, with how many events have each, those an event passing the other
-/// columns' filters has first (as a dashboard table's list puts its available values first), at most
+/// A bar's events as the chat's table of them shows them (a paged, sortable, filterable grid, as a dashboard table's):
+/// their times in the chart's zone ([SpanEventZone]), filtered by each column's filter (the text its value contains, in
+/// any case, and the values ticked in its list of values), sorted by a column (time order where none is asked for, and
+/// among equal values), and a page of them; any column of the table (every column of the events), the time's sorted as
+/// times; and a column's distinct values for its filter's list, with how many events have each, those an event passing
+/// the other columns' filters has first (as a dashboard table's list puts its available values first), at most
 /// [#MAX_VALUES] of them.
 public final class SpanEventsView {
 

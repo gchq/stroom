@@ -38,14 +38,13 @@ import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
-/// Exclusions watched ("Guards in the tools", the user 2026-11-27): every pattern an AGENTS doc's `## Exclusions`
-/// leaves out of a timeline keeps its own daily counts in `compare_activity`'s aggregates (the person's events it
-/// leaves out each day, the distinct objects under a prefix, and the day's first and last of them), scored as any
-/// other feature with the same robust scores, so an excluded pattern whose volume, hours or spread of objects departs
-/// from its own baseline is a finding of its own, never hidden by the exclusion. One aggregate a line: the person's
-/// events at the line's object (or under its prefix) by day and event type, the type matched to the line's (whatever
-/// its case) in code. The features are [#EVENTS], [#OBJECTS] (a prefix only), [#FIRST] and [#LAST], each followed by
-/// the line (`type: object`).
+/// Exclusions watched: every pattern an AGENTS doc's `## Exclusions` leaves out of a timeline keeps its own daily
+/// counts in `compare_activity`'s aggregates (the person's events it leaves out each day, the distinct objects under a
+/// prefix, and the day's first and last of them), scored as any other feature with the same robust scores, so an
+/// excluded pattern whose volume, hours or spread of objects departs from its own baseline is a finding of its own,
+/// never hidden by the exclusion. One aggregate a line: the person's events at the line's object (or under its prefix)
+/// by day and event type, the type matched to the line's (whatever its case) in code. The features are [#EVENTS],
+/// [#OBJECTS] (a prefix only), [#FIRST] and [#LAST], each followed by the line (`type: object`).
 final class ExcludedPatterns {
 
     /// The events a pattern left out each day.

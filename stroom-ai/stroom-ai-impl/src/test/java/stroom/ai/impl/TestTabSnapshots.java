@@ -239,8 +239,8 @@ class TestTabSnapshots {
 
     @Test
     void aQuestionWithoutATabIsToldWhichTabWasAttachedBefore() {
-        // Seen in testing: a question was sent without the dashboard's tab, and the model took the files of the tab
-        // sent with an earlier question to be the dashboard as it is.
+        // A question sent without the dashboard's tab must not leave the model taking the files of the tab sent with
+        // an earlier question to be the dashboard as it is.
         viewable.add(XSLT.getUuid());
         final TabSnapshots.Stored stored = tabSnapshots.store(CHAT, xslt("<a/>", false, "h1"));
         Mockito.when(aiService.getMessages(CHAT)).thenReturn(List.of(question(stored.snapshotId()), question(null)));

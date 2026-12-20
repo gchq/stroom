@@ -208,10 +208,9 @@ class UploadSampleTool extends AbstractBuiltInTool {
 
     /// How sample files reach the feed: upload_sample's commands, or the user in the Stroom UI.
     ///
-    /// Seen (Qwen3 Coder Next, VS Code): a curl to Stroom's datafeed given here for the user, with 'Bearer <their
-    /// token or API key>', was run three times from the agent's terminal (PowerShell's curl alias, then
-    /// Invoke-WebRequest, then a 401) before it called upload_sample. No such command is given now: the agent has
-    /// no token for the datafeed.
+    /// No curl to Stroom's datafeed is given here for the user: with 'Bearer <their token or API key>', an agent
+    /// may run it from its own terminal (PowerShell's curl alias, then Invoke-WebRequest, then a 401) before it
+    /// calls upload_sample, and the agent has no token for the datafeed.
     ///
     /// @param links How the caller links to Stroom.
     /// @param feed  The feed.
@@ -248,8 +247,8 @@ class UploadSampleTool extends AbstractBuiltInTool {
         final String streamType = NullSafe.nonBlankStringElse(stringArg(call, STREAM_TYPE_ARG), "Raw Events");
         String effectiveTime = stringArg(call, EFFECTIVE_TIME_ARG);
         if (RAW_REFERENCE.equals(streamType) && effectiveTime == null) {
-            // Seen (eval case 15, Haiku): a directory uploaded without one took effect when it arrived, after the
-            // event samples, whose lookups then found no reference data.
+            // A directory uploaded without one would take effect when it arrived, after the event samples, whose
+            // lookups would then find no reference data.
             effectiveTime = ALWAYS_EFFECTIVE;
         }
         final List<ContextSamples.Part> parts = ContextSamples.parts(sample, rawArg(call, CONTEXT_ARG),
@@ -281,7 +280,7 @@ class UploadSampleTool extends AbstractBuiltInTool {
         FeedUploads.checkPaths(files);
         final DocRef match = buildFeeds.buildFeed(context.session(), feed);
         if (buildFeeds.sampleFiles(match)) {
-            // Seen: the terminal command failed, and the agent uploaded two records of each file as text instead.
+            // Where the terminal command fails, the agent may otherwise upload a few records of each file as text.
             throw new ToolRefusal("Feed " + feed + "'s samples are files on the user's disk (it was given commands "
                                   + "for them): text isn't taken for it. Call upload_sample with files=[their "
                                   + "paths] for fresh commands, and run each in the user's terminal exactly as "
@@ -314,8 +313,8 @@ class UploadSampleTool extends AbstractBuiltInTool {
         return plan.withNext(context, plan.buildOf(match).orElse(null), result);
     }
 
-    // The text of a file in the session's workspace (decided by the user, 2026-12-10: a sample the agent has there,
-    // e.g. a chat's attachment or a file it wrote, is sent without its text passing through the model). Only the
+    // The text of a file in the session's workspace (a sample the agent has there, e.g. a chat's attachment or a
+    // file it wrote, is sent without its text passing through the model). Only the
     // session's own workspace: WorkspacePath refuses '..' and anything outside its small character set, and its
     // paths name the session's own files, never files on disk.
     private String workspaceText(final ToolCallContext context, final String given) {

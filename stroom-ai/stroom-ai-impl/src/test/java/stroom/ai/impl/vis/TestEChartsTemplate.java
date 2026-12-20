@@ -87,7 +87,7 @@ class TestEChartsTemplate {
         final String current = EChartsTemplate.settingsJson(ChartKind.GRAPH,
                 Map.of("source", "Sender", "target", "Recipient"), Map.of("nodeColours", "cluster"),
                 "{\"color\":[\"#5470c6\"]}");
-        // Seen in testing: charts generated before a release added a control (e.g. Cluster Links) didn't offer it.
+        // Charts generated before a release added a control (e.g. Cluster Links) would otherwise not offer it.
         final String older = current.replace("\"clusterLinks\"", "\"retired\"");
 
         assertThat(EChartsTemplate.rebuilt(older)).contains(current);
@@ -104,7 +104,7 @@ class TestEChartsTemplate {
                 Map.of("date", "Day", "value", "Messages"), Map.of(), "  "), Map.class);
         final Map<String, Map<String, Object>> controls = controls((List<?>) settings.get("tabs"));
 
-        // Seen in testing: an empty editor on the Advanced tab looked like a fault.
+        // An empty editor on the Advanced tab looks like a fault.
         assertThat(controls.get("options")).containsEntry("defaultValue", "{}");
         assertThat(EChartsTemplate.defaults(EChartsTemplate.settingsJson(ChartKind.BAR, Map.of(), Map.of(), null)))
                 .containsEntry("options", "{}");

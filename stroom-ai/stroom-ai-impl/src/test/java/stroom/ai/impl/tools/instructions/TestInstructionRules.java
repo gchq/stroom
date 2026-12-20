@@ -57,7 +57,7 @@ class TestInstructionRules {
 
     @Test
     void theRequiredImportsSectionIsReadPerStage() {
-        // Asked for by the user: every Raw Events to Events translation imports a Stream-Meta-V1 translation.
+        // Every Raw Events to Events translation imports a Stream-Meta-V1 translation.
         final Map<String, List<RequiredImport>> found = InstructionRules.requiredImports(List.of(
                 doc("/", AGENTS),
                 doc("/Feeds/Acme", "## Required imports\n- translation: Stream-Meta-V1, Acme-V1")));
@@ -74,8 +74,7 @@ class TestInstructionRules {
 
     @Test
     void agentsDocsSayWhichComponentTemplatesToIncludeOrExclude() {
-        // Asked for by the user: standing instructions about component templates are followed, the more specific
-        // last.
+        // Standing instructions about component templates are followed, the more specific last.
         final ComponentRules rules = InstructionRules.componentRules(List.of(
                 doc("/", "## Component templates\n- include: org-base, ilm-90d\n- exclude: legacy\n"),
                 doc("/Feeds/Acme", "## Component templates\n- never: ilm-90d\n- note: not a rule\n")));
@@ -87,8 +86,7 @@ class TestInstructionRules {
 
     @Test
     void agentsDocsSayHowTheFieldMappingIsLaidOut() {
-        // Asked for by the user: by event type by default, configurable in an AGENTS doc; the more specific doc
-        // wins.
+        // By event type by default, configurable in an AGENTS doc; the more specific doc wins.
         assertThat(InstructionRules.fieldMappingLayout(List.of(doc("/", "## Component templates\n- include: x\n"))))
                 .isEmpty();
         assertThat(InstructionRules.fieldMappingLayout(List.of(

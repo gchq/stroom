@@ -177,8 +177,8 @@ class TestChatCompactor {
 
     @Test
     void testASummaryFailureWithNoMessageIsNeverShownAsNull() {
-        // Seen in testing: Compact Context's warning said the turns couldn't be summarised "(null)": an exception
-        // with no message. A reply with no message at all is an error of its own, and either names what went wrong.
+        // Compact Context's warning must not say the turns couldn't be summarised "(null)", for an exception with no
+        // message. A reply with no message at all is an error of its own, and either names what went wrong.
         history(turns(40, 2_000));
         final ChatModel noReply = new ChatModel() {
             @Override
@@ -197,7 +197,7 @@ class TestChatCompactor {
 
     @Test
     void testStopWhileSummarisingEndsTheRun() {
-        // Seen: Stop pressed while earlier turns were being summarised didn't stop the run until the model answered.
+        // Stop pressed while earlier turns are being summarised stops the run without waiting for the model's answer.
         history(turns(40, 2_000));
         final CountDownLatch called = new CountDownLatch(1);
         final ChatModel neverAnswers = new ChatModel() {

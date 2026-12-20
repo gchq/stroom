@@ -38,8 +38,8 @@ class TestEventMeaning {
 
     @Test
     void aRefusedActionNamingAnActionElementOfItsOwnSaysSo() {
-        // Eval cases 133 and 135 (Haiku, 2026-12-01): an account created written as Authorise with the Action
-        // Create, refused without saying Create is an action element of its own.
+        // An account created written as Authorise with the Action Create is refused, saying Create is an action element
+        // of its own.
         final EventMeaning.Parts parts = EventMeaning.parts(SCHEMA, "event type Account-Create", "Authorise",
                 null, "Create");
 

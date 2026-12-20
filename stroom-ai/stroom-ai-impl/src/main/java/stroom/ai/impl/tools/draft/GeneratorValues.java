@@ -26,10 +26,10 @@ import java.util.regex.Pattern;
 
 /// Whether a field's values read as EventSource/Generator's: the event-logging schema's "thing that generated the
 /// event", the application, service or OS entity whose name is a namespace for the event's type ids, which may
-/// differ per record (decided by the user 2026-12-02). Judged by the values' shape alone, never by a list of
-/// products: names (words, not numbers, ids, addresses, times or paths), few of them for the records, and not
-/// classes' paths, components inside an application (a logger's Java class). Dotted names of any other kind (a
-/// service's address, a package) are unclear, for the agent and the user to settle.
+/// differ per record. Judged by the values' shape alone, never by a list of products: names (words, not numbers,
+/// ids, addresses, times or paths), few of them for the records, and not classes' paths, components inside an
+/// application (a logger's Java class). Dotted names of any other kind (a service's address, a package) are unclear,
+/// for the agent and the user to settle.
 public final class GeneratorValues {
 
     /// The most characters of a name.

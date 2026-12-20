@@ -27,11 +27,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/// The keys records are grouped by kind of event under (decided by the user, 2026-12-14, for the catalogue's
-/// uncatalogued records, and 2026-12-15 for the survey): a structured record's kind key, the values of its kind fields
-/// (`Operation=Set-Mailbox`, its pairs sorted, `, ` between them; a kind field inside the structured data a message
-/// field holds named by the field and the key, `event.logger_name=x`), else its fields' signature ([Shapes]), digested
-/// past [#LONGEST_KEY] characters so a wide record's aren't kept whole.
+/// The keys records are grouped by kind of event under, for the catalogue's uncatalogued records and for the survey: a
+/// structured record's kind key, the values of its kind fields (`Operation=Set-Mailbox`, its pairs sorted, `, ` between
+/// them; a kind field inside the structured data a message field holds named by the field and the key,
+/// `event.logger_name=x`), else its fields' signature ([Shapes]), digested past [#LONGEST_KEY] characters so a wide
+/// record's aren't kept whole.
 public final class KindKeys {
 
     /// The longest key kept whole: a longer field signature is cut and digested.
@@ -66,11 +66,10 @@ public final class KindKeys {
     }
 
     /// Whether a key the catch-all kept covers a key found now: the same key, or kind keys where the kept key's pairs
-    /// hold all of the key now's (decided by the user 2026-12-15). So a kept key covers a coarser key now (a kind
-    /// field taken away from the build's), never a finer one: a kept `Workload=Exchange` doesn't cover
-    /// `Operation=New-InboxRule, Workload=Exchange`, whose Operation value the user wasn't asked about. A kind field
-    /// added to the build's gives the keys now an extra pair, so their kinds are asked again, once. Signatures of
-    /// fields cover only themselves.
+    /// hold all of the key now's. So a kept key covers a coarser key now (a kind field taken away from the build's),
+    /// never a finer one: a kept `Workload=Exchange` doesn't cover `Operation=New-InboxRule, Workload=Exchange`, whose
+    /// Operation value the user wasn't asked about. A kind field added to the build's gives the keys now an extra pair,
+    /// so their kinds are asked again, once. Signatures of fields cover only themselves.
     ///
     /// @param kept A key the catch-all kept.
     /// @param now  A key found now.

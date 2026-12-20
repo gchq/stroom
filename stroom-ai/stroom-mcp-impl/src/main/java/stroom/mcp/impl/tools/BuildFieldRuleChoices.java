@@ -28,10 +28,10 @@ import jakarta.inject.Provider;
 
 import java.util.Map;
 
-/// The `## Fields` lines the user chose for a build's own data sources (its index docs) where the AGENTS docs of
-/// its feeds' folders conflict (compare_feeds, decided by the user 2026-11-25): the choice kept in the build's record
-/// ([BuildRecords#agentsChoices]), for the tools that look fields up in the build's index (activity_timeline,
-/// compare_activity) to use in place of the merged rules.
+/// The `## Fields` lines the user chose for a build's own data sources (its index docs) where the AGENTS docs of its
+/// feeds' folders conflict (compare_feeds): the choice kept in the build's record ([BuildRecords#agentsChoices]), for
+/// the tools that look fields up in the build's index (activity_timeline, compare_activity) to use in place of the
+/// merged rules.
 class BuildFieldRuleChoices implements FieldRuleChoices {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(BuildFieldRuleChoices.class);

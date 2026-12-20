@@ -37,13 +37,12 @@ import java.util.Set;
 import java.util.function.IntPredicate;
 
 /// The confirmed event types whose rules no longer write the vendor's code as Data ([VendorCode]), nor as
-/// EventSource/Generator (where a field naming what emitted the event keeps it, searchable): the build still
-/// builds, and is warned, so the agent can put it back. Seen in eval cases 67 and 70 on Haiku: mappings saved whose
-/// rules for an event type had lost the Data the draft wrote for its code. A rule is an event type's by the sampled
-/// records it takes of each way of recognising the type ([CatalogueKept]), never by its name or conditions; the
-/// catch-all is not an event type, and records going to it, to no rule or to a drop rule are
-/// [ConfirmedEventTypes]' to say. An event type read back from an existing pipeline ([EventType#EXISTING_PIPELINE])
-/// is held to nothing here: its rules write what that pipeline wrote.
+/// EventSource/Generator (where a field naming what emitted the event keeps it, searchable): the build still builds,
+/// and is warned, so the agent can put it back. Otherwise a mapping may be saved whose rules for an event type have
+/// lost the Data the draft wrote for its code. A rule is an event type's by the sampled records it takes of each way of
+/// recognising the type ([CatalogueKept]), never by its name or conditions; the catch-all is not an event type, and
+/// records going to it, to no rule or to a drop rule are [ConfirmedEventTypes]' to say. An event type read back from an
+/// existing pipeline ([EventType#EXISTING_PIPELINE]) is held to nothing here: its rules write what that pipeline wrote.
 final class VendorCodeKept {
 
     private static final String GENERATOR = "EventSource/Generator";
@@ -85,8 +84,8 @@ final class VendorCodeKept {
         final Map<String, Missing> missing = new LinkedHashMap<>();
         for (final EventType type : catalogue.eventTypes()) {
             // One read back from an existing pipeline writes what that pipeline wrote: its vendor's code was never
-            // written as Data, so nothing was lost (seen in eval cases 102 and 105 on Haiku: warned of, the code was
-            // added, and the new version's Events differed from the original's).
+            // written as Data, so nothing was lost (warned of, the code would be added, and the new version's Events
+            // differ from the original's).
             if (!type.confirmed() || type.drop() || EventType.EXISTING_PIPELINE.equals(type.basis())) {
                 continue;
             }
@@ -126,9 +125,9 @@ final class VendorCodeKept {
         return type.withTypeId(typeId).withRecognisedBy(List.of(way));
     }
 
-    // True when the rule (or common) carries the field where it is searched: an entry reading it as Data, one of
-    // the Data name its code is written under, the rule's data list naming it, or an entry writing it as
-    // EventSource/Generator (decided by the user 2026-12-02: what emitted the event, a namespace for its type ids).
+    // True when the rule (or common) carries the field where it is searched: an entry reading it as Data, one of the
+    // Data name its code is written under, the rule's data list naming it, or an entry writing it as
+    // EventSource/Generator (what emitted the event, a namespace for its type ids).
     private static boolean writes(final TranslationMapping mapping, final EventRule rule, final String code) {
         if (rule.data() != null && rule.data().contains(code)) {
             return true;

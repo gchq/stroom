@@ -183,8 +183,8 @@ class TestDraftWrappedSyslog extends DraftFixtures {
 
     @Test
     void xmlInASyslogLinesMessageIsReadInTheTranslation() {
-        // Seen in testing: XML inside a syslog message, read by a regex per element in the Data Splitter. The message
-        // is read out of the line first, so the XML is found in it, whole or after words of its own.
+        // XML inside a syslog message, read by a regex per element in the Data Splitter. The message is read out of the
+        // line first, so the XML is found in it, whole or after words of its own.
         for (final String prefix : List.of("", "EventLog: ")) {
             final String lines = SOURCE.stream()
                     .map(line -> line.substring(0, line.indexOf(": ") + 2) + prefix + "<Event><User>u"
@@ -279,19 +279,18 @@ class TestDraftWrappedSyslog extends DraftFixtures {
 
     @Test
     void aSyslogLinesPairsTwoHeldLevelsDownAreReadFromItsMessageNotItsHeader() {
-        // Seen in a probe (2026-12-08): a JSON record whose message held JSON whose msg held a syslog line with
-        // pairs; `CaseAudit: user=alice` (the header's app, then the message) was read as a pair named CaseAudit,
-        // swallowing user. A quarter of the msg values are plain text, so the line's header is not read into fields
-        // of its own (fewer than four in five values are syslog lines).
+        // A JSON record whose message holds JSON whose msg holds a syslog line with pairs; `CaseAudit: user=alice` (the
+        // header's app, then the message) must not be read as a pair named CaseAudit, swallowing user. A quarter of the
+        // msg values are plain text, so the line's header is not read into fields of its own (fewer than four in five
+        // values are syslog lines).
         final Map<String, Object> draft = DraftMapping.draft(List.of(heldSyslogLines(4)), "Held syslog", null, null,
                 null, null, null);
         final Map<String, Object> mapping = mappingOf(draft);
 
         assertThat(String.valueOf(draft.get("fields_seen"))).contains("user", "action").doesNotContain("CaseAudit");
         assertThat(String.valueOf(mapping.get("extract"))).doesNotContain("CaseAudit");
-        // The header is read into fields of its own all the same (decided by the user 2026-12-08), optional so a
-        // value that is no syslog line is its message whole, and the pairs are read from the message: the XSLT
-        // reads what the draft found.
+        // The header is read into fields of its own all the same, optional so a value that is no syslog line is its
+        // message whole, and the pairs are read from the message: the XSLT reads what the draft found.
         assertThat(JsonValues.maps(mapping.get("extract"))).anySatisfy(extract -> assertThat(extract)
                 .containsEntry("field", "message.msg")
                 .containsEntry("regex", headerOptional(SplitterDryRun.SYSLOG_3164))
@@ -307,8 +306,8 @@ class TestDraftWrappedSyslog extends DraftFixtures {
     @Test
     void aFieldMostlyOfSyslogLinesHasItsHeaderOptional() {
         // Five in six values syslog lines: read as a syslog line's field, its header optional as it is when fewer
-        // values are lines (decided by the user 2026-12-08), so a value that is no syslog line is its message whole
-        // rather than matching nothing and being lost.
+        // values are lines, so a value that is no syslog line is its message whole rather than matching nothing and
+        // being lost.
         final Map<String, Object> draft = DraftMapping.draft(List.of(heldSyslogLines(6)), "Held syslog", null, null,
                 null, null, null);
         final Map<String, Object> mapping = mappingOf(draft);

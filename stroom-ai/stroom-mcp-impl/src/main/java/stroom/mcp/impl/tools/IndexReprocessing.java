@@ -25,11 +25,11 @@ import java.util.List;
 import java.util.Map;
 
 /// What an indexing pipeline's documentation says of how Stroom writes its documents and what reprocessing does, from
-/// the pipeline's own indexing filter and its settings, so it is stated as Stroom does it. Seen in chat 177: the agent
-/// wrote "The document _id is <StreamId>-<EventId>, so re-indexing the same Events stream replaces its documents",
-/// which is false: Stroom's ElasticIndexingFilter sends bulk `create` operations with no id (Elasticsearch assigns
-/// one), and only a reprocess processor filter, with `purgeOnReprocess` (true by default), first deletes the stream's
-/// documents by StreamId. Stroom's Lucene IndexingFilter (and DynamicIndexingFilter) only adds documents.
+/// the pipeline's own indexing filter and its settings, so it is stated as Stroom does it. An agent may otherwise write
+/// "The document _id is <StreamId>-<EventId>, so re-indexing the same Events stream replaces its documents", which is
+/// false: Stroom's ElasticIndexingFilter sends bulk `create` operations with no id (Elasticsearch assigns one), and
+/// only a reprocess processor filter, with `purgeOnReprocess` (true by default), first deletes the stream's documents
+/// by StreamId. Stroom's Lucene IndexingFilter (and DynamicIndexingFilter) only adds documents.
 final class IndexReprocessing {
 
     /// Elasticsearch's indexing filter.

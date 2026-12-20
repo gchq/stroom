@@ -78,7 +78,7 @@ import java.util.TreeSet;
 ///                         the defaults.
 /// @param standIns         `stand_ins`: values the Events hold for none (e.g. `-`), each with what the user chose to
 ///                         index it as: left out, or null (Elasticsearch), or kept as written (see
-///                         [Discovery#STAND_IN_TREATMENTS]). Asked for by the user.
+///                         [Discovery#STAND_IN_TREATMENTS]).
 /// @param eventsNamespace  `events_namespace`: the namespace the Events are written in, where it is not
 ///                         event-logging:3 (an environment's fork of the event-logging schema, with the same
 ///                         elements), else null. The indexing XSLT's xpath-default-namespace, and drop_when's.
@@ -102,9 +102,9 @@ public record FieldPlan(String backend,
     /// The Lucene backend.
     public static final String LUCENE = "lucene";
 
-    /// Fills in the defaults for nulls; and a discovery plan's fields are always StreamId, EventId and @timestamp
-    /// from its time field (seen: an agent passing the plan back with no fields, and the index template then
-    /// mapping @timestamp as a keyword).
+    /// Fills in the defaults for nulls; and a discovery plan's fields are always StreamId, EventId and @timestamp from
+    /// its time field (an agent may pass the plan back with no fields, and the index template would then map @timestamp
+    /// as a keyword).
     public FieldPlan {
         fields = List.copyOf(Objects.requireNonNullElse(fields, List.of()));
         dropWhen = List.copyOf(Objects.requireNonNullElse(dropWhen, List.of()));
@@ -429,7 +429,7 @@ public record FieldPlan(String backend,
 
     /// A plan whose fields can't be mapped at all: a name that is a value and also the object holding others
     /// (`netskope.ssl.bypass` and `netskope.ssl.bypass.reason`), which nested Elasticsearch properties can't hold.
-    /// Seen in Ask Stroom AI: such a plan was kept for the session, then failed to render on every later change.
+    /// Otherwise such a plan is kept for the session, then fails to render on every later change.
     ///
     /// @return Each such name, said with the names it holds; none for Lucene or flat (`subobjects: false`) names.
     public List<String> valueAndObjectClashes() {
@@ -439,8 +439,8 @@ public record FieldPlan(String backend,
         return valuesAndObjects(leafNames(fields.stream().map(PlannedField::name).toList()));
     }
 
-    // The names as the index holds them: a field of objects as its items' names, not a value of its own (seen in
-    // testing: an objects field 'user', its items 'user.login', flagged as a value beside ECS's user.name).
+    // The names as the index holds them: a field of objects as its items' names, not a value of its own (otherwise an
+    // objects field 'user', its items 'user.login', is flagged as a value beside ECS's user.name).
     private List<String> leafNames(final Collection<String> names) {
         final Set<String> objects = new LinkedHashSet<>();
         fields.stream().filter(PlannedField::isObjects).forEach(field -> objects.add(field.name()));
@@ -487,9 +487,8 @@ public record FieldPlan(String backend,
     }
 
     /// The index template for the plan. Following ECS, it is composed of Elastic's ecs@mappings, and the ECS fields
-    /// that maps as ECS says are left to it: only the rest are mapped here (asked for by the user), with dynamic
-    /// mapping on, as the component's mapping is dynamic. No priority unless given: the user's to set (asked for by
-    /// the user), Elasticsearch's 0 otherwise.
+    /// that maps as ECS says are left to it: only the rest are mapped here, with dynamic mapping on, as the component's
+    /// mapping is dynamic. No priority unless given: the user's to set, Elasticsearch's 0 otherwise.
     ///
     /// @param templateName     The template's name.
     /// @param priority         Its priority, or null for none.

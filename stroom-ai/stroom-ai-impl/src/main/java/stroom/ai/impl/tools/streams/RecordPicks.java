@@ -20,9 +20,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /// Which records of a stream to read when it holds more than can be read: a block at its head, then the rest spread
-/// over what follows. Its head alone missed kinds of event further in (seen in testing: the first 500 of 6,000 events
-/// were almost all of one kind); spread alone missed what sat between the records read (seen in testing: a byte count
-/// only some events early in their stream had, then said to be in none of them). Each catches what the other misses.
+/// over what follows. Its head alone misses kinds of event further in (the first 500 of 6,000 events can be almost all
+/// of one kind); spread alone misses what sits between the records read (a byte count only some events early in their
+/// stream have, then said to be in none of them). Each catches what the other misses.
 public final class RecordPicks {
 
     /// The share of the records read that are read from the head, as a divisor: a quarter.

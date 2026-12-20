@@ -300,10 +300,10 @@ class CheckXsltTool extends AbstractBuiltInTool {
         return result;
     }
 
-    // The event-logging elements the XSLT writes where the schema has no place for them, as errors; a warning when
-    // the schema can't be read. Not for an output ([XsltStages#isOutput]: reading Events, writing no Events or
-    // Event): seen in a reference environment, a flattener's data pairs, written in the fork's namespace for the
-    // next XSLT, were each refused as no element of the fork.
+    // The event-logging elements the XSLT writes where the schema has no place for them, as errors; a warning when the
+    // schema can't be read. Not for an output ([XsltStages#isOutput]: reading Events, writing no Events or Event):
+    // otherwise a flattener's data pairs, written in the fork's namespace for the next XSLT, are each refused as no
+    // element of the fork.
     private void eventElementProblems(final Element root,
                                       final String xslt,
                                       final String schemaVersion,
@@ -371,9 +371,9 @@ class CheckXsltTool extends AbstractBuiltInTool {
         return namespaces;
     }
 
-    // An import writing Events in another namespace than the XSLT itself: their output mixes namespaces, and the
-    // schema filter refuses it. Seen in testing: the agent moved a translation to event-logging:3 and dropped the
-    // environment's common import, which writes its fork, to make it validate.
+    // An import writing Events in another namespace than the XSLT itself: their output mixes namespaces, and the schema
+    // filter refuses it. Otherwise the agent may move a translation to event-logging:3 and drop the environment's
+    // common import, which writes its fork, to make it validate.
     private List<String> importNamespaceProblems(final String xslt, final List<String> imports) {
         final List<XmlSchemaDoc> forks = heldSchemas.forks();
         if (forks.isEmpty() || imports.isEmpty()) {

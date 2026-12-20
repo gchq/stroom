@@ -39,7 +39,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
 /// Record fields whose names are one name once white space is normalised: the user renames one or stops, in a form or
-/// the chat, and a name given is kept for the build (decided by the user 2026-12-13).
+/// the chat, and a name given is kept for the build.
 class TestFieldNameClashes {
 
     private static final String BUILD = "acme-v1";

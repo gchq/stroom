@@ -32,9 +32,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The records the documentation steps where the build has a survey (decided by the user, 2026-12-03 and 2026-12-07):
-/// up to three of each event type and shape, a round at a time, event types first, within the reading budget and the
-/// most records.
+/// The records the documentation steps where the build has a survey: up to three of each event type and shape, a round
+/// at a time, event types first, within the reading budget and the most records.
 class TestSurveySteps {
 
     @Test
@@ -69,7 +68,7 @@ class TestSurveySteps {
         assertThat(some.locations().stream().map(StepLocation::getMetaId).distinct()).hasSize(10);
         assertThat(some.shapesStepped()).isEqualTo(10);
 
-        // The shapes' firsts up to the most (decided by the user, 2026-12-07); those left out named.
+        // The shapes' firsts up to the most; those left out named.
         final SurveySteps.Plan fewer = SurveySteps.of(List.of(state(shapes)), null, 4, null);
         assertThat(fewer.locations()).hasSize(4);
         assertThat(fewer.shapesStepped()).isEqualTo(4);
@@ -155,9 +154,8 @@ class TestSurveySteps {
 
     @Test
     void noStreamIsCapturedPastTheReadingBudgetForASecondRecord() {
-        // Decided by the user (2026-12-07): the second and third rounds stop at the budget; every shape has its first.
-        // Each shape is first seen in a stream of its own (300 + i) and held by another (100 + i), which the cover
-        // picks.
+        // The second and third rounds stop at the budget; every shape has its first. Each shape is first seen in a
+        // stream of its own (300 + i) and held by another (100 + i), which the cover picks.
         final Map<String, Object> shapes = thirtyShapes();
 
         final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS,
@@ -188,8 +186,8 @@ class TestSurveySteps {
 
     @Test
     void aKindWhoseOnlyLocationIsPastTheBudgetStillHasItsFirstRecordAndNeedsNoForm() {
-        // Decided by the user (2026-12-07): every kind of record has its first record whatever the budget; the
-        // budget, the most records and the form are only for its second and third.
+        // Every kind of record has its first record whatever the budget; the budget, the most records and the form are
+        // only for its second and third.
         final Map<String, Object> shapes = new LinkedHashMap<>();
         shapes.put("a", shape(List.of(location(1, 0, 0)), List.of()));
         shapes.put("b", shape(List.of(location(2, 0, 0)), List.of()));
@@ -203,8 +201,8 @@ class TestSurveySteps {
 
     @Test
     void pastTheMostRecordsEveryEventTypeHasItsFirstAndTheRarestKindsTheirsAndTheRestAreNamed() {
-        // Decided by the user (2026-12-07): event types are few, so each has its first whatever the limits; the kinds
-        // of record their firsts rarest first up to the most records.
+        // Event types are few, so each has its first whatever the limits; the kinds of record their firsts rarest first
+        // up to the most records.
         final Map<String, Object> shapes = new LinkedHashMap<>();
         final long[] counts = {50, 1, 30, 2, 40, 3};
         for (int i = 0; i < counts.length; i++) {
@@ -261,8 +259,8 @@ class TestSurveySteps {
     // Thirty shapes, each first seen in stream 300 + i, and held by stream 100 + i too.
     @Test
     void recordsWithAnIdOfTheirOwnBesideTheKindAreSteppedAsTheirKindNotEachOne() {
-        // Seen in chat 211 (2026-12-05): 250 of the 296 records stepped were messages sent, each its own kind by its
-        // message id. Signed as the survey signs them, the messages are one kind, stepped as each other kind is.
+        // 250 of 296 records stepped can be messages sent, each its own kind by its message id. Signed as the survey
+        // signs them, the messages are one kind, stepped as each other kind is.
         final Shapes shapes = new Shapes(List.of(), 2);
         final List<String> lines = new ArrayList<>();
         for (int i = 0; i < 120; i++) {
@@ -290,8 +288,8 @@ class TestSurveySteps {
 
     @Test
     void anEventTypeWhoseShapesFallPastTheMostRecordsIsStillStepped() {
-        // Decided by the user (2026-12-07): seen from an external tester, some 15,500 shapes, so an event type whose
-        // shapes came past the first 300 had no record stepped and its Field mapping rows "(not in the sample)".
+        // A feed can have some 15,500 shapes, so an event type whose shapes came past the first 300 would have no
+        // record stepped and its Field mapping rows "(not in the sample)".
         final Map<String, Object> shapes = new LinkedHashMap<>();
         for (int i = 0; i < 400; i++) {
             shapes.put("s" + i, shape(List.of(location(1_000 + i, 0, 0)), List.of()));

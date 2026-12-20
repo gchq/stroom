@@ -34,7 +34,7 @@ class TestDelimitedText {
 
     @Test
     void aDoubledQuoteStaysDoubledForUnescapeQuotes() {
-        // As Stroom gives it (seen: "Said ""bye""" is Said ""bye""): the mapping's unescape_quotes makes it one.
+        // As Stroom gives it (e.g. "Said ""bye""" is Said ""bye""): the mapping's unescape_quotes makes it one.
         assertThat(DelimitedText.cells(List.of("1,\"Said \"\"bye\"\"\""), ','))
                 .containsExactly(List.of("1", "Said \"\"bye\"\""));
     }
@@ -42,7 +42,7 @@ class TestDelimitedText {
     @Test
     void aQuoteAnywhereOpensAQuotedStretch() {
         // Not only at a value's start: the delimiter inside the stretch is not a delimiter. Only a cell's first and
-        // last quote are taken off, as Stroom's Data Splitter takes them (the audit of 2026-11-26).
+        // last quote are taken off, as Stroom's Data Splitter takes them.
         assertThat(DelimitedText.cells(List.of("x\"y,z\",w"), ',')).containsExactly(List.of("x\"y,z", "w"));
         assertThat(DelimitedText.cells(List.of("\"ab\"c,d"), ',')).containsExactly(List.of("ab\"c", "d"));
         // An unclosed quote runs to the end of the record.
@@ -56,7 +56,7 @@ class TestDelimitedText {
 
     @Test
     void aVeryLongFieldIsRead() {
-        // Seen in testing: a 250,000-character URL query was refused ("field larger than field limit (131072)").
+        // A 250,000-character URL query must not be refused ("field larger than field limit (131072)").
         final String query = "q=" + "a".repeat(250_000);
         final String quoted = "say " + "b".repeat(200_000);
 

@@ -133,9 +133,9 @@ class TestActivityCharacterisation {
 
     @Test
     void anActivityIsNamedForWhereItsTimeWentItsMinorPartsSaidApart() {
-        // Chat 197: a 6-second archive's rare words outranked seven hours of build work, and the model named the
-        // activity "Compressing reports and drafts archives" (decided by the user, 2026-11-26: time-weighted, the
-        // shares given to the naming call, the minor parts said apart).
+        // A 6-second archive's rare words must not outrank seven hours of build work, as when the model would name the
+        // activity "Compressing reports and drafts archives": time-weighted, the shares given to the naming call, the
+        // minor parts said apart.
         events.clear();
         focus("09:00", "notepad.exe", "build.log - Notepad");
         focus("11:00", "7z.exe", "reports-2026-10-27.zip build archive - 7-Zip");
@@ -231,7 +231,7 @@ class TestActivityCharacterisation {
 
         final String sent = asked.getFirst().user();
         assertThat(sent).contains(ActivityCharacterisation.excerpt(PROMPT, 20)).doesNotContain(PROMPT);
-        // Cut at the last word that fits (decided by the user, 2026-11-28).
+        // Cut at the last word that fits.
         assertThat(ActivityCharacterisation.excerpt(PROMPT, 20)).isEqualTo("How do I phrase a…");
         assertThat(ActivityCharacterisation.excerpt("abcdefghijklmnopqrstuvwxyz", 10)).isEqualTo("abcdefghij…");
         assertThat(ActivityCharacterisation.excerpt("short", 20)).isEqualTo("short");
@@ -282,7 +282,7 @@ class TestActivityCharacterisation {
 
     @Test
     void activitiesAreNamedAsActivityPhrasesCheckedLightly() {
-        // Decided by the user 2026-11-28: an activity reads as a verb phrase with no tense, as a span does.
+        // An activity reads as a verb phrase with no tense, as a span does.
         assertThat(ActivityCharacterisation.NAMING)
                 .contains("an activity phrase of at most six words: a verb phrase in sentence case, no tense, no "
                           + "full stop, e.g. \"Review Q3 board report\"")
@@ -345,8 +345,8 @@ class TestActivityCharacterisation {
 
     @Test
     void theActionTheModelPicksWithANameIsKeptOnlyWhereItIsOneOfThoseOfferedAndAnOldAnswerHasNone() {
-        // Chat 203 (decided by the user 2026-11-30): each named entry is offered its events' actions, the most
-        // first, and picks the one its name says was done; one not offered (or none) keeps the commonest.
+        // Each named entry is offered its events' actions, the most first, and picks the one its name says was done;
+        // one not offered (or none) keeps the commonest.
         final List<List<String>> counted = new ArrayList<>();
         final Settings settings = settings(50, 500, List.of()).withActions(eventIds -> {
             counted.add(eventIds);
@@ -446,8 +446,8 @@ class TestActivityCharacterisation {
 
     @Test
     void aCutOffAnswerKeepsItsWholeEntriesAndAsksAgainForOnlyTheRest() {
-        // Chat 197: a batch's answer couldn't be read (cut off at its tokens, as a long one is), so all 50 of its
-        // items were unclear, though most had been answered (decided by the user, 2026-11-26: salvage, then retry).
+        // A batch's answer that can't be read (cut off at its tokens, as a long one is) would otherwise leave all 50 of
+        // its items unclear, though most had been answered: salvage, then retry.
         final List<List<String>> askedFor = new ArrayList<>();
         final Characterised result = characterise(settings(50, 500, List.of()), model(question -> {
             if (question.system().equals(ActivityCharacterisation.NAMING)) {
@@ -517,8 +517,8 @@ class TestActivityCharacterisation {
 
     @Test
     void themesGroupedInCodeAreNamedInTheActivitiesNamingCallAsActivityPhrases() {
-        // Decided by the user 2026-11-29: a theme code grouped by a shared value ("finance xlsx") is named by the
-        // model in the one naming call, as the activities are; no call of its own.
+        // A theme code grouped by a shared value ("finance xlsx") is named by the model in the one naming call, as the
+        // activities are; no call of its own.
         final Theme spreadsheets = new Theme("m1", "finance xlsx", List.of("EXCEL.EXE: Focus ×3"), 12);
         final Theme session = new Theme("s9", "session 7", List.of("Logon ×1, View ×4"), 5);
         final ModelSideCalls named = model(question -> {
@@ -563,8 +563,8 @@ class TestActivityCharacterisation {
 
     @Test
     void anActivityIsNamedForTheThemesInItInTheSameNamingCall() {
-        // Chat 197 (2026-11-29): a parent named for its main file over a child "Build agent", no relation seen. Its
-        // entry lists the themes in it (as code placed their members), so the one call names it for what covers them.
+        // A parent would otherwise be named for its main file over a child "Build agent", no relation seen. Its entry
+        // lists the themes in it (as code placed their members), so the one call names it for what covers them.
         final Characterised first = characterise(settings(50, 500, List.of()), model(this::answers));
         final Map.Entry<String, Placement> placed = first.sessions().entrySet().stream()
                 .filter(entry -> entry.getValue().activity() != null && entry.getValue().activity().startsWith("a"))
@@ -674,7 +674,7 @@ class TestActivityCharacterisation {
         assertThat(result.items().get("prompt")).extracting(Placement::activity, Placement::reason)
                 .containsExactly(ActivityCharacterisation.UNCLEAR, "not classified: the model gave an empty answer");
         assertThat(result.notes()).anyMatch(note -> note.startsWith("1 batch(es) couldn't be classified"));
-        // Chat 195: the summary said the items were "classified by the model" when every call had failed.
+        // The summary must not say the items were "classified by the model" when every call failed.
         assertThat(result.counts().failed()).isEqualTo(result.asked()).isPositive();
         assertThat(result.counts().failedWhy()).isEqualTo("the model gave an empty answer");
         assertThat(TimelineResult.itemsText(result, "activity-items.csv"))
@@ -759,7 +759,7 @@ class TestActivityCharacterisation {
 
     @Test
     void theUserIsAskedBeforeAnyItemGoesToTheModelWithinTheBudgetToo() {
-        // Decided by the user (2026-11-26; seen in chat 197, characterised unasked over a year).
+        // Otherwise a year could be characterised without the user being asked.
         final List<Estimate> asked = new ArrayList<>();
         final Characterised declined = characterise(new Settings(500, 3, 1_000, false, 1, ZoneOffset.UTC,
                 List.of(), Map.of(), estimate -> {
@@ -779,7 +779,7 @@ class TestActivityCharacterisation {
 
     @Test
     void eachModelCallsEndIsSaidAsItEndsWithTheWorkersInParallel() {
-        // Chat 197: "Characterising 3301 session(s)" stayed on screen through about 189 model calls.
+        // Progress is shown as it goes, not "Characterising 3301 session(s)" on screen through about 189 model calls.
         final List<String> said = Collections.synchronizedList(new ArrayList<>());
         final Characterised result = characterise(new Settings(500, 1, 1_000, false, 3, ZoneOffset.UTC, List.of(),
                 Map.of(), estimate -> new Chosen(Level.THOROUGH, true), List.of(), said::add), model(this::answers));
@@ -817,7 +817,7 @@ class TestActivityCharacterisation {
 
     @Test
     void whereTheUserCantBeAskedStandardRunsWithinTheBudgetAndRunAnywayIsThorough() {
-        // Decided by the user, 2026-11-28 (before: nothing went to the model without runAnyway).
+        // Where the user can't be asked, standard effort still goes to the model within the budget.
         final Characterised unasked = characterise(new Settings(500, 1, 3, false, 1, ZoneOffset.UTC, List.of(),
                 Map.of(), null), model(this::answers));
 
@@ -898,8 +898,8 @@ class TestActivityCharacterisation {
 
     @Test
     void itemsAlikeButForTheirNumbersAreOneQuestionWhoseAnswerIsEveryOnesAndTheirSessionIsSentOnce() {
-        // Chat 197: 9,374 loose items over a year, most of them a few texts with other numbers in them, each asked
-        // with its session's application and titles again (decided by the user, 2026-11-28).
+        // A year can have 9,374 loose items, most of them a few texts with other numbers in them, which would otherwise
+        // each be asked with its session's application and titles again.
         events.add(new Event(at("14:06") + 30_000, 2, "ping1", Role.ACTION, "message", "ws-01", "Teams.exe", null,
                 null, null, "ping 10.0.0.1 failed after 3 tries", null, null));
         events.add(new Event(at("14:07"), 2, "ping2", Role.ACTION, "message", "ws-01", "Teams.exe", null, null,
@@ -927,8 +927,8 @@ class TestActivityCharacterisation {
 
     @Test
     void aReRunWithMoreOfAnActivityAndOneNewItemAsksOnlyAboutTheNewItem() {
-        // Chat 197: the cache keyed on every activity's profile, so a change to any (here, more time on the
-        // proposal) re-asked every item.
+        // A cache keyed on every activity's profile would make a change to any (here, more time on the proposal)
+        // re-ask every item.
         final Characterised first = characterise(settings(50, 500, List.of()), model(this::answers));
         focus("16:00", "WINWORD.EXE", "Q3 Finance Proposal.docx - Word");
         action("taxi", 2, "16:10", "Teams.exe", null, "booking a taxi to the station");
@@ -1034,9 +1034,9 @@ class TestActivityCharacterisation {
     @Test
     @Timeout(120)
     void manyThousandsOfSessionsAreCharacterisedWithoutComparingEveryPair() {
-        // One full-scale week of the insider dataset ran out of heap, and a year of one person's endpoint events
-        // had 3,301 sessions (chat 197): the graph's links are found only between sessions sharing an artifact or a
-        // significant term, and those close in time.
+        // One full-scale week of the insider dataset ran out of heap, and a year of one person's endpoint events can
+        // have 3,301 sessions: the graph's links are found only between sessions sharing an artifact or a significant
+        // term, and those close in time.
         final List<TimelineSessions.Session> many = SessionGraphInputs.sessions(new Random(20_000),
                 20_000, 4_000, 20_000, 1);
         final Timeline large = new Timeline(many, List.of(), List.of(), List.of(), List.of(), List.of());

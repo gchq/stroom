@@ -49,10 +49,9 @@ public interface UserQuestions {
     /// What separates a tool call's id from a form's key in the id of one of several forms the call asks.
     String FORM_SEPARATOR = "#form:";
 
-    /// The key of a form's title in its schema: a short name for the form, e.g. `Promote the build`, which Stroom
-    /// AI's chat shows as the heading of the form's card (decided by the user 2026-12-17, from chat 232: every card
-    /// was headed "Stroom AI needs your input"). Not part of an MCP form's schema: an MCP client is sent the form
-    /// without it ([#untitled]).
+    /// The key of a form's title in its schema: a short name for the form, e.g. `Promote the build`, which Stroom AI's
+    /// chat shows as the heading of the form's card (rather than every card headed "Stroom AI needs your input"). Not
+    /// part of an MCP form's schema: an MCP client is sent the form without it ([#untitled]).
     String FORM_TITLE = "title";
 
     /// @return False if the user can't be asked now, e.g. as they aren't watching the chat (an unattended run).
@@ -79,11 +78,10 @@ public interface UserQuestions {
         return false;
     }
 
-    /// Shows the user something in their chat as it is (a table, as Markdown), right above the form the call asks
-    /// next ([#ask]), so the two always arrive together in one call (decided by the user 2026-12-16: seen in chats
-    /// 220 and 223, the agent given the table in a result ended its turn before calling again for its form). Shown
-    /// once for the call: the chat making the call again with a form's answer, or the call asking a form again,
-    /// doesn't show it again.
+    /// Shows the user something in their chat as it is (a table, as Markdown), right above the form the call asks next
+    /// ([#ask]), so the two always arrive together in one call (an agent given the table in a result may end its turn
+    /// before calling again for its form). Shown once for the call: the chat making the call again with a form's
+    /// answer, or the call asking a form again, doesn't show it again.
     ///
     /// Only Stroom AI's chat, while the user is watching it, shows anything; elsewhere (e.g. an MCP client, whose
     /// agent shows a table itself) nothing is shown and false is given, and the tool gives the table in its result

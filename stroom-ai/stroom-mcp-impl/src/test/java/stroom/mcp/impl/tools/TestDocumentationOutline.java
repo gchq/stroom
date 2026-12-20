@@ -34,8 +34,8 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A write_documentation result too large for a client outside Stroom: seen in eval cases 35, 36 and 56 on Haiku,
-/// results of 73,000 to 88,000 characters, almost all the generated Field mapping section.
+/// A write_documentation result too large for a client outside Stroom: results of 73,000 to 88,000 characters, almost
+/// all the generated Field mapping section.
 class TestDocumentationOutline {
 
     private static final int LIMIT = LargeResults.WHOLE_RESULT_CHARS;
@@ -70,8 +70,8 @@ class TestDocumentationOutline {
 
     @Test
     void fieldsToDescribeAreKeptEachWithWhereItsValueComesFromCutShort() {
-        // Seen in eval case 68 (300 event types): needs_descriptions of 46,000 characters, each TypeId and
-        // Description listed in its field's `from`.
+        // needs_descriptions of 46,000 characters (300 event types), each TypeId and Description listed in its field's
+        // `from`.
         final ChatWorkspace chats = TestLargeResults.writable();
         final List<Map<String, Object>> fields = new ArrayList<>();
         for (final String path : List.of("EventDetail/TypeId", "EventDetail/Description", "EventSource/User/Id")) {

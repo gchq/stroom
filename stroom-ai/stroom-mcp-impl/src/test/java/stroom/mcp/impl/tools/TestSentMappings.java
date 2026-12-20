@@ -58,8 +58,8 @@ class TestSentMappings {
 
     @Test
     void aBuildsDraftIsPickedUpByANewSessionOfTheSameUser() {
-        // Seen in eval case 36: the client gave up on a call, started a new session, and changes= right after the
-        // draft was refused, the draft gone with the old session's workspace.
+        // The client may give up on a call, start a new session, and send changes= right after the draft was refused,
+        // the draft gone with the old session's workspace.
         SentMappings.remember(world.context(), SentMappings.DRAFT + "acme-v1", Map.of("input", "json"));
         assertThat(SentMappings.earlierSession(world.context(), SentMappings.DRAFT + "acme-v1")).isEmpty();
 

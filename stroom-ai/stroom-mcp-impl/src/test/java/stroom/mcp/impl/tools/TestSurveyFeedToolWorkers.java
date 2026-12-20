@@ -142,7 +142,7 @@ class TestSurveyFeedToolWorkers {
 
     @Test
     void theChatsStopEndsTheWorkersReadsAtOnceAndLeavesNoWorkerRunning() {
-        // Seen as a risk in review (2026-12-03): the call's thread waited on a worker's stream, deaf to the Stop.
+        // The call's thread must not wait on a worker's stream, deaf to the Stop.
         readsBlockFrom(10);
         final AtomicBoolean stop = new AtomicBoolean();
         stopAfter(Duration.ofMillis(500), () -> stop.set(true));

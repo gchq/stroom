@@ -59,8 +59,7 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-/// create_processor_filter, its filters and the wrong moves refused: each case was seen in testing, as its comment
-/// says.
+/// create_processor_filter, its filters and the wrong moves refused, each case's comment saying what it guards.
 class TestCreateProcessorFilterTool {
 
     private static final DocRef P1 = ProcessingWorld.P1;
@@ -135,8 +134,7 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void theSamplesFilterIsCreatedEnabledOnceTheUserApproves() {
-        // Asked for by the user: an events pipeline's sample filter, left disabled for them to enable in Stroom,
-        // wasn't.
+        // An events pipeline's sample filter, left disabled for them to enable in Stroom.
         translationInBuild(true);
         w.stream(6, "ACME", "Raw Events", null, null);
 
@@ -153,8 +151,7 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void theBuildsSampleOfStreamsIsProcessedWhenNoScopeIsGiven() {
-        // Decided by the user (2026-12-03): processing defaults to the build's whole survey sample, not a few
-        // streams the agent picks.
+        // Processing defaults to the build's whole survey sample, not a few streams the agent picks.
         translationInBuild(true);
         w.stream(6, "ACME", "Raw Events", null, null);
         w.stream(7, "ACME", "Raw Events", null, null);
@@ -197,7 +194,7 @@ class TestCreateProcessorFilterTool {
         assertThat(String.valueOf(details(gated.gates().getFirst()).get("scope"))).startsWith("feed ACME");
     }
 
-    // Decided by the user (2026-12-04): a period holding more streams than the sample reads (spread over it) is
+    // A period holding more streams than the sample reads (spread over it) is
     // processed as exactly the streams sampled, not the feed over the whole period, most of whose streams were never
     // surveyed.
     @Test
@@ -248,7 +245,7 @@ class TestCreateProcessorFilterTool {
         assertThat(String.valueOf(details(gated.gates().getFirst()).get("scope"))).startsWith("feed ACME");
     }
 
-    // Decided by the user (2026-12-04): every build has a sample; a feed it made, or of few streams, has all of them.
+    // Every build has a sample; a feed it made, or of few streams, has all of them.
     @Test
     void theBuildsSampleOfEveryStreamIsProcessedAsTheWholeFeed() {
         translationInBuild(true);
@@ -266,7 +263,7 @@ class TestCreateProcessorFilterTool {
                                                                               + "ACME: all the feed's streams");
     }
 
-    // Review #19 (2026-12-04): the build's sample is the only stored copy of its period's ends.
+    // The build's sample is the only stored copy of its period's ends.
     @Test
     void aFeedWindowStartingBeforeTheSamplesPeriodIsRefusedFromTheBuildsRecord() {
         translationInBuild(true);
@@ -322,7 +319,7 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void theSampleRunsApprovalIsInPlainWords() {
-        // Seen in chat 163: the form told the user to "have the agent create_feed test_feed=true".
+        // The form must not tell the user to "have the agent create_feed test_feed=true".
         translationInBuild(true);
         w.feeds.facts.sources = List.of("PROD-FEED");
         w.feedAt("System/Feeds", "PROD-FEED", "pf", "Raw Events");
@@ -340,7 +337,7 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void sampleStreamsAreProcessedSideBySideUpToTheConfiguredLimit() {
-        // Seen: two sample streams of 160 and 211 MB processed one after the other with a limit of 1.
+        // e.g. two sample streams of 160 and 211 MB processed one after the other with a limit of 1.
         translationInBuild(true);
         w.stream(6, "ACME", "Raw Events", null, null);
 
@@ -352,7 +349,7 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void theSampleRunsFormSaysWhereTheEventsGoBeforeItsScopeAndLeavesOutTheDefaults() {
-        // Seen: a form too long for its client cut from its last details, which said where the Events went.
+        // A form too long for its client is cut from its last details, which say where the Events went.
         translationInBuild(true);
         w.feeds.facts.sources = List.of("PROD-FEED");
         w.feedAt("System/Feeds", "PROD-FEED", "pf", "Raw Events");
@@ -382,9 +379,8 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void aFeedsFilterInABuildRunsOnceTheUserApproves() {
-        // Seen in testing: the build's events pipeline given the feed, its filter made disabled, and the agent asked
-        // the user to enable it between its steps. Approved in a form instead, as a sample is (asked for by the
-        // user).
+        // The build's events pipeline given the feed must not be left with its filter disabled for the agent to ask the
+        // user to enable it between its steps. Approved in a form instead, as a sample is.
         translationInBuild(true);
         w.stream(Meta.builder().id(12).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
                 .createMs(ProcessingWorld.FEED_MADE + 100_000_000L).build());
@@ -392,8 +388,8 @@ class TestCreateProcessorFilterTool {
         final Gated gated = gatedThrough(Map.of("feed", "ACME", "created_after", "2026-10-10T00:00:00Z"));
 
         assertThat(gated.statuses()).containsExactly("needs_approval");
-        // The action, naming the pipeline, on its first line: the form's message in Stroom AI's chat (decided by the
-        // user 2026-12-17); what it reads on the next.
+        // The action, naming the pipeline, on its first line: the form's message in Stroom AI's chat; what it reads on
+        // the next.
         assertThat(String.valueOf(gated.gates().getFirst().get("summary")).lines().toList()).satisfiesExactly(
                 first -> assertThat(first).matches("Create processor filter and process the feed with '[^']+'"),
                 second -> assertThat(second).startsWith("Process feed ACME (Raw Events) streams created from"));
@@ -405,8 +401,8 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void aFeedFormMadeAgainLaterIsTheSameFormSoOneAnswerCompletesTheCall() {
-        // Seen with a local model: ~550 forms in 30 minutes, as the scope said the time now, so each time the call
-        // was made again its form was another, and the user's answer to the last was never found.
+        // The scope must not say the time now, or each time the call is made again its form is another (hundreds of
+        // forms in half an hour), and the user's answer to the last is never found.
         translationInBuild(true);
         w.stream(Meta.builder().id(12).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
                 .createMs(ProcessingWorld.FEED_MADE + 100_000_000L).build());
@@ -424,7 +420,7 @@ class TestCreateProcessorFilterTool {
         }
         assertThat(user.asked).hasSize(3);
         assertThat(Set.copyOf(user.asked)).hasSize(1);
-        // What it reads, in its details shown first (decided by the user 2026-12-17).
+        // What it reads, in its details shown first.
         assertThat(user.shownFirst).last().asString().contains("from 2026-10-10T00:00:00.000Z until now");
 
         user.answered = true;
@@ -440,10 +436,9 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void aBuildsFeedFilterProcessesAWindowEndingNowAndSaysLaterStreamsWaitForPromotion() {
-        // Decided by the user (2026-12-02; L-07 in a review): a feed filter with a lower bound only took every
-        // stream arriving from then on, and nothing in the build or promotion stopped it. Its window now ends when
-        // it is made (its max create time), and the form and the reply say streams arriving later wait for
-        // promotion.
+        // A feed filter with a lower bound only would take every stream arriving from then on, and nothing in the build
+        // or promotion would stop it. Its window ends when it is made (its max create time), and the form and the reply
+        // say streams arriving later wait for promotion.
         translationInBuild(true);
         w.stream(Meta.builder().id(12).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
                 .createMs(ProcessingWorld.FEED_MADE + 100_000_000L).build());
@@ -514,7 +509,7 @@ class TestCreateProcessorFilterTool {
                 .contains("enable filter 9 on its Processors tab")
                 .contains("not before");
         assertThat(String.valueOf(details(gated.result(), "enabling_it").get("sends"))).contains("Kafka record");
-        // As a button (asked for by the user), with nothing to do first here.
+        // As a button, with nothing to do first here.
         final List<Map<String, Object>> actions = actions(gated.result());
         assertThat(actions).hasSize(1);
         assertThat(actions.getFirst().get("action")).isEqualTo("enable_processor_filter");
@@ -541,9 +536,8 @@ class TestCreateProcessorFilterTool {
         assertThat(PipelineDocs.addedProperties(w.pipelineDoc("p1"))).isEmpty();
     }
 
-    // Decision 13 (2026-12-01): seen, the approval said "only once the agreed template is committed", was accepted
-    // before it was, and 56 documents and more were indexed with a dynamic mapping the template could no longer
-    // change.
+    // The approval must not say "only once the agreed template is committed" and be accepted before it is, or documents
+    // are indexed with a dynamic mapping the template can no longer change.
     @Test
     void elasticsearchIndexingIsRefusedWhileNoMatchingTemplateIsOnTheCluster() {
         elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
@@ -575,15 +569,15 @@ class TestCreateProcessorFilterTool {
     @ParameterizedTest
     @MethodSource("drops")
     void anIndexThePipelineWroteToIsDroppedFirst(final String devTools, final String drop) {
-        // Seen in testing: the translation amended and the sample processed again, its new Events indexed, the
-        // index held the superseded Events' documents beside them. The whole index is dropped and starts fresh
-        // (asked for by the user): the pipeline indexed Events stream 4 before.
+        // The translation amended and the sample processed again, its new Events indexed, the index would hold the
+        // superseded Events' documents beside them. The whole index is dropped and starts fresh: the pipeline indexed
+        // Events stream 4 before.
         elasticInBuild(ProcessingWorld.agreed(devTools));
         w.idFilter("p1", 3, 4);
 
         final Gated gated = gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
 
-        // Asked for by the user: the drop comes first, as a button, not only as a line in the approval form.
+        // The drop comes first, as a button, not only as a line in the approval form.
         assertThat(gated.statuses()).containsExactly("drop_first", "needs_approval");
         final List<Map<String, Object>> buttons = actions(gated.gates().getFirst());
         assertThat(buttons).hasSize(1);
@@ -601,9 +595,9 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void aFurtherRunOfNewEventsAddsToTheIndexWhileItsIndexingCodeIsUnchanged() {
-        // Seen in eval 142 (2026-12-02): the sample's 50 Events indexed and verified, the rest of the survey window
-        // could only come by a second stream-id run (a build's indexing takes stream ids only), which asked for the
-        // index to be dropped; the user declined, and nothing more was ever indexed.
+        // The sample's 50 Events indexed and verified, the rest of the survey window could only come by a second
+        // stream-id run (a build's indexing takes stream ids only), which asked for the index to be dropped; declined,
+        // nothing more would ever be indexed.
         elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
         final Gated first = gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
         assertThat(first.result().get("enabled")).isEqualTo(true);
@@ -679,8 +673,8 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void aFurtherRunAfterEventsItIndexedWereSupersededDropsTheIndexFirst() {
-        // The reason the drop exists (seen in testing): the translation amended and its sample processed again, the
-        // new Events indexed beside the superseded Events' documents.
+        // The reason the drop exists: the translation amended and its sample processed again, the new Events would be
+        // indexed beside the superseded Events' documents.
         elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
         gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
         w.stream(w.streams.get(6L).copy().status(Status.DELETED).build());
@@ -795,8 +789,8 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void anExistingIndexHoldingDocumentsStopsTheFirstRunBeforeAnythingIsAsked() {
-        // Seen in testing: the first run went into a data stream of the same name that held documents; only
-        // verify_index's counts showed it, and the agent went on to hand-write the XSLT.
+        // The first run going into a data stream of the same name that holds documents must be caught before
+        // verify_index's counts, or the agent goes on to hand-write the XSLT.
         elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
         w.presences.put("ecs-acme-v2", dataStream(1234L));
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
@@ -914,8 +908,7 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void indexingIsRefusedWhileCheckEventsFailsTheEventsItWouldIndex() {
-        // Decided by the user (2026-12-01), seen in eval 140: the agent went on to index after check_events reported
-        // ok: false twice.
+        // The agent must not go on to index after check_events reports ok: false.
         elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
         assertThat(w.world.records().recordCheckFailed(EV, List.of(6L))).isTrue();
 
@@ -978,7 +971,7 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void anIndexingPipelineInABuildTakesStreamIdsOnly() {
-        // Decided by the user (2026-12-02): a feed scope for an indexing pipeline is refused, before any form: an
+        // A feed scope for an indexing pipeline is refused, before any form: an
         // index in a build holds the Events streams it was given; promotion makes the filter that goes on.
         elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
@@ -1044,7 +1037,7 @@ class TestCreateProcessorFilterTool {
 
         final Gated gated = gatedThrough(arguments);
 
-        // Each asked once (decided by the user 2026-12-17): the confirmation, answered before the approval's details
+        // Each asked once: the confirmation, answered before the approval's details
         // stopped the call over /mcp, is taken on the call made again, not asked again.
         assertThat(gated.statuses()).containsExactly("needs_confirmation", "needs_approval");
         assertThat(String.valueOf(gated.gates().getFirst().get("summary"))).contains("which this server did not build");
@@ -1062,8 +1055,8 @@ class TestCreateProcessorFilterTool {
         final ToolResult byFeed = call(Map.of("feed", "PROD-FEED", "created_after", "2026-09-29T00:00:00Z"));
 
         assertThat(refused.text()).contains("Feed(s) ['PROD-FEED'] are not in this build");
-        // The way to work on that feed's data is start_build feeds=; never a copy of its records (seen: told to
-        // copy them into a test feed, Haiku made one, and a workspace's sample files would have gone in).
+        // The way to work on that feed's data is start_build feeds=; never a copy of its records (told to copy them
+        // into a test feed, the agent would make one, and a workspace's sample files would go in).
         assertThat(refused.text()).contains("start_build").doesNotContain("upload_sample");
         assertThat(byFeed.text()).contains("not in this build");
         assertThat(w.created).isEmpty();
@@ -1072,10 +1065,9 @@ class TestCreateProcessorFilterTool {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void aBuildsFeedIsFoundWhateverCaseTheStreamDataSpellsIt(final boolean earlierFeed) {
-        // Qwen in VS Code: DELINEA-SECRETSERVER-V1.0 in the build, an earlier Delinea-SecretServer-V1.0 in another;
-        // Stroom filed the new feed's sample under the earlier spelling, and processing was refused as another
-        // build's feed. Gemma in VS Code: the earlier feed deleted, so no feed has the stream data's spelling at
-        // all.
+        // DELINEA-SECRETSERVER-V1.0 in the build, an earlier Delinea-SecretServer-V1.0 in another: Stroom files the
+        // new feed's sample under the earlier spelling, and processing would be refused as another build's feed. With
+        // the earlier feed deleted, no feed has the stream data's spelling at all.
         otherInBuild();
         w.world.createTimeMs = 0;
         w.feeds.buildFeed(ProcessingWorld.BUILD, "DELINEA-SECRETSERVER-V1.0");
@@ -1092,8 +1084,8 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void aFeedWideFilterMayStartBeforeItsFeedWasMade() {
-        // Seen in testing: a feed deleted and made again; its streams from before, shown in its Data tab, were
-        // refused as an earlier feed's. Stroom files streams by feed name, so they are the feed's own.
+        // A feed deleted and made again: its streams from before, shown in its Data tab, must not be refused as an
+        // earlier feed's. Stroom files streams by feed name, so they are the feed's own.
         otherInBuild();
         w.buildFeed("ACME");
         w.stream(6, "ACME", "Raw Events", null, null);
@@ -1109,7 +1101,7 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void aFeedWideFilterThatSelectsNoneOfTheFeedsStreamsIsRefused() {
-        // Seen (Gemma, VS Code): created_after midnight UTC, after the sample arrived: nothing was ever selected.
+        // created_after midnight UTC, after the sample arrived, would select nothing, ever.
         otherInBuild();
         w.buildFeed("ACME");
         w.stream(6, "ACME", "Raw Events", null, null);
@@ -1128,9 +1120,9 @@ class TestCreateProcessorFilterTool {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void aFeedFilterForNewDataOnlyIsRefusedInABuild(final boolean filtered) {
-        // Was the discovery flow: the sample processed by stream id, then the feed's new data from now on. Decided
-        // by the user (2026-12-02): a build's feed filter is a window of what is there; new data waits for
-        // promotion, so a window holding no stream is refused.
+        // Not the discovery flow (the sample processed by stream id, then the feed's new data from now on): a build's
+        // feed filter is a window of what is there; new data waits for promotion, so a window holding no stream is
+        // refused.
         otherInBuild();
         w.buildFeed("ACME");
         w.stream(6, "ACME", "Raw Events", null, null);
@@ -1147,9 +1139,9 @@ class TestCreateProcessorFilterTool {
         assertThat(w.created).isEmpty();
     }
 
-    // Decided by the user (2026-12-03). Seen in eval case 142: the user asked for the latest 48 hours only, the
-    // survey read them (2026-11-30T14:55 to 2026-12-02T14:55), and the filter was given created_after 2026-11-01,
-    // translating 142 older raw streams no one had surveyed.
+    // Where the user asks for the latest 48 hours only and the survey reads them (2026-11-30T14:55 to
+    // 2026-12-02T14:55), the filter must not be given created_after 2026-11-01, translating 142 older raw streams no
+    // one surveyed.
     @Test
     void aFeedWindowStartingBeforeTheSurveysWindowIsRefused() {
         translationInBuild(true);
@@ -1246,7 +1238,7 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void anExistingFeedsStreamsAreProcessedIntoATestFeedInTheBuild() {
-        // Asked for by the user: a build on an existing feed's data processes its streams where they are, the
+        // A build on an existing feed's data processes its streams where they are, the
         // Events written to a test feed the server makes in the build through the StreamAppender's feed property;
         // nothing is uploaded and no feed is made for raw samples.
         otherInBuild();
@@ -1270,7 +1262,7 @@ class TestCreateProcessorFilterTool {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void aPromotedPipelineGetsNoSampleFilterEnabledOrOtherwise(final boolean indexing) {
-        // Asked by the user: sample filters are created enabled only in a build. Promotion takes mcp-managed off
+        // Sample filters are created enabled only in a build. Promotion takes mcp-managed off
         // (only mcp-generated stays), and the write guard then refuses the pipeline before any form or filter.
         w.pipeline(P1, false, null, WriteGuard.GENERATED);
         if (indexing) {
@@ -1403,9 +1395,8 @@ class TestCreateProcessorFilterTool {
 
     @Test
     void aSampleFilterIsRefusedForAStreamAnEnabledFeedFilterOfThePipelineSelects() {
-        // Found in a review (L-04, 2026-12-02): a feed-wide filter of the build's translation runs; a stream arrives
-        // and, before its task has written anything, is given as a sample. Only Id terms and outputs were read, so
-        // both filters processed it.
+        // A feed-wide filter of the build's translation runs; a stream arrives and, before its task has written
+        // anything, is given as a sample. Reading only Id terms and outputs, both filters would process it.
         w.pipeline(P1, true, null);
         w.translation("p1");
         w.buildFeed("ACME");

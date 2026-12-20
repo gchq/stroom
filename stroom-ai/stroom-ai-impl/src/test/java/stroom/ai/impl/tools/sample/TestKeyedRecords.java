@@ -31,9 +31,8 @@ import java.util.Objects;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// Lines tied into records by a key each holds. Asked for by the user: auditd, whose events are several lines sharing
-/// a `msg=audit(...)` envelope; lines of events written interleaved are not put back together (the user's decision),
-/// only warned of.
+/// Lines tied into records by a key each holds, e.g. auditd, whose events are several lines sharing a `msg=audit(...)`
+/// envelope; lines of events written interleaved are not put back together, only warned of.
 class TestKeyedRecords {
 
     // auditd-lines-generator.py: 529 lines, 151 events, one pair interleaved, so 152 records.

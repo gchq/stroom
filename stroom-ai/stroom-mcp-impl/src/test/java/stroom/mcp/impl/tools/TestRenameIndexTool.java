@@ -71,10 +71,9 @@ class TestRenameIndexTool {
         assertThat(String.valueOf(result.get("hint"))).contains("propose_index_template again");
     }
 
-    // Decided by the user (2026-12-03): what the old name left is shown to every client, as the template's commit
-    // is. Seen in eval case 142: checked as another server's requests (the eval scorer; Stroom AI's chat reading
-    // another Stroom's /mcp), the removals were dropped, as they named no pipeline and the old name was no longer
-    // the pipeline's index.
+    // What the old name left is shown to every client, as the template's commit is. Checked as another server's
+    // requests (e.g. Stroom AI's chat reading another Stroom's /mcp), the removals would otherwise be dropped, as they
+    // name no pipeline and the old name is no longer the pipeline's index.
     @Test
     void theOldNamesRemovalsAreShownToAClientCheckingAnotherServersRequests() {
         final String agreed = KeptMapping.withAgreedTemplate(null, Map.of("name", "acme-v1", "index", "acme-v1",
@@ -110,8 +109,7 @@ class TestRenameIndexTool {
         assertThat(userActions.check(List.of(another("PUT _index_template/acme-v3\n{}")), NOW)).hasSize(1);
     }
 
-    // Seen in a SAP onboarding test (2026-12-11): plans are kept by index name, and after the rename save_xslt found
-    // no plan for the new name.
+    // Plans are kept by index name, so after the rename save_xslt would otherwise find no plan for the new name.
     @Test
     void theBuildsPlanGoesToTheNewName() {
         setUp("acme-v1", "acme-v1", "");
@@ -142,7 +140,7 @@ class TestRenameIndexTool {
                 ToolJson.dumps(Map.of("index_uuid", "i", "index_name", "acme-prod-v1"))),
                 world.forms(question -> Map.of("value", false)));
         assertThat(declined.text()).startsWith("The user did not agree to:");
-        // Its details shown first, over /mcp too (decided by the user 2026-12-17).
+        // Its details shown first, over /mcp too.
         assertThat(world.shownFirst).singleElement().asString()
                 .containsPattern("- \\*\\*Indexing pipelines changed with it:\\*\\* ACME-Indexing(\n|$)");
         assertThat(((ElasticIndexDoc) world.world.docs.get("i")).getIndexName()).isEqualTo("acme-v1");

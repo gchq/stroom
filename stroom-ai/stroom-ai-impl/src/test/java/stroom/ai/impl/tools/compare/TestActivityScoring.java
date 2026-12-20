@@ -168,9 +168,9 @@ class TestActivityScoring {
 
     @Test
     void aFieldHeldFromMidPeriodIsNoWeekFindingRisingFromNothing() {
-        // Decided by the user (2026-11-25): destinations held only from the step, the person's the same 8 sites a
-        // day throughout; before the step no one's events hold the field, so "distinct destinations rising from 0"
-        // is no finding: its weeks are scored only over the days it is held.
+        // Destinations held only from the step, the person's the same 8 sites a day throughout; before the step no
+        // one's events hold the field, so "distinct destinations rising from 0" is no finding: its weeks are scored
+        // only over the days it is held.
         final Fields fields = new Fields(List.of(), List.of(CompareFixtures.DESTINATION_FIELD));
         final CompareFixtures fixtures = siteWorkdays(date -> 8);
         fixtures.dropFieldBefore(CompareFixtures.DESTINATION_FIELD, STEP);

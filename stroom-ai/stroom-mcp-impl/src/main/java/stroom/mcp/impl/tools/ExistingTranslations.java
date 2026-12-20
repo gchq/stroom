@@ -54,11 +54,11 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-/// The pipeline already translating what a build is to translate (decided by the user, 2026-11-24): its feed, or its
-/// source type group's source types, whoever wrote it (promoted by the tools, written by hand, a content pack's). The
-/// plan offers to start from it (copy_pipeline, then rebuild_mapping) rather than draft a new translation: seen in
-/// chat 192, an existing promoted pipeline translated the build's source types, the plan routed to drafting from
-/// scratch, and the agent spent some ten calls copying the old catalogue by hand.
+/// The pipeline already translating what a build is to translate: its feed, or its source type group's source types,
+/// whoever wrote it (promoted by the tools, written by hand, a content pack's). The plan offers to start from it
+/// (copy_pipeline, then rebuild_mapping) rather than draft a new translation: otherwise, where an existing promoted
+/// pipeline translates the build's source types, the plan routes to drafting from scratch and the agent spends some ten
+/// calls copying the old catalogue by hand.
 class ExistingTranslations {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ExistingTranslations.class);
@@ -130,9 +130,9 @@ class ExistingTranslations {
                 }
             }
             if (aggregated) {
-                // An aggregated feed's pipelines each translate a group of its source types: only the one the
-                // build's scope names is the build's (found in an e2e walk: a new group was offered the first
-                // group's pipeline, which reads every stream of the feed).
+                // An aggregated feed's pipelines each translate a group of its source types: only the one the build's
+                // scope names is the build's (otherwise a new group is offered the first group's pipeline, which reads
+                // every stream of the feed).
                 return Optional.empty();
             }
             return newest(translating.apply(sources).stream()
@@ -146,11 +146,11 @@ class ExistingTranslations {
         }
     }
 
-    /// Of the pipelines translating the build's feeds, the newest version (by the version in its name; the first
-    /// found where none is newer), with the other feeds it serves (`also_reads`: those its filters read beyond the
-    /// build's) and the other pipelines translating them (`others`: each `name`, `uuid` and the build's feeds it
-    /// reads). Before, the first filter match was offered, and nothing said it served other feeds (the many-feeds
-    /// audit, 2026-11-25): a feed moving to V1.1 while others stay on V1.0 is read by both.
+    /// Of the pipelines translating the build's feeds, the newest version (by the version in its name; the first found
+    /// where none is newer), with the other feeds it serves (`also_reads`: those its filters read beyond the build's)
+    /// and the other pipelines translating them (`others`: each `name`, `uuid` and the build's feeds it reads).
+    /// Offering the first filter match, without saying it serves other feeds, would hide that a feed moving to V1.1
+    /// while others stay on V1.0 is read by both.
     ///
     /// @param found   The pipelines translating the feeds, each `name`, `uuid`, `feeds` (the build's feeds it reads)
     ///                and `reads_feeds` (every feed its filters read), as [BuildFacts#translating] gives them.
@@ -251,12 +251,12 @@ class ExistingTranslations {
         return translationXslt(pipelineUuid, this::builtByTools);
     }
 
-    /// Whether a pipeline's translation keeps a mapping it was generated from: the narrower test copy_pipeline's
-    /// guard, the copy's start and promote_build's hold for a copy's catalogue ask ([BuildPlan#handWrittenTranslation],
-    /// [BuildPlan#handWrittenToOffer], `PromoteBuildTool.translationCopy`; decided by the user 2026-12-12: one test
-    /// judges a copy everywhere). An XSLT the tools wrote as code (`onboard`, or `save_xslt` with code) is tagged
-    /// as generated but keeps no mapping: a new version of it is read back as an existing pipeline's, as one
-    /// written by hand is (its TypeIds kept, its catalogue held for confirmation at promotion).
+    /// Whether a pipeline's translation keeps a mapping it was generated from: the narrower test copy_pipeline's guard,
+    /// the copy's start and promote_build's hold for a copy's catalogue ask ([BuildPlan#handWrittenTranslation],
+    /// [BuildPlan#handWrittenToOffer], `PromoteBuildTool.translationCopy`: one test judges a copy everywhere). An XSLT
+    /// the tools wrote as code (`onboard`, or `save_xslt` with code) is tagged as generated but keeps no mapping: a new
+    /// version of it is read back as an existing pipeline's, as one written by hand is (its TypeIds kept, its catalogue
+    /// held for confirmation at promotion).
     /// A mapping read back from the XSLT itself when it was described in place leaves it hand-written, as in
     /// [#builtByTools].
     ///
@@ -285,15 +285,15 @@ class ExistingTranslations {
         }
     }
 
-    // The translation stage's XSLT, its own or one it inherits from its template: not a pre-processor before it
-    // (seen: the first own XSLT, a JSON unpacker, offered as the translation). Empty where it has none.
+    // The translation stage's XSLT, its own or one it inherits from its template: not a pre-processor before it (e.g.
+    // the first own XSLT, a JSON unpacker, is not the translation). Empty where it has none.
     private Optional<StagedXslt> translationStage(final String pipelineUuid) {
         return XsltStages.first(xsltStages.classify(pipelineShapes.merged(pipelineUuid)), Stage.TRANSLATION)
                 .filter(staged -> staged.xslt() != null);
     }
 
-    // A mapping read back from this very XSLT, written by hand, when it was described in place leaves it
-    // hand-written (decided by the user 2026-12-08); one it was generated from makes it the tools'.
+    // A mapping read back from this very XSLT, written by hand, when it was described in place leaves it hand-written;
+    // one it was generated from makes it the tools'.
     private boolean builtByTools(final XsltDoc doc) {
         return keepsGeneratedMapping(doc)
                || guard.tags(new DocRef(XsltDoc.TYPE, doc.getUuid())).contains(WriteGuard.GENERATED);

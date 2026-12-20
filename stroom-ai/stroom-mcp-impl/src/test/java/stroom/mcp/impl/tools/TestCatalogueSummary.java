@@ -33,8 +33,8 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A set's summary (decided by the user 2026-11-20, for every confidence): a table by action, a few TypeIds each with
-/// their records, then those worth a look by a generic rule, the amended and the doubtful among them.
+/// A set's summary, for every confidence: a table by action, a few TypeIds each with their records, then those worth a
+/// look by a generic rule, the amended and the doubtful among them.
 class TestCatalogueSummary {
 
     private static final String DOC = "'acme source notes'";
@@ -71,8 +71,8 @@ class TestCatalogueSummary {
 
     @Test
     void anEventTypeWorthALookIsOnlyInItsTableNotInTheTableByActionToo() {
-        // Chat 192: four of seven high-confidence event types were in the list by what happened and again in the
-        // table of those worth a look below it.
+        // An event type worth a look is in the table of those worth a look only, not again in the list by what happened
+        // above it.
         final List<EventType> set = List.of(type("Authenticate-Logon", "Authenticate", "Logon"),
                 withoutDescription(type("Authenticate-Logoff", "Authenticate", "Logoff")),
                 type("Process-Request", "Process", null));
@@ -98,8 +98,8 @@ class TestCatalogueSummary {
         final String summary = CatalogueSummary.summary(set, check(set, Map.of("Authenticate-Logon", 8,
                 "Process-Request", 3)), DOC);
 
-        // The confidence header still, but no table by action: every one is in the table worth a look (decided by
-        // the user 2026-12-08, chat 218: the set's confidence unsaid otherwise).
+        // The confidence header still, but no table by action: every one is in the table worth a look (otherwise the
+        // set's confidence goes unsaid).
         assertThat(summary).startsWith(WHERE + "\n\n" + HIGH_HEADER + "\n\n**Worth a look** (2 high-confidence "
                                        + "event types):")
                 .doesNotContain(CatalogueSummary.BY_ACTION_HEADER + "\n");
@@ -167,8 +167,8 @@ class TestCatalogueSummary {
 
     @Test
     void dataFieldsToAccountForAreTheAgentsNeverTheUsersNorARefusal() {
-        // Decision 6 (2026-12-01): the agent accounts for each Data field; the user's form isn't told of them, and
-        // nothing is refused (before: "most of its fields are kept as Data" was a note in the user's form).
+        // The agent accounts for each Data field; the user's form isn't told of them, and nothing is refused (rather
+        // than a note in the user's form that "most of its fields are kept as Data").
         final List<EventType> set = List.of(type("View-MailItems", "View", null), type("Send-Mail", "Send", null));
         final CatalogueCheckResult plain = check(set, Map.of("View-MailItems", 3, "Send-Mail", 3));
         final CatalogueCheckResult check = new CatalogueCheckResult(plain.counts(), List.of(), plain.uncatalogued(),
@@ -184,7 +184,7 @@ class TestCatalogueSummary {
 
     @Test
     void theEventTypesConfirmedAlreadyAreSaidInOneLine() {
-        // Decided by the user 2026-12-11: the user knows the form doesn't ask about them again.
+        // The user knows the form doesn't ask about them again.
         final List<EventType> set = List.of(type("Authenticate-Logon", "Authenticate", "Logon"));
         final CatalogueCheckResult check = check(set, Map.of("Authenticate-Logon", 8));
 
@@ -201,7 +201,7 @@ class TestCatalogueSummary {
 
     @Test
     void whatTheCheckFindsWorthALookIsListedNeverARefusal() {
-        // Chat 182: Move-MailToDeletedItems written as Update.
+        // A TypeId whose verb is an action element of its own (Move-MailToDeletedItems) written as Update.
         final List<EventType> set = List.of(type("Move-MailToDeletedItems", "Update", null),
                 type("Send-Mail", "Send", null));
         final CatalogueCheckResult plain = check(set, Map.of("Move-MailToDeletedItems", 3, "Send-Mail", 3));
@@ -240,7 +240,8 @@ class TestCatalogueSummary {
                 .containsExactly("a drop rule: its records are left untranslated"));
     }
 
-    // Seen in testing: "How is Drop-PEGAOperational an event type, sounds like a rule".
+    // A drop rule isn't listed as an event type (it would read as "How is Drop-PEGAOperational an event type, sounds
+    // like a rule").
     @Test
     void dropRulesAreCountedApartAndListedInTheirOwnSectionNotAsEventTypes() {
         final List<EventType> set = List.of(type("Authenticate-Logon", "Authenticate", "Logon"),
@@ -309,7 +310,7 @@ class TestCatalogueSummary {
 
     @Test
     void aMediumSetIsASummaryTooEveryOneWorthALookSayingWhyItIsDoubtful() {
-        // Decided by the user 2026-11-20: medium and low sets are summaries as the high one is.
+        // Medium and low sets are summaries as the high one is.
         final List<EventType> set = new ArrayList<>();
         final Map<String, Integer> counts = new LinkedHashMap<>();
         for (int k = 0; k < 14; k++) {
@@ -327,7 +328,7 @@ class TestCatalogueSummary {
         final List<CatalogueSummary.Unusual> worth = CatalogueSummary.worthALook(set, check(set, counts),
                 CatalogueSummary.Amendments.NONE);
 
-        // Said as the agent's doubt, each with why (decided by the user 2026-12-07).
+        // Said as the agent's doubt, each with why.
         assertThat(summary).startsWith(WHERE + "\n\n" + DOUBTED_HEADER)
                 .doesNotContain(HIGH_HEADER, "Medium-confidence")
                 // The ten in the table aren't in the table by action too: the other six are.
@@ -352,8 +353,7 @@ class TestCatalogueSummary {
 
     @Test
     void aDoubtedRowShowsItsDoubtAndWhyItIsOneOnlyWhereThatAddsToHowItIsRecognised() {
-        // Decided by the user 2026-12-07 (chats 214 and 216: "medium confidence; one event type because Operation
-        // Send" beside a row recognised by Operation = Send).
+        // Not "medium confidence; one event type because Operation Send" beside a row recognised by Operation = Send.
         final EventType plain = saidOne(doubted(confident(recognised(type("View-MailItems", "View", null),
                         List.of(new Way(List.of(equalTo("Operation", "MailItemsAccessed")), List.of()))), "medium"),
                 "the vendor's docs don't say whether it covers sync"), "Operation MailItemsAccessed");
@@ -368,8 +368,7 @@ class TestCatalogueSummary {
         final List<CatalogueSummary.Unusual> worth = CatalogueSummary.worthALook(set, check(set, counts),
                 CatalogueSummary.Amendments.NONE);
 
-        // Both worth a look, so no table by action, but the agent's doubt heads the set (decided by the user
-        // 2026-12-08, chat 218).
+        // Both worth a look, so no table by action, but the agent's doubt heads the set.
         assertThat(summary).startsWith(WHERE + "\n\n" + DOUBTED_HEADER + "\n\n**Worth a look** (2 medium-confidence "
                                        + "event types):")
                 .doesNotContain(CatalogueSummary.BY_ACTION_HEADER + "\n")

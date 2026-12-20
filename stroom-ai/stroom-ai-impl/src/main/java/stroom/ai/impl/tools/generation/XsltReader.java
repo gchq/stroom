@@ -37,7 +37,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// Reads a translation XSLT back into a mapping: the mapping kept with it lost (its Documentation tab cleared), or out
-/// of step with it (the XSLT changed by hand). Asked for by the user.
+/// of step with it (the XSLT changed by hand).
 ///
 /// An XSLT the generator wrote is read back the way the generator writes it ([#read(String)]): per rule, the
 /// condition it is chosen by, and each element (or Data entry, or attribute) the Event gets, with its constant or
@@ -50,7 +50,7 @@ import java.util.regex.Pattern;
 ///   element's expression is read for the generator's idioms (a field, an extracted value, a time format, a
 ///   transform, a value map, a default); anything else is kept as the expression itself (an xpath entry).
 ///
-/// Expressions are parsed ([XPathTreeParser]), not split with regular expressions (asked for by the user), and read
+/// Expressions are parsed ([XPathTreeParser]), not split with regular expressions, and read
 /// against shapes made by the generator's own functions called with slots ([ReadShapes]), so the reader follows
 /// whatever the generator writes. Either way the result is only a candidate: the rebuild tool regenerates the XSLT
 /// from it and steps both over the sample in Stroom, and saves it only when every record's output is the same.

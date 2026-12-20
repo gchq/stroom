@@ -140,7 +140,7 @@ class TestToolCallContext {
 
     @Test
     void aTitledContextAsksItsFormsWithTheTitleAndIsTheSameCall() {
-        // Chat 232: every card was headed "Stroom AI needs your input"; each form names itself.
+        // Each form names itself, rather than every card headed "Stroom AI needs your input".
         final ElicitResult answer = new ElicitResult(Action.ACCEPT, Map.of("q", "yes"));
         final Map<String, Object> form = Map.of("type", "object", "properties", Map.of());
         final Map<String, Object> titled = Map.of("type", "object", "properties", Map.of(),

@@ -97,7 +97,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                                                     + "An Elasticsearch index is checked again: one still holding "
                                                     + "documents gets index_exists.";
 
-    /// What a feed scope's form and reply say of its window (decided by the user, 2026-12-02).
+    /// What a feed scope's form and reply say of its window.
     static final String FEED_WINDOW = "Only the streams created in this window are processed; streams arriving later "
                                       + "are not processed until the build is promoted.";
 
@@ -323,7 +323,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         final DocRef ref = ProcessorFilterWrites.ref(pipeline);
         final List<Long> givenIds = StartOnboardingTool.streamIds(call, STREAM_IDS_ARG);
         final String givenFeed = stringArg(call, FEED_ARG);
-        // Neither given: the build's whole survey sample (decided by the user, 2026-12-03), where it has one.
+        // Neither given: the build's whole survey sample, where it has one.
         final Optional<BuildSample> sample = givenIds.isEmpty() && givenFeed == null && !indexesEvents(pipelineUuid)
                 ? buildSample(ref)
                 : Optional.empty();
@@ -347,8 +347,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
             throw new ToolRefusal("Give either stream_ids (the sample) or feed, not both");
         }
         if (feed != null && indexesEvents(pipelineUuid)) {
-            // Decided by the user (2026-12-02): an index in a build holds the Events streams it was given, and only
-            // promotion makes a filter that goes on taking what arrives.
+            // An index in a build holds the Events streams it was given, and only promotion makes a filter that goes on
+            // taking what arrives.
             throw new ToolRefusal("An indexing pipeline in a build takes stream_ids only, not a feed: give the "
                                   + "Events streams to index (wait_for_processing lists those the events pipeline "
                                   + "wrote; stream_meta finds others), at most a page at a time. Events written "
@@ -362,7 +362,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                                   + "verdict is clean, then process. A change to its XSLT or converter since the "
                                   + "last clean step needs stepping again." + clean.said());
         }
-        // Not while check_events reports ok: false for the Events it would index (decided by the user, 2026-12-01).
+        // Not while check_events reports ok: false for the Events it would index.
         if (holdsProvider != null) {
             holdsProvider.get().heldRun(ref, streamIds).ifPresent(held -> {
                 throw new ToolRefusal(held);
@@ -379,10 +379,10 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         }
         final Map<String, Object> destination = agreements.elasticDestination(pipelineUuid).orElse(null);
         final List<ProcessorFilter> filters = filterWrites.filters(ref);
-        // A production Elasticsearch index is refused before anything is looked up, asked, made or processed: before,
-        // only a pipeline recorded as a copy was checked, and only against index docs outside the build (seen in a
-        // user's test: the build's copy of a promoted pipeline, under the same names, with an Elastic Index doc of the
-        // build's for the same index; the user was asked to drop the production index, and did).
+        // A production Elasticsearch index is refused before anything is looked up, asked, made or processed, whatever
+        // the pipeline and against every index doc, the build's own included: a build's copy of a promoted pipeline,
+        // under the same names, with an Elastic Index doc of the build's for the same index, would otherwise have the
+        // user asked to drop the production index.
         if (destination != null) {
             indexingRuns.refuseUnsafeIndex(pipeline, destination, filters.isEmpty() && newVersion(ref));
         }
@@ -422,10 +422,10 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         }
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("pipeline", pipeline.getName());
-        // Where the output goes first, after the pipeline: a form too long is cut from its last details (seen: the
-        // destination cut from a create_processor_filter form, the user asked to agree without it).
-        // Plain words for the user (seen in chat 163: the form told them to "have the agent create_feed
-        // test_feed=true"): what declining is for, not how the agent does it.
+        // Where the output goes first, after the pipeline: a form too long is cut from its last details (otherwise the
+        // destination could be cut from a create_processor_filter form, the user asked to agree without it).
+        // Plain words for the user (not "have the agent create_feed test_feed=true"): what declining is for, not how
+        // the agent does it.
         output.ifPresent(feedOut -> details.put("events go to", "test feed " + feedOut.name() + " in the build (to "
                                                                 + "use another name, decline and say which)"));
         testIndexes.forEach(test -> details.put("indexes into", "test index " + test.name() + " in the build, not "
@@ -451,8 +451,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         }
         String existingNote = null;
         // The sample's first run into an Elasticsearch index: one already holding documents stops it here, before
-        // anything is asked or processed (seen in testing: a data stream of the same name, found only by
-        // verify_index's counts after indexing).
+        // anything is asked or processed (otherwise a data stream of the same name is found only by verify_index's
+        // counts after indexing).
         if (destination != null && !streamIds.isEmpty() && filters.isEmpty()) {
             final Presence existing = indexingRuns.existingIndex(pipeline, destination);
             if (existing.holdsDocuments()) {
@@ -474,10 +474,10 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         if (existingNote != null) {
             details.put(ExistingIndexes.EXISTING_INDEX, existingNote);
         }
-        // Events indexed into an index this pipeline already wrote to: new Events streams are added while its
-        // indexing code is unchanged and none it indexed was superseded (decided by the user, 2026-12-02: a build's
-        // indexing takes stream ids only, so more Events come by further runs); otherwise the index starts fresh,
-        // dropped first (asked for by the user). The streams it indexed before were refused above (sampleScope).
+        // Events indexed into an index this pipeline already wrote to: new Events streams are added while its indexing
+        // code is unchanged and none it indexed was superseded (a build's indexing takes stream ids only, so more
+        // Events come by further runs); otherwise the index starts fresh, dropped first. The streams it indexed before
+        // were refused above (sampleScope).
         final DocRef lucene = indexingRuns.luceneIndex(pipelineUuid).orElse(null);
         boolean clear = false;
         if (!streamIds.isEmpty() && (destination != null || lucene != null) && !filters.isEmpty()) {
@@ -510,8 +510,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         if (approvals.reprocessRuns(pipelineUuid)) {
             return approved(call, context, run);
         }
-        // A pipeline that sends elsewhere (CEF to Kafka) or loads reference data: disabled (asked for by the user),
-        // so there is no approval form: enabling it in Stroom is the user's approval.
+        // A pipeline that sends elsewhere (CEF to Kafka) or loads reference data: disabled, so there is no approval
+        // form: enabling it in Stroom is the user's approval.
         recordCode(pipelineUuid);
         final ProcessorFilter created = filterWrites.createFilter(ref, expression, priority, scope.maxTasks(),
                 scope.minMs(), scope.maxMs(), false);
@@ -534,9 +534,9 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         }
     }
 
-    // The build's sample, or a feed's streams, through an events or indexing pipeline: processed once the user
-    // approves it (asked for by the user: filters made disabled were left for them to enable in Stroom, and in a
-    // build the agent asked them to, between its steps). Every such pipeline is in a build (managedPipeline).
+    // The build's sample, or a feed's streams, through an events or indexing pipeline: processed once the user approves
+    // it, rather than made disabled, which leaves it for the user to enable in Stroom and, in a build, has the agent
+    // ask them to between its steps. Every such pipeline is in a build (managedPipeline).
     private Map<String, Object> approved(final ToolCall call, final ToolCallContext context, final Run run) {
         final Map<String, Object> details = run.details();
         if (details.containsKey(IndexingRuns.ALREADY_INDEXED) && !ToolArgs.flag(call, INDEX_DROPPED_ARG)) {
@@ -548,8 +548,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         if (stillThere.isPresent()) {
             return plan.nextFor(context, run.ref(), stillThere.get());
         }
-        // The action on its first line, the form's message in Stroom AI's chat; what it reads on the next, shown in
-        // the chat above the form with the details (decided by the user 2026-12-17).
+        // The action on its first line, the form's message in Stroom AI's chat; what it reads on the next, shown in the
+        // chat above the form with the details.
         String summary = run.streamIds().isEmpty()
                 ? "Create processor filter and process the feed with '" + run.pipeline().getName() + "'\nProcess "
                   + run.common().get("scope") + "."
@@ -660,7 +660,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         final ProcessorFilterWrites.FeedBounds bounds = filterWrites.feedBounds(pipeline, feed, streamType, given,
                 until, createdBefore == null, zone);
         // With the source pipeline named (below), its Events are those meant, whatever feed they are in: no feed
-        // condition (asked for by the user).
+        // condition.
         final List<ExpressionItem> children = new ArrayList<>();
         if (source == null) {
             children.add(filterWrites.feedTerm(feed));
@@ -673,11 +673,11 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                 bounds.minMs(), bounds.maxMs());
     }
 
-    // A build's feed scope starting before the window of time its survey of the feed read (decided by the user,
-    // 2026-12-03; seen in eval case 142: the user asked for the latest 48 hours only, the survey read them, and the
-    // filter started a month earlier, translating 142 raw streams no one had surveyed). Its end may be later: streams
-    // arriving after the survey are the feed's later ones. A survey with no window (a spread over the feed's life)
-    // or a window open at its start refuses nothing.
+    // A build's feed scope starting before the window of time its survey of the feed read (otherwise, where the user
+    // asked for the latest 48 hours only and the survey read them, the filter could start a month earlier, translating
+    // 142 raw streams no one had surveyed). Its end may be later: streams arriving after the survey are the feed's
+    // later ones. A survey with no window (a spread over the feed's life) or a window open at its start refuses
+    // nothing.
     private void refuseBeforeSurvey(final DocRef pipeline,
                                     final String feed,
                                     final long fromMs,
@@ -701,8 +701,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                     e.getMessage()), e);
             return;
         }
-        // The build's sample is the only stored copy of its period's ends (review #19, 2026-12-04): its record's,
-        // where it has one; the survey's own window for a survey from before samples.
+        // The build's sample is the only stored copy of its period's ends: its record's, where it has one; the survey's
+        // own window for a survey from before samples.
         final Optional<SurveySamples.Kept> sample = buildRecords.surveySample(build, feed).map(SurveySamples.Kept::of);
         final SurveyWindow window = sample.map(SurveySamples.Kept::window).orElse(null);
         final Instant surveyedFrom = sample.isPresent()
@@ -758,8 +758,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
             // first.
             return Optional.of(new BuildSample(List.of(), only.getKey(), FeedSampling.iso(0), null, said));
         }
-        // A period spread over (more streams than the sample reads): exactly the streams sampled (decided by the
-        // user, 2026-12-04), not the feed over its ends, most of whose streams the survey never read.
+        // A period spread over (more streams than the sample reads): exactly the streams sampled, not the feed over its
+        // ends, most of whose streams the survey never read.
         if (SurveySamples.STREAMS.equals(kept.kind()) || SurveySamples.ALL.equals(kept.kind()) || kept.spread()) {
             if (kept.ids().isEmpty()) {
                 return Optional.empty();

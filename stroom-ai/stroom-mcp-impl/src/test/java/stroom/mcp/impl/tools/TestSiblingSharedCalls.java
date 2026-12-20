@@ -87,7 +87,7 @@ class TestSiblingSharedCalls {
 
     @Test
     void aGroupWhoseCommonModuleCallsTheTemplateFollowsIt() {
-        // Regression (2026-12-01): a source type group imports its common module alone (by doc ref, as the generator
+        // Regression: a source type group imports its common module alone (by doc ref, as the generator
         // writes it), which imports the library and calls its template in the group's part: warned "leaves it out".
         final String common = sheet("<xsl:import href=\"" + LIBRARY + "\"/><xsl:template name=\"pega_Meta\">"
                                     + "<xsl:call-template name=\"event-meta\"/></xsl:template>");
@@ -109,7 +109,7 @@ class TestSiblingSharedCalls {
 
     @Test
     void anXsltReachingTheLibraryThroughAnotherFollowsIt() {
-        // Regression (2026-12-01): imports a site library that imports the shared one and wraps its template.
+        // Regression: imports a site library that imports the shared one and wraps its template.
         final String hand = sheet("<xsl:import href=\"" + SITE_LIB + "\"/><xsl:template match=\"/\"><Events><Event>"
                                   + "<xsl:call-template name=\"site-wrapper\"/></Event></Events></xsl:template>");
 
@@ -118,7 +118,7 @@ class TestSiblingSharedCalls {
 
     @Test
     void theSameDocumentByAnotherHrefFollowsIt() {
-        // Regression (2026-12-01): the pipelines import it by name, this XSLT by doc ref: one document to Stroom's
+        // Regression: the pipelines import it by name, this XSLT by doc ref: one document to Stroom's
         // resolver, two strings to the old check.
         final String byRef = "uuid='u-meta', name='" + LIBRARY + "'";
         final String hand = sheet("<xsl:import href=\"" + byRef + "\"/><xsl:template match=\"/\"><Events><Event>"

@@ -32,10 +32,9 @@ import java.util.Optional;
 import java.util.Set;
 
 /// What a build's surveys counted of the fields that name the kind of event, over the records of the build's scope,
-/// beside the catalogue's own sample (decided by the user, 2026-12-09): the survey reads further into a stream than
-/// the catalogue does, so a kind of event rare where the catalogue reads and common past it (seen in external
-/// testing: a case audit logger with 117 records in the survey, 1 or 2 in the catalogue's sample) is told apart from
-/// one rare everywhere.
+/// beside the catalogue's own sample: the survey reads further into a stream than the catalogue does, so a kind of
+/// event rare where the catalogue reads and common past it (e.g. a case audit logger with 117 records in the survey,
+/// 1 or 2 in the catalogue's sample) is told apart from one rare everywhere.
 ///
 /// A value is **commoner in the survey** when the survey counted at least [#MIN_SURVEY_RECORDS] records of it and
 /// its records there, scaled to the sample's records (`survey × sample records ÷ survey records`), are at least
@@ -103,7 +102,7 @@ final class SurveyKindCounts {
     /// The naming pairs a survey kind's key signs its records by, each field as the records spell it
     /// ([KindValues#namingPart]): a kind key's pairs, a field inside the structured data a message field holds
     /// already named by the field and the key (`event.logger_name=x`, as a build of several source types signs its
-    /// records: seen in external testing, 2026-12-09).
+    /// records).
     ///
     /// @param signature A survey kind's key, or a shape's signature.
     /// @return Its naming pairs, field to value, in order; none for one without them.
@@ -123,8 +122,8 @@ final class SurveyKindCounts {
     }
 
     /// The fields the survey told the kinds of event apart by: those chosen (by the user or [KindFields]), and those
-    /// its shapes of the scope's records are signed by (seen in external testing, 2026-12-09: a build of several
-    /// source types keeps no kind field by name, its kinds told apart within each source type, yet its records are
+    /// its shapes of the scope's records are signed by (e.g. a build of several source types keeps no kind field by
+    /// name, its kinds told apart within each source type, yet its records are
     /// signed by their logger).
     ///
     /// @return The fields, as the records spell them.

@@ -89,7 +89,7 @@ class TestDashboardChanges {
     @Test
     void eachOperationReadsBackFromTheFormTheBrowserIsGiven() {
         // A proposal's action is checked again from its changes as the browser is given them, so each must read
-        // back as it was. Seen in testing: a selection filter didn't, so its Apply button was never shown.
+        // back as it was. A selection filter that didn't would never show its Apply button.
         final List<Change> changes = new ArrayList<>(DashboardChanges.parse(List.of(
                 Map.of("op", "group", "column", "EventType", "level", 1),
                 Map.of("op", "ungroup", "column", "UserId"),

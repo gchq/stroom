@@ -24,12 +24,12 @@ import java.util.List;
 import java.util.Set;
 
 /// Hints for a StroomQL query Stroom refused, for SQL habits StroomQL doesn't share: a clause after select (StroomQL
-/// puts every clause but show before it; Sonnet wrote where after select in eval case 72), order by (StroomQL's is sort
-/// by), a join line after another clause (join lines go straight after from), between with one value (Sonnet wrote
-/// `between "a,b"` in cases 72 and 73), and a function in sort by or having (case 75). Stroom's parser names only the
-/// token it stopped at, e.g. "Unexpected token GROUP after SELECT", "Syntax exception, expected AS" or "Unexpected
-/// token JOIN after WHERE" (seen with Haiku in eval cases 71 to 73, and Sonnet in 71). The query is read with Stroom's
-/// own tokeniser, so text in quotes never counts, and only the query's own clauses do, not a bracketed query's.
+/// puts every clause but show before it, e.g. where written after select), order by (StroomQL's is sort by), a join
+/// line after another clause (join lines go straight after from), between with one value (e.g. `between "a,b"`), and a
+/// function in sort by or having. Stroom's parser names only the token it stopped at, e.g. "Unexpected token GROUP
+/// after SELECT", "Syntax exception, expected AS" or "Unexpected token JOIN after WHERE". The query is read with
+/// Stroom's own tokeniser, so text in quotes never counts, and only the query's own clauses do, not a bracketed
+/// query's.
 final class StroomQlErrorHints {
 
     static final String CLAUSE_ORDER = " In StroomQL, every clause but show goes before select: from, join lines, "

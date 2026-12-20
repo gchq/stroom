@@ -66,7 +66,7 @@ class TestIndexSearches {
 
     @Test
     void aSearchIsDestroyedOnceReadAndOneCutShortSaysSo() {
-        // Seen: three whole-index scans carried on in Stroom after the survey stopped waiting for them.
+        // Otherwise whole-index scans carry on in Stroom after the survey stops waiting for them.
         Mockito.when(dashboardService.search(Mockito.any())).thenReturn(response(false, "12"));
 
         final Found found = ToolDeadline.run(Duration.ofSeconds(3), () ->
@@ -158,8 +158,8 @@ class TestIndexSearches {
 
     @Test
     void eachSearchIsToldToTheClientAsItRuns() {
-        // Asked for by the user: describe_document on an index ran for minutes with nothing to show what it was
-        // doing.
+        // describe_document on an index can run for minutes: each search is told to the client so it can show what
+        // is being done.
         Mockito.when(dashboardService.search(Mockito.any()))
                 .thenReturn(response(false, "1"))
                 .thenReturn(response(true, "1"));
@@ -182,7 +182,7 @@ class TestIndexSearches {
 
     @Test
     void aCountIsOneGroupedRowAndOneCutShortIsAFloor() {
-        // Seen: 32,000 documents counted as 100, the rows of a search stopped at its first page.
+        // Not the rows of a search stopped at its first page, which would count 32,000 documents as 100.
         final List<DashboardSearchRequest> sent = new ArrayList<>();
         Mockito.when(dashboardService.search(Mockito.any())).thenAnswer(invocation -> {
             sent.add(invocation.getArgument(0));

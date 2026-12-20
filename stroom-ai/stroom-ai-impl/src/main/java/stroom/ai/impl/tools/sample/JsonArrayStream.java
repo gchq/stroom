@@ -24,11 +24,11 @@ import java.util.function.BooleanSupplier;
 
 /// The events (top-level items) of a text that is one JSON array, read through from its start a character at a
 /// time, tracking only nesting and string and escape state (nothing is parsed), so an array of any size, on one line
-/// or many, can be sampled. An event's binary data is shortened, each run replaced by its placeholder ([BinaryText],
-/// 2026-12-03); an event still longer than the most kept is read through to its end without being held, and left
-/// out: no event kept is ever cut. Seen in user testing: an OpenWebUI audit stream whose every part was one
-/// newline-free JSON array, a read of a part's first 100,000 characters cut inside a `\\u` escape, and the sampling
-/// tools refused the cut text as "isn't valid JSON".
+/// or many, can be sampled. An event's binary data is shortened, each run replaced by its placeholder ([BinaryText]);
+/// an event still longer than the most kept is read through to its end without being held, and left out: no event
+/// kept is ever cut. An OpenWebUI audit stream can have every part as one newline-free JSON array, where a read of a
+/// part's first 100,000 characters would cut inside a `\\u` escape and the sampling tools would refuse the cut text
+/// as "isn't valid JSON".
 public final class JsonArrayStream {
 
     private static final int CHUNK = 64 * 1024;

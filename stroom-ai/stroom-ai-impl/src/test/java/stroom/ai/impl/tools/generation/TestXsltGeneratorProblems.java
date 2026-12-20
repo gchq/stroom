@@ -132,8 +132,8 @@ class TestXsltGeneratorProblems extends XsltRuns {
 
     @Test
     void aRuleAnEarlierRuleAlwaysTakesIsAProblem() {
-        // Seen: a draft's user_logon (action Login or Login Failed) kept above the agent's own user_login, which
-        // never wrote an event; the documentation said of it "none in the sample".
+        // A draft's user_logon (action Login or Login Failed) kept above the agent's own user_login leaves the latter
+        // never writing an event, and the documentation saying of it "none in the sample".
         final Map<String, Object> json = baseJson();
         json.put("events", List.of(
                 rule("user_logon", List.of(equalsCondition("event", "User"),
@@ -177,8 +177,8 @@ class TestXsltGeneratorProblems extends XsltRuns {
         assertThat(problems).contains("[bare] Event/EventDetail/TypeId is required by the schema; map it");
         assertThat(problems).anySatisfy(p -> assertThat(p).startsWith("[bare] Event/EventDetail needs one of "
                                                                       + "['Authenticate'"));
-        // Environment is the user's to say; when they don't know it, a placeholder keeps the build going (seen:
-        // Haiku stopped for good on this problem).
+        // Environment is the user's to say; when they don't know it, a placeholder keeps the build going (without
+        // one, a model can stop for good on this problem).
         final List<String> noEnvironment = generate(mapping(with("common", without(BASE,
                 "EventSource/System/Environment")))).problems();
         assertThat(noEnvironment).anySatisfy(p -> assertThat(p)
@@ -218,7 +218,7 @@ class TestXsltGeneratorProblems extends XsltRuns {
         final Map<String, Object> kind = rule("status", List.of(equalsCondition("action", "status")), json("""
                 [{"path": "EventDetail/TypeId", "field": "action"},
                  {"path": "EventDetail/Unknown/Data", "data_name": "action", "field": "action"}]"""));
-        // Haiku kept the draft's Unknown placeholder through a warning in 6 of 36 runs: now nothing is generated.
+        // A warning alone lets a model keep the draft's Unknown placeholder, so nothing is generated.
         final XsltGenerator.Generated result = generate(mapping(with("events", List.of(kind, otherRule()))));
         assertThat(result.ok()).isFalse();
         assertThat(result.problems().getFirst()).startsWith("[status] writes EventDetail/Unknown")
@@ -297,10 +297,10 @@ class TestXsltGeneratorProblems extends XsltRuns {
 
     @Test
     void eachUnmatchedRecordIsLoggedWithItsOwnNumber() throws SaxonApiException {
-        // Seen in testing: the number was read only for the records logged, but Stroom's split filter gives the
-        // next record's location on each call, so a later miss got an earlier record's number, then none at all
-        // once the unread locations ran over, and review_coverage found no misses in a 160 MB stream. Stood in for
-        // here by a record-no that counts its calls, as the queue of locations does.
+        // The number must not be read only for the records logged: Stroom's split filter gives the next record's
+        // location on each call, so a later miss would get an earlier record's number, then none at all once the
+        // unread locations ran over, and review_coverage would find no misses in a 160 MB stream. Stood in for here
+        // by a record-no that counts its calls, as the queue of locations does.
         final List<Object> rules = List.of(logonRule(LOGON));
         final String xslt = generate(mapping(with("events", rules, "unmatched", "warn"))).xslt();
         final String records = "<records xmlns=\"records:2\">"
@@ -401,8 +401,8 @@ class TestXsltGeneratorProblems extends XsltRuns {
 
     @Test
     void anXpathReadingAnExtractsNameAsAVariableIsAProblemNotAnUnreadName() {
-        // Seen: extracts chained with xpath "$kv", saved ok:true with only "extract names ['kv'], which nothing
-        // reads", then every record failed at stepping: "Variable kv has not been declared".
+        // Extracts chained with xpath "$kv" must not be saved ok:true with only "extract names ['kv'], which nothing
+        // reads", for every record then fails at stepping: "Variable kv has not been declared".
         final TranslationMapping chained = mapping(with("extract", json("""
                 [{"field": "msg", "regex": "^(.*)$", "names": ["kv"]},
                  {"xpath": "$kv", "regex": "src=(\\\\S+)", "names": ["src"]},
@@ -443,8 +443,8 @@ class TestXsltGeneratorProblems extends XsltRuns {
 
     @Test
     void anXpathFromTheDocumentRootIsRefusedAsItReadsEveryRecordsValueWhenProcessed() {
-        // Seen: //*:EventData/*:Data stepped clean, one record a document, then processing stopped on the whole
-        // stream: "A sequence of more than one item is not allowed as the first argument of fn:replace()".
+        // //*:EventData/*:Data steps clean, one record a document, yet processing stops on the whole stream: "A
+        // sequence of more than one item is not allowed as the first argument of fn:replace()".
         final List<Map<String, Object>> common = plus(BASE.subList(0, 5), json("""
                 {"path": "EventSource/User/Id", "xpath": "upper-case(//data[@name='user']/@value)"}"""));
         final TranslationMapping rooted = mapping(with("common", common));
@@ -486,8 +486,8 @@ class TestXsltGeneratorProblems extends XsltRuns {
 
     @Test
     void aValueNoElementMeansIsOfferedAsDataOfTheActionElement() {
-        // Seen in VS Code: the agent invented elements (Network/Protocol, Alert/AlertSeverity) for fields the schema
-        // has none for, was refused, and in the end left the events Unknown.
+        // Otherwise the agent invents elements (Network/Protocol, Alert/AlertSeverity) for fields the schema has none
+        // for, is refused, and in the end leaves the events Unknown.
         final List<Map<String, Object>> traffic = new ArrayList<>(json("""
                 [{"path": "EventDetail/TypeId", "value": "Traffic"},
                  {"path": "EventDetail/Network/Permit/Source/Device/IPAddress", "field": "ip"},
@@ -543,8 +543,8 @@ class TestXsltGeneratorProblems extends XsltRuns {
 
     @Test
     void aTimeTheDraftPutToTheAgentIsRefusedUntilItChooses() {
-        // Asked for by the user: seen in the agent eval, Haiku kept the draft's first time (a session's start, not
-        // its end) without saying it had chosen at all, twice in six runs.
+        // Otherwise a model can keep the draft's first time (a session's start, not its end) without saying it has
+        // chosen at all.
         final List<Object> fields = List.of((Object) json("""
                 {"path": "EventTime/TimeCreated", "field": "start", "time_format": "yyyy-MM-dd'T'HH:mm:ssX",
                  "choose_from": ["start", "end"]}"""));
@@ -557,8 +557,8 @@ class TestXsltGeneratorProblems extends XsltRuns {
     @ParameterizedTest
     @MethodSource("functionCalls")
     void aFunctionCallIsNotTakenAsAField(final String entry, final String message) {
-        // Seen (Gemma 4 31B, VS Code): every field an extract() call, written into the XSLT as XPath, and each step
-        // failed to compile until the agent gave up.
+        // Otherwise a model can make every field an extract() call, written into the XSLT as XPath, and each step
+        // fails to compile until the agent gives up.
         final List<Object> fields = List.of((Object) json(entry));
         assertThatThrownBy(() -> mapping(with("events", List.of(rule("logon", List.of(), fields)))))
                 .isInstanceOf(MappingValidationException.class)

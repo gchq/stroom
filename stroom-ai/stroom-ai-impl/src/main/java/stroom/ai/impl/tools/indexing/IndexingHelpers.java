@@ -80,12 +80,12 @@ public final class IndexingHelpers {
         // Static only.
     }
 
-    /// The plan with each field whose source can hold several values in one event (a repeatable element on its
-    /// path, by the event-logging schema: Data, say) marked multiple, so the indexing XSLT writes them all. Seen
-    /// (asked about by the user): written with value-of, two ports were indexed as the one number "80 443", two
-    /// tags as "a b". A union of paths (`EventSource/User/Id | EventDetail/Authenticate/User/Id`) is marked too:
-    /// one event can name a value in each (asked for by the user: one field of every user an event names). Unmarked
-    /// when the schema can't be read: the fields are then written as single values, as before.
+    /// The plan with each field whose source can hold several values in one event (a repeatable element on its path, by
+    /// the event-logging schema: Data, say) marked multiple, so the indexing XSLT writes them all. Written with
+    /// value-of, two ports would be indexed as the one number "80 443", two tags as "a b". A union of paths
+    /// (`EventSource/User/Id | EventDetail/Authenticate/User/Id`) is marked too: one event can name a value in each
+    /// (one field of every user an event names). Unmarked when the schema can't be read: the fields are then written as
+    /// single values.
     ///
     /// @param plan   A plan.
     /// @param schema The event-logging schema the Events follow, or null if it can't be read.
@@ -128,9 +128,9 @@ public final class IndexingHelpers {
         return planGiven(given, null, kept, drafted, indexNames);
     }
 
-    /// As [#planGiven(FieldPlan, FieldPlan, Map, List)], with the build's latest plan for the index first after the
-    /// one given: a plan amended since the indexing XSLT was saved (draft_index_mapping changes=) is the build's
-    /// decision, never lost behind the plan kept with the XSLT (decided by the user, 2026-12-01).
+    /// As [#planGiven(FieldPlan, FieldPlan, Map, List)], with the build's latest plan for the index first after the one
+    /// given: a plan amended since the indexing XSLT was saved (draft_index_mapping changes=) is the build's decision,
+    /// never lost behind the plan kept with the XSLT.
     ///
     /// @param given      The plan given, or null.
     /// @param latest     The build's latest plan for the index, or null.
@@ -211,9 +211,9 @@ public final class IndexingHelpers {
         return unmapped.stream().limit(40).toList();
     }
 
-    /// The planned fields no event of the sample fills: their source is a path the Events never have (seen: an
-    /// agent's user.target.name from EventDetail/*/User/Name, which the translation never writes, documented as
-    /// "not in the sample"). The ids, and fields a shared template writes, are left out.
+    /// The planned fields no event of the sample fills: their source is a path the Events never have (e.g. an agent's
+    /// user.target.name from EventDetail/*/User/Name, which the translation never writes, otherwise documented as "not
+    /// in the sample"). The ids, and fields a shared template writes, are left out.
     ///
     /// @param plan      A plan.
     /// @param populated The % of events each path (and each named Data entry) is populated in.
@@ -234,11 +234,11 @@ public final class IndexingHelpers {
         return out;
     }
 
-    /// The planned fields whose source doesn't read a Data entry as the Events hold it: a path ending at a Data
-    /// element (whose value is its `Value` attribute, so the path reads nothing), and a named Data entry read at some
-    /// of the places the Events hold it but not all (seen in an eval: `EventDetail/*/Data[@Name='nat_ip']/@Value`
-    /// read the Authenticate events' entries, not the Network ones' a level deeper, under `Network/Permit`, and
-    /// every document of a Network event left the field empty, though the plan raised nothing).
+    /// The planned fields whose source doesn't read a Data entry as the Events hold it: a path ending at a Data element
+    /// (whose value is its `Value` attribute, so the path reads nothing), and a named Data entry read at some of the
+    /// places the Events hold it but not all (e.g. `EventDetail/*/Data[@Name='nat_ip']/@Value` reads the Authenticate
+    /// events' entries, not the Network ones' a level deeper, under `Network/Permit`, and every document of a Network
+    /// event leaves the field empty, though the plan raises nothing).
     ///
     /// A nested Data entry (one in a Data holding Data, [NestedData]) is told apart by its whole chain of Data: the
     /// same name in another nested Data is another entry, and a source naming one position reads the pooled entry.
@@ -412,10 +412,9 @@ public final class IndexingHelpers {
                + "template for '" + written + "' would be for an index Stroom doesn't search.";
     }
 
-    /// The index template's name, and the index name its pattern is made from, for a pipeline's indexName: values
-    /// it is built from (`{_suffix}`) are wildcards in the pattern and left out of the name. Seen: a literal
-    /// pattern 'ecs-windows{_suffix}v1*' that matched no index, the self-check passing it, the commit button
-    /// dropped.
+    /// The index template's name, and the index name its pattern is made from, for a pipeline's indexName: values it is
+    /// built from (`{_suffix}`) are wildcards in the pattern and left out of the name. Otherwise a literal pattern
+    /// 'ecs-windows{_suffix}v1*' matches no index, the self-check passing it, the commit button dropped.
     ///
     /// @param index The pipeline's indexName.
     /// @return The template's name and the pattern's index name.
@@ -461,10 +460,9 @@ public final class IndexingHelpers {
                + "list a field that was only just indexed). Then call again.";
     }
 
-    /// A needs_components reply while the example is composed of component templates not given (asked for by the
-    /// user): the fields an index template maps are those of it and every component together, and the tools don't
-    /// read Elasticsearch, so they can't see them otherwise. Elastic's ecs@mappings is known here; those the user
-    /// can't give (without) are let go.
+    /// A needs_components reply while the example is composed of component templates not given: the fields an index
+    /// template maps are those of it and every component together, and the tools don't read Elasticsearch, so they
+    /// can't see them otherwise. Elastic's ecs@mappings is known here; those the user can't give (without) are let go.
     ///
     /// @param example    The example template's body.
     /// @param components The component templates given, by name.
@@ -475,9 +473,9 @@ public final class IndexingHelpers {
                                                        final Map<String, ?> components,
                                                        final List<String> without) {
         final List<String> composedOf = JsonValues.strings(example.get("composed_of"));
-        // Seen in testing: a proposed template composed ecs@settings, which Elasticsearch doesn't have (ecs@mappings
-        // is its only ECS component template), let go as one the user couldn't give. Only its content, given,
-        // shows it exists.
+        // A proposed template may compose ecs@settings, which Elasticsearch doesn't have (ecs@mappings is its only ECS
+        // component template), and would be let go as one the user couldn't give. Only its content, given, shows it
+        // exists.
         final List<String> unknown = composedOf.stream()
                 .filter(n -> ToolText.lower(n).startsWith("ecs@") && !EcsSchema.COMPONENT.equals(n)
                              && !components.containsKey(n))
@@ -495,8 +493,8 @@ public final class IndexingHelpers {
         if (missing.isEmpty()) {
             return null;
         }
-        // One request per name: GET _component_template takes a single name or wildcard, not a list (seen in
-        // testing: a comma-separated list found nothing).
+        // One request per name: GET _component_template takes a single name or wildcard, not a list (a comma-separated
+        // list finds nothing).
         final String requests = String.join("\n", missing.stream().map(n -> "GET _component_template/" + n).toList());
         final Map<String, Object> reply = new LinkedHashMap<>();
         reply.put("status", "needs_components");
@@ -531,11 +529,10 @@ public final class IndexingHelpers {
                           + "again with component_templates.");
     }
 
-    /// Whether a template built from the user's example leaves the ECS fields to ecs@mappings, with dynamic mapping
-    /// on so it maps them: when the example references it (asked for by the user: ecs@mappings only when the user
-    /// opts for ECS field mapping, by the ECS convention or an example that composes it). Seen in testing: a
-    /// PascalCase example (User.Id), drafted with the ECS profile picking its paths, got ecs@mappings and dynamic
-    /// mapping for @timestamp.
+    /// Whether a template built from the user's example leaves the ECS fields to ecs@mappings, with dynamic mapping on
+    /// so it maps them: when the example references it (ecs@mappings only when the user opts for ECS field mapping, by
+    /// the ECS convention or an example that composes it). Otherwise a PascalCase example (User.Id), drafted with the
+    /// ECS profile picking its paths, would get ecs@mappings and dynamic mapping for @timestamp.
     ///
     /// @param example The example template's body.
     /// @return True if it composes ecs@mappings.
@@ -543,9 +540,9 @@ public final class IndexingHelpers {
         return JsonValues.strings(example.get("composed_of")).contains(EcsSchema.COMPONENT);
     }
 
-    /// What the index being replaced wrote that the draft doesn't. Seen in VS Code: asked to make an indexing
-    /// pipeline write ECS, the agent compared its draft with the old XSLT by reading describe_document's output
-    /// from a file its client spilled it to, and its model fell into a loop.
+    /// What the index being replaced wrote that the draft doesn't. Without it, an agent asked to make an indexing
+    /// pipeline write ECS compares its draft with the old XSLT by reading describe_document's output from a file its
+    /// client spilled it to, and its model can fall into a loop.
     ///
     /// @param xsltName    The old indexing XSLT's name.
     /// @param description Its description (which may keep its plan).

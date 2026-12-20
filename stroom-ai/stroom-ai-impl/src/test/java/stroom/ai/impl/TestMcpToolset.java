@@ -118,8 +118,8 @@ class TestMcpToolset {
 
     @Test
     void eachCallSaysWhichModelIsCalling() {
-        // So the server can record the model (e.g. in a version history) rather than relying on the model to say:
-        // seen, Qwen 3.8 saying it was claude-opus-4-5.
+        // So the server can record the model (e.g. in a version history) rather than relying on the model to say,
+        // which it can get wrong (e.g. an open-weights model saying it was claude-opus-4-5).
         final McpToolset withModel = new McpToolset(List.of(connection), List.of(), true,
                 " Qwen/Qwen3.8-Flash-Next-FP8 ");
         final ArgumentCaptor<CallToolRequest> request = ArgumentCaptor.forClass(CallToolRequest.class);

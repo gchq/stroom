@@ -24,8 +24,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A feed's shared documents are named `<feed> - <What>` (external test note 2, 2026-12-01: they were named
-/// `<feed> helpers`, `<feed> source types`, `<source> source notes` beside `<feed> - Survey`).
+/// A feed's shared documents are named `<feed> - <What>` (not `<feed> helpers`, `<feed> source types`,
+/// `<source> source notes` beside `<feed> - Survey`).
 class TestFeedDocNames {
 
     private static final String FEED = "ACME-DOOR";
@@ -66,7 +66,7 @@ class TestFeedDocNames {
 
     @Test
     void aReferenceDocWhoseTitleEndsAsAnotherKindIsNotThatKind() {
-        // Probe 2026-12-01: a reference's title is free text, so its name can end as the notes' or registry's does.
+        // A reference's title is free text, so its name can end as the notes' or registry's does.
         final String notesLike = FeedDocNames.reference(FEED, "Vendor - Source notes");
         final String registryLike = FeedDocNames.reference(FEED, FeedDocNames.SOURCE_TYPES);
 

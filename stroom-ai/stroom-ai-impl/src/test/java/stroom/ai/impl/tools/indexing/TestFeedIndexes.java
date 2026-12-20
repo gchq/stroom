@@ -142,7 +142,7 @@ class TestFeedIndexes {
 
     @Test
     void aRegistryKeyedByOutputFeedIsReadAndRecordedByIndexName() {
-        // As kept before 2026-11-14: one index per output feed, under the feed's name.
+        // As kept in the older form: one index per output feed, under the feed's name.
         final Map<String, Object> registry = registry();
         final Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("index", INDEX);
@@ -279,8 +279,8 @@ class TestFeedIndexes {
 
     @Test
     void aConstantOfTheSameValueIsNoClashWhateverItsDescription() {
-        // Seen 2026-11-28: a later build re-wording a constant's description was a meaning clash, and the field the
-        // recommended answer (same meaning) made had no value.
+        // A later build re-wording a constant's description must not be a meaning clash, or the field the recommended
+        // answer (same meaning) makes has no value.
         for (final String backend : List.of(FieldPlan.LUCENE, FieldPlan.ELASTICSEARCH)) {
             final Map<String, Object> entry = recordedWithConstant(backend, "ACME", "The organisation.");
             final FieldPlan later = plan(backend, INDEX, field("EventTime", "date", "EventTime/TimeCreated"),
@@ -311,8 +311,8 @@ class TestFeedIndexes {
 
     @Test
     void aConstantsNewValueOnElasticsearchIsANewIndexVersionOrTheOldValue() {
-        // Elasticsearch refuses a constant_keyword's new value in an index that has one (tested on 9.5,
-        // 2026-11-28: "Cannot update parameter [value]"), and documents carrying another value.
+        // Elasticsearch refuses a constant_keyword's new value in an index that has one (as of 9.5: "Cannot update
+        // parameter [value]"), and documents carrying another value.
         final Map<String, Object> entry = recordedWithConstant(FieldPlan.ELASTICSEARCH, "ACME", "The organisation.");
         final FieldPlan later = plan(FieldPlan.ELASTICSEARCH, INDEX, field("EventTime", "date",
                 "EventTime/TimeCreated"), PlannedField.constant("Org", "ACME Pty Ltd", "The organisation."));

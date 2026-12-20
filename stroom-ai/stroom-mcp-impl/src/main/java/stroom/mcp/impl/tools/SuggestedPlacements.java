@@ -38,13 +38,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/// The placements applied for the agent after its own proposals (decided by the user 2026-12-19): the focused look's
-/// for fields not yet accounted for ([FocusedLooks]) and the review's confident moves into typed elements
-/// ([FocusedJudge]). Raised as advice, the agent seldom acted on them; applied, the group changes of eval case 176
-/// were placed in every run (6 of 6, against 1 of 6 raised or left to the agent). Each placement is a change of its
-/// own, so that one the check refuses holds back no other. A placement into an element that
-/// takes set values (true or false, a listed value) with no value map gets one asked of a side call, and is left out
-/// without one: placed unmapped, a field's values aren't the element's, and nothing is written (eval case 170).
+/// The placements applied for the agent after its own proposals: the focused look's for fields not yet accounted for
+/// ([FocusedLooks]) and the review's confident moves into typed elements ([FocusedJudge]). Raised as advice, the agent
+/// seldom acts on them; applied, they are placed every time. Each placement is a change of its own, so that one the
+/// check refuses holds back no other. A placement into an element that takes set values (true or false, a listed
+/// value) with no value map gets one asked of a side call, and is left out without one: placed unmapped, a field's
+/// values aren't the element's, and nothing is written.
 final class SuggestedPlacements {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SuggestedPlacements.class);
@@ -56,7 +55,7 @@ final class SuggestedPlacements {
     private static final String DEFAULT = "default";
     private static final String VALUE = Placement.VALUE;
     private static final String TRUE_OR_FALSE = "true or false";
-    /// The most placements put to the user to check for a set of event types (decided by the user 2026-12-20).
+    /// The most placements put to the user to check for a set of event types.
     static final int MOST_TO_CHECK_A_SET = 5;
     // The most event types a set put to the user holds.
     private static final int SET_SIZE = 10;
@@ -82,9 +81,9 @@ final class SuggestedPlacements {
         return vetted(sideCalls, build, catalogue, check, schema).applied();
     }
 
-    /// The suggestions, vetted (decided by the user 2026-12-20): the look's placements the review didn't reach on
-    /// its own are put to a side call, which keeps each, puts it to the user, or rejects it; at most
-    /// [#MOST_TO_CHECK_A_SET] a set of event types put to the user, the rest applied.
+    /// The suggestions, vetted: the look's placements the review didn't reach on its own are put to a side call, which
+    /// keeps each, puts it to the user, or rejects it; at most [#MOST_TO_CHECK_A_SET] a set of event types put to the
+    /// user, the rest applied.
     ///
     /// @param sideCalls The session's side calls.
     /// @param build     The build, scoping the side calls' answers kept.
@@ -119,8 +118,7 @@ final class SuggestedPlacements {
                 applied.add(one);
             }
         }
-        // Past the cap, applied as they were before vetting (decided by the user
-        // 2026-12-20: at most 5 a set, the rest treated as unflagged).
+        // Past the cap (at most 5 a set), applied unvetted, treated as unflagged.
         final long open = catalogue.eventTypes().stream().filter(type -> !type.confirmed()).count();
         final int most = MOST_TO_CHECK_A_SET * (int) Math.max(1, (open + SET_SIZE - 1) / SET_SIZE);
         final List<Doubted> shown = List.copyOf(toCheck.subList(0, Math.min(most, toCheck.size())));
@@ -166,8 +164,8 @@ final class SuggestedPlacements {
             if (detail == null) {
                 return;
             }
-            // Never over a path the type writes (seen in the synthetic placement eval 2026-12-20: the review's
-            // OBJECTID -> After/Object/Id replaced the agent's own EBELN there, a path taking one placement).
+            // Never over a path the type writes (e.g. the review's OBJECTID -> After/Object/Id would replace the
+            // agent's own EBELN there, a path taking one placement).
             final Set<String> written = new HashSet<>();
             type.placements().forEach(placement -> written.add(String.valueOf(placement.entry().get("path"))));
             // One a path: the look's first, then the review's moves, then its fixed values.
@@ -197,8 +195,8 @@ final class SuggestedPlacements {
         return out;
     }
 
-    // Where a placement came from, for tuning the low-confidence flags (decided by the user 2026-12-20): the look,
-    // the review, both at its path, or both at different paths (each said), or the review's fixed value.
+    // Where a placement came from, for tuning the low-confidence flags: the look, the review, both at its path, or both
+    // at different paths (each said), or the review's fixed value.
     static String origin(final Map<String, Object> placement,
                          final Map<String, String> byLook,
                          final Map<String, String> byReview) {
@@ -258,8 +256,8 @@ final class SuggestedPlacements {
     }
 
     // Whether the placement can be applied: its element takes any value, or it has a map covering every value its
-    // field holds in the type's records, its own or one a side call gives (put on the placement). Seen in eval case
-    // 170 (2026-12-19): the look's {"Success": true} applied, the records' "Partial Success" written with no outcome.
+    // field holds in the type's records, its own or one a side call gives (put on the placement). Otherwise the look's
+    // {"Success": true} applied would write the records' "Partial Success" with no outcome.
     private static boolean mapped(final ModelSideCalls sideCalls,
                                   final String build,
                                   final String typeId,
@@ -462,7 +460,7 @@ final class SuggestedPlacements {
     /// @param suggested The suggestion.
     /// @param why       Why, in the side call's words.
     /// @param required  True where it alone fills an element the schema requires, so it is applied and still put to
-    ///                  the user (chat 247, 2026-12-20: left as Data, every event of its type would be invalid).
+    ///                  the user (left as Data, every event of its type would be invalid).
     record Doubted(Suggested suggested, String why, boolean required) {
 
     }

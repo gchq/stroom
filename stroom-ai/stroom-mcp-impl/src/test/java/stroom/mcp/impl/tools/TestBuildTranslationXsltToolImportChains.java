@@ -42,12 +42,11 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// A source type group's build read over its import chain (regressions, 2026-12-01: external test note 1 and eval
-/// case 143). The group's XSLT imports its feed's common module alone and calls the module's part; the module imports
-/// the site's library and calls its template. The checks read only the group's own XSLT, so a group whose common
-/// module calls the siblings' Meta template was told to add a shared call for it; and where an AGENTS doc requires
-/// the library, every save was refused for not importing it, even after the agent took the shared entry out again
-/// (the module, saved before the refusal, still imports it).
+/// A source type group's build read over its import chain. The group's XSLT imports its feed's common module alone and
+/// calls the module's part; the module imports the site's library and calls its template. The checks read only the
+/// group's own XSLT, so a group whose common module calls the siblings' Meta template was told to add a shared call for
+/// it; and where an AGENTS doc requires the library, every save was refused for not importing it, even after the agent
+/// took the shared entry out again (the module, saved before the refusal, still imports it).
 class TestBuildTranslationXsltToolImportChains {
 
     private static final String BUILD = "pega-v1";
@@ -132,8 +131,8 @@ class TestBuildTranslationXsltToolImportChains {
 
     @Test
     void aGroupThatAddedTheRequiredImportsCallAndTookItOutAgainStillSaves() {
-        // Eval case 143 on Sonnet: once a shared call of the required library had been added (the common module
-        // saved importing it), every build was refused, the same refusal with "shared": [] and with no changes.
+        // Once a shared call of the required library has been added (the common module saved importing it), a build
+        // must not be refused every time, with the same refusal for "shared": [] and for no changes.
         requireMeta();
         final Map<String, Object> added = security();
         added.put("shared", List.of(Map.of("href", META_NAME, "template", "event-meta", "at", "Meta")));

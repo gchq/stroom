@@ -47,7 +47,7 @@ class TestIndexingRuns {
     @ParameterizedTest
     @MethodSource("refusals")
     void anIndexElasticsearchRefusedEveryWriteToIsNotDropped(final String marker, final boolean dropped) {
-        // Seen in testing: a 403, the index dropped first all the same, and the account, unable to create it,
+        // On a 403 the index must not be dropped first all the same, as the account, unable to create it, is
         // refused again.
         final ProcessorFilter filter = w.idFilter("ix", 3, 6);
         w.output(6, 60, "Error", "ix", 3);

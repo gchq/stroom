@@ -153,8 +153,8 @@ class TestTimelineDashboards {
 
     @Test
     void anotherBuildsDocumentsOfTheNameAreLeftAndTheNewOnesNumbered() {
-        // The headless round of 2026-11-30: a second build of the same period replaced the first's documents, so its
-        // dashboard redrew with the second's layout.
+        // A second build of the same period replaces the first's documents, so its dashboard redraws with the second's
+        // layout.
         final DocRef otherBuilds = new DocRef(DataConnectionDoc.TYPE, "dc-other", NAME);
         Mockito.when(documentAccess.canEdit(Mockito.any())).thenReturn(true);
         Mockito.when(documentAccess.children(FOLDER)).thenReturn(List.of(
@@ -228,7 +228,7 @@ class TestTimelineDashboards {
 
     @Test
     void aTableAnOlderStroomWroteIsNeverWrittenUnderTheNewColumns() {
-        // Offered before the levels were renamed (2026-11-29) and clicked after: its spans.csv still names the theme
+        // Offered before the levels were renamed and clicked after: its spans.csv still names the theme
         // activity, so writing it under this Stroom's columns would break the Data Connection's dashboards.
         final String older = CSV.replace(",theme,theme_label,", ",activity,activity_label,");
         new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(SPANS), older, null);
@@ -257,7 +257,7 @@ class TestTimelineDashboards {
 
     @Test
     void theLevelsAreWrittenDownToTheDetailChosen() {
-        // Decided by the user 2026-11-30: the detail is fixed when the dashboard is built, its Data Connection
+        // The detail is fixed when the dashboard is built, its Data Connection
         // holding the levels down to it (the tasks: the themes and the tasks).
         final String levels = "id,level,parent,start,end\r\n"
                               + "a1,1,,2026-11-10T09:00:00Z,2026-11-10T10:00:00Z\r\n"

@@ -36,9 +36,9 @@ public final class EventMeaning {
     }
 
     /// The outcome and Action checked against the action element: the parts it has no element for, and an Action the
-    /// schema's enumeration doesn't hold. Seen in chat 163: Alert given an outcome and an Action, which the user
-    /// confirmed, and the draft then failed on; in the agent eval (cases 60 and 65), "Add member to role" confirmed as
-    /// an Authorise Action, which takes only Request or Modify.
+    /// schema's enumeration doesn't hold. Otherwise Alert is given an outcome and an Action, which the user confirms
+    /// and the draft then fails on, or "Add member to role" is confirmed as an Authorise Action, which takes only
+    /// Request or Modify.
     ///
     /// @param schema  The event-logging schema.
     /// @param label   What the problems name it by, e.g. `event logon` or `event type Update-Password`.
@@ -77,8 +77,8 @@ public final class EventMeaning {
     }
 
     /// Whether an Action given would be left out, as the action element has no Action (View, Send, Create, Move...):
-    /// what to say of it. Chat 211: proposals giving the kind's name as an Action (View, Send) were refused with "has
-    /// no Action, so leave action out", every such proposal of a call with them; the catalogue drops it instead.
+    /// what to say of it. Proposals giving the kind's name as an Action (View, Send) would otherwise be refused with
+    /// "has no Action, so leave action out", every such proposal of a call with them; the catalogue drops it instead.
     ///
     /// @param schema The event-logging schema.
     /// @param detail Its event detail, e.g. `View`.
@@ -97,8 +97,8 @@ public final class EventMeaning {
         return element + " has no Action" + ownElement(schema, own, action);
     }
 
-    // An Action that names an action element of its own (Move, Delete, Copy), said to be one. Seen in eval case 56
-    // (2026-11-20): Update with the action Move, told only to leave action out, kept as Update.
+    // An Action that names an action element of its own (Move, Delete, Copy), said to be one (otherwise Update with the
+    // action Move, told only to leave action out, is kept as Update).
     private static String ownElement(final EventSchema schema, final String detail, final String action) {
         final String stripped = action.strip();
         if (stripped.isEmpty()) {
@@ -112,8 +112,8 @@ public final class EventMeaning {
                + "the records are";
     }
 
-    // A refused Action that names an action element of its own, said to be one, as a note only (eval cases 133 and
-    // 135, Haiku 2026-12-01: an account created written as Authorise with the Action Create).
+    // A refused Action that names an action element of its own, said to be one, as a note only (e.g. an account created
+    // written as Authorise with the Action Create).
     private static String namesElement(final EventSchema schema, final String detail, final String action) {
         final String element = new FieldNameNotes(schema).otherActions(detail).get(action.strip()
                 .toLowerCase(Locale.ROOT));

@@ -64,8 +64,8 @@ class TestConsent {
 
     @Test
     void aTypedAnswerAcceptsAProposalWhenItSaysYesOrAsksForItAsProposed() {
-        // Eval case 109 on Haiku (2026-12-09): a client showing no buttons, the user typed their acceptance of the
-        // proposed timeline roles three ways, each taken for role changes, and the roles were asked again and again.
+        // A client showing no buttons: the user typing their acceptance of the proposed timeline roles three ways must
+        // not have each taken for role changes and the roles asked again and again.
         assertThat(Consent.acceptsAsProposed("As proposed in the table above.")).isTrue();
         assertThat(Consent.acceptsAsProposed("Use the timeline roles proposed in the table above.")).isTrue();
         assertThat(Consent.acceptsAsProposed("as proposed")).isTrue();
@@ -88,7 +88,7 @@ class TestConsent {
 
     @Test
     void aTypedAnswerAcceptsAsItIsOnlyWhenItSaysYesAndAsksForNothingElse() {
-        // Eval case 150 on Haiku (2026-12-05): an acceptance typed in a form was taken for amendments.
+        // An acceptance typed in a form must not be taken for amendments.
         assertThat(Consent.acceptsAsIs("Accept all 2 event types as they are. Timeline roles are left for the "
                                        + "timeline to judge; nothing I know settles them.")).isTrue();
         assertThat(Consent.acceptsAsIs("yes")).isTrue();
@@ -158,8 +158,7 @@ class TestConsent {
                 .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
         consent.require(CALL, context, confirmation());
 
-        // The details shown in the chat right above the form, the form's message the one-line action (decided by the
-        // user 2026-12-17).
+        // The details shown in the chat right above the form, the form's message the one-line action.
         Mockito.verify(elicitations, Mockito.times(2)).showTable(Mockito.eq(7), Mockito.eq("create_feed"),
                 Mockito.startsWith("call-1" + UserQuestions.FORM_SEPARATOR + "details-"),
                 Mockito.eq("- **Feed name:** A"));
@@ -193,8 +192,8 @@ class TestConsent {
                 .hasMessageMatching("No answer yet to: Create feed X\\..*call create_feed again.*");
     }
 
-    // Decided by the user 2026-12-08: the catalogue's timeline roles asked in a form of their own, the choice its only
-    // field, with no yes or no beside it.
+    // The catalogue's timeline roles asked in a form of their own, the choice its only field, with no yes or no beside
+    // it.
     @Test
     void aConfirmationAskingOnlyAQuestionHasNoYesOrNoField() {
         final Consent.Request request = Consent.Request.confirmation("catalogue_event_types",
@@ -216,8 +215,8 @@ class TestConsent {
                 .hasMessageContaining("did not agree");
     }
 
-    // Decided by the user 2026-12-07: a summary too long for a heading is said whole in the message, its field a short
-    // prompt, not the summary cut off; and 2026-12-17: every yes or no field so, never repeating the message.
+    // A summary too long for a heading is said whole in the message, its field a short prompt, not the summary cut off;
+    // and every yes or no field so, never repeating the message.
     @Test
     void aSummaryTooLongForAHeadingHasAShortPrompt() {
         final String summary = "Save the mapping rebuilt from XSLT 'Acme-VPN-V1.0' (mappings), and the XSLT "
@@ -255,7 +254,7 @@ class TestConsent {
 
     @Test
     void anApprovalOffersAChoiceTickedToStartThatTheUserCanUntick() {
-        // Decided by the user (2026-11-17): promotion's tidy-up is a choice in its approval, on by default.
+        // Promotion's tidy-up is a choice in its approval, on by default.
         final Consent.Request approval = Consent.Request.approval("promote_build", "Promote build 'bb'",
                 Map.of("layout", "3 document(s)")).withOption("tidy_up", "Tidy up", true);
         final Questions ticked = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
@@ -311,7 +310,7 @@ class TestConsent {
         assertThat(field.get("default")).isEqualTo("FIREWALL-EDGE-V1.0");
         assertThat(field.containsKey("examples")).isFalse();
         assertThat(field.get("title")).isEqualTo("Feed name");
-        // Short, not repeating the proposal the field is filled with (decided by the user 2026-12-17).
+        // Short, not repeating the proposal the field is filled with.
         assertThat(field.get("description")).isEqualTo(Consent.PROPOSAL_STANDS);
         assertThat(consent.edited(context, "name", "FIREWALL-EDGE-V1.0")).isEqualTo("ACME-FW-V1.0");
         assertThat(consent.changes(context)).isEqualTo(Map.of("name",
@@ -333,7 +332,7 @@ class TestConsent {
 
     @Test
     void aSuggestedAnswerIsOfferedToChooseAndTheUserMayTypeTheirOwn() {
-        // Seen in chat 182: the catalogue's acceptance a filled box, not a way to accept.
+        // The catalogue's acceptance is a way to accept, not a filled box.
         final Consent.Request request = Consent.Request.confirmation("catalogue_event_types",
                 "Accept all 2 event types, or type your amendments", Map.of("event types", "two")).withSuggested(
                 "amendments", "Your answer", "Accept all 2 event types");
@@ -348,8 +347,8 @@ class TestConsent {
         assertThat(field.get("type")).isEqualTo("string");
         assertThat(field.get("title")).isEqualTo("Your answer");
         assertThat(String.valueOf(field.get("description"))).doesNotContain("Accept all 2 event types", "Decline");
-        // Offered as an answer to choose (a button in Stroom AI's chat), chosen to start, not filling the box; the
-        // box shown by the last option (2026-12-18).
+        // Offered as an answer to choose (a button in Stroom AI's chat), chosen to start, not filling the box; the box
+        // shown by the last option.
         assertThat(field.get("examples")).isNull();
         assertThat(field.get("default")).isEqualTo("Accept all 2 event types");
         // Chosen, it is the proposal: nothing changed.
@@ -378,8 +377,8 @@ class TestConsent {
                 null)).context(), request)).hasMessageContaining("did not agree");
     }
 
-    // Decided by the user 2026-12-08: the catalogue's timeline roles question as buttons with a box under them, as
-    // Stroom AI's chat shows a form whose every field suggests its answers.
+    // The catalogue's timeline roles question as buttons with a box under them, as Stroom AI's chat shows a form whose
+    // every field suggests its answers.
     @Test
     @SuppressWarnings("unchecked")
     void severalSuggestedAnswersAreOfferedToChooseWithABoxAndNoneStandsForAnEmptyAnswer() {
@@ -397,7 +396,7 @@ class TestConsent {
         final Map<String, Object> schema = chosen.forms.getFirst();
         assertThat(asMap(schema.get("properties"))).containsOnlyKeys("roles", "roles" + Consent.TYPED_SUFFIX);
         final Map<String, Object> field = asMap(asMap(schema.get("properties")).get("roles"));
-        // Options, the last showing a box (2026-12-18), no drop-down (enum), none chosen to start.
+        // Options, the last showing a box, no drop-down (enum), none chosen to start.
         assertThat(field).containsEntry("type", "string")
                 .containsEntry("title", "Timeline roles for the event types above?")
                 .doesNotContainKey("examples")
@@ -468,7 +467,7 @@ class TestConsent {
                                                                                               + "type amendments",
                 "Accept all 3")).contains("Accept all 3");
         final Map<?, ?> properties = (Map<?, ?>) accepted.forms.getFirst().get("properties");
-        // The suggestion an option, the user's own words in the box its last option shows (2026-12-18).
+        // The suggestion an option, the user's own words in the box its last option shows.
         assertThat(List.copyOf(properties.keySet())).isEqualTo(List.of("answer", "answer" + Consent.TYPED_SUFFIX));
         assertThat(((Map<?, ?>) properties.get("answer")).get("examples")).isNull();
         assertThat(accepted.forms.getFirst().get("required")).isEqualTo(List.of("answer"));
@@ -485,10 +484,10 @@ class TestConsent {
 
     @Test
     void aQuestionPutAsideByAMessageTheUserTypedTellsTheAgentToReadTheMessageNotToAskAgain() {
-        // Seen in testing: survey_feed's "Which field says which source a record came from?" form was shown, and
-        // the user typed a question in the chat instead of answering it. The call, made again, was told the form
-        // was closed or ran out, and to call survey_feed again with the same arguments: the form was shown again,
-        // and the user's question never answered.
+        // survey_feed's "Which field says which source a record came from?" form shown, and the user typing a question
+        // in the chat instead of answering it: the call, made again, must not be told the form was closed or ran out,
+        // and to call survey_feed again with the same arguments, or the form is shown again and the user's question
+        // never answered.
         final ChatForms chat = new ChatForms(7);
         final ToolCall call = new ToolCall("call-1", "survey_feed", "{\"feed\": \"ACME\"}");
         final ToolCallContext context = chat.context();
@@ -511,10 +510,10 @@ class TestConsent {
 
     @Test
     void aQuestionPutAsideByAMessageIsFoundWhenItsIntroCountsHaveChangedSinceItWasAsked() {
-        // Seen in testing: survey_feed's source type question said "N values over M records" from the newest
-        // stream; a stream came in between the ask and the call made again, the intro's counts changed, the form
-        // put aside was missed, and a fresh form was shown (the run stopped again) instead of the agent being told
-        // to reply to the user's message.
+        // survey_feed's source type question says "N values over M records" from the newest stream; a stream coming in
+        // between the ask and the call made again changes the intro's counts, and the form put aside must still be
+        // found, not a fresh form shown (the run stopped again) instead of the agent being told to reply to the user's
+        // message.
         final ChatForms chat = new ChatForms(7);
         final ToolCall call = new ToolCall("call-1", "survey_feed", "{\"feed\": \"ACME\"}");
         final ToolCallContext context = chat.context();
@@ -576,8 +575,8 @@ class TestConsent {
 
     @Test
     void aQuestionPutAsideByAMessageIsAnsweredInTheChatFromThenOnItsFormNotShownAgain() {
-        // Decided by the user, 2026-11-19: once put aside, the question's answer is the one said in the chat; a
-        // later call (its argument the user's answer, or without it) never shows the form again.
+        // Once put aside, the question's answer is the one said in the chat; a later call (its argument the user's
+        // answer, or without it) never shows the form again.
         final ChatForms chat = new ChatForms(7);
         final ToolCallContext context = chat.context();
         final ToolCall call = new ToolCall("call-1", "survey_feed", "{}");
@@ -728,8 +727,8 @@ class TestConsent {
 
     @Test
     void aChoiceTooLargeForAFormIsLeftToTheAgentRatherThanRefused() {
-        // Seen: a question naming every field of a wide mapping, too long for a form; refused, it stopped the call
-        // where the user could never answer it.
+        // E.g. a question naming every field of a wide mapping, too long for a form; refused, it would stop the
+        // call where the user could never answer it.
         final Questions picked = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("choice", "A")));
         final String longQuestion = "Overwrite fields " + "attr_001, ".repeat(250) + "?";
         final List<String> manyOptions = IntStream.range(0, 400)
@@ -752,7 +751,7 @@ class TestConsent {
 
     @Test
     void theDocumentsAFormNamesAreLinkedByTheirUuids() {
-        // Asked for by the user: the pipeline an approval names opens from its form, as the document it is.
+        // The pipeline an approval names opens from its form, as the document it is.
         final DocRef pipeline = new DocRef("Pipeline", "a123a852-baaf-4ead-866f-96f756da1dea", "Twitter_Events");
         final String link = "[Twitter\\_Events](?action=open-doc&docType=Pipeline&docUuid="
                             + "a123a852-baaf-4ead-866f-96f756da1dea)";
@@ -773,8 +772,8 @@ class TestConsent {
                 .isEqualTo("- **Name:** X");
     }
 
-    // Decided by the user 2026-12-17: in Stroom AI's chat a confirmation's details are shown in the chat right above
-    // its form, in the same call, and the form says only the action.
+    // In Stroom AI's chat a confirmation's details are shown in the chat right above its form, in the same call, and
+    // the form says only the action.
     @Test
     void aConfirmationsDetailsAreShownInTheChatAboveItsOneLineForm() {
         final DocRef template = new DocRef("Pipeline", "b123a852-baaf-4ead-866f-96f756da1dea", "Event Data (JSON)");
@@ -811,8 +810,8 @@ class TestConsent {
         assertThat(field).containsEntry("title", Consent.CONFIRM).doesNotContainKey("description");
     }
 
-    // Decided by the user 2026-12-17: over /mcp too, a confirmation's details are shown first (needs_showing), then
-    // its form says only the action, as in Stroom AI's chat: one form text for every client.
+    // Over /mcp too, a confirmation's details are shown first (needs_showing), then its form says only the action, as
+    // in Stroom AI's chat: one form text for every client.
     @Test
     void aConfirmationOverMcpShowsItsDetailsFirstThenAsksItsOneLineForm() {
         final Questions client = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
@@ -833,8 +832,8 @@ class TestConsent {
         assertThat(client.intros).containsExactly("Create feed X\n" + Consent.DETAILS_ABOVE);
     }
 
-    // Decided by the user 2026-12-17: the details shown before a form read as the chat's do, each label bold and in
-    // sentence case, whatever case the tool gave it.
+    // The details shown before a form read as the chat's do, each label bold and in sentence case, whatever case the
+    // tool gave it.
     @Test
     void detailsShownFirstHaveBoldSentenceCaseLabels() {
         final Map<String, Object> details = new LinkedHashMap<>();
@@ -878,9 +877,9 @@ class TestConsent {
         assertThat(plain.intros).containsExactly("Create feed A");
     }
 
-    // Decided by the user 2026-12-17: a request bound to what was shown (a layout, a template, a table) shows its
-    // details first too, its binding kept (seen: a promotion's warnings, folders and follow-on filters were shown
-    // nowhere). In Stroom AI's chat they are shown above its one-line form, in the same call.
+    // A request bound to what was shown (a layout, a template, a table) shows its details first too, its binding kept
+    // (otherwise a promotion's warnings, folders and follow-on filters are shown nowhere). nowhere). In Stroom AI's
+    // chat they are shown above its one-line form, in the same call.
     @Test
     void aRequestBoundToWhatWasShownShowsItsDetailsFirstInTheChat() {
         final ChatShowing bound = new ChatShowing(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value",
@@ -892,9 +891,9 @@ class TestConsent {
         assertThat(bound.intros).containsExactly("Promote build 'b1' as shown in the chat\n" + Consent.DETAILS_ABOVE);
     }
 
-    // Decided by the user 2026-12-17 (one table, seen in TestAskStroomAiTableThenForm: the catalogue's set table, then
-    // its form's details in a second message): where the tool shows its own table in the chat, the details are under
-    // it, one message, both when the call waits for the user's answer and when the chat makes it again with it.
+    // One table, not the catalogue's set table then its form's details in a second message: where the tool shows its
+    // own table in the chat, the details are under it, one message, both when the call waits for the user's answer and
+    // when the chat makes it again with it.
     @Test
     void inTheChatDetailsJoinedToTheToolsTableAreNotShownAgainInAMessageOfTheirOwn() {
         final ChatShowing chat = new ChatShowing(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value",
@@ -931,8 +930,8 @@ class TestConsent {
         assertThat(client.intros).containsExactly("Promote build 'b1' as shown in the chat\n" + Consent.DETAILS_ABOVE);
     }
 
-    // Decided by the user 2026-12-17: over /mcp, a form answered in a call that a later form's details then stopped
-    // isn't asked again on the same call made again; its answer is taken once, then forgotten.
+    // Over /mcp, a form answered in a call that a later form's details then stopped isn't asked again on the same call
+    // made again; its answer is taken once, then forgotten.
     @Test
     void aFormAnsweredBeforeALaterFormsDetailsStoppedTheCallIsNotAskedAgain() {
         final Questions client = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
@@ -1001,7 +1000,7 @@ class TestConsent {
 
     @Test
     void aChatThatShowsNothingAfterAllAsksTheSameOneLineForm() {
-        // One form text whatever the chat shows (decided by the user 2026-12-17): never the details in the form.
+        // One form text whatever the chat shows: never the details in the form.
         final ChatShowing chat = new ChatShowing(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)),
                 false);
         consent.require(CALL, chat.answered(), confirmation());
@@ -1009,8 +1008,8 @@ class TestConsent {
     }
 
 
-    // An MCP client: the details stay in the form's message (decided for now, 2026-12-17: no second call for every
-    // confirmation), a line each, no list inside a list, a Listed value never cut.
+    // An MCP client: the details stay in the form's message (for now: no second call for every confirmation), a line
+    // each, no list inside a list, a Listed value never cut.
     @Test
     void anMcpClientsConfirmationShowsItsDetailsALineEachFirst() {
         final Map<String, Object> details = new LinkedHashMap<>();
@@ -1045,8 +1044,8 @@ class TestConsent {
 
     @Test
     void anAnswerIsBoundToWhatWasShownWithoutTheFormShowingItsReviewId() {
-        // Asked for by the user: "as shown in the chat: e998d10dadc5" meant nothing to them. The answer is still bound
-        // to exactly what the chat showed: the same form over another table is another question.
+        // "as shown in the chat: e998d10dadc5" means nothing to a user. The answer is still bound to exactly what the
+        // chat showed: the same form over another table is another question.
         final Questions questions = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
         final ToolCallContext context = questions.context();
         // With no details to show first: asked at once.
@@ -1113,9 +1112,9 @@ class TestConsent {
     @Test
     @SuppressWarnings("unchecked")
     void anOpenQuestionIsATitledChoiceWithItsTypedBoxTiedToTheOptionsShowingIt() {
-        // Decided by the user 2026-12-14: each option a titled choice (oneOf) with a reason, where it comes from and
-        // its bare value; the typed box names its choice field and the options that show it; the question a short
-        // tab label and a fuller description (forms are paged).
+        // Each option a titled choice (oneOf) with a reason, where it comes from and its bare value; the typed box
+        // names its choice field and the options that show it; the question a short tab label and a fuller description
+        // (forms are paged).
         final Questions questions = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("a1",
                 "'Prod' (suggested)")));
         final Map<String, Consent.OpenQuestion> asked = new LinkedHashMap<>();
@@ -1163,8 +1162,8 @@ class TestConsent {
     @Test
     @SuppressWarnings("unchecked")
     void theUsersOwnAnswerIsALastOptionRevealingItsTypedBox() {
-        // Decided by the user 2026-12-18 (chat 243): never a text box standing alone under the options; a last option
-        // shows it, as the EventSource forms' "Another value" does.
+        // Never a text box standing alone under the options; a last option shows it, as the EventSource forms' "Another
+        // value" does.
         final Questions answered = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("answer",
                 Consent.ANOTHER_ANSWER, "answer" + Consent.TYPED_SUFFIX, " Drop A ")));
         assertThat(consent.answer(CALL, answered.context(), "a_tool", "Review them.", "Accept all 3?",
@@ -1220,8 +1219,8 @@ class TestConsent {
     @Test
     @SuppressWarnings("unchecked")
     void everyTextBoxCarriesAPlaceholderItsExampleFirstThenWhatItIsFor() {
-        // Decided by the user 2026-12-18 (chat 240): a placeholder on every text box of every form, a clear example
-        // first and what the box is for in brackets after it, else what it is for alone.
+        // A placeholder on every text box of every form, a clear example first and what the box is for in brackets
+        // after it, else what it is for alone.
         final Questions questions = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("a1",
                 "Header 'Version'")));
         final Map<String, Consent.OpenQuestion> asked = new LinkedHashMap<>();
@@ -1282,8 +1281,8 @@ class TestConsent {
     @Test
     @SuppressWarnings("unchecked")
     void anOpenQuestionsTargetsAreAChoiceShownWithItsTypedBoxForItsOtherAnswer() {
-        // Decided by the user 2026-12-14: one "Another value" for Device, with which of its values it is chosen
-        // beside the typed box, in place of an option typing each.
+        // One "Another value" for Device, with which of its values it is chosen beside the typed box, in place of an
+        // option typing each.
         final Map<String, Object> content = new LinkedHashMap<>();
         content.put("a1", "Another value");
         content.put("a1" + Consent.TYPED_SUFFIX, "Office 365");
@@ -1341,7 +1340,7 @@ class TestConsent {
         final Consent.Request many = request;
         final Questions user = Questions.strict(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
 
-        // Shown first, as every form's detail is (decided by the user 2026-12-17): the call stops with them.
+        // Shown first, as every form's detail is: the call stops with them.
         final Map<String, Object> shown = showing(() -> consent.require(CALL, user.context(), many));
 
         assertThat(user.forms).as("nothing asked before the values are shown").isEmpty();
@@ -1368,8 +1367,8 @@ class TestConsent {
 
     @Test
     void aConfirmationTheClientCantShowIsRefusedNotConfirmedInTheChat() {
-        // A confirmation is given only in a form (decided by the user, 2026-11-18): the agent can't approve for the
-        // user. The refusal says why the form wasn't shown, not that no form can be shown here.
+        // A confirmation is given only in a form: the agent can't approve for the user. The refusal says why the form
+        // wasn't shown, not that no form can be shown here.
         final Questions client = Questions.refusing();
         final Consent.Request request = Consent.Request.confirmation("create_feed", "Create feed A", Map.of(
                 "feed name", "A")).withEditable("name", "Feed name", "A");
@@ -1389,8 +1388,8 @@ class TestConsent {
 
     @Test
     void aFormThatCantBeShownLetsTheNextCallTakeTheUsersChatAnswer() {
-        // Seen: a scope form too large to show, the agent told to ask in the chat and pass the answer, and the
-        // answer refused (forms can be shown in the session), so the form asked again, for ever.
+        // Otherwise a scope form too large to show, the agent told to ask in the chat and pass the answer, and the
+        // answer refused (forms can be shown in the session), would ask again, for ever.
         final Questions user = Questions.strict(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("choice", "A")));
         final List<String> manyOptions = IntStream.range(0, 400)
                 .mapToObj(i -> "System/Indexes/Department " + i + "/Some long folder name/Index " + i)
@@ -1420,8 +1419,8 @@ class TestConsent {
 
     @Test
     void aFormTheClientCantShowIsLeftToTheChatRatherThanRefusingTheCall() {
-        // Seen over /mcp: the client answered a form with an error, the call was refused, and every call after
-        // asked it again.
+        // Over /mcp, a client answering a form with an error must not have the call refused and every call after ask it
+        // again.
         final Questions client = Questions.refusing();
 
         assertThat(consent.choose(CALL, client.context(), "build_translation_xslt", "Where?", List.of("A", "B"),
@@ -1465,8 +1464,8 @@ class TestConsent {
         assertThat(Consent.firstLines(lines.subList(0, 2), "x")).isEqualTo("Row 1\nRow 2");
     }
 
-    // Found in review (2026-11-27): choose keyed its form on its question only, so the same question asked again
-    // with other options was given the first's answer back, which isn't one of its options. chooseEach puts each
+    // choose keys its form on its question and its options: keyed on its question only, the same question asked again
+    // with other options would be given the first's answer back, which isn't one of its options. chooseEach puts each
     // question's options in its key; choose does too.
     @Test
     void aChoiceOfOtherOptionsIsAnotherFormAsAChoiceOfEachIs() {
@@ -1492,8 +1491,8 @@ class TestConsent {
         assertThat(second).as("the second choice's answer: one of its own options").contains("field:tz");
     }
 
-    // Found in the audit of 2026-11-26: formDigest joined the parts with String.valueOf, so ["Stop, then read
-    // more"] and ["Stop", "then read more"] were one form, the second given the first's answer.
+    // formDigest must not join the parts with String.valueOf, or ["Stop, then read more"] and ["Stop", "then read
+    // more"] are one form, the second given the first's answer.
     @Test
     void suggestedAnswersHoldingTheListSeparatorAreAnotherFormThanTheSameWordsSplit() {
         final Replaying questions = new Replaying();

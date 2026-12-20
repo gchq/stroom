@@ -30,19 +30,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// The fields a draft carries as Data, beside the schema elements that could hold them instead: EventSource's, and
-/// each rule's action element's. The agent places each where one means it, keeping Data only for those with none
-/// (asked for by the user: seen in testing, Netskope's Network/Connect events carried a city, a latitude and
-/// longitude, a rule name, a URL, an HTTP method and a status code as Data, though the schema has elements for each,
-/// and the agent mapped them once the user asked). Generic: the schema's own element names, no list of field names.
+/// The fields a draft carries as Data, beside the schema elements that could hold them instead: EventSource's, and each
+/// rule's action element's. The agent places each where one means it, keeping Data only for those with none (otherwise,
+/// for example, Netskope's Network/Connect events carry a city, a latitude and longitude, a rule name, a URL, an HTTP
+/// method and a status code as Data, though the schema has elements for each). Generic: the schema's own element names,
+/// no list of field names.
 ///
-/// Every field a rule keeps as Data is offered: its Data entries and its compact `data` list (decided by the user,
-/// 2026-12-14: the compact list was never read, so a flat source's fields were next to never offered). The
-/// catch-all and other rules writing Unknown are left out (nothing to place there), and rules with the same Data
-/// and action element are one entry, each action element's elements listed once. The leaves every one of an action
-/// element's object types holds by the same relative path are listed once, under a `*` step, and each object type then
-/// lists only its own (decided by the user, 2026-12-15: View's 18 object types each listed the same base leaves, so
-/// User, Object and Move's Destination fell past the most listed).
+/// Every field a rule keeps as Data is offered: its Data entries and its compact `data` list (without the compact list
+/// a flat source's fields would next to never be offered). The catch-all and other rules writing Unknown are left out
+/// (nothing to place there), and rules with the same Data and action element are one entry, each action element's
+/// elements listed once. The leaves every one of an action element's object types holds by the same relative path are
+/// listed once, under a `*` step, and each object type then lists only its own (otherwise View's 18 object types each
+/// list the same base leaves, so User, Object and Move's Destination fall past the most listed).
 final class DataPlacements {
 
     /// The key of the elements of each action element, by the element.
@@ -205,10 +204,10 @@ final class DataPlacements {
         }
     }
 
-    // The leaf elements below a path, as paths relative to it (Device/Location/City), Data aside; none when the
-    // schema has no such path. The objects' own leaves come first, then what decorates them (decided
-    // 2026-12-15; seen in Haiku eval case 141: View's first 80 were Association's classification, groups,
-    // permissions, tags and the objects it holds, so Folder, File and Email never showed).
+    // The leaf elements below a path, as paths relative to it (Device/Location/City), Data aside; none when the schema
+    // has no such path. The objects' own leaves come first, then what decorates them (otherwise View's first 80 are
+    // Association's classification, groups, permissions, tags and the objects it holds, so Folder, File and Email never
+    // show).
     private static Listed elements(final EventSchema schema, final String path) {
         final Leaves leaves = new Leaves();
         try {
@@ -230,13 +229,12 @@ final class DataPlacements {
         return new Listed(paths, objectTypes);
     }
 
-    // Puts the leaves below a declaration in the leaves' own or decoration list. From the schema alone: an
-    // object's own are its leaves (Id, Name, Path, Subject...); what its elements holding elements hold
-    // (Classification, Groups, Permissions, Tags, an Email's From, the objects an Association holds) decorates it.
-    // Elements above the objects (Move's Source and Destination, Outcome) are the action's own. Where a declaration
-    // holds several object types, the leaves every one of them holds by the same relative path (those of the base
-    // type they share) are listed once, under a `*` step, where the first object type is; each object type then
-    // lists only its own (decided by the user, 2026-12-15).
+    // Puts the leaves below a declaration in the leaves' own or decoration list. From the schema alone: an object's own
+    // are its leaves (Id, Name, Path, Subject...); what its elements holding elements hold (Classification, Groups,
+    // Permissions, Tags, an Email's From, the objects an Association holds) decorates it. Elements above the objects
+    // (Move's Source and Destination, Outcome) are the action's own. Where a declaration holds several object types,
+    // the leaves every one of them holds by the same relative path (those of the base type they share) are listed once,
+    // under a `*` step, where the first object type is; each object type then lists only its own.
     private static void walk(final EventSchema schema,
                              final Element decl,
                              final String prefix,

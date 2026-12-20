@@ -49,14 +49,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
-/// The objects and arrays of objects a timeline keeps whole (decided by the user 2026-11-27): a kept field naming an
-/// object or array (rather than a leaf) is written as the source holds it, from each event's `_source`, to
-/// `events.jsonl` beside `events.csv`, a line an event keyed by its StreamId and EventId. The timeline reads its
-/// events' fields through the key streams, whose values of an ordinary object array are flattened and unordered, so
-/// the objects are read again by the events' document ids ([ElasticDocumentPages], an `ids` filter) for only the
-/// events kept, at most [ActivityTimelineTool]'s Events XML cap of them, at most [#MAX_EVENT_BYTES] an event (the
-/// rest of an array left out and counted on its line) and [#MAX_FILE_BYTES] in all. Nothing is read or written unless
-/// an object is named.
+/// The objects and arrays of objects a timeline keeps whole: a kept field naming an object or array (rather than a
+/// leaf) is written as the source holds it, from each event's `_source`, to `events.jsonl` beside `events.csv`, a line
+/// an event keyed by its StreamId and EventId. The timeline reads its events' fields through the key streams, whose
+/// values of an ordinary object array are flattened and unordered, so the objects are read again by the events'
+/// document ids ([ElasticDocumentPages], an `ids` filter) for only the events kept, at most [ActivityTimelineTool]'s
+/// Events XML cap of them, at most [#MAX_EVENT_BYTES] an event (the rest of an array left out and counted on its line)
+/// and [#MAX_FILE_BYTES] in all. Nothing is read or written unless an object is named.
 final class TimelineWholeFields {
 
     /// The file, in the timeline's folder.

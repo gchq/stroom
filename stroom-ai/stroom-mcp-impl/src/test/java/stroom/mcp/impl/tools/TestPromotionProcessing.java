@@ -68,9 +68,9 @@ class TestPromotionProcessing {
 
     @Test
     void aNewEventsVersionsFollowOnPipelinesGainADisabledFilterReadingItsEventsTheirOwnLeftAsTheyAre() {
-        // Decided by the user (2026-11-17): a CEF flattener (or an indexing pipeline) reading the predecessor's
-        // Events gains a new filter, disabled, of the same selection reading the new version's; its own filter is
-        // the admin's to disable or remove, never changed here.
+        // A CEF flattener (or an indexing pipeline) reading the predecessor's Events gains a new filter, disabled, of
+        // the same selection reading the new version's; its own filter is the admin's to disable or remove, never
+        // changed here.
         final DocRef version = new DocRef(PipelineDoc.TYPE, "ev2", "Acme-V1.1-Events");
         final DocRef cef = new DocRef(PipelineDoc.TYPE, "cef", "Acme-CEF");
         w.pipeline(cef, false, null);
@@ -120,9 +120,9 @@ class TestPromotionProcessing {
 
     @Test
     void aFollowOnIndexingTheNewEventsIntoAnIndexAPromotedPipelineIndexesThemIntoIsPassedOver() {
-        // Seen in an eval (case 61): the build's indexing pipeline, made afresh rather than as a new version of the
-        // production one, was promoted reading the new version's Events, and the production indexing pipeline
-        // gained a follow-on filter reading them too: both indexed into the same index, each event twice.
+        // The build's indexing pipeline, made afresh rather than as a new version of the production one and promoted
+        // reading the new version's Events, must not leave the production indexing pipeline gaining a follow-on filter
+        // reading them too: both would index into the same index, each event twice.
         final DocRef version = new DocRef(PipelineDoc.TYPE, "ev2", "Acme-V1.1-Events");
         final DocRef production = new DocRef(PipelineDoc.TYPE, "pi", "Acme - Indexing");
         final DocRef otherIndexing = new DocRef(PipelineDoc.TYPE, "oi", "Acme-Other - Indexing");
@@ -202,7 +202,7 @@ class TestPromotionProcessing {
                         // Stepping-only build: the surveyed feed.
                         "Old-Events|[OLD-FEED]|Raw Events|false");
         // A build on an existing feed: its test feed, whatever it is called, gives way to the feed it works from
-        // (seen in VS Code: the promoted filter selected the test feed).
+        // (otherwise the promoted filter selects the test feed).
         assertThat(w.promotion.promotionProcessing(List.of(TP), List.of("ACME-PROD"), List.of("ACME")))
                 .extracting(entry -> entry.feeds() + "|" + entry.streamType())
                 .containsExactly("[ACME-PROD]|Raw Events");
@@ -211,7 +211,7 @@ class TestPromotionProcessing {
         final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT,
                 plan.subList(1, 2));
 
-        // No minimum creation time (asked for by the user): enabled, it processes the feed's existing data too.
+        // No minimum creation time: enabled, it processes the feed's existing data too.
         assertThat(w.created.getLast().isEnabled()).isFalse();
         assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isNull();
         assertThat(w.created.getLast().getMaxProcessingTasks()).isEqualTo(2);
@@ -219,17 +219,15 @@ class TestPromotionProcessing {
         assertThat(children).extracting(item -> ((ExpressionTerm) item).getField())
                 .containsExactly("Type", "Pipeline");
         assertThat(children.get(1)).isEqualTo(PIPELINE_TERM);
-        // What it processed in the build too (asked for by the user: no NOT over those streams); the index starts
-        // fresh.
+        // What it processed in the build too (no NOT over those streams); the index starts fresh.
         assertThat(made.getFirst()).doesNotContainKey("except_processed_in_build");
         assertThat(String.valueOf(made.getFirst().get("pipeline_link"))).endsWith("docUuid=ip");
     }
 
     @Test
     void aBuildOfTwoSourceFeedsSampledFromOneGetsOneFilterSelectingBothByReferenceUnderAnOr() {
-        // Decided by the user (2026-11-25): a filter covers the build's source feeds, not only those sampled; one
-        // filter per pipeline, each feed a `Feed is <feed>` term under an OR (tracked dependencies), never text or
-        // dictionary terms; the Type term as before.
+        // A filter covers the build's source feeds, not only those sampled; one filter per pipeline, each feed a `Feed
+        // is <feed>` term under an OR (tracked dependencies), never text or dictionary terms; the Type term as before.
         w.feedAt("System/Feeds/Acme", "ACME-A", "feed-a", "Raw Events");
         w.feedAt("System/Feeds/Acme", "ACME-B", "feed-b", "Raw Events");
         w.pipeline(TP, true, null);
@@ -305,9 +303,8 @@ class TestPromotionProcessing {
 
     @Test
     void aFeedTheBuildsOwnEnabledFilterSelectsStaysInTheNewFilterAndTheBuildsFilterIsNamed() {
-        // Decided by the user (2026-12-02; L-01 in a review): a build's own filter never counts as already selecting
-        // what arrives. Before, ACME-A was left out of the new filter, so once the build's filter was ended or
-        // disabled nothing selected it.
+        // A build's own filter never counts as already selecting what arrives. Otherwise ACME-A is left out of the new
+        // filter, so once the build's filter is ended or disabled nothing selects it.
         w.feedAt("System/Feeds/Acme", "ACME-A", "feed-a", "Raw Events");
         w.feedAt("System/Feeds/Acme", "ACME-B", "feed-b", "Raw Events");
         w.pipeline(TP, true, null);
@@ -341,8 +338,8 @@ class TestPromotionProcessing {
 
     @Test
     void aBuildsBoundedFeedFilterIsNamedAsEndedAndItsSampleFiltersAsReadingTheirStreams() {
-        // As create_processor_filter makes them since 2026-12-02: a feed filter of a window that ended when it was
-        // made, beside the sample's filter by stream id. Neither takes what arrives; both are left and named.
+        // As create_processor_filter makes them: a feed filter of a window that ended when it was made, beside the
+        // sample's filter by stream id. Neither takes what arrives; both are left and named.
         w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
         w.pipeline(TP, true, null);
         w.translation("tp");
@@ -367,16 +364,16 @@ class TestPromotionProcessing {
                 + "promotion",
                 "filter 5: streams created up to 2026-10-09T21:06:41.000Z, so it takes nothing arriving later; "
                 + "disabled at promotion");
-        // Disabled (decided 2026-12-05, eval case 61: a sample's filter left enabled on a promoted pipeline, which
-        // set_processor_filter_enabled refuses as no build's): neither takes anything more.
+        // Disabled (otherwise a sample's filter left enabled on a promoted pipeline is refused by
+        // set_processor_filter_enabled as no build's): neither takes anything more.
         Mockito.verify(w.filterService).setEnabled(4, false);
         Mockito.verify(w.filterService).setEnabled(5, false);
     }
 
     @Test
     void anIndexingCopysSampleFilterIsDisabledAtPromotionAndOneAlreadyDisabledIsLeft() {
-        // Eval case 61 (2026-12-05): the indexing pipeline's filter of the build's sample Events, still enabled once
-        // promotion pointed the pipeline at the production index.
+        // The indexing pipeline's filter of the build's sample Events, still enabled once promotion pointed the
+        // pipeline at the production index.
         w.pipeline(IP, true, null);
         w.layers("ip", w.layer("ip", "xsltFilter", "XSLTFilter"));
         w.filter("ip", 10, true, ExpressionOperator.builder().op(Op.AND)
@@ -403,8 +400,8 @@ class TestPromotionProcessing {
 
     @Test
     void aNewVersionsFilterReadsOnlyStreamsCreatedFromTheTimeTheUserChose() {
-        // Decided by the user (2026-11-24, after chat 192): enabled, a new version's filter reading everything
-        // reprocesses the whole feed, so both versions' Events exist for old data; the user chooses each time.
+        // Enabled, a new version's filter reading everything reprocesses the whole feed, so both versions' Events exist
+        // for old data; the user chooses each time.
         w.pipeline(TP, true, null);
         w.layers(TP.getUuid(), w.layer(TP.getUuid(), "xsltFilter", "XSLTFilter"));
         w.feedAt("System/Feeds/Azure", "Azure-Audit-V1.0-EVENTS", "azure", "Raw Events");
@@ -425,7 +422,7 @@ class TestPromotionProcessing {
 
     @Test
     void theTimeChosenIsSaidInTheUsersZoneAndHeldExactly() {
-        // Decided by the user (2026-11-28): a backfill date is a day in the user's Stroom time zone preference.
+        // A backfill date is a day in the user's Stroom time zone preference.
         w.pipeline(TP, true, null);
         w.layers(TP.getUuid(), w.layer(TP.getUuid(), "xsltFilter", "XSLTFilter"));
         w.feedAt("System/Feeds/Azure", "Azure-Audit-V1.0-EVENTS", "azure", "Raw Events");
@@ -448,8 +445,8 @@ class TestPromotionProcessing {
 
     @Test
     void theTimeChosenBoundsOnlyTheFeedsAnEarlierFilterSelects() {
-        // Seen in eval case 104 on Sonnet: a dormant feed no filter selected, added to the new version with the
-        // live one, its history never read by a filter bounded to streams from promotion on.
+        // A dormant feed no filter selected, added to the new version with the live one: its history must still be
+        // read, not lost to a filter bounded to streams from promotion on.
         w.pipeline(TP, true, null);
         w.layers(TP.getUuid(), w.layer(TP.getUuid(), "xsltFilter", "XSLTFilter"));
         w.feedAt("System/Feeds/Vpn", "VPN", "vpn", "Raw Events");
@@ -546,7 +543,7 @@ class TestPromotionProcessing {
 
     @Test
     void aPromotedIndexingPipelinesIndexStartsFreshBeforeItsFilterIsEnabled() {
-        // Asked for by the user: no NOT over the streams the build indexed; the index is dropped first instead.
+        // No NOT over the streams the build indexed; the index is dropped first instead.
         w.pipeline(IP, true, ProcessingWorld.withAgreed(ProcessingWorld.agreed(
                 "PUT _index_template/ecs-acme-v2\n{\"data_stream\": {}}")));
         w.elastic("ip");
@@ -558,7 +555,7 @@ class TestPromotionProcessing {
         assertThat(String.valueOf(made.getFirst().get("before_enabling")))
                 .contains("drops 'ecs-acme-v2' first")
                 .contains("DELETE _data_stream/ecs-acme-v2.");
-        // As buttons (asked for by the user): the drop, for the cluster admin to copy, then the enable, after it.
+        // As buttons: the drop, for the cluster admin to copy, then the enable, after it.
         final List<Map<String, Object>> actions = TestCreateProcessorFilterTool.actions(made.getFirst());
         assertThat(actions).hasSize(2);
         final Map<String, Object> drop = new LinkedHashMap<>();
@@ -578,9 +575,9 @@ class TestPromotionProcessing {
 
     @Test
     void aProductionLuceneIndexIsNeverPutUpForEmptyingOnlyAnIndexTheBuildMadeIs() {
-        // Seen in an eval (case 61, a source type joining its promoted group as V1.1): the handover asked the user
-        // to delete the shards of the group's production index, its V1.0 history with them, before enabling the new
-        // version's indexing filter.
+        // The handover (e.g. a source type joining its promoted group as V1.1) must not ask the user to delete the
+        // shards of the group's production index, its V1.0 history with them, before enabling the new version's
+        // indexing filter.
         final DocRef version = new DocRef(PipelineDoc.TYPE, "ev2", "Acme-V1.1-Events");
         w.pipeline(IP, true, null);
         w.lucene("ip", new DocRef("Index", "idx", "ACME-INDEX"));
@@ -649,8 +646,7 @@ class TestPromotionProcessing {
 
     @Test
     void aFeedIsNamedByReferenceSoARenamedFeedIsStillSelected() {
-        // Asked for by the user: Feed IS_DOC_REF, not EQUALS a name, so Stroom keeps the filter as a dependency of
-        // the feed.
+        // Feed IS_DOC_REF, not EQUALS a name, so Stroom keeps the filter as a dependency of the feed.
         w.feedAt("System/Feeds", "ACME", "feed-uuid", "Raw Events");
         w.pipeline(TP, true, null);
         w.translation("tp");
@@ -685,9 +681,8 @@ class TestPromotionProcessing {
 
     @Test
     void promotionMakesItsFilterBesideTheBuildsOwnEnabledOnes() {
-        // Was: an enabled filter already selecting the feed's new streams got no twin. Decided by the user
-        // (2026-12-02; L-01 in a review): every promoted pipeline's filter is the build's own, so none counts as
-        // covering the feed; each is made, and the build's own named.
+        // A promoted pipeline's filter is made beside the build's own, even an enabled one already selecting the feed's
+        // new streams: the build's own never counts as covering the feed; each is made, and the build's own named.
         w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
         w.pipeline(TP, true, null);
         w.translation("tp");
@@ -720,7 +715,7 @@ class TestPromotionProcessing {
 
     @Test
     void anIndexReadingAPipelinePromotedWithItIsEnabledAfterThatPipelinesFilter() {
-        // Seen in e2e: both enabled together, the index took the build's Events and then their re-translation too.
+        // Both enabled together, the index would take the build's Events and then their re-translation too.
         w.feedAt("System/Feeds", "ACME", "acme", "Raw Events");
         w.pipeline(ProcessingWorld.EV, true, null);
         w.translation("ev");
@@ -745,11 +740,11 @@ class TestPromotionProcessing {
 
     @Test
     void aBuildsOwnFeedFilterIsNotTakenAsTheSwitchOverDone() {
-        // L-01 in a review (2026-12-02): during a next-version build a feed filter of the new version ran on the
-        // existing feed; at promotion it was taken as "an enabled filter already selecting what arrives", so no new
-        // filter was made and no switch-over given, though V1.0's filter 12 still selected the feed: both versions
-        // processed every stream that arrived. Decided by the user: a build's filter never counts as covering. Its
-        // feed filter is the window create_processor_filter made, ended when it was made.
+        // During a next-version build a feed filter of the new version runs on the existing feed; at promotion it must
+        // not be taken as "an enabled filter already selecting what arrives", or no new filter is made and no
+        // switch-over given, though V1.0's filter 12 still selects the feed, and both versions process every stream
+        // that arrives. A build's filter never counts as covering. Its feed filter is the window
+        // create_processor_filter made, ended when it was made.
         final LiveFeed live = new LiveFeed();
         live.buildFilter(30, ProcessingWorld.FEED_MADE + 1_000L);
 
@@ -783,10 +778,10 @@ class TestPromotionProcessing {
 
     @Test
     void theSwitchOverSaysTheOldFilterIsEndedJustBeforeTheNewFiltersStartAndWhatDisablingWouldCost() {
-        // L-02a/L-02b in a review (2026-12-02): "From now on" bounds the new filter at promotion, T; the old filter
-        // goes on until the user changes it. Disabled, streams it processed after T were processed again by the new
-        // filter (L-02a), and streams created before T it had not yet taken by neither (L-02b). Decided by the user:
-        // the switch-over stays the user's; its steps say both, and how to avoid them, with T.
+        // "From now on" bounds the new filter at promotion, T; the old filter goes on until the user changes it.
+        // Disabled, streams it processed after T would be processed again by the new filter, and streams created before
+        // T it had not yet taken by neither. The switch-over stays the user's; its steps say both, and how to avoid
+        // them, with T.
         final LiveFeed live = new LiveFeed();
 
         final List<Map<String, Object>> made = live.promote();

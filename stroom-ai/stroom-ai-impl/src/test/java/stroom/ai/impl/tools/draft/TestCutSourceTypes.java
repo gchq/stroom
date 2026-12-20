@@ -29,9 +29,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Records of an aggregated feed whose source type field is read inside a string processing cuts (seen in eval case
-/// 112 on Haiku, 2026-11-26: the kiosk accounts' failed logons, their `event` past the JSON parser's
-/// `stringTruncateLength`, passed over by the group's pipeline as of no source type).
+/// Records of an aggregated feed whose source type field is read inside a string processing cuts (e.g. kiosk accounts'
+/// failed logons, their `event` past the JSON parser's `stringTruncateLength`, which would otherwise be passed over by
+/// the group's pipeline as of no source type).
 class TestCutSourceTypes {
 
     private static final int CUT = LocalCheck.JSON_PARSER_CUT;

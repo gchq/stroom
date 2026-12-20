@@ -61,8 +61,8 @@ final class ConversationShortening {
     /// The most characters of each part of a step (what was said, a call's arguments, a result) given to be
     /// summarised.
     static final int SUMMARY_PART_CHARS = 1_500;
-    // The summary is of the steps before the latest few, which follow it as they were. Seen: a summary said the
-    // next step was to reprocess a stream, which a step kept after it had done, and the model did it again.
+    // The summary is of the steps before the latest few, which follow it as they were. Otherwise a summary may say the
+    // next step is to reprocess a stream, which a step kept after it has done, and the model does it again.
     static final String TURN_SUMMARY_NOTE = "[Your earlier progress on this question, summarised to save space "
                                             + "in the context window. The steps after this note came later and "
                                             + "are kept as they were: where they and the summary differ, they "
@@ -75,9 +75,8 @@ final class ConversationShortening {
     static final String REMOVED_RESULT_START = "[This result has been removed to save space in the context window.";
     /// Put in place of a removed tool result that no workspace file holds.
     static final String SHORTENED_RESULT = REMOVED_RESULT_START + "]";
-    // Seen in chat 243: the placeholder pointed at read_turn, which gave the whole turn (300k to 1.2M characters)
-    // to search, 14 times; and a third of the turn's 326 calls were exact repeats of calls whose results had been
-    // removed.
+    // Otherwise the placeholder points at read_turn, which gives the whole turn (300k to 1.2M characters) to search,
+    // again and again; and a third of a turn's calls can be exact repeats of calls whose results had been removed.
     private static final String REMOVED_RESULT_FILE = " It is in the workspace file %s: read or search that file "
                                                       + "for it rather than making the call again.]";
 
@@ -354,11 +353,11 @@ final class ConversationShortening {
         return truncate(NullSafe.string(text).replaceAll("\\s+", " ").strip(), maxChars);
     }
 
-    /// Replaces the text of the tool results in the conversation, except the latest ones, with a placeholder
-    /// naming the workspace file that holds the result ([#removedResult(String)]): the file a large result was
-    /// saved to when it was made ([ToolOutputs#savedPath(String)]), or else one it is saved to now. Short results
-    /// are left as they are, and so are the results of the latest step, which the model hasn't read yet (seen in
-    /// chat 243: a parallel step's results, but its last, removed before the model read them, and read again).
+    /// Replaces the text of the tool results in the conversation, except the latest ones, with a placeholder naming the
+    /// workspace file that holds the result ([#removedResult(String)]): the file a large result was saved to when it
+    /// was made ([ToolOutputs#savedPath(String)]), or else one it is saved to now. Short results are left as they are,
+    /// and so are the results of the latest step, which the model hasn't read yet (otherwise a parallel step's results,
+    /// but its last, are removed before the model reads them, and read again).
     ///
     /// @param conversation   The conversation, changed in place.
     /// @param keep           How many of the latest tool results to leave as they are.

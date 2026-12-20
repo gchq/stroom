@@ -79,8 +79,8 @@ public class TestStreamReader {
 
     @Test
     void aStreamWhoseChildTypesHoldANullIsRead() {
-        // Seen in an integration test: Stroom's data viewer gave a processed Events stream's child types with a
-        // null among them, and check_events failed on every Events stream.
+        // Stroom's data viewer can give a processed Events stream's child types with a null among them, which must not
+        // fail check_events on every Events stream.
         world.addSegmented(7, StreamTypeNames.EVENTS, null, null, List.of(EVENT));
         world.childTypes.add(null);
 
@@ -99,8 +99,8 @@ public class TestStreamReader {
 
     @Test
     void aRecordTheSizeLimitWouldCutIsLeftForTheNextPage() {
-        // Seen: 100 events of a large stream read at once, the last cut mid-attribute and validated as "attributes
-        // construct error". Whole records only.
+        // Otherwise 100 events of a large stream read at once could have the last cut mid-attribute, validated as
+        // "attributes construct error". Whole records only.
         world.addSegmented(7, StreamTypeNames.EVENTS, null, null, List.of(EVENT, EVENT, EVENT, EVENT, EVENT));
 
         final List<String> records = reader.readRecords(7, 0, 5, null, EVENT.length() * 3 - 5).records();
@@ -128,8 +128,8 @@ public class TestStreamReader {
 
     @Test
     void aRawStreamStillBeingReceivedIsReadLaterNotWaitedForAsProcessing() {
-        // Seen in the live-data review (2026-12-02): a raw stream still being received was said to wait for "the
-        // processing that makes it", which there is none of.
+        // A raw stream still being received must not be said to wait for "the processing that makes it", which there is
+        // none of.
         world.addSegmented(7, StreamTypeNames.RAW_EVENTS, null, null, List.of("a,b"));
         world.errors.put(7L, List.of("Unable to find meta data for id=7 with valid status"));
 
@@ -152,8 +152,8 @@ public class TestStreamReader {
 
     @Test
     void aRawStreamIsReadWholeAsStoredEmojiAndAll() {
-        // Seen in production: a survey of tweets read a clean stream as records with <data ne="..."> in them, as
-        // each page after an emoji started early by one character per emoji. Read through the bytes, it can't.
+        // A survey of tweets would otherwise read a clean stream as records with <data ne="..."> in them, as each page
+        // after an emoji starts early by one character per emoji. Read through the bytes, it can't.
         final String tweets = "<tweets>" + IntStream.range(0, 400)
                 .mapToObj(n -> "<tweet><data name=\"id\" value=\"" + n + "\" /><data name=\"text\" value=\"look "
                                + "👀".repeat(n % 4) + " ❤️ şike " + n + "\" /></tweet>")
@@ -181,8 +181,7 @@ public class TestStreamReader {
 
     @Test
     void aChildStreamReadUpToALimitIsCutAtALineEnd() {
-        // As a part's head is cut (stream-paths audit, 2026-11-30): a context's last line, cut at the limit, was
-        // read as a whole one.
+        // As a part's head is cut: a context's last line, cut at the limit, must not be read as a whole one.
         final String context = IntStream.range(0, 100).mapToObj(n -> "{\"host\": \"h" + n + "\"}\n")
                 .collect(Collectors.joining());
         world.addRaw(7, "line\n");
@@ -199,7 +198,7 @@ public class TestStreamReader {
 
     @Test
     void aSampleWithNoFinalNewlineKeepsItsLastLine() {
-        // Seen: eval case 16's JSON array, cut back to its last line end, failed to parse.
+        // A JSON array cut back to its last line end would fail to parse.
         final String array = "[{\"a\": 1},\n {\"a\": 2}]";
         world.addRaw(7, array);
 
@@ -241,8 +240,8 @@ public class TestStreamReader {
 
     @Test
     void windowsAreReadSpreadToAPartsEndEachStartingOnALineItsNumberGiven() {
-        // Seen in testing: only a 160 MB part's first 5,000,000 characters were surveyed, so kinds of event further
-        // in were found only once the feed was processed.
+        // Otherwise only a 160 MB part's first 5,000,000 characters are surveyed, so kinds of event further in are
+        // found only once the feed is processed.
         final StringBuilder text = new StringBuilder("n,kind\n");
         for (int n = 0; n < 2_000; n++) {
             text.append(n).append(',').append(n == 1_990 ? "rare" : "common").append('\n');
@@ -267,8 +266,8 @@ public class TestStreamReader {
 
     @Test
     void windowsCloseTogetherStillReadThePartsTail() {
-        // Seen in the e2e suite: a window read as many bytes as its characters could take (four a character), past
-        // the next windows' starts, which were passed over, so the part's tail, the last window, was never read.
+        // A window must not read as many bytes as its characters could take (four a character), past the next windows'
+        // starts, which would be passed over, leaving the part's tail, the last window, never read.
         final StringBuilder text = new StringBuilder("n,kind\n");
         for (int n = 0; n < 400; n++) {
             text.append(n).append(',').append(n == 399 ? "rare" : "common").append('\n');
@@ -297,10 +296,10 @@ public class TestStreamReader {
 
     @Test
     void aNewlineFreePartIsSampledAsWholeEventsNeverCutInsideAnEscape() {
-        // Seen in user testing (OpenWebUI audit log): a part one JSON array on one line has no line end to cut back
-        // to, so its sample was cut at exactly the limit, inside a \\uXXXX escape, and every sampling tool refused
-        // it as "isn't valid JSON: Invalid \\uXXXX escape at character 99996". Sampled as a stream of events, the
-        // event too long to sample is left out whole and the events after it are kept whole.
+        // A part one JSON array on one line (e.g. an OpenWebUI audit log) has no line end to cut back to, so its sample
+        // would be cut at exactly the limit, inside a \\uXXXX escape, and every sampling tool refuse it as "isn't valid
+        // JSON: Invalid \\uXXXX escape at character 99996". Sampled as a stream of events, the event too long to sample
+        // is left out whole and the events after it are kept whole.
         final String big = OpenWebUiParts.part(150_000, OpenWebUiParts.ESCAPE_AT);
         final String small = OpenWebUiParts.part(2_000, -1);
         final String part = big.substring(0, big.length() - 1) + "," + small.substring(1, small.length() - 1) + ","
@@ -332,8 +331,8 @@ public class TestStreamReader {
 
     @Test
     void aHeadReadsRecordsHoldingBinaryDataWholeWithItShortened() {
-        // Repro 2026-12-03 note 6: the first record held a 3 MB image, past a survey's 2,000,000-character read, so
-        // the head held no line end and no record was read.
+        // The first record holds a 3 MB image, past a survey's 2,000,000-character read, so the head holds no line end;
+        // its records must still be read.
         final StringBuilder text = new StringBuilder();
         for (int i = 0; i < 6; i++) {
             text.append("{\"chat_id\":\"c-").append(i).append("\",\"url\":\"")
@@ -439,7 +438,7 @@ public class TestStreamReader {
 
         cached.cachedRawText(7, 100);
         cached.cachedRawText(7, 100);
-        // Seen: a hundred attempts at a mapping, each reading the same sample from Stroom again.
+        // Otherwise a hundred attempts at a mapping would each read the same sample from Stroom again.
         Mockito.verify(world.store, Mockito.times(1)).openSource(7L);
 
         now.addAndGet(StreamReader.SAMPLE_TTL_MS + 1);
@@ -467,8 +466,8 @@ public class TestStreamReader {
 
     @Test
     void noStreamsTextIsReadWithoutTheViewDataPermission() throws Exception {
-        // Before, the stream store was opened directly: it checks the feed, not View Data, which the data viewer
-        // needs. Seen in review: Error streams and a build's sample head were read without it.
+        // The stream store opened directly checks the feed, not View Data, which the data viewer needs, so Error
+        // streams and a build's sample head would be read without it.
         world.addRaw(7, "a\nb\n");
         assertThat(reader.cachedRawText(7, 100).text()).isEqualTo("a\nb\n");
         Mockito.when(world.securityContext.hasAppPermission(AppPermission.VIEW_DATA_PERMISSION)).thenReturn(false);
@@ -487,8 +486,8 @@ public class TestStreamReader {
 
     @Test
     void aRawStreamHeldAsOneRecordIsSplitIntoItsRecords() {
-        // Seen in production: reads of records 200, 450, 700 and 950 of a 1,000-fragment sample each returned its
-        // first four, as Stroom holds a raw stream as one record.
+        // Reads of records 200, 450, 700 and 950 of a 1,000-fragment sample must not each return its first four, as
+        // Stroom holds a raw stream as one record.
         final List<String> lines = IntStream.range(0, 1000)
                 .mapToObj(n -> "<Event xmlns=\"urn:win\"><Id>" + n + "</Id></Event>")
                 .toList();
@@ -526,7 +525,7 @@ public class TestStreamReader {
 
     @Test
     void recordsAtSeveralIndexesAreThoseSplitRawGivesEachOfThemTheHeadSplitOnce() {
-        // Seen in a timed reproduction (2026-12-07): a catalogue's example records each split the same part again.
+        // A catalogue's example records must not each split the same part again.
         final List<String> lines = IntStream.range(0, 1000)
                 .mapToObj(n -> "<Event xmlns=\"urn:win\"><Id>" + n + "</Id></Event>")
                 .toList();
@@ -577,7 +576,7 @@ public class TestStreamReader {
 
     @Test
     void recordsSplitFromAContainerSayTheContainer() {
-        // 2026-12-04: a JSON array's records read back bare, as JSON lines; the container lets them be written back.
+        // A JSON array's records read back bare, as JSON lines; the container lets them be written back.
         world.addRaw(7, "[{\"a\": 1},\n {\"a\": 2},\n {\"a\": 3}]");
         world.addRaw(8, "{\"Records\": [{\"a\": 1}, {\"a\": 2}], \"next\": null}");
         world.addRaw(9, "<Events xmlns=\"urn:e\">\n<Event><Id>1</Id></Event>\n<Event><Id>2</Id></Event>\n</Events>");
@@ -601,7 +600,7 @@ public class TestStreamReader {
 
     @Test
     void aDelimitedStreamsHeaderComesBackWithItsRecords() {
-        // Seen in e2e (evaluate_and_fix): the header line was dropped from the records and given nowhere.
+        // The header line must not be dropped from the records and given nowhere.
         world.addRaw(1, "time,user,host\n2026-09-28T10:00:00,alice,ws01\n2026-09-28T10:05:00,bob,ws02\n");
 
         final Map<String, Object> out = reader.splitRaw(1, 0, 5, 10_000);

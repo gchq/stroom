@@ -184,7 +184,7 @@ class IndexDocs {
                 entry.put("analyzer", held.getAnalyzerType().name());
             }
             if (!held.isCaseSensitive()) {
-                // Seen: the plan's Lucene fields, where EQUALS Bob finds bob.
+                // E.g. the plan's Lucene fields, where EQUALS Bob finds bob.
                 entry.put("case_sensitive", false);
             }
         } catch (final RuntimeException e) {

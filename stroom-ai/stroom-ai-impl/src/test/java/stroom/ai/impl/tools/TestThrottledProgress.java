@@ -29,8 +29,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
-/// A call's progress at most once an interval, its latest report always sent (chat 197: a count stayed on screen
-/// through the steps after it, as what they said came within the interval and was dropped).
+/// A call's progress at most once an interval, its latest report always sent (otherwise a count stays on screen through
+/// the steps after it, as what they say comes within the interval and is dropped).
 class TestThrottledProgress {
 
     @Test

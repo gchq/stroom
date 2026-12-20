@@ -59,7 +59,7 @@ public final class VendorCode {
     /// @param naming    What the mapping's fields are: a key of JSON (the JSON input's, or JSON a field holds) is
     ///                  named by its path below the field holding the JSON, underscored.
     /// @return The Data name the vendor's code in it is written under, as every route writing a field as Data names
-    /// it (decided by the user 2026-12-06, [DataNames#itemName(String, DataNaming)]): a key of JSON by its path below
+    /// it ([DataNames#itemName(String, DataNaming)]): a key of JSON by its path below
     /// the field holding the JSON (`event.logger_name` is `logger_name`, `event.user.type` is `user_type`); a path
     /// its last segment (`System/EventID` is `EventID`, `@id` is `id`). A Data Splitter's field is named as it is.
     public static String dataName(final String fieldName, final DataNaming naming) {
@@ -67,7 +67,7 @@ public final class VendorCode {
             return DataNames.itemName(fieldName, naming);
         }
         if (fieldName.contains("[@") || fieldName.contains("//") || fieldName.contains("@*:")) {
-            // A path into XML: the item it holds, never the path (decided by the user 2026-12-01).
+            // A path into XML: the item it holds, never the path.
             return DataNames.itemName(fieldName);
         }
         String last = fieldName;

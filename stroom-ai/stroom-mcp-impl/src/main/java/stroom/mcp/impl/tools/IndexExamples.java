@@ -144,12 +144,12 @@ class IndexExamples {
     }
 
     /// The index template an Elastic Index doc's indices take, and its component templates, read by Stroom through
-    /// the doc's cluster: asked for by the user, as getting them from Kibana to paste was cumbersome.
+    /// the doc's cluster, as getting them from Kibana to paste is cumbersome.
     ///
     /// @param index An Elastic Index doc's uuid or exact name.
     /// @return The template read (with its components); or why it wasn't (most often the cluster's credentials
-    /// lack the Elasticsearch privileges, as the user warned); or empty where the doc can't be found or the
-    /// templates can't be read at all (the doc's fields then serve).
+    /// lack the Elasticsearch privileges); or empty where the doc can't be found or the templates can't be read at
+    /// all (the doc's fields then serve).
     Optional<FromIndex> templateFromIndex(final String index) {
         final ElasticIndexDoc doc;
         try {
@@ -343,8 +343,7 @@ class IndexExamples {
     }
 
     /// Refuses a build with no feed yet: its example doc is named for its feed (`<feed> - Example index
-    /// template`), and none is made with a bare name (decided by the user 2026-12-06, as record_source_notes
-    /// refuses).
+    /// template`), and none is made with a bare name (as record_source_notes refuses).
     ///
     /// @param build The build the example would be kept in.
     /// @throws ToolRefusal If the build has no feed yet, saying to make it first.
@@ -360,8 +359,8 @@ class IndexExamples {
     }
 
     /// As [#requireFeed(String)], for the build an indexing pipeline is in: before the user is asked for an example
-    /// to paste (decided by the user 2026-12-06: never asked for one that would then be refused). Nothing for a
-    /// pipeline in no build, or one whose build can't be read.
+    /// to paste, so they are never asked for one that would then be refused. Nothing for a pipeline in no build, or
+    /// one whose build can't be read.
     ///
     /// @param pipelineUuid The indexing pipeline.
     /// @throws ToolRefusal If its build has no feed yet.
@@ -377,9 +376,9 @@ class IndexExamples {
     }
 
     /// Keeps the example given to propose_index_template (and its component templates) in the build of the indexing
-    /// pipeline, as [#keepExample] keeps one given when the plan is drafted (decided by the user 2026-12-06: seen in
-    /// an eval run, the call after the review left the example out, and the user was asked for it again). Nothing
-    /// is written when the build already keeps exactly this example and these components for the index.
+    /// pipeline, as [#keepExample] keeps one given when the plan is drafted (otherwise the call after the review can
+    /// leave the example out, and the user is asked for it again). Nothing is written when the build already keeps
+    /// exactly this example and these components for the index.
     ///
     /// @param pipelineUuid The indexing pipeline.
     /// @param indexName    The index the example is for.
@@ -536,9 +535,9 @@ class IndexExamples {
 
     /// The component templates given or remembered, with those of the names still missing filled in from the
     /// build: first from the example kept for the index ([#keptExample]), then from those kept with the template
-    /// agreed for the pipeline (decided by the user 2026-12-06: in a new session, where the session's remembered
-    /// components were gone, a template agreed on component templates asked the user for them again). A kept
-    /// component whose name the template doesn't compose is never added; a name kept nowhere stays missing.
+    /// agreed for the pipeline (otherwise, in a new session, where the session's remembered components are gone, a
+    /// template agreed on component templates asks the user for them again). A kept component whose name the
+    /// template doesn't compose is never added; a name kept nowhere stays missing.
     ///
     /// @param components   The component templates given or remembered, by name.
     /// @param names        The names the template composes.

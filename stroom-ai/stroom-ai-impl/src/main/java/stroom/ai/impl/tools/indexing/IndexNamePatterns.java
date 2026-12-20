@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
 /// An Elasticsearch indexing pipeline's index name as a pattern: each `{variable}` (filled per document by Stroom's
 /// ElasticIndexingFilter from the document's root field of that name) a wildcard, the rest exact. Used for the
 /// cluster lookup before a first run, the comparison of index names across pipelines, and the index_patterns of the
-/// index templates the tools build: seen in testing, `acme-events-v1*` also covered `acme-events-v10`.
+/// index templates the tools build: otherwise `acme-events-v1*` also covers `acme-events-v10`.
 public final class IndexNamePatterns {
 
     /// A variable in an index name, as Stroom's ElasticIndexingFilter finds them (`{_year}`).

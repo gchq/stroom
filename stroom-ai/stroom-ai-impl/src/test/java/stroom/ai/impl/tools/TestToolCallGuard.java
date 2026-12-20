@@ -85,7 +85,7 @@ class TestToolCallGuard {
 
     @Test
     void aSingularIsReadAsItsListArgumentAndAListOfOneAsItsSingular() {
-        // Seen in the Azure onboarding notes: step_sample given stream_id, refused for no stream_ids.
+        // E.g. step_sample given stream_id, which would otherwise be refused for no stream_ids.
         final StroomTool sample = tool("step_sample", ObjectSchema.builder()
                 .addStringProperty("pipeline_uuid", "The pipeline.")
                 .addProperty("stream_ids", ArraySchema.builder().items(new IntegerSchema(null)).build())
@@ -118,7 +118,7 @@ class TestToolCallGuard {
 
     @Test
     void anUnknownArgumentThatWouldHaveNarrowedTheCallRefusesItInsteadOfWideningIt() {
-        // Seen in the Azure onboarding notes: search_events {index, streamId} searched the whole index.
+        // E.g. search_events {index, streamId} would otherwise search the whole index.
         final StroomTool tool = searchEvents();
 
         final ToolResult result = call(tool, "{\"index\":\"azure-signin\",\"streamId\":123,\"verbose\":true}");
@@ -231,8 +231,8 @@ class TestToolCallGuard {
 
     @Test
     void argumentsFoldedIntoAnotherArgumentsTextAreUnfolded() {
-        // Seen (a small model, the table tool): the rest of the call written inside eval's text, refused for no
-        // path five times.
+        // E.g. the rest of a table call written inside eval's text, which would otherwise be refused for no path, over
+        // and over.
         final StroomTool tool = table();
 
         final ToolResult result = call(tool, JsonUtil.writeValueAsString(Map.of("eval",
@@ -283,7 +283,7 @@ class TestToolCallGuard {
 
     @Test
     void aChoiceWithStrayPunctuationIsReadAsTheChoice() {
-        // Seen: an agent sent converter_type ",XML_FRAGMENT" again and again, refused each time.
+        // E.g. an agent sending converter_type ",XML_FRAGMENT" again and again, refused each time.
         final StroomTool tool = tool("create_text_converter", ObjectSchema.builder()
                 .addEnumProperty("converter_type", List.of("DATA_SPLITTER", "XML_FRAGMENT"), "The type.")
                 .addEnumProperty("mode", List.of("a", "b"), "The mode.")
@@ -302,8 +302,8 @@ class TestToolCallGuard {
 
     @Test
     void textMangledByAWindowsCodePageRoundTripIsPutBack() {
-        // Seen in VS Code: a doc body read back through PowerShell came with mojibake, and the agent stalled a
-        // terminal trying to fix it.
+        // E.g. a doc body read back through PowerShell comes with mojibake, and an agent trying to fix it can stall a
+        // terminal.
         final StroomTool tool = tool("write_documentation", ObjectSchema.builder()
                 .addStringProperty("markdown", "The body.")
                 .addProperty("accept_errors", AbstractBuiltInTool.stringArraySchema("Errors."))
@@ -343,8 +343,8 @@ class TestToolCallGuard {
 
     @Test
     void aRunOfNewProblemsIsGettingOnAndIsToldOnlyLater() {
-        // Seen: five build_translation_xslt failures in a row, each a different problem fixed in turn (the last no
-        // name to save under), told to start again from a clean mapping.
+        // E.g. five build_translation_xslt failures in a row, each a different problem fixed in turn (the last no name
+        // to save under), must not be told to start again from a clean mapping.
         final StroomTool tool = tool("build_translation_xslt", null, call -> ToolResult.text(
                 "{\"ok\":false,\"problems\":[\"" + JsonUtil.readValue(call.arguments(), Map.class).get("problem")
                 + "\"]}"));
@@ -447,8 +447,8 @@ class TestToolCallGuard {
 
     @Test
     void theUsersAnswerToAFormIsNoFailure() {
-        // Seen in testing (chat 145): told "no indexing for now" as the backend form showed, get_field_conventions was
-        // answered "The same arguments as a call that already failed (2 times): change them. Step back..."
+        // Told "no indexing for now" as the backend form showed, get_field_conventions must not be answered "The same
+        // arguments as a call that already failed (2 times): change them. Step back..."
         final StroomTool conventions = tool("get_field_conventions", null,
                 call -> ToolResult.error("The user made no choice: Which backend should the new index use?"));
         for (int n = 0; n < 4; n++) {
@@ -475,8 +475,8 @@ class TestToolCallGuard {
 
     @Test
     void theThirdIdenticalReadInARunSaysNothingHasChangedButStillRuns() {
-        // Seen in a UniFi OS onboarding chat: the same read_file calls on three /outputs files about 14 times in 70
-        // seconds, and about 15 jq calls on the same file.
+        // E.g. the same read_file calls on three /outputs files about 14 times in 70 seconds, and about 15 jq calls on
+        // the same file.
         final StroomTool readFile = tool("read_file", ObjectSchema.builder()
                 .addStringProperty("path", "The file.")
                 .build(), call -> ToolResult.text("line 1"));
@@ -507,8 +507,8 @@ class TestToolCallGuard {
 
     @Test
     void aQueryOfASecondDataSourcePointsToTheJoinsGuideOncePerPair() {
-        // Seen with Haiku in eval cases 71 to 74: two data sources queried apart and their rows joined by reading
-        // them. The hint costs nothing until a second data source is queried.
+        // Otherwise two data sources may be queried apart and their rows joined by reading them. The hint costs nothing
+        // until a second data source is queried.
         final StroomTool stroomQl = tool("run_stroomql", ObjectSchema.builder()
                 .addStringProperty("query", "The query.")
                 .build(), call -> ToolResult.text("Ran the query."));
@@ -714,8 +714,8 @@ class TestToolCallGuard {
 
     @Test
     void aStackOverflowInsideACallIsTheCallsErrorNotTheRuns() {
-        // Seen in testing: a regex over a mail gateway's 168 recipients overflowed the stack, and the chat's whole
-        // run failed.
+        // E.g. a regex over a mail gateway's 168 recipients can overflow the stack, which must not fail the chat's
+        // whole run.
         final StroomTool tool = tool("build_data_splitter", ObjectSchema.builder().build(), call -> {
             throw new StackOverflowError();
         });

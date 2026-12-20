@@ -162,7 +162,7 @@ class TestXsltGenerator extends XsltRuns {
                 .allSatisfy(read -> assertThat(read.getValue()).isGreaterThanOrEqualTo(3));
         final XmlElement record = having(sheet(xslt), XSL, "template", "mode", "event").getFirst();
         // action is read by the rules' tests and the other rule: the template's; user only by the logon rule,
-        // declared just before its first use there (asked for by the user: not hoisted to the start).
+        // declared just before its first use there (not hoisted to the start).
         assertThat(record.childElements(XSL, "variable")).extracting(v -> v.get("name"))
                 .filteredOn(name -> !XsltGenerator.RECORD_NO.equals(name))
                 .containsExactly("action");
@@ -340,8 +340,8 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void timesFinerThanAMillisecondAreCutNotRounded() throws SaxonApiException {
-        // Seen in eval case 31: an epoch_ns time 0.555 ms into its millisecond was written a millisecond late, as
-        // the generator then rounded half up (23:59:59.9996 became the next day).
+        // Rounding half up would write an epoch_ns time 0.555 ms into its millisecond a millisecond late (23:59:59.9996
+        // becoming the next day).
         assertThat(epochMs("epoch_ns", "1790899198000555000")).isEqualTo("1790899198000");
         assertThat(epochMs("epoch_us", "1790899198000999")).isEqualTo("1790899198000");
         assertThat(epochMs("epoch_s", "1790899198.9999")).isEqualTo("1790899198999");
@@ -363,7 +363,7 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void dataEntriesAreWrittenInTheDataTheirDataParentNames() {
-        // Asked for by the user: a tweet's mentions as <Data Name="mentions"><Data Name="mention" Value="..."/>...
+        // A tweet's mentions are written as <Data Name="mentions"><Data Name="mention" Value="..."/>...
         // </Data>, which the schema allows (Data holds Data, each with a Name) and the mapping couldn't express.
         final List<Object> fields = new ArrayList<>(LOGON);
         fields.add(json("""
@@ -405,9 +405,9 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aRepeatedXpathGivingSeveralStringsIsTestedForPresenceWithoutFailing() {
-        // Seen in testing (Netskope, chat 143): a group list split with tokenize() and repeated, beside User/Id.
-        // The guard around User put the bare string sequence in an or, and Saxon has no effective boolean value
-        // for two or more strings, so every record with two groups failed part-way and then the schema.
+        // A Netskope group list split with tokenize() and repeated, beside User/Id. The guard around User put the bare
+        // string sequence in an or, and Saxon has no effective boolean value for two or more strings, so every record
+        // with two groups failed part-way and then the schema.
         final List<Map<String, Object>> common = plus(BASE, json("""
                 {"path": "EventSource/User/Groups/Group/Name", "repeat": true,
                  "xpath": "tokenize(data[@name='groups']/@value, ';')"}"""));
@@ -432,9 +432,9 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void eachRecipientInAListIsAUserWithItsIdAndItsDomain() {
-        // Asked for by the user (a SEG mail gateway's recipients="a@x,b@y"): each recipient one Destination/User with
-        // its own Id and Domain. Two repeated entries were refused ("map nothing else below it"); a group writes the
-        // User once per piece of the split list, each field reading that piece.
+        // A list of recipients (a SEG mail gateway's recipients="a@x,b@y"): each recipient one Destination/User with
+        // its own Id and Domain. Two repeated entries would be refused ("map nothing else below it"); a group writes
+        // the User once per piece of the split list, each field reading that piece.
         final List<Object> fields = new ArrayList<>(List.of(
                 json("""
                         {"path": "EventDetail/TypeId", "value": "SEGTrap"}"""),
@@ -476,8 +476,8 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aTypeIdJoinsTheFieldsThatTellTheKindsApart() {
-        // Seen: TypeId the SecretServer category alone ('User' for logons, logoffs and lockouts); the kind is the
-        // category and the action together, both extracted from one message, which no xpath could join.
+        // Otherwise TypeId would be the SecretServer category alone ('User' for logons, logoffs and lockouts); the kind
+        // is the category and the action together, both extracted from one message, which no xpath could join.
         final Map<String, Object> json = baseJson();
         json.put("extract", List.of(Map.of("field", "msg",
                 "regex", "Event: \\[([^\\]]+)\\](?: Action: \\[([^\\]]+)\\])?",
@@ -509,10 +509,10 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void anExtractionWhoseRegexMatchesAnEmptyTextIsAProblemNotAnXsltStroomStopsOn() {
-        // Seen in TestE2eMixedLines: the draft's leftover-prose extraction, ^(.*?)\s*(?:...)?$, matched an empty
-        // text, which analyze-string() refuses (FORX0003: "must not be one that matches a zero-length string") for
-        // every record it reads, whatever its text: each such record stopped with a fatal error in Stroom, and the
-        // schema validator, its events cut off, failed every record after.
+        // The draft's leftover-prose extraction, ^(.*?)\s*(?:...)?$, matched an empty text, which analyze-string()
+        // refuses (FORX0003: "must not be one that matches a zero-length string") for every record it reads, whatever
+        // its text: each such record stopped with a fatal error in Stroom, and the schema validator, its events cut
+        // off, failed every record after.
         final Map<String, Object> json = baseJson();
         json.put("extract", List.of(Map.of("field", "msg",
                 "regex", "^(.*?)\\s*(?:(?:^|[\\s\\[({<,;|&])\\s*(?:user)(?: = |=|: ).*)?$", "flags", "s",
@@ -548,8 +548,8 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aFieldNoRuleReadsIsLoggedOnceAStreamUnlessIgnored() {
-        // Seen in testing: a field only some records had was never mapped, and nothing said so. Processing now says,
-        // by name, once a stream.
+        // A field only some records had was never mapped, and nothing said so. Processing now says, by name, once a
+        // stream.
         final Map<String, Object> json = baseJson();
         final String records = "<records xmlns=\"records:2\"><record><data name=\"time\" value=\"t\"/>"
                                + "<data name=\"action\" value=\"login\"/><data name=\"user\" value=\"pat\"/>"
@@ -586,8 +586,8 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aNilValueIsSkippedByAnyOfAndJoinNotTakenAsTheValue() {
-        // Seen in Ask Stroom AI (Netskope): any_of [x-cs-src-ip, x-cs-src-ip-egress] with nil_values ['-'] took the
-        // first column's '-' and then left it out, so Source had no address though the second column held one.
+        // A Netskope feed's any_of [x-cs-src-ip, x-cs-src-ip-egress] with nil_values ['-'] took the first column's '-'
+        // and then left it out, so Source had no address though the second column held one.
         final Map<String, Object> json = baseJson();
         json.put("nil_values", List.of("-"));
         json.put("events", List.of(rule("any", List.of(), List.of(
@@ -612,7 +612,7 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aFieldWrittenToAnElementAndAsDataIsWarnedOf() {
-        // Seen: 'item_id' as View/Object/Id and as Data in 13 SecretServer rules, the drafted Data kept beside the
+        // E.g. 'item_id' as View/Object/Id and as Data in 13 SecretServer rules, the drafted Data kept beside the
         // elements the agent mapped. A warning: a Data copy may be kept on purpose.
         final Map<String, Object> json = baseJson();
         json.put("events", List.of(rule("view", List.of(), List.of(
@@ -635,8 +635,7 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aFieldWrittenToAnElementAndAsCommonDataIsWarnedOfOnceForEveryRule() {
-        // Seen in a SAP onboarding test (2026-12-11): a field written as an element by each rule and as a common
-        // Data was warned of once per rule, alike.
+        // A field written as an element by each rule and as a common Data was warned of once per rule, alike.
         final List<Object> common = new ArrayList<>(BASE);
         common.add(Map.of("path", "EventSource/Device/Data", "data_name", "RecordType", "field", "col1"));
         final List<Object> rules = new ArrayList<>();
@@ -659,7 +658,7 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aFieldAnXpathWritesToAnElementAndAsDataIsWarnedOf() {
-        // Seen in testing: a key of JSON held in a field placed by an xpath, and kept as Data too.
+        // A key of JSON held in a field placed by an xpath, and kept as Data too.
         final Map<String, Object> json = baseJson();
         json.put("events", List.of(rule("view", List.of(), List.of(
                 Map.of("path", "EventDetail/View/Document/Id",
@@ -697,8 +696,8 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aDataEntryGivenBothAFieldAndAValueIsShownBothForms() {
-        // Seen in testing: a Data entry given field and value was refused without saying how a constant one is
-        // written, and the agent tried again the same way.
+        // A Data entry given field and value was refused without saying how a constant one is written, and the agent
+        // tried again the same way.
         assertThatThrownBy(() -> FieldMapping.fromJson(json("""
                 {"path": "EventDetail/Alert/Data", "data_name": "vendor", "field": "vendor", "value": "Acme"}""")))
                 .hasMessageContaining("A Data entry is a constant, {\"path\": \"EventDetail/Alert/Data\", "
@@ -720,7 +719,7 @@ class TestXsltGenerator extends XsltRuns {
         assertThat(XPathText.literal("o'neil")).isEqualTo("'o''neil'");
         assertThat(MappingFacts.patternProblem("yyyy-MM-dd'T'HH:mm:ss.SSSX")).isNull();
         assertThat(MappingFacts.patternProblem("dd/MMM/yyyy:HH:mm:ss Z")).isNull();
-        // Seen: 'epoch seconds' told to quote its letters, "ep'o'ch sec'o'nds", which isn't a time at all.
+        // 'epoch seconds' would otherwise be told to quote its letters, "ep'o'ch sec'o'nds", which isn't a time at all.
         assertThat(MappingFacts.patternProblem("epoch seconds")).isEqualTo(
                 "time_format 'epoch seconds' describes an epoch time: write it as epoch_s (epoch_s, epoch_ms, "
                 + "epoch_us or epoch_ns for seconds, milli-, micro- or nanoseconds; windows_filetime for Windows "
@@ -780,7 +779,7 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void anActionUserWithoutTheActingUserAndUnreadExtractionsAreWarnings() {
-        // Haiku mapped the user to Authenticate/User only (case 13), and extracted src without reading it.
+        // A model may map the user to Authenticate/User only, and extract src without reading it.
         final List<Map<String, Object>> fields = plus(LOGON.subList(0, 2), json("""
                 {"path": "EventDetail/Authenticate/User/Id", "field": "who"}"""));
         final TranslationMapping m = mapping(with("common", without(BASE, "EventSource/User/Id"), "extract", json("""
@@ -848,8 +847,7 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void byDefaultEachEventKindAndSharedPartIsATemplateRuleWithItsOwnMode() {
-        // The house style seen in the live translations: match="node()" mode="eventTypeLogon", applied with
-        // select=".".
+        // The live translations' house style: match="node()" mode="eventTypeLogon", applied with select=".".
         final XsltGenerator.Generated result = generate(mapping(with("style", Map.of("naming", "camelCase"))));
         assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
         final XmlElement sheet = sheet(result.xslt());
@@ -999,7 +997,7 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void anEmptyConstantIsRefused() {
-        // Seen: IPAddress given value '' for want of the address, and every event invalid for its empty element.
+        // E.g. IPAddress given value '' for want of the address would make every event invalid for its empty element.
         assertThatThrownBy(() -> mapping(with("common", plus(BASE, json("""
                 {"path": "EventSource/Client/IPAddress", "value": ""}""")))))
                 .isInstanceOf(MappingValidationException.class)
@@ -1034,8 +1032,7 @@ class TestXsltGenerator extends XsltRuns {
         events.iterElements(EVT, "Data").forEach(d -> data.put(d.get("Name"), d.get("Value")));
         assertThat(data).containsEntry("ServerNode", "ws09").containsEntry("IPAddress", "a{b}")
                 .containsEntry("FirstTwo", "o'").containsEntry("Session", "s1");
-        // Interpolated is the default now (asked for by the user); attribute is there for a style guide that wants
-        // it.
+        // Interpolated is the default; attribute is there for a style guide that wants it.
         final String plain = generate(mapping(with("style", Map.of("data_entries", "guarded")))).xslt();
         assertThat(plain).contains("<Data Name=\"session\" Value=\"{").doesNotContain("<xsl:attribute name=\"Value\"");
         final String old = generate(mapping(with("style", Map.of("data_values", "attribute", "data_entries",
@@ -1088,8 +1085,8 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void keyValueExtractionsAreOneFunctionAShapeAndBlocksAreSharedAcrossActions() {
-        // Asked for by the user: the FortiGate translation declared ~30 analyze-string variables in each of four
-        // rules, and wrote the same Source, Destination and Data four times.
+        // Otherwise a FortiGate translation declares ~30 analyze-string variables in each of four rules, and writes the
+        // same Source, Destination and Data four times.
         final XsltGenerator.Generated result = generate(firewallMapping(Map.of()));
         assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
         final String xslt = result.xslt();
@@ -1127,8 +1124,8 @@ class TestXsltGenerator extends XsltRuns {
     @Test
     @SuppressWarnings("unchecked")
     void dataEntriesAreOneLineEachAndRunsSeveralRulesWriteAreSharedWithTheSameEvents() {
-        // Asked for by the user: a production translation's Data lists (135 guarded Data, 31 KB of 50 KB) repeated
-        // the same thirty entries in four rules. The same Events come out of the compact form as out of the guarded
+        // Otherwise a production translation's Data lists (135 guarded Data, 31 KB of 50 KB) repeat the same thirty
+        // entries in four rules. The same Events come out of the compact form as out of the guarded
         // one.
         final java.util.function.Function<Map<String, Object>, TranslationMapping> withData = style -> {
             final Map<String, Object> m = firewallMapping(style).toJson(DumpMode.WITHOUT_NONE);
@@ -1184,8 +1181,8 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aTypeIdReadFromAFieldTheRestMayLackFallsBackToTheRulesName() {
-        // Seen in production: Unknown events from the rule for the rest had no TypeId (their records lacked the
-        // field the kinds were named by), and failed schema validation.
+        // Unknown events from the rule for the rest had no TypeId (their records lacked the field the kinds were named
+        // by), and failed schema validation.
         final TranslationMapping m = TranslationMapping.fromJson(json("""
                 {"input": "json", "common": [
                   {"path": "EventTime/TimeCreated", "field": "time"},
@@ -1210,8 +1207,8 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void fieldsNoRuleReadsAreCheckedOnceBeforeTheRulesAndKeptUnknownRecordsLoggedOnceAKind() {
-        // Asked for by the user: the check of unread fields called in every rule's branch was unsightly, and a branch
-        // added by hand would miss it; and the kept-Unknown log, a line a record, filled the Error stream.
+        // The check of unread fields called in every rule's branch is unsightly, and a branch added by hand would miss
+        // it; and a kept-Unknown log of a line a record fills the Error stream.
         final TranslationMapping m = TranslationMapping.fromJson(json("""
                 {"input": "json", "common": [
                   {"path": "EventTime/TimeCreated", "field": "time"},
@@ -1256,7 +1253,7 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aJsonFieldsValuesAreReadThroughOneValuesFunctionAndReadBackAsTheField() {
-        // Asked for by the user: the array handling written inline in every test was hard to read. Fields read
+        // Array handling written inline in every test is hard to read. Fields read
         // inline (variable_min_reads), as a field read once is.
         final String mapping = """
                 {"input": "json", "style": {"variable_min_reads": 10}, "common": [
@@ -1333,8 +1330,8 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aCatchAllRulesRecordsAreLoggedOnceAKind() {
-        // Asked for by the user: seen in chat 163, two kinds of event no one had seen went through a catch-all rule
-        // into Alerts, and nothing said so. A rule taking what earlier rules leave logs each kind it takes.
+        // Two kinds of event no one had seen could otherwise go through a catch-all rule into Alerts with nothing said.
+        // A rule taking what earlier rules leave logs each kind it takes.
         final TranslationMapping m = TranslationMapping.fromJson(json("""
                 {"input": "json", "common": [
                   {"path": "EventTime/TimeCreated", "field": "time"},
@@ -1444,10 +1441,10 @@ class TestXsltGenerator extends XsltRuns {
 
     @Test
     void aKeySpeltLikeAVariableIsReadAsItIsWhenAVariableIsInlined() {
-        // Seen in testing (an Azure Log Analytics feed, 2026-12-09): a top-level key $id, read into the variable
-        // $id. Inlined by its name's text, which also matched the $id inside the Data's Name literal, it wrote
-        // mcp:data('*[@key='$id']', ...), an XPath syntax error. The same for a literal in double quotes, for $id
-        // part-way through a key, and for a constant's text outside a value template's braces.
+        // An Azure Log Analytics feed's top-level key $id, read into the variable $id. Inlined by its name's text,
+        // which also matched the $id inside the Data's Name literal, it wrote mcp:data('*[@key='$id']', ...), an XPath
+        // syntax error. The same for a literal in double quotes, for $id part-way through a key, and for a constant's
+        // text outside a value template's braces.
         final List<Object> fields = new ArrayList<>(json("""
                 [{"path": "EventDetail/TypeId", "value": "Logon"},
                  {"path": "EventDetail/Authenticate/Action", "value": "Logon"},
@@ -1520,10 +1517,10 @@ class TestXsltGenerator extends XsltRuns {
     @Test
     @Timeout(120)
     void findingDataRunsInAWideEventTypeTakesLittleMemory() {
-        // Seen on a preprod node (2026-12-09): an Azure Log Analytics translation, ~30 event types of 1,000-1,250
-        // Data each, ran a 6 GiB heap out of memory in chooseDataRuns, which copied every run of every rule's Data
-        // (cubic in the Data a rule writes). One rule of 600 Data stays within a test's heap, and the memory the
-        // run search takes over the inline layout (which has none) shows it.
+        // An Azure Log Analytics translation, ~30 event types of 1,000-1,250 Data each, ran a 6 GiB heap out of memory
+        // in chooseDataRuns, which copied every run of every rule's Data (cubic in the Data a rule writes). One rule of
+        // 600 Data stays within a test's heap, and the memory the run search takes over the inline layout (which has
+        // none) shows it.
         final TranslationMapping modes = wideMapping(600, Map.of());
         final TranslationMapping inline = wideMapping(600, Map.of("layout", "inline"));
         assertThat(generate(inline).ok()).isTrue();

@@ -305,7 +305,7 @@ class TestChatModelSideCalls {
 
     @Test
     void anUnavailableSideCallModelIsPassedOverForTheChatsModelAWhileAndViaSaysWhy() {
-        // Asked by the user 2026-12-20: a model on vLLM isn't always loaded, a paid endpoint isn't always running.
+        // A model on vLLM isn't always loaded, a paid endpoint isn't always running.
         final AtomicLong now = new AtomicLong(1_000_000L);
         final ChatModelSideCalls clocked = new ChatModelSideCalls(aiService, modelStreamer, () -> runManager,
                 () -> securityContext, () -> aiConfig, () -> modelStore, now::get, Duration.ofSeconds(60));

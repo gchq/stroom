@@ -29,8 +29,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// The names a timeline's levels, views, tables and columns had before they were renamed (decided by the user
-/// 2026-11-29: the tiers are themes, tasks, activities and events, from the broadest), each with its new name, so a
+/// The names a timeline's levels, views, tables and columns had before they were renamed (the tiers
+/// are themes, tasks, activities and events, from the broadest), each with its new name, so a
 /// skill naming an old one is pointed at the new (check_skill). The old argument values are still read as the new
 /// ([TimelineRun.View#named], [TimelineLanes#parse], [TimelineDataConnection#table]), so such a skill keeps working
 /// until it is changed.

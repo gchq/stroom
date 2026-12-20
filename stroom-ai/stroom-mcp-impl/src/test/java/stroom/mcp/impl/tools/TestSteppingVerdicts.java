@@ -72,8 +72,8 @@ class TestSteppingVerdicts {
 
     @Test
     void textAnXsltWritesOnPurposeIsNotAnError() {
-        // Seen: an XSLT with xsl:output method="text" writing CSV or JSON lines was given a blocking verdict, as if its
-        // templates had matched nothing.
+        // An XSLT with xsl:output method="text" writing CSV or JSON lines must not be given a blocking verdict, as if
+        // its templates had matched nothing.
         final String input = "<records><record><data name=\"user\" value=\"jbloggs\"/>"
                              + "<data name=\"action\" value=\"logon\"/></record></records>";
 

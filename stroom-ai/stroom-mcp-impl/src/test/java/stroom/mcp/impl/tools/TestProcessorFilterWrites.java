@@ -85,8 +85,7 @@ class TestProcessorFilterWrites {
 
     @Test
     void aFeedIsNamedByReferenceAndIsTheSameFilterAsOneNamingIt() {
-        // Asked for by the user: Feed IS_DOC_REF, not EQUALS a name, so Stroom keeps the filter as a dependency of
-        // the feed.
+        // Feed IS_DOC_REF, not EQUALS a name, so Stroom keeps the filter as a dependency of the feed.
         w.feedAt("System/Feeds", "ACME", "feed-uuid", "Raw Events");
 
         final ExpressionTerm feed = w.filterWrites.feedTerm("ACME");
@@ -134,8 +133,8 @@ class TestProcessorFilterWrites {
 
     @Test
     void eventsAnEnabledFeedWideIndexingFilterSelectsCountAsProcessed() {
-        // Found in a review (L-04, 2026-12-02): an indexing pipeline writes no output stream, so the Events its
-        // feed-wide filter selects were never seen as processed, and a sample filter indexed them a second time.
+        // An indexing pipeline writes no output stream, so the Events its feed-wide filter selects would never be seen
+        // as processed, and a sample filter would index them a second time.
         w.stream(6, "ACME-EVENTS", "Events", "ev", 4L);
         w.stream(7, "ACME-EVENTS", "Events", "other", 4L);
         w.filter("p1", 31, true, indexingFeedFilter(), ProcessingWorld.FEED_MADE);

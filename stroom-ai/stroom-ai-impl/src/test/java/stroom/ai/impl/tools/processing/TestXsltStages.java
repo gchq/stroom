@@ -83,8 +83,8 @@ class TestXsltStages {
                                    + "xmlns=\"records:2\"><xsl:template match=\"/Events\"><records>"
                                    + "<xsl:for-each select=\"Event\"><record/></xsl:for-each></records>"
                                    + "</xsl:template></xsl:stylesheet>";
-    /// Events in the fork flattened to `data` name/value pairs, still in the fork's namespace: a hand-off to the
-    /// next XSLT, writing no `Events` or `Event` (seen in a reference environment's Kafka pipeline).
+    /// Events in the fork flattened to `data` name/value pairs, still in the fork's namespace: a hand-off to the next
+    /// XSLT, writing no `Events` or `Event` (as a Kafka pipeline's does).
     static final String FLATTENER = "<xsl:stylesheet " + XSL + " xpath-default-namespace=\"" + FORK + "\" "
                                     + "xmlns=\"" + FORK + "\"><xsl:template match=\"/Events\"><records>"
                                     + "<xsl:apply-templates select=\"Event\"/></records></xsl:template>"
@@ -226,7 +226,7 @@ class TestXsltStages {
 
     @Test
     void aFlattenerAfterTheTranslationIsAnOutputNotADecoration() {
-        // Seen in a reference environment: a translation to the fork, a flattener writing data pairs in the fork's
+        // As a Kafka pipeline runs it: a translation to the fork, a flattener writing data pairs in the fork's
         // namespace, then the Kafka XSLT. The flattener reads Events and writes no Events or Event.
         forkHeld();
         xslt("forked", "Forked translation", TRANSLATION.replace(EVENTS, FORK), true);
@@ -277,8 +277,8 @@ class TestXsltStages {
 
     @Test
     void theLastXsltBeforeAKafkaProducerIsAnOutputNotIndexing() {
-        // Regression: the last XSLT not writing Events was always the indexing stage, so the shared XSLT writing
-        // Kafka records (inherited from a forwarding template) was called an indexing XSLT.
+        // The last XSLT not writing Events is not always the indexing stage: the shared XSLT writing Kafka records
+        // (inherited from a forwarding template) is no indexing XSLT.
         forkHeld();
         xslt("forked", "Forked translation", TRANSLATION.replace(EVENTS, FORK), true);
         xslt("flat", "Flattener", FLATTENER, true);

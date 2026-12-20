@@ -43,8 +43,8 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Every tool argument name is snake_case (#5848, decided by the user 2026-12-14), at any depth of every tool's
-/// arguments, but for the visualisation ids [RenamedArguments#VIS_ID_PATHS]; and no old name of an argument renamed
+/// Every tool argument name is snake_case, at any depth of every tool's arguments, but for the visualisation ids
+/// [RenamedArguments#VIS_ID_PATHS]; and no old name of an argument renamed
 /// ([RenamedArguments#OLD_TO_NEW]) is left where it would tell the model to give it: in the tools' descriptions,
 /// the bundled resources (server instructions, guides, conventions, skill templates, error rules) or the string
 /// literals of the main code (hints, notes and results that hand arguments back for the next call).

@@ -49,7 +49,7 @@ class TestSourceTypeReading {
 
     @Test
     void anObjectDeeplyNestedIsReadByItsPath() {
-        // Flattened to its leaves, however deep (no longer kept whole at four levels: the audit of 2026-11-26).
+        // Flattened to its leaves, however deep (not kept whole at four levels).
         final Map<String, Object> record = SampleProfiler.flatten(ToolJson.loads(
                 "{\"a\": {\"b\": {\"c\": {\"d\": {\"e\": {\"f\": \"deep\"}}}}}}"));
 
@@ -106,8 +106,7 @@ class TestSourceTypeReading {
             "event>#nope; is no step",
             "meta:Feed>x; read whole",
             "a>x | ; an empty reading",
-            // Found in review (2026-11-18): the group's XSLT can't read a meta attribute among readings tried in
-            // order, so neither does the tools'.
+            // The group's XSLT can't read a meta attribute among readings tried in order, so neither does the tools'.
             "app | meta:Feed; 'meta:Feed': a stream meta attribute is never one of several readings",
             "meta:Feed | app; 'meta:Feed': a stream meta attribute is never one of several readings",
             "a>1 | a>2 | a>3 | a>4 | a>5 | a>6 | a>7; at most 6"})
@@ -240,8 +239,8 @@ class TestSourceTypeReading {
 
     @Test
     void aStepWrittenAsAnEntityIsReadAsTheStep() {
-        // Testing note 1 (2026-12-03): the agent sent event&gt;appender_ref for event>appender_ref; with no '>' it
-        // was taken as a field name the records don't have, and survey_feed refused it.
+        // An agent may send event&gt;appender_ref for event>appender_ref; with no '>' it would be taken as a field name
+        // the records don't have, and survey_feed would refuse it.
         final List<Map<String, Object>> records = List.of(
                 record("{\"appender_ref\": \"console\", \"message\": \"started\"}"),
                 record("{\"appender_ref\": \"file\", \"message\": \"stopped\"}"));

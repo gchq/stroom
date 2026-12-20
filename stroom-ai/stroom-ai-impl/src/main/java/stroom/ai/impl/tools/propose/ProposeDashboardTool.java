@@ -181,8 +181,8 @@ public class ProposeDashboardTool extends AbstractWorkspaceTool {
         if (context.runContext().isEmpty()) {
             return ToolResult.text("Error: a button can only be offered while answering a question in a chat.");
         }
-        // Seen in testing: mid-build, the agent skipped the processor filter and verify_index and proposed a
-        // dashboard over the last 24 hours, which showed none of the sample's months-old events.
+        // Mid-build, an agent may skip the processor filter and verify_index and propose a dashboard over the last
+        // 24 hours, which would show none of the sample's months-old events.
         final Optional<String> notYet = buildProgress.flatMap(progress -> progress.beforeDashboard(context));
         if (notYet.isPresent()) {
             return ToolResult.text(notYet.get());

@@ -72,8 +72,7 @@ class TestSurveyDepth {
 
     @Test
     void theShortIntroLeavesEachPartToTheTableShownBeforeIt() {
-        // Decided by the user 2026-12-17: form wording short, each part in the chat before the form (the 2026-12-17
-        // audit: a line a part in the form).
+        // Form wording short, each part in the chat before the form (not a line a part in the form).
         assertThat(SurveyDepth.shortIntro("ACME", List.of(PART, PART))).isEqualTo("Survey of feed 'ACME': 2 part(s) "
                                                                                   + "read only in part (shown above). "
                                                                                   + "Kinds of event further in are "

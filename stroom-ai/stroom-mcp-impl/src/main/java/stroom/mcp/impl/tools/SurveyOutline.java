@@ -29,9 +29,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/// A survey_feed result too large for a client outside Stroom ([LargeResults]): seen in eval cases 36, 56, 61, 65
-/// and 66 on Haiku, results of 52,000 to 109,000 characters, nearly all the shapes (each with its examples and
-/// locations) and the locations to step. Outlined: the locations counted, stepped all at once from the saved file
+/// A survey_feed result too large for a client outside Stroom ([LargeResults]): results can reach 52,000 to 109,000
+/// characters, nearly all the shapes (each with its examples and locations) and the locations to step. Outlined: the
+/// locations counted, stepped all at once from the saved file
 /// (step_records locations_from=); then each shape without its locations and further examples, its example cut
 /// short; then without its example and fields. A kind's key, which the agent names a kind by, is kept whole.
 final class SurveyOutline {

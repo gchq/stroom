@@ -34,7 +34,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
-/// Steps that are the user's, as entries a client can show as buttons (asked for by the user: Stroom's Ask Stroom AI
+/// Steps that are the user's, as entries a client can show as buttons (Stroom's Ask Stroom AI
 /// shows each on the tool call's card, where a click is the user's consent; the model can neither make nor click one).
 /// The same steps stay in each result's text for other clients, and the tools never take a step as done: they read
 /// Stroom's state (wait_for_processing, build_status).

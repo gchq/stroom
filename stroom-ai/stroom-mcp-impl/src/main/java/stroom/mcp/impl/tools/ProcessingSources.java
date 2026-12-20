@@ -300,10 +300,9 @@ class ProcessingSources {
             final List<String> sources = plan.worksFrom(build);
             final Set<String> lowerSources = lower(sources);
             if (!sources.isEmpty() && lowerSources.containsAll(lower(outside))) {
-                // Asked for by the user: an existing feed's streams are processed where they are, their Events
-                // written to a test feed in the build. Seen before (Haiku, asked to onboard an existing feed):
-                // refused here and told to copy the records into a test feed, it made one; with sample files in
-                // the workspace, those were what it would have uploaded.
+                // An existing feed's streams are processed where they are, their Events written to a test feed
+                // in the build. Refused here and told to copy the records into a test feed, an agent asked to
+                // onboard an existing feed would make one, and with sample files in the workspace, upload those.
                 return outputFeeds.outputFeed(pipeline, sources, build);
             }
         }

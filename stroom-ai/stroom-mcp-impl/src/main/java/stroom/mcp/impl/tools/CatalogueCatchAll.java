@@ -105,9 +105,9 @@ class CatalogueCatchAll {
                 details);
     }
 
-    /// The records drop rules drop, in words: those the catalogue's drop rules recognise, and those of the
-    /// uncatalogued records the build's mapping's own drop rules drop (seen in testing: every record of the sample
-    /// said to become Unknown, whatever the drops planned).
+    /// The records drop rules drop, in words: those the catalogue's drop rules recognise, and those of the uncatalogued
+    /// records the build's mapping's own drop rules drop (otherwise every record of the sample is said to become
+    /// Unknown, whatever the drops planned).
     ///
     /// @param check     The catalogue's check.
     /// @param catalogue The catalogue.
@@ -201,7 +201,7 @@ class CatalogueCatchAll {
                 ? " " + uncatalogued.unparsed() + " of them have held JSON or XML that doesn't parse."
                 : "")));
         if (!uncatalogued.mayBe().isEmpty()) {
-            // Neither recognised nor not: said so, never counted as 0 or as Unknown (found in review, 2026-11-27).
+            // Neither recognised nor not: said so, never counted as 0 or as Unknown.
             lines.add("");
             lines.add("Not checked here: " + String.join("; ", uncatalogued.mayBe().stream()
                     .map(CatalogueCheckResult.MayBe::said)
@@ -222,9 +222,9 @@ class CatalogueCatchAll {
         return String.join("\n", lines);
     }
 
-    /// The user declined the catch-all in its form: they want something else for the uncatalogued records, which
-    /// the agent asks them in the chat (seen in a Haiku run: told only "The user did not agree to ...", the agent
-    /// drafted without build= and saved a translation whose catch-all was never confirmed).
+    /// The user declined the catch-all in its form: they want something else for the uncatalogued records, which the
+    /// agent asks them in the chat (told only "The user did not agree to ...", an agent would draft without build= and
+    /// save a translation whose catch-all was never confirmed).
     ///
     /// @param build     The build.
     /// @param catalogue The catalogue.
@@ -261,8 +261,8 @@ class CatalogueCatchAll {
                         : "") + ")"
                 : "");
         if (notRecorded != null) {
-            // Seen in testing: a drop proposal refused, the form shown again, declined, and the agent sent back to
-            // the same proposal, round and round.
+            // Otherwise a drop proposal is refused, the form shown again, declined, and the agent sent back to the same
+            // proposal, round and round.
             return "The user declined the catch-all: they don't want the " + check.uncatalogued().records()
                    + " uncatalogued records " + become + ". Your latest proposals for them were not recorded ("
                    + notRecorded + "): nothing is confirmed. Correct those proposals and send them again ("

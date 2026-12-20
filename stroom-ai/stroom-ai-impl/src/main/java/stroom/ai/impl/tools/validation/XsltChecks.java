@@ -92,8 +92,8 @@ public final class XsltChecks {
         // Static only.
     }
 
-    /// XML sent HTML-escaped, with no < anywhere (seen: Qwen in VS Code, answered only "Start tag expected"):
-    /// read unescaped, and said so. Escaped text inside real XML is left as it is.
+    /// XML sent HTML-escaped, with no < anywhere (otherwise answered only "Start tag expected"): read unescaped, and
+    /// said so. Escaped text inside real XML is left as it is.
     ///
     /// @param text XML text as sent.
     /// @return The text to read, and [#ESCAPED] if it was unescaped.
@@ -321,9 +321,8 @@ public final class XsltChecks {
         return problems;
     }
 
-    /// json-to-xml on a value that may be empty or not JSON stops processing with a fatal error ("empty
-    /// sequence", seen in a test environment): each call outside an xsl:try, in an expression without an if
-    /// guard.
+    /// json-to-xml on a value that may be empty or not JSON stops processing with a fatal error ("empty sequence"):
+    /// each call outside an xsl:try, in an expression without an if guard.
     ///
     /// @param root An XSLT's root element.
     /// @return A warning naming the calls, with how to guard them; empty if there are none.

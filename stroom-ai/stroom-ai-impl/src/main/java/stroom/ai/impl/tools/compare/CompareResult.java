@@ -264,8 +264,8 @@ final class CompareResult {
                     .append(String.join(", ", flagged)).append('.');
         }
         if (!ranked.isEmpty()) {
-            // Where a follow-up asking how a finding was scored finds it, reading this turn again (seen in eval case
-            // 128: the model read the turn, then the files, never knowing explain or a finding's feature).
+            // Where a follow-up asking how a finding was scored finds it, reading this turn again (otherwise the
+            // model reads the turn, then the files, never knowing explain or a finding's feature).
             sb.append("\nIf the user asks how a finding was scored: ").append(CompareActivityTool.EXPLAIN_ARG)
                     .append(" {\"").append(CompareExplain.FEATURE_KEY).append("\": \"")
                     .append(ranked.getFirst().feature()).append("\"} (each finding's feature is in ")

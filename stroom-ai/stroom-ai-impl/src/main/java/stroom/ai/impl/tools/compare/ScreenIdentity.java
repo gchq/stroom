@@ -36,16 +36,15 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
-/// A population screen with an identity source (item 11 of the framework, decided by the user 2026-11-27):
+/// A population screen with an identity source:
 ///
 /// - **a person's accounts grouped**: each account scored against its own baseline as before, its findings put under
 ///   the person the source says holds it, each finding's source naming the account (`Proxy (jsmith_a)`), so one
 ///   person is ranked once, with a baseline an account;
 /// - **orphan privileged accounts by the source** (in place of the rule-shape definition, which applies without
-///   one): only an account of a privileged shape (an `## Accounts` domain's shape) that the source doesn't hold
-///   (decided by the user 2026-11-27: no one is taken to have left); never one a `never:` line names (a service or
-///   machine account). Each finding says whether its owner was seen in the baseline, and when the account was last
-///   used.
+///   one): only an account of a privileged shape (an `## Accounts` domain's shape) that the source doesn't hold (no
+///   one is taken to have left); never one a `never:` line names (a service or machine account). Each finding says
+///   whether its owner was seen in the baseline, and when the account was last used.
 final class ScreenIdentity {
 
     /// The most accounts a note of the grouped people lists.

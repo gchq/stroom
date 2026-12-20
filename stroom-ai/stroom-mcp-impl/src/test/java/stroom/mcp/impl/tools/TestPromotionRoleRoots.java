@@ -20,8 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The promotion folders form's option labels: the folder and a short tag, the why said under the option (decided by
-/// the user 2026-12-17: option labels short).
+/// The promotion folders form's option labels: the folder and a short tag, the why said under the option.
 class TestPromotionRoleRoots {
 
     private static final String FEED_ROOT = "System/Feeds/Azure/Messaging";

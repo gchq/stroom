@@ -313,10 +313,9 @@ class PipelineStepping {
         return SteppedPipeline.of(merged, (type, name) -> declaredType(registry, type, name));
     }
 
-    /// A pipeline reference to a feed with no processed reference stream yet: a step now finds no reference data,
-    /// and Stroom keeps that answer for 10 minutes (its effective stream cache), so steps after the reference data
-    /// is processed still find none (seen: eval case 15, Haiku, which then gave up on reference data for
-    /// dictionaries).
+    /// A pipeline reference to a feed with no processed reference stream yet: a step now finds no reference data, and
+    /// Stroom keeps that answer for 10 minutes (its effective stream cache), so steps after the reference data is
+    /// processed still find none (and an agent may then give up on reference data for dictionaries).
     ///
     /// @param pipeline The pipeline.
     /// @throws ToolRefusal if a reference feed has no stream of its type yet.
@@ -421,14 +420,14 @@ class PipelineStepping {
     ///
     /// A source type group's pipeline's records are its own: those it passes over (another source type's, told as
     /// [PassedOverRecords] tells them) are stepped past, not counted nor kept, at most [#MAX_PASSED_OVER] of them, an
-    /// even share a stream. Seen in eval case 134 (2026-12-01): an aggregated stream's group documented from the
-    /// streams' first records, 4 of 232 its own; its source type was the stream's third part.
+    /// even share a stream. Otherwise an aggregated stream's group could be documented from the streams' first records,
+    /// 4 of 232 its own, where its source type is the stream's third part.
     ///
-    /// Stroom before gchq/stroom#5662 read a stream from its start for every step, so a step cost more the further
-    /// in its record was (seen in production: 0.15 s near the start, 1.1 s at the 151st record), and 200 records
-    /// from one stream took 132 s of a write_documentation call. Fifty from each of four are a fraction of that,
-    /// and a better sample: kinds that only the later streams hold are in it. Each stream's share is stepped in
-    /// one session, so Stroom captures the stream once for it.
+    /// Stroom before gchq/stroom#5662 read a stream from its start for every step, so a step cost more the further in
+    /// its record was (0.15 s near the start, 1.1 s at the 151st record), and 200 records from one stream took 132 s of
+    /// a write_documentation call. Fifty from each of four are a fraction of that, and a better sample: kinds that only
+    /// the later streams hold are in it. Each stream's share is stepped in one session, so Stroom captures the stream
+    /// once for it.
     ///
     /// @param context   The call's context, for its progress.
     /// @param pipeline  The pipeline.
@@ -446,8 +445,7 @@ class PipelineStepping {
         streamIds.forEach(id -> states.put(id, new SpreadState()));
         final PassedOverRecords passedOver = passedOver(pipeline);
         final int pastShare = ceilDiv(MAX_PASSED_OVER, Math.max(1, streamIds.size()));
-        // Told once, then now and then while stepping (seen: 200 records took 132 s of a write_documentation
-        // call).
+        // Told once, then now and then while stepping (200 records can take 132 s of a write_documentation call).
         final CallProgress progress = CallProgress.of(context);
         progress.say("Stepping up to " + cap + " records of " + streamIds.size() + " stream"
                      + (streamIds.size() != 1
@@ -603,8 +601,8 @@ class PipelineStepping {
 
     /// Locations in stream order: each stream's together, the streams in the order of their first location, and a
     /// stream's by part then record (a sort that keeps equal locations in the order given), so a walk of each stream
-    /// steps all of its locations in one capture, onwards through the stream (seen 2026-12-04: locations of
-    /// streams A, B, A captured A twice in one call).
+    /// steps all of its locations in one capture, onwards through the stream (otherwise locations of streams A, B, A
+    /// capture A twice in one call).
     ///
     /// @param locations The locations, in any order.
     /// @return They, in stream order.
@@ -902,10 +900,9 @@ class PipelineStepping {
         }
     }
 
-    /// A blocking group when a build's own pipeline writes EventDetail/Unknown from an XSLT saved without a
-    /// mapping: build_translation_xslt refuses Unknown where the records show an action and puts the rest to the
-    /// user, and a hand-written XSLT got past both (seen: every TRAFFIC record of a firewall sample as an empty
-    /// Unknown).
+    /// A blocking group when a build's own pipeline writes EventDetail/Unknown from an XSLT saved without a mapping:
+    /// build_translation_xslt refuses Unknown where the records show an action and puts the rest to the user, and a
+    /// hand-written XSLT can get past both (e.g. every TRAFFIC record of a firewall sample as an empty Unknown).
     ///
     /// @param pipeline  The pipeline stepped.
     /// @param element   Its output element.

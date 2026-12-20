@@ -167,7 +167,7 @@ class TestCoverageReads {
 
     @Test
     void anErrorStreamThatReachedStroomsLimitOfLogLinesIsSaidToBeCapped() throws Exception {
-        // From the chat 163 review: 1,000 "Kept as Unknown" lines for 2,003 records, the rest never written.
+        // 1,000 "Kept as Unknown" lines for 2,003 records must not leave the rest unwritten.
         final List<ErrorTriage.Marker> full = new ArrayList<>();
         for (int n = 0; n < CoverageReads.MAX_WRITTEN_MARKERS; n++) {
             full.add(new ErrorTriage.Marker("INFO", "x", "Kept as Unknown by rule 'other': record " + n + " (a=b)",
@@ -192,7 +192,7 @@ class TestCoverageReads {
 
     @Test
     void aLargeFeedIsReadInBoundedBatchesThatCarryOn() {
-        // Seen as a concern: a feed of hundreds of thousands of streams. Pages by Id, at most the budget a call.
+        // A feed can have hundreds of thousands of streams. Pages by Id, at most the budget a call.
         Mockito.when(streamReader.find(any(), anyInt(), anyBoolean())).thenAnswer(inv -> {
             final long after = Long.parseLong(idTerm(inv.getArgument(0)).getValue());
             final int limit = inv.getArgument(1);
@@ -275,8 +275,8 @@ class TestCoverageReads {
         return new ErrorTriage.Marker("INFO", "translationFilter", message, null, null, null);
     }
 
-    // Decided by the user 2026-12-14: grouped by TypeId and their first six Data names, optional fields split the
-    // Unknown events of one kind into many (seen with wide records).
+    // Grouped by TypeId and their first six Data names, optional fields would split the Unknown events of one kind
+    // into many (as with wide records).
     @Test
     void unknownEventsAreCountedByTheirKindValueWhateverOtherDataTheyCarry() {
         final String data = "<Events xmlns=\"" + CefKeys.EL + "\">"

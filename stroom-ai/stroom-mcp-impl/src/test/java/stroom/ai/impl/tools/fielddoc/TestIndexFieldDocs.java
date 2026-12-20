@@ -146,8 +146,7 @@ class TestIndexFieldDocs {
                 .isEqualTo("[{\"UserId\": [\"bob\", \"carol\"]}]");
         final String section = section(plan, Map.of("EventSource/User/Id", 100.0), documents, null);
         assertThat(section).contains("Sample values are what the 1 documents written from the sample got.",
-                // Without the event-logging schema, ECS's words for the field's name (asked for by the user: a
-                // fallback).
+                // Without the event-logging schema, ECS's words for the field's name (a fallback).
                 "| `user.name` | Short name or login of the user. | keyword | `EventSource/User/Id` | 100% of events | "
                 + "`alice` |",
                 "| `source.ip` | IP address of the source. | ip | `EventSource/Client/IPAddress` | not in the sample | "
@@ -156,7 +155,7 @@ class TestIndexFieldDocs {
 
     @Test
     void aFieldSomeEventsHaveButNoValueWasFoundForSaysWhy() {
-        // Seen: a field in 2.5% of events shown with "(none in the sample)", which read as a contradiction.
+        // A field in 2.5% of events must not be shown with "(none in the sample)", which reads as a contradiction.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "ecs-acme-v2", "@timestamp", List.of(
                 PlannedField.of("user.name", "keyword", "EventSource/User/Id"),
                 PlannedField.of("source.ip", "ip", "EventSource/Client/IPAddress"),
@@ -325,9 +324,8 @@ class TestIndexFieldDocs {
 
     @Test
     void aFieldThePlanWritesThatTheIndexLacksIsSaidWhenTheUserChoseToDocumentIt() {
-        // Seen in production: Stroom didn't list a field the pipeline writes, and the doc left it out, unsaid.
-        // Refused by default (write_documentation); when the user chooses to document anyway, it is listed as not in
-        // the index.
+        // Where Stroom doesn't list a field the pipeline writes, the doc must not leave it out, unsaid. Refused by
+        // default (write_documentation); when the user chooses to document anyway, it is listed as not in the index.
         final Map<String, PlannedField> planned = new LinkedHashMap<>();
         planned.put("user.name", PlannedField.of("user.name", "keyword", "EventSource/User/Id"));
         planned.put("user.role", PlannedField.builder()
@@ -345,7 +343,7 @@ class TestIndexFieldDocs {
 
     @Test
     void indexDocumentationHasCommonFieldsThenASectionPerAction() {
-        // Asked for by the user: as the Events documentation is, by event type; actions with the same fields
+        // As the Events documentation is, by event type; actions with the same fields
         // together.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "acme-v1", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
@@ -372,7 +370,8 @@ class TestIndexFieldDocs {
 
     @Test
     void theCommonFieldsAreOnlyThoseEveryEventHas() {
-        // Asked for by the user: seen, source.ip (EventSource/Client/IPAddress, in 40% of the events) among them.
+        // Only fields every event has are common, so not source.ip (EventSource/Client/IPAddress, in 40% of the
+        // events).
         final FieldPlan plan = FieldPlan.of("elasticsearch", "acme-v1", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
@@ -404,7 +403,7 @@ class TestIndexFieldDocs {
                 new IndexFieldDocs.ByAction(byAction, typeIds), null, null, FieldDocs.BY_EVENT_TYPE, null);
 
         assertThat(commonFields(text)).containsExactly("StreamId", "@timestamp", "host.name", "event.code");
-        // Which kinds of event each section is, by TypeId, most first (seen: nothing said a section was
+        // Which kinds of event each section is, by TypeId, most first (otherwise nothing says a section is
         // Secret-View's).
         assertThat(text.split("#### Authenticate")[1].split("\n\n\\| Index field")[0])
                 .contains("TypeIds: `User-Login` (40%), `User-Logout` (20%).");
@@ -439,7 +438,7 @@ class TestIndexFieldDocs {
 
     @Test
     void aFieldTheSampleHasNoneOfShowsTheIndexsValues() {
-        // Asked for by the user: what kind of data it holds, on either backend.
+        // What kind of data it holds, on either backend.
         for (final String backend : List.of(FieldPlan.LUCENE, FieldPlan.ELASTICSEARCH)) {
             final FieldPlan plan = FieldPlan.of(backend, "acme-v1", "@timestamp", List.of(
                     PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
@@ -460,8 +459,8 @@ class TestIndexFieldDocs {
 
     @Test
     void fieldsFromAnyActionAreUnderTheActionsTheSampleHasThemIn() {
-        // Seen: SecretServer's user.target.*, object and folder fields (EventDetail/*/...) among the common fields,
-        // and its Data fields (EventDetail//Data[@Name='...']/@Value) under a heading of no name.
+        // SecretServer's user.target.*, object and folder fields (EventDetail/*/...) are kept out of the common fields,
+        // and its Data fields (EventDetail//Data[@Name='...']/@Value) from under a heading of no name.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "acme-v1", "@timestamp", List.of(
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
                 PlannedField.of("event.code", "keyword", "EventDetail/TypeId"),
@@ -502,7 +501,7 @@ class TestIndexFieldDocs {
         // What no event of the sample has: its own section, saying so.
         assertThat(text.split("### Not seen in the sample")[1]).contains("`user.target.name`")
                 .doesNotContain("`user.target.id`", "`secret.id`", "`source.ip`");
-        // What only some events have, though not an action element's (seen: source.ip, in 40%), under each.
+        // What only some events have, though not an action element's (source.ip, say, in 40%), under each.
         assertThat(text.split("#### View")[1]).contains("`source.ip`", "15% of events");
         // The rest under each action the sample has it in, with that action's share; once in a section of
         // several.
@@ -515,9 +514,9 @@ class TestIndexFieldDocs {
 
     @Test
     void aFieldReadFromSeveralActionsIsUnderEachWithItsShareOrCommonWhenEveryKindHasIt() {
-        // Seen in chat 211: organization.id (read from every action element's Data) and user.target.name (Authorise
-        // and Send) under Authorise alone with every event's share, and event.action (any action, else the TypeId)
-        // in every section, its shares summing to 109%.
+        // organization.id (read from every action element's Data) and user.target.name (Authorise and Send) are not
+        // put under Authorise alone with every event's share, nor event.action (any action, else the TypeId) in every
+        // section, its shares summing to 109%.
         final String text = mailIndexDoc(null, Map.of());
 
         assertThat(commonFields(text)).contains("organization.id", "event.action");
@@ -545,8 +544,7 @@ class TestIndexFieldDocs {
 
     @Test
     void aKeywordValueLongerThanTheTemplatesIgnoreAboveIsSaidInItsRow() {
-        // Seen in chat 211: mail bodies indexed as keyword with ignore_above 8191, the longer ones unsearchable,
-        // unsaid.
+        // Mail bodies indexed as keyword with ignore_above 8191 leave the longer ones unsearchable, which is said.
         final List<Map<String, List<String>>> documents = List.of(
                 Map.of("mail.subject", List.of("a subject well past the limit")),
                 Map.of("mail.subject", List.of("short")));
@@ -604,7 +602,7 @@ class TestIndexFieldDocs {
 
     @Test
     void eachFieldIsDescribedFromItsMeaningNotTheSchemasGenericWords() {
-        // Asked for by the user: 'The subject value recorded in a Data element of Send' says nothing a reader can't
+        // 'The subject value recorded in a Data element of Send' says nothing a reader can't
         // see. The agent writes what each field means, from its name, where it comes from and its sample values.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "mail-v1", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
@@ -635,7 +633,7 @@ class TestIndexFieldDocs {
 
     @Test
     void theAgentIsShownWhatEachSchemaSaysToBuildOn() {
-        // Asked for by the user: ECS and event-logging descriptions supplement the agent's, and are the fallback.
+        // ECS and event-logging descriptions supplement the agent's, and are the fallback.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "acme-v1", "@timestamp", List.of(
                 PlannedField.of("source.ip", "ip", "EventSource/Client/IPAddress")));
         final Descriptions asking = Descriptions.asking(true);

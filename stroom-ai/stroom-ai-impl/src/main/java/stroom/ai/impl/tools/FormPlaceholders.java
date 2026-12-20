@@ -20,11 +20,11 @@ import stroom.util.shared.NullSafe;
 
 import java.util.Map;
 
-/// The placeholder a form's text box shows while empty (decided by the user 2026-12-18, from chat 240): a clear
-/// example first, then what the box is for in brackets, e.g. `Office 365 Management Activity API v1.0 (written where
-/// the Version header is missing)`; just what it is for, in sentence case, where there is no sensible example, e.g.
-/// `Your answer`. One short line of plain text. Put on the box's property under [#KEY], a Stroom key Stroom AI's chat
-/// shows as the box's placeholder; a client over /mcp has none, so the box's title says what it is for too.
+/// The placeholder a form's text box shows while empty: a clear example first, then what the box is for in brackets,
+/// e.g. `Office 365 Management Activity API v1.0 (written where the Version header is missing)`; just what it is for,
+/// in sentence case, where there is no sensible example, e.g. `Your answer`. One short line of plain text. Put on the
+/// box's property under [#KEY], a Stroom key Stroom AI's chat shows as the box's placeholder; a client over /mcp has
+/// none, so the box's title says what it is for too.
 public final class FormPlaceholders {
 
     /// The Stroom key on a text box's property holding its placeholder.

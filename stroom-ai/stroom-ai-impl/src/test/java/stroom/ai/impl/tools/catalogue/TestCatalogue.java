@@ -68,7 +68,7 @@ class TestCatalogue {
 
     @Test
     void aDoubtIsOptionalKeptThroughConfirmationAndWrittenOnlyWhenGiven() {
-        // Decided by the user 2026-11-20: a medium or low event type says why it is doubtful where the agent said.
+        // A medium or low event type says why it is doubtful where the agent said.
         final Catalogue.Read read = Catalogue.parse(Map.of("event_types", List.of(
                 Map.of("type_id", "Authenticate-Logon", "confidence", "low", "doubt", "  only seen in the docs  "),
                 Map.of("type_id", "Authenticate-Logoff", "doubt", " "))));
@@ -86,8 +86,7 @@ class TestCatalogue {
 
     @Test
     void aConfidenceNotGivenIsMediumWhereADoubtIsGiven() {
-        // Decided by the user 2026-12-07: a doubt is why the agent is unsure, so a confidence not given with one is
-        // medium; a blank doubt is none.
+        // A doubt is why the agent is unsure, so a confidence not given with one is medium; a blank doubt is none.
         final Catalogue.Read read = Catalogue.parse(Map.of("event_types", List.of(
                 Map.of("type_id", "Send-Mail", "doubt", "SendAs may be a delegate's"),
                 Map.of("type_id", "View-Mail", "doubt", " "),
@@ -111,7 +110,7 @@ class TestCatalogue {
         assertThat(type.drop()).isFalse();
         assertThat(type.success()).isEqualTo("true");
         assertThat(type.basis()).isEqualTo(EventType.AGENT_KNOWLEDGE);
-        // No confidence and no doubt given: high (decided by the user 2026-12-07).
+        // No confidence and no doubt given: high.
         assertThat(type.confidence()).isEqualTo(EventType.HIGH);
         assertThat(type.status()).isEqualTo(EventType.PROPOSED);
         assertThat(read.catalogue().catchAll()).isEqualTo(Catalogue.CatchAll.PROPOSED);

@@ -337,7 +337,7 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
     @Override
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
         try {
-            // Field separators read as the sentinels the build recorded (one per build, 2026-12-02).
+            // Field separators read as the sentinels the build recorded (one per build).
             return JsonResults.of(SeparatorSentinels.reading(buildRecords, SeparatorSentinels.buildOf(
                     stringArg(call, BUILD_ARG), plan.currentBuild(context)), () -> draft(call, context,
                     request(call))));
@@ -462,7 +462,7 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
                 }
                 if (shape.chain() != null) {
                     // Only the first stage: each line handed on in the form the shared XSLT reads, which writes the
-                    // Kafka records and sets the topic (decided with the user, 2026-11-25).
+                    // Kafka records and sets the topic.
                     final CefDraft.Drafted made = CefDraft.draft(events, allowed, applied, request.header(),
                             CefPlan.KAFKA, null, null);
                     drafted = made.plan().withHandoff(shape.handoff().handoff());
@@ -526,8 +526,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
         if (!done.isEmpty()) {
             result.put("applied", done);
         }
-        // The not-sent list once, by reason (seen in testing: 125 entries, each saying the same why, given in the plan
-        // and again beside it, which the agent then read back from a result over 100 KB).
+        // The not-sent list once, by reason (otherwise 125 entries, each saying the same why, are given in the plan and
+        // again beside it, and the agent reads them back from a result over 100 KB).
         final Map<String, Object> shown = drafted.toJson(DumpMode.COMPACT);
         shown.remove("not_sent");
         result.put("plan", shown);
@@ -595,8 +595,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
                         : target != null
                                 ? "Saved again from its CEF plan"
                                 : "Created from its CEF plan";
-        // Compiled as Stroom compiles it, so one that wouldn't run isn't saved (seen in testing: a record key's
-        // undeclared prefix found only by Stroom's log when the pipeline ran).
+        // Compiled as Stroom compiles it, so one that wouldn't run isn't saved (otherwise a record key's undeclared
+        // prefix is found only by Stroom's log when the pipeline runs).
         final List<String> errors = compileCheck.compile(toSave.xslt()).errors();
         if (!errors.isEmpty()) {
             result.put("problems", errors.stream().map(error -> "the XSLT doesn't compile: " + error).toList());
@@ -629,10 +629,9 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
     }
 
 
-    // How a new forwarder is written, from facts (decided with the user, 2026-11-25): the template the call names,
-    // the one the standing instructions name, the build's copy of a CEF pipeline of two stages; else the
-    // environment's forwarding templates, asked about where any has two stages, and one stage (as before) where
-    // none has.
+    // How a new forwarder is written, from facts: the template the call names, the one the standing instructions
+    // name, the build's copy of a CEF pipeline of two stages; else the environment's forwarding templates, asked about
+    // where any has two stages, and one stage (as before) where none has.
     private Shape shape(final ToolCall call,
                         final ToolCallContext context,
                         final Request request,
@@ -684,7 +683,7 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
         }
         final List<String> offered = new ArrayList<>(options.keySet());
         // The templates and what each stage does shown in Stroom AI's chat above the form, its message and labels
-        // short (decided by the user 2026-12-17: form wording short, supporting detail in the chat before the form).
+        // short (form wording short, supporting detail in the chat before the form).
         final Map<String, String> shortLabels = shortTemplateLabels(offered);
         final String asked = ShownAgain.message(call, context, consent, templatesDetail(offered), "a short form asks "
                                                                                              + "the user which CEF "
@@ -1134,8 +1133,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
 
     // The user's answer: given, from the standing instructions, the plan kept with the XSLT the call works on, the
     // user's answer for the build earlier, or asked now (a form; else the agent asks), and then kept for the build.
-    // Seen in testing, when every call not given it asked: asked again to review a pipeline whose kept plan said, and
-    // again to save after that.
+    // Were every call not given it to ask, it would ask again to review a pipeline whose kept plan said, and again to
+    // save after that.
     private Optional<Boolean> customKeys(final ToolCall call,
                                          final ToolCallContext context,
                                          final Request request,
@@ -1155,8 +1154,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
         if (earlier.isPresent()) {
             return earlier;
         }
-        // What each answer means shown in Stroom AI's chat above the form, its message short (decided by the user
-        // 2026-12-17: form wording short, supporting detail in the chat before the form).
+        // What each answer means shown in Stroom AI's chat above the form, its message short (form wording short,
+        // supporting detail in the chat before the form).
         final Optional<Boolean> chosen = consent.choose(call, context.formTitled("CEF custom fields"), NAME,
                 ShownAgain.message(call, context, consent, CUSTOM_DETAIL, "a short form asks the user whether the "
                                                                           + "CEF custom fields are allowed.",

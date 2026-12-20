@@ -44,10 +44,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// `catalogue_event_types`' start choice offering to describe an existing hand-written pipeline in place (decided
-/// with the user 2026-11-25), beside copying it as a new version and drafting afresh: what describing it covers
-/// (its pipelines, feeds and an estimate) stated in the choice first; where its XSLT serves several feeds, the user
-/// chooses which the survey covers, then it is described without asking and its feeds become the build's to survey.
+/// `catalogue_event_types`' start choice offering to describe an existing hand-written pipeline in place, beside
+/// copying it as a new version and drafting afresh: what describing it covers (its pipelines, feeds and an estimate)
+/// stated in the choice first; where its XSLT serves several feeds, the user chooses which the survey covers, then it
+/// is described without asking and its feeds become the build's to survey.
 class TestCatalogueDescribeInPlace {
 
     private static final String BUILD = "acme";
@@ -110,7 +110,7 @@ class TestCatalogueDescribeInPlace {
 
         assertThat(result).containsEntry("status", "described_in_place");
         // The chat said what describing it in place covers (its pipeline, both feeds and the estimate) above a short
-        // form (decided by the user 2026-12-17: form wording short, the detail in the chat before the form).
+        // form.
         assertThat(user.chat().getFirst()).startsWith("table: ").contains(CatalogueEventTypesTool.START_IN_PLACE,
                 "hidden blocks only", "no new version", "It runs in 1 pipeline ('ACME-Events')",
                 "ACME-A (Raw Events): 4 streams", "ACME-B (Raw Events): 4 streams", "survey call");
@@ -147,8 +147,8 @@ class TestCatalogueDescribeInPlace {
 
     @Test
     void aRawSurveyIsRefusedForTheCatalogueOnceAPreProcessedTranslationIsDescribed() {
-        // Seen in eval case 106 on Haiku: the catalogue was listed and confirmed against a survey of the raw records,
-        // the plan's next (survey again at the translation's input) passed over.
+        // The catalogue must not be listed and confirmed against a survey of the raw records, the plan's next (survey
+        // again at the translation's input) passed over.
         facts.startFrom = Map.of("choice", InPlaceInduction.IN_PLACE, "pipeline", Map.of("uuid", "prod-ev"),
                 InPlaceInduction.IN_PLACE, Map.of(InPlaceInduction.ELEMENT, "translationFilter",
                         InPlaceInduction.PRE_PROCESSED, true));
@@ -219,7 +219,7 @@ class TestCatalogueDescribeInPlace {
 
     @Test
     void anXsltThatCouldntBeReadBackIsDescribedAsFarAsItCanBeTheHintSayingWhy() {
-        // Decided by the user (2026-11-25): no mapping; its catalogue proposed from the survey's evidence.
+        // No mapping; its catalogue proposed from the survey's evidence.
         Mockito.when(inPlace.describe(any(), eq(BUILD), any(), anyList())).thenAnswer(inv -> {
             final Map<String, Object> out = new LinkedHashMap<>();
             out.put("status", "described_in_place");
@@ -291,8 +291,8 @@ class TestCatalogueDescribeInPlace {
 
     @Test
     void aPipelineStroomAiBuiltIsNotOfferedToBeDescribedInPlace() {
-        // Decided by the user 2026-12-08: describing it would replace the mapping it was generated from with one read
-        // back from its XSLT, and overwrite its confirmed source notes.
+        // Describing it would replace the mapping it was generated from with one read back from its XSLT, and overwrite
+        // its confirmed source notes.
         final Map<String, Object> described = new LinkedHashMap<>(facts.existing);
         described.put("built_by_tools", true);
         Mockito.when(existing.describe(Mockito.anyMap(), Mockito.any())).thenReturn(described);

@@ -38,7 +38,7 @@ class TestFieldDocs {
 
     @Test
     void aSampleValueIsShownOnOneLineAsCodeWhateverItHolds() {
-        // Seen in an index's documentation: a mail body's HTML and CRLF line ends broke the table's rows.
+        // A mail body's HTML and CRLF line ends would otherwise break the table's rows.
         assertThat(FieldDocs.sampleValue("<html><head><meta charset=\"utf-8\"></head>", 60))
                 .isEqualTo("`<html><head><meta charset=\"utf-8\"></head>`");
         assertThat(FieldDocs.sampleValue("Hi Anja,\r\n\r\nCan you confirm the roster", 40))
@@ -52,7 +52,7 @@ class TestFieldDocs {
 
     @Test
     void groupsWithRoughlyTheSameFieldsAreShownTogether() {
-        // Asked for by the user: Send and Receive, say, under one heading; a path's action element counts as any.
+        // Send and Receive, say, under one heading; a path's action element counts as any.
         final Map<String, Set<String>> signatures = new LinkedHashMap<>();
         signatures.put("Send", Set.of("EventDetail/*/Source/User/Id", "EventDetail/*/Destination/User/Id"));
         signatures.put("View", Set.of("EventDetail/*/Document/Title"));
@@ -134,7 +134,7 @@ class TestFieldDocs {
 
     @Test
     void theSchemasOpeningGoesAndADataElementIsNamedByItsName() {
-        // Seen in testing: a Data element took the description of the element it is under, repeated for every one.
+        // A Data element must not take the description of the element it is under, repeated for every one.
         assertThat(FieldDocs.schemaDescription(FieldDocFixtures.SCHEMA,
                 "EventDetail/Send/Data[@Name='subject']/@Value"))
                 .isEqualTo("The `subject` value recorded in a Data element of Send.");
@@ -209,8 +209,8 @@ class TestFieldDocs {
 
     @Test
     void aConditionsCodeShowsItsAngleBracketsAsTheyAreAndItsValuesEscaped() {
-        // Testing note (2026-12-03): the whole text was escaped after its field and regex were put in code, so
-        // build_translation_xslt's field_mapping and the documentation showed `^&lt;\d+&gt;`.
+        // The whole text must not be escaped after its field and regex are put in code, or build_translation_xslt's
+        // field_mapping and the documentation show `^&lt;\d+&gt;`.
         assertThat(FieldDocs.conditionText(Condition.fromJson(Map.of("field", "message", "matches", "^<\\d+>"))))
                 .isEqualTo("`message` matches `^<\\d+>`");
         // A value from the data outside code is still never markup.
@@ -261,8 +261,8 @@ class TestFieldDocs {
 
     @Test
     void aKeyHoldingADotIsDocumentedByTheFieldsOwnName() {
-        // Found in the audit of 2026-11-26: the documentation named `*[@key='log.level']` as the nested
-        // `log.level`, not as the records (XPathFieldReads, JsonFieldNames) spell it.
+        // The documentation must name `*[@key='log.level']` as the records (XPathFieldReads, JsonFieldNames) spell it,
+        // not as the nested `log.level`.
         final String flat = "*[@key='log.level']";
         final String nested = "*[@key='log']/*[@key='level']";
 

@@ -31,9 +31,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-/// Repro (tester's report: an Azure Log Analytics feed, JSON with OData keys): a JSON key holding a character a
-/// Data's Name may not hold (`@odata.id`) is drafted as a data_name the mapping's own validation refuses, and the
-/// refusal offers a name holding the very characters it refuses, so the chat loops.
+/// A JSON key holding a character a Data's Name may not hold (`@odata.id`, as in an Azure Log Analytics feed's OData
+/// keys) must not be drafted as a data_name the mapping's own validation refuses, with a refusal offering a name
+/// holding the very characters it refuses, so the chat loops.
 class TestDraftSelectorKeys {
 
     // Records whose objects in a list carry OData annotation keys (`value` as Log Analytics / Graph return them).
@@ -114,7 +114,7 @@ class TestDraftSelectorKeys {
     @Test
     void namesHeldByNoItemAreDraftedThroughTheSameRoute() {
         // A record's own keys, and keys of an object it holds, each holding a character a Name may not hold. The
-        // object's keys joined with dots, the records' own key style (dotted keys, decided by the user 2026-12-07).
+        // object's keys joined with dots, the records' own key style (dotted keys).
         final Map<String, Object> mapping = DraftFixtures.mappingOf(draft(ODD_RECORDS));
 
         assertThat(mapping).containsEntry("data_name_join", "dot");

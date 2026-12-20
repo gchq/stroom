@@ -346,7 +346,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         if (build == null) {
             return JsonResults.refused("Give build: the build's name, as start_onboarding or start_build named it.");
         }
-        // Not promoted with a doc unwritten (seen: the agent said the documentation was done, nothing written).
+        // Not promoted with a doc unwritten (an agent may say the documentation is done with nothing written).
         final Optional<String> undocumented = pendingDocs.warning(context.session());
         if (undocumented.isPresent()) {
             return JsonResults.refused(undocumented.get());
@@ -363,7 +363,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final Map<String, String> destinations = destinations(call);
         final Object reviewed = argsMap(call).get(REVIEWED_ARG);
         // A build describing a pipeline in place promotes only what it made new (an index, a forwarder): never the
-        // described pipeline or its XSLT (decided by the user, 2026-11-25).
+        // described pipeline or its XSLT.
         final InPlace inPlace = InPlace.of(facts.startFrom(build).orElse(null));
         final List<Map<String, Object>> docs = inPlace == null
                 ? facts.buildDocs(build)
@@ -381,14 +381,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         refuseCodeWorkingCopies(docs, sharedModules(markers));
         final GroupPlace group = group(build, docs, markers);
         // A build on data already in Stroom: its own feeds are test feeds, which stay in the workspace, and its
-        // pipelines' filters name the feeds it works from (seen in VS Code: the promoted filter selected the test
-        // feed).
+        // pipelines' filters name the feeds it works from (rather than the test feed).
         final List<String> sources = facts.sourceFeeds(build, docs);
-        // The feeds the build is for: its filters select them, and the earlier version keeps the rest (decided by the
-        // user, 2026-11-25).
+        // The feeds the build is for: its filters select them, and the earlier version keeps the rest.
         final List<String> buildFeeds = facts.buildSourceFeeds(build, docs);
-        // What nothing the build promotes uses (an older splitter it replaced, say) stays in the build (decided by the
-        // user, 2026-11-18).
+        // What nothing the build promotes uses (an older splitter it replaced, say) stays in the build.
         final Set<String> unused = unused(docs, markers);
         // The build's test feeds (and test indexes, among them those the agent made itself that nothing promoted
         // writes to, and their dashboards) stay in the workspace, whatever the destinations say.
@@ -409,8 +406,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             // Its test feed and survey stay in the build, its notes were written back as it went.
             throw inPlace.nothingToPromote(build);
         }
-        // Role first, then version (decided by the user, 2026-11-17): each role's root chosen, then every document
-        // of a role in its version's folder there, and what documents or searches another beside it.
+        // Role first, then version: each role's root chosen, then every document of a role in its version's folder
+        // there, and what documents or searches another beside it.
         final List<PromotionRoleRoots.RoleRoot> chosenRoots = roleLocations.roleRoots(call, context, build, docs,
                 plan, destinations, placed, markers, reviewed == null);
         final Map<String, String> rootByRole = new LinkedHashMap<>();
@@ -443,8 +440,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 .map(p -> String.valueOf(p.doc().get("name")))
                 .toList();
         // New versions' predecessors, read before promotion clears the build's record: the next steps name their
-        // filters, for the admin to disable or remove once the new version's output is right (decided by the user,
-        // 2026-11-17: never done by the tools).
+        // filters, for the admin to disable or remove once the new version's output is right (never done by the tools).
         final Map<String, String> predecessors = predecessors(build, moving);
         // A working copy of a promoted pipeline is deleted at promotion, its original going on: an index reading the
         // copy's Events in the build reads the original's once promoted.
@@ -459,17 +455,17 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 ? planned
                 : perFeedIndexesProvider.get().narrowed(build, planned);
         // The promoted pipelines outside the build reading a predecessor's Events (CEF flatteners, indexing): each
-        // gains a filter, disabled, reading the new version's Events instead (decided by the user, 2026-11-17). One
-        // with a new version of its own in this build is passed over: its new version reads the new Events. So is
-        // one writing to an index a pipeline the build promotes indexes the new Events into already: never two
-        // filters indexing the same Events into the same index.
+        // gains a filter, disabled, reading the new version's Events instead. One with a new version of its own in this
+        // build is passed over: its new version reads the new Events. So is one writing to an index a pipeline the
+        // build promotes indexes the new Events into already: never two filters indexing the same Events into the same
+        // index.
         final PromotionProcessing.Followed followed = promotionProcessing.withoutDoubleIndexing(
                 promotionProcessing.followOns(eventsVersions(plan, predecessors), pipeline ->
                         guard.buildOf(pipeline).isEmpty() && !BuildDocumentation.inBuild(docs, pipeline.getUuid())
                         && !predecessors.containsValue(pipeline.getUuid())), processing, testIndexes(build));
         final List<PromotionProcessing.FollowOn> followOns = followed.followOns();
         // Old filters (any pipeline's) already selecting the new filters' feeds: each new filter is made disabled and
-        // the switch-over is the user's (decided by the user, 2026-11-25); and what each earlier version keeps.
+        // the switch-over is the user's; and what each earlier version keeps.
         final Set<String> inBuild = new LinkedHashSet<>();
         docs.forEach(doc -> inBuild.add(String.valueOf(doc.get("uuid"))));
         final List<List<PromotionSwitchOver.OldSelection>> overlaps = switchOverProvider == null
@@ -525,13 +521,12 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 .map(FeedIndexDecisions.IndexChange::said)
                 .toList());
         fieldAdditions.forEach(addition -> indexSaid.add(addition.said()));
-        // What is tidied up once promoted (decided by the user, 2026-11-17): in the layout, so the approval bound to
-        // it is bound to the tidy-up too.
+        // What is tidied up once promoted: in the layout, so the approval bound to it is bound to the tidy-up too.
         final PromotionTidyUp.Plan tidy = PromotionTidyUp.wanted(argsMap(call).get(PromotionTidyUp.TIDY_UP))
                 ? tidyUp.plan(build, docs, plan, testFeeds, sources)
                 : PromotionTidyUp.Plan.OFF;
-        // A production original changed since its working copy was taken is overwritten all the same, after its
-        // backup (decided by the user, 2026-11-18): the review and the approval say so, never a question of its own.
+        // A production original changed since its working copy was taken is overwritten all the same, after its backup:
+        // the review and the approval say so, never a question of its own.
         final List<String> changedSaid = changedOriginals.said(build, plan, ExplorerConstants.SYSTEM + "/"
                                                                             + guard.workspaceFolder() + "/"
                                                                             + PromotionWrites.BACKUPS,
@@ -539,9 +534,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final String promotionTree = layout.promotionTree(plan, creating);
         final String warningsNote = PromotionLayout.warningsNote(layoutWarnings);
         final String laidOut = promotionTree + PromotionRoleRoots.rootsNote(roots) + warningsNote;
-        // Shown with the tidy-up's counts, bound to its items alone (found in review, 2026-11-18), and to where each
-        // role goes whoever settled it (eval case 152, 2026-12-05: the locations the user chose, given again keyed by
-        // role, changed "as the user chose" to "as given", and the review id with it).
+        // Shown with the tidy-up's counts, bound to its items alone, and to where each role goes whoever settled it
+        // (otherwise the locations the user chose, given again keyed by role, change "as the user chose" to "as given",
+        // and the review id with it).
         final String tree = laidOut + PromotionTidyUp.layoutNote(plan, testFeeds, tidy, true);
         final String bound = promotionTree + PromotionRoleRoots.rootsBound(roots) + warningsNote
                              + PromotionTidyUp.layoutNote(plan, testFeeds, tidy, false);
@@ -630,9 +625,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             review.put("hint", review.get("hint") + " Say the tidy_up too: once promoted, the build's test data "
                                + "listed is tidied up, unless the user unticks it in the approval.");
         }
-        // Left out after the layout was shown in this chat and confirmed there: the latest shown's id, where
-        // nothing it showed has changed since (seen in chat 192: the user said "confirmed", and the agent searched
-        // the chat's history for the review_id).
+        // Left out after the layout was shown in this chat and confirmed there: the latest shown's id, where nothing it
+        // showed has changed since (otherwise, when the user says "confirmed", the agent searches the chat's history
+        // for the review_id).
         final String shown = PromotionReview.shownDigest(review);
         final Map<String, String> shownBefore = reviewed == null
                 ? UnsavedChoices.recalled(context, PromotionReview.shownTarget(build), LAYOUT_SHOWN)
@@ -700,14 +695,13 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         if (inPlace != null) {
             shortForm.put("described in place, not promoted", inPlace.said());
         }
-        // A new version replacing a promoted one: how much its filter reads is asked each time (decided by the
-        // user, 2026-11-24).
+        // A new version replacing a promoted one: how much its filter reads is asked each time.
         final List<String> replacing = processing.stream()
                 .map(entry -> entry.pipeline().getUuid())
                 .filter(predecessors::containsKey)
                 .distinct()
                 .toList();
-        // A date the user gives is a day in their Stroom time zone preference (decided by the user, 2026-11-28).
+        // A date the user gives is a day in their Stroom time zone preference.
         final ToolTimeZone zone = UserTimeZones.preference(context);
         final PromotionReview.Backfill backfill = replacing.isEmpty()
                 ? null
@@ -720,10 +714,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             consent.require(call, context.formTitled("Promote the build"), tidy.offeredIn(Consent.Request.approval(NAME,
                     "Promote build '" + build + "' as shown in the chat", tidy.inForm(shortForm)).boundTo(bound)));
         } catch (final Consent.SentInstead e) {
-            // The form is where the user says what to change (decided by the user 2026-12-07): their words go back
-            // through promote_build as destinations. Seen in chat 194: the user said where a role's documents
-            // should go instead of approving, and the agent's correction ({'Feed': <the feed's folder>}) changed
-            // nothing: it is told what does.
+            // The form is where the user says what to change: their words go back through promote_build as
+            // destinations. The user may say where a role's documents should go instead of approving; an agent's
+            // correction ({'Feed': <the feed's folder>}) changes nothing, so it is told what does.
             throw new ToolRefusal(e.getMessage() + " If it asks for a change, call promote_build again with their "
                                   + "changes as destinations and no reviewed: the new layout is shown the same way."
                                   + (rolesHint == null
@@ -820,7 +813,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                         ? null
                         : readBefore(processing, overlaps), zone);
         if (switchOverProvider != null) {
-            // Each new filter's start, T, for ending an old filter just before it (decided by the user, 2026-12-02).
+            // Each new filter's start, T, for ending an old filter just before it.
             final List<Long> startTimes = processing.stream()
                     .map(entry -> since.get(entry.pipeline().getUuid()))
                     .toList();
@@ -829,8 +822,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final List<Map<String, Object>> followOnFilters = followOns.isEmpty()
                 ? List.of()
                 : promotionProcessing.createFollowOnFilters(context.links(), followOns, filters);
-        // What the tidy-up deleted isn't left in the workspace (seen in chat 195: the test feed listed as left, and
-        // as deleted).
+        // What the tidy-up deleted isn't left in the workspace (otherwise the test feed is listed as left, and as
+        // deleted).
         final Set<String> tidiedAway = tidy.deleted(tidied);
         final String asPromoted = tidiedAway.isEmpty()
                 ? tree
@@ -894,11 +887,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 .toList();
     }
 
-    // A build starting from an existing pipeline (the user's choice, or a copy of a hand-written translation
-    // pipeline made without it asked) whose catalogue of event types isn't confirmed, each event type and the
-    // catch-all: refused before any review. Seen in eval cases 97 and 104 on Haiku: a copy of a hand-written
-    // pipeline promoted with catalogue_event_types never called, or its read-back never put to the user. A new
-    // version of an indexing pipeline alone has no catalogue to confirm.
+    // A build starting from an existing pipeline (the user's choice, or a copy of a hand-written translation pipeline
+    // made without it asked) whose catalogue of event types isn't confirmed, each event type and the catch-all: refused
+    // before any review. Otherwise a copy of a hand-written pipeline may be promoted with catalogue_event_types never
+    // called, or its read-back never put to the user. A new version of an indexing pipeline alone has no catalogue to
+    // confirm.
     private void refuseUncatalogued(final String build, final List<Map<String, Object>> docs) {
         final boolean chosen = facts.startFrom(build)
                 .map(startFrom -> ExistingTranslations.EXISTING.equals(startFrom.get("choice")))
@@ -917,11 +910,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                               + "in its forms; then promote_build again.");
     }
 
-    // A new version of a translation pipeline whose XSLT keeps no mapping it was generated from: a pipeline copied
-    // into the build (copy_pipeline) whose stage is translation, its original's translation hand-written (one
-    // described in place included) or written by the tools as code (onboard, or save_xslt with code), as
-    // copy_pipeline's guard tells it (decided by the user, 2026-12-12: one test judges a copy everywhere). A copy of
-    // one keeping a generated mapping carries its promoted catalogue, as before.
+    // A new version of a translation pipeline whose XSLT keeps no mapping it was generated from: a pipeline copied into
+    // the build (copy_pipeline) whose stage is translation, its original's translation hand-written (one described in
+    // place included) or written by the tools as code (onboard, or save_xslt with code), as copy_pipeline's guard tells
+    // it (one test judges a copy everywhere). A copy of one keeping a generated mapping carries its promoted catalogue,
+    // as before.
     private boolean translationCopy(final Map<String, Object> doc) {
         if (!PipelineDoc.TYPE.equals(doc.get("type")) || doc.get("version_of") == null) {
             return false;
@@ -934,11 +927,10 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
     }
 
-    // A working copy of a promoted pipeline, or of the code it runs (its XSLTs, text converters, an aggregated
-    // feed's shared modules), from a build opened before new versions became the only way (decided by the user,
-    // 2026-11-17: no change in place of a promoted pipeline or the code it runs, nor of a feed's common module or
-    // helpers): refused, not written back. Documentation is updated in place as before; an unchanged XSLT or
-    // converter copy is only discarded.
+    // A working copy of a promoted pipeline, or of the code it runs (its XSLTs, text converters, an aggregated feed's
+    // shared modules), from a build opened before new versions became the only way (no change in place of a promoted
+    // pipeline or the code it runs, nor of a feed's common module or helpers): refused, not written back. Documentation
+    // is updated in place as before; an unchanged XSLT or converter copy is only discarded.
     private void refuseCodeWorkingCopies(final List<Map<String, Object>> docs, final Set<String> shared) {
         final List<String> refused = new ArrayList<>();
         boolean modules = false;
@@ -1030,13 +1022,12 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         return out;
     }
 
-    /// What the user does once the build is promoted (decided by the user, 2026-11-17, and for feeds old filters
-    /// select, 2026-11-25): for each new filter whose feeds old filters select, the switch-over in order, each step
-    /// linked (the tools change no old filter or dictionary); enable the other new filters; and of the earlier
-    /// versions, what stays (a filter serving feeds outside the build, a follow-on reading the Events of an earlier
-    /// version that still translates some): never advised to be disabled or removed. A follow-on reading only the
-    /// Events of an earlier version that translates nothing once switched over may be disabled by the admin, once
-    /// the new version's output is right.
+    /// What the user does once the build is promoted: for each new filter whose feeds old filters select, the
+    /// switch-over in order, each step linked (the tools change no old filter or dictionary); enable the other new
+    /// filters; and of the earlier versions, what stays (a filter serving feeds outside the build, a follow-on reading
+    /// the Events of an earlier version that still translates some): never advised to be disabled or removed. A
+    /// follow-on reading only the Events of an earlier version that translates nothing once switched over may be
+    /// disabled by the admin, once the new version's output is right.
     ///
     /// @param filters         What promotion made for the build's pipelines.
     /// @param followOnFilters What promotion made for the pipelines reading an earlier version's Events.
@@ -1131,23 +1122,23 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 // The copied pipeline only existed to step the working copies; the original keeps running.
                 plan.add(new PromotionLayout.Step(doc, PromotionLayout.DISCARD, "deleted after write-back", null));
             } else if (copyOf != null && stepWrites.unchangedCopy(doc, String.valueOf(copyOf))) {
-                // Seen in an eval: an unchanged working copy XSLT was listed as "updated from its working copy" in
-                // the layout and updated_in_place, while the promotion discarded it. Decided here, so both agree.
+                // An unchanged working copy XSLT must not be listed as "updated from its working copy" in the layout
+                // and updated_in_place while the promotion discards it. Decided here, so both agree.
                 plan.add(new PromotionLayout.Step(doc, PromotionLayout.DISCARD, PromotionWrites.UNCHANGED_COPY, null));
             } else if (copyOf != null) {
                 plan.add(new PromotionLayout.Step(doc, PromotionLayout.WRITE_BACK, String.valueOf(copyOf), null));
             } else if (given.testFeeds().contains(uuid)) {
-                // Seen in chat 177: the build's test feed was in the layout, and the agent asked the user whether to
-                // promote it. It holds only the sample's Events: never promoted, whatever the destinations say. A
-                // test index, likewise, holds only the sample's documents.
+                // The build's test feed must not be in the layout, or the agent asks the user whether to promote it. It
+                // holds only the sample's Events: never promoted, whatever the destinations say. A test index,
+                // likewise, holds only the sample's documents.
                 plan.add(new PromotionLayout.Step(doc, PromotionLayout.KEEP, FeedDoc.TYPE.equals(type)
                         ? TEST_FEED_KEPT
                         : DashboardDoc.TYPE.equals(type)
                                 ? TEST_DASHBOARD_KEPT
                                 : TEST_INDEX_KEPT, null));
             } else if (!destinations.containsKey(uuid) && given.unused().contains(uuid)) {
-                // Seen in a user test (2026-11-18): an older Data Splitter the build had replaced was promoted with
-                // the rest. A folder given for it by its uuid promotes it all the same.
+                // An older Data Splitter the build has replaced must not be promoted with the rest. A folder given for
+                // it by its uuid promotes it all the same.
                 plan.add(new PromotionLayout.Step(doc, PromotionLayout.KEEP, PromotionLayout.NOT_USED, null));
             } else if (!destinations.containsKey(uuid) && KEEP.equals(besideFeeds.get(uuid))) {
                 plan.add(new PromotionLayout.Step(doc, PromotionLayout.KEEP, "left in the workspace: a survey doc "
@@ -1156,16 +1147,16 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 String target = String.join("/", WriteGuard.folderParts(besideFeeds.get(uuid)));
                 // The group's own output feed: in the group's folder beside the feed. A module XSLT is laid out under
                 // its role: a shared module's (Common, Helpers) in the feed's folder, a group's with its pipeline in
-                // the group's (asked for by the user: seen placed at the feed's folder, beside the common module and
-                // helpers, apart from its pipeline).
+                // the group's (not at the feed's folder, beside the common module and helpers, apart from its
+                // pipeline).
                 final String role = PromotionRoleRoots.moduleRole(doc, markers.get(uuid));
                 if (role == null && given.group() != null && given.group().docs().contains(uuid)) {
                     target = target + "/" + given.group().name();
                 }
                 plan.add(new PromotionLayout.Step(doc, PromotionLayout.MOVE, target, role));
             } else if (KEEP.equals(NullSafe.string(destinations.get(uuid)).strip().toLowerCase(Locale.ROOT))) {
-                // Seen (fix_errors, Haiku): a test feed the agent made had nowhere to go but production, and with no
-                // way to leave it out the agent never promoted the fix.
+                // A test feed the agent made must not have nowhere to go but production: with no way to leave it out,
+                // the agent would never promote the fix.
                 plan.add(new PromotionLayout.Step(doc, PromotionLayout.KEEP, "left in the workspace", null));
             } else if (FeedDoc.TYPE.equals(type) && !destinations.containsKey(uuid)
                        && (!sources.isEmpty() || String.valueOf(doc.get("name")).endsWith(OutputFeeds.TEST_FEED))) {
@@ -1205,8 +1196,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         return plan;
     }
 
-    // Every document with no destination, said at once (seen, Delinea SecretServer: raised one document at a time,
-    // the Dashboard's, then the TextConverter's, a failed call each).
+    // Every document with no destination, said at once (not one document at a time, the Dashboard's, then the
+    // TextConverter's, a failed call each).
     private static void refuseUnplaced(final List<PromotionLayout.Step> plan, final Placed given) {
         final List<Map<String, Object>> unplaced = plan.stream()
                 .filter(step -> PromotionLayout.MOVE.equals(step.action()) && step.target() == null)
@@ -1259,8 +1250,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         });
     }
 
-    // A verification dashboard, not given a destination of its own, goes wherever the index it searches goes (decided
-    // by the user, 2026-11-17: dashboards with the index they search).
+    // A verification dashboard, not given a destination of its own, goes wherever the index it searches goes
+    // (dashboards with the index they search).
     private void withWhatItSearches(final List<PromotionLayout.Step> plan, final Map<String, String> destinations) {
         final Map<String, String> indexes = new LinkedHashMap<>();
         plan.stream()
@@ -1284,10 +1275,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
     }
 
     // Where each new survey doc and source type registry goes, by uuid: `keep` for a survey doc, which stays in the
-    // build (decided 2026-11-13: no longer asked), or the folder of its feed for a registry. A registry always goes
-    // beside the feed (decided 2026-11-13): the registry is a doc beside the feed, where later builds find it; kept
-    // in the build, it held the promoted build open on the feed for ever. One whose feed has no folder yet is placed
-    // as before.
+    // build (not asked), or the folder of its feed for a registry. A registry always goes beside the feed: the registry
+    // is a doc beside the feed, where later builds find it; kept in the build, it would hold the promoted build open on
+    // the feed for ever. One whose feed has no folder yet is placed as before.
     private Map<String, String> besideFeeds(final List<Map<String, Object>> docs,
                                             final Map<String, String> destinations,
                                             final SourceFolders folders) {
@@ -1375,11 +1365,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // An aggregated feed's build's source type group (a build makes one): its name, by the build's scope, else by
-    // its new group XSLT's mark, else a working copy's (a build joining a group); and the documents of the group's
-    // own that go beside the feed (its new XSLT and its output feed of its own), in its folder there. Null for a
-    // build of no group: its documents are placed as before. Seen in e2e: by the first mark found, a second group's
-    // build took the first group's name from the copy of its XSLT the build held.
+    // An aggregated feed's build's source type group (a build makes one): its name, by the build's scope, else by its
+    // new group XSLT's mark, else a working copy's (a build joining a group); and the documents of the group's own that
+    // go beside the feed (its new XSLT and its output feed of its own), in its folder there. Null for a build of no
+    // group: its documents are placed as before. By the first mark found, a second group's build would take the first
+    // group's name from the copy of its XSLT the build holds.
     private GroupPlace group(final String build,
                              final List<Map<String, Object>> docs,
                              final Map<String, ModuleChecks.Marker> markers) {
@@ -1444,8 +1434,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         if (target == null && DocumentationDoc.TYPE.equals(type)
             && (FeedDocNames.isNamed(name, FeedDocNames.SOURCE_NOTES) || FeedDocNames.isReference(name))) {
             // The source's notes and reference documents: beside the feed, where later work on it looks (in the
-            // source's own folder, as its registry is: seen in chat 177, the notes went to the parent of the
-            // sources while the registry went to the source's folder).
+            // source's own folder, as its registry is, not the parent of the sources).
             final List<Map<String, Object>> feeds = ofType(docs, FeedDoc.TYPE);
             target = source != null && source.own() != null
                     ? source.own()
@@ -1502,9 +1491,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 : testIndexesProvider.get().testIndexes(build);
     }
 
-    // The source the build's documents are of (the feed it works from, its registry's, or its only new feed) and
-    // the folder of its own they go in; null when there is none, or its folder isn't known yet. A build of several
-    // source feeds in different folders asks where its shared documents go (decided by the user, 2026-11-25).
+    // The source the build's documents are of (the feed it works from, its registry's, or its only new feed) and the
+    // folder of its own they go in; null when there is none, or its folder isn't known yet. A build of several source
+    // feeds in different folders asks where its shared documents go.
     private Source source(final ToolCall call,
                           final ToolCallContext context,
                           final String build,
@@ -1549,11 +1538,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 .orElse(null);
     }
 
-    /// Where a build of several source feeds puts its shared documents (decided by the user, 2026-11-25): the folder
-    /// they all share, as for one feed; where their folders differ, the one the user chose: a `Feed` destination
-    /// (for one feed, where a new feed goes, as before), else asked in a form (the first feed's folder suggested, or
-    /// one they type) and kept for the calls that follow; without forms, the question for the agent to ask. Before,
-    /// the first feed's folder was taken without a word.
+    /// Where a build of several source feeds puts its shared documents: the folder they all share, as for one feed;
+    /// where their folders differ, the one the user chose: a `Feed` destination (for one feed, where a new feed goes,
+    /// as before), else asked in a form (the first feed's folder suggested, or one they type) and kept for the calls
+    /// that follow; without forms, the question for the agent to ask. The first feed's folder is never taken without a
+    /// word.
     ///
     /// @return The source and its folder; empty when the feeds' folders aren't known, to place as for one feed.
     private Optional<Source> sharedFolder(final ToolCall call,
@@ -1586,8 +1575,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final String intro = "Build '" + build + "' is for feeds in different folders (" + String.join("; ", where)
                              + "). Where do the documents they share go (the pipelines, XSLTs, index and "
                              + "documentation): the first feed's folder, or another folder you name?";
-        // Each feed's folder shown in Stroom AI's chat above the form, its message short (decided by the user
-        // 2026-12-17: form wording short, supporting detail in the chat before the form).
+        // Each feed's folder shown in Stroom AI's chat above the form, its message short.
         final String asked = ShownAgain.message(call, context, consent, "The folders of build '" + build + "''s feeds:"
                                                                         + "\n\n| Feed | Folder |\n|---|---|\n"
                                                                         + folderRows(byFeed), "a short form asks the "
@@ -1615,8 +1603,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         return String.join("\n", rows);
     }
 
-    // A verification dashboard: wherever the index it searches goes (seen in VS Code: promotion stopped for want
-    // of its destination), else beside the pipelines.
+    // A verification dashboard: wherever the index it searches goes (otherwise promotion stops for want of its
+    // destination), else beside the pipelines.
     private String dashboardTarget(final Map<String, Object> doc,
                                    final List<Map<String, Object>> docs,
                                    final Map<String, String> destinations) {
@@ -1817,8 +1805,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
     }
 
-    // The layout the user approved, as promoted, with a link to open each folder in Stroom (asked for by the
-    // user).
+    // The layout the user approved, as promoted, with a link to open each folder in Stroom.
     private Map<String, Object> promoted(final ToolCallContext context,
                                          final String build,
                                          final List<PromotionLayout.Step> plan,
@@ -1850,10 +1837,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             updated.add(entry);
         });
         final Map<String, Object> result = new LinkedHashMap<>();
-        // Content the user is to see as it is (the layout as promoted, what the tidy-up did), with no id to send
-        // back: Stroom AI's chat gives its model such a result whole up to a higher limit than other results (seen
-        // in chat 188: a result of 9,856 characters stubbed without its layout or tidied_up, read from the saved
-        // result twice).
+        // Content the user is to see as it is (the layout as promoted, what the tidy-up did), with no id to send back:
+        // Stroom AI's chat gives its model such a result whole up to a higher limit than other results (otherwise a
+        // result of 9,856 characters is stubbed without its layout or tidied_up, and read from the saved result).
         result.put("status", NEEDS_SHOWING);
         result.put("build", build);
         result.put("layout", tree);
@@ -1862,8 +1848,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             result.put("updated_in_place", updated);
         }
         result.put("promoted", done);
-        // The links after the code block (seen in chat 195: written in it, as '?action=...' text, neither valid nor
-        // clickable).
+        // The links after the code block (written in it, as '?action=...' text, they are neither valid nor clickable).
         result.put("hint", "Show the user the layout as promoted, exactly as it is, in a code block, with no links "
                            + "in it (the same tree they approved); then, after the code block, each folder's link "
                            + "(folders) to open it in Stroom" + (updated.isEmpty()
@@ -1873,9 +1858,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             result.put("promoted_with_warnings", warnings);
         }
         if (context.session().isChat()) {
-            // Once per build, at its end (asked for by the user): the choices made building it, and in earlier
-            // chats, written down so the next build follows them. Only in the chat, whose sessions are the
-            // evidence.
+            // Once per build, at its end: the choices made building it, and in earlier chats, written down so the next
+            // build follows them. Only in the chat, whose sessions are the evidence.
             result.put("standing_instructions", "Once the user has what they need about the promotion, call "
                                                 + "instruction_evidence: if it finds repeated choices, offer once "
                                                 + "to propose them as standing instructions for the feed's folder "
@@ -1883,8 +1867,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                                 + "offer if it finds none, or if the folder's AGENTS doc says them "
                                                 + "already.");
         }
-        // No buttons disabling an earlier version's filters (decided by the user, 2026-11-17): disabling and
-        // removing them is the admin's, once the new version's output is right; the next steps say which.
+        // No buttons disabling an earlier version's filters: disabling and removing them is the admin's, once the new
+        // version's output is right; the next steps say which.
         final List<Object> buttons = new ArrayList<>();
         for (final Map<String, Object> filter : Stream.concat(filters.stream(), followOnFilters.stream()).toList()) {
             final Object actions = filter.remove(UserActionEntries.USER_ACTIONS);
@@ -1920,9 +1904,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         return result;
     }
 
-    /// What the promoted filters read once enabled, as each was made (seen in a review, 2026-12-02: `next` said every
-    /// filter processed everything on its feed, existing data included, while a new version's read only the streams
-    /// arriving from promotion on, as `new_version_reads` said).
+    /// What the promoted filters read once enabled, as each was made (otherwise `next` says every filter processes
+    /// everything on its feed, existing data included, while a new version's reads only the streams arriving from
+    /// promotion on, as `new_version_reads` says).
     ///
     /// @param filters What [PromotionProcessing#createPromotionFilters] made.
     /// @return What those reading from a time and those reading everything do once enabled.
@@ -2073,10 +2057,10 @@ class PromoteBuildTool extends AbstractBuiltInTool {
 
     }
 
-    /// A build describing an existing pipeline in place (decided with the user 2026-11-25): it may build other
-    /// things on it (an index, a forwarder), and promotion moves only those. The described pipeline and its
-    /// translation XSLT are never promoted, nor the source notes it keeps beside the pipeline (written back as the
-    /// catalogue was confirmed), and with nothing new there is nothing to promote.
+    /// A build describing an existing pipeline in place: it may build other things on it (an index, a forwarder), and
+    /// promotion moves only those. The described pipeline and its translation XSLT are never promoted, nor the source
+    /// notes it keeps beside the pipeline (written back as the catalogue was confirmed), and with nothing new there is
+    /// nothing to promote.
     ///
     /// @param pipeline The described pipeline (`name`, `uuid`).
     /// @param xslt     Its translation XSLT (`type`, `uuid`, `name`); empty where not recorded.
@@ -2142,8 +2126,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         /// @param build The build.
         /// @return The refusal: nothing new to promote.
         ToolRefusal nothingToPromote(final String build) {
-            // Seen in eval cases 106-109 on Haiku and Sonnet: promotion laid out the notes' working copy and the
-            // survey, and the agent put it to the user.
+            // Otherwise promotion lays out the notes' working copy and the survey, and the agent puts it to the user.
             return new ToolRefusal("Nothing to promote: build '" + build + "' describes '" + name(pipeline)
                                    + "' in place, with no new version, and has made nothing new (an index or a "
                                    + "forwarder on it would be promoted). Its mapping and the link to its source "

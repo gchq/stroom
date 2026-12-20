@@ -33,17 +33,16 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
-/// Whether a build's survey sample is read as sampled (decided by the user, 2026-12-04): the processing gate.
-/// Each of the sample's streams read to the depth the survey reads it to (not read whole, nor the survey
-/// saturated), or the user stopped the sample early (survey_feed accept_as_is). Nothing outside the sample counts,
-/// nor undoes it: a stream deleted since it was read leaves the sample, a stream read short of the survey's depth (a
-/// part skipped or not split, [SurveyDoc#SHORT_OF_SAMPLE]) never counts as read, and one Stroom couldn't read is said
-/// but doesn't hold the gate shut (it can't be read). A stream a call's time cut short ([SurveyDoc#CUT_SHORT]) is
-/// still to read until a later call reads it to the survey's depth; one calls in a row read no further of is read as
-/// far as a call can ([SurveyDoc#AS_FAR_AS_A_CALL_CAN]): said with how far it was read, and, as an unreadable one,
-/// not holding the gate shut (decided by the user, 2026-12-04). A stream read for some source types only (survey_feed
-/// find=, which reads for one) isn't read as sampled for the build's group: find= changes neither the sample nor its
-/// gate (decided by the user, 2026-12-04).
+/// Whether a build's survey sample is read as sampled: the processing gate. Each of the sample's streams read to the
+/// depth the survey reads it to (not read whole, nor the survey saturated), or the user stopped the sample early
+/// (survey_feed accept_as_is). Nothing outside the sample counts, nor undoes it: a stream deleted since it was read
+/// leaves the sample, a stream read short of the survey's depth (a part skipped or not split,
+/// [SurveyDoc#SHORT_OF_SAMPLE]) never counts as read, and one Stroom couldn't read is said but doesn't hold the gate
+/// shut (it can't be read). A stream a call's time cut short ([SurveyDoc#CUT_SHORT]) is still to read until a later
+/// call reads it to the survey's depth; one calls in a row read no further of is read as far as a call can
+/// ([SurveyDoc#AS_FAR_AS_A_CALL_CAN]): said with how far it was read, and, as an unreadable one, not holding the gate
+/// shut. A stream read for some source types only (survey_feed find=, which reads for one) isn't read as sampled for
+/// the build's group: find= changes neither the sample nor its gate.
 final class SampleGate {
 
     // The most stream ids a reason names.

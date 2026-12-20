@@ -110,7 +110,7 @@ class TestTimelineWindow {
 
     @Test
     void theWindowsOfAUsersActivityEndTheDayOfTheirLastEventAndAreEachExactlyTheirDays() {
-        // Chat 201: the last event at 2026-10-30T06:44Z, 17:44 in Sydney.
+        // The last event at 2026-10-30T06:44Z, 17:44 in Sydney.
         final Instant last = Instant.parse("2026-10-30T06:44:00Z");
 
         assertThat(TimelineWindow.upTo(last, SYDNEY)).containsExactly(

@@ -119,8 +119,8 @@ class TestRoleConditions {
     @Test
     @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void aModelsRegexThatBacktracksTooMuchIsRefusedSayingSo() {
-        // Seen 2026-12-08: a regex over event values ran deaf to the chat's Stop. A role's regex is the model's, so
-        // one that backtracks too much is stopped at its limit and refused, for the model to make it simpler.
+        // A regex over event values could otherwise run deaf to the chat's Stop. A role's regex is the model's, so one
+        // that backtracks too much is stopped at its limit and refused, for the model to make it simpler.
         final Map<String, List<Object>> event = Map.of("Process", List.of("a".repeat(60) + "!"));
         final long start = System.nanoTime();
         assertThatThrownBy(() -> RoleConditions.holds(term("Process", Condition.MATCHES_REGEX, "(.*a){20}"), event))

@@ -25,10 +25,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
-/// What a survey keeps of a kind of event's fields (decided by the user, 2026-12-14): how many of its records have
-/// each field block ([FieldBlocks]), examples chosen to cover every block between them, and, for a block no example
-/// has, where one record of it is. Shared by the survey's call ([Shapes]) and its document ([SurveyDoc]), which keep
-/// a kind as the same JSON:
+/// What a survey keeps of a kind of event's fields: how many of its records have each field block ([FieldBlocks]),
+/// examples chosen to cover every block between them, and, for a block no example has, where one record of it is.
+/// Shared by the survey's call ([Shapes]) and its document ([SurveyDoc]), which keep a kind as the same JSON:
 ///
 /// - [#BLOCKS]: block number (as text) to the records of the kind that have it;
 /// - `examples`: each `text`, `location` and [#BLOCKS] (the blocks its record has);

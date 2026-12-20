@@ -122,7 +122,7 @@ class TestCheckEventsTool {
 
     @Test
     void checkEventsReadsTheEventsStreamsItself() {
-        // Qwen in VS Code read 50 processed events back 23 at a time, 47 s a read, to send them to check_events.
+        // Reading 50 processed events back 23 at a time, 47 s a read, to send them to check_events is avoided.
         final Map<Long, Map<String, Object>> read = new LinkedHashMap<>();
         read.put(42L, Map.of("checked", 3, "records", 3));
         Mockito.when(eventStreams.read(List.of(42L), CheckEventsTool.MAX_RECORDS))
@@ -140,7 +140,8 @@ class TestCheckEventsTool {
 
     @Test
     void aValueItsRecordHeldWholeIsNotSaidToRunOnAndOneItDidntIs() {
-        // 2026-12-04: an audit message holding " - " and quotes, read whole from its own field, held indexing.
+        // An audit message holding " - " and quotes, read whole from its own field, must not be said to run on and hold
+        // indexing.
         final String message = "Report RS_SE38 started - variant \"DEFAULT\", 3 lines";
         final String described = EVENT.replace("<TypeId>Logon</TypeId>", "<TypeId>Logon</TypeId><Description>"
                                                                          + message + "</Description>");
@@ -180,7 +181,7 @@ class TestCheckEventsTool {
 
     @Test
     void eventsThatPassAreRecordedAsValidatedWithThePlansNextStep() {
-        // The plan moves on from here too (seen in testing: the agent's checklist stayed on processing).
+        // The plan moves on from here too (otherwise the agent's checklist stays on processing).
         PipelineLayers.given(world.pipelineService, P.getUuid(), PipelineLayers.of(PipelineLayers.layer(P.getUuid())
                 .chain("xsltFilter", "XSLTFilter", "streamAppender", "StreamAppender")));
         world.inBuild("acme-v1", PipelineDoc.TYPE, P.getName(), P.getUuid());
@@ -198,8 +199,8 @@ class TestCheckEventsTool {
 
     @Test
     void eventsOlderThanThePipelinesCodeAreRefusedNamingTheReprocess() {
-        // Decided by the user (2026-12-01), seen in eval 142: the TextConverter changed after processing, and
-        // check_events passed the old Events, recording the new code as validated.
+        // The TextConverter changed after processing: check_events must not pass the old Events, recording the new code
+        // as validated.
         inBuildWithCode(5_000L);
         streamsFrom(P.getUuid());
         Mockito.when(streamReader.meta(42L)).thenReturn(Meta.builder().id(42L).typeName("Events").parentDataId(7L)
@@ -243,9 +244,9 @@ class TestCheckEventsTool {
 
     @Test
     void aFailedCheckNamesTheIndexingFiltersStillReadingThePipelinesEventsAndStopsNone() {
-        // Decided by the user (2026-12-02; L-03 in a review): the hold stops new indexing filters and reprocessing
-        // only. An enabled indexing filter reading the pipeline's Events by what they are keeps indexing them, so
-        // the reply names it, and says so, rather than saying indexing is refused; it is never disabled.
+        // The hold stops new indexing filters and reprocessing only. An enabled indexing filter reading the pipeline's
+        // Events by what they are keeps indexing them, so the reply names it, and says so, rather than saying indexing
+        // is refused; it is never disabled.
         inBuildWithCode(5_000L);
         streamsFrom(P.getUuid());
         valid(false, SYSTEM_ID);
@@ -321,8 +322,8 @@ class TestCheckEventsTool {
 
     @Test
     void anEmptyElementTheUserAcceptsPassesTheCheckAndIndexingGoesOn() {
-        // Seen (Azure onboarding): one empty Nationality in one event of ten, schema valid, failed the check and held
-        // indexing, with no way to accept it.
+        // One empty Nationality in one event of ten, schema valid, must not fail the check and hold indexing with no
+        // way to accept it.
         azure(nationalities(3));
 
         final Map<String, Object> failed = call(Map.of("stream_ids", List.of(42)));

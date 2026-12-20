@@ -93,8 +93,8 @@ class TestMappingDrafts extends GenerationFixtures {
 
     @Test
     void groupedWarningsNameEachElementOnlyWithTheRulesThatLeaveItOut() {
-        // Seen in chat 185: eight rules' lists merged into one, so a View rule was said to leave Send/Source,
-        // Move/Source and Update/After out; the agent asked the user about all of them and put 'Unknown' in each.
+        // Eight rules' lists must not be merged into one, or a View rule is said to leave Send/Source, Move/Source and
+        // Update/After out, and the agent asks the user about all of them and puts 'Unknown' in each.
         assertThat(MappingCompaction.grouped(List.of(
                 "[view] required ['EventSource/System/Name'] are left out when empty.",
                 "[send] required ['EventSource/System/Name', 'EventDetail/Send/Source'] are left out when empty.",
@@ -125,8 +125,8 @@ class TestMappingDrafts extends GenerationFixtures {
 
     @Test
     void allowUnknownOnARuleThatWritesAnActionElementMeansNothing() {
-        // Seen: a rule moved from Unknown to Alert kept its allow_unknown; the user was asked to keep it Unknown
-        // ("none of the 20 records"), and the documentation listed it under Kept as Unknown.
+        // A rule moved from Unknown to Alert may keep its allow_unknown; otherwise the user is asked to keep it
+        // Unknown ("none of the 20 records"), and the documentation lists it under Kept as Unknown.
         final TranslationMapping mapping = TranslationMapping.fromJson(json("""
                 {"input": "data_splitter", "common": [
                   {"path": "EventTime/TimeCreated", "field": "timestamp"},
@@ -149,8 +149,8 @@ class TestMappingDrafts extends GenerationFixtures {
 
     @Test
     void aConditionGivenWithItsInputInsideTheTestIsSpreadOut() {
-        // Seen in a test environment: "matches": {"value": "Event: \[User\]", "xpath": "/Event/EventData/Data"},
-        // refused with "Input should be a valid string".
+        // "matches": {"value": "Event: \[User\]", "xpath": "/Event/EventData/Data"} would otherwise be refused with
+        // "Input should be a valid string".
         final Condition c = Condition.fromJson(json("""
                 {"matches": {"value": "Event: \\\\[User\\\\]", "xpath": "/Event/EventData/Data"}}"""));
         assertThat(c.matches()).isEqualTo("Event: \\[User\\]");

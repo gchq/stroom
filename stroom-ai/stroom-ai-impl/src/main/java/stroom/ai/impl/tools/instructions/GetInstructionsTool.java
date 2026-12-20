@@ -58,9 +58,9 @@ public class GetInstructionsTool extends AbstractBuiltInTool {
     static final String DOCS_ARG = "docs";
     static final String GUIDE_ARG = "guide";
     static final String SECTION_ARG = "section";
-    /// A guide longer than this is given as its outline and start unless a section is asked for: whole, the
-    /// largest guides (some 32,000 characters) were saved to the chat's workspace and read back 100 lines at a
-    /// time, some nine reads a guide (seen 2026-12-10 with a local model).
+    /// A guide longer than this is given as its outline and start unless a section is asked for: whole, the largest
+    /// guides (some 32,000 characters) can be saved to the chat's workspace and read back 100 lines at a time, some
+    /// nine reads a guide.
     static final int WHOLE_GUIDE_CHARS = 12_000;
     /// The most characters of a large guide's start given with its outline.
     static final int GUIDE_START_CHARS = 10_000;

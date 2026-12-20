@@ -68,8 +68,8 @@ class FragmentWrappers {
         this.heldSchemas = heldSchemas;
     }
 
-    /// The environment's XML_FRAGMENT converters outside the workspace. Seen: the server proposed its records:2
-    /// wrapper where every wrapper in the environment was an event-logging:3 `<Events>` one.
+    /// The environment's XML_FRAGMENT converters outside the workspace. So the server doesn't
+    /// propose its records:2 wrapper where every wrapper in the environment is an event-logging:3 `<Events>` one.
     ///
     /// @return Each one's `name`, `uuid`, `path`, `code`, and the `root` and `namespace` the fragments are read in;
     /// none when they can't be listed (a convenience on top of the standard wrapper: a profile never fails over it).

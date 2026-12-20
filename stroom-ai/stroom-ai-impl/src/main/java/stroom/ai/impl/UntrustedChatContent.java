@@ -76,7 +76,7 @@ final class UntrustedChatContent {
     }
 
     /// As [#isIn(List, Predicate, Predicate)], reading the text of the chat's tool results a few at a time, as a
-    /// chat's results can be too many to hold at once (2026-12-09: a chat's results ran a node out of memory).
+    /// chat's results can be too many to hold at once (they can run a node out of memory).
     ///
     /// @param heads          The chat's stored messages, in order: their text isn't needed
     ///                       ([AiDao#getMessageHeads(int)]).
@@ -94,8 +94,8 @@ final class UntrustedChatContent {
         if (heads.stream().anyMatch(message -> UNTRUSTED_DATA_TYPES.contains(message.getMessageType()))) {
             return true;
         }
-        // Seen in review: a tab's note previews its small parts (a stream's data, an XSLT), yet the chat wasn't
-        // tainted unless a tool read the tab.
+        // A tab's note previews its small parts (a stream's data, an XSLT), so the chat is tainted even when no tool
+        // read the tab.
         for (final AiChatMessage message : heads) {
             if (message.getMessageType() == AiMessageType.USER_MESSAGE
                 && message.getAttachmentId() != null

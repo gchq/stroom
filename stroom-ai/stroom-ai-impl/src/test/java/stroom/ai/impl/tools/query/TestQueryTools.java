@@ -153,7 +153,7 @@ class TestQueryTools {
 
     @Test
     void anIndexHoldingNoDataIsLeftOutOfTheListSayingWhy() {
-        // Seen in eval case 117 on Haiku and Sonnet: an empty index offered or chosen from this list.
+        // An empty index must not be offered or chosen from this list.
         indexDataCheck = IndexDataChecks.holding(Map.of(LINUX, "no shards"));
 
         assertThat(run(listTool(), "{}"))
@@ -198,7 +198,7 @@ class TestQueryTools {
 
     @Test
     void describeDataSourceSaysAVectorFieldIsASemanticSearchByItsModel() {
-        // Asked for by the user: a site's dense vector field (written by its own indexing XSLT) is searched by
+        // A site's dense vector field (written by its own indexing XSLT) is searched by
         // meaning, nearest first, not as a filter.
         Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
                 QueryField.builder().fldName("Dense").fldType(FieldType.DENSE_VECTOR)
@@ -536,7 +536,7 @@ class TestQueryTools {
 
     @Test
     void validateStroomQlRefusesAJoinedDataSourceTheUserCantUse() {
-        // Found reviewing the tools for StroomQL joins: only the from source was checked.
+        // StroomQL joins: every source is checked, not only the from source.
         final String joined = "from \"Windows events\" join \"Secret events\" as s on User = s.User select User";
         Mockito.when(queryService.getReferencedDataSource(joined)).thenReturn(Optional.of(WINDOWS));
         Mockito.when(stroomQlSources.of(joined)).thenReturn(List.of(
@@ -614,7 +614,7 @@ class TestQueryTools {
 
     @Test
     void proposeQueryRefusesAJoinedDataSourceTheUserCantUseAndLogsWhatItOffers() {
-        // Decided by the user: the checks before a query is offered cover every data source it names.
+        // The checks before a query is offered cover every data source it names.
         final String joined = "from \"Windows events\" join \"Secret events\" as s on User = s.User select User";
         final String formatted = StroomQlFormatter.format(joined);
         Mockito.when(queryService.getReferencedDataSource(formatted)).thenReturn(Optional.of(WINDOWS));

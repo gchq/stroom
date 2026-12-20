@@ -23,8 +23,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// What a translation writes, read from its XSLT: a sample can say how often an event path is populated, never that
-/// it isn't. Seen in testing: a byte count the Events held early in their stream was said to be one the index would
-/// never get.
+/// it isn't. E.g. a byte count the Events hold early in their stream must not be said to be one the index
+/// would never get.
 class TestTranslationWrites {
 
     private static final String XSLT = """

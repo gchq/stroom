@@ -33,13 +33,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/// The timeline as characterising sees it (decided by the user 2026-11-28): each source's events with the
-/// `## Characterise` lines of the skill being run and the AGENTS docs where its index is ([CharacterisePolicy])
-/// applied, generically, to the values the characterisation reads (an event's application, title, object and text,
-/// each from its source's field for the role, or a `by event type` line's field), so the model's items, sessions,
-/// activities' evidence and the text signatures that ask alike items once are of the values as the site wants them
-/// given. The timeline's own events, tables and evidence are never changed (its labels take the transforms,
-/// [EventLabels]). With no lines for any source it is the
+/// The timeline as characterising sees it: each source's events with the `## Characterise` lines of the skill being run
+/// and the AGENTS docs where its index is ([CharacterisePolicy]) applied, generically, to the values the
+/// characterisation reads (an event's application, title, object and text, each from its source's field for the role,
+/// or a `by event type` line's field), so the model's items, sessions, activities' evidence and the text signatures
+/// that ask alike items once are of the values as the site wants them given. The timeline's own events, tables and
+/// evidence are never changed (its labels take the transforms, [EventLabels]). With no lines for any source it is the
 /// timeline itself, exactly ([#isNone]).
 final class CharacteriseView {
 

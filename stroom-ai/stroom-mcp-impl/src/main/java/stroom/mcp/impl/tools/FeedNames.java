@@ -82,7 +82,7 @@ class FeedNames {
 
     /// The feed the user named, as Stroom spells it. Not here by that name: up to three close matches offered in
     /// a form, with a fourth choice to correct the name, the pick returned; none close, or no form, refused,
-    /// naming this Stroom (asked for by the user: a feed of another cluster must stop the work, not lead the agent
+    /// naming this Stroom (a feed of another cluster must stop the work, not lead the agent
     /// to use or make another).
     ///
     /// @param name     The name the user gave.
@@ -134,7 +134,7 @@ class FeedNames {
 
     /// @param what What isn't here, e.g. `No feed named 'X'`.
     /// @return A refusal for a feed or document that isn't in this Stroom: the user may mean another cluster
-    /// (asked for by the user: a UUID from one cluster given to another must stop the work, not lead to other
+    /// (a UUID from one cluster given to another must stop the work, not lead to other
     /// actions).
     static String notFound(final String what) {
         return what + " in this Stroom. If the user named it, they may mean a different Stroom cluster: stop, tell "

@@ -248,10 +248,10 @@ public final class FieldDocs {
     /// to an object that only says which side of its parent the rest is on ([EventSchema#isSide]: Source and
     /// Destination, Before and After, AddGroups and RemoveGroups, a Network's Connect and Close...) left out, so the
     /// same kind of object counts as the same field whichever side it is on. An object's own fields (an Email's From
-    /// and To) are kept: an event holds them together. Seen in testing, comparing by [#anyActionPath(String)]
-    /// alone: a SecretServer folder's create (`Create/Folder/Id`) and move (`Move/Source/Folder/Id`) shared
-    /// nothing, and its permission grant and revoke (`Authorise/AddGroups/...`, `Authorise/RemoveGroups/...`) and
-    /// session start and end (`Network/Connect/...`, `Network/Close/...`) too little, each in a section of its own.
+    /// and To) are kept: an event holds them together. Compared by [#anyActionPath(String)] alone, a SecretServer
+    /// folder's create (`Create/Folder/Id`) and move (`Move/Source/Folder/Id`) share nothing, and its permission
+    /// grant and revoke (`Authorise/AddGroups/...`, `Authorise/RemoveGroups/...`) and session start and end
+    /// (`Network/Connect/...`, `Network/Close/...`) too little, each in a section of its own.
     ///
     /// @param path   An event path, e.g. `EventDetail/Move/Source/Folder/Id`; null is taken as "".
     /// @param schema The event-logging schema, or null to compare by [#anyActionPath(String)] alone.
@@ -515,8 +515,8 @@ public final class FieldDocs {
             }
         }
         if (isData) {
-            // The element the Data is under, not its description (seen in testing: every Data under Send was
-            // described as 'Used for send events that are at a higher level than a network/send event').
+            // The element the Data is under, not its description (otherwise every Data under Send is described as
+            // 'Used for send events that are at a higher level than a network/send event').
             final String stripped = ToolText.strip(path, "/");
             final String under = stripped.isEmpty()
                     ? ""
@@ -586,7 +586,7 @@ public final class FieldDocs {
     /// @param most  The most characters shown.
     /// @return It as inline code in a table cell, on one line: its white space (new lines, carriage returns, line
     /// separators, tabs) run together as one space, backticks shown as quotes, cut to `most` characters with an
-    /// ellipsis (seen: a mail body's HTML and CRLF line ends broke a documentation table's rows).
+    /// ellipsis (otherwise a mail body's HTML and CRLF line ends break a documentation table's rows).
     public static String sampleValue(final String value, final int most) {
         final String flat = WHITE_SPACE.matcher(NullSafe.string(value)).replaceAll(" ").strip().replace('`', '\'');
         final String shown = ToolText.head(flat, most);

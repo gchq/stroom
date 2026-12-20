@@ -85,7 +85,7 @@ import java.util.stream.Collectors;
 /// its tables already hold, and `propose_dashboard` reads data sources, never the workspace; so this is a tool of its
 /// own in the timelines group, offered only once the group is turned on.
 ///
-/// Each build of the timeline gets its own Data Connection and Visualisation (decided with the user 2026-11-30): an
+/// Each build of the timeline gets its own Data Connection and Visualisation: an
 /// earlier build's in the folder, of any period or columns (an older Stroom's `activity_label` before
 /// `theme_label`), is left as it is for the dashboards built on it, and a name it holds is numbered for the new one
 /// ([TimelineDashboards#choose]); offering the same build again names its own documents, which the button rewrites.
@@ -510,8 +510,7 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
             if (suggested != null) {
                 field.put("default", suggested);
             }
-            // The folder suggested its example, else what the box is for alone: no invented folder (decided by the
-            // user 2026-12-18).
+            // The folder suggested its example, else what the box is for alone: no invented folder.
             FormPlaceholders.put(field, FormPlaceholders.of(suggested, "the folder the timeline goes in"));
             properties.put(FOLDER_ARG, field);
         }

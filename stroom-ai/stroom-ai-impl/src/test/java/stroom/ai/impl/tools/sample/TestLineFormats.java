@@ -32,9 +32,9 @@ import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Records before formats, and streams whose records come in several formats. Seen in testing: a stream of syslog,
-/// key=value and plain log lines read as text, its parser and XSLT left to the agent; and stack traces outnumbering
-/// the entries they belong to.
+/// Records before formats, and streams whose records come in several formats: a stream of syslog, key=value and plain
+/// log lines is not read as text with its parser and XSLT left to the agent, and stack traces may outnumber the entries
+/// they belong to.
 class TestLineFormats {
 
     private static final String MIXED = resource("mixed-lines.log");
@@ -215,7 +215,7 @@ class TestLineFormats {
 
     @Test
     void aStreamMostlyOfOneFormatIsThatFormat() {
-        // Asked for by the user: a format has its own threshold first, 95% syslog stays syslog.
+        // A format has its own threshold first: 95% syslog stays syslog.
         final List<String> lines = new ArrayList<>();
         for (int n = 0; n < 19; n++) {
             lines.add("<13>Oct 11 22:14:1" + (n % 10) + " host1 app[42]: hello " + n);

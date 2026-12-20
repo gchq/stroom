@@ -72,8 +72,8 @@ class TestFetchEventsTool {
 
     @Test
     void aRecordTheSizeLimitWouldCutIsLeftForTheNextPage() {
-        // Seen: 100 events of a large stream read at once, the last cut mid-attribute and validated as "attributes
-        // construct error". Whole records only, and where to read on.
+        // 100 events of a large stream read at once must not end with the last cut mid-attribute and validated as
+        // "attributes construct error". Whole records only, and where to read on.
         final String event = TestStreamReader.EVENT;
         world.addSegmented(7, StreamTypeNames.EVENTS, null, null, Collections.nCopies(10, event));
 
@@ -97,9 +97,8 @@ class TestFetchEventsTool {
 
     @Test
     void aRawStreamHeldAsOneRecordIsReadByItsRecords() {
-        // Seen in production: reads of records 200, 450, 700 and 950 of a 1,000-fragment sample each returned its
-        // first four, as Stroom holds a raw stream as one record; the agent went on to parse the file on disk in
-        // PowerShell.
+        // Stroom holds a raw stream as one record: read by that, records 200, 450, 700 and 950 of a 1,000-fragment
+        // sample would each return its first four, and the agent would go on to parse the file on disk itself.
         final List<String> lines = IntStream.range(0, 1000)
                 .mapToObj(n -> "<Event xmlns=\"urn:win\"><Id>" + n + "</Id></Event>")
                 .toList();
@@ -119,9 +118,9 @@ class TestFetchEventsTool {
 
     @Test
     void aRecordOfAnyPartIsReadWhereverItIsAsAPipelineNumbersIt() {
-        // Seen: review_coverage gave a missed kind at part 0, record 9,000 of a two-part 211 MB CSV stream; read as
-        // Stroom's record 9,000, it gave the part's start, header and all, twice, and the agent asked the user how
-        // to translate the kind without having seen one.
+        // E.g. review_coverage gives a missed kind at part 0, record 9,000 of a two-part 211 MB CSV stream; read as
+        // Stroom's record 9,000, it would give the part's start, header and all, twice, and the agent would ask the
+        // user how to translate the kind without having seen one.
         final String header = "action,user,note";
         final StringBuilder first = new StringBuilder(header).append('\n');
         // Past the first million characters read of a part, and a quoted value holding a new line on the way.
@@ -158,9 +157,9 @@ class TestFetchEventsTool {
 
     @Test
     void eachPartsReceiptHeadersAreReadForThePartAskedFor() {
-        // Seen (eval 59): fetch_events childType 'Meta Data' gave part 0's headers (dc01) for every firstRecord
-        // and part asked of a five-part stream, though it said total_records 5; the agent never saw the other
-        // hosts' roles.
+        // fetch_events childType 'Meta Data' must not give part 0's headers (dc01) for every firstRecord and part
+        // asked of a five-part stream, though it says total_records 5; the agent would never see the other hosts'
+        // roles.
         world.addRaw(7, "{\"a\":1}\n");
         final List<String> hosts = List.of("dc01", "fs01", "ws-0142", "web01", "ws-0187");
         world.partHeaders.put(7L, hosts.stream()
@@ -236,8 +235,8 @@ class TestFetchEventsTool {
 
     @Test
     void recordsReadIntoAFileComeAThousandACallAndACappedReadSaysWhereToGoOn() {
-        // Seen in a chat: two 3,000-record raw streams of JSON lines read 100 records a call (83 calls); asked for
-        // 170, it was given 100 without a word and read on from 170, leaving gaps it found only by counting.
+        // Two 3,000-record raw streams of JSON lines read 100 records a call take 83 calls; and a read asked for 170
+        // but given 100 without a word leaves the agent reading on from 170, with gaps it finds only by counting.
         final String padding = "x".repeat(1_000);
         final List<String> lines = IntStream.range(0, 3000)
                 .mapToObj(n -> "{\"Id\":" + n + ",\"Operation\":\"MoveToDeletedItems\",\"pad\":\"" + padding + "\"}")
@@ -313,7 +312,7 @@ class TestFetchEventsTool {
 
     @Test
     void binaryDataInTheRecordsIsShownShortenedAndSaidSo() {
-        // Repro 2026-12-03 note 6: some 60,000 characters of an image's base64 were put into the conversation.
+        // An image's base64, some 60,000 characters, would otherwise be put whole into the conversation.
         final byte[] bytes = new byte[45_000];
         new Random(1203).nextBytes(bytes);
         final String event = "<Event><Data Name=\"url\" Value=\"data:image/png;base64,"
@@ -355,8 +354,8 @@ class TestFetchEventsTool {
 
     @Test
     void aReadTooLargeForAClientOutsideStroomIsSavedWholeAndGivesTheFirstRecordsAndTheRestsKeys() {
-        // Seen in eval case 36 on Haiku over Claude Code: reads of 100 Events records, 60,000 to 127,000
-        // characters, which the client saved to a file of its own that the agent couldn't read through Stroom.
+        // Reads of 100 Events records, 60,000 to 127,000 characters, are saved by a client such as Claude Code to a
+        // file of its own that the agent can't read through Stroom.
         final List<String> events = largeEvents(100);
         world.addSegmented(7, StreamTypeNames.EVENTS, null, null, events);
 

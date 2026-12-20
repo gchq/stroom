@@ -67,7 +67,7 @@ class TestCreateFeedTool {
         assertThat(user.seen()).singleElement().asString().contains("Create feed 'ACME-VPN-V1.0'")
                 .contains("- **Build:** onboard-acme", "- **Feed name:** ACME-VPN-V1.0", "- **Encoding:** UTF-16LE",
                         "- **Stream type:** Raw Events");
-        // Titled for its card in the chat (decided by the user 2026-12-17, from chat 232).
+        // Titled for its card in the chat.
         assertThat(user.schemas()).singleElement()
                 .satisfies(schema -> assertThat(schema).containsEntry(UserQuestions.FORM_TITLE, "Create the feed"));
 
@@ -91,8 +91,8 @@ class TestCreateFeedTool {
 
     @Test
     void aGroupsOutputFeedAlreadyInTheBuildIsTakenAsItsOutputFeed() {
-        // Seen in review: the feed made before the group was named (or its first create_feed lost) was carried on
-        // with, never marked the group's, so create_pipeline refused forever for want of its output feed.
+        // The feed made before the group was named (or its first create_feed lost) was carried on with, never marked
+        // the group's, so create_pipeline refused forever for want of its output feed.
         final SourceTypeGroups groups = Mockito.mock(SourceTypeGroups.class);
         tool.setGroups(() -> groups);
         Mockito.when(groups.outputFeed(any(), Mockito.eq("pega-v1"), Mockito.eq("PEGA integration"),
@@ -128,8 +128,8 @@ class TestCreateFeedTool {
 
     @Test
     void aFeedDifferingFromAnotherOnlyInCaseIsRefused() {
-        // Qwen in VS Code made DELINEA-SECRETSERVER-V1.0 beside an earlier Delinea-SecretServer-V1.0: Stroom filed
-        // the new feed's streams under the earlier spelling, and processing refused them as another build's feed.
+        // A DELINEA-SECRETSERVER-V1.0 made beside an earlier Delinea-SecretServer-V1.0 would have Stroom file the new
+        // feed's streams under the earlier spelling, and processing refuse them as another build's feed.
         feeds.buildFeed("onboard-delinea", "Delinea-SecretServer-V1.0");
 
         final ToolResult refused = call("{\"build\": \"bb\", \"name\": \"DELINEA-SECRETSERVER-V1.0\"}",
@@ -174,8 +174,8 @@ class TestCreateFeedTool {
 
     @Test
     void aBuildOnAnExistingFeedMakesAFeedOnlyForSamplesTheUserChose() {
-        // Asked for by the user: asked to onboard an existing feed, the agent used the sample files in the VS Code
-        // workspace. The build works from the feed (its Events go to a test feed the server makes): no feed is made
+        // Asked to onboard an existing feed, an agent may reach for sample files in the client's workspace instead.
+        // The build works from the feed (its Events go to a test feed the server makes): no feed is made
         // for raw samples, unless the user names files of their own.
         feeds.facts.sources = List.of("VPN-GATEWAY");
 
@@ -204,8 +204,8 @@ class TestCreateFeedTool {
 
     @Test
     void aBuildOnAnExistingFeedMakesItsTestFeedUnderTheUsersName() {
-        // Seen in Ask Stroom AI: the server's VPN-GATEWAY-MCP-TEST name was an earlier build's, the user chose
-        // another, and the agent's create_feed (stream_type Events) was refused as a feed the build doesn't make.
+        // The server's VPN-GATEWAY-MCP-TEST name was an earlier build's, the user chose another, and the agent's
+        // create_feed (stream_type Events) was refused as a feed the build doesn't make.
         final DocRef source = feeds.feedAt("System/Feeds", "VPN-GATEWAY", "src");
         feeds.world.docs.put("src", feeds.feed("src").copy().encoding("UTF-16LE").streamType("Raw Events").build());
         feeds.facts.sources = List.of(source.getName());

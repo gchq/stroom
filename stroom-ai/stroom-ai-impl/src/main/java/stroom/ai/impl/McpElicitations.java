@@ -183,8 +183,8 @@ public class McpElicitations {
         final String problem = ElicitationSchema.check(message, schema);
         if (problem != null) {
             // The form can never be shown as it is, and asking again would fail the same way. It is the tool's fault,
-            // not the user's answer, so the agent is told so, not that the user declined (seen: told "The user made
-            // no choice", the agent called the tool again and again, each time asked the same questions).
+            // not the user's answer, so the agent is told so, not that the user declined (told "The user made no
+            // choice", an agent calls the tool again and again, each time asking the same questions).
             warn(chatId, "A form from " + STROOM_AI + " couldn't be shown, as " + problem + ".");
             throw new ToolRefusal(ElicitationSchema.cannotShow(problem));
         }
@@ -196,9 +196,9 @@ public class McpElicitations {
     }
 
     /// The call a `needs_review` tool result of the chat's current turn asks for next (the tool again, with
-    /// `reviewed=<its review_id>`), while it hasn't been made since: its form asks the user, so nothing else asks
-    /// them first (decided by the user 2026-12-17; seen in chat 238: told to call record_source_types again with
-    /// reviewed=, the agent asked the user itself with ask_user, then the tool's form asked again).
+    /// `reviewed=<its review_id>`), while it hasn't been made since: its form asks the user, so nothing else asks them
+    /// first (otherwise an agent told to call record_source_types again with reviewed= may ask the user itself with
+    /// ask_user, and then the tool's form asks again).
     ///
     /// @param chatId The chat.
     /// @return The reviewed call still to make, or empty.
@@ -277,8 +277,8 @@ public class McpElicitations {
     }
 
     // The message with each document link its tool wrote checked by its UUID; no names are linked by guessing
-    // (seen: the index a form was to create linked to the feed of its name). Checked for size before, as the
-    // server sent it.
+    // (otherwise the index a form is to create could be linked to the feed of its name). Checked for size before, as
+    // the server sent it.
     private String withLinks(final int chatId, final String message) {
         return answerLinks == null
                 ? message
@@ -474,15 +474,15 @@ public class McpElicitations {
                 .isPresent();
     }
 
-    // As canCarryOn, waiting a little while the chat's run is still running: the questions are stored as the tool
-    // call asking them throws, and the run stops for them only once that has unwound (seen in testing: a form
-    // answered at once was cancelled as "no longer waiting", and the run then waited for an answer it could never
-    // be given). A run that goes on running past the wait is another's work: the answer is refused, as before.
+    // As canCarryOn, waiting a little while the chat's run is still running: the questions are stored as the tool call
+    // asking them throws, and the run stops for them only once that has unwound (otherwise a form answered at once is
+    // cancelled as "no longer waiting", and the run then waits for an answer it can never be given). A run that goes on
+    // running past the wait is another's work: the answer is refused, as before.
     private boolean canCarryOnOnceStopped(final int chatId, final int messageId) {
         final long until = System.currentTimeMillis() + runStopWait.toMillis();
         while (true) {
             // One read of the run for both checks: read twice, it could stop for the answers between them, seen as
-            // neither waiting nor running, and the answer refused (seen in the reference evals, now and then).
+            // neither waiting nor running, and the answer refused.
             final Optional<AiChatRun> active = runDao.getActive(chatId);
             if (canCarryOn(active, chatId, messageId)) {
                 return true;
@@ -550,10 +550,10 @@ public class McpElicitations {
                 : " " + afterward.strip());
     }
 
-    /// A tool's form answered, or the call ended where the user sent a message in the chat instead of answering it:
-    /// a tool never carries on as if they had answered (taking a default, or "no"), so the agent reads their message
-    /// first. Seen in chat 197: activity_timeline took a put-aside "Classify them all?" as its default and ran the
-    /// full history for minutes; compare_activity said "Compared without peers, as the user chose".
+    /// A tool's form answered, or the call ended where the user sent a message in the chat instead of answering it: a
+    /// tool never carries on as if they had answered (taking a default, or "no"), so the agent reads their message
+    /// first. Otherwise activity_timeline might take a put-aside "Classify them all?" as its default and run the full
+    /// history for minutes, or compare_activity say "Compared without peers, as the user chose".
     ///
     /// @param result    The form's answer.
     /// @param asked     What the form asked, e.g. its question.
@@ -593,10 +593,10 @@ public class McpElicitations {
     }
 
     // A form of the same tool call put aside (or still waiting, to be replaced) that asked the same questions under
-    // another key: its key is worked out from what it asks, which may hold live counts that changed before the call
-    // was made again (seen: a survey's source type question, a new stream in between). Missed, a fresh form was
-    // shown, and the run stopped again rather than replying to the user's message. Only these: an answer is never
-    // given to a question that may have changed.
+    // another key: its key is worked out from what it asks, which may hold live counts that changed before the call was
+    // made again (e.g. a survey's source type question, a new stream in between). Missed, a fresh form would be shown,
+    // and the run stop again rather than replying to the user's message. Only these: an answer is never given to a
+    // question that may have changed.
     private Optional<AiChatMessage> findSameQuestion(final int chatId,
                                                      final String tool,
                                                      final String callId,
@@ -623,8 +623,8 @@ public class McpElicitations {
     }
 
     // True if a form is a choice answered as the one now asked, its options and all: the same form under the key a
-    // choice had before its options were part of it (2026-11-27), so its answer, given before the change, is found
-    // when the call is made again after it. Only a choice: any other form's key holds what its form doesn't show.
+    // choice had before its options were part of it, so its answer, given before the change, is found when the call is
+    // made again after it. Only a choice: any other form's key holds what its form doesn't show.
     private static boolean sameChoiceAnswered(final String kind,
                                               final ElicitationRecord record,
                                               final Map<String, Object> schema) {
@@ -653,8 +653,8 @@ public class McpElicitations {
     // The chat's messages since its latest question (USER_MESSAGE), the turn a call made again belongs to, as
     // McpAgentChat.resumePending reads it; every message where there is none. A form of an earlier turn is never the
     // answer to a call of this one: a provider that numbers its calls per response (call_0, call_1, ...) gives a later
-    // turn's call an earlier one's id (found in review, 2026-11-27: an earlier turn's yes to "Delete feed A?" was
-    // given to the next turn's call, never shown).
+    // turn's call an earlier one's id (an earlier turn's yes to "Delete feed A?" would otherwise be given to the next
+    // turn's call, never shown).
     private List<AiChatMessage> currentTurn(final int chatId) {
         final List<AiChatMessage> all = aiDao.getLatestQuestionOnwards(chatId);
         int question = all.size() - 1;

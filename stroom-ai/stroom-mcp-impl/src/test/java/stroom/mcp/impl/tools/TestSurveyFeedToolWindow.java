@@ -108,7 +108,7 @@ class TestSurveyFeedToolWindow {
 
     @Test
     void theLatestHoursAreTheStreamsBeforeTheNewestNotBeforeNow() {
-        // Seen in eval case 142: "the latest 48 hours" measured from now held fewer streams than the user meant.
+        // "The latest 48 hours" measured from now would hold fewer streams than the user means.
         // A stream an hour for five hours, the newest well in the past.
         for (int i = 0; i < 5; i++) {
             stream(10 + i, NEWEST - Duration.ofHours(4 - i).toMillis(), logins(2));
@@ -235,8 +235,8 @@ class TestSurveyFeedToolWindow {
         assertThat((String) after.get("coverage")).startsWith("covered: every one of the 130 stream(s)");
     }
 
-    // The build's survey keeps the window it read, for create_processor_filter to refuse a feed scope starting
-    // before it (decided by the user, 2026-12-03; eval case 142); a later window reaching further back widens it.
+    // The build's survey keeps the window it read, for create_processor_filter to refuse a feed scope starting before
+    // it; a later window reaching further back widens it.
     @Test
     void theSurveyKeepsTheWindowItReadAndAnEarlierOneWidensIt() {
         sampleFeedInABuild();
@@ -262,8 +262,8 @@ class TestSurveyFeedToolWindow {
 
     @Test
     void aStreamOfTheWindowThatCantBeReadIsSaidUnreadableAndNotLeftToReadAgain() {
-        // Seen in lane 5b's review: a stream that couldn't be read stayed left, so the window's last call read only
-        // it, and ended in "Nothing readable".
+        // Otherwise a stream that can't be read stays left, so the window's last call reads only it, and ends in
+        // "Nothing readable".
         sampleFeedInABuild();
         for (int i = 0; i < 130; i++) {
             stream(1000 + i, NEWEST - Duration.ofMinutes(10L * (129 - i)).toMillis(), logins(1));
@@ -352,8 +352,8 @@ class TestSurveyFeedToolWindow {
 
     @Test
     void aWindowOfSeveralCallsKeepsItsEndsThoughStreamsArriveBetweenCalls() {
-        // Seen in the live-data review (2026-12-02): measured from the newest stream at each call, the window slid
-        // on as streams arrived; the oldest it hadn't read fell out of it, and it was still said covered.
+        // Measured from the newest stream at each call, the window would slide on as streams arrived; the oldest it
+        // hadn't read would fall out of it, and it would still be said covered.
         sampleFeedInABuild();
         // 150 streams, one every 24 s: the feed's last hour.
         final Set<Long> agreed = new TreeSet<>();
@@ -434,8 +434,8 @@ class TestSurveyFeedToolWindow {
 
     @Test
     void aStreamStillBeingWrittenInAWindowIsLeftOutAndReadOnceWritten() {
-        // Seen in the live-data review (2026-12-02): a stream still being written was found by the window's search,
-        // failed to read, and was kept unreadable for good: once written it was never read.
+        // Otherwise a stream still being written is found by the window's search, fails to read, and is kept unreadable
+        // for good: once written it is never read.
         sampleFeedInABuild();
         for (int i = 0; i < 4; i++) {
             stream(10 + i, NEWEST - Duration.ofMinutes(10L * (4 - i)).toMillis(), logins(2));
@@ -473,8 +473,8 @@ class TestSurveyFeedToolWindow {
 
     @Test
     void aSpreadLeavesOutAStreamStillBeingWrittenAndSaysSo() {
-        // Seen in the live-data review (2026-12-02): a spread picked a stream still being written, put it in
-        // streams_read, and said every stream was read whole.
+        // Otherwise a spread picks a stream still being written, puts it in streams_read, and says every stream was
+        // read whole.
         sampleFeedInABuild();
         for (int i = 0; i < 3; i++) {
             stream(10 + i, NEWEST - Duration.ofMinutes(10L * (3 - i)).toMillis(), logins(2));
@@ -536,9 +536,9 @@ class TestSurveyFeedToolWindow {
 
     @Test
     void aRoutineStreamOfKnownTextShapesLeavesTheSurveyDigestAsItWas() {
-        // Seen in the live-data review (2026-12-02): a routine stream whose lines differ from a known text template
-        // in one word widened it under a new signature. survey_feed said no new kind of event, but the survey
-        // digest changed, which reopened the catalogue and blocked promotion.
+        // Otherwise a routine stream whose lines differ from a known text template in one word widens it under a new
+        // signature. survey_feed says no new kind of event, but the survey digest changes, which reopens the catalogue
+        // and blocks promotion.
         sampleFeedInABuild();
         stream(10, NEWEST - Duration.ofHours(1).toMillis(), cron("root", 5));
         final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\"}";
@@ -561,9 +561,9 @@ class TestSurveyFeedToolWindow {
 
     @Test
     void aKnownKindWithAnOptionalFieldIsANewFieldNotANewKindOfEvent() {
-        // Decided by the user 2026-12-14 and 2026-12-15 (superseding 2026-12-02, when a record's shape was the set of
-        // its fields): records are grouped by kind, so a login with a field the survey hadn't seen is a field new to
-        // the login kind, said, and not a new kind; the survey digest covers kinds alone, so it stays as it was.
+        // Records are grouped by kind, not by the set of their fields, so a login with a field the survey hadn't seen
+        // is a field new to the login kind, said, and not a new kind; the survey digest covers kinds alone, so it stays
+        // as it was.
         sampleFeedInABuild();
         stream(10, NEWEST - Duration.ofHours(1).toMillis(), logins(3));
         final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\"}";
@@ -581,8 +581,8 @@ class TestSurveyFeedToolWindow {
 
     @Test
     void theGoAheadForAWindowIsKeptForItsLaterCallsButNotForAnotherWindow() {
-        // Seen in lane 5b's review: the go-ahead was asked while none of the window had been read, so a first call
-        // that kept nothing (stopped before a stream was read) had the user asked again.
+        // Otherwise the go-ahead is asked while none of the window has been read, so a first call that keeps nothing
+        // (stopped before a stream is read) has the user asked again.
         sampleFeedInABuild();
         for (int i = 0; i < 330; i++) {
             stream(1000 + i, NEWEST - Duration.ofMinutes(10L * (329 - i)).toMillis(), logins(1));

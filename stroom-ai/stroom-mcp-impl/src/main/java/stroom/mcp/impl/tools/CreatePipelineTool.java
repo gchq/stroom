@@ -436,7 +436,7 @@ class CreatePipelineTool extends AbstractBuiltInTool {
                 .forEach(withStructure::add);
         final Typed typed = writes.typedProperties(elementTypes, withStructure);
         // The parser first: a template whose parser can't read the sample is the wrong one, whatever else it lacks
-        // (seen: an XML source refused the Data Splitter template for want of a text converter, not for its
+        // (otherwise an XML source is refused the Data Splitter template for want of a text converter, not for its
         // parser).
         // A pipeline fed the build's Events (a CEF pipeline, say) doesn't read the raw sample.
         writes.parserReadsSample(build, merged, replaceParser, request.acceptParserMismatch()
@@ -449,7 +449,7 @@ class CreatePipelineTool extends AbstractBuiltInTool {
             final List<Map<String, Object>> sampleReaders = writes.neededReaders(build, planned,
                     merged.properties(), typed.properties());
             // Whatever the parser: accept_parser_mismatch overrides only the parser's fit, never the readers the
-            // sample's separators need (decided by the user 2026-12-12).
+            // sample's separators need.
             PipelineStructure.refuseMissingReaders(sampleReaders, merged.properties(), typed.properties(), planned);
             warnings.addAll(PipelineStructure.separatorWarnings(sampleReaders, merged.properties(),
                     typed.properties(), planned));
@@ -491,8 +491,8 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         refuseImportedModules(properties);
         // A source type group's pipeline: its output feed and the reference data the group looks up.
         final Optional<SourceTypeGroups.GroupRun> group = groupRun(build, properties);
-        // A group's new pipeline is named as build_translation_xslt named it, whatever name the agent passed (seen
-        // in chat 184: the agent's own name was kept); the user can still change it in the form.
+        // A group's new pipeline is named as build_translation_xslt named it, whatever name the agent passed (otherwise
+        // the agent's own name is kept); the user can still change it in the form.
         final Optional<String> groupName = previous == null
                 ? group.flatMap(SourceTypeGroups.GroupRun::pipelineToMake)
                 : Optional.empty();
@@ -620,14 +620,14 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         }
         if (previous != null) {
             result.put("version_of", previous.getName());
-            // Which template the new version inherits, flagged where it isn't its predecessor's or its siblings'
-            // (where the predecessor lives), as a fact (decided with the user, 2026-11-25).
+            // Which template the new version inherits, flagged where it isn't its predecessor's or its siblings' (where
+            // the predecessor lives), as a fact.
             if (inheritanceProvider != null) {
                 inheritanceProvider.get().facts(doc.getUuid(), previous.getUuid(), null)
                         .ifPresent(facts -> result.put("inheritance", facts.toMap()));
             }
-            // Said plainly: a production version importing a module that no longer exists fails, whatever this
-            // build does (seen in chat 192).
+            // Said plainly: a production version importing a module that no longer exists fails, whatever this build
+            // does.
             final List<String> broken = pipelineShapes.brokenImports(previous.getUuid()).stream()
                     .map(line -> "Production pipeline '" + previous.getName() + "': " + line + ". Tell the user.")
                     .toList();
@@ -792,10 +792,10 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         return plan.withNext(context, build, result);
     }
 
-    /// An events pipeline of its own, the last resort where this Stroom has no translation template at all (seen
-    /// asked in testing: what if there are none?). Built as Stroom's standard Event Data templates are: the parser
-    /// the build's sample needs, a record count, one Event a split, the translation XSLT, the schema filter on the
-    /// EVENTS group (validation is kept), and Events written to the stream's feed.
+    /// An events pipeline of its own, the last resort where this Stroom has no translation template at all. Built as
+    /// Stroom's standard Event Data templates are: the parser the build's sample needs, a record count, one Event a
+    /// split, the translation XSLT, the schema filter on the EVENTS group (validation is kept), and Events written to
+    /// the stream's feed.
     private Map<String, Object> standaloneEvents(final ToolCall call,
                                                  final ToolCallContext context,
                                                  final String build,
@@ -1084,11 +1084,11 @@ class CreatePipelineTool extends AbstractBuiltInTool {
                 : List.of());
     }
 
-    // The new pipeline as the next version of the previous one, and each build document it runs in the place of
-    // one the previous version runs (its XSLT for V1.2's), so promotion puts them beside their predecessors. Such a
-    // document named for the previous version is renamed for this one (seen in chat 192: a group's XSLT saved as
-    // 'Messaging V1.0', production's name, ran in 'Messaging V1.1' and was promoted into its V1.1 folder so named).
-    // Returns the documents renamed, by UUID.
+    // The new pipeline as the next version of the previous one, and each build document it runs in the place of one the
+    // previous version runs (its XSLT for V1.2's), so promotion puts them beside their predecessors. Such a document
+    // named for the previous version is renamed for this one (otherwise a group's XSLT saved as 'Messaging V1.0',
+    // production's name, runs in 'Messaging V1.1' and is promoted into its V1.1 folder so named). Returns the documents
+    // renamed, by UUID.
     private Map<String, DocRef> recordVersion(final String build,
                                               final DocRef ref,
                                               final PipelineDoc previous,

@@ -41,8 +41,8 @@ class TestCatalogueEvidence {
 
     @Test
     void aRareValuePastTheCommonestTenIsShownWithItsCount() {
-        // 2026-12-04 (PEGA over Splunk HEC): 30 application loggers and a security logger seen twice; only the ten
-        // commonest values were shown, so the security records were never proposed.
+        // PEGA over Splunk HEC: 30 application loggers and a security logger seen twice; with only the ten commonest
+        // values shown, the security records would never be proposed.
         final Map<String, Object> evidence = evidence(logs(30, 600), Set.of(), null);
 
         final Map<String, Object> logger = field(evidence, "event.logger_name");
@@ -76,8 +76,8 @@ class TestCatalogueEvidence {
 
     @Test
     void aHeldMessageListingWordColonValueItemsIsSaidUnread() {
-        // A case management feed's audit messages (2026-12-09): read as one pair and held as text, the items never
-        // said; now said, with an example.
+        // A case management feed's audit messages: rather than read as one pair and held as text, the items never said,
+        // they are said, with an example.
         final List<Object> out = new ArrayList<>();
         for (int n = 0; n < 12; n++) {
             out.add(record(SECURITY, "Case is Viewed: ViewedBy:u" + n + "@example.com, CaseID:T-" + n
@@ -94,8 +94,8 @@ class TestCatalogueEvidence {
 
     @Test
     void aKindValueFarCommonerInTheSurveyIsShownWithItsSurveyCountAndARecordAmongTheExamples() {
-        // Decided by the user (2026-12-09): a case audit logger with 117 records in the survey and 1 or 2 in the
-        // catalogue's sample was shown among 100 loggers as noise.
+        // A case audit logger with 117 records in the survey and 1 or 2 in the catalogue's sample would otherwise be
+        // shown among 100 loggers as noise.
         final SurveyKindCounts.Commoner commoner = new SurveyKindCounts.Commoner(12_000, 602, Map.of(
                 "event.logger_name", Map.of(SECURITY, 117L, "app.NotRead", 40L)));
 

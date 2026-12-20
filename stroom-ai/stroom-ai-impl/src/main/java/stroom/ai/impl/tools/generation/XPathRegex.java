@@ -32,8 +32,8 @@ import java.util.regex.Pattern;
 
 /// An extraction's regular expression read as the generated XSLT runs it: in XPath's dialect, compiled by Saxon's
 /// own regex engine, as `analyze-string()` compiles it. The generator asks how many capture groups it has, or, if it
-/// doesn't compile, why, and reports either as a problem. Checked in the dialect that runs (asked for by the user:
-/// it was checked in another dialect, so `\p{L}`, which XPath matches as a letter, was refused).
+/// doesn't compile, why, and reports either as a problem. Checked in the dialect that runs (checked in another
+/// dialect, `\p{L}`, which XPath matches as a letter, would be refused).
 ///
 /// XPath's capture groups are simple to count: every `(` that isn't escaped, isn't inside a character class, and
 /// doesn't open a non-capturing `(?:` group, is one. XPath has no named groups and no lookaround.

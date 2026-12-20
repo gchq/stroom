@@ -34,9 +34,8 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A draft_index_mapping result too large for a client outside Stroom: seen in eval case 140 on Haiku, six results
-/// of about 100,000 characters, each saved by the client to a file of its own, so its problems and the sample's paths
-/// not mapped went unread.
+/// A draft_index_mapping result too large for a client outside Stroom: six results of about 100,000 characters, each
+/// saved by the client to a file of its own, would leave its problems and the sample's paths not mapped unread.
 class TestIndexMappingOutline {
 
     private static final int LIMIT = LargeResults.WHOLE_RESULT_CHARS;

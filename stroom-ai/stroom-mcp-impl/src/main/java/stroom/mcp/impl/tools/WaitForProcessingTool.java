@@ -79,10 +79,10 @@ import java.util.stream.Collectors;
 /// interrupted (the client gave up on the call) or the chat's run is stopped.
 ///
 /// An input stream is only done once none of its outputs is still locked (being written) and no task for it is still to
-/// end (seen: "finished" with a 100,000-event stream still being written, so it couldn't be read, and its Error stream
-/// not yet made). The warnings and errors processing wrote beside the output are given (`look_into`), triaged, for the
-/// agent to look into and fix or tell the user of (asked for by the user: a warning that invalid XML characters were
-/// removed went unread); errors that must be fixed fail the gate.
+/// end (otherwise it can say "finished" with a 100,000-event stream still being written, so it can't be read, and its
+/// Error stream not yet made). The warnings and errors processing wrote beside the output are given (`look_into`),
+/// triaged, for the agent to look into and fix or tell the user of (so that, say, a warning that invalid XML characters
+/// were removed doesn't go unread); errors that must be fixed fail the gate.
 ///
 /// Read as the user: the filters and their tasks need the Manage Processors permission and View on the pipeline,
 /// and only streams of feeds the user may view are seen.
@@ -99,9 +99,9 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
     static final String OUTPUT_TYPE_ARG = "output_type";
     static final String ACCEPT_WARNINGS_ARG = "accept_warnings";
 
-    /// How long one call may take over MCP at least, whatever shorter limit the session sets: long enough to wait
-    /// out most processing in one call (seen: a two-minute limit had the agent call again and again while a feed's
-    /// streams were processed).
+    /// How long one call may take over MCP at least, whatever shorter limit the session sets: long enough to wait out
+    /// most processing in one call (a two-minute limit would have the agent call again and again while a feed's streams
+    /// were processed).
     static final Duration CALL_TIME_LIMIT = Duration.ofMinutes(5);
     /// What is kept of the call's time limit for its last reads, after the wait.
     static final Duration MARGIN = Duration.ofSeconds(10);
@@ -319,8 +319,7 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
     }
 
     // Records the warnings the user accepts as expected for the pipeline's build, once they confirm them in a form
-    // (decided by the user, 2026-12-09: accepted while the build processes, not only at its documentation). Those
-    // recorded already aren't asked again.
+    // (accepted while the build processes, not only at its documentation). Those recorded already aren't asked again.
     private int accept(final ToolCall call, final ToolCallContext context, final String pipelineUuid) {
         final List<WriteDocumentationTool.Accepted> given = WriteDocumentationTool.acceptedErrors(call,
                 ACCEPT_WARNINGS_ARG);
@@ -363,8 +362,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         final DocRef ref = Objects.requireNonNullElseGet(pipeline,
                 () -> new DocRef(PipelineDoc.TYPE, request.pipelineUuid(), request.pipelineUuid()));
         final Deadline deadline = deadline(context, request.timeoutSeconds());
-        // A pipeline that writes no output stream has none to wait for, whatever was asked (seen: an Events
-        // pipeline that writes only on error, and an indexing pipeline, each waited out two timeouts with every task
+        // A pipeline that writes no output stream has none to wait for, whatever was asked (otherwise an Events
+        // pipeline that writes only on error, or an indexing pipeline, would wait out timeouts with every task
         // complete).
         final boolean expected = !Boolean.FALSE.equals(request.expectEvents())
                                  && pipelineOutputs.writesOutput(request.pipelineUuid());
@@ -407,9 +406,9 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                     return plan.nextFor(context, ref, nothingWillProcess(request, unselected));
                 }
             }
-            // A stream is done once its own task has ended (seen in e2e: a promoted indexing pipeline's earlier
-            // tasks were all complete before its filter made one for the new stream, and the gate passed with
-            // nothing indexed), or once it has its output, Stroom deleting old tasks; but never while one of its
+            // A stream is done once its own task has ended (a promoted indexing pipeline's earlier tasks can all be
+            // complete before its filter makes one for the new stream, which would pass the gate with nothing
+            // indexed), or once it has its output, Stroom deleting old tasks; but never while one of its
             // outputs is still being written, or a task for it is still to end.
             final Map<Long, List<Meta>> found = outputs;
             pending = request.streamIds().stream()
@@ -418,7 +417,7 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
             if (pending.isEmpty() || clockMs.getAsLong() > deadline.atMs()) {
                 break;
             }
-            // Where processing is, now and then while waiting (seen: three minutes of silence until the timeout).
+            // Where processing is, now and then while waiting (not minutes of silence until the timeout).
             progress.nowAndThen(whereProcessingIs(request, status, outputs, pending, expected, deadline));
             pauseOrStop(context);
         }
@@ -450,8 +449,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         }
     }
 
-    // What the wait found, with the gate: per input stream once every one is done; until then, only how far it got
-    // (seen: a feed's hundreds of streams listed again on every call while they were processed).
+    // What the wait found, with the gate: per input stream once every one is done; until then, only how far it got (not
+    // a feed's hundreds of streams listed again on every call while they are processed).
     private Map<String, Object> report(final Request request,
                                        final Map<String, Object> status,
                                        final Map<Long, List<Meta>> outputs,
@@ -505,8 +504,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         problems.addAll(lookInto.blocking());
         // Only while the pipeline is in a build, where its code changes: a promoted one keeps no record of its steps.
         if (guard.tags(ref).contains(WriteGuard.MANAGED) && !steppedClean(ref)) {
-            // Seen: a filter made after a clean step kept processing once the XSLT was replaced by one that never
-            // stepped clean, and the agent went on to document and index its output.
+            // A filter made after a clean step would otherwise keep processing once the XSLT was replaced by one that
+            // never stepped clean, and the agent would go on to document and index its output.
             problems.add("The pipeline's current code has not stepped clean: its output may not be what was "
                          + "checked. step_sample over the sample streams until the verdict is clean, then "
                          + "reprocess_streams");
@@ -567,8 +566,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         return tasks.ended().contains(raw) || (expected && !outputs.isEmpty());
     }
 
-    // What processing wrote to the Error streams beside an input's output (warnings, errors), triaged: each group
-    // the build hasn't accepted, to look into, merged with the same group of the other inputs (seen: one lookup miss
+    // What processing wrote to the Error streams beside an input's output (warnings, errors), triaged: each group the
+    // build hasn't accepted, to look into, merged with the same group of the other inputs (so one lookup miss isn't
     // listed once for each of a feed's streams). Errors that must be fixed are a problem too.
     @SuppressWarnings("unchecked")
     private void lookInto(final long raw, final List<Long> errors, final LookInto lookInto) {
@@ -587,8 +586,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
     }
 
     // The elements of a pipeline in a build that run code (an XSLT, a text converter) the build didn't write, each
-    // said: its warnings come from code that isn't the build's (seen: a lookup miss from a site's shared decoration
-    // XSLT, inherited from the pipeline's template, taken for the translation's). None outside a build.
+    // said: its warnings come from code that isn't the build's (so a lookup miss from a site's shared decoration XSLT,
+    // inherited from the pipeline's template, isn't taken for the translation's). None outside a build.
     private Map<String, String> notTheBuilds(final DocRef pipeline) {
         try {
             final Optional<String> build = plan.buildOf(pipeline);
@@ -660,7 +659,7 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                    + "time, so there is nothing for the user to do.";
         }
         if (nothingDone) {
-            // Asked for by the user: hand over to the diagnosis rather than wait again.
+            // Hand over to the diagnosis rather than wait again.
             return "Nothing was processed for these streams by the timeout. Rather than waiting again, "
                    + "explain_processing with this pipeline_uuid says what is stopping it (the jobs and nodes, "
                    + "each filter's tracker and profile, where its tasks wait, and the filters ahead of it).";
@@ -694,8 +693,7 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                                                                                   + "Processors tab"));
         }
         UserActionEntries.withEntries(result, actions);
-        // Created disabled (asked for by the user): nothing runs until the user enables it, so waiting would only
-        // run out the timeout.
+        // Created disabled: nothing runs until the user enables it, so waiting would only run out the timeout.
         result.put("hint", "Processing hasn't started: " + disabled + " disabled, and enabling is the user's. Ask "
                            + "them to enable it on the pipeline's Processors tab (pipeline_link) and to tell you "
                            + "when they have; then wait_for_processing again.");

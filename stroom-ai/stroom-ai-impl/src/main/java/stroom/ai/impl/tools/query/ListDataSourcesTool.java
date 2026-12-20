@@ -156,9 +156,8 @@ public class ListDataSourcesTool extends AbstractWorkspaceTool {
                 : "\n" + ignored + " data source(s) in folders an " + AgentInstructions.DOC_NAME + " doc says to "
                   + "ignore were left out: " + String.join(", ", ignoredBy) + ". Pass " + INCLUDE_IGNORED_ARG
                   + " only if the user asks for those.";
-        // Indexes holding no data left out, said (decided by the user 2026-11-27: seen in eval case 117 on Haiku and
-        // Sonnet, an empty index offered or chosen from this list); views and other sources, and those that can't
-        // be checked, kept.
+        // Indexes holding no data left out, said (otherwise an empty index is offered or chosen from this list); views
+        // and other sources, and those that can't be checked, kept.
         final List<IndexDataCheck.Holding> empty = emptyIndexes(matching, context);
         if (!empty.isEmpty()) {
             final Set<DocRef> out = new LinkedHashSet<>();

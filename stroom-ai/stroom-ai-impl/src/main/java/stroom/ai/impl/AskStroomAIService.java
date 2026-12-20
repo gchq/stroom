@@ -422,8 +422,8 @@ public class AskStroomAIService {
     public AskStroomAiResponse editMessage(final EditAiMessageRequest request) {
         final Integer chatId = NullSafe.get(request.getAiChat(), AiChat::getId);
         aiService.verifyOwnership(chatId);
-        // As for a new question (chat 197: an edited and resent question sent no zone, so in a chat with none
-        // recorded on this node, e.g. one not asked here since the node started, the tools' Local was UTC).
+        // As for a new question (otherwise an edited and resent question sends no zone, so in a chat with none
+        // recorded on this node, e.g. one not asked here since the node started, the tools' Local would be UTC).
         recordBrowserZone(chatId, request.getLocalZoneId());
         final List<AiChatMessage> messages = aiService.getMessages(chatId);
         final AiChatMessage question = messages.stream()
@@ -1019,9 +1019,10 @@ public class AskStroomAIService {
             return Steered.IDLE_COMPACTION;
         }
         if (now.getStatus() == AiChatRunStatus.WAITING_FOR_USER) {
-            // The run stopped for the user as the message arrived, so will not read it: it is taken up here, unless
-            // the run took it up as it stopped. Seen: typed just after a form was shown, as the run that showed it
-            // was still stopping, it was left unread, the form unanswered, and the chat waited for ever.
+            // The run stopped for the user as the message arrived, so will not read it: it is taken up here, unless the
+            // run took it up as it stopped. Otherwise a message typed just after a form was shown, as the run that
+            // showed it was still stopping, would be left unread, the form unanswered, and the chat would wait for
+            // ever.
             takeUpSentAsItStopped(chatId);
         }
         LOGGER.debug(() -> "Steering run " + active.getId() + " of chat " + chatId);
@@ -1173,8 +1174,8 @@ public class AskStroomAIService {
     }
 
     /// Puts a failure answering a question in the chat, as an error, and says whether the turn is answered.
-    /// Seen in testing: a model timeout lost the turn's steps on Retry, so a turn left unanswered fails the run,
-    /// which can then be resumed with them kept.
+    /// A turn left unanswered fails the run, which can then be resumed with its steps kept (otherwise a model timeout
+    /// would lose the turn's steps on Retry).
     ///
     /// @param chatId       The chat.
     /// @param request      The question's request.
@@ -2153,8 +2154,7 @@ public class AskStroomAIService {
      */
     /// The model a chat's question is answered with: the one the request names (the user's own choice), else the
     /// one the chat has used, else the default. So a change to the default model reaches the user's next new chat
-    /// and doesn't switch a chat part-way through (asked for by the user: a model switch mid-chat could have
-    /// undesirable results).
+    /// and doesn't switch a chat part-way through (a model switch mid-chat could have undesirable results).
     ///
     /// @param config The user's settings, naming their own model or none.
     /// @param chatId The chat, or null for none.

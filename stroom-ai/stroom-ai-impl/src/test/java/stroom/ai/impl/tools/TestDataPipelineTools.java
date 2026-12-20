@@ -268,8 +268,8 @@ class TestDataPipelineTools {
 
     @Test
     void anEarlierStepsOwnOutIsKeptAndReadNextAndARunsOwnFileIsntNamed() {
-        // Seen: a step's out replaced by a file of the run's (so a step reading it by name found nothing), and the
-        // log naming a step file the run then deleted.
+        // A step's out must not be replaced by a file of the run's (so a step reading it by name finds nothing), nor
+        // the log name a step file the run then deletes.
         final PipelineTool pipeline = pipeline();
 
         final String kept = run(pipeline, "{\"steps\":["

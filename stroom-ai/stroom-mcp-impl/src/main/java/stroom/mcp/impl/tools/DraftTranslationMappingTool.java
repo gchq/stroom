@@ -90,8 +90,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String SPLITTER_ARG = "splitter";
     static final String BUILD_ARG = "build";
-    /// The note beside data_placement. Worded neutrally (decision 6, 2026-12-01): keeping a field as Data is as
-    /// good an answer as placing it.
+    /// The note beside data_placement. Worded neutrally: keeping a field as Data is as good an answer as placing it.
     static final String DATA_PLACEMENT_NOTE = "Some fields are carried as Data (data_placement lists them, rules "
                                               + "keeping the same fields together, beside the elements EventSource "
                                               + "and each action element have): before build_translation_xslt, "
@@ -344,7 +343,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             if (ToolArgs.raw(call, DraftPages.ARG) != null) {
                 return page(call, context);
             }
-            // Field separators read as the sentinels the build recorded (one per build, 2026-12-02).
+            // Field separators read as the sentinels the build recorded (one per build).
             return SeparatorSentinels.reading(buildRecords, SeparatorSentinels.buildOf(stringArg(call, BUILD_ARG),
                     plan.currentBuild(context)), () -> draft(call, context));
         } catch (final ToolRefusal e) {
@@ -356,7 +355,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     }
 
     // Only the named event types' rules, in full, from the draft the server holds: nothing drafted or saved again
-    // ([DraftPages], decided by the user 2026-12-15). The common entries are given whole, as every event type's.
+    // ([DraftPages]). The common entries are given whole, as every event type's.
     private ToolResult page(final ToolCall call, final ToolCallContext context) {
         final List<String> asked = DraftPages.names(ToolArgs.strings(call, DraftPages.ARG));
         if (asked.isEmpty()) {
@@ -409,7 +408,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     }
 
     // The Data placement of a page's rules, where the schema the draft writes can be read: without EventSource's
-    // elements, the same for every event type and listed in the draft's own (seen in the e2e tests: two thirds of a
+    // elements, the same for every event type and listed in the draft's own (otherwise they take up to two thirds of a
     // page).
     private void pagePlacement(final ToolCall call,
                                final ToolCallContext context,
@@ -456,7 +455,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             return JsonResults.of(target.question());
         }
         final String version = target.version();
-        // A header proposal before the draft listed the headers: refused once, with them (eval case 154).
+        // A header proposal before the draft listed the headers: refused once, with them.
         eventSource.refuseEarlyProposal(call, build, streamIds, eventSchemaOrNull(context, build, version));
         // An aggregated feed's build with a scope: its source types, which the System/Name may be given for each.
         final SourceTypeScope groupScope = build == null
@@ -483,10 +482,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 : builds.notesInBuild(build);
         awaitingConfirmation(notesInBuild);
         // Drafted again from the catalogue, the rules the build already has keep their names in its existing mapping
-        // (and so their templates' and documentation's); only rules new to the build are named afresh (decided by
-        // the user 2026-11-26).
-        // The records the draft's own drop rules drop are counted as processing cuts them, as the catalogue's check
-        // counts them (its catch-all form).
+        // (and so their templates' and documentation's); only rules new to the build are named afresh. The records the
+        // draft's own drop rules drop are counted as processing cuts them, as the catalogue's check counts them (its
+        // catch-all form).
         final Map<String, Object> sourceNotes = SourceNotes.catalogue(notesInBuild) == null
                 ? notesInBuild
                 : SourceNotes.withStringCut(SourceNotes.withExistingRules(notesInBuild,
@@ -494,9 +492,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                         buildRecords, build));
         final SystemGiven system = system(call, context, build, groupScope);
         final Map<String, String> bySourceType = SourceTypeSystemNames.of(system.systemName(), groupScope);
-        // The spec given, else the build's saved Data Splitter, as catalogue_event_types and the sample check read
-        // the records (seen in chat 169: the draft inferred a splitter of its own, and the agent drafted again with
-        // the saved one's spec).
+        // The spec given, else the build's saved Data Splitter, as catalogue_event_types and the sample check read the
+        // records (otherwise the draft infers a splitter of its own, and the agent drafts again with the saved one's
+        // spec).
         SplitterSpec splitter = BuildTranslationXsltTool.Request.splitter(ToolArgs.raw(call, SPLITTER_ARG));
         String readWith = null;
         if (splitter == null && build != null) {
@@ -506,7 +504,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 readWith = saved.get().getKey();
             }
         }
-        // Drafted per item where the catalogue reads the items inside records as its records (seen in eval case 69).
+        // Drafted per item where the catalogue reads the items inside records as its records.
         final String forEach = SourceNotes.catalogue(sourceNotes) == null
                 ? null
                 : builds.catalogueForEach(context, build).orElse(null);
@@ -521,16 +519,15 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final String draftEnvironment = system.environmentUnconfirmed()
                 ? null
                 : system.environment();
-        // An old/new list's old key as the user said for the build, else asked (with forms) and drafted again where
-        // the answer isn't the items' key order (decided by the user 2026-11-23).
+        // An old/new list's old key as the user said for the build, else asked (with forms) and drafted again where the
+        // answer isn't the items' key order.
         final Map<String, String> sides = ChangeSides.kept(build == null
                 ? null
                 : buildRecords.get(), build);
         final DetailCheck detailCheck = detailCheck(context, build, sourceNotes, version);
-        // Objects only wrapping the source's own fields, as the user said for the build (asked below, once: not
-        // again on user_changed, which is for system_name, environment and long_values; seen in chat 214, a redraft
-        // for the System Names asked it again), and the build's join of a JSON path's keys into a Data Name (decided
-        // by the user 2026-12-07).
+        // Objects only wrapping the source's own fields, as the user said for the build (asked below, once: not again
+        // on user_changed, which is for system_name, environment and long_values, or a redraft for the System Names
+        // asks it again), and the build's join of a JSON path's keys into a Data Name.
         final Map<String, Object> latest = build == null
                 ? null
                 : builds.latestMapping(context, build).orElse(null);
@@ -541,8 +538,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final DataNameJoin join = latest == null
                 ? null
                 : DataNameJoin.of(latest.get(DataNameJoin.KEY));
-        // Record fields whose names are one name once white space is normalised: each read under the name the user
-        // gave it (kept for the build, or given in field_renames), else asked below (decided by the user 2026-12-13).
+        // Record fields whose names are one name once white space is normalised: each read under the name the user gave
+        // it (kept for the build, or given in field_renames), else asked below.
         final Map<String, String> renames = new LinkedHashMap<>(FieldNameClashes.given(call, build == null
                 ? null
                 : buildRecords.get(), build));
@@ -564,8 +561,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 ? null
                 : buildRecords.get();
         // The table of the wrapper chain's keys named with each choice is shown first, the draft stopping there (its
-        // Data names depend on the answer), the next call asking the form (decided by the user 2026-12-07); in Stroom
-        // AI's chat, shown there right above the form, in this call (decided by the user 2026-12-16).
+        // Data names depend on the answer), the next call asking the form; in Stroom AI's chat, shown there right above
+        // the form, in this call.
         final Optional<Map<String, Object>> wrapperTable = WrapperChoice.showing(call, context, NAME, records, build,
                 first, wrappersAnswered, startedMs);
         if (wrapperTable.isPresent()) {
@@ -618,15 +615,14 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             skippedLongStrings(result, mapping, read.skipped());
         }
         // Values longer than the JSON parser keeps: kept whole or cut, as the user chooses, recorded for the build
-        // (seen in user test chat 182: "Cut them", said in the chat, kept nowhere).
+        // (otherwise "Cut them", said in the chat, is kept nowhere).
         if ("json".equals(mapping.get("input")) || ToolArgs.raw(call, LongValues.ARG) != null) {
             final Optional<Map<String, Object>> longTable = LongValues.apply(call, context, consent,
                     buildRecords.get(), build, result, build == null
                             ? Map.of()
                             : builds.catalogueNotes(build), startedMs);
             if (longTable.isPresent()) {
-                // The long fields' table shown first, for a client over /mcp; the form follows on the next call
-                // (decided by the user 2026-12-17).
+                // The long fields' table shown first, for a client over /mcp; the form follows on the next call.
                 return JsonResults.of(longTable.get());
             }
         }
@@ -634,7 +630,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final List<Map<String, String>> headers = streamIds.stream().map(sampleStreamTexts::receiptHeaders).toList();
         TimeSources.apply(call, context, consent, NAME, buildRecords.get(), build, result, mapping,
                 headerValues(headers, "RemoteFile"), headerValues(headers, "ReceivedTime"));
-        // Several formats, each its own rules: a System/Name each, unless one was given (seen: one name for five
+        // Several formats, each its own rules: a System/Name each, unless one was given (rather than one name for five
         // products).
         final List<Object> systemNotes = new ArrayList<>(JsonValues.listOrEmpty(result.get("notes")));
         if (bySourceType.isEmpty()) {
@@ -647,8 +643,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             // Kept on the registry's rows when the group is saved (build_translation_xslt): the draft writes nothing.
             SourceTypeSystemNames.apply(mapping, groupScope, bySourceType);
         }
-        // The Generator and Device the feed's common module holds already: drafted in from it, not afresh (seen in
-        // chat 220: a redraft wrote 'TODO generator' and no Device, and the feed's own, saved before, were lost).
+        // The Generator and Device the feed's common module holds already: drafted in from it, not afresh (otherwise a
+        // redraft writes 'TODO generator' and no Device, and the feed's own, saved before, are lost).
         // Before the EventSource form, which then finds the module's Device and Generator in the draft.
         groups.commonSeeds(build).ifPresent(seeds -> {
             final List<String> seeded = SourceTypeGroups.seed(mapping, seeds);
@@ -667,8 +663,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 version, system, bySourceType, groupScope, mapping, sampleFill(samples, splitter, result, mapping),
                 systemNotes, result, startedMs);
         if (eventSourceTable.isPresent()) {
-            // The optional EventSource values' table shown in the chat first; the form follows on the next call
-            // (decided by the user 2026-12-14).
+            // The optional EventSource values' table shown in the chat first; the form follows on the next call.
             return JsonResults.of(eventSourceTable.get());
         }
         result.put("notes", systemNotes);
@@ -679,8 +674,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final Optional<String> settled = eventVersions.settled(context, build, version);
         settled.ifPresent(text -> result.put("schema_version_settled", text));
         currentTranslation(build, result);
-        // Kept (with the build, for the user's later sessions too), so the first save sends only what changes (seen
-        // in testing: a 50 KB draft, written out whole in one call, never reached the server).
+        // Kept (with the build, for the user's later sessions too), so the first save sends only what changes (a 50 KB
+        // draft, written out whole in one call, may never reach the server).
         SentMappings.remember(context, SentMappings.DRAFT + NullSafe.string(build), mapping);
         if (build != null) {
             SentMappings.remember(context, SentMappings.DRAFT, mapping);
@@ -694,9 +689,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                            + "lists the fields it carries as Data of its action element; keep it when you change the "
                            + "element. get_instructions guide=mapping lists every key a mapping and its entries take, "
                            + "the time formats, and how changes= merges.");
-        // The plan's next step, as every write tool's result has it: seen in testing, a chat stopped after the long
-        // values form, the draft's result giving no cue to go on to build_translation_xslt.
-        // While the agent's EventSource suggestions are wanted, the redraft that takes them (seen in chat 222).
+        // The plan's next step, as every write tool's result has it: otherwise a chat can stop after the long values
+        // form, the draft's result giving no cue to go on to build_translation_xslt. While the agent's EventSource
+        // suggestions are wanted, the redraft that takes them.
         final Map<String, Object> withNext = EventSourceStep.withRedraftNext(call, plan.withNext(context, build,
                 result));
         // A client outside Stroom takes only so much of a result; Stroom AI's chat keeps a large result itself, and
@@ -708,10 +703,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         return JsonResults.of(withNext).withChatOutline(chatOutline);
     }
 
-    // EventSource's values in one form (decided by the user 2026-12-11): the sample parts' stream meta headers, the
-    // record fields the draft writes, and the values the user gave, each element asked once ([EventSourceStep]).
-    // System/Name of a group of several source types given no name is its row too: one name, or each source type's
-    // own (decided by the user 2026-12-12; seen in chat 182, "as per source type").
+    // EventSource's values in one form: the sample parts' stream meta headers, the record fields the draft writes, and
+    // the values the user gave, each element asked once ([EventSourceStep]). System/Name of a group of several source
+    // types given no name is its row too: one name, or each source type's own (e.g. "as per source type").
     @SuppressWarnings("checkstyle:ParameterNumber")
     private Optional<Map<String, Object>> eventSourceValues(final ToolCall call,
                                    final ToolCallContext context,
@@ -758,7 +752,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                     SourceTypeSystemNames.typedText(bySourceType)));
         }
         // A group's one name given (the agent's word) is suggested in the group's row, a name for each source type
-        // still offered after it (decided by the user 2026-12-14, 2026-12-16).
+        // still offered after it.
         final boolean namesAsked = bySourceType.isEmpty() || namesUnconfirmed;
         final SourceTypeScope eachNamed = namesAsked && SourceTypeSystemNames.canNameEach(groupScope)
                 ? groupScope
@@ -781,8 +775,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         }
     }
 
-    // Records with stack traces: how much of each the Events keep, as the user chooses (asked for by the user,
-    // the whole trace by default).
+    // Records with stack traces: how much of each the Events keep, as the user chooses (the whole trace by default).
     private void traceLines(final ToolCall call,
                             final ToolCallContext context,
                             final String build,
@@ -792,7 +785,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             return;
         }
         // As given, else as the user chose for the build in an earlier draft, else asked; kept for its later drafts
-        // (seen: a redraft asked again what the user had answered, as the zone was).
+        // (rather than a redraft asking again what the user had answered, as with the zone).
         Integer lines = intArg(call, CONTINUATION_LINES_ARG);
         boolean earlier = false;
         if (lines == null) {
@@ -898,8 +891,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 .toList();
     }
 
-    // A next version drafted from the sample: what the current XSLT looks up is in neither (seen in testing: V1.3
-    // drafted for a feed V1.2 translates, and its IP lookups were gone, though the user meant to keep them).
+    // A next version drafted from the sample: what the current XSLT looks up is in neither (e.g. V1.3 drafted for a
+    // feed V1.2 translates loses its IP lookups, though the user meant to keep them).
     private void currentTranslation(final String build, final Map<String, Object> result) {
         final Map<String, Object> current = build == null
                 ? null
@@ -931,11 +924,10 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 SourceNotes.columnNames(sourceNotes), wrappers, join));
     }
 
-    // A build the user chose to start from an existing pipeline (copied, or described in place) is never drafted
-    // anew, unless rebuild_mapping couldn't read the copy's XSLT back: its mapping is the one read back from that
-    // pipeline's XSLT. Seen in eval cases 103 and 105 on Haiku: a
-    // draft after the copy was read back replaced its mapping, and the records it didn't cover became Unknown events.
-    // The refusal; empty where the build is drafted.
+    // A build the user chose to start from an existing pipeline (copied, or described in place) is never drafted anew,
+    // unless rebuild_mapping couldn't read the copy's XSLT back: its mapping is the one read back from that pipeline's
+    // XSLT. Otherwise a draft after the copy was read back replaces its mapping, and the records it doesn't cover
+    // become Unknown events. The refusal; empty where the build is drafted.
     private Optional<String> existingStartRefusal(final String build) {
         final Optional<Map<String, Object>> startFrom = existingStart(build);
         if (startFrom.isEmpty()) {
@@ -973,8 +965,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             return Optional.empty();
         }
         if (!inPlace && buildRecords.get().readBackFailed(build).isPresent()) {
-            // rebuild_mapping couldn't read the copy's XSLT back: drafted anew instead (decided by the user,
-            // 2026-11-25).
+            // rebuild_mapping couldn't read the copy's XSLT back: drafted anew instead.
             return Optional.empty();
         }
         return Optional.of(startFrom);
@@ -984,12 +975,11 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         return ToolText.str(JsonValues.mapOrEmpty(startFrom.get("pipeline")).get("name"));
     }
 
-    // A build started from an existing pipeline is never drafted, but the user's choice for long values is kept for
-    // it as a draft keeps it ([LongValues#apply]): its stepping's review of the JSON parser's cut says to record the
-    // choice with this call. Seen in eval case 61 on Haiku (2026-12-10): the call was refused as a draft, the choice
-    // could never be kept, and the agent stepped hand-picked records without long values to get a clean step. The
-    // sample (stream_ids or samples), where given, is read only to measure its long values (the limit kept whole);
-    // the other draft arguments are not used.
+    // A build started from an existing pipeline is never drafted, but the user's choice for long values is kept for it
+    // as a draft keeps it ([LongValues#apply]): its stepping's review of the JSON parser's cut says to record the
+    // choice with this call. Refused as a draft, the choice could never be kept, and the agent would step hand-picked
+    // records without long values to get a clean step. The sample (stream_ids or samples), where given, is read only to
+    // measure its long values (the limit kept whole); the other draft arguments are not used.
     private ToolResult longValuesOnly(final ToolCall call,
                                       final ToolCallContext context,
                                       final String build,
@@ -1074,12 +1064,12 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     }
 
     // A catalogue of event types still to confirm: the translation follows the catalogue, so the draft waits for it
-    // (seen in chat 169: the agent drafted with eight kinds still to confirm, then searched its own history for 20
-    // calls to find why the plan said classify). A build with no catalogue yet, or one with no event type yet, is
-    // drafted from the draft's own guesses, to be catalogued before building (seen in eval case 112: the proposals
-    // refused for the JSON cut said to draft with long_values=whole, the draft was refused for the empty catalogue's
-    // catch-all, and the user was asked to keep every record as Unknown before any event type was catalogued). The
-    // save still waits for the catch-all.
+    // (otherwise the agent can draft with kinds still to confirm, then search its own history for many calls to find
+    // why the plan said classify). A build with no catalogue yet, or one with no event type yet, is drafted from the
+    // draft's own guesses, to be catalogued before building (otherwise, with the proposals refused for the JSON cut
+    // saying to draft with long_values=whole, the draft would be refused for the empty catalogue's catch-all, and the
+    // user asked to keep every record as Unknown before any event type was catalogued). The save still waits for the
+    // catch-all.
     static void awaitingConfirmation(final Map<String, Object> sourceNotes) {
         final Catalogue catalogue = SourceNotes.catalogue(sourceNotes);
         if (catalogue == null || catalogue.eventTypes().isEmpty()) {
@@ -1088,8 +1078,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final long waiting = catalogue.eventTypes().stream().filter(type -> !type.confirmed()).count();
         final boolean catchAll = !catalogue.catchAll().confirmed();
         if (waiting > 0 || catchAll) {
-            // The catch-all alone is one thing to confirm (seen in eval case 66: "The catalogue's the catch-all ...
-            // are still to confirm").
+            // The catch-all alone is one thing to confirm (not "The catalogue's the catch-all ... are still to
+            // confirm").
             final String said;
             if (waiting == 0) {
                 said = "catch-all for uncatalogued records is";
@@ -1104,10 +1094,10 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         }
     }
 
-    // The System/Name and Environment the draft writes: those the user gave, as the build's record keeps them (from
-    // the chat 163 review: the user answered Test, and the second draft was given Prod). Given first, they are
-    // recorded; left out later, the recorded ones are used; given otherwise, the call is refused, unless the user
-    // changed them (user_changed).
+    // The System/Name and Environment the draft writes: those the user gave, as the build's record keeps them
+    // (otherwise the user can answer Test, and the second draft be given Prod). Given first, they are recorded; left
+    // out later, the recorded ones are used; given otherwise, the call is refused, unless the user changed them
+    // (user_changed).
     // A System/Name for each of a group's source types is checked before it is recorded, so a refused one is never
     // kept.
     private SystemGiven system(final ToolCall call,
@@ -1131,8 +1121,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final String recordedEnvironment = (String) recorded.get("environment");
         final boolean changed = ToolArgs.flag(call, USER_CHANGED_ARG);
         // The call made again after one of its EventSource forms recorded the user's answer (Stroom AI's chat): its
-        // arguments, the agent's, predate the answer, so the user's stand (seen in the 2026-12-16 checks of chat
-        // 230's flow: the call was refused for the agent's own system_name).
+        // arguments, the agent's, predate the answer, so the user's stand (otherwise the call is refused for the
+        // agent's own system_name).
         if (EventSourceAnswers.madeAgain(call, buildRecords.get(), build)
             && (recordedName != null || recordedEnvironment != null)) {
             final String keptName = recordedName != null
@@ -1193,10 +1183,10 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         return new SystemGiven(nameGiven, environment, nameUnconfirmed, environmentUnconfirmed);
     }
 
-    /// Refuses a `system_name` given as JSON text (decided by the user 2026-12-16, as an EventSource suggestion or
-    /// choice given as JSON, [EventSourceForm#jsonRefusal]): a string starting with `{` or `[` that parses as a JSON
-    /// object or array. Each variant's or source type's name is given as an object, not its text; a plain value,
-    /// one only starting with a bracket included, is unaffected.
+    /// Refuses a `system_name` given as JSON text (as an EventSource suggestion or choice given as JSON,
+    /// [EventSourceForm#jsonRefusal]): a string starting with `{` or `[` that parses as a JSON object or array. Each
+    /// variant's or source type's name is given as an object, not its text; a plain value, one only starting with a
+    /// bracket included, is unaffected.
     ///
     /// @param given The `system_name` argument as given, or null.
     /// @param scope The build's scope, or null: where it is a group of several source types that can each be
@@ -1242,9 +1232,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     }
 
     // Why a catalogued event can't be its action element, and which elements take Data; the notes are followed
-    // unchecked rather than not at all when the schema can't be read. Only for a catalogue's notes (their
-    // event_types: checked for the notes' old `events`, which record_source_notes no longer keeps, it was never made,
-    // seen in eval case 76 2026-12-06, an item's other keys at the action element though its element takes Data).
+    // unchecked rather than not at all when the schema can't be read. Only for a catalogue's notes (their event_types:
+    // checked for the notes' old `events`, which record_source_notes no longer keeps, it was never made, leaving an
+    // item's other keys at the action element though its element takes Data).
     private DetailCheck detailCheck(final ToolCallContext context,
                                     final String build,
                                     final Map<String, Object> sourceNotes,
@@ -1307,7 +1297,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final Optional<String> saved = builds.fragmentWrapper(build);
         if (saved.isPresent() && SampleProfiler.XML_FRAGMENTS.equals(profile.get("format"))) {
             // The build's own wrapper, as its XMLFragmentParser reads the fragments: in the namespaces it declares
-            // (seen in eval case 138: a wrapper declaring log4j's undeclared prefix).
+            // (e.g. a wrapper declaring log4j's undeclared prefix).
             final Map<String, String> undeclared = new LinkedHashMap<>();
             if (profile.get(SampleProfiler.UNDECLARED_PREFIXES) instanceof final Map<?, ?> prefixes) {
                 prefixes.forEach((prefix, uri) -> undeclared.put(String.valueOf(prefix), String.valueOf(uri)));
@@ -1353,9 +1343,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // The fields the draft carries as Data, beside the elements EventSource and each rule's action element have,
-    // for the agent to place each where one means it (asked for by the user: seen in testing, a city, a latitude,
-    // a URL, an HTTP method and a status code left as Data until the user asked for them to be mapped).
+    // The fields the draft carries as Data, beside the elements EventSource and each rule's action element have, for
+    // the agent to place each where one means it (otherwise a city, a latitude, a URL, an HTTP method and a status code
+    // are left as Data until the user asks for them to be mapped).
     private void dataPlacement(final ToolCallContext context,
                                final String build,
                                final Map<String, Object> mapping,
@@ -1393,7 +1383,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                     .toList());
             if (checked.problems().stream().anyMatch(p -> p.contains(" needs one of ")
                                                           || p.contains("is required by the schema"))) {
-                // Asked for by the user: what a rule's element still needs is said at the draft, not found by a
+                // What a rule's element still needs is said at the draft, not found by a
                 // refused build.
                 check.put("unfilled", "Some rules' action elements need parts the draft couldn't fill (problems "
                                       + "says which): fill each before build_translation_xslt. The user or object "
@@ -1410,8 +1400,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     }
 
     // What the sample's records hold in each record field, as the mapping reads them (the build's Data Splitter, else
-    // the draft's): read once, when the EventSource form first asks (decided by the user 2026-12-13: a required
-    // element's fallback is asked where the sample shows its source isn't always filled).
+    // the draft's): read once, when the EventSource form first asks (a required element's fallback is asked where the
+    // sample shows its source isn't always filled).
     private static EventSourceForm.SampleFill sampleFill(final Map<String, String> samples,
                                                          final SplitterSpec splitter,
                                                          final Map<String, Object> result,
@@ -1431,8 +1421,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 : null;
     }
 
-    // Each rule's fill over the sample records it takes ([RuleFill], decided by the user 2026-12-11), as the mapping
-    // reads them: the build's Data Splitter, else the draft's.
+    // Each rule's fill over the sample records it takes ([RuleFill]), as the mapping reads them: the build's Data
+    // Splitter, else the draft's.
     private static void ruleFill(final Map<String, String> samples,
                                  final SplitterSpec splitter,
                                  final Map<String, Object> result,
@@ -1450,9 +1440,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         }
     }
 
-    /// The problem's own first sentence is never cut: in chat 212 eight rules' names filled the old 200-character cut,
-    /// and "Event/EventSource/Device is required by the schema; map it" was lost. A long rule list is shortened to its
-    /// first names and how many more instead.
+    /// The problem's own first sentence is never cut: eight rules' names could fill a 200-character cut, and
+    /// "Event/EventSource/Device is required by the schema; map it" be lost. A long rule list is shortened to its first
+    /// names and how many more instead.
     ///
     /// @param text A problem, perhaps led by the rules it is for (`[rule1, rule2] ...`).
     /// @return Its first sentence, with a rule list over four names shortened to the first three and "and N more".

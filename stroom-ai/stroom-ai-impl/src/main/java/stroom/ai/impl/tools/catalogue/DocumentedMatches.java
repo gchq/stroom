@@ -29,12 +29,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/// Documented event types (`basis: documentation`) the build's sample has no record of, looked for in records read
-/// from outside the sample (the documented search, decided by the user 2026-12-05): the records each recognises, as
-/// the catalogue's check counts them, and, for those not found, the near misses of their conditions, as the
-/// conditions were written from the documentation and may be wrong: the values of each condition's field closest to
-/// the value it expects (its commonest values for a test with no expected value), or, where no record has the field,
-/// the nearest field names the records have.
+/// Documented event types (`basis: documentation`) the build's sample has no record of, looked for in records read from
+/// outside the sample (the documented search): the records each recognises, as the catalogue's check counts them, and,
+/// for those not found, the near misses of their conditions, as the conditions were written from the documentation and
+/// may be wrong: the values of each condition's field closest to the value it expects (its commonest values for a test
+/// with no expected value), or, where no record has the field, the nearest field names the records have.
 ///
 /// A matcher is made for one call's search and observes every batch of records it matches; the near misses an
 /// earlier call kept are merged in when they are said ([#nearMisses]).

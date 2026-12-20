@@ -25,10 +25,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.BiFunction;
 
-/// What a timeline's lanes are, as a chart's lane axis (and its table's lane column) is titled, rather than the
-/// generic "lane" (seen in chat 195): the spans' lanes by the field holding the host, by its description where
-/// the index documents one (e.g. `Device host name (host.name)`), else by the field's name; `Source` for lanes by
-/// source; `Day (<zone>)` for the themes by day, `Week (<zone>)` by week; `Theme` for the themes by theme.
+/// What a timeline's lanes are, as a chart's lane axis (and its table's lane column) is titled, rather than the generic
+/// "lane": the spans' lanes by the field holding the host, by its description where the index documents one (e.g.
+/// `Device host name (host.name)`), else by the field's name; `Source` for lanes by source; `Day (<zone>)` for the
+/// themes by day, `Week (<zone>)` by week; `Theme` for the themes by theme.
 final class TimelineLaneTitles {
 
     /// The title of lanes by source.

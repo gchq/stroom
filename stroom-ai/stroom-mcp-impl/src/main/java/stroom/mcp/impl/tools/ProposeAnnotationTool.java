@@ -71,10 +71,10 @@ import java.util.Set;
 /// The change is summarised first, then put to the user in a short form bound to that summary by its digest
 /// ([Consent#reviewId]): Approve, Discard (declining), or changes typed in the form for the agent to revise from, the
 /// summary then shown again with a fresh form. In Stroom AI's chat the summary is shown in the chat and the form asked
-/// in the same call, whether or not it is called with confirm (decided by the user 2026-12-16); elsewhere the first
-/// call gives it back (`needs_showing`) and the call with confirm asks the form, a summary shown long ago shown
-/// again before it. Nothing is written without the approval, which is only ever given in a form: a client that
-/// can't show forms changes nothing ([FormsRequired]), as for every other change in Stroom.
+/// in the same call, whether or not it is called with confirm; elsewhere the first call gives it back (`needs_showing`)
+/// and the call with confirm asks the form, a summary shown long ago shown again before it. Nothing is written without
+/// the approval, which is only ever given in a form: a client that can't show forms changes nothing ([FormsRequired]),
+/// as for every other change in Stroom.
 ///
 /// Stroom's own checks apply (the Annotations permission, Edit on the annotation changed), refused with Stroom's
 /// reason; and two rules stricter than Stroom's: another user's comment is never changed, and no entry is deleted.
@@ -251,16 +251,15 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
                                       + "then call again with " + ANSWERED_ARG + "=true.");
             }
             if (proposals.notAnswered(context, digest)) {
-                // Nothing written to the user since they typed in the form (decided by the user 2026-12-11, as for
-                // the catalogue's sets; seen in chat 220).
+                // Nothing written to the user since they typed in the form, as for the catalogue's sets.
                 throw new ToolRefusal("The user typed in this proposal's form: \"" + changes.get() + "\", and "
                                       + "nothing has been said to them since. Answer their question in the chat "
                                       + "first, then call " + NAME + " again with " + ANSWERED_ARG + "=true.");
             }
             proposals.forget(context.session(), digest);
         }
-        // Stroom AI's chat shows the summary itself, right above its form, both in this call (decided by the user
-        // 2026-12-16: seen in chats 220 and 223, the agent given a table to show ended its turn before its form).
+        // Stroom AI's chat shows the summary itself, right above its form, both in this call: otherwise the agent,
+        // given a table to show, may end its turn before its form.
         final boolean inChat = context.userQuestions().canShow();
         if (!inChat && !isTrue(argsMap(call).get(CONFIRM_ARG))) {
             final Map<String, Object> result = showing(context, shown, "");
@@ -273,15 +272,14 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
             throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), NAME, proposal.what()));
         }
         if (inChat) {
-            // The form's details under the summary, one message (decided by the user 2026-12-17).
+            // The form's details under the summary, one message.
             ShownAgain.shownInChat(call, context.formTitled("Annotation"), consent.withDetails(call, context, shown,
                     approval(proposal, binding)));
         } else if (!proposals.freshlyShown(context, digest, call.id(), startedMs)) {
             // Shown long ago, or not this one: shown again right before its form, marked as shown as late as can be.
             final String why = proposals.whyShownAgain(context, digest, call.id(), startedMs, CONFIRM_SAID)
                     .orElse("The summary is shown again, as the one the form would ask about isn't in view. ");
-            // The form's details shown with the summary: the call made again asks the form at once (one stop,
-            // decided by the user 2026-12-17).
+            // The form's details shown with the summary: the call made again asks the form at once (one stop).
             final Map<String, Object> result = showing(context, consent.withDetails(call, context, shown,
                     approval(proposal, binding)), why);
             proposals.shown(context, digest);
@@ -346,7 +344,7 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
                 .withSuggested(CHANGES, "Your answer", APPROVE)
                 .withPlaceholder(CHANGES, FormPlaceholders.of(null, "your changes"))
                 .boundTo(binding)
-                // Only a pointer to the summary: left out under it (decided by the user 2026-12-17).
+                // Only a pointer to the summary: left out under it.
                 .withShownByTable("what is written");
     }
 

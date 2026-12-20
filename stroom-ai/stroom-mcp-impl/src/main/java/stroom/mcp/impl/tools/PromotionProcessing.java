@@ -117,10 +117,10 @@ class PromotionProcessing {
         this.processorFiltersProvider = processorFilters;
     }
 
-    /// The pipelines reading a predecessor's Events once a new version of it is promoted (decided by the user,
-    /// 2026-11-17): every filter outside the build with a `Pipeline IS_DOC_REF <predecessor>` term (a CEF flattener's,
-    /// an indexing pipeline's), each to gain a filter of the same selection reading the new version's Events. A
-    /// filter selecting streams by id (a build's sample) is passed over: it selects the predecessor's own streams.
+    /// The pipelines reading a predecessor's Events once a new version of it is promoted: every filter outside the
+    /// build with a `Pipeline IS_DOC_REF <predecessor>` term (a CEF flattener's, an indexing pipeline's), each to gain
+    /// a filter of the same selection reading the new version's Events. A filter selecting streams by id (a build's
+    /// sample) is passed over: it selects the predecessor's own streams.
     ///
     /// @param versions The new events (or records) versions promoted, each with its predecessor.
     /// @param outside  True for a pipeline outside the build and every other build.
@@ -150,13 +150,13 @@ class PromotionProcessing {
         return out;
     }
 
-    /// Never two filters handed over that index the same Events into the same index. Seen in an eval (case 61): the
-    /// build's indexing pipeline, made afresh rather than as a new version of the production one, was promoted with
-    /// a filter reading the new events version's Events, and the production indexing pipeline gained a follow-on
-    /// filter reading them too, both indexing into the same index: enabled, each event would be indexed twice. A
-    /// follow-on is passed over where a pipeline the build promotes ([#promotionProcessing]) already reads the new
-    /// version's Events and writes to the same index (a build's test index taken as the production index it stands
-    /// in for), or where an earlier follow-on does.
+    /// Never two filters handed over that index the same Events into the same index. Otherwise a build's indexing
+    /// pipeline, made afresh rather than as a new version of the production one, is promoted with a filter reading the
+    /// new events version's Events, and the production indexing pipeline gains a follow-on filter reading them too,
+    /// both indexing into the same index: enabled, each event would be indexed twice. A follow-on is passed over where
+    /// a pipeline the build promotes ([#promotionProcessing]) already reads the new version's Events and writes to the
+    /// same index (a build's test index taken as the production index it stands in for), or where an earlier follow-on
+    /// does.
     ///
     /// @param followOns   What [#followOns] found.
     /// @param processing  What [#promotionProcessing] planned for the build's pipelines.
@@ -231,8 +231,8 @@ class PromotionProcessing {
 
     /// Makes each follow-on pipeline's new filter: the same selection as the filter it follows, the Pipeline term
     /// naming the new version in place of its predecessor, created disabled for the user to enable. The filter it
-    /// follows is never changed, disabled or removed: that is the admin's, once the new version's output is right
-    /// (decided by the user, 2026-11-17). One made already (a promotion called again) isn't made twice.
+    /// follows is never changed, disabled or removed: that is the admin's, once the new version's output is right. One
+    /// made already (a promotion called again) isn't made twice.
     ///
     /// @param links    How the caller links to Stroom.
     /// @param followOns What [#followOns] found.
@@ -307,11 +307,10 @@ class PromotionProcessing {
     ///
     /// A build on data already in Stroom works from its source feeds (the feed it surveyed, the one a production
     /// pipeline it copies processes, those start_build was given): a translation pipeline processes those, never the
-    /// test feeds that held its copies of their records (seen in VS Code: the promoted filter selected the test
-    /// feed, named like any other). A pipeline built by stepping only has no sample filters: it processes the
-    /// source feeds. A pipeline sampled from some of its source feeds processes all of them (decided by the user,
-    /// 2026-11-25: before, a build of two feeds sampled from one promoted a filter selecting only that one), in one
-    /// filter whose feeds are under an OR ([#createPromotionFilters]).
+    /// test feeds that held its copies of their records (otherwise the promoted filter selects the test feed, named
+    /// like any other). A pipeline built by stepping only has no sample filters: it processes the source feeds. A
+    /// pipeline sampled from some of its source feeds processes all of them (not only the one sampled from, for a build
+    /// of two feeds sampled from one), in one filter whose feeds are under an OR ([#createPromotionFilters]).
     ///
     /// @param pipelines The pipelines promoted.
     /// @param sources   The build's source feeds.
@@ -455,15 +454,14 @@ class PromotionProcessing {
         return out;
     }
 
-    /// Feed-wide filters for promoted pipelines, created disabled for the user. No minimum stream creation time (asked
-    /// for by the user): enabled, a filter processes the feed's data, existing data included, and what the pipeline
-    /// processed in its build too: Stroom does those again for a new filter. An index starts fresh: dropped (or
-    /// emptied) before its filter is enabled, it holds each event once (asked for by the user, in place of leaving out
-    /// the streams processed in the build, which an index would otherwise hold twice). Every promoted pipeline gets
-    /// its filter: a filter the build made never counts as already selecting what arrives (decided by the user,
-    /// 2026-12-02, L-01 in a review: an enabled feed filter of the build's was taken as covering the feed, so no
-    /// switch-over was given and both versions processed each stream that arrived). The build's own filters are
-    /// named ([#buildFilters]), those by stream id and its ended windows disabled.
+    /// Feed-wide filters for promoted pipelines, created disabled for the user. No minimum stream creation time:
+    /// enabled, a filter processes the feed's data, existing data included, and what the pipeline processed in its
+    /// build too: Stroom does those again for a new filter. An index starts fresh: dropped (or emptied) before its
+    /// filter is enabled, it holds each event once (in place of leaving out the streams processed in the build, which
+    /// an index would otherwise hold twice). Every promoted pipeline gets its filter: a filter the build made never
+    /// counts as already selecting what arrives (otherwise an enabled feed filter of the build's is taken as covering
+    /// the feed, so no switch-over is given and both versions process each stream that arrives). The build's own
+    /// filters are named ([#buildFilters]), those by stream id and its ended windows disabled.
     ///
     /// @param links How the caller links to Stroom.
     /// @param plan  What [#promotionProcessing] planned.
@@ -487,9 +485,9 @@ class PromotionProcessing {
         return createPromotionFilters(links, plan, promoted, Map.of());
     }
 
-    /// As [#createPromotionFilters(StroomLinks, List, Set)], a new version's filter reading only the streams
-    /// created from a time on, as the user chose at promotion (decided by the user, 2026-11-24: enabled, a filter
-    /// reading everything reprocesses the whole feed, and both versions' Events then exist for old data).
+    /// As [#createPromotionFilters(StroomLinks, List, Set)], a new version's filter reading only the streams created
+    /// from a time on, as the user chose at promotion (enabled, a filter reading everything reprocesses the whole feed,
+    /// and both versions' Events then exist for old data).
     ///
     /// @param links    How the caller links to Stroom.
     /// @param plan     What [#promotionProcessing] planned.
@@ -506,9 +504,8 @@ class PromotionProcessing {
 
     /// As [#createPromotionFilters(StroomLinks, List, Set, Map)], the time the user chose bounding only the feeds an
     /// earlier filter selects already (whose old streams an earlier version processed): a feed none selects is read
-    /// whole, its history too (seen in eval case 104 on Sonnet: a dormant feed added to the new version, its one
-    /// stream never read by the filter bounded to streams from promotion on, so the agent made a second version for
-    /// it alone).
+    /// whole, its history too (otherwise a dormant feed added to the new version has its one stream never read by the
+    /// filter bounded to streams from promotion on, so the agent makes a second version for it alone).
     ///
     /// @param links      How the caller links to Stroom.
     /// @param plan       What [#promotionProcessing] planned.
@@ -549,9 +546,9 @@ class PromotionProcessing {
             final String link = links.documentTarget(entry.pipeline());
             final List<String> feeds = entry.feeds();
             final BuildFilters own = buildFilters(entry);
-            // The build's own filters of its samples and its ended windows, disabled: once promoted the pipeline is
-            // no build's, so set_processor_filter_enabled can't (seen in eval case 61: a sample's filter left enabled
-            // on the indexing pipeline promotion points at production, and the agent looped trying to disable it).
+            // The build's own filters of its samples and its ended windows, disabled: once promoted the pipeline is no
+            // build's, so set_processor_filter_enabled can't (otherwise a sample's filter left enabled on the indexing
+            // pipeline promotion points at production, and the agent loops trying to disable it).
             own.ended().forEach(filterWrites::disable);
             final Long chosen = NullSafe.map(since).get(entry.pipeline().getUuid());
             final Bounded bounded = bounded(feeds, chosen, readBefore == null
@@ -649,9 +646,9 @@ class PromotionProcessing {
                 : new Bounded(fromTime, whole, from);
     }
 
-    // An index reading the Events of a pipeline promoted with it: the events pipeline's new filter goes first. Seen
-    // in e2e: both enabled together, the indexing filter took the build's Events while they were still current,
-    // then their re-translation too, and the index held the sample twice.
+    // An index reading the Events of a pipeline promoted with it: the events pipeline's new filter goes first. Were
+    // both enabled together, the indexing filter would take the build's Events while they were still current, then
+    // their re-translation too, and the index would hold the sample twice.
     @SuppressWarnings("unchecked")
     private static void enableEventsPipelinesFirst(final List<Entry> plan, final List<Map<String, Object>> made) {
         final Map<String, Map<String, Object>> fresh = new LinkedHashMap<>();
@@ -683,9 +680,8 @@ class PromotionProcessing {
         }
     }
 
-    /// The condition on a promoted filter's feeds (decided by the user, 2026-11-25): each feed by reference
-    /// (`Feed is <feed>`, so Stroom tracks it as the feed's dependency), several under an OR; never by name or by
-    /// a dictionary.
+    /// The condition on a promoted filter's feeds: each feed by reference (`Feed is <feed>`, so Stroom tracks it as the
+    /// feed's dependency), several under an OR; never by name or by a dictionary.
     ///
     /// @param feeds The feeds, at least one.
     /// @return The one feed's condition, or an OR of each feed's.
@@ -705,12 +701,12 @@ class PromotionProcessing {
                 : "feeds ") + String.join(", ", feeds);
     }
 
-    /// The build's own filters on a promoted pipeline that select what its new filter will (the entry's feeds and
-    /// type, or Events from its source pipeline), each said with what it does from now on. A filter by stream id
-    /// reads only its streams, and one with an end time stops there: those still enabled are disabled at promotion
-    /// ([#createPromotionFilters], decided 2026-12-05: once promoted the pipeline is no build's, and the tools can't
-    /// disable them); one still enabled with no end (made before a build's feed filters were bounded, or by hand) goes
-    /// on processing what arrives, so it is left for the user to disable before enabling the new filter.
+    /// The build's own filters on a promoted pipeline that select what its new filter will (the entry's feeds and type,
+    /// or Events from its source pipeline), each said with what it does from now on. A filter by stream id reads only
+    /// its streams, and one with an end time stops there: those still enabled are disabled at promotion
+    /// ([#createPromotionFilters]: once promoted the pipeline is no build's, and the tools can't disable them); one
+    /// still enabled with no end (made before a build's feed filters were bounded, or by hand) goes on processing what
+    /// arrives, so it is left for the user to disable before enabling the new filter.
     ///
     /// @param entry A filter to make for a promoted pipeline.
     /// @return What is said of each, and those still running on what arrives.
@@ -793,9 +789,9 @@ class PromotionProcessing {
 
     // What a promoted indexing pipeline's index needs before its filter is enabled, dropped or emptied so it starts
     // fresh, and the request for it; nothing for any other pipeline. A production index is never put up for dropping
-    // (seen in a user's test: the production index of a promoted feed was dropped at the tools' prompt): a new
-    // version's own index is dropped only while nothing but this promotion's documents writes to it or names it. A
-    // production Lucene index (one this promotion didn't move out of the build) is never put up for emptying either.
+    // (the production index of a promoted feed must not be dropped at the tools' prompt): a new version's own index is
+    // dropped only while nothing but this promotion's documents writes to it or names it. A production Lucene index
+    // (one this promotion didn't move out of the build) is never put up for emptying either.
     private BeforeEnabling beforePromotedIndexing(final StroomLinks links,
                                                   final Entry entry,
                                                   final Set<String> promoted) {
@@ -835,13 +831,12 @@ class PromotionProcessing {
         return new BeforeEnabling(null, List.of());
     }
 
-    /// What a promoted indexing pipeline's filter into a production Lucene index says before it is enabled, in place
-    /// of emptying the index (never done for a promotion). Seen in an eval (case 61, a source type joining its
-    /// promoted group as V1.1): the handover asked the user to delete the shards of the group's production index, its
-    /// V1.0 history with them, as it asks of a new index holding the build's sample. The build never wrote to the
-    /// production index (it indexed into its test index), and the filter reads only the new version's Events, which
-    /// the index doesn't hold: what can be indexed twice is the history the new version translates again, which is
-    /// the user's to decide.
+    /// What a promoted indexing pipeline's filter into a production Lucene index says before it is enabled, in place of
+    /// emptying the index (never done for a promotion). Otherwise, for a source type joining its promoted group as
+    /// V1.1, the handover asks the user to delete the shards of the group's production index, its V1.0 history with
+    /// them, as it asks of a new index holding the build's sample. The build never wrote to the production index (it
+    /// indexed into its test index), and the filter reads only the new version's Events, which the index doesn't hold:
+    /// what can be indexed twice is the history the new version translates again, which is the user's to decide.
     ///
     /// @param index The production Lucene index.
     /// @param entry The filter's entry: its source pipelines name the new version.

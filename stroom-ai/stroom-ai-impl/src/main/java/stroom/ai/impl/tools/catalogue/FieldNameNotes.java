@@ -37,12 +37,11 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
-/// Notes on an event type whose words name an element of the schema other than the one its records are written as
-/// (decided by the user 2026-12-01, decision 5): worth a look only, never refused, and read from the schema's own
-/// element names, word for word (no synonyms):
+/// Notes on an event type whose words name an element of the schema other than the one its records are written as,
+/// worth a look only, never refused, and read from the schema's own element names, word for word (no synonyms):
 ///
-/// * a word of a Data field's own name that is another action element's name (user note 5: a `SearchString` field
-///   on an event type written as View: is it a Search?);
+/// * a word of a Data field's own name that is another action element's name (a `SearchString` field on an event
+///   type written as View: is it a Search?);
 /// * a word (or run of words) of a Data field's own name that names a child element of its own action element that
 ///   few action elements have (`QueryText` on a Search: `Search/Query`), elements most action elements share (User,
 ///   File, Outcome) passed over as saying nothing;
@@ -110,9 +109,8 @@ final class FieldNameNotes {
     }
 
     /// The notes on Data fields alone: the fields whose names hold a word that is another action element's name,
-    /// one note per such element naming them all (decided by the user, 2026-12-14: one note a field repeated the
-    /// same question 14 times over), and those whose words name a child of their own action element few action
-    /// elements have, one note per child.
+    /// one note per such element naming them all (one note a field could repeat the same question 14 times over),
+    /// and those whose words name a child of their own action element few action elements have, one note per child.
     ///
     /// @param detail     The action element the fields are written under (`View`, `Network/Permit`).
     /// @param dataFields The Data fields.

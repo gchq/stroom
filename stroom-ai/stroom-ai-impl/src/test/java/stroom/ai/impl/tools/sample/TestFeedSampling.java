@@ -91,8 +91,8 @@ class TestFeedSampling {
 
     @Test
     void aFeedsDeletedStreamsAreLeftOutByStroomNotAfter() {
-        // Seen in Ask Stroom AI: TWITTER's oldest stream was deleted; the one row asked for was dropped as deleted,
-        // and survey_feed failed with "list index out of range".
+        // A feed's oldest stream may be deleted; otherwise the one row asked for is dropped as deleted, and survey_feed
+        // fails with "list index out of range".
         final Meta live = meta(73146, 1_700_000_000_000L, Status.UNLOCKED);
         final Meta gone = meta(73100, 1_600_000_000_000L, Status.DELETED);
         final FeedSampling.StreamFinder finder = (expression, limit, newestFirst) -> {
@@ -117,8 +117,7 @@ class TestFeedSampling {
 
     @Test
     void aFeedsStreamsStillBeingWrittenAreLeftOutAndCounted() {
-        // Seen in the live-data review (2026-12-02): a stream still being written was picked, failed to read, and
-        // was counted as read.
+        // A stream still being written must not be picked, fail to read, and be counted as read.
         final Meta written = meta(10, 1_700_000_000_000L, Status.UNLOCKED);
         final Meta writing = meta(11, 1_700_000_100_000L, Status.LOCKED);
         final Meta another = meta(12, 1_700_000_200_000L, Status.LOCKED);
@@ -153,7 +152,7 @@ class TestFeedSampling {
 
     @Test
     void findingAFeedsStreamsSaysSo() {
-        // Seen: 28 stream searches, 2.4 s each, most of a 35 s survey_feed call.
+        // Otherwise 28 stream searches, 2.4 s each, take most of a 35 s survey_feed call.
         final Meta stream = meta(6, 1_700_000_000_000L, Status.UNLOCKED);
         final List<String> said = new ArrayList<>();
 
@@ -205,7 +204,7 @@ class TestFeedSampling {
                 .contains("Every stream of the feed was read")
                 .startsWith("Translate every kind");
         assertThat(FeedSampling.hint(FeedSampling.Covered.NOT_YET, true, false)).endsWith("until saturated.");
-        // A build's plan says the step after the survey (next): the hint leaves it to next (chat 239).
+        // A build's plan says the step after the survey (next): the hint leaves it to next.
         assertThat(FeedSampling.hint(FeedSampling.Covered.NOTHING_NEW, false, true, true)).isEqualTo(
                 "No new kinds of event in these streams. The feed looks covered. Then the build's next step (next).");
         assertThat(FeedSampling.hint(FeedSampling.Covered.FEED_READ, true, true, true)).isEqualTo(
@@ -219,8 +218,8 @@ class TestFeedSampling {
 
     @Test
     void aSampleReadWholeWithNewKindsIsNotSaidToHaveAddedNothingNew() {
-        // Measured 2026-12-15: a build's sample read whole, 900 new kinds found, and the hint said "The last streams
-        // read added no new kinds of event".
+        // A build's sample read whole, 900 new kinds found, and the hint must not say "The last streams read added no
+        // new kinds of event".
         final String hint = FeedSampling.hint(FeedSampling.Covered.SAMPLE_READ, true, false);
 
         assertThat(hint).contains("Every stream of the sample was read")
@@ -229,8 +228,8 @@ class TestFeedSampling {
 
     @Test
     void aSurveyDocMadeByTheCallJustBeforeIsMergedIntoNotMadeAgain() {
-        // Seen: two survey calls back to back; the explorer had not yet listed the first call's doc when the second
-        // began, and the second's creating it again was refused as a twin.
+        // Two survey calls back to back: the explorer may not yet list the first call's doc when the second begins, and
+        // the second's creating it again must not be refused as a twin.
         final FeedSampling.SurveyRecords records = Mockito.mock(FeedSampling.SurveyRecords.class);
         final Map<String, Object> earlierState = SurveyDoc.merge(null, SampleProfiler.map("feed", "F",
                 "streams_read", List.of(1L)), Map.of("a", SampleProfiler.map("count", 1, "streams", List.of(1L),

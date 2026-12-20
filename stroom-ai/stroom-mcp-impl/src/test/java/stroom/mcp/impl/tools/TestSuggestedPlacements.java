@@ -174,8 +174,7 @@ class TestSuggestedPlacements {
 
     @Test
     void aPathGivenWithTheActionElementOrWithoutItsParentsIsTheSchemasWhereItIsTheOnlyOne() {
-        // Seen in the synthetic placement eval (2026-12-20): "Chat/SessionId" for Payload/Chat/SessionId, held back by
-        // the check as no child of Send.
+        // "Chat/SessionId" for Payload/Chat/SessionId, held back by the check as no child of Send.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
                 LOOK, "{\"Result\": \"Authenticate/Outcome/Description\", \"FailureReason\": \"Description\", "
                       + "\"Host\": \"Location/Building\"}"));
@@ -188,8 +187,8 @@ class TestSuggestedPlacements {
 
     @Test
     void aPathGivenInAnotherCaseIsTheSchemasWhereEachStepNamesOneChild() {
-        // Seen in eval case 143 (2026-12-20): the look's "object/Name" for Object/Name, held back by the check as no
-        // child of Authorise, and the team's three placements with it.
+        // The look's "object/Name" for Object/Name, held back by the check as no child of Authorise, and the team's
+        // three placements with it.
         assertThat(FocusedLooks.pathUnder(SCHEMA, "Authorise", "object/Name")).isEqualTo("Object/Name");
         assertThat(FocusedLooks.pathUnder(SCHEMA, "Authenticate", "outcome/SUCCESS")).isEqualTo("Outcome/Success");
         // One already as the schema has it is left alone, and one with no such child in any case is left as given.
@@ -199,8 +198,8 @@ class TestSuggestedPlacements {
 
     @Test
     void aListsItemsAreSuggestedAsAGroupAndANameValueListsPairsByName() {
-        // Case 143 (2026-12-20): told the lists, the look places their items' keys or their pairs; without them it
-        // placed a team's members flat (held back) or nothing, and the values stayed Data.
+        // Told the lists, the look places their items' keys or their pairs; without them it would place a team's
+        // members flat (held back) or nothing, and the values would stay Data.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
                 LOOK, "{\"Groups\": {\"each\": \"Group\", \"fields\": {\"Name\": \"Group/Name\", \"Id\": \"Id\", "
                       + "\"Kind\": \"Data\"}}, \"Settings\": {\"pairs\": {\"Reason\": \"Outcome/Description\", "
@@ -262,8 +261,8 @@ class TestSuggestedPlacements {
 
     @Test
     void aMapThatLeavesOutAValueTheRecordsHoldIsAskedAgainWithEveryValue() {
-        // Decided by the user 2026-12-20; seen in eval case 170: the look's {"Success": true} applied, and the
-        // records' "Partial Success" written with no outcome.
+        // Otherwise the look's {"Success": true} is applied, and the records' "Partial Success" written with no
+        // outcome.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
                 LOOK, "{\"Result\": {\"path\": \"Outcome/Success\", \"map\": {\"Success\": true}}}",
                 MAP, "{\"map\": {\"Success\": true, \"Partial Success\": true}}"));
@@ -335,8 +334,7 @@ class TestSuggestedPlacements {
 
     @Test
     void nothingIsSuggestedAtAPathTheTypeWrites() {
-        // Seen in the synthetic placement eval (2026-12-20): the review's OBJECTID -> After/Object/Id replaced the
-        // agent's own EBELN there.
+        // The review's OBJECTID -> After/Object/Id must not replace the agent's own EBELN there.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(
                 LOOK, "{\"Result\": \"Outcome/Description\", \"FailureReason\": \"Outcome/Reason\"}",
                 MAP, "{\"map\": {\"Unknown user name or bad password.\": \"IncorrectUsernameOrPassword\"}}"));
@@ -349,7 +347,7 @@ class TestSuggestedPlacements {
 
     @Test
     void eachPlacementSaysWhereItCameFrom() {
-        // For tuning the low-confidence flags (decided by the user 2026-12-20).
+        // For tuning the low-confidence flags.
         final Map<String, Object> placement = Map.of("field", "Result", "path", "Outcome/Description");
         assertThat(SuggestedPlacements.origin(placement, Map.of("Result", "Outcome/Description"), Map.of()))
                 .isEqualTo("look");

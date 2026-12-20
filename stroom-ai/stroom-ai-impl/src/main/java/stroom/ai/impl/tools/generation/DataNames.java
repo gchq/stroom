@@ -33,12 +33,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/// The Names of Data elements (decided by the user 2026-12-01): a Data is named by the item it holds
+/// The Names of Data elements: a Data is named by the item it holds
 /// (`TargetUserName`), never by the path or selector its value is read by (`EventData/Data[@Name='TargetUserName']`,
 /// `EventData/Data/@Name`). A data_name that reads like one (holding `/`, `@`, `[`, `(` or `*`) is refused, with the
 /// item's name offered.
 ///
-/// A Name has no leading underscore (decided by the user 2026-12-02): Stroom's Elasticsearch indexing drops any key
+/// A Name has no leading underscore: Stroom's Elasticsearch indexing drops any key
 /// starting with `_` (`ElasticIndexingFilter`), so a Data named so would never reach an index. Its leading underscores
 /// are dropped (`_type` is `type`), a name of underscores only is [#UNNAMED], and one that dropping makes another
 /// name of the same element is numbered (`_2`, `_3`, ...) after the name already so named ([#inElement(List, int)]),
@@ -86,8 +86,8 @@ public final class DataNames {
     }
 
     /// The one route a source's spelling of an item (a key of JSON, a path's step) takes into a Data's Name the tools
-    /// write (decided by the user 2026-12-09, seen in an Azure Log Analytics feed's OData keys, `@odata.id`, drafted as
-    /// Names the mapping's own validation refused): each run of the characters a selector holds (`/ @ [ ] ( ) *`) an
+    /// write (so e.g. an Azure Log Analytics feed's OData keys, `@odata.id`, aren't drafted as Names the mapping's own
+    /// validation refuses): each run of the characters a selector holds (`/ @ [ ] ( ) *`) an
     /// underscore, with any quote beside it (a bracketed key's: `headers['host']` is `headers_host`), underscores then
     /// trimmed from the ends (`@odata.id` is `odata.id`, `Target@odata.type` `Target_odata.type`, `c[0]` `c_0`); an
     /// apostrophe inside a word stays (`Author's ID`). A spelling holding none of them is kept as it is, its own
@@ -163,8 +163,8 @@ public final class DataNames {
                 : own + "_" + (clashes + 1);
     }
 
-    /// The Name of a field's Data, as every route writing a field as Data names it (decided by the user
-    /// 2026-12-06): a key of JSON by its path below the field holding the JSON (from the record's top for the JSON
+    /// The Name of a field's Data, as every route writing a field as Data names it: a key of JSON by its path below the
+    /// field holding the JSON (from the record's top for the JSON
     /// input's own fields), its keys joined by underscores: `event.user.name`, `event` holding JSON, is `user_name`,
     /// `event.elapsedMs` is `elapsedMs`, a JSON record's `user.name` is `user_name`. Each key goes through
     /// [#plainName(String)]: kept as spelt (`['log.level']` is `log.level`), its selector characters
@@ -182,8 +182,8 @@ public final class DataNames {
                 : keysName(keys, true, naming.join());
     }
 
-    /// The Name a key of JSON falls back to where another Data of its element would be named alike (decided by the
-    /// user 2026-12-06): its whole path from the record's top, the holding field's name included, its keys joined by
+    /// The Name a key of JSON falls back to where another Data of its element would be named alike: its whole path from
+    /// the record's top, the holding field's name included, its keys joined by
     /// underscores (`event.user.name` is `event_user_name`). Any other field is named as [#itemName(String)] names
     /// it.
     ///
@@ -255,8 +255,8 @@ public final class DataNames {
         return names;
     }
 
-    /// Tells apart the Data of each event of a drafted mapping that would be named alike (decided by the user
-    /// 2026-12-06): where two Data entries of one element (the same path and data_parent, a rule's with the common
+    /// Tells apart the Data of each event of a drafted mapping that would be named alike: where two Data entries of one
+    /// element (the same path and data_parent, a rule's with the common
     /// entries') name two fields alike, each named as [#itemName(String, DataNaming)] names its field, a key of JSON,
     /// takes its whole path ([#fullName(String, DataNaming)]). A Data whose name was given otherwise keeps it.
     ///
@@ -424,7 +424,7 @@ public final class DataNames {
     /// @param field    Its field, or null.
     /// @return Why the data_name is refused, with the name to give instead (one this check never refuses); null where
     /// it is a name, or the key its field names in brackets, `labels['app.kubernetes.io/name']`: a key's own
-    /// spelling, not a selector, kept for a data_name given so (decided by the user 2026-12-02), though no tool
+    /// spelling, not a selector, kept for a data_name given so, though no tool
     /// writes one ([#plainName(String)]).
     static String problem(final String path, final String dataName, final String field) {
         if (!selectorLike(dataName) || quotedKey(field, dataName)) {

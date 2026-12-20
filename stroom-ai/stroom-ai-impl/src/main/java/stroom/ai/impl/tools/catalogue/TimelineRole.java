@@ -21,9 +21,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
-/// What an event type means to an activity timeline (decided with the user 2026-11-25): each event type of a
-/// catalogue gets one, filled from the schema where its EventDetail element and Action settle it
-/// ([TimelineRoles#bySchema]), else the user's. Each role has fixed implications (decided with the user 2026-11-26):
+/// What an event type means to an activity timeline: each event type of a catalogue gets one, filled from the schema
+/// where its EventDetail element and Action settle it ([TimelineRoles#bySchema]), else the user's. Each role has fixed
+/// implications:
 ///
 /// | Role | Implies |
 /// | --- | --- |

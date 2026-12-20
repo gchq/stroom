@@ -33,10 +33,10 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The white space trims the generated XSLT runs ([XPathText#trimmedText(String)] and the XML-space forms written
-/// for source types and lists), rewritten on 2026-12-08 (the regex audit): `replace(v, '^\s+|\s+$', '')` tried the
-/// end's run from every place in a run of white space inside the value, quadratic (Saxon: 51 KB of spaces inside a
-/// value took 22 s, for every value trimmed). The new form takes the value from its first character that isn't
-/// white space to its last, once, run here by Saxon as the XSLT runs it.
+/// for source types and lists). `replace(v, '^\s+|\s+$', '')` would try the end's run from every place in a run of
+/// white space inside the value, quadratic (Saxon: 51 KB of spaces inside a value takes 22 s, for every value
+/// trimmed). These forms take the value from its first character that isn't white space to its last, once, run here
+/// by Saxon as the XSLT runs it.
 class TestXPathTextTrims {
 
     private static final Processor SAXON = new Processor(false);

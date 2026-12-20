@@ -82,12 +82,12 @@ import java.util.function.Supplier;
 ///
 /// A side-call model that is unavailable (not reachable, not loaded, paused, failing, or no answer to its first
 /// call within [#FIRST_ANSWER]) is passed over for [#DOWN_FOR], the calls going to the chat's model meanwhile and
-/// [ModelSideCalls#via] saying why (asked by the user 2026-12-20: a local model on vLLM isn't always loaded, and a
-/// paid endpoint isn't always running; each such side call had failed silently, after up to four minutes).
+/// [ModelSideCalls#via] saying why (a local model on vLLM isn't always loaded, and a paid endpoint isn't always
+/// running; otherwise each such side call fails silently, after up to four minutes).
 ///
 /// Each call runs as the user whose run it is, whichever thread makes it: a tool may make its side calls on worker
 /// threads of its own (an activity timeline's characterisation classifies its batches in parallel), which carry no
-/// user, and reading the model's API key needs one (seen in chat 195: every batch failed Stroom's security check).
+/// user, and reading the model's API key needs one (otherwise every batch fails Stroom's security check).
 @Singleton
 class ChatModelSideCalls implements ModelSideCalls.ForChat {
 

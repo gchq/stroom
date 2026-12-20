@@ -155,11 +155,11 @@ class CefSources {
             // The search is advice; a broken pipeline elsewhere must not stop the draft.
             out.put("forwarding_templates_error", head(StreamSummaries.reason(e), 200));
         }
-        // Pipelines and XSLTs in the workspace are drafts, not the environment's practice (seen: twenty leftover
-        // builds' pipelines filled the list, and the production one it was looking for wasn't in it).
+        // Pipelines and XSLTs in the workspace are drafts, not the environment's practice (e.g. twenty leftover
+        // builds' pipelines would fill the list, and leave out the production one looked for).
         final String drafts = PipelineIndex.SYSTEM + "/" + guard.workspaceFolder() + "/";
-        // Nearest first: those in or beside the folders the pipeline is for are the examples that matter (seen: a
-        // dozen promoted CEF pipelines elsewhere crowded out the one in the user's own folder).
+        // Nearest first: those in or beside the folders the pipeline is for are the examples that matter (e.g. a
+        // dozen promoted CEF pipelines elsewhere would crowd out the one in the user's own folder).
         final List<List<String>> wanted = NullSafe.list(folders).stream().map(CefSources::parts).toList();
         final Map<String, Map<String, Object>> existing = new LinkedHashMap<>();
         for (final String pattern : CEF_NAMES) {

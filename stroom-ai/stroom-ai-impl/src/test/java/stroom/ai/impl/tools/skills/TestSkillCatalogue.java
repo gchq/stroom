@@ -123,7 +123,7 @@ class TestSkillCatalogue {
 
     @Test
     void theListSaysHowTheUserFindsAndRunsSkillsInTheChat() {
-        // Eval case 129: Haiku doesn't open the skills guide, so the chat's own list names the commands.
+        // A model may not open the skills guide, so the chat's own list names the commands.
         final Prompt prompt = SkillCatalogue.prompt(catalogue.readable(List.of()), "how do I run a skill?");
 
         assertThat(prompt.text()).contains("In this chat the user lists skills with `/skills [words]`, picks one by "

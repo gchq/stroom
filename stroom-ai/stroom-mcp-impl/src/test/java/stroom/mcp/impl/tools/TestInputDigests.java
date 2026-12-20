@@ -60,8 +60,8 @@ class TestInputDigests {
 
     @Test
     void aKnownKindsTemplateWidenedLeavesTheSurveyDigestAsItWas() {
-        // Seen in the live-data review (2026-12-02): `user root` then `user alice` widened a text template;
-        // survey_feed said no new kind, but the digest over the signatures changed and the catalogue reopened.
+        // `user root` then `user alice` widen a text template; survey_feed says no new kind, so the digest over the
+        // signatures mustn't change and reopen the catalogue.
         final String root = "text:CRON|session opened for user root by <n>";
         final String wider = "text:CRON|session opened for user <*> by <n>";
         final Map<String, Object> before = Map.of("shapes", Map.of(root, Map.of()));
@@ -109,9 +109,9 @@ class TestInputDigests {
 
     @Test
     void aConfirmedCatalogueReopensOnlyForNewKindsNothingInItRecognises() {
-        // Decided by the user 2026-12-07: any new kind reopened the confirmed catalogue, and build_translation_xslt
-        // refused; now only the new kinds no event type or drop rule takes do (to the catch-all's form), judged from
-        // the survey's examples of them, no stream read.
+        // Not every new kind reopens the confirmed catalogue and has build_translation_xslt refuse: only the new
+        // kinds no event type or drop rule takes do (to the catch-all's form), judged from the survey's examples of
+        // them, no stream read.
         final String notes = world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME - Source notes", "notes").getUuid();
         final Map<String, Object> sessions = mapOf("type_id", "Authenticate-Session", "title", "Session",
                 "description", "A user's session started or ended", "event_detail", "Authenticate", "action",

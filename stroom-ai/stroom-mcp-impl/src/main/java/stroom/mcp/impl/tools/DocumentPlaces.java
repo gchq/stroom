@@ -86,9 +86,9 @@ class DocumentPlaces {
 
     /// The Documentation doc of a name in a feed's own folder: the folder named for the feed beside it, where
     /// promotion files a source's registry and notes when the feed's folder holds other sources
-    /// ([SourceFolders#ownFolder]). Seen in chat 189: the Azure feed in /Feeds, its registry promoted into
-    /// /Feeds/<feed>, the next build didn't find it beside the feed, made a registry of its own, and with it a new
-    /// common module from its own group's mapping.
+    /// ([SourceFolders#ownFolder]). For a feed in /Feeds, its registry promoted into /Feeds/<feed>, a build looking
+    /// only beside the feed wouldn't find it, and would make a registry of its own, and with it a new common module
+    /// from its own group's mapping.
     ///
     /// @param feed A feed.
     /// @param name The Documentation doc's name, e.g. the feed's registry's.

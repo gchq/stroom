@@ -49,16 +49,15 @@ import java.util.function.LongSupplier;
 /// The records the documentation's Field mapping is written from, stepped through the pipeline. Where the build has a
 /// survey that kept where its kinds of event (shapes) are, they are the records [SurveySteps] chooses for coverage:
 /// up to three of each event type of the build's catalogue and of each shape, a round at a time, event types first
-/// (decided by the user, 2026-12-07: [SurveyEventTypes]), within the reading budget and the most records (the user
-/// asked once whether to go on where they stop short: [DocumentationSampling]), each stream captured once (decided
-/// by the user, 2026-12-03: seen in user testing, a 24-hour sample of 1,000 streams surveyed, and the documentation
-/// stepped the first 200 records of 10 streams and 60 survey examples, most rules then "(no sample record reaches
-/// this rule)").
+/// ([SurveyEventTypes]), within the reading budget and the most records (the user asked once whether to go on where
+/// they stop short: [DocumentationSampling]), each stream captured once (otherwise, with a 24-hour sample of 1,000
+/// streams surveyed, the documentation would step only the first 200 records of 10 streams and 60 survey examples,
+/// leaving most rules "(no sample record reaches this rule)").
 /// Without one, the sample streams' first records ([PipelineStepping#outputs]).
 ///
 /// What was stepped is kept for the session, so the documentation's later rounds (a call a round of field
-/// descriptions) don't step the same records again (seen in chat 173: some 20 rounds, each stepping the same 200
-/// records). Kept by everything the steps depend on: the pipeline and every document it runs, by version, the code
+/// descriptions) don't step the same records again (some 20 rounds could otherwise each step the same
+/// 200 records). Kept by everything the steps depend on: the pipeline and every document it runs, by version, the code
 /// stepped in place of an element's own, the streams, the element and the records chosen. The survey's records a call's
 /// time cut short are kept as far as they got, with the stepping session of the stream it stopped in, so a call made
 /// again carries on from there; the streams' first records cut short are not kept.
@@ -76,8 +75,8 @@ class SteppedSamples {
     // The most steppings kept for a session, and the most sessions kept: the oldest forgotten first.
     private static final int PER_SESSION = 4;
     private static final int MAX_SESSIONS = 200;
-    /// The most bytes of stepped records kept, all sessions together, as estimated by [#bytesOf]. Decided by the
-    /// user (2026-12-07): without it, the keep's bounds above allowed some 1.6 GB of heap in theory (200 sessions of
+    /// The most bytes of stepped records kept, all sessions together, as estimated by [#bytesOf]. Without it, the
+    /// keep's bounds above allowed some 1.6 GB of heap in theory (200 sessions of
     /// 4 steppings, each 1-2 MB at the 1,000-record ceiling, and more where the user goes on until all have three).
     static final long MOST_BYTES = 100_000_000L;
     // A rough allowance for each record's map entry and string headers, besides its characters.
@@ -183,7 +182,7 @@ class SteppedSamples {
     }
 
     /// As [#stepped(ToolCallContext, SteppedPipeline, List, String, Map, int, String)], asking how far the survey's
-    /// records go where the limits stop them short (decided by the user, 2026-12-07): the rounds are planned within
+    /// records go where the limits stop them short: the rounds are planned within
     /// the reading budget and [SurveySteps#MOST_RECORDS]; where that leaves an event type or kind of record short of
     /// three records, the asker settles whether to go on ([DocumentationSampling]), and the records are planned again
     /// within what it settles.

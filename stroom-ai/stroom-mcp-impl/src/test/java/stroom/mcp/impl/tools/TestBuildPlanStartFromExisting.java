@@ -28,11 +28,11 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The plan for a build whose feed (or source type group) a pipeline already translates (decided by the user,
-/// 2026-11-24): after the survey, the catalogue's first call asks the user how the build starts; from the existing
-/// pipeline, the plan routes through its copy (copy_pipeline), its XSLT read back (rebuild_mapping) and the catalogue
-/// read back confirmed. Seen in chat 192: an existing promoted pipeline translated the build's source types, the plan
-/// routed to drafting from scratch, and the agent spent some ten calls copying the old catalogue by hand.
+/// The plan for a build whose feed (or source type group) a pipeline already translates: after the survey, the
+/// catalogue's first call asks the user how the build starts; from the existing pipeline, the plan routes through its
+/// copy (copy_pipeline), its XSLT read back (rebuild_mapping) and the catalogue read back confirmed. Otherwise, with an
+/// existing promoted pipeline translating the build's source types, the plan routes to drafting from scratch, and the
+/// agent spends some ten calls copying the old catalogue by hand.
 class TestBuildPlanStartFromExisting {
 
     private static final Map<String, Object> EXISTING = Map.of("name", "ACME-V1.0-Events", "uuid", "prod-ev");
@@ -134,7 +134,7 @@ class TestBuildPlanStartFromExisting {
 
     @Test
     void draftingANewTranslationKeepsTheCatalogueToDoUntilCatalogued() {
-        // Decided by the user (2026-12-01): a translation mapping no longer makes the catalogue "not needed".
+        // A translation mapping doesn't make the catalogue "not needed".
         facts.startFrom = Map.of("choice", ExistingTranslations.DRAFT, "pipeline", EXISTING);
         facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"),
                 FakeBuildFacts.doc("XSLT", "x", "ACME-V1.1-Events"));
@@ -146,7 +146,7 @@ class TestBuildPlanStartFromExisting {
 
     @Test
     void aPipelineDescribedInPlaceIsSurveyedAndCataloguedWithNoNewVersion() {
-        // Described in place (decided with the user 2026-11-25): no translation, pipeline, processing or promotion.
+        // Described in place: no translation, pipeline, processing or promotion.
         facts.startFrom = Map.of("choice", InPlaceInduction.IN_PLACE, "pipeline", EXISTING);
         final Map<String, Object> result = status();
         assertThat(next(result).get("step")).isEqualTo(BuildPlan.CATALOGUE);
@@ -167,8 +167,8 @@ class TestBuildPlanStartFromExisting {
 
     @Test
     void aPipelineDescribedInPlaceWhoseXsltCouldntBeReadBackHasItsCatalogueProposedFromTheSurvey() {
-        // Decided by the user (2026-11-25): no mapping read back, so no catalogue read back to confirm; its event
-        // types are proposed from the survey's evidence, as for a new translation, and the plan says why.
+        // No mapping read back, so no catalogue read back to confirm; its event types are proposed from the survey's
+        // evidence, as for a new translation, and the plan says why.
         facts.startFrom = Map.of("choice", InPlaceInduction.IN_PLACE, "pipeline", EXISTING, InPlaceInduction.IN_PLACE,
                 Map.of(InPlaceInduction.MAPPING_NOT_READ, "nothing in it reads as a mapping"));
         final Map<String, Object> result = status();
@@ -190,8 +190,8 @@ class TestBuildPlanStartFromExisting {
 
     @Test
     void aRawSurveyNoLongerCountsOnceAPreProcessedTranslationIsDescribedInPlace() {
-        // Decided 2026-11-25: its records are read at the translation's input; the survey made before the choice
-        // read them as the parser does, so the plan has it made again (survey_feed resets it), no stream_ids asked.
+        // Its records are read at the translation's input; the survey made before the choice read them as the parser
+        // does, so the plan has it made again (survey_feed resets it), no stream_ids asked.
         facts.survey = Map.of("saturated", true);
         facts.startFrom = Map.of("choice", InPlaceInduction.IN_PLACE, "pipeline", EXISTING, InPlaceInduction.IN_PLACE,
                 Map.of(InPlaceInduction.ELEMENT, "translationFilter", InPlaceInduction.PRE_PROCESSED, true));
@@ -217,8 +217,7 @@ class TestBuildPlanStartFromExisting {
 
     @Test
     void anIndexBuiltOnAPipelineDescribedInPlaceKeepsItsStepsAndIsPromoted() {
-        // Decided by the user (2026-11-25): an in-place build may build an index on the described pipeline, which
-        // promotion moves alone.
+        // An in-place build may build an index on the described pipeline, which promotion moves alone.
         facts.startFrom = Map.of("choice", InPlaceInduction.IN_PLACE, "pipeline", EXISTING);
         facts.catalogued = true;
         facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"),
@@ -239,8 +238,8 @@ class TestBuildPlanStartFromExisting {
 
     @Test
     void aCopyMadeWithoutTheStartChoiceStillHasItsCatalogueToDo() {
-        // Seen in the multi-feed lane's eval runs: a hand-written pipeline copied before catalogue_event_types' start
-        // offer was answered, and the plan let the catalogue drop to "not needed".
+        // A hand-written pipeline copied before catalogue_event_types' start offer is answered must not let the
+        // catalogue drop to "not needed".
         facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"),
                 FakeBuildFacts.doc("Pipeline", "ev", "ACME-V1.1-Events", "version_of", "prod-ev"),
                 FakeBuildFacts.doc("XSLT", "x", "ACME-V1.1-Events"));
@@ -260,8 +259,7 @@ class TestBuildPlanStartFromExisting {
 
     @Test
     void fromTheExistingPipelineTheCopyThenItsReadBackComeBeforeAnythingElseOfTheTranslation() {
-        // Seen in eval cases 97 and 104 on Haiku: the catalogue listed before the copy, the copy's XSLT edited by
-        // hand before its read-back.
+        // The catalogue must not be listed before the copy, nor the copy's XSLT edited by hand before its read-back.
         facts.startFrom = Map.of("choice", ExistingTranslations.EXISTING, "pipeline", EXISTING);
         assertThat(plan.awaitingReadBack("b")).hasValueSatisfying(waiting -> {
             assertThat(waiting.next()).startsWith("copy_pipeline build=b source_uuid=prod-ev first")
@@ -301,8 +299,8 @@ class TestBuildPlanStartFromExisting {
 
     @Test
     void aCopysXsltThatCantBeReadBackIsDraftedAnewSayingWhy() {
-        // Decided by the user (2026-11-25): rebuild_mapping couldn't read the copy's XSLT back, so the gate lifts and
-        // the translation is drafted anew into the copy (a child of the same template).
+        // rebuild_mapping couldn't read the copy's XSLT back, so the gate lifts and the translation is drafted anew
+        // into the copy (a child of the same template).
         facts.startFrom = Map.of("choice", ExistingTranslations.EXISTING, "pipeline", EXISTING);
         copied("translation");
         assertThat(plan.awaitingReadBack("b")).isPresent();
@@ -344,8 +342,8 @@ class TestBuildPlanStartFromExisting {
 
     @Test
     void theCopyChangesOnlyOnceTheCatalogueReadBackIsConfirmed() {
-        // Seen in eval case 97 on Haiku and Sonnet, and 104 on Haiku: the field added straight after the read-back,
-        // the catalogue put to the user only when promotion asked for it.
+        // The field must not be added straight after the read-back, with the catalogue put to the user only when
+        // promotion asks for it.
         facts.startFrom = Map.of("choice", ExistingTranslations.EXISTING, "pipeline", EXISTING);
         copied("translation");
         // Not read back yet: the read-back's own gate says so, not this one.
@@ -391,8 +389,8 @@ class TestBuildPlanStartFromExisting {
 
     @Test
     void aHandWrittenTranslationDescribedInPlaceIsStillHandWritten() {
-        // Decided by the user 2026-12-08: its XSLT keeps the mapping read back from it, which the start question
-        // still tells as hand-written; the copy guard tells it the same.
+        // Its XSLT keeps the mapping read back from it, which the start question still tells as hand-written; the copy
+        // guard tells it the same.
         facts.existing = EXISTING;
         facts.stages = Map.of("prod-ev", "translation");
         facts.keptXslt = "prod-x";
@@ -409,9 +407,9 @@ class TestBuildPlanStartFromExisting {
 
     @Test
     void aTranslationTheToolsWroteAsCodeKeepingNoMappingIsReadBackAsHandWritten() {
-        // Its XSLT written by onboard, or save_xslt with code: tagged as generated (the start question tells it as
-        // the tools'), keeping no mapping it was generated from. A new version of it is read back as an existing
-        // pipeline's, its TypeIds kept (the e2e suite showed 'Logon' refused as not Verb-Object, 2026-12-12).
+        // Its XSLT written by onboard, or save_xslt with code: tagged as generated (the start question tells it as the
+        // tools'), keeping no mapping it was generated from. A new version of it is read back as an existing
+        // pipeline's, its TypeIds kept (e.g. 'Logon' is not refused as not Verb-Object).
         facts.existing = EXISTING;
         facts.stages = Map.of("prod-ev", "translation");
         facts.translationBuiltByTools = true;

@@ -66,8 +66,8 @@ public class EventVersions {
     static final String VARIANT_QUESTION = "Which Events schema should the translation write: event-logging, or the "
                                            + "environment's own fork?";
     private static final Pattern SYSTEM_ID_VERSION = Pattern.compile("-v(\\d+(?:\\.\\d+)*)\\.xsd");
-    /// Seen: an agent took the nearest 3.x to a missing 3.5.2 (3.4.2) where 4.1.0 was installed, as if namespace
-    /// event-logging:3 bound it to 3.x.
+    /// So an agent doesn't take the nearest 3.x to a missing 3.5.2 (3.4.2) where 4.1.0 is installed, as if
+    /// namespace event-logging:3 bound it to 3.x.
     static final String ONE_NAMESPACE = "Every version, 4.x as much as 3.x, writes namespace event-logging:3: the "
                                         + "namespace doesn't limit the choice to 3.x.";
     /// Why a version held in more than one XML schema document is a question.
@@ -381,8 +381,8 @@ public class EventVersions {
         return chosen(context, build).orElseGet(() -> eventVersions().getFirst());
     }
 
-    /// For the agent, where the version was settled without it. Seen in Ask Stroom AI: the user picked 4.1.0 in
-    /// the draft's form, and the agent, told only schema_version 4.1.0, asked them again with it as the one option.
+    /// For the agent, where the version was settled without it: otherwise, with the user having picked 4.1.0 in the
+    /// draft's form, the agent, told only schema_version 4.1.0, asks them again with it as the one option.
     ///
     /// @param context The call's context.
     /// @param build   The build the call names, or null.
@@ -547,7 +547,7 @@ public class EventVersions {
     /// one the environment's translations already write ([EventsTargetInference]), else event-logging:3 where this
     /// Stroom holds no fork, else the user's pick. The version: the one given, else the only one the variant holds,
     /// else the user's pick. Never a version the variant doesn't hold. Where this Stroom holds an event-logging
-    /// version in more than one XML schema document (seen: imported twice, with different UUIDs), the user is also
+    /// version in more than one XML schema document (e.g. imported twice, with different UUIDs), the user is also
     /// asked which document, unless they chose one for the build already, or the call gives its UUID.
     ///
     /// @param call          The call, whose id tells its forms apart.
@@ -578,9 +578,9 @@ public class EventVersions {
                 return Target.of(version);
             }
             if (EventsNamespaces.isStandard(given) || !heldSchemas.forksIn(given).isEmpty()) {
-                // The variant alone. Seen in testing: the agent passed the namespace on every call, as the variant
-                // question's hint told it, and the user was asked for the version again each time. The version
-                // already chosen for the build in that variant stands; only a different variant asks again.
+                // The variant alone. The agent may pass the namespace on every call, as the variant question's hint
+                // tells it, and the user must not be asked for the version again each time. The version already chosen
+                // for the build in that variant stands; only a different variant asks again.
                 final Optional<Target> earlier = earlierChoice(call, context, build, given, versions);
                 if (earlier.isPresent()) {
                     return earlier.get();
@@ -951,8 +951,8 @@ public class EventVersions {
     }
 
     // Forks' documents newest version first, as event-logging's versions are offered, so a form's first (default)
-    // option is the newest. Seen: a fork's versions offered oldest first (by system id, as text), its oldest
-    // selected.
+    // option is the newest. Sorted by system id as text, a fork's versions would be offered oldest first, its
+    // oldest selected.
     private List<XmlSchemaDoc> newestFirst(final List<XmlSchemaDoc> forks) {
         final List<String> versions = HeldSchemas.newestFirst(forks.stream()
                 .map(this::forkVersion)
@@ -1070,9 +1070,8 @@ public class EventVersions {
 
     // A document as the user is shown it: where it is, its UUID and its schema group.
     // Asks the user to choose: in Stroom AI's chat, what tells the options apart shown right above the form and the
-    // options short (decided by the user 2026-12-17: form wording short, supporting detail in the chat before the
-    // form); elsewhere, or where two short labels would be the same, the long labels. A short label answered is
-    // given back as its long one.
+    // options short (form wording short, supporting detail in the chat before the form); elsewhere, or where two short
+    // labels would be the same, the long labels. A short label answered is given back as its long one.
     @SuppressWarnings("checkstyle:ParameterNumber")
     private Optional<String> chooseShown(final ToolCall call,
                                          final ToolCallContext context,

@@ -432,7 +432,7 @@ final class SkillChecks {
     }
 
     // A skill's steps naming a timeline's view, lanes, table, file or column by the name it had before the levels were
-    // renamed (themes, tasks, activities and events: the user, 2026-11-29): still read, but pointed at the new name.
+    // renamed (themes, tasks, activities and events): still read, but pointed at the new name.
     private static void oldTimelineNames(final Skill skill, final List<Finding> findings) {
         for (final SkillDoc.Step step : skill.steps()) {
             final Set<TimelineOldNames.Renamed> renamed = new LinkedHashSet<>();

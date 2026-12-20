@@ -219,8 +219,8 @@ public class StreamSummaries {
         if (!unread.isEmpty()) {
             result.put("unread", unread);
             if ("clean".equals(result.get("verdict"))) {
-                // Not clean: nothing is known of what it couldn't read (seen in testing: an Error stream still
-                // being written, unreadable until its task ended, summarised as clean).
+                // Not clean: nothing is known of what it couldn't read (e.g. an Error stream still being written,
+                // unreadable until its task ends, which must not be summarised as clean).
                 result.put("verdict", UNREAD);
                 result.put("hint", "Not every Error stream could be read (unread), so this doesn't say they are "
                                    + "clean. One still being written (its processing task running) can be read once "
@@ -239,8 +239,8 @@ public class StreamSummaries {
     /// @param errorStreamId An Error stream.
     /// @param max           The most markers to give.
     /// @return Up to `max` of its markers, in order: with more than that, its warnings and errors first, then its
-    /// INFO lines (seen in testing: a stream's first 1,000 markers were all INFO, a kept-Unknown line for each record,
-    /// and the one warning further in, a field no rule read, was never reported).
+    /// INFO lines (otherwise a stream's first 1,000 markers can all be INFO, a kept-Unknown line for each record, and
+    /// the one warning further in, a field no rule read, is never reported).
     /// @throws IOException      if it can't be read.
     /// @throws RuntimeException if it can't be opened, e.g. it has been deleted or the user may not view its feed.
     public List<ErrorTriage.Marker> errorMarkers(final long errorStreamId, final int max) throws IOException {
@@ -256,7 +256,7 @@ public class StreamSummaries {
     /// @param max    The most to keep.
     /// @return All of them if no more than `max`, else warnings and errors first, then the first line of each kind of
     /// message (its numbers aside), then the rest, kept in order: every kind is reported however many lines another
-    /// kind has (seen in testing: 1,000 kept-Unknown lines hid the one saying a field was read by no rule).
+    /// kind has (otherwise 1,000 kept-Unknown lines can hide the one saying a field was read by no rule).
     static List<StoredError> firstMarkers(final List<StoredError> stored, final int max) {
         if (stored.size() <= max) {
             return stored;
@@ -295,9 +295,9 @@ public class StreamSummaries {
     // --------------------------------------------------------------------------------
 
     // Up to `want` of a stream's records: all of them where it holds no more, else a block at its head and the rest
-    // spread over what follows (RecordPicks). Seen in testing: the first 2,000 of 6,000 events were mostly one kind,
-    // and "no Unknown events" was taken from them for the whole stream; then, read spread alone, a byte count only
-    // events early in their stream had was in none of those read.
+    // spread over what follows (RecordPicks). Read from the head alone, the first 2,000 of 6,000 events may be mostly
+    // one kind, and "no Unknown events" taken from them for the whole stream; read spread alone, a byte count only
+    // events early in their stream have may be in none of those read.
     private List<String> spreadRecords(final long streamId, final int want) {
         final StreamReader.Records first = streamReader.readRecords(streamId, 0, 1, null, EVENTS_BUDGET);
         final long total = NullSafe.getOrElse(first.first(), StreamReader.Fetched::totalItems, 0L);
@@ -482,8 +482,8 @@ public class StreamSummaries {
             // Only where there is any: the profile of Events without nested Data is as it was.
             result.put(NestedData.SUMMARY_KEY, nestedShares);
         }
-        // For documenting a field only some kinds of event have under each of them (seen in testing: source.ip,
-        // from EventSource, in 40% of the events, which could be put under no event type).
+        // For documenting a field only some kinds of event have under each of them (e.g. source.ip, from EventSource,
+        // in 40% of the events, which could otherwise be put under no event type).
         final Map<String, Map<String, Double>> actionShares = new LinkedHashMap<>();
         if (count > 0) {
             final int events = count;
@@ -494,8 +494,8 @@ public class StreamSummaries {
             });
         }
         result.put(POPULATION_BY_ACTION, actionShares);
-        // Which TypeIds each action element's events have, most first (seen: an index's section per action element
-        // said nothing of which kinds of event, by TypeId, it was).
+        // Which TypeIds each action element's events have, most first (without them, an index's section per action
+        // element says nothing of which kinds of event, by TypeId, it holds).
         final Map<String, Map<String, Double>> typeIdShares = new LinkedHashMap<>();
         if (count > 0) {
             final int events = count;

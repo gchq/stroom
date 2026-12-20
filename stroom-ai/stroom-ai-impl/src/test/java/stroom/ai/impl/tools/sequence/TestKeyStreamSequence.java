@@ -258,7 +258,7 @@ class TestKeyStreamSequence {
 
     @Test
     void aMessageSentInsteadOfAnsweringTheJoinsQuestionRunsNothingAndIsReplied() {
-        // Not "the user chose not to run the join": they sent a message (seen in chat 197 for another tool's form).
+        // Not "the user chose not to run the join": they sent a message.
         downloadsThenCopies(9_000, 9_000);
         config = config(1, 10, 1_000_000L, 20_000L);
 

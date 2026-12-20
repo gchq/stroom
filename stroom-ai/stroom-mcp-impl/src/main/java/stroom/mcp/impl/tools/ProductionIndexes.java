@@ -48,15 +48,14 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
 
-/// Which Elasticsearch index names are production's, decided by the name on the cluster, not by where an Elastic
-/// Index doc lives: a name that a pipeline outside the build writes to, or that an Elastic Index doc outside the
-/// build names, is production's (an index name's `{variables}` taken as any value). A template pipeline claims
-/// nothing (it writes nothing itself); a build's working copy or new version is also claimed by its original's own
-/// index name, inherited from a template or not. A build never processes into
-/// such an index, and the tools never put one up for dropping. Seen in a user's test: a promoted feed's indexing
-/// pipeline was copied into a build under the same names, the build's own Elastic Index doc for that name made the
-/// index count as the build's, and the user was asked to drop the production index before indexing the sample (and
-/// did). Only read: nothing in Elasticsearch is changed.
+/// Which Elasticsearch index names are production's, decided by the name on the cluster, not by where an Elastic Index
+/// doc lives: a name that a pipeline outside the build writes to, or that an Elastic Index doc outside the build names,
+/// is production's (an index name's `{variables}` taken as any value). A template pipeline claims nothing (it writes
+/// nothing itself); a build's working copy or new version is also claimed by its original's own index name, inherited
+/// from a template or not. A build never processes into such an index, and the tools never put one up for dropping.
+/// Otherwise, with a promoted feed's indexing pipeline copied into a build under the same names, the build's own
+/// Elastic Index doc for that name makes the index count as the build's, and the user is asked to drop the production
+/// index before indexing the sample. Only read: nothing in Elasticsearch is changed.
 ///
 /// A pipeline's name is taken with the variables filled in whose values are known for it ([IndexNameValues]): a
 /// `{feed}` its indexing XSLT writes as the feed's name is one name for each feed it processes (a production
@@ -479,7 +478,7 @@ class ProductionIndexes {
                             final Set<String> feeds) {
         String candidate = index;
         for (int i = 0; i < FREE_NAMES_TRIED; i++) {
-            // A version token of a feed's name the index name holds is the feed's (found in review, 2026-11-18).
+            // A version token of a feed's name the index name holds is the feed's.
             candidate = VersionNames.nextIndexName(candidate, feeds);
             final Map<String, Object> next = new LinkedHashMap<>(destination);
             next.put("index name", candidate);

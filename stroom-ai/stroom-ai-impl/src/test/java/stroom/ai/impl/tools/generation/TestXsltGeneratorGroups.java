@@ -71,9 +71,9 @@ class TestXsltGeneratorGroups extends XsltRuns {
 
     @Test
     void twoGroupsInOneElementEachReadTheirOwnItems() {
-        // Seen in chat 187: two groups in View with no `as`, each loop's `item` variable named alike; placed just in
-        // time, both were moved out of their loops to View's start, so each read the record (Folder/Id the record's
-        // Id, Folder/Path never written).
+        // Two groups in View with no `as`, each loop's `item` variable named alike; placed just in time, both must not
+        // be moved out of their loops to View's start, or each reads the record (Folder/Id the record's Id, Folder/Path
+        // never written).
         final TranslationMapping mapping = sendMapping("json", entry("""
                 {"path": "EventDetail/Send/Destination/User", "for_each": {"array": "recipients"},
                  "fields": [{"path": "Id", "field": "local"}, {"path": "Domain", "field": "domain"}]}"""), entry("""
@@ -324,8 +324,8 @@ class TestXsltGeneratorGroups extends XsltRuns {
 
     @Test
     void aDomainIsWrittenOnlyWhereTheValueHasOne() {
-        // Chat 211: a user's Id with no @ nor backslash was written whole as its Domain too (the domain
-        // transform's replace gives the value whole where its pattern doesn't match).
+        // A user's Id with no @ nor backslash must not be written whole as its Domain too (the domain transform's
+        // replace gives the value whole where its pattern doesn't match).
         final TranslationMapping mapping = sendMapping("data_splitter", entry("""
                 {"path": "EventDetail/Send/Source/User/Domain", "field": "sender", "transform": "domain"}"""), entry("""
                 {"path": "EventDetail/Send/Destination/User", "for_each": {"split": "recipients", "on": ","},
@@ -353,8 +353,8 @@ class TestXsltGeneratorGroups extends XsltRuns {
 
     @Test
     void aNestedFieldNoRuleReadsIsLoggedByItsPath() {
-        // Chat 211: a folder's items, in no Event, were never reported: only the record's own keys were checked,
-        // against every key name any template read (Id and Path read inside the folders' group, say).
+        // A folder's items, in no Event, must be reported: checking only the record's own keys, against every key name
+        // any template read (Id and Path read inside the folders' group, say), misses them.
         final TranslationMapping mapping = mapping(with("input", "json", "common", plus(BASE.subList(0, 4), entry("""
                 {"path": "EventSource/Device/HostName", "field": "host"}""")), "events", List.of(rule("view",
                 List.of(), List.of(entry("""
@@ -387,8 +387,8 @@ class TestXsltGeneratorGroups extends XsltRuns {
 
     @Test
     void aListInsideAnArraysItemsIsWrittenAsAGroupInsideItsDataGroup() {
-        // Chat 211: a folder's items were in no Event; drafted now as a group inside the folders' Data group, and
-        // read, so not reported.
+        // A folder's items in no Event are drafted as a group inside the folders' Data group, and read, so not
+        // reported.
         final TranslationMapping mapping = mapping(with("input", "json", "common", plus(BASE.subList(0, 4), entry("""
                 {"path": "EventSource/Device/HostName", "field": "host"}""")), "events", List.of(rule("view",
                 List.of(), List.of(entry("""

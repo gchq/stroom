@@ -56,7 +56,7 @@ class TestRecordSourceTypesTool {
 
     @Test
     void theTablesStatusIsLeftOutOnAFeedsFirstBuild() {
-        // Decided by the user 2026-12-18: the Status column was blank on a feed's first build.
+        // The Status column is left out on a feed's first build, rather than blank.
         final String table = RecordSourceTypesTool.table("F", "Workload", List.of(row("Exchange"), row("Teams")),
                 Map.of(), RecordSourceTypesTool.statuses(Map.of()));
 
@@ -68,7 +68,7 @@ class TestRecordSourceTypesTool {
 
     @Test
     void theTablesStatusSaysEachSourceTypesEarlierDecision() {
-        // Decided by the user 2026-12-18: where any source type has an earlier decision, every row says its own.
+        // Where any source type has an earlier decision, every row says its own.
         final Map<String, Object> before = new LinkedHashMap<>();
         before.put("rows", List.of(
                 Map.of("name", "Exchange", "status", SourceTypeRegistry.TRANSLATED, "group", "Mail"),
@@ -97,7 +97,7 @@ class TestRecordSourceTypesTool {
 
     @Test
     void theTablesFormatsGiveTheRecordsOwnFormatWhereTheyHaveNoMessageField() {
-        // Decided by the user 2026-12-18: every row said "no message field" for JSON records with no message.
+        // Not every row saying "no message field" for JSON records with no message.
         final Map<String, Map<String, Object>> profiles = Map.of(
                 "Exchange", Map.of("records_read", 5, "formats", Map.of("no message field", 5),
                         "record_format", "json lines"),
@@ -122,7 +122,7 @@ class TestRecordSourceTypesTool {
 
     @Test
     void aGroupOfSourceTypesInDifferentEnvelopeFormatsIsWarnedOf() {
-        // Decided 2026-12-04: a format per source type; one pipeline parses one envelope.
+        // A format per source type; one pipeline parses one envelope.
         final Map<String, Map<String, Object>> profiles = Map.of(
                 "sap:audit", Map.of(SourceTypeProfiles.ENVELOPE, "delimited"),
                 "app:json", Map.of(SourceTypeProfiles.ENVELOPE, "json array"),
@@ -139,7 +139,7 @@ class TestRecordSourceTypesTool {
 
     @Test
     void aGroupOfLineEnvelopesIsNotWarnedOfAsOneDataSplitterReadsThem() {
-        // Decided 2026-12-04: structured events in a mixed feed are one a line, so one Data Splitter carries
+        // Structured events in a mixed feed are one a line, so one Data Splitter carries
         // delimited lines, text lines and one-line JSON or XML alike.
         final Map<String, Map<String, Object>> profiles = Map.of(
                 "sap:audit", Map.of(SourceTypeProfiles.ENVELOPE, "delimited"),
@@ -262,7 +262,7 @@ class TestRecordSourceTypesTool {
         assertThat(removed).as("%s", removed).doesNotContainKey("error");
         assertThat(rows().stream().map(row -> row.get("name")).toList()).containsExactly("PegaIntegration",
                 "PegaDB");
-        // The change shown first, its form one short plain line (decided by the user 2026-12-17).
+        // The change shown first, its form one short plain line.
         assertThat(user.seen()).anySatisfy(message -> assertThat(message).contains("PegaSecurityEvent"));
         assertThat(user.shown()).allSatisfy(message -> assertThat(message).doesNotContain("**").doesNotContain("| "));
     }
@@ -290,7 +290,7 @@ class TestRecordSourceTypesTool {
 
     @Test
     void aScopeOfManySourceTypesIsOneFormWithinWhatAFormHolds() {
-        // Seen in a real run: 65 source types, a yes/no field each, too many for a form, so it was never shown.
+        // 65 source types, a yes/no field each, too many for a form, so it would never be shown.
         parked(65, "Source type ");
         final GroupUser user = new GroupUser(List.of("Source type 3", "Source type 64"), "Many");
 
@@ -304,9 +304,8 @@ class TestRecordSourceTypesTool {
 
     @Test
     void theScopeSaidInTheChatIsTakenOnceItsFormCouldntBeShown() {
-        // Seen in a real run: the scope form couldn't be shown, the agent was told to ask in the chat and pass
-        // scope=, and the scope it passed was refused (the client shows forms), so the form was asked again, for
-        // ever.
+        // The scope form couldn't be shown, the agent was told to ask in the chat and pass scope=, and the scope it
+        // passed must not be refused (the client shows forms), or the form is asked again, for ever.
         final String prefix = "A source type with a name long enough to make its form too large to show, number ";
         parked(300, prefix);
         final GroupUser user = new GroupUser(List.of(), "Any");
@@ -326,8 +325,8 @@ class TestRecordSourceTypesTool {
 
     @Test
     void aQuestionTypedInThePatternsFormIsNotTakenForUsingThePatterns() {
-        // Seen in testing: a question typed in a form's own-words box was matched as an answer by the words it
-        // happened to hold ("pattern", "item", "use", "one"...), so the user's question was taken for their answer.
+        // A question typed in a form's own-words box must not be matched as an answer by the words it happens to hold
+        // ("pattern", "item", "use", "one"...), taking the user's question for their answer.
         patternValues();
         final String question = "which pattern would match the SOAP events?";
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", question));
@@ -343,8 +342,8 @@ class TestRecordSourceTypesTool {
 
     @Test
     void inTheChatTheRowsProposedAreShownAboveAShortForm() {
-        // Decided by the user 2026-12-17: form wording short, the rows in the chat before the form (the 2026-12-17
-        // audit: numbered rows in the form repeating the chat's table).
+        // Form wording short, the rows in the chat before the form (not numbered rows in the form repeating the chat's
+        // table).
         patternValues();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", RecordSourceTypesTool.USE_PATTERNS))
                 .showingTables();
@@ -421,7 +420,7 @@ class TestRecordSourceTypesTool {
 
     @Test
     void manyPatternsAreAskedInAFormWithinWhatAFormHolds() {
-        // Seen in a real run: a line a pattern in the form's message, past what a message holds.
+        // Not a line a pattern in the form's message, past what a message holds.
         final Map<String, Object> values = new LinkedHashMap<>();
         for (int i = 1; i <= 65; i++) {
             values.put("/var/log/application" + i + "/audit.log", Map.of("records", 100 + i));
@@ -432,7 +431,7 @@ class TestRecordSourceTypesTool {
 
         final Map<String, Object> result = once(user.context(), Map.of());
 
-        // The patterns shown first, the form short (decided by the user 2026-12-17).
+        // The patterns shown first, the form short.
         assertThat(user.intros()).as("the patterns form is shown").singleElement().asString()
                 .contains("65 source types are proposed (listed above)");
         assertThat(user.tablesShownFirst()).singleElement().asString().contains("application65");
@@ -442,7 +441,7 @@ class TestRecordSourceTypesTool {
 
     @Test
     void aScopeTheAgentGivesDoesNotSkipTheFormWhereOneCanBeShown() {
-        // Seen in an eval: scope=["OneDrive"] passed with forms available wrote the group unasked.
+        // scope=["OneDrive"] passed with forms available must not write the group unasked.
         final GroupUser user = new GroupUser(List.of("PegaIntegration", "PegaDB"), "PEGA back end");
 
         final Map<String, Object> result = called(user.context(), Map.of("group", "PEGA integration",
@@ -518,8 +517,8 @@ class TestRecordSourceTypesTool {
 
     @Test
     void aGroupNamedForTheFeedsSharedModulesIsRefused() {
-        // Probe 2026-12-01: a group called "common" or "helpers" made '<feed> common V1.0', read as a version of the
-        // feed's common module (decided by the user, 2026-12-01: refused, any case).
+        // A group called "common" or "helpers" would make '<feed> common V1.0', read as a version of the feed's common
+        // module: refused, any case.
         for (final String name : List.of("common", "Helpers")) {
             final GroupUser user = new GroupUser(List.of("PegaDB"), name);
 
@@ -555,8 +554,8 @@ class TestRecordSourceTypesTool {
 
     @Test
     void theScopeChosenInTheFormIsSaidToBeTheUsersSoTheAgentDoesNotAskAgain() {
-        // Seen in chat 181: the result said only "the scope recorded", and the agent took the user's form answer for
-        // a choice made without them, and asked again.
+        // Told only "the scope recorded", the agent may take the user's form answer for a choice made without them, and
+        // ask again.
         final GroupUser user = new GroupUser(List.of("PegaDB"), "PEGA back end");
 
         final Map<String, Object> result = called(user.context(), Map.of("group", "PEGA back end"));
@@ -568,8 +567,8 @@ class TestRecordSourceTypesTool {
 
     @Test
     void whatTheUserChoseOtherwiseThanSuggestedIsSaidFirstAndKeptInAnOutline() {
-        // Seen in chat 183: the agent suggested group 'Azure Audit' with all its source types, the user picked two
-        // and renamed the group; told chosen_by and a hint, the agent said it saw no form and asked again.
+        // The agent suggested group 'Azure Audit' with all its source types, the user picked two and renamed the group;
+        // told chosen_by and a hint, the agent must not say it saw no form and ask again.
         final GroupUser user = new GroupUser(List.of("PegaDB"), "PEGA back end");
 
         final Map<String, Object> result = called(user.context(), Map.of("group", "PEGA all", "scope",
@@ -721,8 +720,8 @@ class TestRecordSourceTypesTool {
         assertThat(written.getLast()).contains("∈ Directory Services", "an item of the value read as a list");
         assertThat(SourceTypeRegistry.rows(SourceTypeRegistry.read(written.getLast()))).contains(
                 new SourceTypeRows.Row("Directory", SourceTypeRows.MEMBER, "Directory Services", ","));
-        // The reply's rows say each match as the table and the registry do. Seen (eval 59): a list-member row given
-        // back to the agent as '= Active Directory Domain Services', a value it isn't.
+        // The reply's rows say each match as the table and the registry do: a list-member row is not given back to the
+        // agent as '= Active Directory Domain Services', a value it isn't.
         assertThat(JsonValues.maps(result.get("rows")))
                 .extracting(row -> row.get("name") + " " + row.get("match"))
                 .contains("Directory ∈ Directory Services", "PegaDB = PegaDB")
@@ -764,8 +763,8 @@ class TestRecordSourceTypesTool {
 
     @Test
     void theRowsAndScopeOfAnotherSourceTypeFieldAreReplacedAndSaid() {
-        // Decided by the user (2026-12-07; seen in external testing): the source type field switched, the registry's
-        // rows and scope of the old field were kept, its group chosen again, its rows offered as source types.
+        // The source type field switched: the registry's rows and scope of the old field must not be kept, its group
+        // chosen again, its rows offered as source types.
         scoped("PEGA back end", List.of("PegaIntegration", "PegaDB"));
         final Map<String, Object> counted = new LinkedHashMap<>();
         List.of("PEGA", "SECURITYEVENT", "CATALINA").forEach(value -> counted.put(value, Map.of("records", 100)));
@@ -804,7 +803,7 @@ class TestRecordSourceTypesTool {
 
     @Test
     void aSettingsOnlyCallOnceTheScopeIsRecordedAsksNeitherTheTableNorTheScopeForm() {
-        // Seen in chat 178: a call after the scope was recorded asked the whole scope form.
+        // A call after the scope was recorded must not ask the whole scope form.
         scoped("PEGA back end", List.of("PegaIntegration", "PegaDB"));
         final GroupUser user = new GroupUser(List.of("PegaDB"), "Other");
 
@@ -830,8 +829,8 @@ class TestRecordSourceTypesTool {
 
     @Test
     void aSettingsCallGivingOnlyTheScopesRowsKeepsTheParkedRowsItLeavesOut() {
-        // Seen in chat 182: rows=[the group's two rows] with system_names dropped the feed's three other parked
-        // source types from the registry, and showed the table and the scope form again.
+        // rows=[the group's two rows] with system_names must not drop the feed's three other parked source types from
+        // the registry, nor show the table and the scope form again.
         scoped("PEGA back end", List.of("PegaDB"));
         final GroupUser user = new GroupUser(List.of("PegaDB"), "Other");
 
@@ -849,8 +848,8 @@ class TestRecordSourceTypesTool {
 
     @Test
     void theToolTakesNoSystemNameNorEnvironmentTheyAreTheDraftFormsToAsk() {
-        // Decided by the user 2026-12-13: System/Name and System/Environment are asked once, in the draft's
-        // EventSource form; arguments here invited the agent to collect them a second time.
+        // System/Name and System/Environment are asked once, in the draft's EventSource form; arguments here would
+        // invite the agent to collect them a second time.
         assertThat(tool.definition().parameters().properties())
                 .doesNotContainKeys("system_name", "system_names", "environment");
         assertThat(tool.definition().description()).doesNotContain("system_name", "environment");
@@ -911,8 +910,8 @@ class TestRecordSourceTypesTool {
 
     @Test
     void inStroomsChatTheChatShowsTheTable() {
-        // Seen in chat 220: the chat drew no table, and the scope form spoke of "the table shown in the chat". The
-        // chat shows a review's table itself; any other client's agent is told to.
+        // Where the chat draws no table, the scope form must not speak of "the table shown in the chat". The chat shows
+        // a review's table itself; any other client's agent is told to.
         replayed(List.of("Alpha", "Bravo"));
         final GroupUser user = new GroupUser(List.of("Bravo"), "Messaging");
         final ToolCallContext chat = ToolCallContext.builder(ToolSession.chat(1))
@@ -931,9 +930,8 @@ class TestRecordSourceTypesTool {
 
     @Test
     void theReviewsHintSaysItsCheckboxFormIsTheOnlyAsk() {
-        // Seen in chat 238: told "Suggest; don't choose for them.", the agent asked the user itself first (buttons,
-        // "All five" or "Only SharePoint"), then the scope form asked again. Decided by the user 2026-12-17: the
-        // hint says the form, a checkbox list, asks them.
+        // Told "Suggest; don't choose for them.", the agent asked the user itself first (buttons, "All five" or "Only
+        // SharePoint"), then the scope form asked again. The hint says the form, a checkbox list, asks them.
         replayed(List.of("Alpha", "Bravo"));
         final GroupUser user = new GroupUser(List.of("Bravo"), "Messaging");
 
@@ -946,8 +944,8 @@ class TestRecordSourceTypesTool {
 
     @Test
     void theScopeFormIsAskedOnceThroughTheCallsOfChats178And182() {
-        // Seen in chats 178 and 182: the scope form answered, then asked again with the identical answer when the
-        // agent called again (the rows given whole, or only the group's), with and without reviewed=.
+        // The scope form answered must not be asked again with the identical answer when the agent calls again (the
+        // rows given whole, or only the group's), with and without reviewed=.
         replayed(List.of("Alpha", "Bravo", "Charlie", "Delta", "Echo"));
         final GroupUser user = new GroupUser(List.of("Bravo", "Delta"), "Messaging");
         final List<String> all = List.of("Alpha = Alpha", "Bravo = Bravo", "Charlie = Charlie", "Delta = Delta",
@@ -1044,7 +1042,7 @@ class TestRecordSourceTypesTool {
 
     @Test
     void anotherGroupNameOnceTheScopeIsRecordedIsARenameTheUserConfirms() {
-        // Seen in chat 178: a typo fixed in the group's name asked the whole scope form again.
+        // A typo fixed in the group's name must not ask the whole scope form again.
         scoped("PEGA bak end", List.of("PegaIntegration", "PegaDB"));
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
 
@@ -1265,9 +1263,9 @@ class TestRecordSourceTypesTool {
 
     @Test
     void aCallNamingAnExistingGroupChangesItWhereNoSourceTypeIsLeftToOffer() {
-        // Regression (eval case 112): every row translated in 'Platform', forms available, and a drop of one of the
-        // group's source types was answered needs_user ("No form can be shown"), five times, as no form had
-        // anything to offer. Decided by the user (2026-12-15): act on the call.
+        // Regression: every row translated in 'Platform', forms available, and a drop of one of the group's source
+        // types was answered needs_user ("No form can be shown"), again and again, as no form had anything to offer.
+        // The call is acted on.
         translatedIn("Platform", List.of("SECURITY", "APPLICATION", "ALERT", "CATALINA"));
         final GroupUser user = new GroupUser(List.of(), "");
 
@@ -1326,9 +1324,9 @@ class TestRecordSourceTypesTool {
 
     @Test
     void aSourceTypeTheUserTicksInTheScopeFormIsNotDroppedByTheSameCall() {
-        // Regression (eval case 112, Haiku round 2): the agent dropped CATALINA itself in the call that put the
-        // scope form, the user ticked CATALINA for group 'Platform', and the registry dropped it, told "the user
-        // chose ... CATALINA" and "group 'Platform' holds" the other four in one result. The form's answer stands.
+        // Regression: the agent dropped CATALINA itself in the call that put the scope form, the user ticked CATALINA
+        // for group 'Platform', and the registry dropped it, told "the user chose ... CATALINA" and "group 'Platform'
+        // holds" the other four in one result. The form's answer stands.
         parked(3, "Appender ");
         final GroupUser user = new GroupUser(List.of("Appender 1", "Appender 2", "Appender 3"), "");
 
@@ -1424,8 +1422,7 @@ class TestRecordSourceTypesTool {
         surveyed("file_path", values);
     }
 
-    // Decided by the user (2026-12-04): the source types are listed from the census of the whole sample, once it is
-    // complete; rare ones flagged.
+    // The source types are listed from the census of the whole sample, once it is complete; rare ones flagged.
     @Test
     void theSourceTypesAreListedFromTheCompleteCensusRareOnesFlagged() {
         // The survey's own counts: a first look at the newest streams, which never met SharePoint.
@@ -1446,7 +1443,7 @@ class TestRecordSourceTypesTool {
                 "| SharePoint |", "(3 in 1 stream(s) of the sample; RARE)");
         assertThat(JsonValues.strings(shown.get("rare_source_types"))).containsExactly("SharePoint");
         assertThat(String.valueOf(shown.get("hint"))).contains("Point out the rare source types (SharePoint)");
-        // What each row's profile rests on (decided by the user, 2026-12-04): Exchange profiled from the survey's
+        // What each row's profile rests on: Exchange profiled from the survey's
         // first look, SharePoint not at all, and the values past the most profiled said.
         assertThat(String.valueOf(shown.get("table"))).contains("profiled from 100 of 900 records",
                 "- (not profiled)", "Not profiled: 2 more value(s)");

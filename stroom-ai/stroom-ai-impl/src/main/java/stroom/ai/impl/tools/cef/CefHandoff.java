@@ -35,9 +35,9 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// The intermediate form a CEF forwarder of two stages hands its CEF lines on in (decided with the user,
-/// 2026-11-25): its own XSLT (the flattener) writes each Event's CEF line into it, and a shared XSLT the pipeline
-/// inherits from its template turns that into kafka-records:1 for the Kafka producer, the topic set there, once.
+/// The intermediate form a CEF forwarder of two stages hands its CEF lines on in: its own XSLT (the flattener) writes
+/// each Event's CEF line into it, and a shared XSLT the pipeline inherits from its template turns that into
+/// kafka-records:1 for the Kafka producer, the topic set there, once.
 ///
 /// The form is read from the shared XSLT itself, never assumed: from its templates' match patterns, the paths it
 /// selects and the values it takes (e.g. it matches `data[@name='x']` and takes `@value`), as candidates

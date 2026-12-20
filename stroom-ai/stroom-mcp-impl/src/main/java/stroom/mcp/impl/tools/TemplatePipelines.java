@@ -139,7 +139,7 @@ class TemplatePipelines {
                                       final String pipelineUuid,
                                       final List<String> nominated) {
         // The rules the user chose for a build of several feeds whose folders' AGENTS docs conflict on them
-        // (compare_feeds, decided by the user 2026-11-25), else the docs where the pipeline is.
+        // (compare_feeds), else the docs where the pipeline is.
         final ComponentRules rules = chosenComponents(pipelineUuid).orElseGet(() -> instructions.componentsRuled(
                 context.session(), new DocRef(PipelineDoc.TYPE, pipelineUuid)));
         final Set<String> include = new LinkedHashSet<>(nominated);

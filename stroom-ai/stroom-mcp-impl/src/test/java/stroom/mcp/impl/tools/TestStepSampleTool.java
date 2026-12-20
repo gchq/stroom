@@ -53,7 +53,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 
-/// step_sample: each case was seen in testing, as its comment says.
+/// step_sample: each case guards against the failure its comment describes.
 class TestStepSampleTool {
 
     private static final String NO_EVENT = "No record produced an Event";
@@ -64,8 +64,7 @@ class TestStepSampleTool {
 
     @Test
     void aStreamIdGivenForStreamIdsIsReadAsAListOfOneThroughTheGuard() {
-        // Seen in the Azure onboarding notes: stream_id given, refused for no stream_ids. Every call goes through
-        // the guard, in the chat and over /mcp.
+        // stream_id given, refused for no stream_ids. Every call goes through the guard, in the chat and over /mcp.
         world.stepper = (stream, at) -> at.getRecordIndex() == 0
                 ? SteppingWorld.step(stream, 0, 0, AN_EVENT)
                 : null;
@@ -84,8 +83,7 @@ class TestStepSampleTool {
 
     @Test
     void aBuildPipelineLackingItsSamplesReadersIsRefusedBeforeItIsStepped() {
-        // Seen in a SAP onboarding test (2026-12-11): stepped without the reader its splitter was built for, every
-        // record read as fused fields.
+        // Stepped without the reader its splitter was built for, every record would be read as fused fields.
         Mockito.when(world.plan.buildOf(any())).thenReturn(Optional.of("acme"));
         final PipelineWrites writes = Mockito.mock(PipelineWrites.class);
         Mockito.doThrow(new ToolRefusal("The build's sample separates its fields with a control character"))
@@ -102,9 +100,9 @@ class TestStepSampleTool {
 
     @Test
     void aStreamCutByTheCallsTimeIsSaidToCarryOnInItsKeptSession() {
-        // Seen 2026-12-03: "Call again: each call has its own time, so there is nothing for the user to do", when
-        // a call made again captured the stream from its start. The stream's stepping session is now kept for the
-        // call's session, and the hint says a call made again carries on in it.
+        // "Call again: each call has its own time, so there is nothing for the user to do" was said when a call made
+        // again captured the stream from its start. The stream's stepping session is now kept for the call's session,
+        // and the hint says a call made again carries on in it.
         world.stepper = (stream, at) -> {
             if (at.getRecordIndex() > 1) {
                 throw new ToolTimeoutException();
@@ -138,8 +136,8 @@ class TestStepSampleTool {
 
     @Test
     void aStreamIsWalkedInOneSessionWhichIsEnded() {
-        // Seen: a fresh session a step started a capture of the whole 52 MB stream for each of 500 steps, all at
-        // once.
+        // A fresh session a step would start a capture of the whole stream (e.g. 52 MB) for each of 500 steps, all
+        // at once.
         world.stepper = (stream, at) -> switch ((int) at.getRecordIndex()) {
             case 0 -> SteppingWorld.step(stream, 0, 0, "<Events>0</Events>");
             case 1 -> SteppingWorld.step(stream, 0, 1, "<Events>1</Events>", "bad TimeCreated");
@@ -162,8 +160,8 @@ class TestStepSampleTool {
 
     @Test
     void eventsWithNoEventInAnyRecordAreBlockingAndOneEventIsEnough() {
-        // Seen: XML fragments read with no namespace where the wrapper gives them records:2: every record came out
-        // as an empty Events, and stepping said clean.
+        // XML fragments read with no namespace where the wrapper gives them records:2 make every record come out
+        // as an empty Events, which stepping would otherwise call clean.
         world.records(2, EMPTY_EVENTS);
         final Map<String, Object> result = stepSample("{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
         assertThat(result.get("verdict")).isEqualTo("blocking");
@@ -182,8 +180,8 @@ class TestStepSampleTool {
 
     @Test
     void referenceDataWithNoReferenceInAnyRecordIsBlocking() {
-        // Seen: a directory's header read as a record (columns col1 ...), the key found nowhere: an empty
-        // referenceData, no Reference stream, and stepping said clean.
+        // A directory's header read as a record (columns col1 ...), the key found nowhere, gives an empty
+        // referenceData and no Reference stream, which stepping would otherwise call clean.
         world.records(2, "<referenceData xmlns=\"reference-data:2\" version=\"2.0.1\"/>");
 
         final Map<String, Object> result = stepSample("{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
@@ -212,8 +210,8 @@ class TestStepSampleTool {
 
     @Test
     void eventsNoSchemaFilterChecksBlockWhenTheyFailTheEventLoggingSchemaAndTheCheckIsSaid() {
-        // Decided 2026-11-25: a hand-written pipeline with no schema filter after its translation; stepping left its
-        // Events to check_events, and processing wrote them invalid.
+        // A hand-written pipeline with no schema filter after its translation: stepping would leave its Events to
+        // check_events, and processing write them invalid.
         world.eventsWithoutSchemaFilter();
         world.records(2, "<Events xmlns=\"event-logging:3\"><Event><Junk/></Event></Events>");
         world.eventsChecked(true);
@@ -231,8 +229,8 @@ class TestStepSampleTool {
 
     @Test
     void aTemplatesDecoratorThatDropsEveryEventIsBlockingAndNamed() {
-        // Found 2026-12-02: only the translation's output was judged, so a template's decoration step that dropped
-        // every Event stepped clean, its own errors at most a review (an inherited element's).
+        // If only the translation's output were judged, a template's decoration step that dropped every Event would
+        // step clean, its own errors at most a review (an inherited element's).
         world.withTemplateDecorator(true);
         world.stepper = (stream, at) -> at.getRecordIndex() < 2
                 ? SteppingWorld.decorated(stream, 0, at.getRecordIndex(), AN_EVENT, EMPTY_EVENTS)
@@ -365,8 +363,8 @@ class TestStepSampleTool {
 
     @Test
     void theJsonParsersCutIsBenignOnlyWhereTheUserChoseToCutLongValues() {
-        // Seen in user test chat 182: the user chose to cut long values, nothing kept it, and the parser's Warning
-        // kept every step from being clean, so the build could not be processed.
+        // The user chose to cut long values; if nothing kept it, the parser's Warning would keep every step from being
+        // clean, so the build could not be processed.
         world.stepper = (stream, at) -> at.getRecordIndex() < 2
                 ? SteppingWorld.stepWarned(stream, 0, at.getRecordIndex(), AN_EVENT, "jsonParser",
                 "String value truncated to length 10000, original length: 25486")
@@ -426,8 +424,8 @@ class TestStepSampleTool {
 
     @Test
     void moreRecordsThanTheLimitSaysTheLimitAndHowTheRestAreChecked() {
-        // Seen in production: max_records=1000 stepped 500, said only "the sample has more", and the agent called it
-        // again the same way: three more minutes for the same records.
+        // max_records=1000 stepped 500, said only "the sample has more", and the agent called it again the same way:
+        // three more minutes for the same records.
         world.records(4, AN_EVENT);
 
         final Map<String, Object> result = BuildToolCalls.json(new StepSampleTool(world.stepping(), 50, 3)
@@ -445,8 +443,8 @@ class TestStepSampleTool {
 
     @Test
     void steppingWaitsForTheReferenceDataAPipelineLooksUp() {
-        // Eval case 15 on Haiku: stepped before the directory was processed; Stroom kept "no reference data" for 10
-        // minutes, and every later step failed until the agent gave up on reference data.
+        // Stepped before the directory was processed, Stroom keeps "no reference data" for 10 minutes, and every later
+        // step fails until the agent gives up on reference data.
         world.reference("ACME-USERS");
         world.records(1, AN_EVENT);
         Mockito.when(world.streamReader.find(any(), anyInt(), anyBoolean())).thenReturn(new ResultPage<>(List.of(
@@ -465,8 +463,8 @@ class TestStepSampleTool {
 
     @Test
     void steppingRefusesAPipelineWithAPropertyStroomCantTake() {
-        // Seen: addRootObject given as "false" and written {'string': 'false'}; every step of the pipeline then
-        // outlasted Stroom's wait, on any stream.
+        // addRootObject given as "false" is written {'string': 'false'}; every step of the pipeline then
+        // outlasts Stroom's wait, on any stream.
         world.pipeline("p-2", "FortiOS-Events", null, new PipelineDataBuilder()
                 .addElement(new PipelineElement("jsonParser", "JSONParser"))
                 .addProperty(new PipelineProperty("jsonParser", "addRootObject", new PipelinePropertyValue("false"))));
@@ -489,7 +487,7 @@ class TestStepSampleTool {
 
     @Test
     void aJsonArrayReadWithTheRootMapIsOneRecordAndSaysSo() {
-        // Seen: four 755 KB arrays each stepped as one record of 985 events, every step outlasting Stroom's wait.
+        // E.g. four 755 KB arrays each stepped as one record of 985 events, every step outlasting Stroom's wait.
         world.pipeline("p-2", "JSON", null, new PipelineDataBuilder()
                 .addElement(new PipelineElement("jsonParser", "JSONParser"))
                 .addElement(new PipelineElement("translationFilter", "XSLTFilter")));
@@ -511,7 +509,7 @@ class TestStepSampleTool {
 
     @Test
     void stepSampleSaysWhenEachStreamStartsAndOnlyNowAndThenWhileSteppingIt() {
-        // Asked for by the user: not an update for each and every record stepped.
+        // Not an update for each and every record stepped.
         world.records(7, AN_EVENT);
 
         final Map<String, Object> result = stepSample("{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7, 8]}");
@@ -674,8 +672,8 @@ class TestStepSampleTool {
 
     @Test
     void recordsAGroupsPipelinePassesOverAreNotErrorsAndAreCountedBySourceType() {
-        // Seen in chat 177 (Azure audit, group M365 Messaging): 304 of 500 records "with errors", 238 of them only
-        // the group's pass-over line for SharePoint and other workloads; the agent had to explain them away.
+        // 304 of 500 records "with errors", 238 of them only the group's pass-over line for SharePoint and other
+        // workloads, leave the agent to explain them away.
         world.keepsAGroupMapping();
         world.stepper = (stream, at) -> switch ((int) at.getRecordIndex()) {
             case 0 -> SteppingWorld.stepFrom(stream, 0, 0, SteppingWorld.azureRecord("ExchangeOnline"), AN_EVENT);
@@ -699,7 +697,7 @@ class TestStepSampleTool {
     @Test
     void aGroupsPipelinePassingOverEveryRecordIsNotCleanButSaysWhy() {
         // Nothing the group translates was stepped: not the "no record produced an Event" of a namespace fault. An
-        // XSLT generated before 2026-11-15 logs a line of them, which still tells them with no group mapping kept.
+        // older generated XSLT logs a line of them, which still tells them with no group mapping kept.
         world.stepper = (stream, at) -> at.getRecordIndex() < 2
                 ? SteppingWorld.passedOverLogged(stream, 0, at.getRecordIndex(),
                 SteppingWorld.azureRecord("SharePoint"))
@@ -714,15 +712,15 @@ class TestStepSampleTool {
             // No group mapping kept: counted, the source type not told.
             assertThat(firstMessage(group)).contains(PassedOverRecords.NOT_TOLD + " 2");
         });
-        // No empty Events shown as the first record's output (seen in chat 238): said instead.
+        // No empty Events shown as the first record's output: said instead.
         assertThat(result.get("first_record_output")).isEqualTo("none: every record stepped was passed over, not "
                                                                 + "of the group's source types");
     }
 
     @Test
     void theFirstRecordOutputIsTheGroupsOwnFirstRecordNotOnePassedOver() {
-        // Seen in chat 238: the stream's first record was of a parked source type, so first_record_output showed the
-        // empty Events the group's XSLT writes for it (decided by the user 2026-12-17: the group's own first record).
+        // The stream's first record is of a parked source type, so first_record_output would show the empty Events the
+        // group's XSLT writes for it; the group's own first record is shown instead.
         world.keepsAGroupMapping();
         world.stepper = (stream, at) -> switch ((int) at.getRecordIndex()) {
             case 0 -> SteppingWorld.passedOver(stream, 0, 0, SteppingWorld.azureRecord("SharePoint"));
@@ -737,9 +735,8 @@ class TestStepSampleTool {
 
     @Test
     void anEventTypeFirstMetPastTheHeadOfTheStreamsIsStepped() {
-        // Seen in chat 182: the first 50 records of each stream were stepped, and nothing said whether each of the
-        // build's 7 event types was among them. Here Logoff-User is first met at record 5 of stream 8, past both
-        // heads of 2.
+        // If the first 50 records of each stream are stepped, nothing says whether each of the build's 7 event types
+        // was among them. Here Logoff-User is first met at record 5 of stream 8, past both heads of 2.
         world.keepsACatalogue("Logon-User", "Logoff-User");
         world.stepper = (stream, at) -> at.getRecordIndex() < 8
                 ? SteppingWorld.step(stream, 0, at.getRecordIndex(), SteppingWorld.eventOf(
@@ -767,8 +764,8 @@ class TestStepSampleTool {
 
     @Test
     void recordsAGroupsPipelinePassesOverDontUseUpTheHeadOfAStream() {
-        // Seen in chat 182: of the 100 records stepped (the first 50 of each stream), 57 were other source types'
-        // records, passed over; only 43 of the group's were stepped.
+        // Of the 100 records stepped (the first 50 of each stream), 57 could be other source types' records, passed
+        // over; only 43 of the group's stepped.
         world.keepsAGroupMapping();
         world.keepsACatalogue("Send-Message", "Join-Meeting");
         world.stepper = (stream, at) -> switch ((int) at.getRecordIndex()) {
@@ -799,9 +796,9 @@ class TestStepSampleTool {
 
     @Test
     void aGroupsRecordsPastTheHeadOfAStreamAreSteppedWithoutACatalogue() {
-        // Seen in eval case 136 (2026-12-01): an aggregated stream's parts, a source type a part, the group's in the
-        // later parts. With no catalogue the first 50 records of each stream were stepped, every one another
-        // source type's, and the verdict blocked "No record of the group's source types was stepped".
+        // An aggregated stream's parts, a source type a part, the group's in the later parts. With no catalogue the
+        // first 50 records of each stream would be stepped, every one another source type's, and the verdict blocked
+        // "No record of the group's source types was stepped".
         world.keepsAGroupMapping();
         world.stepper = (stream, at) -> at.getRecordIndex() < 6
                 ? SteppingWorld.passedOver(stream, 0, at.getRecordIndex(), SteppingWorld.azureRecord("SharePoint"))
@@ -943,9 +940,9 @@ class TestStepSampleTool {
 
     @Test
     void anEventTypesSurveyExampleIsSteppedWhereTheSearchDoesntReachIt() {
-        // Seen in a colleague's onboarding test of a large feed (2026-12-11): a rare event type the survey had found
-        // was never stepped within the limit, and the verdict was recorded clean all the same. Here Delete-File is
-        // record 700 of stream 8, far past the 10 records one call steps; the survey's example says where it is.
+        // In a large feed a rare event type the survey had found may never be stepped within the limit, and the verdict
+        // must not be recorded clean all the same. Here Delete-File is record 700 of stream 8, far past the 10 records
+        // one call steps; the survey's example says where it is.
         world.keepsACatalogue("Logon-User", "Delete-File");
         world.stepper = (stream, at) -> at.getRecordIndex() < 1000
                 ? SteppingWorld.step(stream, 0, at.getRecordIndex(), SteppingWorld.eventOf(
@@ -971,9 +968,9 @@ class TestStepSampleTool {
 
     @Test
     void anEventTypeWhoseSurveyExampleWritesAnotherTypeIdIsCoveredAndSaid() {
-        // Seen on the combined tip (2026-12-12): an existing feed's own pipeline writes TypeId 'login' for the
-        // catalogue's 'Authenticate-Login'; its example records were stepped, yet the verdict was partial. A record
-        // stepped went through the pipeline (its errors count in the verdict): covered, what it wrote said.
+        // An existing feed's own pipeline writes TypeId 'login' for the catalogue's 'Authenticate-Login'; its example
+        // records were stepped, yet the verdict would be partial. A record stepped went through the pipeline (its
+        // errors count in the verdict): covered, what it wrote said.
         world.keepsACatalogue("Logon-User", "Delete-File");
         world.records(5, SteppingWorld.eventOf("Logon-User"));
         final StepSampleTool tool = tool(2, 500);
@@ -1020,7 +1017,7 @@ class TestStepSampleTool {
 
     @Test
     void recordsPerStreamGivenStepsNoSurveyExampleAndNeverMakesThePartialVerdict() {
-        // Seen in TestE2eExistingFeed (2026-12-12): records_per_stream=2 asked for each stream's head alone.
+        // records_per_stream=2 asks for each stream's head alone.
         world.keepsACatalogue("Logon-User", "Delete-File");
         world.records(5, SteppingWorld.eventOf("Logon-User"));
         final StepSampleTool tool = tool(2, 500);
@@ -1059,8 +1056,8 @@ class TestStepSampleTool {
     @Test
     void aDeviceOfEmptyElementsInEveryRecordBlocksTheVerdict() {
         Mockito.when(world.plan.buildOf(any())).thenReturn(Optional.of("acme"));
-        // Seen in a colleague's onboarding test (2026-12-11): the schema requires a Device, so stepping caught one
-        // missing, but every record's Device held only empty elements, said first by check_events after processing.
+        // The schema requires a Device, so stepping catches one missing, but every record's Device may hold only empty
+        // elements, said first by check_events after processing.
         world.records(2, "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>2026-01-01T00:00:00.000Z"
                          + "</TimeCreated></EventTime><EventSource><System><Name>S</Name><Environment>P"
                          + "</Environment></System><Generator>g</Generator><Device><HostName/></Device>"
@@ -1076,8 +1073,8 @@ class TestStepSampleTool {
         assertThat(String.valueOf(groups(result).getFirst())).contains("the user's fallback goes with its source",
                 EventSourceForm.CHOICES_ARG, "field:<name>|<fallback>");
         Mockito.verify(world.buildRecords, Mockito.never()).recordPassed(any(), anyString(), any(), any());
-        // Nothing kept with the build for a save to ask from (decided by the user 2026-12-13: such a note went
-        // stale): the draft asks a fallback with its source.
+        // Nothing kept with the build for a save to ask from (such a note goes stale): the draft asks a fallback with
+        // its source.
         Mockito.verify(world.buildRecords, Mockito.never()).rememberDraftChoice(any(), anyString(), any());
     }
 

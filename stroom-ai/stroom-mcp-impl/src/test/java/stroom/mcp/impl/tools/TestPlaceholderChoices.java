@@ -43,7 +43,7 @@ class TestPlaceholderChoices {
 
     @Test
     void tooManyValuesForAFormAreAskedAboutTheMostCommonOneByOneAndTheRestTogether() {
-        // Seen: a sample of ~150 fields with dozens of stand-ins, whose form was declined as too large.
+        // A sample of ~150 fields with dozens of stand-ins, whose form would be declined as too large.
         final List<Placeholders.Found> found = found(25);
 
         final Map<String, Consent.Question> questions = PlaceholderChoices.questions(found, PlaceholderChoices.OPTIONS);

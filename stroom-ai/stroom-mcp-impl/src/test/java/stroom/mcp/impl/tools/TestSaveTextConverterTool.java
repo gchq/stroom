@@ -40,8 +40,8 @@ class TestSaveTextConverterTool {
     private static final String SPLITTER = DataSplitterSchema.ROOT
                                            + "<regex pattern=\"^(.*)$\"><data name=\"line\" value=\"$1\"/></regex>"
                                            + "</dataSplitter>";
-    // As seen in testing, written by hand for a space-delimited Citrix feed: the fields named with <entry>, which
-    // Stroom's parser ignores, and group on the regex, so its records had no fields.
+    // Written by hand for a space-delimited Citrix feed: the fields named with <entry>, which Stroom's parser ignores,
+    // and group on the regex, so its records had no fields.
     private static final String CITRIX = DataSplitterSchema.ROOT + "\n"
                                          + "  <regex pattern=\"^(\\S+) (\\S+) (.*)$\" group=\"0\">\n"
                                          + "    <entry>ReceiveTime</entry>\n"
@@ -80,7 +80,7 @@ class TestSaveTextConverterTool {
 
     @Test
     void jsonGivenAsTheCodeIsRefusedAsJsonNotAConverter() {
-        // From the chat 163 review: a spec given as code came back as "Content is not allowed in prolog".
+        // A spec given as code must not come back as "Content is not allowed in prolog".
         final Map<String, Object> refused = world.call(tool, Map.of("build", "acme-v1", "name", "Acme splitter",
                 "code", "  {\"patterns\": [{\"name\": \"syslog\", \"regex\": \"^(.*)$\"}]}"));
 

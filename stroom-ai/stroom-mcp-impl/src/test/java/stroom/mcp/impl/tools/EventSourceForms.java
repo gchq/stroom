@@ -22,9 +22,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
-/// The EventSource forms a test world was shown: one a group (System, Generator, Device), then the optional values'
-/// (decided by the user 2026-12-14). Told by their titles (`EventSource System`), which their messages don't repeat
-/// (decided by the user 2026-12-17), each labelled `<title>: <message>` ([TranslationWorld#labelled]).
+/// The EventSource forms a test world was shown: one a group (System, Generator, Device), then the optional values'.
+/// Told by their titles (`EventSource System`), which their messages don't repeat, each labelled `<title>: <message>`
+/// ([TranslationWorld#labelled]).
 final class EventSourceForms {
 
     /// How each EventSource form's title starts.

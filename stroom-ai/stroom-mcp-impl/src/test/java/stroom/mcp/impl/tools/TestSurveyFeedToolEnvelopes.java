@@ -57,9 +57,9 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
 /// survey_feed on a feed whose parts are of different envelope formats: a source writing JSON arrays and another
-/// writing delimited lines with a header (an SAP-like audit export) into one feed, each part a source's (decided by
-/// the user, 2026-12-04: a format per source type). Before, the survey decided one format and skipped every part of
-/// another ("reads as delimited, not json array; skipped"), so one source type was never seen.
+/// writing delimited lines with a header (an SAP-like audit export) into one feed, each part a source's (a format per
+/// source type). One format for the whole feed would skip every part of another ("reads as delimited, not json array;
+/// skipped"), so one source type would never be seen.
 class TestSurveyFeedToolEnvelopes {
 
     private static final String FEED = "MIXED-AUDIT";
@@ -157,7 +157,8 @@ class TestSurveyFeedToolEnvelopes {
 
     @Test
     void aJsonArrayCutByTheReadIsReadOnceAsItsWholeEventsNotItsHeadFirst() {
-        // Decided 2026-12-04: a 3 MB Splunk HEC array was read to its cut, then read again as its whole events.
+        // Otherwise a large array (e.g. a 3 MB Splunk HEC array) is read to its cut, then read again as its whole
+        // events.
         final String array = jsonArray(0, 400);
         for (long id = 1; id <= 8; id++) {
             partsOf(id, List.of(array));

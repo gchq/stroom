@@ -27,7 +27,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Stream meta a mapping reads that the sample streams don't carry. Seen: an existing feed's stream downloaded and
+/// Stream meta a mapping reads that the sample streams don't carry, e.g. an existing feed's stream downloaded and
 /// uploaded again through Stroom's UI as a plain file, its original headers (the system name its translation read)
 /// gone.
 class TestTranslationBuildsMeta {

@@ -216,7 +216,7 @@ class TestIndexSurveys {
 
     @Test
     void aSampleStroomIsStillLookingForIsCutShortAndSaysSo() {
-        // Seen: 38 s for any 100 documents of an index written mostly from outside Stroom, whose hits Stroom drops.
+        // e.g. 38 s for any 100 documents of an index written mostly from outside Stroom, whose hits Stroom drops.
         elastic("debug", "debug*", "@timestamp");
         fields(List.of("StreamId", "EventId", "@timestamp"));
         answer(probe -> new Found(List.of(Map.of("StreamId", "7", "EventId", "1", "@timestamp",
@@ -279,7 +279,7 @@ class TestIndexSurveys {
         final DocRef first = new DocRef(PipelineDoc.TYPE, "pa", "TWOPLANS-A - Indexing");
         final DocRef second = new DocRef(PipelineDoc.TYPE, "pb", "TWOPLANS-B - Indexing");
         final DocRef other = new DocRef(PipelineDoc.TYPE, "po", "OTHER - Indexing");
-        // The content index has only the first so far (seen: one saved two seconds before was missing).
+        // The content index has only the first so far (e.g. one saved two seconds before can be missing).
         Mockito.when(pipelineIndex.containing(PipelineDoc.TYPE, "u1")).thenReturn(List.of(first));
         Mockito.when(pipelineIndex.dependants(PipelineDoc.TYPE, index)).thenReturn(List.of(first, second, other));
         writing(first, luceneLayer(first, "u1"));

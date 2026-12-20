@@ -102,12 +102,11 @@ public final class RecordSplitter {
         return splitFor(text, maxRecords, truncated, null).chunk();
     }
 
-    /// Splits text into records as [#split(String, int, boolean)] does, but for text of lines read as an earlier
-    /// part's were: the line format and its profile detected there are used again where the first lines of this
-    /// text read the same way, rather than detected afresh over all of them (survey_feed reads many streams of one
-    /// feed, and seen in testing, 2026-12-03, detecting each stream's format took most of the time it spent reading
-    /// it). Where the text doesn't fit them, or is no text of lines, it is split as [#split(String, int, boolean)]
-    /// splits it.
+    /// Splits text into records as [#split(String, int, boolean)] does, but for text of lines read as an earlier part's
+    /// were: the line format and its profile detected there are used again where the first lines of this text read the
+    /// same way, rather than detected afresh over all of them (survey_feed reads many streams of one feed, and
+    /// detecting each stream's format would take most of the time it spends reading it). Where the text doesn't fit
+    /// them, or is no text of lines, it is split as [#split(String, int, boolean)] splits it.
     ///
     /// @param text       The start of one stream part.
     /// @param maxRecords The most records to return.
@@ -119,9 +118,9 @@ public final class RecordSplitter {
                                  final int maxRecords,
                                  final boolean truncated,
                                  final Detected known) {
-        // Read as Stroom's parsers read it (as the dry run does): the characters XML 1.0 doesn't allow taken out
-        // first. Seen: JSON lines holding a raw form feed and NUL inside a string failed to parse, and the survey
-        // called the feed unreadable, where Stroom processed it.
+        // Read as Stroom's parsers read it (as the dry run does): the characters XML 1.0 doesn't allow taken out first.
+        // Otherwise JSON lines holding a raw form feed and NUL inside a string fail to parse, and the survey calls the
+        // feed unreadable, where Stroom processes it.
         final String trimmed = ToolText.lstrip(StroomInput.asParsed(text), "﻿\r\n ");
         final String head = trimmed.isEmpty()
                 ? ""
@@ -135,9 +134,9 @@ public final class RecordSplitter {
                 // One object wrapping the records (CloudTrail's Records): its items are the records.
                 final List<Object> items = wrapped.getValue().subList(0, Math.min(maxRecords,
                         wrapped.getValue().size()));
-                // Each item's text as the stream holds it, not written again (stream-paths audit, 2026-11-30:
-                // written with ToolJson.dumps, non-ASCII was escaped, numbers re-spelt and repeated keys dropped, in
-                // fetch_events' records, scoped texts and survey examples).
+                // Each item's text as the stream holds it, not written again (written with ToolJson.dumps, non-ASCII
+                // would be escaped, numbers re-spelt and repeated keys dropped, in fetch_events' records, scoped texts
+                // and survey examples).
                 final List<String> raw = itemTexts(ToolText.rstrip(trimmed), wrapped.getKey());
                 final List<String> records = new ArrayList<>();
                 final List<Map<String, Object>> parsed = new ArrayList<>();
@@ -208,9 +207,9 @@ public final class RecordSplitter {
         return true;
     }
 
-    // Whether lines too few to profile surely are cells of an earlier part's headerless delimited lines: each holds
-    // its delimiter between as many cells. Seen 2026-12-04: a NUL-separated part of two records profiled as ','
-    // (its messages' commas), and its fields ran together.
+    // Whether lines too few to profile surely are cells of an earlier part's headerless delimited lines: each holds its
+    // delimiter between as many cells. Otherwise a NUL-separated part of two records profiles as ',' (its messages'
+    // commas), and its fields run together.
     private static boolean cellsAsKnown(final List<String> lines, final Detected known) {
         if (lines.isEmpty() || lines.size() >= SHORT_LINES || !DELIMITED.equals(known.format())
             || Boolean.TRUE.equals(known.info().get("has_header")) || known.info().get("header_directive") != null
@@ -387,10 +386,10 @@ public final class RecordSplitter {
         return new ArrayList<>(Collections.nCopies(size, null));
     }
 
-    // Lines of no one format: a record that is one whole JSON object gets its fields as its view, as a JSON line's,
-    // so it is signed by them and a kind field in it (a logger's name, say) tells its kinds apart; any other record
-    // has none. Seen in testing (2026-12-03): a feed of log4j text and JSON lines, every JSON line with as many keys
-    // signed as one masked text, its logger_name never a kind field.
+    // Lines of no one format: a record that is one whole JSON object gets its fields as its view, as a JSON line's, so
+    // it is signed by them and a kind field in it (a logger's name, say) tells its kinds apart; any other record has
+    // none. Otherwise, in a feed of log4j text and JSON lines, every JSON line with as many keys is signed as one
+    // masked text, its logger_name never a kind field.
     private static List<Map<String, Object>> jsonViews(final List<String> records) {
         final List<Map<String, Object>> parsed = new ArrayList<>(records.size());
         for (final String record : records) {
@@ -416,8 +415,8 @@ public final class RecordSplitter {
     }
 
     // Elements of a JSON array one at a time, stopping at the first that does not parse: said in the chunk's note,
-    // as a cut at the read limit or as JSON that isn't valid where it is (seen in user testing: a one-line array
-    // cut inside a \\u escape stopped the split silently, its part said to hold no records).
+    // as a cut at the read limit or as JSON that isn't valid where it is (otherwise a one-line array cut inside a \\u
+    // escape stops the split silently, its part said to hold no records).
     private static Chunk jsonArray(final String text, final int maxRecords, final boolean truncated) {
         final List<String> records = new ArrayList<>();
         final List<Map<String, Object>> parsed = new ArrayList<>();
@@ -446,7 +445,7 @@ public final class RecordSplitter {
             }
             i = decoded.end();
             if (decoded.value() instanceof Map) {
-                // The record's text as the stream holds it (stream-paths audit, 2026-11-30).
+                // The record's text as the stream holds it.
                 records.add(text.substring(start, decoded.end()));
                 parsed.add(SampleProfiler.flatten(decoded.value()));
             }
@@ -521,8 +520,8 @@ public final class RecordSplitter {
         final String wrapped = XmlFragmentWrap.wrapped(ToolText.subFirst(SampleProfiler.XML_DECL, "", text));
         final List<XmlTree.Element> fragments = XmlTree.pull(wrapped, maxRecords).records();
         if (fragments.size() > 1) {
-            // A fragment's own namespace is kept in its text: seen in Ask Stroom AI, Windows events shown without
-            // theirs sent the agent to read_stream to learn what its XSLT must match.
+            // A fragment's own namespace is kept in its text: Windows events shown without theirs send the agent to
+            // read_stream to learn what its XSLT must match.
             final List<String> records = sourceTexts(fragments, XmlTree.childTexts(wrapped, fragments.size()),
                     XmlTree::toText);
             final List<Map<String, Object>> parsed = new ArrayList<>();
@@ -546,10 +545,10 @@ public final class RecordSplitter {
                 List.of());
     }
 
-    // The records' texts as the text holds them (a JSON array's items are too): written again, a character
-    // reference came back as the character (a form feed XML 1.0 can't hold) and an attribute's &quot; as a quote,
-    // so a record copied from fetch_events might not parse (stream-paths audit, 2026-11-30). Written again only
-    // where the text's own couldn't be told apart, which a text XML read whole doesn't give.
+    // The records' texts as the text holds them (a JSON array's items are too): written again, a character reference
+    // came back as the character (a form feed XML 1.0 can't hold) and an attribute's &quot; as a quote, so a record
+    // copied from fetch_events might not parse. Written again only where the text's own couldn't be told apart, which a
+    // text XML read whole doesn't give.
     private static List<String> sourceTexts(final List<XmlTree.Element> records,
                                             final List<String> texts,
                                             final Function<XmlTree.Element, String> written) {
@@ -562,7 +561,7 @@ public final class RecordSplitter {
     /// The container a part holds its records in, with [#RECORDS_PLACE] where they go: a JSON array's brackets, the
     /// object wrapping the array (its key kept), an XML document's root element; null for a part whose records stand
     /// alone (lines, XML fragments). Records split from the part and written back in it ([#inContainer]) read as the
-    /// part does (2026-12-04: a JSON array's records read back bare, as JSON lines).
+    /// part does (rather than a JSON array's records read back bare, as JSON lines).
     ///
     /// @param text  The part's text, as split.
     /// @param chunk Its records.

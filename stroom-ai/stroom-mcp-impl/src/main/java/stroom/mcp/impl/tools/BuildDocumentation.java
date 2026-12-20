@@ -148,19 +148,18 @@ class BuildDocumentation {
         final List<Map<String, Object>> inBuild = buildDocs(build);
         if (copyOf == null && !inBuild(inBuild, pipeline.getUuid())) {
             // A pipeline outside the build, promoted already: its documentation beside it is changed the same way,
-            // through a working copy in the build that promotion writes back (seen in VS Code: documented after
-            // promotion, a second doc of its name was made in a new workspace folder and the promoted one left as
-            // it was).
+            // through a working copy in the build that promotion writes back (otherwise, documented after promotion, a
+            // second doc of its name is made in a new workspace folder and the promoted one left as it was).
             beside = places.documentationBeside(ref, pipeline.getName()).orElse(null);
         }
         return new Placed(name, copyOf, inBuild, named(inBuild, DocumentationDoc.TYPE, name), beside);
     }
 
     /// Why a build's events pipeline isn't documented yet: it stepped clean before, but its current code (its latest
-    /// saved XSLT) hasn't, so the documentation would describe code that may still change (seen in chat 192: written
-    /// after one clean step, then the XSLT rebuilt and stepped again, nothing marking the doc out of date). A pipeline
-    /// never stepped clean is left to the build's other checks: documenting it is how the user accepts errors its
-    /// steps leave, and a copy compared rather than stepped is documented before its first step.
+    /// saved XSLT) hasn't, so the documentation would describe code that may still change (otherwise, written after one
+    /// clean step, then the XSLT rebuilt and stepped again, nothing marks the doc out of date). A pipeline never
+    /// stepped clean is left to the build's other checks: documenting it is how the user accepts errors its steps
+    /// leave, and a copy compared rather than stepped is documented before its first step.
     ///
     /// @param pipelineUuid A pipeline.
     /// @return The refusal; empty for a pipeline outside a build, one whose current code stepped clean, or one never
@@ -266,7 +265,7 @@ class BuildDocumentation {
             return new Layout(asked, List.of());
         }
         // The layout the user chose for a build of several feeds whose folders' AGENTS docs differ on it
-        // (compare_feeds, decided by the user 2026-11-25), else the AGENTS docs where the document is.
+        // (compare_feeds), else the AGENTS docs where the document is.
         final Optional<FieldMappingLayout> chosen = chosenLayout(ref);
         if (chosen.isPresent()) {
             return new Layout(chosen.get().layout(), List.of("Field mapping laid out "
@@ -374,10 +373,10 @@ class BuildDocumentation {
         return acrossStreams(groups);
     }
 
-    /// Error groups of several streams as one: those of the same class, element, severity and message pattern
-    /// (numbers and quoted values aside, as triage groups them) merged, their counts added, the first one's
-    /// example kept (seen in chat 182: each kind of error once per stream, with a different example). Ordered by
-    /// class (blocking first), then count.
+    /// Error groups of several streams as one: those of the same class, element, severity and message pattern (numbers
+    /// and quoted values aside, as triage groups them) merged, their counts added, the first one's example kept (rather
+    /// than each kind of error once per stream, with a different example). Ordered by class (blocking first), then
+    /// count.
     ///
     /// @param groups The groups, stream by stream.
     /// @return The merged groups.
@@ -455,9 +454,9 @@ class BuildDocumentation {
         return String.join("\n", lines) + "\n";
     }
 
-    // How far the descriptions have come, as progress with the not-done signal: chat 212, Haiku read "NOT WRITTEN.
-    // Nothing is written yet" as its descriptions refused, though they were kept; chat 144, an agent called the
-    // documentation done with nothing written.
+    // How far the descriptions have come, as progress with the not-done signal: otherwise "NOT WRITTEN. Nothing is
+    // written yet" is read as the descriptions refused, though they were kept, or the documentation called done with
+    // nothing written.
     private static String progress(final int kept, final int toGo, final int inRound) {
         final String these = toGo > inRound
                 ? (kept == 0
@@ -472,24 +471,23 @@ class BuildDocumentation {
                + these + ". The documentation is saved once the last is given: it isn't done until then.";
     }
 
-    /// `needs_descriptions`: the round asking the agent what each field means (asked for by the user: the schema's
-    /// generic words, or 'the x value recorded in a Data element of Send', add nothing a reader can't see for
-    /// themselves).
+    /// `needs_descriptions`: the round asking the agent what each field means (the schema's generic words, or 'the x
+    /// value recorded in a Data element of Send', add nothing a reader can't see for themselves).
     ///
     /// @param described The descriptions, with those wanted.
     /// @param unmatched The keys this call gave that described no field.
     /// @return The round: what to do first (it may be cut short), then the fields (up to [#DESCRIPTIONS_ROUND], and
     /// no more than come to [#DESCRIPTIONS_ROUND_CHARS] as Stroom AI's chat lists them, but always one), each with its
-    /// sample values, what the schemas say cut short (seen: 28,000 characters for 75 fields, moved to a file, its
+    /// sample values, what the schemas say cut short (e.g. 28,000 characters for 75 fields, moved to a file, its
     /// instructions cut mid-sentence where the agent read them), and where it comes from cut to its first lines past
     /// [#FROM_MOST].
     static Map<String, Object> needsDescriptions(final Descriptions described, final List<String> unmatched) {
         final List<Map<String, Object>> fields = new ArrayList<>();
         final int wanted = described.wanted().size();
-        // A round at a time (seen in testing: 75 fields asked for at once, and the agent tried again and again to
-        // send every description, with the markdown, in one call, which its context couldn't hold), and no more
-        // than fit the room Stroom AI's chat gives a round's fields in full (seen in chats 184 to 186: 25 fields of
-        // 7,000 to 8,000 characters cut at 4,000, and the rest read back from the saved result 30 times).
+        // A round at a time (otherwise, with 75 fields asked for at once, the agent tries again and again to send every
+        // description, with the markdown, in one call, which its context can't hold), and no more than fit the room
+        // Stroom AI's chat gives a round's fields in full (otherwise 25 fields of 7,000 to 8,000 characters are cut at
+        // 4,000, and the rest read back from the saved result 30 times).
         int chars = 0;
         for (final Map<String, Object> field : described.wanted().values()) {
             if (fields.size() >= DESCRIPTIONS_ROUND) {
@@ -550,9 +548,9 @@ class BuildDocumentation {
     static final int DESCRIPTIONS_ROUND_CHARS = ToolOutputs.MAX_FIELDS_TO_DESCRIBE_CHARS;
     // What a listed field's line holds besides its JSON: "- " and the line's end.
     private static final int LISTED_LINE_CHARS = 3;
-    // Where a field's value comes from, and the most of it shown with a field asked for: a value set by each rule
-    // lists every rule (seen in eval case 68, 300 event types: a TypeId's and a Description's 300 lines each, some
-    // 23,000 characters, each a round of its own once rounds were sized to fit the chat).
+    // Where a field's value comes from, and the most of it shown with a field asked for: a value set by each rule lists
+    // every rule (e.g. with 300 event types, a TypeId's and a Description's 300 lines each, some 23,000 characters,
+    // each a round of its own once rounds were sized to fit the chat).
     private static final String FROM = "from";
     static final int FROM_MOST = 1_000;
     // The most of each schema's words shown with a field asked for.

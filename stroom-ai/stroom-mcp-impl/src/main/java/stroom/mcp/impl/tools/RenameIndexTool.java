@@ -233,11 +233,10 @@ class RenameIndexTool extends AbstractBuiltInTool {
         return plan.withNext(context, build, result);
     }
 
-    // The build's plan for the old index name, under the new one (seen in a SAP onboarding test, 2026-12-11: after
-    // the rename, save_xslt refused "No plan for index" for the new name, as plans are kept by index name), with
-    // every change made to it, its confirmation where only the name changed, and its example (IndexPlans#carryOver,
-    // as draft_index_mapping carries a plan to a new name). What is said of it; empty when the build has no plan
-    // for the old name.
+    // The build's plan for the old index name, under the new one (otherwise, after the rename, save_xslt refuses "No
+    // plan for index" for the new name, as plans are kept by index name), with every change made to it, its
+    // confirmation where only the name changed, and its example (IndexPlans#carryOver, as draft_index_mapping carries a
+    // plan to a new name). What is said of it; empty when the build has no plan for the old name.
     private Optional<String> carryPlan(final String build, final String old, final String newName) {
         if (plansProvider == null || old.isEmpty()) {
             return Optional.empty();

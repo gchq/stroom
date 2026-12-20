@@ -70,7 +70,7 @@ public final class TableEngine {
         try {
             return runOn(file, format, query);
         } catch (final UncheckedIOException e) {
-            // A file that isn't the table it is named as (seen: a CSV line with a stray quote, from JSON read as
+            // A file that isn't the table it is named as (e.g. a CSV line with a stray quote, from JSON read as
             // CSV): said to the model, which can read the line, rather than a tool failure.
             if (e.getCause() instanceof final CSVException csv) {
                 throw new WorkspaceException("The file isn't " + format + " the table tool can read: "
@@ -300,7 +300,7 @@ public final class TableEngine {
                 }
                 yield new CompiledCondition(index, op, value, number, pattern, List.of());
             }
-            // Seen: the agent asked for 'in' with comma-separated values, then wrote the same as a regular
+            // An agent may ask for 'in' with comma-separated values, and would otherwise write the same as a regular
             // expression too long to be allowed.
             case "in", "not_in" -> new CompiledCondition(index, op, value, null, null, inValues(condition));
             default -> throw new WorkspaceException("'" + condition.op() + "' is not a condition. Use one of =, "

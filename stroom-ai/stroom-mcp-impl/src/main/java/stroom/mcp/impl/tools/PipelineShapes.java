@@ -54,9 +54,9 @@ import java.util.regex.Pattern;
 /// indexing, reference and so on), its element chain, what a child must supply (its XSLT, its text converter) and
 /// what it already configures for its children (a decoration XSLT, an Elastic cluster).
 ///
-/// A pipeline's stage is read by the configured stage markers ([AiConfig#getPipelineStages()]) wherever it is
-/// read, not only by the template search. Seen: a translation pipeline found by the policy's markers, then classed
-/// 'other' when its sample was processed, its filter made disabled for the user to enable.
+/// A pipeline's stage is read by the configured stage markers ([AiConfig#getPipelineStages()]) wherever it is read, not
+/// only by the template search. Otherwise a translation pipeline found by the policy's markers is classed 'other' when
+/// its sample is processed, its filter made disabled for the user to enable.
 ///
 /// A CEF pipeline writing text (to a file or a stream) has no element of its own to tell it by: it is told by its
 /// XSLT ([#writesCef]), read as the user.
@@ -142,9 +142,9 @@ class PipelineShapes {
         return shape(merged, markers(), () -> writesCef(merged, uuid));
     }
 
-    /// The imports and includes of a pipeline's own XSLTs (not its template's) that name no XSLT, found as Stroom's
-    /// URI resolver finds them: a module deleted (seen in chat 192: production's V1.0 XSLT imported the feed's common
-    /// module, deleted with its folder, and the build said nothing), or one the user may not read.
+    /// The imports and includes of a pipeline's own XSLTs (not its template's) that name no XSLT, found as Stroom's URI
+    /// resolver finds them: a module deleted (e.g. production's V1.0 XSLT importing the feed's common module, deleted
+    /// with its folder, of which the build would otherwise say nothing), or one the user may not read.
     ///
     /// @param uuid A pipeline's UUID.
     /// @return A line for each, naming the XSLT and the module it imports; none when every import resolves, or the

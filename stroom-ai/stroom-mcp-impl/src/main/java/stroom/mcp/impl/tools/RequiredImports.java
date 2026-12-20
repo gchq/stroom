@@ -119,7 +119,7 @@ class RequiredImports {
             final List<RequiredImport> merged = agentInstructions.importsRequired(session, stage, folders,
                     NullSafe.list(feeds));
             // The imports the user chose for a build of several feeds whose folders' AGENTS docs differ on them
-            // (compare_feeds, decided by the user 2026-11-25), in place of the merge.
+            // (compare_feeds), in place of the merge.
             return recordsProvider == null || NullSafe.isBlankString(build)
                     ? merged
                     : AgentsConflicts.importsChosen(recordsProvider.get().agentsChoices(build), stage, merged);
@@ -164,10 +164,10 @@ class RequiredImports {
     }
 
     /// The required imports an XSLT pulls in but whose named templates it calls none of: the import alone writes
-    /// nothing where a template must be called (asked for by the user: `Stream-Meta-V1` imported, and the event's
-    /// Meta still written by hand, or not at all). An import of template rules or functions only is left alone. Read
-    /// over the stylesheet the XSLT compiles into ([ImportClosure]): a source type group whose feed's common module
-    /// imports the library and calls its template calls it too.
+    /// nothing where a template must be called (e.g. `Stream-Meta-V1` imported, and the event's Meta still written by
+    /// hand, or not at all). An import of template rules or functions only is left alone. Read over the stylesheet the
+    /// XSLT compiles into ([ImportClosure]): a source type group whose feed's common module imports the library and
+    /// calls its template calls it too.
     ///
     /// @param required The required imports.
     /// @param closure  The XSLT's import closure.
@@ -201,11 +201,11 @@ class RequiredImports {
         return out;
     }
 
-    /// The named templates of the imports standing instructions require of a stage, as calls a draft makes (asked
-    /// for by the user, 2026-12-01: a draft pre-filled the shared calls the stage's pipelines make, never those of a
-    /// required import, so the save was then warned of an import none of whose templates is called). Only a
-    /// template writing one element, at the shallowest place outside EventDetail the schema has for it (no other as
-    /// shallow), and needing no parameter, is a call; any other is a note naming the entry to add.
+    /// The named templates of the imports standing instructions require of a stage, as calls a draft makes (otherwise a
+    /// draft pre-fills the shared calls the stage's pipelines make, never those of a required import, and the save is
+    /// then warned of an import none of whose templates is called). Only a template writing one element, at the
+    /// shallowest place outside EventDetail the schema has for it (no other as shallow), and needing no parameter, is a
+    /// call; any other is a note naming the entry to add.
     ///
     /// @param session The session, for the audit log.
     /// @param stage   The stage, [InstructionRules#TRANSLATION].
@@ -240,11 +240,10 @@ class RequiredImports {
         return calls;
     }
 
-    /// An XSLT of a stage whose standing instructions require shared imports, without them, is refused (asked for
-    /// by the user): generated ones get them from the generator; one written by hand must add them. An import
-    /// reached through another document the XSLT imports counts ([ImportClosure]): a source type group imports
-    /// only its feed's common module, which imports the site's libraries, and importing one again in the group is a
-    /// double import Saxon refuses.
+    /// An XSLT of a stage whose standing instructions require shared imports, without them, is refused: generated ones
+    /// get them from the generator; one written by hand must add them. An import reached through another document the
+    /// XSLT imports counts ([ImportClosure]): a source type group imports only its feed's common module, which imports
+    /// the site's libraries, and importing one again in the group is a double import Saxon refuses.
     ///
     /// @param session The session, for the audit log.
     /// @param code    The XSLT.

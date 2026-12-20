@@ -60,12 +60,12 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /// An aggregated feed's indexes across its scoped builds ([FeedIndexes]): the indexing backend and field naming the
-/// feed's builds share, made once with the user and kept in the registry's machine block; an index of its own for
-/// each source type group by default (decided 2026-11-14), even where its Events go into the same feed as other
-/// groups' (its indexing pipeline's processor filter selects only the Events its group's pipeline wrote); an index
-/// shared with other groups only where the user asks ([#SHARE_INDEX_WITH_ARG]), its fields then the union of theirs;
-/// a plan checked for clashes with the fields its index has already before a build adds its own; and those fields
-/// recorded when the build is promoted. Nothing here applies to a build with no source type registry.
+/// feed's builds share, made once with the user and kept in the registry's machine block; an index of its own for each
+/// source type group by default, even where its Events go into the same feed as other groups' (its indexing pipeline's
+/// processor filter selects only the Events its group's pipeline wrote); an index shared with other groups only where
+/// the user asks ([#SHARE_INDEX_WITH_ARG]), its fields then the union of theirs; a plan checked for clashes with the
+/// fields its index has already before a build adds its own; and those fields recorded when the build is promoted.
+/// Nothing here applies to a build with no source type registry.
 class FeedIndexDecisions {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FeedIndexDecisions.class);
@@ -376,8 +376,8 @@ class FeedIndexDecisions {
                                                                               + plan.indexName() + "'", details));
             said.put("new_version_of", index);
         }
-        // The other groups' indexes: one name and type across the feed's groups is worth a look (decided by the
-        // user 2026-12-03: notes, never refusals).
+        // The other groups' indexes: one name and type across the feed's groups is worth a look (as notes, never
+        // refusals).
         final IndexConsistency.Compared across = IndexConsistency.compare(out, state, group, drafted);
         out = across.plan();
         if (!across.notes().isEmpty()) {
@@ -438,8 +438,8 @@ class FeedIndexDecisions {
         final String clashing = "Fields of this build clash with index " + JsonValues.text(entry.get(INDEX))
                                 + ", which holds the Events of group(s) " + String.join(", ",
                 FeedIndexes.groupsOf(entry)) + ".";
-        // The clashes listed before the form, its message short (decided by the user 2026-12-17: one short form text
-        // everywhere, its detail always shown first; over /mcp the mark kept in the session).
+        // The clashes listed before the form, its message short (one short form text everywhere, its detail always
+        // shown first; over /mcp the mark kept in the session).
         final String intro = ShownAgain.message(call, context, consent, clashing + "\n\n- " + String.join("\n- ",
                 lines), "a short form asks the user how to settle each field clash with the index.",
                 clashesShortIntro(JsonValues.text(entry.get(INDEX)), clashes.size()));
@@ -542,9 +542,8 @@ class FeedIndexDecisions {
 
     /// Refuses a second index doc for an index of the feed's an earlier build made: promotion adds a later build's
     /// fields to it. The refusal names the steps in their order: the indexing pipeline writing to it copied as its new
-    /// version first, then the plan saved into the copy's XSLT (seen in eval case 61, 2026-12-05: told "save_xslt ...
-    /// copy_pipeline", the agent saved the plan under the new version's name first, and copy_pipeline then refused
-    /// the name).
+    /// version first, then the plan saved into the copy's XSLT (told "save_xslt ... copy_pipeline", an agent saves the
+    /// plan under the new version's name first, and copy_pipeline then refuses the name).
     ///
     /// @param build The build.
     /// @param index The index's name (a Lucene Index doc's, or an Elasticsearch index's).
@@ -626,9 +625,9 @@ class FeedIndexDecisions {
         });
     }
 
-    /// The names an aggregated feed's source type group's indexing documents are given (decided by the user,
-    /// 2026-12-05): its index doc `<feed> <group> V1.0`, its indexing pipeline and XSLT `<feed> <group> Indexing
-    /// V1.0` ([SourceTypeGroups#indexDocName], [SourceTypeGroups#indexingPipelineName]).
+    /// The names an aggregated feed's source type group's indexing documents are given: its index doc `<feed> <group>
+    /// V1.0`, its indexing pipeline and XSLT `<feed> <group> Indexing V1.0` ([SourceTypeGroups#indexDocName],
+    /// [SourceTypeGroups#indexingPipelineName]).
     ///
     /// @param build A build, or null.
     /// @return The names, for a build of an aggregated feed's source type group whose index isn't recorded yet (its
@@ -934,11 +933,10 @@ class FeedIndexDecisions {
         records.rememberIndexingChoice(build, INDEX_GROUPS, all);
     }
 
-    // The index plans the build's XSLTs keep, one an index: where several XSLTs keep a plan for the same index, the
-    // one a build pipeline runs. Seen in eval case 61 (2026-12-05): the plan saved under the indexing pipeline's new
-    // version's name, and the copy's own XSLT (renamed, run by nothing) keeping the earlier version's plan; listed
-    // after it, the unused one's plan was taken, so promotion found no new fields and the production index never
-    // gained the build's.
+    // The index plans the build's XSLTs keep, one an index: where several XSLTs keep a plan for the same index, the one
+    // a build pipeline runs. With the plan saved under the indexing pipeline's new version's name, and the copy's own
+    // XSLT (renamed, run by nothing) keeping the earlier version's plan, the unused one's plan, listed after it, would
+    // otherwise be taken, so promotion would find no new fields and the production index would never gain the build's.
     private List<FieldPlan> keptPlans(final List<Map<String, Object>> docs) {
         final Set<String> run = runByPipelines(docs);
         final Map<String, FieldPlan> byIndex = new LinkedHashMap<>();

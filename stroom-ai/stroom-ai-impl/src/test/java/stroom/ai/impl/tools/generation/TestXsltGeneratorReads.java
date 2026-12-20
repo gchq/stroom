@@ -37,7 +37,7 @@ import javax.xml.transform.stream.StreamResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Found in the audit of 2026-11-26: the draft's own view of a record's fields (the Data entries it drafts, each naming
+/// The draft's own view of a record's fields (the Data entries it drafts, each naming
 /// a field the sample's records hold with a value) against what the generated XSLT, run by Saxon over the same records
 /// as Stroom's parsers present them, writes. Each test fails where the two disagree: the draft writes a Data for a
 /// field with values, and the Events hold none.
@@ -59,8 +59,7 @@ class TestXsltGeneratorReads extends XsltRuns {
 
         final XmlElement event = events(mapping, records).getFirst();
 
-        // The draft's local view: two items, each a Data named by its key below the field holding the JSON
-        // (decided by the user 2026-12-06).
+        // The draft's local view: two items, each a Data named by its key below the field holding the JSON.
         assertThat(having(event, EVT, "Data", "Name", "files")).as(XmlSerialiser.toXml(event)).hasSize(2);
     }
 
@@ -74,7 +73,7 @@ class TestXsltGeneratorReads extends XsltRuns {
             records.add(record(i, "deep", Map.of("l1", Map.of("l2", Map.of("l3", Map.of("l4", l4))))));
         }
         final Map<String, Object> mapping = drafted(records);
-        // A JSON record's own key named by its whole path, underscored (decided by the user 2026-12-06).
+        // A JSON record's own key named by its whole path, underscored.
         assertThat(dataNames(mapping)).as("the draft's Data").contains("deep_l1_l2_l3_l4_l5");
 
         final XmlElement event = events(mapping, records).getFirst();
@@ -106,8 +105,8 @@ class TestXsltGeneratorReads extends XsltRuns {
             records.add(record(i, "headers['host']", "h" + i));
         }
         final Map<String, Object> mapping = drafted(records);
-        // The Data named by the item, not the field's bracketed spelling (2026-12-01), its refused characters
-        // underscores (decided by the user 2026-12-09: no Name the draft writes leans on the bracketed-key exception).
+        // The Data named by the item, not the field's bracketed spelling, its refused characters underscores (no Name
+        // the draft writes leans on the bracketed-key exception).
         final String name = "headers_host";
         assertThat(dataNames(mapping)).as("the draft's Data").contains(name);
 
@@ -177,7 +176,7 @@ class TestXsltGeneratorReads extends XsltRuns {
 
         final XmlElement event = events(mapping, records).getFirst();
 
-        // Its own Data named by its key below the field holding the JSON (decided by the user 2026-12-06).
+        // Its own Data named by its key below the field holding the JSON.
         final List<String> written = new ArrayList<>(values(event, "ref"));
         final XmlElement document = descendant(event, "Document");
         if (document != null) {
@@ -224,8 +223,7 @@ class TestXsltGeneratorReads extends XsltRuns {
     }
 
     // PlacedCopies (changes=) and the catalogue's translation (placements) both decide whether a placement takes the
-    // field's Data copy with it: a placement that converts the value (transform) keeps the copy in both (decided by
-    // the user).
+    // field's Data copy with it: a placement that converts the value (transform) keeps the copy in both.
     @Test
     void aTransformedPlacementTakesTheFieldsDataCopyAlikeInChangesAndInTheCatalogue() {
         // changes=: the Data copy kept, the value changed by the placement.
@@ -272,7 +270,7 @@ class TestXsltGeneratorReads extends XsltRuns {
                 .isTrue();
     }
 
-    // Only a placement that may lose the value keeps its Data copy (decided by the user 2026-11-27): a transform, or
+    // Only a placement that may lose the value keeps its Data copy: a transform, or
     // a map (several values to one, a default, or with no default no element for a value it doesn't name); a time
     // format, a lookup or a default alone gives the field in the element's terms and takes the copy, in changes= and
     // in the catalogue alike.

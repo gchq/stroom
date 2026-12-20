@@ -58,11 +58,10 @@ import java.util.regex.Pattern;
 /// - Syslog and other text: the message with its variable parts masked (numbers, addresses, quoted strings),
 ///   merged with other messages that differ only in a few words (user names, hosts), in the style of Drain.
 ///
-/// Records are grouped by kind of event, not by signature (decided by the user, 2026-12-14; measured 2026-12-15: with
-/// optional fields every wide record was a shape of its own, the survey never covered and its document grew by
-/// kilobytes a record): a structured record by its kind key ([KindKeys#kindKey]), else by its fields
-/// ([KindKeys#fieldsKey], at most [#MOST_FIELD_SET_KINDS] such kinds); a delimited, CEF or text record by its
-/// signature, which says its kind already. A shape here is a kind.
+/// Records are grouped by kind of event, not by signature (with optional fields every wide record would otherwise be a
+/// shape of its own, the survey never covering and its document growing by kilobytes a record): a structured record by
+/// its kind key ([KindKeys#kindKey]), else by its fields ([KindKeys#fieldsKey], at most [#MOST_FIELD_SET_KINDS] such
+/// kinds); a delimited, CEF or text record by its signature, which says its kind already. A shape here is a kind.
 ///
 /// A shape is JSON, as the survey doc keeps it: `signature` (its key), `known`, `count`, `examples` (each `text`,
 /// `location`: `stream`, `part`, `record`, and its field blocks), `streams`, its field blocks' records and the
@@ -78,7 +77,7 @@ public final class Shapes {
     /// A shape's key for the source type field's values its records had.
     public static final String SOURCE_VALUES = "source_values";
     /// A shape's key for where its records are, a record in each of a few streams (`stream`, `part`, `record`): the
-    /// streams the catalogue reads are the fewest that hold every shape (decided by the user, 2026-12-03).
+    /// streams the catalogue reads are the fewest that hold every shape.
     public static final String LOCATIONS = "locations";
     /// The most locations a shape keeps, each in another stream.
     public static final int LOCATIONS_A_SHAPE = 3;
@@ -215,8 +214,8 @@ public final class Shapes {
     }
 
     /// Signs structured records by these fields' values from now on, in every part, rather than by the fields each
-    /// part's names or values suggest (asked for by the user: seen in testing, a CSV mail log's kind columns chosen
-    /// afresh in each part, its kinds shifting from part to part, and the survey never covered).
+    /// part's names or values suggest (otherwise a CSV mail log's kind columns can be chosen afresh in each part, its
+    /// kinds shifting from part to part, and the survey never covers).
     ///
     /// @param fields The kind fields ([KindFields]): empty or [KindFields#ONE_KIND] for one kind; null to choose
     ///               in each part.
@@ -441,10 +440,10 @@ public final class Shapes {
         return sign(chunk, index, false, kindsOfChunk);
     }
 
-    // The kind fields a part's records are signed by: none (chosen by name) for a part whose records hold none of
-    // them, as a part of another envelope format does (decided 2026-12-04: a feed's source types may write
-    // different envelopes, each signed within its own format; seen: the kind field `action` of a feed's JSON
-    // arrays laid over its delimited lines, which have no such column, signed every one of them alike).
+    // The kind fields a part's records are signed by: none (chosen by name) for a part whose records hold none of them,
+    // as a part of another envelope format does (a feed's source types may write different envelopes, each signed
+    // within its own format; otherwise the kind field `action` of a feed's JSON arrays, laid over its delimited lines,
+    // which have no such column, signs every one of them alike).
     private List<String> kindFieldsFor(final RecordSplitter.Chunk chunk) {
         if (kindFields == null || kindFields.isEmpty()) {
             return kindFields;
@@ -459,10 +458,10 @@ public final class Shapes {
     }
 
     /// What a survey's workers read of a record beside its stream, before it is added ([#add]): its signature where
-    /// that is told by the record alone (any but a text template, which widens with the records before it), and
-    /// what the observer reads of it ([RecordObserver#observe]) where the record's fields are its own (no part's
-    /// fields laid over them). Changes nothing here, so it can be read on any thread while records are added on
-    /// another (decided 2026-12-04: the survey's signing and profiling moved off the call's own thread).
+    /// that is told by the record alone (any but a text template, which widens with the records before it), and what
+    /// the observer reads of it ([RecordObserver#observe]) where the record's fields are its own (no part's fields laid
+    /// over them). Changes nothing here, so it can be read on any thread while records are added on another (the
+    /// survey's signing and profiling run off the call's own thread).
     ///
     /// @param chunk    A part's records.
     /// @param index    A record's index.
@@ -545,8 +544,8 @@ public final class Shapes {
         final String[] parts = syslogParts(record);
         if (SampleProfiler.MIXED_LINES.equals(chunk.format()) || RecordSplitter.UNKNOWN_TEXT.equals(chunk.format())) {
             // Lines of no one format: JSON after a text prefix (a time and level, a syslog header) signed by its
-            // fields, as a message field's is, not masked as text, which made every such line with as many keys one
-            // shape (seen in testing, 2026-12-03).
+            // fields, as a message field's is, not masked as text, which would make every such line with as many keys
+            // one shape.
             final Map<String, Object> json = prefixedJson(parts[1]);
             if (json != null) {
                 return "json:" + fields(json, 0, stateless, kinds);
@@ -610,7 +609,7 @@ public final class Shapes {
         }
         if (depth == 0 && kinds != null) {
             // A kind field inside the structured data a string field holds (`event.logger_name` with `event` a JSON
-            // string): read there (decided 2026-12-04, KindFields considering held names).
+            // string): read there, as KindFields considers held names.
             for (final String kind : kinds) {
                 if (!parsed.containsKey(kind) && kindValue(parsed, kind) instanceof final String value
                     && signsBy(value)) {
@@ -632,8 +631,8 @@ public final class Shapes {
         }
         boolean drain = naming.isEmpty() && !ownLeftOut;
         if (message == null) {
-            // Free text under another name: seen in production, Secret Server's audit detail in a Windows event's
-            // Data, every record alike but for the kind of event inside it. Read for naming pairs only.
+            // Free text under another name: e.g. Secret Server's audit detail in a Windows event's Data, every record
+            // alike but for the kind of event inside it. Read for naming pairs only.
             for (final String key : keys) {
                 if (freeText(parsed.get(key))
                     && (message == null || ToolText.len((String) parsed.get(key))
@@ -660,9 +659,8 @@ public final class Shapes {
     }
 
     // A kind value short enough to sign a record by: at most SHORT_VALUE characters, or a qualified name up to
-    // KindFields' limit (KindFields#qualifiedName), as KindFields takes it for a kind (seen in external
-    // testing, 2026-12-09: a logger's Java class past 60 characters left out of the signature, two loggers writing
-    // alike messages one shape).
+    // KindFields' limit (KindFields#qualifiedName), as KindFields takes it for a kind (otherwise a logger's Java class
+    // past 60 characters is left out of the signature, and two loggers writing alike messages become one shape).
     private static boolean signsBy(final String value) {
         return ToolText.len(value) <= SHORT_VALUE || KindFields.qualifiedName(value);
     }
@@ -697,8 +695,8 @@ public final class Shapes {
                 return "json:" + fields(SampleProfiler.flatten(json), depth, stateless, kinds);
             }
         }
-        // Read by the one pair reader the draft and the checks read pairs by (2026-12-01), from a syslog line's
-        // message, never its header (whose `app: ` reads as a pair: HeldText#pairsText).
+        // Read by the one pair reader the draft and the checks read pairs by, from a syslog line's message, never its
+        // header (whose `app: ` reads as a pair: HeldText#pairsText).
         final PairScanner.Scan scan = PairScanner.scan(HeldText.pairsText(text));
         final Set<String> pairs = new TreeSet<>(ToolText::compare);
         final Set<String> keys = new TreeSet<>(ToolText::compare);
@@ -711,11 +709,11 @@ public final class Shapes {
                 pairs.add(pair.key() + "=" + ToolText.strip(pair.value()));
             }
         }
-        // A text of pairs is signed by its keys, as a held JSON object is by its own (decided by the user
-        // 2026-12-08: a held text's kinds otherwise showed only by keys named like kind fields), then by the values
-        // of those named so; a text with fewer pairs by those values alone, as before. Where nothing names the event
-        // (no naming pair, nothing before it), its masked text signs it as before: its words before the pairs (`AUTH
-        // ok`, `AUTH fail`) may be all that tells two kinds with the same keys apart.
+        // A text of pairs is signed by its keys, as a held JSON object is by its own (otherwise a held text's kinds
+        // show only by keys named like kind fields), then by the values of those named so; a text with fewer pairs by
+        // those values alone. Where nothing names the event (no naming pair, nothing before it), its masked text signs
+        // it: its words before the pairs (`AUTH ok`, `AUTH fail`) may be all that tells two kinds with the same keys
+        // apart.
         if (keys.size() >= HeldText.MIN_PAIRS && (!drain || !pairs.isEmpty())) {
             return "kv:" + String.join(",", keys.stream().limit(MAX_HELD_KEYS).toList()) + (keys.size() > MAX_HELD_KEYS
                     ? ",+" + (keys.size() - MAX_HELD_KEYS)
@@ -769,10 +767,10 @@ public final class Shapes {
         return "text:" + program + "|" + String.join(" ", tokens);
     }
 
-    // Whether two templates differ in a bracketed label (`[SEGTrap]` and `[SEGDeliver]`): a word a log puts in
-    // brackets to say what a line is, so lines differing in one are different shapes, never merged into one with
-    // the label a wildcard (seen in testing: a mail gateway's [SEGTrap], [SEGDeliver] and [SEGQuarantine] lines,
-    // 89% of its records, surveyed as one shape).
+    // Whether two templates differ in a bracketed label (`[SEGTrap]` and `[SEGDeliver]`): a word a log puts in brackets
+    // to say what a line is, so lines differing in one are different shapes, never merged into one with the label a
+    // wildcard (otherwise a mail gateway's [SEGTrap], [SEGDeliver] and [SEGQuarantine] lines, 89% of its records, are
+    // surveyed as one shape).
     private static boolean labelsDiffer(final List<String> template, final List<String> tokens) {
         for (int i = 0; i < Math.min(template.size(), tokens.size()); i++) {
             if (!template.get(i).equals(tokens.get(i)) && LABEL.matcher(template.get(i)).matches()
@@ -1060,7 +1058,7 @@ public final class Shapes {
         final List<Map<String, Object>> kept = (List<Map<String, Object>>) shape.get("examples");
         final String key = exampleKey(text);
         if (kept.stream().noneMatch(e -> key.equals(exampleKey(e.get("text"))))) {
-            // Examples chosen to cover the kind's fields between them (decided by the user, 2026-12-14).
+            // Examples chosen to cover the kind's fields between them.
             KindEntries.offer(shape, SampleProfiler.map("text", text, "location",
                     SampleProfiler.map("stream", streamId, "part", part, "record", recordNumber(firstRecord + index)),
                     KindEntries.BLOCKS, new ArrayList<>(blocks)), examples);
@@ -1120,9 +1118,8 @@ public final class Shapes {
         return true;
     }
 
-    /// @return The record fields added that are one name once white space is normalised (decided by the user
-    /// 2026-12-13), each with its spellings as read, the one read under the normalised name first; in the order
-    /// first seen.
+    /// @return The record fields added that are one name once white space is normalised, each with its spellings as
+    /// read, the one read under the normalised name first; in the order first seen.
     public List<FieldNames.Clash> nameClashes() {
         final List<FieldNames.Clash> out = new ArrayList<>();
         nameClashes.forEach((name, spellings) -> out.add(new FieldNames.Clash(name, List.copyOf(spellings))));
@@ -1169,8 +1166,8 @@ public final class Shapes {
         }
     }
 
-    /// What tells an example apart from another of the same record: a JSON record's value, written one way, so the
-    /// same record as the stream holds it and as an example kept before 2026-11-30 holds it (written again with
+    /// What tells an example apart from another of the same record: a JSON record's value, written one way, so the same
+    /// record as the stream holds it and as an example kept by an older survey holds it (written again with
     /// [ToolJson#dumps(Object)]: non-ASCII escaped, numbers re-spelt) are one; any other text, itself.
     ///
     /// Whether one signature is another's text template widened: the same words, each the same or a merged word

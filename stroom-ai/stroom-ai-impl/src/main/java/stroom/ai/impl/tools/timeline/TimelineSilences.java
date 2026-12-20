@@ -29,15 +29,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/// A timeline's silences told apart (decided by the user 2026-11-27). Of three kinds of gap (quiet: the person away,
-/// which the idle periods and the other sources' silence already leave out; an outage: a source down everywhere; a
-/// targeted silence: a source down on one host while the person is active there), only the third is an indicator.
-/// One aggregate count a silence ([Reach]) says which, of the source's own events (its roles' conditions, where it
-/// shares an index with others): the same source still reporting from other hosts over the interval makes it silent
-/// on this host only, a finding in `timeline-findings.csv`, in the findings convention's columns ([#COLUMNS]); silent
-/// everywhere, an outage, a data-quality note. A silence whose source has no host field, or that can't be counted,
-/// stays a data-quality flag only, said as unchecked. Tamper events themselves (an agent stopped, a log cleared) are
-/// product and site specific: a skill names and reports them, never a list here.
+/// A timeline's silences told apart. Of three kinds of gap (quiet: the person away, which the idle periods and the
+/// other sources' silence already leave out; an outage: a source down everywhere; a targeted silence: a source down on
+/// one host while the person is active there), only the third is an indicator. One aggregate count a silence ([Reach])
+/// says which, of the source's own events (its roles' conditions, where it shares an index with others): the same
+/// source still reporting from other hosts over the interval makes it silent on this host only, a finding in
+/// `timeline-findings.csv`, in the findings convention's columns ([#COLUMNS]); silent everywhere, an outage, a
+/// data-quality note. A silence whose source has no host field, or that can't be counted, stays a data-quality flag
+/// only, said as unchecked. Tamper events themselves (an agent stopped, a log cleared) are product and site specific: a
+/// skill names and reports them, never a list here.
 final class TimelineSilences {
 
     /// The most silences counted in a run (one aggregate each); the rest are said as unchecked.

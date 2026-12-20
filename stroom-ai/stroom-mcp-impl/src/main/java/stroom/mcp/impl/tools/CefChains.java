@@ -33,8 +33,8 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/// The two shapes of a CEF forwarder (decided with the user, 2026-11-25), told from a pipeline's elements and its
-/// effective (inherited) properties, never from names:
+/// The two shapes of a CEF forwarder, told from a pipeline's elements and its effective (inherited) properties, never
+/// from names:
 ///
 /// - **chained**: the forwarder's own XSLT (a flattener) writes each CEF line in an intermediate form, and a shared
 ///   XSLT after it, inherited from the template, turns that into the records its output goes to (a Kafka producer,

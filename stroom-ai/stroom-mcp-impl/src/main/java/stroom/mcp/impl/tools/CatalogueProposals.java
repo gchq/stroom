@@ -47,8 +47,8 @@ import java.util.TreeMap;
 
 /// The agent's proposals to a catalogue of event types (`catalogue_event_types` `proposals=`), applied by TypeId:
 /// `add` a new event type, `change` the keys given of one (the rest kept), `remove` one. The catalogue is never sent
-/// whole (seen: 304 kinds in one build). Each proposal is read laxly ([EventType#read]), but a key no reader takes
-/// is refused ([ProposalKeys]), and one that can't be applied (not read, a TypeId that isn't Verb-Object (a drop
+/// whole (a build may have hundreds of kinds). Each proposal is read laxly ([EventType#read]), but a key no reader
+/// takes is refused ([ProposalKeys]), and one that can't be applied (not read, a TypeId that isn't Verb-Object (a drop
 /// rule's that isn't a short label), an add of a TypeId already there, a change or remove of one not there, the
 /// user's basis claimed, a medium or low confidence with no `doubt`) is refused with why. A drop is the user's word
 /// only, relayed by the agent:
@@ -57,7 +57,7 @@ import java.util.TreeMap;
 /// the user confirms it in a form: its status is `proposed` whatever the proposal says. The event types are kept in
 /// the catalogue's order, more specific first ([CatalogueOrder]); a catalogue whose event types change has its
 /// catch-all put to the user again, as what it takes has changed, unless the check finds no record shape uncatalogued
-/// it wasn't confirmed for (kept confirmed by catalogue_event_types: decided by the user 2026-11-27).
+/// it wasn't confirmed for (kept confirmed by catalogue_event_types).
 final class CatalogueProposals {
 
     /// A proposal's operation.
@@ -72,8 +72,7 @@ final class CatalogueProposals {
     static final String TYPE_ID = "type_id";
 
     // Said of a change or remove naming a TypeId the catalogue doesn't hold: plainly not recorded, and how to send it
-    // (seen in a PEGA chat, 2026-12-03: event types never recorded, sent as changes, were lost without the agent
-    // knowing).
+    // (otherwise event types never recorded, sent as changes, are lost without the agent knowing).
     private static final String NOT_IN_CATALOGUE_START = "'";
     // An add's refusal of a TypeId the catalogue holds already, after the TypeId.
     private static final String ALREADY_IN_CATALOGUE = "' is already in the catalogue ";
@@ -82,8 +81,8 @@ final class CatalogueProposals {
                                                        + "with all its keys";
     private static final List<String> OPS = List.of(ADD, CHANGE, REMOVE, CatalogueAcrossGroups.ADOPT);
     // The keys a proposal has besides an event type's.
-    /// The key marking a proposal's timeline role as the one the user asked for, where the schema settles another
-    /// (decided by the user 2026-12-08); never kept.
+    /// The key marking a proposal's timeline role as the one the user asked for, where the schema settles another;
+    /// never kept.
     static final String ROLE_SAID_BY_USER = "role_said_by_user";
     private static final List<String> OWN_KEYS = List.of(OP, CatalogueAcrossGroups.FROM_GROUP, ROLE_SAID_BY_USER);
     private static final String STATUS = "status";
@@ -136,9 +135,8 @@ final class CatalogueProposals {
     }
 
     /// As [#apply(Catalogue, List, Set, List)], an add or change given `basis: documentation` refused where the build
-    /// keeps or references no documentation (decided by the user 2026-12-05; seen in eval case 56 on Haiku: every
-    /// event type proposed from documentation the model knew, none given, and promotion then held for documentation
-    /// never there).
+    /// keeps or references no documentation (otherwise every event type may be proposed from documentation the model
+    /// knows, none given, and promotion then held for documentation never there).
     ///
     /// @param catalogue         The catalogue so far.
     /// @param proposals         The proposals, in the order given.
@@ -167,7 +165,7 @@ final class CatalogueProposals {
             final String undocumented = documentationKept || REMOVE.equals(op)
                     ? null
                     : undocumentedBasis(proposal);
-            // A key no reader takes is refused, never dropped unsaid (decided by the user 2026-12-07).
+            // A key no reader takes is refused, never dropped unsaid.
             final List<String> unknown = ProposalKeys.unknown(proposal, OWN_KEYS);
             final String why = !unknown.isEmpty()
                     ? String.join("; ", unknown)
@@ -212,8 +210,8 @@ final class CatalogueProposals {
         };
     }
 
-    /// The proposals with each Action left out where the event type's action element has none (chat 211: View,
-    /// Send, Create and Move given an Action, each such proposal refused and the agent sending them again): an add or
+    /// The proposals with each Action left out where the event type's action element has none (otherwise View, Send,
+    /// Create and Move given an Action are each refused and the agent sends them again): an add or
     /// change giving one, and a change to an action element with none of an event type that has one. An Action the
     /// element doesn't allow is still refused by the check.
     ///
@@ -268,9 +266,9 @@ final class CatalogueProposals {
         return new ActionsLeftOut(out, said);
     }
 
-    /// The ways of recognising its records that a change's recognised_by dropped from each event type (decided by the
-    /// user 2026-12-03, eval case 140): a change replaces each key it gives, recognised_by the whole list, by design;
-    /// an agent sending only a new way loses the others without knowing it.
+    /// The ways of recognising its records that a change's recognised_by dropped from each event type: a change
+    /// replaces each key it gives, recognised_by the whole list, by design; an agent sending only a new way loses the
+    /// others without knowing it.
     ///
     /// @param before    The catalogue before the proposals.
     /// @param after     The catalogue they made.
@@ -337,7 +335,7 @@ final class CatalogueProposals {
             return said(reader.errors(), types);
         }
         // A drop rule writes no event: its TypeId a plain label, its title's (or its description's first words)
-        // where none is given (seen in testing: 'Drop-PEGAOperational' made up to pass as Verb-Object).
+        // where none is given (otherwise a name such as 'Drop-PEGAOperational' is made up to pass as Verb-Object).
         final EventType type = read.typeId() == null || read.typeId().isBlank()
                 ? read.withTypeId(TypeIds.defaultFor(read))
                 : read;
@@ -416,8 +414,8 @@ final class CatalogueProposals {
         return null;
     }
 
-    // A change's placements and kept_as_data merged into the event type's (chat 211: kept_as_data sent for a few
-    // fields dropped those kept before, as each key given replaced its own whole): placements by their path (a
+    // A change's placements and kept_as_data merged into the event type's (otherwise kept_as_data sent for a few
+    // fields drops those kept before, as each key given replaces its own whole): placements by their path (a
     // for_each group by its path and its source, as groups over two lists may write one element), kept_as_data by
     // field; {path, remove: true} removes the placements at a path, a field given null its kept_as_data. The merged
     // lists are put in given, over the event type's own; why a removal can't be made, or null.
@@ -515,11 +513,11 @@ final class CatalogueProposals {
                 : NOT_IN_CATALOGUE_START + typeId + NOT_IN_CATALOGUE_END;
     }
 
-    // A timeline role a proposal gives is the agent's proposal (decided by the user 2026-12-07): kept as proposed,
-    // never filled in again from the schema, until the user accepts it (or leaves it) in the set's form. One for an
-    // event type whose element and Action the schema's table settles is refused, unless it is ignore or the user
-    // asked for it (decided by the user 2026-12-08, eval case 109: the agent's proposals displaced vpn-login's and
-    // vpn-logout's roles); why, or null. The user's marker is taken out either way.
+    // A timeline role a proposal gives is the agent's proposal: kept as proposed, never filled in again from the
+    // schema, until the user accepts it (or leaves it) in the set's form. One for an event type whose element and
+    // Action the schema's table settles is refused, unless it is ignore or the user asked for it (otherwise the
+    // agent's proposals displace roles such as vpn-login's and vpn-logout's); why, or null. The user's marker is taken
+    // out either way.
     private static String rolesAsProposed(final Map<String, Object> json) {
         final boolean saidByUser = roleSaidByUser(json);
         json.remove(ROLE_SAID_BY_USER);
@@ -530,8 +528,8 @@ final class CatalogueProposals {
         final String detail = text(json.get(EVENT_DETAIL));
         final String action = text(json.get(ACTION));
         final Optional<TimelineRole> schema = TimelineRoles.bySchema(detail, action);
-        // Ignore is the agent's to propose over the schema's role (decided by the user 2026-12-08: alerts and
-        // operational noise were left on the timeline as actions); asked as any proposed role.
+        // Ignore is the agent's to propose over the schema's role (otherwise alerts and operational noise are left
+        // on the timeline as actions); asked as any proposed role.
         final boolean ignored = TimelineRole.of(text(json.get(EventType.TIMELINE_ROLE)))
                 .filter(TimelineRole.IGNORE::equals)
                 .isPresent();
@@ -590,9 +588,9 @@ final class CatalogueProposals {
                 : null;
     }
 
-    // A medium or low confidence with no doubt saying why (decided by the user 2026-12-07; seen in chats 214 and 216:
-    // plain one-to-one event types proposed as medium, each then shown to the user as doubtful with no reason): why
-    // it is refused; null for a high one, one with its doubt, or a drop (the user's word).
+    // A medium or low confidence with no doubt saying why (otherwise plain one-to-one event types proposed as medium
+    // are each shown to the user as doubtful with no reason): why it is refused; null for a high one, one with its
+    // doubt, or a drop (the user's word).
     private static String undoubted(final Map<String, Object> json) {
         final String confidence = text(json.get(CONFIDENCE));
         if (!EventType.needsDoubt(confidence) || isDrop(json) || text(json.get(DOUBT)) != null) {

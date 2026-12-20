@@ -25,10 +25,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// A text written whole into an event beside parts of it the mapping reads out (decided by the user 2026-12-01: a
-/// body's Description is the prose its parts leave over, never the whole body). Seen in chat (user note 3, a
-/// NetScaler message of words then JSON): the agent read the JSON's keys out with extract and the message was still
-/// written whole to Description, the values said twice. A warning, never a problem.
+/// A text written whole into an event beside parts of it the mapping reads out (a body's Description is the prose its
+/// parts leave over, never the whole body). For a NetScaler message of words then JSON, the agent may read the
+/// JSON's keys out with extract and still write the message whole to Description, the values said twice. A warning,
+/// never a problem.
 ///
 /// A text's parts are the names its extractions give (and theirs, in turn), and the keys of those held as JSON or
 /// XML (json_fields, xml_fields); two or more of them written by the rule (or the mapping's common entries) beside

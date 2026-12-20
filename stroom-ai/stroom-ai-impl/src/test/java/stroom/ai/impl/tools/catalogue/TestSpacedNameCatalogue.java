@@ -29,7 +29,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Audit of 2026-12-13: the catalogue's check of ways whose conditions name fields holding white space, read as
+/// The catalogue's check of ways whose conditions name fields holding white space, read as
 /// processing reads the records.
 class TestSpacedNameCatalogue {
 
@@ -70,8 +70,8 @@ class TestSpacedNameCatalogue {
 
             assertThat(check.counts().get("A-Logon").records()).isEqualTo(1);
             assertThat(check.counts().get("C-Trimmed").records()).isEqualTo(1);
-            // A condition's field is normalised as the records' names are (decided by the user 2026-12-13): the
-            // padded spelling names the trimmed heading.
+            // A condition's field is normalised as the records' names are: the padded spelling names the trimmed
+            // heading.
             assertThat(check.counts().get("B-Padded").records()).isEqualTo(1);
             assertThat(check.problems()).isEmpty();
         }

@@ -68,7 +68,7 @@ class TestTaskListReminder {
     @Test
     void aRunCarryingOnAfterAnApprovalRemindsAboutTheListItKept() {
         // The run stopped for the user's approval just after writing its list, and carries on once they give it:
-        // seen in a chat whose list wasn't updated for the 59 tool calls after it.
+        // otherwise a list can go unchanged for the 59 tool calls after it.
         final TaskListReminder carryingOn = TaskListReminder.continuing(UNFINISHED);
 
         assertThat(steps(carryingOn, TaskListReminder.STEPS_BEFORE_REMINDER - 1)).isFalse();

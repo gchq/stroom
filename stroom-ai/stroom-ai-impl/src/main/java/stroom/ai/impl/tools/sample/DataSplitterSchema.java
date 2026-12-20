@@ -70,9 +70,9 @@ public class DataSplitterSchema {
                                           + "pack.";
 
     /// The most child elements the Data Splitter schema allows in any one element (data-splitter-v3.0.xsd: each
-    /// element's children are an `xs:choice` of `maxOccurs="100"`). Seen (2026-12-02, an ERP feed of about 150
-    /// columns): a data element a column made a converter Stroom refuses past 100; a header line's names, or cells
-    /// written unnamed by position, are one data element however many columns.
+    /// element's children are an `xs:choice` of `maxOccurs="100"`). A data element a column makes a converter Stroom
+    /// refuses past 100 (a feed of about 150 columns, say); a header line's names, or cells written unnamed by
+    /// position, are one data element however many columns.
     public static final int MAX_CHILDREN = 100;
 
     // As Stroom's schema filter shortens the validator's messages: no `cvc-...:` code, no namespaces in quotes.

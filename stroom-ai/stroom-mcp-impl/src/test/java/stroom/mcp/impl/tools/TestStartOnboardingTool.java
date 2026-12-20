@@ -92,9 +92,9 @@ class TestStartOnboardingTool {
 
     @Test
     void onboardingFilesOnDiskStartsWithTheBuildNotTheirText() {
-        // Seen (Gemma 4 31B, VS Code): 100 lines of the sample read into the conversation to be written out again as
-        // start_onboarding's samples, at ~22 tokens a second. Given paths, nothing of the files passes through the
-        // model.
+        // Otherwise 100 lines of the sample are read into the conversation to be written out again as
+        // start_onboarding's samples, slow on a local model (~22 tokens a second). Given paths, nothing of the files
+        // passes through the model.
         final Map<String, Object> result = call(Map.of("source_name", "SecretServer", "files",
                 List.of("c:\\samples\\secretserver.xml")));
         assertThat(result.get("build")).isEqualTo("onboard-secretserver");
@@ -194,7 +194,7 @@ class TestStartOnboardingTool {
     @Test
     @SuppressWarnings("unchecked")
     void buildStatusIsBriefUnlessAskedForInFull() {
-        // Seen: its 10 KB result saved to the workspace and called for again and again.
+        // A 10 KB result would otherwise be saved to the workspace and called for again and again.
         // A build just started: its folder, nothing in it yet.
         world.guard().buildFolder("bb");
         final BuildStatusTool status = new BuildStatusTool(plan, new PendingDocumentation());
@@ -244,7 +244,7 @@ class TestStartOnboardingTool {
 
     @Test
     void withNoTemplateOfItsParserTheSampleIsOfferedAnotherWithItsParserReplaced() {
-        // Seen: a Stroom with no XMLParser template was told only to ask the user, though a parser can be swapped.
+        // A Stroom with no XMLParser template must not be told only to ask the user, as a parser can be swapped.
         Mockito.when(templates.find("translation")).thenReturn(Map.of("candidates", List.of(
                 Map.of("name", "json-in v3", "parser", "JSONParser"),
                 Map.of("name", "Acme text v2", "parser", "DSParser"))));
@@ -291,7 +291,7 @@ class TestStartOnboardingTool {
     @Test
     @SuppressWarnings("unchecked")
     void aReferenceTableIsStartedAsReferenceData() {
-        // Asked for by the user: a table to look values up in was planned as an events onboarding.
+        // A table to look values up in is not planned as an events onboarding.
         facts.kind = "reference";
         final Map<String, Object> started = BuildToolCalls.json(ShownFirst.execute(tool, BuildToolCalls.call(
                 StartOnboardingTool.NAME, "{\"source_name\": \"HR users\", \"files\": [\"users.csv\"], "

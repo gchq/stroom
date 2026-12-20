@@ -21,9 +21,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// Records of an aggregated feed whose source type is held inside a string field (seen in external testing,
-/// 2026-11-17): a wrapper's `event` holding escaped JSON with `logger_name` in some records, key=value pairs with
-/// `logger_name=` in others, XML naming its logger in an attribute in others, and plain text in the rest.
+/// Records of an aggregated feed whose source type is held inside a string field: a wrapper's `event` holding escaped
+/// JSON with `logger_name` in some records, key=value pairs with `logger_name=` in others, XML naming its logger in an
+/// attribute in others, and plain text in the rest.
 final class HeldFixtures {
 
     private HeldFixtures() {

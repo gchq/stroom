@@ -21,11 +21,10 @@ import stroom.ai.impl.tools.sample.FieldNames;
 import java.util.List;
 import java.util.Map;
 
-/// A record field read by its name exactly as the records spell it (a translation mapping's `raw_names`, decided by
-/// the user 2026-12-13): where two of a record's names normalise alike (JSON keys `" user "` and `"user"`, CSV
-/// headings `Host Name` and ` Host Name `), each is read by its own spelling, under the name the mapping gives it (the
-/// normalised name, or the one the user renamed it to). Every other field is read by its normalised name
-/// ([XPathText#fieldText(String, String)]).
+/// A record field read by its name exactly as the records spell it (a translation mapping's `raw_names`): where two of
+/// a record's names normalise alike (JSON keys `" user "` and `"user"`, CSV headings `Host Name` and ` Host Name `),
+/// each is read by its own spelling, under the name the mapping gives it (the normalised name, or the one the user
+/// renamed it to). Every other field is read by its normalised name ([XPathText#fieldText(String, String)]).
 ///
 /// @param field The field's name in the mapping, normalised ([FieldNames]).
 /// @param raw   Its name as the records spell it: a JSON field's keys from the top, dotted ([stroom.ai.impl.tools

@@ -29,17 +29,16 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// The survey's example records of the build's catalogued event types that step_sample steps directly when the
-/// heads of the sample streams didn't step them (decided by the user, 2026-12-11: seen in a colleague's onboarding
-/// test of a large positional feed, rare event types the survey had found were never stepped, and the verdict was
-/// recorded clean all the same). Each event type not stepped is tried at up to [#MOST_TRIED] of its example records
-/// in the sample streams, a round at a time (each type's first, then its second, ...), so the records stepped past
-/// the call's limit are bounded by the catalogue's size.
+/// The survey's example records of the build's catalogued event types that step_sample steps directly when the heads of
+/// the sample streams didn't step them (otherwise, in a large positional feed, rare event types the survey had found
+/// may never be stepped, and the verdict be recorded clean all the same). Each event type not stepped is tried at up to
+/// [#MOST_TRIED] of its example records in the sample streams, a round at a time (each type's first, then its second,
+/// ...), so the records stepped past the call's limit are bounded by the catalogue's size.
 ///
-/// An event type whose example record was stepped is covered, whatever the record wrote: it went through the
-/// pipeline, and any error it met counts in the verdict (decided by the user, 2026-12-12: an existing feed's own
-/// pipeline writes its own TypeIds, `login` for the catalogue's `Authenticate-Login`, and its rare records were
-/// stepped, yet the verdict was partial). What its examples wrote is said ([#STEPPED_AT_EXAMPLE]), not blocking.
+/// An event type whose example record was stepped is covered, whatever the record wrote: it went through the pipeline,
+/// and any error it met counts in the verdict (an existing feed's own pipeline writes its own TypeIds, `login` for the
+/// catalogue's `Authenticate-Login`, and stepping its rare records must not leave the verdict partial). What its
+/// examples wrote is said ([#STEPPED_AT_EXAMPLE]), not blocking.
 /// One with an example record in the sample none of which could be stepped (the call's time ran out first, or the
 /// record wasn't in its stream) is unproven: step_sample's verdict is then `partial`, not recorded, unless the agent
 /// passes the types, once the user is told, to accept.

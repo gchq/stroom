@@ -72,8 +72,7 @@ class TestIpAddresses {
 
     @Test
     void anAddressWithAPortIsSplitAtItsLastColon() {
-        // Eval case 136 (2026-12-01): '203.0.113.10:443' refused by the schema's IP pattern, with no word of
-        // splitting it.
+        // '203.0.113.10:443' would otherwise be refused by the schema's IP pattern, with no word of splitting it.
         assertThat(IpAddresses.addressPort("203.0.113.10:443"))
                 .isEqualTo(new IpAddresses.AddressPort("203.0.113.10", "443"));
         assertThat(IpAddresses.addressPort("[2001:db8::1]:8443"))

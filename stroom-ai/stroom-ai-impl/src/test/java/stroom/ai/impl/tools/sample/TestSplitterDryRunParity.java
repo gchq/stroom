@@ -28,8 +28,8 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Found in the audit of 2026-11-26: the dry run's records (what the tools' conditions and checks read a data_splitter
-/// input as) against Stroom's own Data Splitter parser running the converter the tools write, on edge-case samples.
+/// The dry run's records (what the tools' conditions and checks read a data_splitter input as) against Stroom's own
+/// Data Splitter parser running the converter the tools write, on edge-case samples.
 class TestSplitterDryRunParity {
 
     private static final String NBSP = String.valueOf((char) 0xA0);
@@ -61,7 +61,7 @@ class TestSplitterDryRunParity {
                 Arguments.of("key=value, tab between pairs", KV, "a=1\tb=2\n"));
     }
 
-    // Decided by the user 2026-12-08: every data element trimmed as Stroom trims it (`DS3Parser.normaliseBuffer`,
+    // Every data element trimmed as Stroom trims it (`DS3Parser.normaliseBuffer`,
     // characters up to the space), so a no-break space, which Stroom keeps, is kept; the dry run took off any
     // Unicode white space, or none at all.
     static Stream<Arguments> everyDataElementIsTrimmedAsStroomTrimsIt() {

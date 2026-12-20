@@ -125,7 +125,7 @@ class ReferenceData {
             try {
                 shape = pipelineShapes.shape(pipeline.uuid());
             } catch (final PipelineUnreadableException e) {
-                // Stroom can't build it (seen: a StateFilter this Stroom lacks): no loader to use.
+                // Stroom can't build it (e.g. a StateFilter this Stroom lacks): no loader to use.
                 continue;
             }
             // A loader reads Reference streams as they are: no XSLT left for a child (a parser's text converter

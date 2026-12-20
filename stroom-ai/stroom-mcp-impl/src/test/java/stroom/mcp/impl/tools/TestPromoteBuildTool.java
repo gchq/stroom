@@ -94,8 +94,8 @@ import static org.mockito.ArgumentMatchers.eq;
 class TestPromoteBuildTool {
 
     private static final String BUILD = "bb";
-    // A Documentation doc's text, whose working copies are still written back (decided by the user, 2026-11-17: a
-    // pipeline's code and an aggregated feed's shared modules change only by a new version).
+    // A Documentation doc's text, whose working copies are still written back (a pipeline's code and an aggregated
+    // feed's shared modules change only by a new version).
     private static final String NOTES_V1 = "# ACME notes\n\nDoors, v1.\n";
     private static final String NOTES_V2 = "# ACME notes\n\nDoors, v2.\n";
     private static final String NOTES_BY_HAND = "# ACME notes\n\nDoors, v1 by hand.\n";
@@ -130,7 +130,7 @@ class TestPromoteBuildTool {
 
     @Test
     void aBuildIsNotPromotedWhileADocItWroteIsPending() {
-        // Seen in testing (chat 144): the agent said the documentation was done and went on with nothing written.
+        // Otherwise the agent can say the documentation is done and go on with nothing written.
         final ToolCallContext context = BuildToolCalls.context();
         docs.pendingDocs.remember(context.session(), "p", "Acme-Events", "## Purpose and data\n\nx\n", Map.of());
 
@@ -140,7 +140,7 @@ class TestPromoteBuildTool {
 
     @Test
     void aBuildThatIsntThereIsRefusedNamingTheUsersBuilds() {
-        // Chat 195: build_status and promote_build for a name the workspace has no build of gave an empty plan.
+        // build_status and promote_build for a name the workspace has no build of must not give an empty plan.
         world.guard().buildFolder("endpoint-logs-v1.0");
         world.guard().buildFolder("acme-door-v1.0");
 
@@ -152,8 +152,8 @@ class TestPromoteBuildTool {
 
     @Test
     void aBuildDescribingAPipelineInPlaceHasNothingToPromote() {
-        // Seen in eval cases 106-109 on Haiku and Sonnet: promote_build called on a build that described the
-        // pipeline in place, its review laying out the source notes' working copy and the survey.
+        // promote_build called on a build that described the pipeline in place must not lay out the source notes'
+        // working copy and the survey in its review.
         listed(doc(FeedDoc.TYPE, "f", "ACME", null), doc(DocumentationDoc.TYPE, "n", "bb source notes", null));
         docs.facts.startFrom = Map.of("choice", InPlaceInduction.IN_PLACE, "pipeline", Map.of("name",
                 "ACME-Events", "uuid", "p"));
@@ -183,7 +183,7 @@ class TestPromoteBuildTool {
 
     @Test
     void aBuildDescribingAPipelineInPlacePromotesOnlyWhatItMadeNew() {
-        // Decided by the user (2026-11-25): an index and its indexing pipeline built on the described pipeline are
+        // An index and its indexing pipeline built on the described pipeline are
         // promoted; the described pipeline and its XSLT never are, though listed in the build, and the review says
         // so.
         exists("System/Feeds/Acme");
@@ -216,8 +216,8 @@ class TestPromoteBuildTool {
 
     @Test
     void aCopyOfAnExistingPipelineIsNotPromotedBeforeItsCatalogueIsConfirmed() {
-        // Seen in eval cases 97 and 104 on Haiku: a copy of a hand-written pipeline promoted with no catalogue of
-        // event types confirmed (catalogue_event_types never called, or its read-back never put to the user).
+        // A copy of a hand-written pipeline must not be promoted with no catalogue of event types confirmed
+        // (catalogue_event_types never called, or its read-back never put to the user).
         exists("System/Feeds/Acme");
         listed(doc(FeedDoc.TYPE, "f", "ACME", null), FakeBuildFacts.doc(PipelineDoc.TYPE, "ev", "ACME-V1.1-Events",
                 "role", "Events", "version_of", "p"));
@@ -240,7 +240,7 @@ class TestPromoteBuildTool {
 
     @Test
     void aCopyOfAHandWrittenTranslationDescribedInPlaceIsHeldForItsCatalogue() {
-        // Decided by the user (2026-12-08): the same test as the start question's. Its original keeps a mapping
+        // The same test as the start question's. Its original keeps a mapping
         // read back from its own XSLT (described in place), which is still hand-written.
         exists("System/Feeds/Acme");
         listed(doc(FeedDoc.TYPE, "f", "ACME", null), FakeBuildFacts.doc(PipelineDoc.TYPE, "ev", "ACME-V1.1-Events",
@@ -257,7 +257,7 @@ class TestPromoteBuildTool {
 
     @Test
     void aCopyOfATranslationTheToolsWroteAsCodeWithNoStartRecordedIsHeldForItsCatalogue() {
-        // Decided by the user (2026-12-12): one test judges a copy everywhere. Its original's XSLT is tagged as
+        // One test judges a copy everywhere. Its original's XSLT is tagged as
         // generated (onboard, or save_xslt with code) but keeps no mapping, so the copy is read back as an existing
         // pipeline's, and held for its catalogue as a hand-written one's is.
         exists("System/Feeds/Acme");
@@ -300,8 +300,8 @@ class TestPromoteBuildTool {
 
     @Test
     void theReviewSaysWhichTemplateEachPromotedPipelineInheritsWithItsFlags() {
-        // Decided with the user (2026-11-25): promotion re-parents nothing; it says what each pipeline inherits,
-        // and flags a template unlike its predecessor's as a fact.
+        // Promotion re-parents nothing; it says what each pipeline inherits, and flags a template unlike its
+        // predecessor's as a fact.
         exists("System/Feeds/Acme");
         listed(doc(FeedDoc.TYPE, "f", "ACME", null), doc(PipelineDoc.TYPE, "cef", "ACME-V1.1-CEF", "CEF"));
         final PipelineInheritance inheritance = Mockito.mock(PipelineInheritance.class);
@@ -320,8 +320,7 @@ class TestPromoteBuildTool {
 
     @Test
     void eachRolesDocumentsGoInTheirRoleThenVersionFolderUnderTheFeed() {
-        // Decided by the user (2026-11-17): <root>/<feed>/<Role>/<version>, role folders always, the version from
-        // the pipeline's name.
+        // <root>/<feed>/<Role>/<version>, role folders always, the version from the pipeline's name.
         exists("System/Feeds/Acme/Events", "System/Feeds/Acme/Indexing", "System/Elastic Indices/Acme");
         listed(doc(FeedDoc.TYPE, "f", "ACME", null), doc(PipelineDoc.TYPE, "ev", "ACME-V1.0-Events", "Events"),
                 doc(XsltDoc.TYPE, "x", "ACME-V1.0-Events", "Events"), doc(PipelineDoc.TYPE, "ix",
@@ -363,8 +362,8 @@ class TestPromoteBuildTool {
 
     @Test
     void aRolesLocationElsewhereHasNoRoleFolderAndIsCoveredByTheReview() {
-        // Decided by the user (2026-11-17): a role whose root isn't the feed's has no role folder,
-        // <root>/<feed>/<version>; the layout the approval is bound to says each role's location.
+        // A role whose root isn't the feed's has no role folder, <root>/<feed>/<version>; the layout the approval is
+        // bound to says each role's location.
         exists("System/Feeds/Acme", "System/Elastic Indices");
         listed(doc(FeedDoc.TYPE, "f", "ACME", null), doc(PipelineDoc.TYPE, "ev", "ACME-V1.0-Events", "Events"),
                 doc(PipelineDoc.TYPE, "ix", "ACME-V1.0-Indexing", "Indexing"),
@@ -387,7 +386,7 @@ class TestPromoteBuildTool {
 
     @Test
     void eachRolesLocationIsAskedInOneFormWithTheProposalFirstAndKeptForTheApproval() {
-        // Decided by the user (2026-11-17): per role, (1) where the sibling feeds' pipelines of that role are,
+        // Per role, (1) where the sibling feeds' pipelines of that role are,
         // pre-selected, (2) the feed's own location where it differs, (3) a folder the user types.
         siblingWithIndexingElsewhere();
         listed(doc(FeedDoc.TYPE, "f", "ACME", null), doc(PipelineDoc.TYPE, "ev", "ACME-V1.0-Events", "Events"),
@@ -405,7 +404,7 @@ class TestPromoteBuildTool {
                 "System/Elastic Indices/Acme/V1.0 (the sibling feeds' folder)",
                 "Where the sibling feeds' Indexing pipelines are.",
                 "System/Feeds/Acme/Indexing/V1.0 (the feed's folder)", OTHER);
-        // Decided by the user 2026-12-17: option labels short, the why said under the option.
+        // Option labels short, the why said under the option.
         assertThat(String.valueOf(user.schemas().getFirst())).doesNotContain("(the feed's own folder, ");
         assertThat(String.valueOf(shown.get("layout")))
                 .contains("Custom Indices/  (new)\n    └── Acme/  (new)\n        └── V1.0/  (new)\n"
@@ -417,7 +416,7 @@ class TestPromoteBuildTool {
         assertThat(docs.refusal(tool, later.context(), DocumentationWorld.args(args(destinations,
                 shown.get("review_id"))))).startsWith("The user did not agree to: Promote build");
         assertThat(later.forms()).hasSize(1);
-        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        // Bound to the layout shown, its details shown first too.
         assertThat(String.valueOf(later.forms().getFirst())).contains("Indexing: System/Custom Indices");
     }
 
@@ -438,9 +437,9 @@ class TestPromoteBuildTool {
 
     @Test
     void aFeedInAFolderNamedAfterItKeepsItsRoleFoldersWhenItsOwnFolderIsGivenAsARolesLocation() {
-        // Seen in a user test (2026-11-18): the feed in System/Feeds and Translations/ABC/ABC-FEED, its documents
-        // went to ABC-FEED/ABC-FEED/V1.0, Events and Indexing together with no role folders. The question asked for
-        // "the folder holding the feed's Events folders": the feed's own folder, given back as the role's location.
+        // The feed in System/Feeds and Translations/ABC/ABC-FEED: its documents must not go to ABC-FEED/ABC-FEED/V1.0,
+        // Events and Indexing together with no role folders. The question asks for "the folder holding the feed's
+        // Events folders": the feed's own folder, given back as the role's location.
         final String own = abcFeed();
         final String expected = own + "/\n"
                                 + "├── Events/  (new)\n"
@@ -470,9 +469,9 @@ class TestPromoteBuildTool {
 
     @Test
     void theSameRoleLocationsGivenAgainKeepTheReviewId() {
-        // Seen in eval case 152 on Haiku (2026-12-05): the layout reviewed with the locations the user chose, then
-        // approved with the same locations given keyed by role: "as the user chose" became "as given", the review id
-        // changed, and the approval was refused for a layout no different.
+        // The layout reviewed with the locations the user chose, then approved with the same locations given keyed by
+        // role: "as the user chose" must not become "as given", changing the review id and refusing the approval for a
+        // layout no different.
         final String own = abcFeed();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", own, "a2", own));
         final Map<String, Object> chosen = docs.call(tool, user.context(), DocumentationWorld.args(args(Map.of(),
@@ -512,9 +511,9 @@ class TestPromoteBuildTool {
 
     @Test
     void eachRolesChoiceShowsItsFullFolderAndATypedAnswerThatIsNoFolderIsAskedAgain() {
-        // Seen in chat 194: the feed in System/Feeds/Endpoint, the form offered "System/Feeds" (the folder holding
-        // the feed's) as a suggestion with a free box; the user typed "feed's location", which was recorded and laid
-        // out as System/feed's location/Endpoint/V1.0.
+        // The feed in System/Feeds/Endpoint, the form offering "System/Feeds" (the folder holding the feed's) as a
+        // suggestion with a free box: a typed "feed's location" must not be recorded and laid out as System/feed's
+        // location/Endpoint/V1.0.
         endpointFeed();
         final SequencedUser user = new SequencedUser(List.of(
                 (schema, intro) -> answerAll(schema, OTHER, "feed's location"),
@@ -530,7 +529,7 @@ class TestPromoteBuildTool {
                 "System/Feeds/Endpoint/Events/V1.0 (the feed's folder)", OTHER);
         assertThat(String.valueOf(user.schemas().getFirst()) + user.intros().getFirst())
                 .doesNotContain("holding the feed's folder").doesNotContain("root");
-        // Chat 232: the form said where documents go, never that it was for the promotion.
+        // The form says where documents go and that it is for the promotion.
         assertThat(user.intros().getFirst()).startsWith("Promoting build '").contains("once it is promoted");
         // Refused and asked again, saying why; never recorded nor laid out.
         assertThat(user.intros().get(1)).startsWith("Not a folder: Events: 'feed's location' is no folder path");
@@ -551,8 +550,8 @@ class TestPromoteBuildTool {
 
     @Test
     void aRecordedLocationThatIsNoFolderIsDroppedAndAskedAgain() {
-        // Chat 195: "System/feed's location", recorded in an earlier chat before typed answers were checked, was
-        // laid out "as the user chose".
+        // "System/feed's location", recorded in an earlier chat before typed answers were checked, must not be laid
+        // out "as the user chose".
         endpointFeed();
         world.records().rememberPromotionRoot(BUILD, "Events", "System/feed's location", false);
         // A recorded folder path is kept, whether or not it is there yet.
@@ -606,8 +605,8 @@ class TestPromoteBuildTool {
 
     @Test
     void theFeedsOwnFolderGivenForTheFeedReplacesEveryRolesRecordedChoice() {
-        // Seen in chat 194: the user said "should be System/Feeds/Endpoint"; the agent passed
-        // {'Feed': '/Feeds/Endpoint'}, and the recorded choices ("feed's location") still placed every role.
+        // The user said "should be System/Feeds/Endpoint"; the agent passed {'Feed': '/Feeds/Endpoint'}, and the
+        // recorded choices ("feed's location") must not still place every role.
         endpointFeed();
         world.records().rememberPromotionRoot(BUILD, "Events", "System/feed's location");
         world.records().rememberPromotionRoot(BUILD, "Indexing", "System/feed's location");
@@ -641,7 +640,7 @@ class TestPromoteBuildTool {
 
     @Test
     void aCorrectionSentInsteadOfTheApprovalIsToldTheKeysThatChangeRoles() {
-        // Seen in chat 194: the user said where the documents should go instead of approving.
+        // The user says where the documents should go instead of approving.
         endpointFeed();
         final Map<String, Object> shown = review(Map.of("Feed", "/Feeds/Endpoint"));
         final SequencedUser user = new SequencedUser(List.of((schema, intro) -> new ElicitResult(
@@ -659,10 +658,9 @@ class TestPromoteBuildTool {
 
     @Test
     void theLayoutIsShownThenPutToTheUserInItsApprovalFormAlone() {
-        // Seen in chat 212: told to ask the user to confirm the layout in the chat, then call with reviewed= for a
-        // short form, the agent asked in the chat and the form asked again. Decided by the user 2026-12-07: shown,
-        // then the form straight away, as propose_index_template's template is; the form is where they approve
-        // it or say what to change.
+        // Told to ask the user to confirm the layout in the chat, then call with reviewed= for a short form, the agent
+        // would ask in the chat and the form ask again. Instead: shown, then the form straight away, as
+        // propose_index_template's template is; the form is where they approve it or say what to change.
         listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null));
         final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds/Acme");
 
@@ -684,8 +682,8 @@ class TestPromoteBuildTool {
 
     @Test
     void onlyWhatTheBuildsPipelinesUseIsPromotedAndTheRestIsListed() {
-        // Seen in a user test (2026-11-18): an older Data Splitter the build had replaced was promoted with the rest.
-        // Decided by the user (2026-11-18): what nothing uses stays in the build, listed in the approval.
+        // An older Data Splitter the build has replaced must not be promoted with the rest: what nothing uses stays
+        // in the build, listed in the approval.
         final Map<String, Object> destinations = buildWithAReplacedSplitter();
 
         final Map<String, Object> shown = review(destinations);
@@ -696,7 +694,7 @@ class TestPromoteBuildTool {
                         "ACME Unused  (XSLT)")
                 .contains("Not promoted, left in the build (nothing uses them): ACME-V1.0-Splitter-OLD "
                           + "(TextConverter), ACME-V1.0-Splitter-OLD (Documentation), ACME Unused (XSLT)");
-        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        // Bound to the layout shown, its details shown first too.
         assertThat(String.valueOf(((Map<?, ?>) approvalForm(destinations, shown.get("review_id")).get("details"))
                 .get("not promoted (nothing uses them)")))
                 .contains("ACME-V1.0-Splitter-OLD (TextConverter)", "ACME Unused (XSLT)");
@@ -733,7 +731,7 @@ class TestPromoteBuildTool {
 
     @Test
     void aVersionTokenOfTheFeedsOwnNameIsNotThePipelinesVersion() {
-        // Found in review (2026-11-18): CISCO-ASA-V9-EVENTS of feed CISCO-ASA-V9 was filed in V9.
+        // CISCO-ASA-V9-EVENTS of feed CISCO-ASA-V9 must not be filed in V9.
         exists("System/Feeds/Cisco");
         listed(doc(FeedDoc.TYPE, "f", "CISCO-ASA-V9", null), doc(PipelineDoc.TYPE, "ev", "CISCO-ASA-V9-EVENTS",
                 "Events"));
@@ -763,9 +761,8 @@ class TestPromoteBuildTool {
 
     @Test
     void aBuildOnAnExistingFeedLeavesItsTestFeedInTheWorkspace() {
-        // Seen in VS Code: onboarding from a feed already in Stroom, the agent copied records into a test feed
-        // (named like any other), and promotion would have made it production with the pipeline's filter selecting
-        // it.
+        // Onboarding from a feed already in Stroom, the agent copies records into a test feed (named like any other),
+        // and promotion must not make it production with the pipeline's filter selecting it.
         exists("System/Feeds/Acme");
         listed(doc(FeedDoc.TYPE, "f", "ACME-COPY", null), doc(PipelineDoc.TYPE, "ev", "ACME-Events", "Events"));
         docs.facts.sources = List.of("ACME");
@@ -779,8 +776,8 @@ class TestPromoteBuildTool {
 
     @Test
     void theBuildsTestFeedIsNeverPromotedWhateverTheDestinationsSay() {
-        // Seen in chat 177: the build's test feed was in the layout (under Events), and the agent asked the user
-        // whether to promote it.
+        // The build's test feed must not be in the layout (under Events), or the agent asks the user whether to
+        // promote it.
         exists("System/Feeds/Acme");
         listed(doc(FeedDoc.TYPE, "t", "ACME" + OutputFeeds.TEST_FEED, "Events"), doc(PipelineDoc.TYPE, "ev",
                 "ACME-Events", "Events"));
@@ -796,9 +793,9 @@ class TestPromoteBuildTool {
 
     @Test
     void aSourceDirectlyInAParentOfSourcesGetsAFolderOfItsOwn() {
-        // Seen in chat 177: the feed sat directly in /Feeds, its siblings each in a folder of their own; the
-        // registry went to /Feeds/<feed>, the output feed and notes to /Feeds, and the rest to /Feeds/Events and
-        // /Feeds/Indexing, role folders every source would share.
+        // The feed sits directly in /Feeds, its siblings each in a folder of their own: the registry must not go to
+        // /Feeds/<feed>, the output feed and notes to /Feeds, and the rest to /Feeds/Events and /Feeds/Indexing, role
+        // folders every source would share.
         final BuildWorld.Node feeds = world.folder("System/Feeds");
         world.add(FeedDoc.TYPE, "NETSKOPE", world.folder("System/Feeds/Netskope").uuid, "n");
         world.add(FeedDoc.TYPE, "AZURE", feeds.uuid, "az");
@@ -825,8 +822,8 @@ class TestPromoteBuildTool {
         // The parent of the sources given by type, as the agent gave it: a folder of the source's own in it.
         assertThat(String.valueOf(review(Map.of("Pipeline", "/Feeds", "XSLT", "/Feeds")).get("layout")))
                 .startsWith(expected);
-        // None given: each role's documents laid out under the source's own folder all the same (decided by the user,
-        // 2026-11-17: a default layout, shown for the user to change).
+        // None given: each role's documents laid out under the source's own folder all the same (a default layout,
+        // shown for the user to change).
         assertThat(String.valueOf(review(Map.of()).get("layout"))).startsWith(expected);
         // A folder given for one document is where it goes, as given.
         assertThat(String.valueOf(review(Map.of("Pipeline", "/Feeds", "XSLT", "/Feeds", "ix",
@@ -836,7 +833,7 @@ class TestPromoteBuildTool {
 
     @Test
     void anAggregatedFeedsGroupGetsAFolderOfItsOwnBesideTheFeedsSharedDocuments() {
-        // Asked for by the user: <feed>/<group>/<role>, the group's XSLT with its pipeline (seen at the feed's folder
+        // <feed>/<group>/<role>, the group's XSLT with its pipeline (seen at the feed's folder
         // beside the common module and helpers), the feed's shared documents beside the feed.
         final String feed = "Azure-Audit-V1.0-EVENTS";
         final BuildWorld.Node feeds = world.folder("System/Feeds");
@@ -953,8 +950,7 @@ class TestPromoteBuildTool {
 
     @Test
     void aDashboardOnAnIndexFromElsewhereGoesWithTheBuildsIndexingPipeline() {
-        // Seen in production: a new indexing version verified through the existing index doc; its dashboard had no
-        // place.
+        // A new indexing version is verified through the existing index doc; its dashboard needs a place.
         world.add(PipelineDoc.TYPE, "ACME-V1-Indexing", world.folder("System/Indices/Acme").uuid, "v1");
         exists("System/Indices/Acme/V2");
         final Map<String, Object> indexing = doc(PipelineDoc.TYPE, "ix", "ACME-V2-Indexing", "Indexing");
@@ -978,8 +974,8 @@ class TestPromoteBuildTool {
 
     @Test
     void aBuildOfOneRoleStillGetsItsRoleFolder() {
-        // Decided by the user (2026-11-17): role folders always, even when one role moves (before, a build of one
-        // role got none, so where a version's documents went depended on what else the build held).
+        // Role folders always, even when one role moves (otherwise where a version's documents go depends on what
+        // else the build holds).
         exists("System/Docs");
         listed(doc(DocumentationDoc.TYPE, "d", "ACME-V1.0-Indexing", "Indexing"), doc(PipelineDoc.TYPE, "ix",
                 "ACME-V1.0-Indexing", "Indexing"));
@@ -1029,7 +1025,7 @@ class TestPromoteBuildTool {
 
     @Test
     void theSurveyDocStaysInTheBuildAndTheRegistryGoesBesideTheFeed() {
-        // Decided 2026-11-13: the survey doc always stays in the build, unasked; the registry goes beside the feed.
+        // The survey doc always stays in the build, unasked; the registry goes beside the feed.
         exists("System/Feeds/Acme");
         listed(doc(FeedDoc.TYPE, "f", "ACME-DIR", null), doc(DocumentationDoc.TYPE, "s", "ACME-DIR - Survey", null),
                 doc(DocumentationDoc.TYPE, "r", "ACME-DIR - Source types", null));
@@ -1045,14 +1041,14 @@ class TestPromoteBuildTool {
 
     @Test
     void aDocumentCanBeKeptInTheWorkspaceRatherThanPromoted() {
-        // Eval workflow fix_errors (Haiku): a test feed made while fixing had nowhere to go but production, so the
-        // agent never promoted the fix.
+        // A test feed made while fixing errors must have somewhere to go but production, or the agent never promotes
+        // the fix.
         exists("System/Feeds/Acme");
         listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null), doc(FeedDoc.TYPE, "f", "ACME-TEST", null));
 
         final Map<String, Object> shown = call(Map.of("Pipeline", "System/Feeds/Acme", "f", "keep"), null);
 
-        // First the layout, a tree for the chat (asked for by the user: a list in a form was hard to read).
+        // First the layout, a tree for the chat (a list in a form is hard to read).
         assertThat(shown).containsEntry("status", "needs_review").containsEntry("layout", "System/Feeds/Acme/\n└── "
                                                                                           + "ACME-Events  "
                                                                                           + "(Pipeline)\n\nLeft in the "
@@ -1063,7 +1059,7 @@ class TestPromoteBuildTool {
                 shown.get("review_id"));
 
         assertThat(gate).containsEntry("status", "needs_approval");
-        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        // Bound to the layout shown, its details shown first too.
         final Map<?, ?> asked = (Map<?, ?>) gate.get("details");
         assertThat(asked.get("folders")).isEqualTo("System/Feeds/Acme");
         // Without the review id, which meant nothing to the user: the approval is bound to it unseen.
@@ -1072,8 +1068,8 @@ class TestPromoteBuildTool {
 
     @Test
     void theLayoutCantBeSkippedOnlyReviewedAsShown() {
-        // Seen (Delinea SecretServer): reviewed=true on promote_build's first call, so the user approved a form
-        // whose layout was never shown in the chat.
+        // reviewed=true on promote_build's first call must not let the user approve a form whose layout was never
+        // shown in the chat.
         listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null));
 
         final Map<String, Object> upFront = call(Map.of("Pipeline", "/Feeds/Acme"), true);
@@ -1091,8 +1087,8 @@ class TestPromoteBuildTool {
 
     @Test
     void aLayoutShownInTheChatAndUnchangedIsApprovedWithoutItsReviewId() {
-        // Seen in chat 192: the layout was shown, the user said "confirmed", and the agent had to search the chat's
-        // history for its review_id before promote_build would take it.
+        // The layout shown, the user says "confirmed": the agent must not have to search the chat's history for its
+        // review_id before promote_build takes it.
         listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null));
         final SessionWorkspace workspace = memoryWorkspace();
         final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds/Acme");
@@ -1117,7 +1113,7 @@ class TestPromoteBuildTool {
 
     @Test
     void everyDocumentWithoutADestinationIsNamedAtOnce() {
-        // Seen (Delinea SecretServer): the Dashboard's, then the TextConverter's, a failed call each.
+        // Otherwise the Dashboard's, then the TextConverter's, a failed call each.
         listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null), doc(DashboardDoc.TYPE, "d", "ACME-VERIFY", null),
                 doc(TextConverterDoc.TYPE, "t", "ACME wrapper", null));
 
@@ -1151,14 +1147,14 @@ class TestPromoteBuildTool {
         final Map<String, Object> shown = call(Map.of("Pipeline", "/Feeds/Acme"), null);
         assertThat(shown.get("warnings")).isEqualTo(List.of(stale));
         final Map<String, Object> gate = approvalForm(Map.of("Pipeline", "/Feeds/Acme"), shown.get("review_id"));
-        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        // Bound to the layout shown, its details shown first too.
         assertThat(String.valueOf(((Map<?, ?>) gate.get("details")).get("warnings")))
                 .startsWith(stale.substring(0, 100));
     }
 
     @Test
     void aModuleEditedByHandIsAWarningInTheApprovalNeverHoldingPromotionUp() {
-        // Decided by the user (2026-11-24): the checks before promotion say a module a pipeline imports that was
+        // The checks before promotion say a module a pipeline imports that was
         // edited by hand (BuildChecks, from GeneratedDrift.moduleEdits); like any hand edit, it only warns.
         exists("System/Feeds/Acme");
         listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null));
@@ -1176,8 +1172,8 @@ class TestPromoteBuildTool {
 
     @Test
     void anUnchangedWorkingCopyIsShownAndReportedAsDiscardedNotUpdated() {
-        // Seen in an eval: an unchanged working copy XSLT was listed "updated from its working copy" in the layout
-        // and updated_in_place while promotion discarded it unchanged.
+        // An unchanged working copy XSLT must not be listed "updated from its working copy" in the layout and
+        // updated_in_place while promotion discards it unchanged.
         exists("System/Feeds/Acme");
         final String prodFolder = world.folder("System/Feeds/Acme").uuid;
         world.add(XsltDoc.TYPE, "ACME-XSLT", prodFolder, "x-prod");
@@ -1322,8 +1318,8 @@ class TestPromoteBuildTool {
 
     @Test
     void aChangedWorkingCopyOfAPromotedPipelinesCodeIsRefusedAtPromotion() {
-        // Decided by the user (2026-11-17): a promoted pipeline and the code it runs change only by a new version. A
-        // build opened before keeps its working copies: not written back, refused saying what to do.
+        // A promoted pipeline and the code it runs change only by a new version. A build opened before keeps its
+        // working copies: not written back, refused saying what to do.
         exists("System/Feeds/Acme");
         final String prodFolder = world.folder("System/Feeds/Acme").uuid;
         world.add(XsltDoc.TYPE, "ACME-XSLT", prodFolder, "x-prod");
@@ -1348,7 +1344,7 @@ class TestPromoteBuildTool {
 
     @Test
     void theApprovalNamesAnOriginalChangedSinceItWasCopiedWhoChangedItWhenAndItsBackup() {
-        // Decided by the user (2026-11-18): a production original changed since its working copy was taken is
+        // A production original changed since its working copy was taken is
         // overwritten after its backup, said in the approval the user confirms anyway, never asked on its own.
         final Map<String, Object> destinations = workingCopyOfAChangedOriginal();
         final BuildToolCalls.FormUser user = BuildToolCalls.declining();
@@ -1364,7 +1360,7 @@ class TestPromoteBuildTool {
                             + "time>')";
         assertThat(shown.get("changed_in_production")).isEqualTo(List.of(said));
         assertThat(String.valueOf(shown.get("hint"))).contains("Say the changed_in_production too");
-        // The approval is the only form, its details shown first in full (decided by the user 2026-12-17).
+        // The approval is the only form, its details shown first in full.
         assertThat(user.shown()).singleElement().isEqualTo("Promote build '" + BUILD + "' as shown in the chat\n"
                                                            + Consent.DETAILS_ABOVE);
         assertThat(user.seen()).singleElement().asString().contains(said);
@@ -1480,8 +1476,8 @@ class TestPromoteBuildTool {
 
     @Test
     void theTidyUpIsListedInTheReviewAndOnByDefaultInTheApproval() {
-        // Decided by the user (2026-11-17): the review lists everything the tidy-up will do; the approval refers to
-        // it and offers it as a choice, ticked to start.
+        // The review lists everything the tidy-up will do; the approval refers to it and offers it as a choice,
+        // ticked to start.
         final Map<String, Object> destinations = buildWithTestData();
         final BuildToolCalls.FormUser user = BuildToolCalls.declining();
 
@@ -1503,7 +1499,7 @@ class TestPromoteBuildTool {
 
         assertThat(docs.refusal(tool, user.context(), DocumentationWorld.args(args(destinations,
                 shown.get("review_id"))))).startsWith("The user did not agree to: Promote build");
-        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        // Bound to the layout shown, its details shown first too.
         assertThat(user.forms().getLast().get("details")).isEqualTo(Map.of("build", BUILD, "layout",
                 "2 document(s), as shown in the chat", "folders", "System/Feeds/Acme",
                 "tidy-up after promotion", "3 test document(s), as listed in the chat (stream counts and sizes as "
@@ -1528,19 +1524,19 @@ class TestPromoteBuildTool {
                 Map.of("document", "Index 'ACME-INDEX-MCP-TEST'", "shards_deleted", 3, "deleted", true),
                 Map.of("document", "Dashboard 'ACME-INDEX-MCP-TEST-VERIFY'", "deleted", true)));
         assertThat(String.valueOf(promoted.get("hint"))).contains("Say what the tidy-up did (tidied_up)");
-        // Chat 195: what the tidy-up deleted isn't said to be left in the workspace, in the layout nor the steps.
+        // What the tidy-up deleted isn't said to be left in the workspace, in the layout nor the steps.
         assertThat(String.valueOf(promoted.get("layout"))).contains("Left in the workspace: ACME - Survey "
                                                                     + "(Documentation)")
                 .doesNotContain("Left in the workspace: ACME-MCP-TEST");
         assertThat(asList(promoted.get("promoted")))
                 .noneMatch(step -> String.valueOf(step).contains("ACME-MCP-TEST"))
                 .contains("left Documentation 'ACME - Survey' in the workspace");
-        // Chat 195: each folder's link after the layout's code block, never in it.
+        // Each folder's link after the layout's code block, never in it.
         assertThat(String.valueOf(promoted.get("hint"))).contains("in a code block, with no links in it")
                 .contains("after the code block, each folder's link (folders)");
         // Its layout and tidy-up are for the user to see as they are: content to show, which Stroom AI's chat gives
-        // its model whole, not in a stub (seen in chat 188: 9,856 characters stubbed, without layout or tidied_up,
-        // and the agent read the saved result twice).
+        // its model whole, not in a stub (stubbed, without layout or tidied_up, the agent reads the saved result
+        // again).
         assertThat(promoted).containsEntry("status", "needs_showing");
         assertThat(ToolOutputs.SHOWN_TO_USER_STATUSES).contains(String.valueOf(promoted.get("status")));
         // Streams, then shards, then the documents (a dashboard before the index it searches).
@@ -1617,8 +1613,8 @@ class TestPromoteBuildTool {
 
     @Test
     void theApprovalIsBoundToTheTidyUpsItemsNotTheirLiveCounts() {
-        // Found in review (2026-11-18): bound to the stream counts, a test feed still being written to gave a new
-        // review id on every call, and the promotion was never approved. A test feed with more streams since the
+        // Bound to the stream counts, a test feed still being written to would give a new review id on every call,
+        // and the promotion would never be approved. A test feed with more streams since the
         // review is the same tidy-up: approved as reviewed, the counts said as of the review.
         final Map<String, Object> destinations = buildWithTestData();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
@@ -1634,7 +1630,7 @@ class TestPromoteBuildTool {
 
         assertThat(promoted.get("status")).isNotEqualTo("needs_review");
         assertThat(promoted).containsKey("tidied_up");
-        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        // Bound to the layout shown, its details shown first too.
         assertThat(String.valueOf(user.forms().getLast())).contains("as of the review");
     }
 
@@ -1701,8 +1697,8 @@ class TestPromoteBuildTool {
 
     @Test
     void aWorkingCopyOfAFeedsCommonModuleIsRefusedAtPromotion() {
-        // Decided by the user (2026-11-17): an aggregated feed's shared modules change only by a new version too. A
-        // build opened before keeps its working copy of one: not written back, refused saying what to do.
+        // An aggregated feed's shared modules change only by a new version too. A build opened before keeps its working
+        // copy of one: not written back, refused saying what to do.
         exists("System/Feeds/Acme");
         world.add(XsltDoc.TYPE, "ACME - Common", world.folder("System/Feeds/Acme").uuid, "x-prod");
         world.docs.put("x-prod", XsltDoc.builder().uuid("x-prod").name("ACME - Common").version("v0")
@@ -1725,9 +1721,8 @@ class TestPromoteBuildTool {
 
     @Test
     void aNewVersionOfAFeedsCommonModuleGoesBesideItsPredecessorAndNothingPromotedIsWritten() {
-        // Decided by the user (2026-11-17): a promoted module changes only by a new version, placed beside its
-        // predecessor in a version folder as a pipeline's new version is. The build's other documents don't join
-        // it there: they aren't the module's.
+        // A promoted module changes only by a new version, placed beside its predecessor in a version folder as a
+        // pipeline's new version is. The build's other documents don't join it there: they aren't the module's.
         exists("System/Feeds/Acme");
         world.add(XsltDoc.TYPE, "ACME - Common", world.folder("System/Feeds/Acme").uuid, "x-common");
         world.docs.put("x-common", XsltDoc.builder().uuid("x-common").name("ACME - Common").version("v0")
@@ -1761,9 +1756,9 @@ class TestPromoteBuildTool {
 
     @Test
     void aGroupsNewXsltGoesInItsPipelinesVersionFolderWhateverItsOwnName() {
-        // Seen in e2e: the group's new XSLT, named for its pipeline's next version before the user settled the
-        // pipeline's name (PEGA security-V2, the pipeline given 'v2'), went in a V2 folder of its own, apart from its
-        // pipeline in v2.
+        // The group's new XSLT, named for its pipeline's next version before the user settled the pipeline's name
+        // (PEGA security-V2, the pipeline given 'v2'), must not go in a V2 folder of its own, apart from its pipeline
+        // in v2.
         exists("System/Feeds/Acme/Messaging");
         final String folder = world.folder("System/Feeds/Acme/Messaging").uuid;
         world.add(PipelineDoc.TYPE, "Acme Messaging", folder, "p-prod");
@@ -1787,9 +1782,9 @@ class TestPromoteBuildTool {
 
     @Test
     void aNewEventsVersionGoesBesideItsPredecessorAndItsFollowOnsGainFiltersTheAdminRetiresTheOldOnes() {
-        // Decided by the user (2026-11-17): the new version in a sibling version folder; each promoted pipeline
+        // The new version in a sibling version folder; each promoted pipeline
         // reading the predecessor's Events gains a new filter, disabled, reading the new version's (listed in the
-        // approval); no buttons disabling the earlier filters. And (2026-11-25): the predecessor's filter selects
+        // approval); no buttons disabling the earlier filters. And the predecessor's filter selects
         // the build's feed, so the new filter's switch-over is the user's, in order; the predecessor keeps no feed,
         // so the follow-on reading its Events may be retired by the admin once the new version's output is right.
         final Map<String, Object> promoted = newVersionPromoted(ProcessorFilterWrites.allOf(List.of(
@@ -1797,7 +1792,7 @@ class TestPromoteBuildTool {
 
         assertThat(promoted.get("follow_on_filters")).asList().hasSize(1);
         assertThat(promoted.get("next_steps")).asList().hasSize(3);
-        // Decided by the user (2026-12-02; L-02): the old filter is ended just before the new one's start, the
+        // The old filter is ended just before the new one's start, the
         // promotion's time (from now on), rather than disabled; what disabling would cost is said.
         assertThat(String.valueOf(asList(promoted.get("next_steps")).getFirst())).startsWith(
                 "1. The new filter 40 ('ACME-V1.1-Events') has been drafted and is disabled: old filters already "
@@ -1823,9 +1818,9 @@ class TestPromoteBuildTool {
 
     @Test
     void theNextStepSaysANewVersionsFilterReadsFromPromotionOnAsNewVersionReadsSays() {
-        // Found in a review (2026-12-02): after a new version's promotion, next said "Enabled, it processes
-        // everything on its feed, existing data included", while new_version_reads said "streams arriving from
-        // promotion on", which is what its filter reads.
+        // After a new version's promotion, next must not say "Enabled, it processes everything on its feed, existing
+        // data included" while new_version_reads says "streams arriving from promotion on", which is what its filter
+        // reads.
         final Map<String, Object> promoted = newVersionPromoted(ProcessorFilterWrites.allOf(List.of(
                 ProcessorFilterWrites.term("Feed", "ACME"), ProcessorFilterWrites.term("Type", "Raw Events"))));
 
@@ -1851,7 +1846,7 @@ class TestPromoteBuildTool {
 
     @Test
     void theReviewSaysEachNewFiltersFeedsStreamsAndVolumeWithoutBindingTheReviewToThem() {
-        // Decided by the user (2026-11-25): a new filter processes every matching stream it hasn't, a dormant feed's
+        // A new filter processes every matching stream it hasn't, a dormant feed's
         // history too, so each feed's streams and volume are said before a filter can run. A live feed's count
         // changes between calls: the review shown is still the one confirmed.
         exists("System/Feeds/Acme");
@@ -1884,7 +1879,7 @@ class TestPromoteBuildTool {
 
     @Test
     void aBuildOfFeedsInOneFolderPutsItsSharedDocumentsThereAsForOneFeed() {
-        // Decided by the user (2026-11-25): where all the source feeds are in one folder, it is used as for one.
+        // Where all the source feeds are in one folder, it is used as for one.
         twoFeeds("System/Feeds/Acme", "System/Feeds/Acme");
 
         final Map<String, Object> shown = review(Map.of());
@@ -1895,7 +1890,7 @@ class TestPromoteBuildTool {
 
     @Test
     void aBuildOfFeedsInDifferentFoldersAsksWhereItsSharedDocumentsGo() {
-        // Decided by the user (2026-11-25): before, the first feed's folder was taken without a word.
+        // The first feed's folder must not be taken without a word.
         twoFeeds("System/Feeds/Acme-A", "System/Feeds/Acme-B");
 
         // Without forms: the question, for the agent to ask.
@@ -1928,7 +1923,7 @@ class TestPromoteBuildTool {
 
     @Test
     void inTheChatTheFeedsFoldersAreShownAboveAShortForm() {
-        // Decided by the user 2026-12-17: form wording short, each feed's folder in the chat before the form.
+        // Form wording short, each feed's folder in the chat before the form.
         twoFeeds("System/Feeds/Acme-A", "System/Feeds/Acme-B");
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "System/Feeds/Acme-B"))
                 .showingTables();
@@ -1960,9 +1955,8 @@ class TestPromoteBuildTool {
 
     @Test
     void anEarlierVersionStillTranslatingOtherFeedsAndWhatReadsItsEventsAreNeverAdvisedToBeRetired() {
-        // Seen in the audit (2026-11-25, PromoteBuildTool 780-811): the next steps advised disabling the earlier
-        // version's filters while they still translated feeds outside the build, and the follow-on filters reading
-        // its Events likewise.
+        // The next steps must not advise disabling the earlier version's filters while they still translate feeds
+        // outside the build, nor the follow-on filters reading its Events.
         final Map<String, Object> promoted = newVersionPromoted(ProcessorFilterWrites.allOf(List.of(
                 ProcessorFilterWrites.term("Feed", "ACME,ACME-B"), ProcessorFilterWrites.term("Type",
                         "Raw Events"))));
@@ -2033,7 +2027,7 @@ class TestPromoteBuildTool {
                 "From now on (recommended): streams arriving after promotion"));
         final Map<String, Object> promoted = docs.call(tool, user.context(),
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));
-        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        // Bound to the layout shown, its details shown first too.
         assertThat(user.seen()).anySatisfy(form -> assertThat(form).contains("switch-over (yours, after "
                                                                              + "promotion)"));
         assertThat(world.documentAccess.path(version)).isEqualTo("/Feeds/Acme/Events/V1.1");
@@ -2043,7 +2037,7 @@ class TestPromoteBuildTool {
 
     @Test
     void aNewVersionsFilterReadsWhatTheUserChoosesAtPromotion() {
-        // Decided by the user (2026-11-24, after chat 192): enabled, a new version's filter reading everything
+        // Enabled, a new version's filter reading everything
         // reprocesses the whole feed, so both versions' Events exist for its old data; asked each time.
         world.add(PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.0",
                 world.folder("System/Feeds/Azure/Messaging/Events/V1.0").uuid, "ev1");
@@ -2079,7 +2073,7 @@ class TestPromoteBuildTool {
 
     @Test
     void aDateTheUserGivesIsADayInTheirTimeZonePreference() {
-        // Decided by the user (2026-11-28): the date is a day in the user's Stroom time zone preference, so the new
+        // The date is a day in the user's Stroom time zone preference, so the new
         // filter reads from their midnight; the question and the result say the zone.
         world.add(PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.0",
                 world.folder("System/Feeds/Azure/Messaging/Events/V1.0").uuid, "ev1");
@@ -2157,8 +2151,8 @@ class TestPromoteBuildTool {
 
     @Test
     void aFollowOnIndexingTheNewEventsTwiceIsPassedOverAndSaidInTheReviewTheFormAndTheResult() {
-        // Seen in an eval (case 61): the production indexing pipeline gained a follow-on filter reading the V1.1
-        // Events while the build's own indexing pipeline indexed them into the same index.
+        // The production indexing pipeline must not gain a follow-on filter reading the V1.1 Events while the
+        // build's own indexing pipeline indexes them into the same index.
         final DocRef version = world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-V1.1-Events", "ev2");
         world.add(PipelineDoc.TYPE, "ACME-V1.0-Events", world.folder("System/Feeds/Acme/Events/V1.0").uuid, "ev1");
         world.records().update(BUILD, version, entry -> entry.put("version_of", "ev1"));
@@ -2182,7 +2176,7 @@ class TestPromoteBuildTool {
 
         assertThat(shown).doesNotContainKey("follow_on_filters")
                 .containsEntry("follow_on_filters_passed_over", List.of(said));
-        // Bound to the layout shown, its details shown first too (decided by the user 2026-12-17).
+        // Bound to the layout shown, its details shown first too.
         assertThat(String.valueOf(approvalForm(destinations, shown.get("review_id"))))
                 .contains("follow-on filters not made");
         final Map<String, Object> promoted = docs.call(tool, BuildToolCalls.answering(Map.of("value", true)),
@@ -2256,7 +2250,7 @@ class TestPromoteBuildTool {
     @Test
     void roleFoldersPromotionLeavesEmptyAreRemovedButNotOnesStillHoldingAnything() {
         // The survey doc keeps the build folder alive, so it isn't removed whole: promotion left an empty Events
-        // folder behind (seen in TestE2eProductionHandEdits).
+        // folder behind (as in TestE2eProductionHandEdits).
         final Map<String, Object> destinations = buildWithTestData();
         final String buildPath = "System/" + BuildWorld.WORKSPACE + "/" + BUILD;
         world.move("p", world.folder(buildPath + "/Events").uuid);
@@ -2495,7 +2489,7 @@ class TestPromoteBuildTool {
                 .build();
     }
 
-    // Chat 194's build: production feed ENDPOINT-LOGS-V1.0-EVENTS in System/Feeds/Endpoint, a sibling feed's
+    // A build of production feed ENDPOINT-LOGS-V1.0-EVENTS in System/Feeds/Endpoint, a sibling feed's
     // pipelines in its own role folders under System/Feeds, and the build's Events and Indexing pipelines.
     private void endpointFeed() {
         final String own = "System/Feeds/Endpoint";

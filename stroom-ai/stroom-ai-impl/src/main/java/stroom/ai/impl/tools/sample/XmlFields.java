@@ -29,8 +29,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/// The one flattener of XML into fields (decided by the user 2026-12-01), for a record's own XML (standalone), XML
-/// held in a field (xml_fields) and the profiler alike: the same paths, a held value's with its field before them.
+/// The one flattener of XML into fields, for a record's own XML (standalone), XML held in a field (xml_fields) and
+/// the profiler alike: the same paths, a held value's with its field before them.
 ///
 /// * One path a node: `System/Computer`, `System/TimeCreated/@SystemTime`; a held value's from its root, its field
 ///   first (`EventData/EventData/Data`), a record's from below the record (its own step left out). `//` is only
@@ -87,9 +87,8 @@ public final class XmlFields {
         return out;
     }
 
-    /// The attributes that tell siblings of one name apart, by shape alone (decided by the user 2026-12-01, the tests
-    /// of a name/value list's names, [NameValueLists]): of the siblings of one name and path, where some parent has
-    /// two or more,
+    /// The attributes that tell siblings of one name apart, by shape alone (as are the tests of a name/value list's
+    /// names, [NameValueLists]): of the siblings of one name and path, where some parent has two or more,
     ///
     /// * every one has the attribute, its value unique within each parent;
     /// * its values are words or identifiers (most hold a letter and are longer than a code), not numbers;
@@ -174,8 +173,8 @@ public final class XmlFields {
 
     // Each sibling under its path, keyed where the layout says, then what is below it.
     // A record's element in a namespace other than the record's is stepped to as `*:name`, as the XSLT, reading the
-    // record's namespace by default, must (2026-12-01 probe X6: `Root/User` in another namespace read as nothing);
-    // a held value's elements are read by local name throughout (namespace null).
+    // record's namespace by default, must (otherwise `Root/User` in another namespace reads as nothing); a held
+    // value's elements are read by local name throughout (namespace null).
     private static void siblings(final String base,
                                  final String generic,
                                  final List<XmlTree.Element> children,

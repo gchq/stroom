@@ -28,9 +28,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A mapping's drop rules on a key of a held JSON field that processing's string cut leaves unreadable (seen in
-/// testing: a drop rule on `event.appender_ref` of an aggregated feed, whose `event` was longer than the JSON
-/// parser's `stringTruncateLength` on some records).
+/// A mapping's drop rules on a key of a held JSON field that processing's string cut leaves unreadable (a drop rule on
+/// `event.appender_ref` of an aggregated feed, whose `event` is longer than the JSON parser's `stringTruncateLength` on
+/// some records).
 class TestCutHeldDrops {
 
     private static final int CUT = LocalCheck.JSON_PARSER_CUT;

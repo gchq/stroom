@@ -196,7 +196,7 @@ class TestSummariseFixTool {
 
     @Test
     void theIndexedEventsRecordsAreSteppedExactly() {
-        // Asked for by the user: a fix proven on what a search found, across many streams.
+        // A fix is proven on what a search found, across many streams.
         final Map<String, Object> located = new LinkedHashMap<>();
         located.put("stream_id", 8L);
         located.put("event_id", 3L);

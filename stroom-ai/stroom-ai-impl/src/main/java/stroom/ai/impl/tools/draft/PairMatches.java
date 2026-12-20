@@ -26,11 +26,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// The first match of each extraction regex in each text, and each text's pairs as a pairs entry reads them
-/// ([PairMap]), worked out once for one tool call however many of its
-/// parts read the same records: the draft giving records their pairs ([DraftMapping#withPairs]), the catalogue's
-/// record index and the records listed with their held fields (each [LocalCheck#extractedValues]). Seen in eval
-/// case 36 on Haiku: 60 pair regexes over 1,000 records run three times a `catalogue_event_types` call, each on
-/// records read on their own, some 70% of the call.
+/// ([PairMap]), worked out once for one tool call however many of its parts read the same records: the draft giving
+/// records their pairs ([DraftMapping#withPairs]), the catalogue's record index and the records listed with their held
+/// fields (each [LocalCheck#extractedValues]). Otherwise 60 pair regexes over 1,000 records run three times a
+/// `catalogue_event_types` call, each on records read on their own, some 70% of the call.
 ///
 /// A match is kept by its regex, its flags and the text it was found in, so a record read again (another instance
 /// of the same text) finds it, and a text that differs is matched afresh. What is kept is bounded

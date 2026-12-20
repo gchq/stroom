@@ -197,8 +197,8 @@ class TestContextLookups {
 
     @Test
     void aPartsTextCutAtTheReadLimitLosesOnlyItsCutLastRecord() {
-        // propose_context_lookup reads at most 1,000,000 characters a part (stream-paths audit, 2026-11-30): its
-        // last record cut there was read as a whole one, its key's value cut short.
+        // propose_context_lookup reads at most 1,000,000 characters a part: its last record cut there must not be read
+        // as a whole one, its key's value cut short.
         final String cut = "host=a1 user=bob\nhost=a2 user=carol\nhost=a3 us";
 
         assertThat(ContextLookups.records(cut, 100, true)).hasSize(2);

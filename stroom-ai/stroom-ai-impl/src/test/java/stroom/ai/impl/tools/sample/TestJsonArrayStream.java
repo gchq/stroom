@@ -28,8 +28,8 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The events of a text that is one JSON array, read a character at a time: whole events only, one too long to
-/// sample left out (seen in user testing: an OpenWebUI audit stream's newline-free arrays cut inside a `\\u`
-/// escape, and refused as "isn't valid JSON").
+/// sample left out (an OpenWebUI audit stream's newline-free arrays would otherwise be cut inside a `\\u` escape,
+/// and refused as "isn't valid JSON").
 class TestJsonArrayStream {
 
     private static final int MAX = 100;

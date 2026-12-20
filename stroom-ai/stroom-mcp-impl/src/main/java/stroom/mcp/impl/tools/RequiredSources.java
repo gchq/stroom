@@ -31,9 +31,8 @@ import java.util.Map;
 import java.util.Set;
 
 /// The elements the schema requires that a stand-in for none, left out (nil_values), would leave empty: those whose
-/// every source in the mapping is a field holding it. Seen in testing: '-' in the host field, EventSource/Device's
-/// only source, was put to the user with "Leave out" recommended, which would have left those events without the
-/// Device the schema requires.
+/// every source in the mapping is a field holding it. E.g. '-' in the host field, EventSource/Device's only source,
+/// put to the user with "Leave out" recommended, would leave those events without the Device the schema requires.
 final class RequiredSources {
 
     /// The element a record's sender can stand in for (see [#withDeviceFallback]).

@@ -40,14 +40,14 @@ import java.util.stream.Collectors;
 /// result giving its large parts as outlines, and saying where the whole is and how to read a part of it.
 ///
 /// A client such as Claude Code takes about 25,000 tokens of a tool's result and saves a result past some 40,000
-/// characters to a file of its own, which the agent can't read through Stroom's tools: it then works blind (seen in
-/// the Haiku evals of 2026-11-20: survey_feed results of 52,000 to 109,000 characters, write_documentation's of
-/// 73,000 to 88,000, catalogue_event_types's of 61,000 to 93,000). Stroom AI's own chat keeps a large result in its
-/// workspace itself, so gets every result whole; so does a session without a workspace, or one the file can't be
-/// written to. For the chat, the same outline is made on a copy of a result too large for the chat's model
-/// ([#chatOutline]), against the chat's smaller budget ([#CHAT_OUTLINE_CHARS]): the chat gives it to the model in
-/// the result's stub, in place of the stub's preview of the result's first lines (seen in chat 183: 60 workspace
-/// calls to find a draft's notes and a catalogue check's problems, which the preview didn't reach).
+/// characters to a file of its own, which the agent can't read through Stroom's tools: it then works blind (survey_feed
+/// results run to 52,000 to 109,000 characters, write_documentation's to 73,000 to 88,000, catalogue_event_types's to
+/// 61,000 to 93,000). Stroom AI's own chat keeps a large result in its workspace itself, so gets every result whole; so
+/// does a session without a workspace, or one the file can't be written to. For the chat, the same outline is made on a
+/// copy of a result too large for the chat's model ([#chatOutline]), against the chat's smaller budget
+/// ([#CHAT_OUTLINE_CHARS]): the chat gives it to the model in the result's stub, in place of the stub's preview of the
+/// result's first lines (which may not reach a draft's notes or a catalogue check's problems, leaving the model some 60
+/// workspace calls to find them).
 ///
 /// A tool says, in order, the steps that make its result smaller ([#outline], [#step]), each run only while the
 /// result is still past the limit, and the parts the agent must act on, never cut ([#keep]): status, hint, next,
@@ -68,12 +68,11 @@ public final class LargeResults {
     /// The parts of a result that say what the agent must act on (a part within a part by its dotted path), in the
     /// order the stub of a large result in Stroom AI's chat repeats them, each in full but capped. An outline never
     /// cuts them, but for the few that can be long and that the tools outline themselves (notes, warnings,
-    /// check.typing, schema_check.warnings). Seen in chat 183: a draft's notes, a catalogue check's problems,
-    /// unplaced fields and typing (what an event type could type), and a build's warnings, each fished out of the
-    /// saved result with jq, some in four rounds; in chats 184 to 186, a draft's schema check (its problems, what it
-    /// couldn't fill and its warnings), read 17 times, and the schema homes every event type of a check has open
-    /// (`check.elements_all`, said once for them all); in chat 188, a failed verification's checks (`failed`,
-    /// verify_index's checks that didn't pass), read from 130 lines of the saved result.
+    /// check.typing, schema_check.warnings). Otherwise the agent fishes them out of the saved result with jq, some in
+    /// several rounds: a draft's notes, a catalogue check's problems, unplaced fields and typing (what an event type
+    /// could type), and a build's warnings; a draft's schema check (its problems, what it couldn't fill and its
+    /// warnings), and the schema homes every event type of a check has open (`check.elements_all`, said once for them
+    /// all); a failed verification's checks (`failed`, verify_index's checks that didn't pass).
     public static final List<String> ACT_ON = List.of("error", "refused", "notes", "user_chose", "problems",
             "failed", "unplaced", "check.problems", "check.unplaced", "schema_check.problems", "schema_check.unfilled",
             "applied_by_review", "focused_look", "focused_look.open", "placement_review", "check.elements_all",
@@ -107,8 +106,8 @@ public final class LargeResults {
     // draft's notes, each to its start; a build's or a draft's schema check's warnings, without their examples).
     private static final Set<String> OUTLINED_ACT_ON = Set.of("check.typing", "notes", "warnings",
             "schema_check.warnings");
-    // Always kept: what the agent must act on, and what the user chose (seen in chat 183: told it only in part, the
-    // agent asked the user again).
+    // Always kept: what the agent must act on, and what the user chose (told it only in part, the agent asks the user
+    // again).
     private static final Set<String> ALWAYS_KEPT = alwaysKept();
 
     private final String tool;
@@ -185,9 +184,9 @@ public final class LargeResults {
     }
 
     /// A part kept ([#keep]) shortened as a last resort, after [#cutTheRest], while the result is still past the
-    /// limit: so that a result is not given past it while what it keeps can be shortened (seen in eval case 170 on
-    /// Haiku, 2026-12-18: catalogue checks of 51,000 to 60,000 characters whose kept parts alone were past the limit,
-    /// which the client gave the agent as a preview of their first 2,000 characters).
+    /// limit: so that a result is not given past it while what it keeps can be shortened (otherwise catalogue checks
+    /// of 51,000 to 60,000 characters whose kept parts alone are past the limit reach the agent as the client's
+    /// preview of their first 2,000 characters).
     ///
     /// @param path     The part, by its dotted path (`check.unplaced`).
     /// @param outliner Gives the part shortened, keeping what the agent acts on first.
@@ -443,7 +442,7 @@ public final class LargeResults {
         final Object v = lines
                 ? asLines(value)
                 : value;
-        // JsonUtil gives null, not "null", for a null value (seen: build_translation_xslt's field_mapping: null).
+        // JsonUtil gives null, not "null", for a null value (e.g. build_translation_xslt's field_mapping: null).
         final String compact = v == null
                 ? "null"
                 : JsonUtil.writeValueAsString(v, false);
@@ -515,11 +514,10 @@ public final class LargeResults {
 
     /// The parts of a result its own instructions (its `hint`, `next` and `notes`) name, by their key as a whole word
     /// with an underscore (`meta_headers`): what the tool tells the agent to act on, so never cut, as the parts a tool
-    /// keeps ([#keep]) never are (decided by the user 2026-12-17; seen in chat 236: a draft's note asked the agent to
-    /// match each header of `meta_headers`, which the outline cut to 3 of 7). A part the tool outlines itself
-    /// ([#outline]) is left to its outline, and one taking half the room or more is cut as before (kept whole, the
-    /// result couldn't fit: a build's whole `draft_mapping`, say). A key with no underscore (`fields`, `events`) is
-    /// too common a word to tell a part named from plain words.
+    /// keeps ([#keep]) never are (a draft's note asking the agent to match each header of `meta_headers` is no use when
+    /// the outline cuts it to 3 of 7). A part the tool outlines itself ([#outline]) is left to its outline, and one
+    /// taking half the room or more is cut (kept whole, the result couldn't fit: a build's whole `draft_mapping`, say).
+    /// A key with no underscore (`fields`, `events`) is too common a word to tell a part named from plain words.
     ///
     /// @param result The result.
     /// @return The parts named, but those the tool outlines.
@@ -605,8 +603,8 @@ public final class LargeResults {
             // Saved as a list of their lines: read with raw=true.
             said.put("text_lines", textLines);
         }
-        // A client outside Stroom's workspace is its MCP session's, gone with it (seen in eval case 56: in a new
-        // session, the agent ran jq on a result an earlier one had saved); the chat's lasts with the chat.
+        // A client outside Stroom's workspace is its MCP session's, gone with it (in a new session, the agent can't
+        // run jq on a result an earlier one saved); the chat's lasts with the chat.
         final String saved = caller.kind() == ToolCaller.Kind.EXTERNAL_CLIENT
                 ? path + " (for this session only)"
                 : path;

@@ -28,9 +28,9 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// An old/new list's property values written as Data by their shape ([ChangeData], decided by the user
-/// 2026-12-02): each case run through the generated XSLT with Saxon (the record's own list, and the list held as JSON
-/// text), schema-valid, and the same as the tools' own view of it ([ChangeData#written(String, Object, boolean)]).
+/// An old/new list's property values written as Data by their shape ([ChangeData]): each case run through the generated
+/// XSLT with Saxon (the record's own list, and the list held as JSON text), schema-valid, and the same as the tools'
+/// own view of it ([ChangeData#written(String, Object, boolean)]).
 class TestChangeData extends XsltRuns {
 
     private static final String P = "P";
@@ -55,7 +55,7 @@ class TestChangeData extends XsltRuns {
             // An object: a Data per key as spelt, numbers as written.
             List.of("{\"City\": \"Perth\", \"Zip_code\": 6000, \"Rate\": 1.50}", "P{City=Perth, Zip_code=6000, "
                                                                                + "Rate=1.50}"),
-            // A list of objects: a Data per item by position, the decided example.
+            // A list of objects: a Data per item by position.
             List.of("[{\"MethodType\":6,\"Default\":true},{\"MethodType\":7,\"Default\":false}]",
                     "P{1{MethodType=6, Default=true}, 2{MethodType=7, Default=false}}"),
             // Name/value items: a Data per item named by its name.
@@ -83,7 +83,7 @@ class TestChangeData extends XsltRuns {
             // A JSON string holding JSON that doesn't parse: no value on its side, as before.
             List.of("\"[broken\"", ""),
             // Keys starting with _ (dropped by Stroom's Elasticsearch indexing): their leading underscores dropped,
-            // numbered where that makes another key's name, underscores only "unnamed" (decided 2026-12-02).
+            // numbered where that makes another key's name, underscores only "unnamed".
             List.of("{\"_type\": \"a\", \"type\": \"b\", \"__\": \"c\", \"_\": \"d\"}",
                     "P{type_2=a, type=b, unnamed=c, unnamed_2=d}"),
             List.of("{\"_a\": {\"_b\": \"x\"}}", "P{a{b=x}}"),
@@ -184,7 +184,7 @@ class TestChangeData extends XsltRuns {
 
         assertThat(invalid(events, XSD)).isEmpty();
         final XmlElement update = find(children(events, "Event").getFirst(), "EventDetail/Update");
-        // Before written: its items have no text of their own (2026-12-02: never written before).
+        // Before written: its items have no text of their own (and so were never written).
         assertThat(find(update, "Before/Object")).isNotNull();
         assertThat(TestListChange.dataTrees(find(update, "Before/Object"))).containsExactly("AccountEnabled=true");
         assertThat(TestListChange.dataTrees(find(update, "After/Object"))).containsExactly(

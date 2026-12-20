@@ -71,7 +71,7 @@ public final class KindValues {
     /// in a structured record's; a kind key ([KindKeys]) itself; null for a signature without them (text, CEF).
     public static String namingPart(final String signature) {
         if (!KindKeys.pairs(signature).isEmpty()) {
-            // A kind's key, as the survey keys its kinds (2026-12-15): its pairs are its naming part.
+            // A kind's key, as the survey keys its kinds: its pairs are its naming part.
             return signature;
         }
         final int bar = signature.indexOf(" | ");
@@ -87,8 +87,8 @@ public final class KindValues {
         if (signature.startsWith("text:") || signature.startsWith("cef:") || bar < 0 || message >= 0 && bar > message) {
             return null;
         }
-        // Seen in testing (2026-12-03): a JSON record's message signed after its naming pairs, read as part of the
-        // last pair's value.
+        // A JSON record's message signed after its naming pairs would otherwise be read as part of the last pair's
+        // value.
         final String naming = signature.substring(bar + 3);
         final int after = naming.indexOf(MESSAGE_PART);
         return after < 0

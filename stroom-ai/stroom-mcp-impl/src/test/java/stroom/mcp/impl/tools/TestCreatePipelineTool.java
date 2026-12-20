@@ -164,8 +164,7 @@ class TestCreatePipelineTool {
 
     @Test
     void aSecondParserIsRefusedWithWhereHeldXmlIsRead() {
-        // Seen in testing: the agent pushed for an XMLFragmentParser after the splitter, to read the XML a syslog
-        // message held.
+        // The agent must not push for an XMLFragmentParser after the splitter, to read the XML a syslog message held.
         textTemplate();
         pipelines.feeds.facts.ownRaw = List.of(7L);
         pipelines.feeds.facts.profiler = text -> FakeBuildFacts.profileOf("syslog rfc3164");
@@ -382,9 +381,8 @@ class TestCreatePipelineTool {
 
     @Test
     void aGroupsPipelineIsProposedWithTheGroupsNameWhateverNameTheAgentPasses() {
-        // Seen in chat 184: build_translation_xslt named the group's pipeline '<feed> <group> V1.0', the agent
-        // passed a name of its own with no group=, and the tool found the group by its XSLT but kept the agent's
-        // name.
+        // build_translation_xslt named the group's pipeline '<feed> <group> V1.0', the agent passed a name of its own
+        // with no group=, and the tool, finding the group by its XSLT, must not keep the agent's name.
         textTemplate();
         pipelines.textConverter("tc", "Acme-Splitter");
         pipelines.xslt("g1", "ACME mail", Map.of());
@@ -524,9 +522,9 @@ class TestCreatePipelineTool {
 
     @Test
     void aTemplateOfNoRoleSubfolderIsAChildAllTheSame() {
-        // Seen in TestE2eCef: a CEF pipeline written by hand, writing lines of text (XMLParser, XSLTFilter,
-        // TextWriter), used as the template the AGENTS doc named. Its stage gives no role subfolder, and
-        // create_pipeline failed with a NullPointerException.
+        // A CEF pipeline written by hand, writing lines of text (XMLParser, XSLTFilter, TextWriter), used as the
+        // template the AGENTS doc named. Its stage gives no role subfolder, which must not fail create_pipeline with a
+        // NullPointerException.
         pipelines.template(TEMPLATE, "CEF to file", PipelineLayers.layer(TEMPLATE).chain("Source", "Source",
                 "xmlParser", "XMLParser", "xsltFilter", "XSLTFilter", "textWriter", "TextWriter", "streamAppender",
                 "StreamAppender"));
@@ -568,8 +566,7 @@ class TestCreatePipelineTool {
 
     @Test
     void aVersionOfAPipelineWithReferenceDataAsksWhetherToKeepThem() {
-        // Seen in testing: V1.3 of a Fortigate feed drafted from the sample lost V1.2's IP lookups, and nothing said
-        // so.
+        // V1.3 of a Fortigate feed drafted from the sample must not lose V1.2's IP lookups without saying so.
         textTemplate();
         previousVersion(new DocRef(PipelineDoc.TYPE, TEMPLATE, "Event Data (Text)"));
 
@@ -656,9 +653,9 @@ class TestCreatePipelineTool {
 
     @Test
     void aNextVersionRenamesTheBuildsXsltNamedForThePreviousVersion() {
-        // Seen in chat 192: the Messaging group's XSLT was saved under its promoted V1.0 pipeline's name,
-        // 'Azure-Audit-V1.0-EVENTS Messaging V1.0', production's XSLT's too; create_pipeline version_of= made
-        // 'Messaging V1.1', and promotion filed an XSLT named V1.0 in the V1.1 folder beside production's.
+        // The Messaging group's XSLT saved under its promoted V1.0 pipeline's name, 'Azure-Audit-V1.0-EVENTS Messaging
+        // V1.0', production's XSLT's too; create_pipeline version_of= makes 'Messaging V1.1', and promotion must not
+        // file an XSLT named V1.0 in the V1.1 folder beside production's.
         textTemplate();
         final String folder = pipelines.world.folder("System/Feeds/Azure").uuid;
         pipelines.world.add("TextConverter", "Azure-Audit splitter", folder, "tc10");
@@ -753,8 +750,8 @@ class TestCreatePipelineTool {
 
     @Test
     void aReaderChainBeforeTheParserIsConfirmedAndWrittenInTheChildOnly() {
-        // The external bug report (2026-12-02): an ERP feed's NUL-delimited fields, fused by Stroom's parser; the
-        // only fix, a FindReplaceFilter before the parser, was one no tool could make.
+        // An ERP feed's NUL-delimited fields, fused by Stroom's parser; the only fix, a FindReplaceFilter before the
+        // parser, has to be one a tool can make.
         sourcedTextTemplate();
         nulSeparatedSample();
         pipelines.textConverter("tc", "ERP-Splitter");
@@ -803,8 +800,8 @@ class TestCreatePipelineTool {
 
     @Test
     void aBuildWithNoSampleReadersOfItsOwnNeedsThoseOfTheSentinelsItRecorded() {
-        // Seen in a SAP onboarding test (2026-12-11): a build on an existing feed has no sample stream of its own,
-        // its format the survey's, which gives no readers, and the pipeline was made without them.
+        // A build on an existing feed has no sample stream of its own, its format the survey's, which gives no readers;
+        // the pipeline must not be made without them.
         textTemplate();
         pipelines.feeds.facts.separatorSentinelsByFeed = Map.of("ERP", Map.of(0x00, 0x2400));
         pipelines.textConverter("tc", "ERP-Splitter");
@@ -820,8 +817,8 @@ class TestCreatePipelineTool {
 
     @Test
     void inABuildOfSeveralFeedsOnlyAPipelineWhoseSplitterReadsTheSentinelNeedsItsReader() {
-        // The lead's review (2026-12-11): the sentinels are recorded by feed, so a plain CSV feed's pipeline in a
-        // build with a NUL-separated feed is never held to the other feed's reader.
+        // The sentinels are recorded by feed, so a plain CSV feed's pipeline in a build with a NUL-separated feed is
+        // never held to the other feed's reader.
         textTemplate();
         pipelines.feeds.facts.sources = List.of("ERP", "CSV");
         pipelines.feeds.facts.separatorSentinelsByFeed = Map.of("ERP", Map.of(0x00, 0x2400));
@@ -848,7 +845,7 @@ class TestCreatePipelineTool {
 
     @Test
     void aReaderWritingAnotherReplacementIsNotTheSamplesReader() {
-        // Seen in a SAP onboarding test (2026-12-11): a FindReplaceFilter making noise a space passed as the reader.
+        // A FindReplaceFilter making noise a space is not passed as the reader.
         textTemplate();
         nulSeparatedSample();
         pipelines.textConverter("tc", "ERP-Splitter");
@@ -866,7 +863,7 @@ class TestCreatePipelineTool {
 
     @Test
     void fixInvalidCharsOnASeparatedSampleIsWarnedOf() {
-        // The bug report's sibling pipeline set the CombinedParser's fixInvalidChars: it takes the NULs out too.
+        // A sibling pipeline setting the CombinedParser's fixInvalidChars: it takes the NULs out too.
         pipelines.template(TEMPLATE, "Event Data (Combined)", PipelineLayers.layer(TEMPLATE).chain("Source",
                         "Source", "combinedParser", "CombinedParser", "translationFilter", "XSLTFilter",
                         "streamAppender", "StreamAppender")
@@ -887,7 +884,7 @@ class TestCreatePipelineTool {
 
     @Test
     void acceptingAParserMismatchStillNeedsTheSamplesReader() {
-        // Decided by the user 2026-12-12: accept_parser_mismatch overrides only the parser's fit; without the reader
+        // accept_parser_mismatch overrides only the parser's fit; without the reader
         // a NUL-separated sample's text all lands in its first column.
         pipelines.template(TEMPLATE, "Event Data (Combined)", PipelineLayers.layer(TEMPLATE).chain("Source",
                         "Source", "combinedParser", "CombinedParser", "translationFilter", "XSLTFilter",
@@ -994,7 +991,7 @@ class TestCreatePipelineTool {
 
     @Test
     void anEventsPipelineOfItsOwnIsALastResortWithNoTranslationTemplate() {
-        // Asked in testing: what if this Stroom has no template at all?
+        // This Stroom has no template at all.
         pipelines.feeds.facts.ownRaw = List.of(7L);
         pipelines.feeds.facts.profiler = text -> FakeBuildFacts.profileOf("delimited");
         pipelines.textConverter("tc", "Acme-Splitter");

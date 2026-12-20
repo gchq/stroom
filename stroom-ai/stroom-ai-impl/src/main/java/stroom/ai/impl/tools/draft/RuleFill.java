@@ -28,13 +28,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-/// How full each rule of a drafted mapping leaves the fields it writes, over the sample records it takes (decided by
-/// the user, 2026-12-11: seen in a colleague's onboarding test of a positional feed, the draft gave no per-rule fill
-/// or example values, so which of a rule's columns were empty for its records was found only after processing, while
-/// the catalogue's `typing` says it per event type). One line a rule, in the mapping's order: the records it takes,
-/// then each entry read from a record field, as `path <- field filled/taken` and up to [#EXAMPLES] short example
-/// values. Positional columns (`col15`) are fields like any other. Entries of a constant, an xpath, a lookup, a
-/// group or a list pair are left out (their values aren't a field's), as is a mapping read per item (`for_each`).
+/// How full each rule of a drafted mapping leaves the fields it writes, over the sample records it takes (without it, a
+/// draft of a positional feed gives no per-rule fill or example values, so which of a rule's columns are empty for its
+/// records is found only after processing, while the catalogue's `typing` says it per event type). One line a rule, in
+/// the mapping's order: the records it takes, then each entry read from a record field, as `path <- field filled/taken`
+/// and up to [#EXAMPLES] short example values. Positional columns (`col15`) are fields like any other. Entries of a
+/// constant, an xpath, a lookup, a group or a list pair are left out (their values aren't a field's), as is a mapping
+/// read per item (`for_each`).
 public final class RuleFill {
 
     /// The result's key for the lines.
@@ -77,9 +77,8 @@ public final class RuleFill {
         return fitted(rules);
     }
 
-    /// Each translated sample record's value of a record field, as the common entries read it (decided by the user
-    /// 2026-12-13: the draft's EventSource form asks a required element's fallback where the sample shows its source
-    /// isn't always filled).
+    /// Each translated sample record's value of a record field, as the common entries read it (the draft's EventSource
+    /// form asks a required element's fallback where the sample shows its source isn't always filled).
     ///
     /// @param checked The sample's records, as the mapping reads them.
     /// @param field   A record field.

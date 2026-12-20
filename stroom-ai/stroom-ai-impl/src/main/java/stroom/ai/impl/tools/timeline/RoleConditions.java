@@ -34,10 +34,9 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-/// A timeline role's conditions (a Stroom expression, as [StreamFilters] makes them from a role's `where` and
-/// `any_of`) held against one event's fetched values, in memory: so each source is read once, filtered by the user
-/// and the period only, and its roles are assigned to the events read (decided with the user 2026-11-25), not a scan
-/// per role.
+/// A timeline role's conditions (a Stroom expression, as [StreamFilters] makes them from a role's `where` and `any_of`)
+/// held against one event's fetched values, in memory: so each source is read once, filtered by the user and the period
+/// only, and its roles are assigned to the events read, not a scan per role.
 ///
 /// The conditions are those [StreamFilters] writes: `EQUALS` (with `*` wildcards), `NOT_EQUALS`, `IN` (values
 /// separated by commas), `MATCHES_REGEX` (the whole value), `GREATER_THAN`, `GREATER_THAN_OR_EQUAL_TO`,
@@ -173,8 +172,8 @@ final class RoleConditions {
     }
 
     // Whether the pattern matches the whole value, within the limit on the model's regexes: a role's pattern is the
-    // model's (seen 2026-12-08: a regex over event values ran deaf to the chat's Stop), so one that backtracks too
-    // much is refused, said with the pattern as the model wrote it, rather than left to run.
+    // model's (a regex over event values can run deaf to the chat's Stop), so one that backtracks too much is refused,
+    // said with the pattern as the model wrote it, rather than left to run.
     private static boolean matches(final Pattern compiled, final String value, final String written) {
         return SafePattern.limited(written, () -> SafePattern.matcher(compiled, value).matches());
     }

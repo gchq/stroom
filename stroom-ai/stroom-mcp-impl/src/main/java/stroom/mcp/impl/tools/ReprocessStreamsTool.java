@@ -221,8 +221,8 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
             throw new ToolRefusal("Stream(s) " + ToolText.repr(fresh) + " have not been processed by '"
                                   + pipeline.getName() + "': use create_processor_filter");
         }
-        // As create_processor_filter: reprocessing is of code proved first (asked for by the user; found reviewing
-        // the tools: streams were reprocessed through code never stepped).
+        // As create_processor_filter: reprocessing is of code proved first (otherwise streams could be reprocessed
+        // through code never stepped).
         final BuildRecords.Passed clean = CreateProcessorFilterTool.steppedClean(buildRecords, ref);
         if (!clean.passed()) {
             throw new ToolRefusal("Pipeline '" + pipeline.getName() + "' has no clean step of its current code "
@@ -238,8 +238,8 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         }
         final Map<String, Object> destination = agreements.elasticDestination(pipelineUuid).orElse(null);
         final List<ProcessorFilter> filters = filterWrites.filters(ref);
-        // A production Elasticsearch index is refused first, before the drop_first round could name it (seen in a
-        // user's test: a build's copy of a promoted pipeline was offered the drop of the production index).
+        // A production Elasticsearch index is refused first, before the drop_first round could name it (otherwise a
+        // build's copy of a promoted pipeline could be offered the drop of the production index).
         if (destination != null) {
             final boolean firstRunOfNewVersion = filters.isEmpty()
                                                  && CreateProcessorFilterTool.newVersion(buildRecords, plan, ref);
@@ -279,17 +279,16 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
                 clusterTemplatesProvider.get().refuseWithoutTemplate(pipeline, destination, NAME);
             }
         }
-        // Stroom's purgeOnReprocess does not apply to a second filter on the same streams, nor does it remove a
-        // Lucene index's documents (seen: an eval build's index held each event twice after its indexing XSLT was
-        // fixed and the stream reprocessed), and the tools have no Elasticsearch access: the index is dropped first
-        // and starts fresh.
+        // Stroom's purgeOnReprocess does not apply to a second filter on the same streams, nor does it remove a Lucene
+        // index's documents (an index would hold each event twice after its indexing XSLT was fixed and the stream
+        // reprocessed), and the tools have no Elasticsearch access: the index is dropped first and starts fresh.
         final DocRef lucene = indexingRuns.luceneIndex(pipelineUuid).orElse(null);
         final IndexingRuns.FreshIndex freshIndex = indexingRuns.freshIndex(pipeline, destination, lucene, filters);
         final boolean runs = approvals.reprocessRuns(pipelineUuid);
         final boolean clear = freshIndex.empty() && runs;
         details.putAll(freshIndex.details());
-        // Reprocessing an events or indexing pipeline while it is developed in a build runs once the user approves
-        // it (asked for by the user); every other filter is made disabled, for the user to enable.
+        // Reprocessing an events or indexing pipeline while it is developed in a build runs once the user approves it;
+        // every other filter is made disabled, for the user to enable.
         if (!runs) {
             recordCode(pipelineUuid);
             final ProcessorFilter created = filterWrites.createFilter(ref, expression,
@@ -309,8 +308,8 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         if (stillThere.isPresent()) {
             return plan.nextFor(context, ref, stillThere.get());
         }
-        // The action on its first line, the form's message in Stroom AI's chat; what to know on the next, shown in
-        // the chat above the form with the details (decided by the user 2026-12-17).
+        // The action on its first line, the form's message in Stroom AI's chat; what to know on the next, shown in the
+        // chat above the form with the details.
         final List<String> notes = new ArrayList<>();
         final List<String> verified = verifiedIndexingBesides(ref);
         if (!verified.isEmpty()) {
@@ -374,13 +373,12 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         }
     }
 
-    // An Events reprocess leaves a verified index without the new Events (seen in testing: the plan still said
-    // indexed, over an index of the Events the reprocess replaced), and its documents of the replaced Events out of
-    // every search: a search looks up each hit's stream, and the reprocess deletes the Events it replaces (seen in
-    // testing: the agent didn't know why a search of the index found nothing after a reprocess). An indexing filter
-    // reading this pipeline's Events by what they are (made before a build's indexing took stream ids only) indexes
-    // the new Events itself as they are written: the hint then says so, rather than to index them (L-06 in a review,
-    // 2026-12-02).
+    // An Events reprocess leaves a verified index without the new Events (the plan would still say indexed, over an
+    // index of the Events the reprocess replaced), and its documents of the replaced Events out of every search: a
+    // search looks up each hit's stream, and the reprocess deletes the Events it replaces (so a search of the index
+    // finds nothing after a reprocess, with no reason the agent can see). An indexing filter reading this pipeline's
+    // Events by what they are (made before a build's indexing took stream ids only) indexes the new Events itself as
+    // they are written: the hint then says so, rather than to index them.
     private static String reindexHint(final List<String> verified, final List<String> running) {
         if (!running.isEmpty()) {
             return " Enabled " + String.join(", ", running) + " " + (running.size() == 1

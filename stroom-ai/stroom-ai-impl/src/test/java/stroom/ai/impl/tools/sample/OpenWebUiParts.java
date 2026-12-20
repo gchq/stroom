@@ -16,9 +16,9 @@
 
 package stroom.ai.impl.tools.sample;
 
-/// Parts of an OpenWebUI audit log stream as filebeat wrote them (seen in user testing): each part one JSON array on
-/// one line, no newline anywhere, holding filebeat events whose `message` is a JSON string, its `request_object`
-/// long escaped content with `\\uXXXX` escapes in it.
+/// Parts of an OpenWebUI audit log stream as filebeat writes them: each part one JSON array on one line, no newline
+/// anywhere, holding filebeat events whose `message` is a JSON string, its `request_object` long escaped content with
+/// `\\uXXXX` escapes in it.
 public final class OpenWebUiParts {
 
     /// The most characters a sample's part is read to when a stream has 20 parts or more.

@@ -27,11 +27,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/// The user's answers to the timeline's sources form, kept in the chat's workspace by whose timeline it was (the
-/// person or entity, in any case), so a later call for them naming no sources isn't asked again (chat 202,
-/// 2026-11-30). The call that asked isn't given it: made again after each of its forms is answered, it is given
-/// its own answers by the chat, and says how they were chosen as before. A new chat has its own workspace, so asks
-/// afresh; the file survives a node restart.
+/// The user's answers to the timeline's sources form, kept in the chat's workspace by whose timeline it was (the person
+/// or entity, in any case), so a later call for them naming no sources isn't asked again. The call that asked isn't
+/// given it: made again after each of its forms is answered, it is given its own answers by the chat, and says how they
+/// were chosen as before. A new chat has its own workspace, so asks afresh; the file survives a node restart.
 final class TimelineSourceAnswers {
 
     /// The file the chat's answers are kept in.

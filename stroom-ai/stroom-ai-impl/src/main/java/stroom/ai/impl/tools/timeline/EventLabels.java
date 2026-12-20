@@ -35,25 +35,24 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
-/// Events and spans labelled in code, with no model call (decided by the user 2026-11-28: events read as actions, spans
-/// as activities). An event's label is in the imperative: its action and what it acted on, e.g. `View Q3 board report`,
-/// `Execute OUTLOOK.EXE`. The action is a `## Characterise` `by event type` line's `action` field's value where its
-/// type has one (what the skill's author asked for, as the data holds it), else the model's kind where it has one
-/// (decided by the user 2026-11-29: an event code's kind as the model classified it, a verb phrase such as `download
-/// file`, [EventCodes]), else its Events Action (e.g. `Execute`, `Logon`), else its element (e.g. `View`, `Send`), else
-/// its kind, else its TypeId, else its role: the word as the data, the schema or the model gives it, its first letter a
-/// capital (no table of verbs). What it acted on is its title, else its object, else its text, else its application,
-/// each from the type's `by event type` field for the role where it has one, else the source's field for the role,
-/// cut from the middle when long. Each part read from a field has the field's `## Characterise` `transform`
-/// operations applied (decided by the user 2026-11-29: a site fixes its own words, e.g. `CONNECT` as `Visit`), the
-/// skill's lines over the AGENTS docs' ([CharacterisePolicy#transformed]): a `by event type` field, the source's
-/// field for a role, its element, Action and event type fields, and an Action read from the Events XML by its path
-/// (`EventDetail/Authenticate/Action`, else `EventDetail/*/Action`); a part a transform blanks gives way to the next.
-/// `use` and `ignore` say only what the model is given, never hiding a part. The model's kind, an element read from
-/// the XML and a role are no field's, so as they are. A span the model hasn't named is labelled by its events:
-/// its commonest actions and thing with its count, e.g. `View Q3 board report (12 events)`, `View/Download Finance
-/// portal (5 events)`. Only the text changes: a span's lanes, its grouping key ([Span#label()]) and what the model is
-/// given are as they were.
+/// Events and spans labelled in code, with no model call (events read as actions, spans as activities). An event's
+/// label is in the imperative: its action and what it acted on, e.g. `View Q3 board report`, `Execute OUTLOOK.EXE`. The
+/// action is a `## Characterise` `by event type` line's `action` field's value where its type has one (what the skill's
+/// author asked for, as the data holds it), else the model's kind where it has one (an event code's kind as the model
+/// classified it, a verb phrase such as `download file`, [EventCodes]), else its Events Action (e.g. `Execute`,
+/// `Logon`), else its element (e.g. `View`, `Send`), else its kind, else its TypeId, else its role: the word as the
+/// data, the schema or the model gives it, its first letter a capital (no table of verbs). What it acted on is its
+/// title, else its object, else its text, else its application, each from the type's `by event type` field for the role
+/// where it has one, else the source's field for the role, cut from the middle when long. Each part read from a field
+/// has the field's `## Characterise` `transform` operations applied (a site fixes its own words, e.g. `CONNECT` as
+/// `Visit`), the skill's lines over the AGENTS docs' ([CharacterisePolicy#transformed]): a `by event type` field, the
+/// source's field for a role, its element, Action and event type fields, and an Action read from the Events XML by its
+/// path (`EventDetail/Authenticate/Action`, else `EventDetail/*/Action`); a part a transform blanks gives way to the
+/// next. `use` and `ignore` say only what the model is given, never hiding a part. The model's kind, an element read
+/// from the XML and a role are no field's, so as they are. A span the model hasn't named is labelled by its events: its
+/// commonest actions and thing with its count, e.g. `View Q3 board report (12 events)`, `View/Download Finance portal
+/// (5 events)`. Only the text changes: a span's lanes, its grouping key ([Span#label()]) and what the model is given
+/// are as they were.
 final class EventLabels {
 
     /// The longest thing an event's label names; a longer one is cut from the middle.
@@ -233,8 +232,8 @@ final class EventLabels {
 
     /// @param events Some events: a span's, a task's or a theme's.
     /// @return Their commonest action, the one a span's label leads with ([#span(List)]: counted ignoring case, the
-    /// first spelling kept; a tie goes to the action seen first in the events' order; a focus counted only where
-    /// every event is one), for the chat's chart to colour by (decided by the user 2026-11-29); null for none.
+    /// first spelling kept; a tie goes to the action seen first in the events' order; a focus counted only where every
+    /// event is one), for the chat's chart to colour by; null for none.
     String leadAction(final List<Event> events) {
         final List<String> ranked = rankedActions(NullSafe.list(events).stream().filter(Objects::nonNull).toList());
         return ranked.isEmpty()
@@ -244,8 +243,8 @@ final class EventLabels {
 
     /// @param events Some events: a theme's or a task's, as the naming call is given them.
     /// @return Their actions with how many events each, the most first (ties in the order first seen), counted as
-    /// [#leadAction] counts them, so the first is its answer: what the naming call picks a named row's action from
-    /// (decided by the user 2026-11-30); empty for none.
+    /// [#leadAction] counts them, so the first is its answer: what the naming call picks a named row's action from;
+    /// empty for none.
     Map<String, Integer> actionCounts(final List<Event> events) {
         final Map<String, Count> counts = countedActions(NullSafe.list(events).stream().filter(Objects::nonNull)
                 .toList());

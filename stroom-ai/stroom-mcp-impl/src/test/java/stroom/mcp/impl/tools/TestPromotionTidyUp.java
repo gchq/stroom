@@ -101,8 +101,8 @@ class TestPromotionTidyUp {
 
     @Test
     void anIndexTheAgentMadeToTestWithThatNothingPromotedUsesIsATestIndexWithItsDashboard() {
-        // Seen in an eval (case 61): the agent's own ACME-INDEX-TEST, and the verification dashboard on it, were
-        // promoted beside the new version's pipeline.
+        // The agent's own ACME-INDEX-TEST, and the verification dashboard on it, are not promoted beside the new
+        // version's pipeline.
         inBuild(LuceneIndexDoc.TYPE, "ACME-INDEX-TEST", "own-test");
         inBuild(LuceneIndexDoc.TYPE, "ACME-INDEX", "own-index");
         dashboard("on-own-test", "ACME-INDEX-TEST-VERIFY", "own-test");
@@ -116,9 +116,9 @@ class TestPromotionTidyUp {
 
     @Test
     void aSampleFilterWhoseStreamsAreAllDeletedReadsNothing() {
-        // Seen in an eval (case 61): an earlier build's sample filter, left on its promoted indexing pipeline, picked
-        // a stream of that build's test feed, deleted by its tidy-up; the later build's test feed, of the same name,
-        // was then said to be read by the production pipeline, and never tidied up.
+        // An earlier build's sample filter, left on its promoted indexing pipeline, may pick a stream of that build's
+        // test feed, deleted by its tidy-up; the later build's test feed, of the same name, must not then be said to be
+        // read by the production pipeline and never tidied up.
         Mockito.when(metaService.getMeta(6L, true)).thenReturn(Meta.builder().id(6L).status(Status.DELETED).build());
         Mockito.when(metaService.getMeta(7L, true)).thenReturn(Meta.builder().id(7L).status(Status.UNLOCKED).build());
         final ExpressionTerm pipeline = ProcessorFilterWrites.pipelineTerm(new DocRef(PipelineDoc.TYPE, "ev"));
@@ -181,8 +181,8 @@ class TestPromotionTidyUp {
 
     @Test
     void aTestIndexADocumentThePromotionMovesSearchesIsSaidUpFrontAndKept() {
-        // Found in review (2026-11-18): a dashboard of the build not named -VERIFY, searching the test index, is
-        // promoted; the test index was tidied up from under it, as only what was outside the build counted.
+        // A dashboard of the build not named -VERIFY, searching the test index, is promoted; the test index must not be
+        // tidied up from under it, as if only what was outside the build counted.
         final DocRef index = inBuild(LuceneIndexDoc.TYPE, "IX-MCP-TEST", "ti");
         world.records().update(BUILD, index, entry -> entry.put(BuildTestIndexes.TEST_INDEX_FOR, "prod-ix"));
         dashboard("overview", "ACME overview", "ti");
@@ -204,9 +204,9 @@ class TestPromotionTidyUp {
 
     @Test
     void aTestFeedAPromotedDocumentNamesIsCheckedAgainOnceItIsPromotedAndKept() {
-        // Found in review (2026-11-18): a promoted pipeline naming the test feed in a property the promotion
-        // doesn't rewrite. Before the promotion it is the build's (a pipeline's names may yet be rewritten): once
-        // promoted, it is outside the build, so the test feed and its streams are kept.
+        // A promoted pipeline naming the test feed in a property the promotion doesn't rewrite. Before the promotion it
+        // is the build's (a pipeline's names may yet be rewritten): once promoted, it is outside the build, so the test
+        // feed and its streams are kept.
         inBuild(FeedDoc.TYPE, "A-MCP-TEST", "a");
         final DocRef pipeline = world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-Events", "pp");
         docs.add(FakeBuildFacts.doc(PipelineDoc.TYPE, "pp", "ACME-Events"));

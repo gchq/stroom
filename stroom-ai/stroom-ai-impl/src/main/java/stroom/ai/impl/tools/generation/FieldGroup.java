@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Objects;
 
 /// A repeated group: the element at a field entry's path written once per item (`for_each`), each holding its own
-/// fields, read from that item. Asked for by the user: each recipient of a mail gateway's comma list as one
+/// fields, read from that item. E.g. each recipient of a mail gateway's comma list as one
 /// `EventDetail/Send/Destination/User` with its own `Id` and `Domain`, which `repeat` (one element per value of one
 /// input) couldn't express.
 ///

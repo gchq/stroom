@@ -80,7 +80,7 @@ class SourceTypeCoverage {
     /// The most raw streams read in one call to tell the records a group's pipeline passed over in processing.
     static final int MAX_PROCESSED_RAWS = 50;
     /// The most characters of a raw stream's part read to count its records passed over: far past a sample's, as
-    /// processing read every record (seen in e2e: a sample's 1,000,000 characters counted 717 of 818).
+    /// processing read every record (a sample's 1,000,000 characters can count 717 of 818).
     static final int MAX_COUNTED_CHARS = 64_000_000;
     // More records than any raw stream's text read holds: the text is split whole.
     private static final int SPLIT_ALL = 10_000_000;

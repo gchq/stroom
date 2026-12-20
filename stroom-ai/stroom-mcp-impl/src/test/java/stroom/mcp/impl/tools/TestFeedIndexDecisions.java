@@ -185,8 +185,7 @@ class TestFeedIndexDecisions {
 
     @Test
     void theBuildsGroupsIndexingDocumentsAreNamedAfterTheFeedAndGroup() {
-        // Decided by the user (2026-12-05): the index doc `<feed> <group> V1.0`, the indexing pipeline and its XSLT
-        // `<feed> <group> Indexing V1.0`.
+        // The index doc `<feed> <group> V1.0`, the indexing pipeline and its XSLT `<feed> <group> Indexing V1.0`.
         assertThat(decisions.groupIndexingNames(BUILD)).contains(new FeedIndexDecisions.GroupIndexingNames(
                 FEED + " " + MAIL + " V1.0", FEED + " " + MAIL + " Indexing V1.0"));
         assertThat(decisions.groupIndexingNames("no-such-build")).isEmpty();
@@ -195,9 +194,8 @@ class TestFeedIndexDecisions {
 
     @Test
     void aLaterBuildOfAGroupWhoseIndexIsRecordedGetsNoFirstVersionNames() {
-        // Found by the e2e suite (2026-12-05): a later build of the promoted security group was proposed
-        // "<feed> <group> Indexing V1.0" again, beside the production pipeline of that name; its pipeline is a new
-        // version of the recorded one, named by copy_pipeline.
+        // A later build of the promoted security group was proposed "<feed> <group> Indexing V1.0" again, beside the
+        // production pipeline of that name; its pipeline is a new version of the recorded one, named by copy_pipeline.
         final String later = "pega-3";
         when(groups.registry(later, List.of())).thenReturn(new SourceTypeGroups.Registry(FEED,
                 new SourceTypeRegistries.Found(null, false, state)));
@@ -252,9 +250,9 @@ class TestFeedIndexDecisions {
 
     @Test
     void promotionTakesThePlanOfTheXsltTheBuildsIndexingPipelineRuns() {
-        // Seen in eval case 61 (2026-12-05): the plan saved as the new version's indexing XSLT, and the copy's own
-        // XSLT (renamed, run by nothing) keeping the earlier version's plan, listed after it: its plan was taken,
-        // promotion said "no new fields" and the production index never gained the build's.
+        // The plan saved as the new version's indexing XSLT, and the copy's own XSLT (renamed, run by nothing) keeping
+        // the earlier version's plan, listed after it: its plan was taken, promotion said "no new fields" and the
+        // production index never gained the build's.
         final PlannedField streamId = PlannedField.of("StreamId", "id", "@StreamId");
         final PlannedField direction = PlannedField.of("Direction", "keyword", "EventDetail/TypeId");
         FeedIndexes.record(state, MAIL, FEED, plan("pega-mail-events", streamId, direction),
@@ -293,8 +291,8 @@ class TestFeedIndexDecisions {
 
     @Test
     void aSecondDocForAGroupsIndexIsRefusedNamingTheCopyFirstThenThePlanSavedIntoIt() {
-        // Seen in eval case 61 (2026-12-05): told "copy_pipeline ... save_xslt index_plan=", the agent saved the plan
-        // under the new version's name first, and copy_pipeline then refused the name.
+        // Told "copy_pipeline ... save_xslt index_plan=", the agent saved the plan under the new version's name first,
+        // and copy_pipeline then refused the name.
         FeedIndexes.record(state, MAIL, FEED, plan("pega-mail-events", PlannedField.of("StreamId", "id",
                 "@StreamId")), Map.of("type", "Index", "uuid", "ix-mail", "name", "pega-mail-events"),
                 new FeedIndexes.Decided("user", "2026-11-14T10:00:00Z", "pega-1"));
@@ -340,7 +338,7 @@ class TestFeedIndexDecisions {
 
         assertThat(user.forms).singleElement().satisfies(form -> assertThat((Map<?, ?>) form.get("properties"))
                 .hasSize(ElicitationSchema.MAX_FIELDS));
-        // The clashes shown first, over /mcp too (decided by the user 2026-12-17), the form's text short.
+        // The clashes shown first, over /mcp too, the form's text short.
         assertThat(user.tables).singleElement().asString().contains("- **Field Field1:**", "- **Field Field30:**");
         assertThat(user.intros.getFirst()).startsWith("30 field(s) of this build clash with index ");
         assertThat((List<?>) forPlan.said().get("clashes_resolved")).hasSize(30);
@@ -350,8 +348,8 @@ class TestFeedIndexDecisions {
 
     @Test
     void inTheChatTheClashesAreListedAboveAShortFormOfShortLabels() {
-        // Decided by the user 2026-12-17: form wording short, the clashes in the chat before the form (the
-        // 2026-12-17 audit: up to five clash lines, about 1,100 characters, and 90-character labels in the form).
+        // Form wording short, the clashes in the chat before the form (not up to five clash lines, about 1,100
+        // characters, and 90-character labels in the form).
         final List<PlannedField> theirs = new ArrayList<>(List.of(PlannedField.of("StreamId", "id", "@StreamId")));
         final List<PlannedField> ours = new ArrayList<>(theirs);
         for (int i = 1; i <= 3; i++) {

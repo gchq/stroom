@@ -37,8 +37,8 @@ import java.util.List;
 /// table tool to work on, and shows the model their first rows.
 public final class ToolTables {
 
-    /// What a result says of a table's times where it shows them beside times in the user's zone: tables keep
-    /// times in UTC (decided by the user, 2026-11-28: they feed Data Connections and dashboards).
+    /// What a result says of a table's times where it shows them beside times in the user's zone: tables keep times in
+    /// UTC (they feed Data Connections and dashboards).
     public static final String TIMES_IN_UTC = "times in UTC, as the table keeps them";
 
     /// The longest a cell is shown in a preview.
@@ -48,10 +48,10 @@ public final class ToolTables {
         // Static only.
     }
 
-    /// Writes a table to a workspace file, in the format its name gives (see [Format#forPath(WorkspacePath)]):
-    /// Markdown for .md, TSV for .tsv, otherwise CSV. The table tool and fetch_events read a file by its name, so
-    /// a file written in another format than its name gives can't be read back (seen: CSV written to a .md file,
-    /// which fetch_events then read as a table of one column).
+    /// Writes a table to a workspace file, in the format its name gives (see [Format#forPath(WorkspacePath)]): Markdown
+    /// for .md, TSV for .tsv, otherwise CSV. The table tool and fetch_events read a file by its name, so a file written
+    /// in another format than its name gives can't be read back (e.g. CSV written to a .md file, which fetch_events
+    /// then reads as a table of one column).
     ///
     /// @param workspace     The session's workspace.
     /// @param out           The file to write.

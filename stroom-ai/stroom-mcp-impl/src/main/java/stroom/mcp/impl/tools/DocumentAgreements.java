@@ -31,9 +31,8 @@ import java.util.Map;
 /// same target (the build, the document and where it goes, as the caller keys it) is asked once, and a changed target
 /// asks again.
 ///
-/// Seen in testing (chat 177): write_documentation asked "Document the existing Elastic Index doc ..." four times for
-/// the same index doc in one session, each call (a round of descriptions, a call made again after a form) asking
-/// afresh.
+/// Without this, write_documentation would ask "Document the existing Elastic Index doc ..." several times for the
+/// same index doc in one session, each call (a round of descriptions, a call made again after a form) asking afresh.
 @Singleton
 class DocumentAgreements {
 

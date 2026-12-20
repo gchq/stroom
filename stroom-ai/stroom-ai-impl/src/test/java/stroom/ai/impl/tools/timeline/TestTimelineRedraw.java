@@ -85,8 +85,8 @@ class TestTimelineRedraw {
 
     @Test
     void theFirstCallsSourcesAreItsSourcesAgainWithThoseItLeftOut() {
-        // The headless round of 2026-11-30: a run given five sources, one of which ("Insider pam") read no events,
-        // saved only the four it read, so repeating the first call's five was refused.
+        // A run given five sources, one of which ("Insider pam") read no events, saves only the four it read; repeating
+        // the first call's five must not then be refused.
         final TimelineSnapshot saved = new TimelineSnapshot("jsmith", 1_000, 2_000, "UTC", "both", null,
                 List.of("Endpoint", "Proxy"), true, 3_000, Map.of(), List.of(), List.of("Insider pam", "PAM"));
 
@@ -159,7 +159,7 @@ class TestTimelineRedraw {
 
     @Test
     void aTaskInNoThemeIsKeptWithItsPartsPastMidnight() {
-        // The headless round of 2026-11-30: a task in no theme crossing midnight is a part a day (`m1`, `m1_2`).
+        // A task in no theme crossing midnight is a part a day (`m1`, `m1_2`).
         levels(List.of(
                 level("a1", "1", "", "a1", "Build", "Build"),
                 level("m1", "2", "", "", "(no theme)", "View example.com (2 events)"),
@@ -179,8 +179,8 @@ class TestTimelineRedraw {
 
     @Test
     void everyRowOfARedrawHasItsParentInIt() {
-        // The invariants audit (2026-11-30): a theme's rows were kept by their theme, so a span of it under a task
-        // of another theme was left without its parent in the file.
+        // A theme's rows kept by their theme would leave a span of it under a task of another theme without its parent
+        // in the file.
         levels(List.of(
                 level("a1", "1", "", "a1", "Build", "Build"),
                 level("a2", "1", "", "a2", "Tests", "Tests"),

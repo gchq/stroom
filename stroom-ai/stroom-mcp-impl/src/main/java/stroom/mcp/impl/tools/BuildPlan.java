@@ -77,8 +77,8 @@ public class BuildPlan {
     /// The formats a text converter turns into XML.
     public static final Set<String> TEXT_FORMATS = Set.of("delimited", "syslog rfc5424", "syslog rfc3164",
             "key=value", "unknown text", "cef", "multi-line text", "cri", "mixed lines", "keyed sections", "leef");
-    /// With the plan when a build starts. Seen in testing: no task list kept, and the agent stopped at the end of
-    /// each stage to report.
+    /// With the plan when a build starts, so the agent keeps a task list and doesn't stop at the end of each stage
+    /// to report.
     public static final String TASK_LIST = "With a task-list tool (Stroom AI: task_list), write plan's steps into "
                                            + "it now, and keep it to each result's next.progress. Go on from stage "
                                            + "to stage without stopping to report.";
@@ -123,8 +123,8 @@ public class BuildPlan {
     // The step an aggregated feed's source types are profiled and scoped by.
     private static final String SOURCE_TYPES = "source_types";
     // The step the build's samples (or the feed it works from) are surveyed by, before the source is catalogued:
-    // the survey alone finds an aggregated feed's source type field. Seen (evals 58 and 59): the agent went straight
-    // on with its own uploads, and an aggregated feed was never recognised.
+    // the survey alone finds an aggregated feed's source type field. Otherwise the agent may go straight on with its
+    // own uploads, and an aggregated feed is never recognised.
     static final String SURVEYED = "surveyed";
     /// The step a build of several feeds' surveys are compared by (compare_feeds), before the catalogue.
     static final String FEEDS_COMPARED = "feeds_compared";
@@ -234,7 +234,7 @@ public class BuildPlan {
     // A processor filter's term selecting a stream by id, as processing_status lists it ("Id EQUALS 123").
     private static final Pattern SELECTED_ID = Pattern.compile(
             "\\b" + ProcessorFilters.ID + " EQUALS (\\d{1,18})\\b");
-    // A sample's processor filter is created enabled once the user approves it in a form (asked for by the user);
+    // A sample's processor filter is created enabled once the user approves it in a form;
     // one made disabled (before, or a feed's) is the user's to enable.
     private static final String APPROVE = "the user approves it in a form, and processing starts";
     private static final String ASK = "ask them to, on the pipeline's Processors tab, if they haven't said";
@@ -355,8 +355,8 @@ public class BuildPlan {
 
     /// @param build A build, or null.
     /// @return Its next step while it has no Events yet (no Events stream from its sample, its next step one before
-    /// processing); empty once it has Events, or when the build is unknown or unreadable. Seen in an e2e run: an
-    /// XSLT written by hand left the translation step to do while the build's Events were processed and documented.
+    /// processing); empty once it has Events, or when the build is unknown or unreadable. An XSLT written by hand
+    /// would otherwise leave the translation step to do while the build's Events were processed and documented.
     public Optional<Map<String, Object>> nextBeforeEvents(final String build) {
         if (NullSafe.isBlankString(build)) {
             return Optional.empty();
@@ -376,9 +376,9 @@ public class BuildPlan {
 
     /// @param build A build, or null.
     /// @return Why the build can't be processed yet for want of coverage: it surveys an existing feed and its plan's
-    /// coverage step is still to do (asked for by the user: seen in chat 163, a feed processed and called complete
-    /// while its survey said NOT COVERED, its two rarest kinds of event never seen nor classified). Empty when it is
-    /// covered (or the user chose to stop reading deeper), surveys no existing feed, or can't be told.
+    /// coverage step is still to do (otherwise a feed may be processed and called complete while its survey says NOT
+    /// COVERED, its rarest kinds of event never seen nor classified). Empty when it is covered (or the user chose to
+    /// stop reading deeper), surveys no existing feed, or can't be told.
     public Optional<String> uncovered(final String build) {
         return uncovered(build, List.of());
     }
@@ -387,8 +387,8 @@ public class BuildPlan {
     /// @param streamIds The streams to be processed, or empty for a feed-wide filter.
     /// @return Why it isn't to be processed yet, as [#uncovered(String)]; empty too when every stream named was read
     /// whole by the survey (or read in part and stopped at by the user): processing only those needs no more survey
-    /// (asked for by the user: seen in testing, a feed's survey couldn't be covered, and processing the streams it
-    /// had read was refused as much as the whole feed).
+    /// (where a feed's survey can't be covered, processing the streams it has read isn't refused as the whole feed
+    /// is).
     public Optional<String> uncovered(final String build, final List<Long> streamIds) {
         if (NullSafe.isBlankString(build)) {
             return Optional.empty();
@@ -458,9 +458,9 @@ public class BuildPlan {
     /// @param build A build, or null.
     /// @return Why a dashboard isn't to be proposed yet: the build has an indexing pipeline whose indexing isn't
     /// verified (its plan's `indexed` step still to do), so the index may hold nothing, or not all the build's
-    /// Events, and the time window a dashboard would guess may show none of them (seen in testing: the agent
-    /// skipped the processor filter and verify_index, and proposed a dashboard over the last 24 hours of data from
-    /// months before). Says the plan's next step. Empty when indexed (or not needed), with no indexing pipeline, or
+    /// Events, and the time window a dashboard would guess may show none of them (an agent skipping the processor
+    /// filter and verify_index could propose a dashboard over the last 24 hours of data from months before). Says the
+    /// plan's next step. Empty when indexed (or not needed), with no indexing pipeline, or
     /// when the build is unknown or unreadable.
     public Optional<String> unverifiedIndexing(final String build) {
         if (NullSafe.isBlankString(build)) {
@@ -629,8 +629,7 @@ public class BuildPlan {
     /// `format`, `namespace`, `root`, `suggested_parser` and `needs_text_converter`; for a build on an existing
     /// feed, with no sample stream of its own, the format its survey found; empty without either.
     public Optional<Map<String, Object>> sampleFormat(final String build) {
-        // Field separators read as the sentinels the build recorded, so the readers advised are its own
-        // (2026-12-02).
+        // Field separators read as the sentinels the build recorded, so the readers advised are its own.
         return StroomInput.within(new StroomInput.Sentinels(facts.separatorSentinels(build)),
                 () -> sampleFormatRead(build));
     }
@@ -642,9 +641,9 @@ public class BuildPlan {
         if (own.isPresent()) {
             return own;
         }
-        // A build on an existing feed has no sample stream of its own: its survey read the feed. Seen in testing:
-        // survey_feed found XML fragments, create_pipeline took the XMLParser template with no replace_parser, and
-        // the parser kept only each record's <System> block, so no rule matched.
+        // A build on an existing feed has no sample stream of its own: its survey read the feed. Otherwise, where
+        // survey_feed found XML fragments, create_pipeline would take the XMLParser template with no replace_parser,
+        // and the parser keep only each record's <System> block, so no rule matched.
         final List<String> sources = facts.sourceFeeds(build, docs);
         final List<Map<String, Object>> surveys = docs.stream()
                 .filter(doc -> DocumentationDoc.TYPE.equals(doc.get("type")))
@@ -661,8 +660,8 @@ public class BuildPlan {
                     format.put("stream_id", JsonValues.strings(survey.get("streams")).stream()
                             .findFirst()
                             .orElse("surveyed"));
-                    // The feed surveyed, not the first the build names (the many-feeds audit, 2026-11-25); with
-                    // several, each feed's format, where they differ.
+                    // The feed surveyed, not the first the build names; with several, each feed's format, where they
+                    // differ.
                     final Map<String, String> formats = surveyedFormats(surveys);
                     format.put("feed", formats.isEmpty()
                             ? sources.getFirst()
@@ -737,8 +736,8 @@ public class BuildPlan {
         }
     }
 
-    /// The pipeline already translating what the build is to, for the user to choose whether the build starts from it
-    /// (decided by the user, 2026-11-24): offered once, before the build holds any XSLT or pipeline of its own.
+    /// The pipeline already translating what the build is to, for the user to choose whether the build starts from
+    /// it: offered once, before the build holds any XSLT or pipeline of its own.
     ///
     /// @param build A build.
     /// @return The pipeline (`name`, `uuid`, and `source_types` for a source type group's), or empty when there is
@@ -768,7 +767,7 @@ public class BuildPlan {
     /// @return True if it is a translation pipeline whose XSLT keeps no mapping it was generated from
     /// ([BuildFacts#translationKeepsGeneratedMapping]): one written by hand (a mapping read back from it when it was
     /// described in place still leaves it hand-written), or one the tools wrote as code, tagged as generated but
-    /// keeping no mapping, whose new version is read back as an existing pipeline's (2026-12-12); false where
+    /// keeping no mapping, whose new version is read back as an existing pipeline's; false where
     /// Stroom can't load it or it can't be told.
     public boolean handWrittenTranslation(final String pipelineUuid) {
         try {
@@ -783,7 +782,7 @@ public class BuildPlan {
 
     /// The pipeline [#existingToOffer] offers, where its translation keeps no mapping it was generated from
     /// ([BuildFacts#translationKeepsGeneratedMapping]: a mapping read back from its XSLT when it was described in
-    /// place still leaves it hand-written, decided by the user 2026-12-08; one the tools wrote as code keeps none):
+    /// place still leaves it hand-written; one the tools wrote as code keeps none):
     /// copy_pipeline refuses to copy it (or any pipeline running its translation XSLT) until the user has chosen how
     /// the build starts.
     ///
@@ -838,8 +837,8 @@ public class BuildPlan {
 
     /// What a build starting from an existing pipeline (the user's choice, or a copy of a translation pipeline made
     /// without it asked) does before anything else of its translation: the copy made, then its XSLT read back into
-    /// a mapping and catalogue. Seen in eval cases 97 and 104 on Haiku: the copy's XSLT edited by hand, and the
-    /// catalogue listed before the copy, its origin "0 event types", the source notes left with no catalogue.
+    /// a mapping and catalogue. Otherwise the copy's XSLT may be edited by hand, or the catalogue listed before the
+    /// copy, its origin "0 event types", the source notes left with no catalogue.
     ///
     /// @param build A build.
     /// @return The step still to do, and the copy's XSLTs not read back; empty once the build holds a translation
@@ -855,8 +854,8 @@ public class BuildPlan {
                 return Optional.empty();
             }
             if (facts.readBackFailed(build).isPresent()) {
-                // rebuild_mapping couldn't read the copy's XSLT back: the translation is drafted anew instead
-                // (decided by the user, 2026-11-25), so nothing waits for the read-back.
+                // rebuild_mapping couldn't read the copy's XSLT back: the translation is drafted anew instead, so
+                // nothing waits for the read-back.
                 return Optional.empty();
             }
             final List<Map<String, Object>> docs = facts.buildDocs(build);
@@ -899,8 +898,8 @@ public class BuildPlan {
 
     /// What a build starting from an existing pipeline does once its copy's XSLT is read back, before the
     /// translation changes: the catalogue read back confirmed by the user (each event type, then the catch-all), so
-    /// the change is made on what they agreed the original translates. Seen in eval case 97 on Haiku and Sonnet, and
-    /// 104 on Haiku: the field added at once after the read-back, the catalogue put to the user only at promotion.
+    /// the change is made on what they agreed the original translates, not a field added at once after the
+    /// read-back and the catalogue put to the user only at promotion.
     ///
     /// @param build A build, or null.
     /// @param xslt  The XSLT to change.
@@ -940,8 +939,8 @@ public class BuildPlan {
         }
     }
 
-    /// Why a translation can't be saved into the build yet: its plan has the catalogue to do (decided by the user,
-    /// 2026-12-01: a catalogue gate once a translation exists). A build whose plan skips the catalogue, or has it
+    /// Why a translation can't be saved into the build yet: its plan has the catalogue to do (a catalogue gate once a
+    /// translation exists). A build whose plan skips the catalogue, or has it
     /// done, saves; a copy read back, or a pipeline described in place, are held by their own gates
     /// ([#awaitingCatalogue], [TranslationDocs#refuseByStart]).
     ///
@@ -954,8 +953,8 @@ public class BuildPlan {
         }
         try {
             // As the plan will stand once it is saved: on existing data, a translation saved starts the events stage,
-            // whose catalogue it then needs (seen in an e2e run: a next version written anew was saved before its
-            // build's events stage had started, the catalogue "not needed" until then).
+            // whose catalogue it then needs (a next version written anew may be saved before its build's events stage
+            // has started, the catalogue "not needed" until then).
             final Map<String, Object> status = status(build, null, true);
             final boolean toDo = JsonValues.listOrEmpty(status.get("steps")).stream()
                     .map(JsonValues::mapOrEmpty)
@@ -972,7 +971,7 @@ public class BuildPlan {
                                    + ").");
             }
             if (facts.awaitingGoOn(build, facts.buildDocs(build))) {
-                // Confirmed, but keeping no event type: the one answer still to have (2026-12-03).
+                // Confirmed, but keeping no event type: the one answer still to have.
                 return Optional.of("Nothing saved: build '" + build + "''s catalogue is confirmed but keeps no event "
                                    + "type (every record is dropped or becomes the catch-all), and the user hasn't "
                                    + "agreed to go on with it. Call " + CatalogueEventTypesTool.NAME + " build="
@@ -1018,7 +1017,7 @@ public class BuildPlan {
     }
 
     /// [#withNext] for the build the document is in, when it is in one: a save by uuid, or a copy, names no build
-    /// (seen: such results carried no next, and the agent lost its place in the plan).
+    /// (without a next, the agent can lose its place in the plan).
     ///
     /// @param context The call's context.
     /// @param ref     The document the tool wrote.
@@ -1078,8 +1077,8 @@ public class BuildPlan {
                     ? null
                     : JsonValues.map(next.get("call")).get("tool");
             if (tool != null) {
-                // Seen: create_pipeline hidden in a VS Code tool group; the agent wrote a handoff note and stopped.
-                // Seen (Qwen3 Coder Next): 360 calls to activate_* names it made up, each refused as not existing.
+                // A tool such as create_pipeline can be hidden in a client's tool group, and an agent may then stop,
+                // or call activate_* names it makes up, each refused as not existing.
                 shown.put("if_missing", tool + " not in your tool list? Call the activate_* tool in your list whose "
                                         + "description names it, then " + tool + ". Only a name your list shows: "
                                         + "the names are your client's and a guessed one only fails. If none names "
@@ -1116,8 +1115,8 @@ public class BuildPlan {
     private Map<String, Object> status(final String build, final DocRef made, final boolean translating) {
         final List<Map<String, Object>> docs = new ArrayList<>(facts.buildDocs(build));
         if (made != null && docs.stream().noneMatch(doc -> made.getUuid().equals(doc.get("uuid")))) {
-            // Just created, the explorer can leave it out for a moment (seen in the plan walk: create_feed's next
-            // named the feed step again, inviting a second feed).
+            // Just created, the explorer can leave it out for a moment (create_feed's next would otherwise name the
+            // feed step again, inviting a second feed).
             final Map<String, Object> doc = new LinkedHashMap<>();
             doc.put("type", made.getType());
             doc.put("uuid", made.getUuid());
@@ -1156,9 +1155,9 @@ public class BuildPlan {
         final boolean cefBuild = !forwarding.isEmpty() || hasMapping(xslts, "cef");
         final Set<String> documented = new HashSet<>(names(of(byType, DocumentationDoc.TYPE)));
         // A build on data already in Stroom (an existing feed, a production pipeline's new version or working copy)
-        // has no feed of its own to create and nothing to upload: its feeds, if any, are test feeds. Seen in VS
-        // Code: told to create_feed and upload_sample, the agent uploaded a workspace file though the user chose
-        // production streams, and made a new feed to build an indexing pipeline's next version.
+        // has no feed of its own to create and nothing to upload: its feeds, if any, are test feeds. Told to
+        // create_feed and upload_sample, an agent may upload a workspace file though the user chose production
+        // streams, or make a new feed to build an indexing pipeline's next version.
         final List<String> sources = facts.sourceFeeds(build, docs);
         final List<Map<String, Object>> copies = pipelines.stream()
                 .filter(p -> p.get("working_copy_of") != null || p.get("version_of") != null)
@@ -1167,13 +1166,13 @@ public class BuildPlan {
                 .filter(doc -> StroomBuildFacts.isSurvey(doc.get("name")))
                 .toList();
         final boolean surveyed = !surveys.isEmpty();
-        // Each feed the build is for surveyed, not any one (the many-feeds audit, 2026-11-25: a build of three
-        // feeds went on once the first was surveyed, and the others were never read).
+        // Each feed the build is for surveyed, not any one (a build of three feeds would otherwise go on once the
+        // first was surveyed, and the others never be read).
         final FeedSurveys perFeed = feedSurveys(build, docs, sources, surveys);
         final boolean assessment = ASSESSMENT.equals(kind);
         // A survey of the build's own feed (a new source's sample) leaves it a new source: only the feeds outside the
-        // build make it one on existing data (sourceFeeds leaves the build's own out). Seen: onboarding surveyed its
-        // sample with the build, and the plan skipped indexing as if the feed already existed.
+        // build make it one on existing data (sourceFeeds leaves the build's own out). Otherwise a sample surveyed with
+        // the build would make the plan skip indexing as if the feed already existed.
         final boolean existing = !sources.isEmpty() || !copies.isEmpty();
         final boolean ownFeed = !of(byType, FeedDoc.TYPE).isEmpty();
         // A new source's sample survey is read too, for an aggregated feed's source type field.
@@ -1184,8 +1183,8 @@ public class BuildPlan {
                 ? surveyState
                 : null;
         // An existing feed onboarded (not a copy of a production pipeline) is surveyed before it is processed, with
-        // or without a survey record: seen in testing, the agent deleted the build's survey record and the plan's
-        // covered step, and the gate on processing, went with it.
+        // or without a survey record: if the agent deletes the build's survey record, the plan's covered step, and
+        // the gate on processing, must not go with it.
         final boolean surveyRequired = !sources.isEmpty() && copies.isEmpty();
         if (survey != null && fmt == null && (JsonValues.truthy(survey.get("sample"))
                                               || JsonValues.truthy(survey.get("format")))) {
@@ -1195,19 +1194,19 @@ public class BuildPlan {
         // CEF output build does neither, whatever it works from.
         final boolean cefOnly = cefBuild && translation.isEmpty() && indexing.isEmpty() && !surveyed;
         final boolean newSource = !existing && !cefOnly;
-        // A translation XSLT saved from a mapping starts it too: a next version written anew needn't survey first (seen
-        // in testing: its XSLT saved, the plan still said to choose the work, and never reached its pipeline).
+        // A translation XSLT saved from a mapping starts it too: a next version written anew needn't survey first
+        // (otherwise, its XSLT saved, the plan would still say to choose the work, and never reach its pipeline).
         final boolean stage1 = newSource || !translation.isEmpty() || surveyed || hasMapping(xslts, "translation")
                                || translating;
         // Indexing too when the build onboards an existing feed (surveyed for its events pipeline), as for a new
         // source, or holds any indexing work (an indexing XSLT saved from its plan comes before the index doc and
-        // pipeline). Seen in Ask Stroom AI: the user asked for an index, and after the events pipeline's
-        // documentation, and again after save_xslt index_plan=, next said "step 9 of 9, promoted".
+        // pipeline). Otherwise, with an index asked for, next would say "step 9 of 9, promoted" after the events
+        // pipeline's documentation, and again after save_xslt index_plan=.
         final boolean hasIndexDoc = !of(byType, "Index").isEmpty() || !of(byType, "ElasticIndex").isEmpty();
         final boolean stage2 = newSource || surveyed || !indexing.isEmpty() || hasIndexDoc
                                || hasMapping(xslts, "index") || discovery;
-        // A table to look values up in, loaded on its own: no translation, Events or index (asked for by the user:
-        // a reference feed's build was planned as an events onboarding).
+        // A table to look values up in, loaded on its own: no translation, Events or index (a reference feed's build
+        // isn't planned as an events onboarding).
         final boolean referenceOnly = reference && !"events".equals(kind) && translation.isEmpty() && raw.isEmpty()
                                       && !hasMapping(xslts, "translation") && !surveyed && indexing.isEmpty()
                                       && !hasIndexDoc && !cefBuild && !discovery && copies.isEmpty();
@@ -1236,8 +1235,8 @@ public class BuildPlan {
             eventsLeftOut.addAll(found.leftOut());
             staleRaw.addAll(found.staleRaw());
         });
-        // Fields processing reported as read by no rule, not yet mapped or left out (asked for by the user: the build
-        // doesn't go on with them silently unmapped).
+        // Fields processing reported as read by no rule, not yet mapped or left out (the build doesn't go on with them
+        // silently unmapped).
         final Map<String, List<Long>> unmapped = events.isEmpty()
                 ? Map.of()
                 : facts.unmappedFields(events, translations);
@@ -1256,17 +1255,17 @@ public class BuildPlan {
                         : null;
         final List<String> checks = facts.buildChecks(docs);
         // The steps reopened because an output was made before an input of it changed (InputDigests), each with the
-        // check that says which: only that step is reopened (decided by the user, 2026-12-01).
+        // check that says which: only that step is reopened.
         final Map<String, String> reopened = new LinkedHashMap<>();
 
         final Map<String, Boolean> done = new LinkedHashMap<>();
         done.put("feed", ownFeed);
         done.put("samples", !raw.isEmpty() || (referenceOnly && !rawReference.isEmpty()));
         // Not needed either once the events pipeline reads the raw data with a JSON or XML parser: its clean step is
-        // what proves the format (seen in testing: a JSON-lines feed's working pipeline, and step 1 still to do).
+        // what proves the format (a JSON-lines feed's working pipeline would otherwise leave step 1 to do).
         // Nor for the next version of a feed's translation, which runs its predecessor's converter where it is
-        // (create_pipeline version_of), unless the build makes its own (seen in an e2e run: surveyed first, as the
-        // catalogue needs, the next version's plan asked for a Data Splitter).
+        // (create_pipeline version_of), unless the build makes its own (surveyed first, as the catalogue needs, the
+        // next version's plan would otherwise ask for a Data Splitter).
         final boolean predecessorsConverter = existing && of(byType, TextConverterDoc.TYPE).isEmpty()
                                               && !facts.translating(sources).isEmpty();
         done.put("converter", fmt != null && JsonValues.truthy(fmt.get("needs_text_converter"))
@@ -1276,22 +1275,22 @@ public class BuildPlan {
                 ? (Boolean) !of(byType, TextConverterDoc.TYPE).isEmpty()
                 : null);
         // A copied pipeline's XSLT is there already, with its mapping or written by hand.
-        // Asked for by the user (work package E8): before the draft; not needed once the build has a translation
+        // Before the draft; not needed once the build has a translation
         // (saved from a mapping, written by hand, or a copied pipeline's).
         // Done once surveyed, or once a survey for the build was refused for nothing readable (catalogue_event_types
         // then goes on, saying so); not needed once the build has a translation (saved from a mapping, or a copied
         // pipeline's), as the catalogue step isn't.
         // A pipeline described in place (or copied) whose translation a pre-processor feeds: a survey of the raw
         // records made before the start was chosen no longer counts; survey_feed reads them again at the
-        // translation's input (decided 2026-11-25).
+        // translation's input.
         final Map<String, Object> started = facts.startFrom(build).orElse(null);
         final List<String> staleSurveys = surveys.stream()
                 .filter(doc -> TranslationInputs.staleSurvey(started, facts.surveyState(List.of(doc)).orElse(null)))
                 .map(doc -> String.valueOf(doc.get("name")))
                 .map(StroomBuildFacts::surveyFeed)
                 .toList();
-        // An aggregated feed's source type census before its group is chosen, and the survey of the group after it
-        // (decided by the user, 2026-12-04): not surveyed until both are done.
+        // An aggregated feed's source type census before its group is chosen, and the survey of the group after it:
+        // not surveyed until both are done.
         done.put(SURVEYED, (surveyed || !facts.unreadableSurveys(build).isEmpty()) && perFeed.unsurveyed().isEmpty()
                            && staleSurveys.isEmpty() && !SourceTypeCensus.holdsSurveyBack(surveyState)
                 ? Boolean.TRUE
@@ -1300,23 +1299,22 @@ public class BuildPlan {
                         : Boolean.FALSE);
         done.put(SOURCE_TYPES, sourceTypesDone(build, surveyState, of(byType, DocumentationDoc.TYPE), sources,
                 assessment));
-        // A build of several feeds: their surveys compared and the union confirmed by the user (decided by the
-        // user, 2026-11-25); not needed for one feed, or a new source.
+        // A build of several feeds: their surveys compared and the union confirmed by the user; not needed for one
+        // feed, or a new source.
         // Not needed either where the survey isn't (a copied translation with no survey).
         done.put(FEEDS_COMPARED, perFeed.feeds().size() > 1 && !discovery && done.get(SURVEYED) != null
                 ? (Boolean) facts.feedsCompared(build, docs)
                 : null);
-        // How the user chose to start, where a pipeline already translates what the build is to (decided by the user,
-        // 2026-11-24): from it, the catalogue is to do (read back from its XSLT, then confirmed) though the build
-        // holds its copy's translation.
+        // How the user chose to start, where a pipeline already translates what the build is to: from it, the
+        // catalogue is to do (read back from its XSLT, then confirmed) though the build holds its copy's translation.
         final Map<String, Object> startFrom = facts.startFrom(build).orElse(null);
-        // A copy of an existing pipeline made without the start offer answered (seen in the multi-feed lane's eval
-        // runs: copied straight away, and the catalogue dropped to "not needed") starts from it all the same: its
-        // XSLT read back and the catalogue confirmed are never skipped.
+        // A copy of an existing pipeline made without the start offer answered (copied straight away, the catalogue
+        // would otherwise drop to "not needed") starts from it all the same: its XSLT read back and the catalogue
+        // confirmed are never skipped.
         final boolean copiedUnasked = startFrom == null && copies.stream()
                 .anyMatch(p -> p.get("version_of") != null);
-        // rebuild_mapping couldn't read the copy's XSLT back (decided by the user, 2026-11-25): the translation is
-        // drafted anew, into the copy (a child of the same template), the catalogue first as for any new translation.
+        // rebuild_mapping couldn't read the copy's XSLT back: the translation is drafted anew, into the copy (a child
+        // of the same template), the catalogue first as for any new translation.
         final Map<String, Object> readBackFailed = copiedUnasked || startFrom != null
                                                                     && ExistingTranslations.EXISTING.equals(
                 startFrom.get("choice"))
@@ -1325,7 +1323,7 @@ public class BuildPlan {
         final boolean inducting = readBackFailed == null && (copiedUnasked || startFrom != null
                                                              && ExistingTranslations.EXISTING.equals(
                 startFrom.get("choice")));
-        // Described in place (decided with the user 2026-11-25): surveyed and catalogued, no new version.
+        // Described in place: surveyed and catalogued, no new version.
         final boolean inPlace = InPlaceInduction.inPlace(startFrom);
         // Built on the pipeline described in place: an index or a forwarder, promoted alone.
         final boolean builtOnInPlace = inPlace && (!indexing.isEmpty() || hasIndexDoc || hasMapping(xslts, "index")
@@ -1343,17 +1341,16 @@ public class BuildPlan {
                         ? Boolean.TRUE
                         : inducting
                                 ? Boolean.FALSE
-                                // Not "not needed" because a translation mapping exists (decided by the user,
-                                // 2026-12-01; seen in eval 140: the catalogue skipped after three prompts, a
-                                // 28k-character mapping written): to do until catalogued. A translation written by
-                                // hand keeps no mapping, and needs none.
+                                // Not "not needed" because a translation mapping exists (otherwise the catalogue
+                                // can be skipped and a 28k-character mapping written): to do until catalogued. A
+                                // translation written by hand keeps no mapping, and needs none.
                                 : !hasMapping(xslts, "translation") && !translation.isEmpty()
                                         ? null
                                         : Boolean.FALSE);
         if (Boolean.TRUE.equals(done.get(CATALOGUE))) {
             // Confirmed over an earlier survey than the build's now: the survey found new kinds of event since. Or
-            // documented event types the sample has no record of the user hasn't settled (decided by the user,
-            // 2026-12-05): searched for, kept, or left out.
+            // documented event types the sample has no record of the user hasn't settled: searched for, kept, or left
+            // out.
             facts.catalogueStale(build).or(() -> facts.documentedUnsettled(build, docs)).ifPresent(why -> {
                 done.put(CATALOGUE, Boolean.FALSE);
                 reopened.put(CATALOGUE, why);
@@ -1368,8 +1365,8 @@ public class BuildPlan {
                                 || (readBackFailed == null && existing && !translation.isEmpty()
                                     && xslts.stream().anyMatch(x -> !"index".equals(x.get("mapping")))));
         if (Boolean.TRUE.equals(done.get("translation")) && Boolean.TRUE.equals(done.get(CATALOGUE))) {
-            // Saved over a catalogue confirmed again since with other content: its rules follow the catalogue
-            // (decided by the user, 2026-12-02); the reprocess, check and documentation follow from its code.
+            // Saved over a catalogue confirmed again since with other content: its rules follow the catalogue; the
+            // reprocess, check and documentation follow from its code.
             facts.translationStale(build, xslts.stream()
                             .filter(x -> KeptMapping.TRANSLATION.equals(x.get("mapping")))
                             .map(x -> String.valueOf(x.get("uuid")))
@@ -1382,8 +1379,8 @@ public class BuildPlan {
         done.put("pipeline", !translation.isEmpty() && translation.stream().noneMatch(BuildPlan::hasMissing));
         done.put("stepped", translation.stream().anyMatch(p -> Boolean.TRUE.equals(p.get("stepped"))));
         // Not recorded (not needed) unless the build surveys an existing feed.
-        // Covered once each feed's survey sample is read as sampled, or stopped early by the user (decided by the
-        // user, 2026-12-04); by the survey's saturation where no sample tells it.
+        // Covered once each feed's survey sample is read as sampled, or stopped early by the user; by the survey's
+        // saturation where no sample tells it.
         final SampleGate.Verdict sampleVerdict = survey == null
                 ? SampleGate.Verdict.UNKNOWN
                 : facts.sampleVerdict(build, sources, surveys);
@@ -1396,7 +1393,7 @@ public class BuildPlan {
                         : (Boolean) (JsonValues.truthy(survey.get("saturated")) && perFeed.unsurveyed().isEmpty()
                                      && perFeed.uncovered().isEmpty()));
         // Not while any of the build's Events were made before its code last changed and not made anew since: the
-        // plan's next step after a translation change is the reprocess (decided by the user, 2026-12-01).
+        // plan's next step after a translation change is the reprocess.
         done.put("processed", !events.isEmpty() && staleRaw.isEmpty());
         done.put("unmapped", !events.isEmpty() && unmapped.isEmpty());
         done.put("validated", !translation.isEmpty() && translation.stream().allMatch(facts::validated));
@@ -1406,7 +1403,7 @@ public class BuildPlan {
         // A discovery index's doc is made at verification, once documents are in it: its pipeline comes first. A new
         // version of an indexing pipeline has its plan from the one it copies; its index doc comes once indexed.
         // A build joining a source type group indexes into the group's index an earlier build made: there already,
-        // never made again (seen in eval case 61: next said create_index_doc, which refuses it for the group).
+        // never made again (next doesn't say create_index_doc, which refuses it for the group).
         final Optional<Map<String, Object>> joined = indexing.isEmpty() && !hasIndexDoc
                 ? facts.joinedGroupIndexing(build)
                 : Optional.empty();
@@ -1430,7 +1427,7 @@ public class BuildPlan {
         // A working copy of a production indexing pipeline is stepped clean in the build; indexing production Events
         // into its index, after promotion, is the user's.
         // Verified over Events that are still the build's current ones: an Events reprocess makes new streams, which
-        // the index lacks (seen in testing: the plan said indexed after a reprocess, and the index was stale).
+        // the index lacks (otherwise the plan says indexed after a reprocess, and the index is stale).
         final Predicate<Map<String, Object>> indexedNow = p -> {
             final List<Long> indexed = facts.indexedStreams(p);
             return facts.verified(p) && !staleIndex(indexed, eventsLeftOut, discovery || indexed.isEmpty()
@@ -1501,13 +1498,13 @@ public class BuildPlan {
         } else if ("validated".equals(nextStep) && translation.stream().anyMatch(p -> facts.checkFailed(p)
                 .isPresent())) {
             // check_events reported ok: false for the current code: the translation is fixed and its Events made
-            // anew before another check, and indexing is refused until one passes (decided by the user, 2026-12-01).
+            // anew before another check, and indexing is refused until one passes.
             processing = "failed";
         } else if ("processed".equals(nextStep) && !translation.isEmpty() && !staleRaw.isEmpty()) {
             // Processed before the code last changed: those raw streams reprocessed, so their Events show it.
             processing = "stale";
         } else if ("processed".equals(nextStep) && !translation.isEmpty()) {
-            // Its filter made, disabled until the user enables it (asked for by the user): wait for them, then for it.
+            // Its filter made, disabled until the user enables it: wait for them, then for it.
             final List<Map<String, Object>> filters = facts.processingFilters(uuid(translation.getFirst()));
             processing = filters.isEmpty()
                     ? null
@@ -1585,8 +1582,8 @@ public class BuildPlan {
             processing = "joined";
             version = joined.get();
         } else if ("indexing_pipeline".equals(nextStep) && indexing.isEmpty() && hasMapping(xslts, "index")) {
-            // The indexing XSLT saved from the plan: the pipeline next, not the XSLT again (seen in eval case 56 on
-            // Haiku: save_xslt's next repeated save_xslt).
+            // The indexing XSLT saved from the plan: the pipeline next, not the XSLT again (save_xslt's next isn't
+            // save_xslt).
             processing = "xslt_saved";
             edited = xslts.stream()
                     .filter(x -> "index".equals(x.get("mapping")))
@@ -1599,8 +1596,8 @@ public class BuildPlan {
                     ? Map.of("index_uuid", uuid(indexDocs.getFirst()))
                     : Map.of();
         } else if ("pipeline".equals(nextStep) && existing && translation.isEmpty() && copies.isEmpty()) {
-            // The feed's next version, its translation written anew (seen in testing: told to find the best
-            // template, the agent offered copying V1.2 or a pipeline unlike it, and the user had to ask why).
+            // The feed's next version, its translation written anew (told to find the best template, the agent could
+            // offer copying the current version or a pipeline unlike it, leaving the user to ask why).
             final List<Map<String, Object>> current = facts.translating(sources);
             if (!current.isEmpty()) {
                 processing = "version";
@@ -1610,8 +1607,8 @@ public class BuildPlan {
         } else if ("stepped".equals(nextStep) && startFrom == null && !copies.isEmpty() && !translation.isEmpty()
                    && xslts.stream().anyMatch(x -> x.get("mapping") == null)) {
             // A pipeline copied as its next version whose XSLT keeps no mapping (written by hand, say): read back
-            // first, so the change is made as a mapping change (seen in eval case 97, 2026-11-25: copied straight
-            // from start_build's advice, next said step_sample, and the agent rewrote the copy's XSLT by hand).
+            // first, so the change is made as a mapping change (with next saying step_sample, the agent could rewrite
+            // the copy's XSLT by hand).
             processing = "copied";
             edited = xslts.stream()
                     .filter(x -> x.get("mapping") == null)
@@ -1620,8 +1617,7 @@ public class BuildPlan {
                     .orElse(null);
         } else if ("stepped".equals(nextStep) && survey != null && JsonValues.truthy(survey.get("locations"))) {
             // The survey's locations, when there are few enough to give: else step_sample over its streams, as the
-            // plan says (seen in Ask Stroom AI: 66 locations, and create_pipeline's next said step_records with a
-            // placeholder).
+            // plan says (with, say, 66 locations, create_pipeline's next would say step_records with a placeholder).
             processing = "surveyed";
         }
         if (CATALOGUE.equals(nextStep) && inPlace) {
@@ -1629,7 +1625,7 @@ public class BuildPlan {
             // confirmed.
             final Map<String, Object> described = new LinkedHashMap<>(JsonValues.mapOrEmpty(
                     startFrom.get("pipeline")));
-            // Its XSLT couldn't be read back (decided by the user, 2026-11-25): its catalogue from the survey.
+            // Its XSLT couldn't be read back: its catalogue from the survey.
             final Optional<String> notRead = InPlaceInduction.mappingNotRead(startFrom);
             notRead.ifPresent(why -> described.put("why", why));
             version = described;
@@ -1686,13 +1682,12 @@ public class BuildPlan {
             processing = "discovery";
         } else if ("index".equals(nextStep)) {
             // The backend and the field naming recorded with the build (the user chose them in
-            // get_field_conventions' forms): the step's call is the draft, not get_field_conventions again (seen in
-            // chat 211: build_status said get_field_conventions, which said both were settled, four times over).
+            // get_field_conventions' forms): the step's call is the draft, not get_field_conventions again (which
+            // would only say both were settled).
             final Map<String, Object> chosen = settledIndexing(facts.indexingChoices(build));
             final Optional<Map<String, Object>> planned = facts.indexPlanState(build);
             if (planned.isPresent()) {
-                // Drafted: the user confirms the plan in its own form, and the index doc is made from it (decided by
-                // the user, 2026-12-05).
+                // Drafted: the user confirms the plan in its own form, and the index doc is made from it.
                 processing = Boolean.TRUE.equals(planned.get().get("confirmed"))
                         ? "confirmed"
                         : "unconfirmed";
@@ -1704,7 +1699,7 @@ public class BuildPlan {
         }
         if ("stepped".equals(nextStep) && !translation.isEmpty()) {
             // Lookups made before their reference feed has a Reference stream find nothing, and Stroom remembers that
-            // for 10 minutes (asked for by the user: the reference data processed before stepping).
+            // for 10 minutes: the reference data processed before stepping.
             final List<String> unloaded = facts.referencedFeeds(uuid(translation.getFirst())).stream()
                     .filter(feed -> facts.referenceStreams(feed).isEmpty())
                     .toList();
@@ -1729,8 +1724,7 @@ public class BuildPlan {
                 : COVERED.equals(nextStep)
                         ? perFeed.first(perFeed.uncovered(), perFeed.first(perFeed.unsurveyed(), sources))
                         : sources;
-        // Stepped, the records the documented search found join the sample's streams (decided by the user,
-        // 2026-12-05).
+        // Stepped, the records the documented search found join the sample's streams.
         final Object stepIds = "stepped".equals(nextStep)
                 ? withJoined(rawIds, facts.documentedStreams(build, docs))
                 : rawIds;
@@ -1811,7 +1805,7 @@ public class BuildPlan {
             shown.put("then", call.then() + documentationAfterStep(nextStep, translation, documented)
                               + perFeedIndexing.after(nextStep));
             if ("promoted".equals(nextStep)) {
-                // What promotion waits for, done first (the vendor documentation given kept, say: eval case 152).
+                // What promotion waits for, done first (the vendor documentation given kept, say).
                 final List<String> waits = checks.stream().filter(check -> check.endsWith(BuildChecks.BLOCKS))
                         .toList();
                 if (!waits.isEmpty()) {
@@ -1906,8 +1900,8 @@ public class BuildPlan {
             }
             final Optional<Map<String, Object>> state = facts.surveyState(List.of(doc));
             if (state.filter(SourceTypeCensus::holdsSurveyBack).isPresent()) {
-                // The source type census before the group is chosen, then the survey of the group (decided by the
-                // user, 2026-12-04): surveyed once the census is done and, once a group is chosen, its records read.
+                // The source type census before the group is chosen, then the survey of the group: surveyed once the
+                // census is done and, once a group is chosen, its records read.
                 unsurveyed.add(feed);
                 uncovered.add(feed);
                 continue;
@@ -1924,9 +1918,9 @@ public class BuildPlan {
     }
 
     // An events pipeline documented before its XSLT was saved again: stepping is to do again, then the reprocess and
-    // check of its Events, and its documentation after them (seen in chat 192: the doc described the XSLT the save
-    // replaced, and nothing said so; decided by the user 2026-12-01: step, reprocess, check_events, then docs, as
-    // the documentation is written from the Events).
+    // check of its Events, and its documentation after them (otherwise the doc describes the XSLT the save replaced,
+    // and nothing says so: step, reprocess, check_events, then docs, as the documentation is written from the
+    // Events).
     private static String documentationAfterStep(final String nextStep,
                                                  final List<Map<String, Object>> translation,
                                                  final Set<String> documented) {
@@ -1995,8 +1989,8 @@ public class BuildPlan {
             case CATALOGUE -> call(CatalogueEventTypesTool.NAME, args("build", build, "stream_ids", raw),
                     "lists the evidence; propose the event types (proposals=), each checked against the records, "
                     + "then confirm=true puts them to the user a set at a time");
-            // A pipeline already translates what the build is to (decided by the user, 2026-11-24): the user chooses
-            // how to start, in the catalogue's first call's form.
+            // A pipeline already translates what the build is to: the user chooses how to start, in the catalogue's
+            // first call's form.
             case CATALOGUE + ":offer" -> call(CatalogueEventTypesTool.NAME, args("build", build, "stream_ids", raw),
                     "it first asks the user (in a form) how the build starts: from the existing pipeline '"
                     + ToolText.str(NullSafe.map(args.version()).get("name")) + "' (copied as a new version, its "
@@ -2089,7 +2083,7 @@ public class BuildPlan {
                     + "changes=), then step_records over every location so far; again until its coverage says "
                     + "covered. Kinds not worth translating: ask the user (set_shape_handling, a drop rule)"
                     + scopeSaid(args.scope()));
-            // The build's survey sample, where it has one (decided by the user, 2026-12-03): the tool takes it.
+            // The build's survey sample, where it has one: the tool takes it.
             case "processed" -> args.sample() != null
                     ? call("create_processor_filter", args("pipeline_uuid", tr), "it processes the build's whole "
                                                                                 + "survey sample of "
@@ -2263,8 +2257,8 @@ public class BuildPlan {
                         "backend", Objects.requireNonNullElse(index.get("backend"), "<lucene or elasticsearch>"),
                         "stream_ids", events,
                         "expected_documents", "<the Events records in those streams>",
-                        // Chat 194: the agent offered the user event.type (an ECS name the plan lacked; it had
-                        // event.code), not the names suggested here, and lost a dozen calls over it.
+                        // Otherwise the agent may offer the user a name the plan lacks (event.type, where it has
+                        // event.code), not the names suggested here, and lose a dozen calls over it.
                         "fields", columns.isEmpty()
                                 ? "<the columns the user chose, from the index's own fields (describe_data_source "
                                   + "lists them): never a name it lacks>"
@@ -2300,8 +2294,8 @@ public class BuildPlan {
         };
     }
 
-    /// Where the plan stands, in a line, for a task list the agent keeps (seen in testing: its checklist stayed on
-    /// 'Process samples into Events' while the work went on): the steps done, and the one now.
+    /// Where the plan stands, in a line, for a task list the agent keeps (so its checklist doesn't stay on 'Process
+    /// samples into Events' while the work goes on): the steps done, and the one now.
     ///
     /// @param steps The plan's steps, each with its `state`.
     /// @param now   The step now.
@@ -2423,9 +2417,8 @@ public class BuildPlan {
                 .map(Long::parseLong)
                 .toList();
         if ("xml".equals(survey.get("format")) && !"xml".equals(fmt.get("format")) && !streams.isEmpty()) {
-            // The examples are one document's records without its root: joined, they read as XML fragments (seen in
-            // production: a <tweets> feed, and the plan said XMLFragmentParser). A surveyed stream's head is the
-            // document.
+            // The examples are one document's records without its root: joined, they read as XML fragments (a
+            // <tweets> feed would be given XMLFragmentParser). A surveyed stream's head is the document.
             try {
                 final Map<String, Object> head = textFormat(facts.profile(facts.streamHead(streams.getLast())));
                 if ("xml".equals(head.get("format"))) {
@@ -2489,7 +2482,7 @@ public class BuildPlan {
                 : sources.getFirst();
         final Map<String, Object> call = new LinkedHashMap<>();
         call.put("tool", "stream_meta");
-        // Every feed the build works from, not only the first (the many-feeds audit, 2026-11-25).
+        // Every feed the build works from, not only the first.
         call.put("arguments", args("feeds", sources.isEmpty()
                 ? List.of(feed)
                 : sources));
@@ -2505,10 +2498,10 @@ public class BuildPlan {
                       + "exploration (a discovery index), start_build kind=discovery for this build; loading it as a "
                       + "table to look values up in (reference data), start_build kind=reference";
         if (!current.isEmpty()) {
-            // Every existing translation, hand-written or built by Stroom AI, goes through the survey first (decided
-            // by the user, 2026-11-25): seen in eval case 97, this advice offered copy_pipeline, both models copied a
-            // hand-written pipeline at once, and the survey and the catalogue's offer to start from it (and its
-            // confirmation) were skipped. The copy is offered after the survey, by catalogue_event_types.
+            // Every existing translation, hand-written or built by Stroom AI, goes through the survey first: offered
+            // copy_pipeline here, an agent would copy a hand-written pipeline at once, skipping the survey and the
+            // catalogue's offer to start from it (and its confirmation). The copy is offered after the survey, by
+            // catalogue_event_types.
             final String shown = current.stream()
                     .map(p -> "'" + p.get("name") + "' (" + p.get("uuid") + ")")
                     .collect(Collectors.joining(", "));
@@ -2538,8 +2531,8 @@ public class BuildPlan {
         return start;
     }
 
-    // The steps after the catalogue's that are done, said to have been done before it reopened (decided by the user
-    // 2026-12-07): their state stays done, which the plan's readers go by, and the note says they may follow it again.
+    // The steps after the catalogue's that are done, said to have been done before it reopened: their state stays
+    // done, which the plan's readers go by, and the note says they may follow it again.
     private static void doneBeforeReopened(final List<Map<String, Object>> steps) {
         boolean after = false;
         for (final Map<String, Object> step : steps) {
@@ -2587,7 +2580,7 @@ public class BuildPlan {
 
     // A pipeline described in place is surveyed and its catalogue confirmed (its source types first, for an
     // aggregated feed): no translation, pipeline or processing of its own. An index or a forwarder built on it
-    // (decided by the user, 2026-11-25) keeps its stage's steps, and promotion, which moves only those.
+    // keeps its stage's steps, and promotion, which moves only those.
     private static Set<String> inPlaceSkips(final boolean indexing, final boolean forwarding) {
         final Set<String> skipped = new HashSet<>();
         checklist().forEach(step -> skipped.add(String.valueOf(step.get("step"))));
@@ -2665,15 +2658,14 @@ public class BuildPlan {
         final boolean aggregated = said.get(SourceTypeProfiles.FIELD) != null || registry
                                    || (!Boolean.FALSE.equals(said.get("aggregated"))
                                        && facts.registryBeside(sources));
-        // The user chose to translate the feed whole, in no group (decided by the user, 2026-12-04): no source types
-        // step.
+        // The user chose to translate the feed whole, in no group: no source types step.
         final boolean whole = said.get(SourceTypeProfiles.WHOLE_FEED) != null
                               && said.get(SourceTypeProfiles.SCOPE) == null;
         if (!aggregated || whole) {
             return null;
         }
         // The scope is in the survey state once surveyed; record_source_types before the build's survey keeps it in
-        // the build's registry alone (seen in an eval: the step stayed to do, and every next offered it again).
+        // the build's registry alone (otherwise the step stays to do, and every next offers it again).
         return registry && (assessment || said.get(SourceTypeProfiles.SCOPE) != null
                             || facts.scopeRecorded(build, sources));
     }
@@ -2705,7 +2697,7 @@ public class BuildPlan {
         if (existing) {
             // No feed to create and nothing to upload: the feed's streams are stepped where they are. An existing
             // feed's are processed where they are too, their Events written to a test feed the server makes in the
-            // build (asked for by the user). A copy of a production pipeline is proven by stepping, unless the build
+            // build. A copy of a production pipeline is proven by stepping, unless the build
             // processes into a test feed of its own.
             skipped.addAll(Set.of("feed", "samples"));
             if (copiesWithoutOwnFeed) {
@@ -2739,8 +2731,8 @@ public class BuildPlan {
             throw new ToolRefusal("skip_stage is one of " + ToolText.list(SKIPPABLE.keySet().stream().sorted()
                     .toList()) + ", not '" + stage + "'");
         }
-        // In the build's record, as every other decision of the user's (decided by the user, 2026-12-01): kept in
-        // one node's memory, another node, or this one restarted, went straight back to the stage.
+        // In the build's record, as every other decision of the user's: kept in one node's memory, another node, or
+        // this one restarted, would go straight back to the stage.
         facts.rememberSkippedStage(build, planned);
     }
 
@@ -2835,8 +2827,8 @@ public class BuildPlan {
     }
 
     // Whether none of the pipelines has a check saying the step's output is older than an input of it (its own,
-    // by its name: seen in a probe, 2026-12-01, a stale indexing documentation reopened the events pipeline's step,
-    // and its own stayed done); the first such check is kept as why the step is reopened.
+    // by its name: otherwise a stale indexing documentation could reopen the events pipeline's step while its own
+    // stayed done); the first such check is kept as why the step is reopened.
     private static boolean current(final String step,
                                    final List<Map<String, Object>> pipelines,
                                    final List<String> checks,

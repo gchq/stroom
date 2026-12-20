@@ -37,8 +37,8 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 
-/// The feeds a promotion gave new filters, kept in the session for build_status to report how they are selected
-/// once the build is promoted (decided by the user, 2026-11-25).
+/// The feeds a promotion gave new filters, kept in the session for build_status to report how they are selected once
+/// the build is promoted.
 class TestPromotedFeeds {
 
     private static final DocRef V11 = new DocRef(PipelineDoc.TYPE, "v11", "ACME-V1.1-Events");

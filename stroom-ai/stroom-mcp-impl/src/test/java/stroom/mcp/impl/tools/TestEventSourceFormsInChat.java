@@ -33,9 +33,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The EventSource forms in Stroom AI's chat, where each form stops the call and the chat makes the same call again
-/// once the user has answered it (decided by the user 2026-12-16, from chat 230): every form, of the draft and of the
-/// save, is shown once when answered; a refused answer asked again in the same call and a form put aside are the
-/// only forms shown again.
+/// once the user has answered it: every form, of the draft and of the save, is shown once when answered; a refused
+/// answer asked again in the same call and a form put aside are the only forms shown again.
 class TestEventSourceFormsInChat {
 
     private static final String BUILD = "web-v1";

@@ -153,8 +153,8 @@ class TestSourceTypeProfiles {
         assertThat(SourceTypeProfiles.mixedEnvelopes(oneState)).isFalse();
         assertThat(SourceTypeProfiles.summarise(oneState, ROWS).get("Security"))
                 .doesNotContainKey(SourceTypeProfiles.ENVELOPE)
-                // Its records' own format all the same (decided by the user 2026-12-18: the table's Formats said only
-                // "no message field" for JSON records with no message).
+                // Its records' own format all the same (otherwise the table's Formats says only "no message field" for
+                // JSON records with no message).
                 .containsEntry("record_format", "json lines");
         // Records added with no format told keep none.
         assertThat(SourceTypeProfiles.envelopeByValue(counted(TestSourceTypeFields.wrapped(6), 1))).isEmpty();
@@ -194,8 +194,8 @@ class TestSourceTypeProfiles {
         return SourceTypeProfiles.merge(null, profiles.toState(Map.of(stream + ":0", bytes * 10)));
     }
 
-    // Decided by the user (2026-12-04): counts made before the group is chosen (the first look and a few located
-    // records) add up with each other, and the group's own survey replaces them.
+    // Counts made before the group is chosen (the first look and a few located records) add up with each other, and the
+    // group's own survey replaces them.
     @Test
     void countsMadeBeforeTheGroupAreReplacedByTheGroupsSurvey() {
         final Map<String, Object> before = new LinkedHashMap<>(Map.of("field", "src", "records", 10,

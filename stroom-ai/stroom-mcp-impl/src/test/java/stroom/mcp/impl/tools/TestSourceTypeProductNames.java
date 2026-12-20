@@ -32,7 +32,7 @@ class TestSourceTypeProductNames {
 
     @Test
     void eachSourceTypeTheAgentNamedNoneForIsNamedByTheSideCall() {
-        // Seen in chat 246 (2026-12-20): no name offered for ExchangeOnline and MicrosoftTeams, the user typed them.
+        // Otherwise no name is offered for ExchangeOnline and MicrosoftTeams, and the user must type them.
         final Recording sideCalls = new Recording("names-1", question -> "Here: {\"ExchangeOnline\": "
                 + "\"Exchange Online\", \"MicrosoftTeams\": \"Microsoft Teams\"}");
 

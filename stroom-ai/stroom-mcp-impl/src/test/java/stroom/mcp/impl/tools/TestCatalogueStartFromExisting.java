@@ -32,8 +32,8 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// `catalogue_event_types`' first call on a build whose feed a pipeline already translates (decided by the user,
-/// 2026-11-24): the user chooses, in a form, whether the build starts from that pipeline or drafts a new translation;
+/// `catalogue_event_types`' first call on a build whose feed a pipeline already translates: the user chooses, in a
+/// form, whether the build starts from that pipeline or drafts a new translation;
 /// the choice is kept in the build record and the plan's next follows it. Without a form, the reply names both routes
 /// for the agent to ask in the chat, and the answer comes back as `start_from`.
 class TestCatalogueStartFromExisting {
@@ -81,8 +81,7 @@ class TestCatalogueStartFromExisting {
 
         assertThat(result).containsEntry("status", "start_from_existing");
         // The chat said what the pipeline is (who wrote it, when, and its event types) and what each option does,
-        // right above a short form (decided by the user 2026-12-17: form wording short, the detail in the chat
-        // before the form).
+        // right above a short form (form wording short, the detail in the chat before the form).
         final String question = "An existing pipeline already translates this feed. How should this build start? "
                                 + "The options are described above.";
         assertThat(user.shown()).containsExactly(question);
@@ -167,9 +166,9 @@ class TestCatalogueStartFromExisting {
                 ExistingTranslations.EXISTING);
     }
 
-    // Eval case 109 on Haiku (2026-12-08): the agent's first call was confirm=true (start_from=in_place, which a
-    // form session doesn't take); the start question was skipped, an empty catalogue confirmed and the pipeline
-    // never described. Decided by the user 2026-12-08: the start question comes first on every call.
+    // The start question comes first on every call: otherwise an agent's first call of confirm=true
+    // (start_from=in_place, which a form session doesn't take) skips the start question, an empty catalogue is
+    // confirmed and the pipeline never described.
     @Test
     void aConfirmOrProposalsBeforeTheStartChoiceAsksItFirstAndSetsThemAside() {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
@@ -200,8 +199,8 @@ class TestCatalogueStartFromExisting {
 
     @Test
     void nothingIsListedProposedOrConfirmedBeforeTheCopyIsReadBack() {
-        // Seen in eval case 104 on Haiku: listed before the copy was made, its origin "0 event types from
-        // 'EVAL-104-Events'", the proposals of its TypeIds refused as not Verb-Object, and no catalogue made.
+        // Listed before the copy is made, its origin would otherwise read "0 event types from 'EVAL-104-Events'", the
+        // proposals of its TypeIds refused as not Verb-Object, and no catalogue made.
         facts.startFrom = Map.of("choice", ExistingTranslations.EXISTING, "pipeline", facts.existing);
 
         assertThat(text(Map.of("build", BUILD, "stream_ids", List.of(7)), BuildToolCalls.context()))

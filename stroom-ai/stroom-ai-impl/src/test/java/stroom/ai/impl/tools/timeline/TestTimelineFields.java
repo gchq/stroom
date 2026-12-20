@@ -145,9 +145,9 @@ class TestTimelineFields {
 
     @Test
     void whatAnEventTouchedIsFoundHoweverDeepAndInAnArrayOfObjects() {
-        // As chat 204's plan put them: a sent mail's subject a step deeper than EventDetail/*/*/Subject, a moved
-        // mail's and a viewed folder's path in arrays of objects (one object per item). Chat 205's timeline found
-        // none of them, so read the Events XML of 244 events for them.
+        // As a plan may put them: a sent mail's subject a step deeper than EventDetail/*/*/Subject, a moved mail's and
+        // a viewed folder's path in arrays of objects (one object per item). Otherwise a timeline finds none of them,
+        // and reads the Events XML of every event for them.
         plan("unused",
                 PlannedField.builder().name("move.source.email").type(PlannedField.OBJECT)
                         .source("EventDetail/Move/Source/Email")

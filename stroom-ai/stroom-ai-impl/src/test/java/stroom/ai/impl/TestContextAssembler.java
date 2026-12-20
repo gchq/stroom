@@ -198,8 +198,8 @@ class TestContextAssembler {
 
     @Test
     void testTheCallsOfTheQuestionBeingAnsweredAreCountedOnce() {
-        // Seen: a question's calls counted in full and again as the one-line record an answered question is sent
-        // with, so the breakdown's parts added up to more than was sent.
+        // A question's calls counted in full and again as the one-line record an answered question is sent with, so the
+        // breakdown's parts added up to more than was sent.
         final stroom.ai.api.AiService aiService = Mockito.mock(stroom.ai.api.AiService.class);
         final AiDao aiDao = Mockito.mock(AiDao.class);
         final ContextUsageTracker tracker = Mockito.mock(ContextUsageTracker.class);
@@ -858,8 +858,8 @@ class TestContextAssembler {
 
     @Test
     void testAnUnfinishedQuestionsStepsAreGivenInFullWithTheNext() {
-        // Seen: the model worked out the fix, said it would make it and stopped; told "go", it was given only the
-        // tools it had used, and worked everything out again.
+        // The model worked out the fix, said it would make it and stopped; told "go", it was given only the tools it
+        // had used, and worked everything out again.
         final List<AiChatMessage> history = unfinishedTurn("Found it: the guard isn't in the XSLT. Let me rebuild "
                                                            + "the translation with it.");
 
@@ -946,9 +946,9 @@ class TestContextAssembler {
 
     @Test
     void estimatingUsageWhileARunWorksTakesLittleMemory() {
-        // Seen on a preprod node (2026-12-09): the chat's poll, every second while a run works, estimated the usage
-        // from every message of the chat, reading every tool result of the answered questions in full to write
-        // their one-line records, and the node ran out of memory. Ten answered questions of ten 200 KB results each.
+        // The chat's poll, every second while a run works, estimated the usage from every message of the chat, reading
+        // every tool result of the answered questions in full to write their one-line records, and the node ran out of
+        // memory. Ten answered questions of ten 200 KB results each.
         final List<AiChatMessage> history = new ArrayList<>();
         final String text = "x".repeat(200 * 1024);
         int id = 1;
@@ -1001,9 +1001,9 @@ class TestContextAssembler {
 
     @Test
     void estimatesRepresentativeChatsAsBefore() {
-        // The figures the estimate gave when it read every message of the chat in full (2026-12-09), kept so that
-        // reading less of the chat gives the same estimate: compaction (a stale one after it, a summary, a stored
-        // digest and one built), attached tables, answered turns and a running one.
+        // The figures the estimate gave when it read every message of the chat in full, kept so that reading less of
+        // the chat gives the same estimate: compaction (a stale one after it, a summary, a stored digest and one
+        // built), attached tables, answered turns and a running one.
         final List<AiChatMessage> running = representativeChat(false);
         final stroom.ai.shared.AiContextUsage whileRunning = estimateOf(running, false);
         assertThat(withoutSystemPrompt(whileRunning)).isEqualTo(expectedParts(111L, 2_540L));
@@ -1240,9 +1240,8 @@ class TestContextAssembler {
 
     @Test
     void theModelIsPointedToTheJoinsGuideForJoinsAndOrderedQuestions() {
-        // Seen in acceptance runs on a small model: "a USB device connected, then a file copied to it within 10
-        // minutes" answered by joining esql_query results by hand, and wrongly; and in eval cases 71 to 74. One line
-        // points to the guide, which holds the facts (the user, 2026-11-21).
+        // "A USB device connected, then a file copied to it within 10 minutes" would otherwise be answered by joining
+        // esql_query results by hand, and wrongly. One line points to the guide, which holds the facts.
         assertThat(ContextAssembler.TOOL_GUIDANCE)
                 .contains("- Combining data from two places, or \"X, then Y, within N\": get_instructions "
                           + "guide=joins (StroomQL joins, sequence_query in the sequences group; a user's activity "
@@ -1253,8 +1252,7 @@ class TestContextAssembler {
 
     @Test
     void theGuidanceOnAToolTheChatIsntOfferedIsLeftOut() {
-        // Seen as a risk: without a data source the chat isn't offered sequence_query, and the guidance mustn't send
-        // the model to it.
+        // Without a data source the chat isn't offered sequence_query, and the guidance mustn't send the model to it.
         final String prompt = "system\n\n" + ContextAssembler.TOOL_GUIDANCE;
 
         assertThat(ContextAssembler.withoutGuidanceForToolsNotOffered(prompt, name -> true)).isEqualTo(prompt);
@@ -1299,8 +1297,8 @@ class TestContextAssembler {
 
     @Test
     void theModelIsToldThatABuildGoesOnThroughItsNextStepsWithoutAsking() {
-        // Seen in Ask Stroom AI: an onboarding stopped after each stage to ask "Shall I write the documentation
-        // now?", taking each next step as a change the user hadn't asked for.
+        // An onboarding stopped after each stage to ask "Shall I write the documentation now?", taking each next step
+        // as a change the user hadn't asked for.
         assertThat(ContextAssembler.TOOL_GUIDANCE)
                 .contains("A request to onboard a source or to build or change a pipeline asks for every step its "
                           + "build's `next` gives: go on to each without asking first")
@@ -1309,7 +1307,7 @@ class TestContextAssembler {
 
     @Test
     void theModelIsToldToLookIntoEveryWarning() {
-        // Seen in Ask Stroom AI: processing's warning that characters not valid in XML were removed went unread.
+        // Processing's warning that characters not valid in XML were removed went unread.
         assertThat(ContextAssembler.TOOL_GUIDANCE)
                 .contains("Look into every warning or error a result reports")
                 .contains("fix its cause, or tell the user what it is and why it stays. Never pass over one.");

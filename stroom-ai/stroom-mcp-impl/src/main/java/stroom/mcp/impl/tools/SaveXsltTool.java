@@ -233,7 +233,7 @@ class SaveXsltTool extends AbstractBuiltInTool {
                     said, ToolArgs.flag(call, DISCARD_HAND_EDIT_ARG), TranslationArgs.handEditChoices(call));
         } else {
             // An aggregated feed's group's indexing XSLT is named as its indexing pipeline, `<feed> <group> Indexing
-            // V1.0` (decided by the user, 2026-12-05), as its events XSLT is named as its events pipeline.
+            // V1.0`, as its events XSLT is named as its events pipeline.
             final String name = indexPlan != null && feedIndexesProvider != null && build != null
                     ? feedIndexesProvider.get().groupIndexingNames(build)
                             .map(FeedIndexDecisions.GroupIndexingNames::pipeline)
@@ -332,8 +332,8 @@ class SaveXsltTool extends AbstractBuiltInTool {
         }
     }
 
-    // A new indexing XSLT's plan, given neither code nor plan (seen in chat 211: two drafts in the session, the
-    // agent's first index name and the user's, and some 45 calls lost to "drafted several, or none"). The index is
+    // A new indexing XSLT's plan, given neither code nor plan (e.g. with two drafts in the session, the agent's first
+    // index name and the user's, many calls would otherwise be lost to "drafted several, or none"). The index is
     // the one named, else the one the build's index doc was created with, else the one the build planned last; its
     // plan the build's latest for it, else the session's draft; with no index to go by, the latest drafted.
     private FieldPlan newPlan(final Map<String, FieldPlan> drafted, final String build, final String indexName) {
@@ -374,9 +374,9 @@ class SaveXsltTool extends AbstractBuiltInTool {
                 : all.getLast();
     }
 
-    // The names the index had before rename_index, where the build keeps a plan under one (seen in a SAP onboarding
-    // test, 2026-12-11: a plan left under the old name read as "No plan for index" for the new one). Else the index
-    // the build planned last, where another. Ends with what to do.
+    // The names the index had before rename_index, where the build keeps a plan under one (otherwise a plan left under
+    // the old name reads as "No plan for index" for the new one). Else the index the build planned last, where another.
+    // Ends with what to do.
     private String formerNames(final String build, final String indexName, final IndexPlans plans) {
         final String toDo = ": draft_index_mapping it first, or give index_name one of those.";
         if (build == null || plans == null) {

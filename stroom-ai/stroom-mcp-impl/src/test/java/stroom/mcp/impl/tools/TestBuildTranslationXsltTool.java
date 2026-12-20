@@ -143,8 +143,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void anUnsavedXsltIsGivenByItsSizeAndWorkspacePathUnlessAskedFor() {
-        // Seen in a tester's run: the whole XSLT on every call that didn't save, most of the results the client
-        // spilled to a file.
+        // Otherwise the whole XSLT comes back on every call that doesn't save, most of the results spilled to a file by
+        // the client.
         final Map<String, Object> result = world.call(tool, Map.of("mapping", TranslationWorld.mapping()));
         final Map<String, Object> asked = world.call(tool, Map.of("mapping", TranslationWorld.mapping(),
                 "include_xslt", true));
@@ -170,7 +170,7 @@ class TestBuildTranslationXsltTool {
 
         assertThat(result.get("ok")).isEqualTo(true);
         assertThat((String) result.get("xslt")).startsWith("<?xml");
-        // A table from the mapping alone shows how values are computed; it used to be copied into docs as it was.
+        // A table from the mapping alone shows how values are computed, and would be copied into docs as it is.
         assertThat(result).doesNotContainKey("field_mapping");
         assertThat((String) result.get("field_mapping_needs")).contains("pipeline_uuid and stream_ids");
     }
@@ -280,8 +280,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aSaveThatKeepsNoneOfTheCurrentTranslationsLookupsWarnsNamingThem() {
-        // Seen in testing: a next version written anew lost the lookups, and nothing said so. Unless the user chose
-        // to drop them, the save says what the current translation looks up.
+        // A next version written anew would otherwise lose the lookups, with nothing said. Unless the user chose to
+        // drop them, the save says what the current translation looks up.
         Mockito.when(world.currentTranslations.current("acme-v1")).thenReturn(Optional.of(currentTranslation()));
 
         final Map<String, Object> saved = world.call(tool, Map.of("mapping", TranslationWorld.mapping(),
@@ -301,7 +301,7 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void anXsltThatDoesNotCompileIsNotSavedAndSaysWhy() {
-        // Seen: saved ok:true with an xpath of $kv, then every record failed at stepping ("Variable kv has not been
+        // Saved ok:true with an xpath of $kv, then every record failed at stepping ("Variable kv has not been
         // declared"). Compiled here as Stroom compiles it.
         Mockito.when(world.compileCheck.compile(anyString())).thenReturn(new XsltCompileCheck.Compiled(List.of(
                 "XPST0008 Variable $device_name has not been declared")));
@@ -338,8 +338,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void anEmptySampleIsNoSampleSoASaveIsCheckedAgainstTheBuildsOwnSampleStreams() {
-        // Seen in eval case 36: saved with "sample": [] and no stream_ids, the empty list was taken as the sample,
-        // 0 records were checked, the save returned ok, and every form the check drives was skipped.
+        // Saved with "sample": [] and no stream_ids, the empty list was taken as the sample, 0 records were checked,
+        // the save returned ok, and every form the check drives was skipped.
         world.facts.ownRaw = List.of(8L, 9L);
         Mockito.when(world.sampleStreamTexts.read(List.of(9L, 8L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 9", LOGONS), List.of()));
@@ -357,9 +357,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aSaveGivenNoSampleIsCheckedAgainstTheSurveysExampleStreams() {
-        // A build on an existing feed has no sample stream of its own: the fewest of the streams its survey's
-        // examples are from that hold every kind of event it found (decided by the user 2026-12-03; the catalogue
-        // reads the same), not the newest it read.
+        // A build on an existing feed has no sample stream of its own: the fewest of the streams its survey's examples
+        // are from that hold every kind of event it found (the catalogue reads the same), not the newest it read.
         world.facts.ownRaw = List.of();
         surveyed(List.of(3, 4, 5));
         Mockito.when(world.sampleStreamTexts.read(List.of(3L))).thenReturn(new SampleStreamTexts.Texts(
@@ -376,8 +375,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aSaveGivenNoSampleIsCheckedOnTheStreamsTheCatalogueWasCheckedAgainst() {
-        // Seen in the live-data review (2026-12-02): once the survey read on over new streams, a save given no
-        // sample was checked on the newest streams it named, which the catalogue never judged.
+        // Once the survey read on over new streams, a save given no sample was checked on the newest streams it named,
+        // which the catalogue never judged.
         world.facts.ownRaw = List.of(8L, 9L);
         surveyed(List.of(3, 4, 5));
         catalogueCheckedOn(List.of(6, 7));
@@ -486,8 +485,8 @@ class TestBuildTranslationXsltTool {
     @Test
     @SuppressWarnings("unchecked")
     void fieldsOnlyInRecordsTheSurveyFoundPastTheSamplesCutAreChecked() {
-        // Seen in testing: a sample read to its 4,004th record of 25,000; a file upload's name, only in records near
-        // the end, was refused as in none of the sample's records, so the agent read it through raw XPath.
+        // A sample read to its 4,004th record of 25,000: a file upload's name, only in records near the end, was
+        // refused as in none of the sample's records, so the agent read it through raw XPath.
         final String head = """
                 {"ts": "2026-09-28T10:00:00.000Z", "host": "ws01", "user": "alice"}
                 {"ts": "2026-09-28T10:01:00.000Z", "host": "ws02", "user": "bob"}
@@ -526,8 +525,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aSampleCutShortIsCheckedOutsideABuild() {
-        // Seen in testing: a translation checked with no build, its sample read only part way, failed with a
-        // NullPointerException looking for the build's survey.
+        // A translation checked with no build, its sample read only part way, failed with a NullPointerException
+        // looking for the build's survey.
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", CUT_HEAD), List.of("stream 7 is read up to its first 172 characters"),
                 List.of(new SampleStreamTexts.Cut("stream 7", 7L, 0))));
@@ -542,8 +541,8 @@ class TestBuildTranslationXsltTool {
     @Test
     @SuppressWarnings("unchecked")
     void aSavedXsltChangedByItsUuidAloneReadsItsBuildsSurvey() {
-        // Seen in testing: a change to a saved XSLT given by its uuid, without build, and a sample cut short: the
-        // records the build's survey found past the cut are checked, as they are when build is given.
+        // A change to a saved XSLT given by its uuid, without build, and a sample cut short: the records the build's
+        // survey found past the cut are checked, as they are when build is given.
         final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace(
                 "{\"path\": \"EventDetail/Authenticate/User/Id\", \"field\": \"user\"}",
                 "{\"path\": \"EventDetail/Authenticate/User/Id\", \"field\": \"user\"}, "
@@ -579,8 +578,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void anUpdatesTargetsWrittenAsGroupsOfNameAndValueDataAreWrittenPerPropertyInBothSnapshots() {
-        // Seen in eval case 76 (Haiku): each target in After alone, its modifiedProperties a for_each group of name
-        // and value Data (the values JSON text), and no old value written anywhere.
+        // Each target in After alone, its modifiedProperties a for_each group of name and value Data (the values JSON
+        // text), and no old value written anywhere.
         final Map<String, Object> mapping = JsonUtil.readValue("""
                 {"input": "json", "json_layout": "lines",
                  "common": [{"path": "EventTime/TimeCreated", "field": "ts"},
@@ -679,8 +678,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void inStroomsChatTheChatShowsWhatAReviewShows() {
-        // Seen in chat 220: told to show show_user itself, the agent didn't, and the form spoke of what was shown in
-        // the chat. Stroom AI's chat shows it; any other client's agent is told to.
+        // Told to show show_user itself, the agent didn't, and the form spoke of what was shown in the chat. Stroom
+        // AI's chat shows it; any other client's agent is told to.
         confirmedStatusAsLogoff();
         final Map<String, Object> kept = keptAsUnknown();
         final Map<String, Object> args = Map.of("mapping", kept, "build", "acme-v1", "name", "N", "sample", SAMPLE);
@@ -702,7 +701,7 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void anEventTypeTheUserConfirmedThatTheMappingTranslatesOtherwiseIsPutToThemBeforeSaving() {
-        // From the chat 163 review: logoffs the user confirmed went to Unknown, unsaid.
+        // Logoffs the user confirmed went to Unknown, unsaid.
         confirmedStatusAsLogoff();
         final Map<String, Object> kept = keptAsUnknown();
 
@@ -722,7 +721,7 @@ class TestBuildTranslationXsltTool {
         final Map<String, Object> unknown = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name",
                 "N", "sample", SAMPLE, "reviewed", shown.get("review_id")));
         assertThat(unknown.get("status")).isEqualTo("needs_review");
-        // Seen in chat 181: told "the same arguments plus reviewed=", the agent resent the changes already applied.
+        // Told "the same arguments plus reviewed=", the agent resent the changes already applied.
         assertThat(String.valueOf(unknown.get("hint"))).contains("but no changes= (the mapping holds them already");
         assertThat((String) unknown.get("show_user")).contains("- Among them, event types you confirmed:\n"
                                                                + "  - Authenticate-Logoff (status check) (2 records), "
@@ -765,9 +764,9 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aGroupsTranslationGivenNoNameIsSentForTheXsltNamedAfterTheGroup() {
-        // Seen in TestE2eAggregatedFeedWalks: a group's call gave build and group but no name, so its target was ""
-        // and the user's answer to the confirmed-changed form was kept nowhere; the Unknown review that followed
-        // took the only reviewed=, and the two reviews were asked in turn for ever.
+        // A group's call gave build and group but no name, so its target was "" and the user's answer to the
+        // confirmed-changed form was kept nowhere; the Unknown review that followed took the only reviewed=, and the
+        // two reviews were asked in turn for ever.
         final BuildTranslationXsltTool.Request request = BuildTranslationXsltTool.Request.of(new ToolCall("1",
                 BuildTranslationXsltTool.NAME, ToolJson.dumps(Map.of("mapping", Map.of(), "build", "walk-1",
                         "group", "Directory"))), tool);
@@ -777,9 +776,9 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void withoutFormsAConfirmedChangeWhoseReviewIdComesBackIsKeptAsAgreed() {
-        // The user's decision (2026-12-02): with no form to ask, the review's id coming back is the user's agreement,
-        // kept in the build record as a form's "Keep the mapping's change" is. The logins confirmed as Action Other;
-        // the mapping's logon rule writes Logon (as in the chat 163 review).
+        // With no form to ask, the review's id coming back is the user's agreement, kept in the build record as a
+        // form's "Keep the mapping's change" is. The logins confirmed as Action Other; the mapping's logon rule writes
+        // Logon.
         confirmedNotes(confirmedType("Authenticate-Logon", "new session", "A session began", "login", "Other"));
         final String logins = SAMPLE.replace(",status,,,,", ",login,carol,ok,s3,");
         final Map<String, Object> shown = world.call(tool, Map.of("mapping", TranslationWorld.mapping(), "build",
@@ -808,9 +807,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void withoutFormsTheTwoReviewsAreEachShownOnceNotInTurnForEver() {
-        // Lane 5b's report: both reviews take the one reviewed argument; without forms the confirmed-changed review,
-        // passed, kept nothing, so the Unknown review's id brought it back, and the two were asked in turn for up
-        // to 40 rounds.
+        // Both reviews take the one reviewed argument; without forms the confirmed-changed review, passed, kept
+        // nothing, so the Unknown review's id brought it back, and the two were asked in turn for up to 40 rounds.
         confirmedStatusAsLogoff();
         final Map<String, Object> kept = keptAsUnknown();
         final List<Object> reviewIds = new ArrayList<>();
@@ -829,8 +827,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void withoutFormsAConfirmedChangeAgreedIsKeptForItsOwnTargetOnly() {
-        // The review's id come back is the user's agreement (2026-12-02), kept as a form's is: for the XSLT it was
-        // shown for, not another.
+        // The review's id come back is the user's agreement, kept as a form's is: for the XSLT it was shown for, not
+        // another.
         confirmedStatusAsLogoff();
         final Map<String, Object> kept = keptAsUnknown();
         final Map<String, Object> first = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
@@ -867,8 +865,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void changesToATranslationSavedBeforeTheCatalogueChangedAreRefusedAndTheRedraftIsSavedWhole() {
-        // Seen in chat 220: changes merged into the mapping saved before the catalogue was confirmed again, the
-        // redraft never sent; then the redraft, saved whole, lost the user's Generator and Device.
+        // Changes merged into the mapping saved before the catalogue was confirmed again, the redraft never sent; then
+        // the redraft, saved whole, lost the user's Generator and Device.
         final InputDigests inputs = new InputDigests(world.world::records, world.world::guard,
                 world.world.documentAccess, () -> Mockito.mock(EventsFreshness.class));
         tool.setInputDigests(() -> inputs);
@@ -932,8 +930,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void whatTheUserConfirmedFollowedSaysTheChangesHeldUnsavedThatAWholeMappingReplaces() {
-        // Seen in chat 220: the user's Generator and Device, sent as changes and held unsaved on "Follow what I
-        // confirmed", were lost when the agent sent the redraft whole.
+        // The user's Generator and Device, sent as changes and held unsaved on "Follow what I confirmed", were lost
+        // when the agent sent the redraft whole.
         confirmedStatusAsLogoff();
         final Map<String, Object> kept = keptAsUnknown();
         final Map<String, Object> shown = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
@@ -1001,8 +999,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aDataFieldNamedWithAnotherActionElementIsWorthALookForTheAgentAtTheSave() {
-        // Decided by the user (2026-12-02): a field added after the catalogue, named with another action element
-        // (a SearchString on a View), is noted at the save, never refused.
+        // A field added after the catalogue, named with another action element (a SearchString on a View), is noted at
+        // the save, never refused.
         final Map<String, Object> saved = world.call(tool, Map.of("mapping", viewing("SearchString"), "build",
                 "acme-v1", "name", "N", "sample", VIEWS));
 
@@ -1090,9 +1088,9 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void theUsersOwnWordsAreActedOnAndTheSameFormIsNotPutToThemAgain() {
-        // Seen (evals 58 and 59): the user typed their own answer to "keep the mapping's change or follow what you
-        // confirmed"; each call after, the mapping unchanged, showed the same table and asked the same form, five to
-        // eight times, until the agent wrote the XSLT by hand.
+        // The user typed their own answer to "keep the mapping's change or follow what you confirmed"; each call after,
+        // the mapping unchanged, showed the same table and asked the same form, five to eight times, until the agent
+        // wrote the XSLT by hand.
         confirmedStatusAsLogoff();
         final Map<String, Object> kept = keptAsUnknown();
         final Map<String, Object> shown = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
@@ -1152,8 +1150,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aTranslationIsNotSavedIntoABuildWhoseCatalogueIsToDo() {
-        // Decided by the user (2026-12-01), seen in eval 140: the catalogue skipped after three prompts, and a
-        // 28k-character mapping saved. The plan's catalogue step says whether it is to do.
+        // Otherwise the catalogue is skipped after three prompts, and a 28k-character mapping saved. The plan's
+        // catalogue step says whether it is to do.
         world.facts.catalogued = false;
         world.facts.docs = List.of(FakeBuildFacts.doc("Feed", "f", "Acme"),
                 FakeBuildFacts.doc("Documentation", "s", "Acme - Survey"));
@@ -1178,8 +1176,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void theCatchAllTheUserAgreedToInTheCatalogueIsNotPutToThemAgain() {
-        // Seen in eval cases 19 and 58 on Haiku (2026-11-20): the catch-all confirmed in catalogue_event_types's form,
-        // then the same records put to the user again by the save's "Translate these records as Unknown events".
+        // The catch-all confirmed in catalogue_event_types's form, then the same records put to the user again by the
+        // save's "Translate these records as Unknown events".
         final Map<String, Object> notCaught = confirmedType("Authenticate-Logoff", "Logoff", "A user logged off",
                 "logout", "Logoff");
         final Map<String, Object> block = new LinkedHashMap<>();
@@ -1221,20 +1219,19 @@ class TestBuildTranslationXsltTool {
     @Test
     void keepingUnknownNeedsTheUsersConfirmationBeforeSaving() {
         final Map<String, Object> kept = keptAsUnknown();
-        // Seen in VS Code: asked with "no sample records checked", the user couldn't see what went to Unknown. A
-        // build with no sample stream of its own: nothing to check against, so refused.
+        // Asked with "no sample records checked", the user couldn't see what went to Unknown. A build with no sample
+        // stream of its own: nothing to check against, so refused.
         world.facts.ownRaw = List.of();
         assertThat(world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N")).get("error")).asString()
                 .contains("Give stream_ids (the sample streams) or sample");
-        // Seen in VS Code: "Keep rest as Unknown (what happened is not known) in the saved XSLT: rest:" was
-        // cryptic, and the detail too much tiny text in a form (asked for by the user): shown in the chat first,
-        // the form short.
+        // "Keep rest as Unknown (what happened is not known) in the saved XSLT: rest:" was cryptic, and the detail too
+        // much tiny text in a form: shown in the chat first, the form short.
         final Map<String, Object> shown = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
                 "sample", SAMPLE));
         assertThat(shown.get("status")).isEqualTo("needs_review");
         final String reviewId = String.valueOf(shown.get("review_id"));
         assertThat((String) shown.get("hint")).contains("reviewed='" + reviewId + "'");
-        // Not passed by saying it was reviewed: only by the id of what was shown (seen in promote_build).
+        // Not passed by saying it was reviewed: only by the id of what was shown (as in promote_build).
         final Map<String, Object> again = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
                 "sample", SAMPLE, "reviewed", true));
         assertThat(again.get("status")).isEqualTo("needs_review");
@@ -1255,10 +1252,9 @@ class TestBuildTranslationXsltTool {
         world.answers.put("Translate these records", "yes");
         final Map<String, Object> done = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
                 "sample", SAMPLE, "reviewed", reviewId));
-        // The form says in plain words which records, without the review id (seen in testing: "rule 'SEGOther':
-        // 1651 of 21503 sample records" and "as shown in the chat: e998d10dadc5" left the user unsure which).
-        // Bound to the review shown, its records listed there (show_user above): the form is its one line, its
-        // details shown first, over /mcp too (decided by the user 2026-12-17).
+        // The form says in plain words which records, without the review id ("rule 'SEGOther': 1651 of 21503 sample
+        // records" and "as shown in the chat: e998d10dadc5" left the user unsure which). Bound to the review shown, its
+        // records listed there (show_user above): the form is its one line, its details shown first, over /mcp too.
         assertThat(world.shown).singleElement().asString()
                 .isEqualTo("Translate these records as Unknown events (what happened in them isn't known; the chat "
                            + "lists them in full)\n" + Consent.DETAILS_ABOVE)
@@ -1268,14 +1264,14 @@ class TestBuildTranslationXsltTool {
         assertThat(world.xslt(uuid)).isNotNull();
         // Checking without saving asks nothing.
         assertThat(world.call(tool, Map.of("mapping", kept))).doesNotContainKey("status");
-        // A rule keeping none of the sample Unknown holds nothing to agree to: saved without asking (seen: the user
-        // asked to keep 'other' as Unknown for "none of the 1000" records).
+        // A rule keeping none of the sample Unknown holds nothing to agree to: saved without asking (otherwise the user
+        // is asked to keep 'other' as Unknown for "none of the 1000" records).
         final String logins = SAMPLE.replace(",status,,,,", ",login,carol,ok,s3,");
         assertThat(world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N2", "sample", logins)))
                 .containsKey("saved");
 
-        // Asked once per rule (seen in production: asked again on every save). Saved again with the same rule,
-        // nothing is asked; with its conditions or reason changed, it is.
+        // Asked once per rule, not again on every save. Saved again with the same rule, nothing is asked; with its
+        // conditions or reason changed, it is.
         final Map<String, Object> resaved = world.call(tool, Map.of("mapping", kept, "uuid", uuid, "sample",
                 SAMPLE));
         assertThat(map(resaved.get("saved")).get("uuid")).isEqualTo(uuid);
@@ -1294,8 +1290,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void theSampleIsReadWithTheBuildsDataSplitterWhenTheCallNamesOnlyTheXslt() {
-        // Seen in testing: a call naming only the XSLT's uuid, with no splitter, had its sample read with a spec
-        // guessed from it, and the Unknown gate had no records to show.
+        // A call naming only the XSLT's uuid, with no splitter, had its sample read with a spec guessed from it, and
+        // the Unknown gate had no records to show.
         final DocRef converter = world.inBuild("acme-v1", TextConverterDoc.TYPE, "ACME-Splitter");
         world.world.docs.put(converter.getUuid(), TextConverterDoc.builder().uuid(converter.getUuid())
                 .name("ACME-Splitter").version("v0").converterType(TextConverterDoc.TextConverterType.DATA_SPLITTER)
@@ -1321,8 +1317,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void splittingTheDomainOffAUsersIdIsPutToTheUserBeforeSaving() {
-        // Asked for by the user: SecretServer's Ids kept their domain (domain.com\sam.lee), the warning to the
-        // agent never acted on.
+        // SecretServer's Ids would otherwise keep their domain (domain.com\sam.lee), the warning to the agent
+        // never acted on.
         final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("{\"input\": \"json\",",
                 "{\"input\": \"json\", \"json_layout\": \"lines\","), Map.class);
         final String sample = """
@@ -1342,7 +1338,7 @@ class TestBuildTranslationXsltTool {
         world.answers.put("Split the domain off", DomainSplits.SPLIT);
         final Map<String, Object> split = world.call(tool, Map.of("mapping", mapping, "build", "acme-v1",
                 "name", "N", "sample", sample));
-        // The fields shown first, over /mcp too (decided by the user 2026-12-17), the question short.
+        // The fields shown first, over /mcp too, the question short.
         assertThat(world.shownFirst).singleElement().asString()
                 .contains("| user | EventDetail/Authenticate/User/Id | ACME\\alice |");
         assertThat(world.asked).singleElement().asString()
@@ -1381,8 +1377,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void theUsersIdsThatCarryADomainAreShownInTheChatAboveTheirShortForm() {
-        // Decided by the user 2026-12-17: form wording short, the fields and their Ids shown in the chat before the
-        // form, never in it (seen in the 2026-12-17 audit: four fields with their paths in a 360-character message).
+        // Form wording short, the fields and their Ids shown in the chat before the form, never in it (not four fields
+        // with their paths in a 360-character message).
         final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("{\"input\": \"json\",",
                 "{\"input\": \"json\", \"json_layout\": \"lines\","), Map.class);
         final String sample = """
@@ -1438,9 +1434,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aRepeatedUsersIdIsSplitInAGroupAndSavedWithNoAgentWork() {
-        // Seen (chat 183): "Split" answered, the tool put a Domain beside a repeated recipient's Id; its own check
-        // refused the User written once per value with two elements below it, and the agent rewrote the rule as a
-        // group by hand.
+        // "Split" answered, the tool put a Domain beside a repeated recipient's Id; its own check refused the User
+        // written once per value with two elements below it, and the agent rewrote the rule as a group by hand.
         final Map<String, Object> mapping = JsonUtil.readValue("""
                 {"input": "json", "json_layout": "lines",
                  "common": [{"path": "EventTime/TimeCreated", "field": "ts"},
@@ -1462,7 +1457,7 @@ class TestBuildTranslationXsltTool {
         final Map<String, Object> split = world.call(tool, Map.of("mapping", mapping, "build", "acme-v1",
                 "name", "N", "sample", sample));
 
-        // The fields shown first, over /mcp too (decided by the user 2026-12-17), the question short.
+        // The fields shown first, over /mcp too, the question short.
         assertThat(world.shownFirst).singleElement().asString().contains("| recipients | "
                                                                          + "EventDetail/Send/Destination/User/Id | "
                                                                          + "sam@acme.example |");
@@ -1487,8 +1482,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void theUsersLatestWordOnTheDomainWinsOverTheAnswerKept() {
-        // Seen in an eval: "Split" answered in the form, the user then said in the chat to keep the Ids whole; the
-        // agent's changes took the split out, and the answer kept with the XSLT split them again on every save.
+        // "Split" answered in the form, the user then said in the chat to keep the Ids whole; the agent's changes took
+        // the split out, and the answer kept with the XSLT split them again on every save.
         final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("{\"input\": \"json\",",
                 "{\"input\": \"json\", \"json_layout\": \"lines\","), Map.class);
         final String sample = """
@@ -1536,9 +1531,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aSystemNameOrEnvironmentLeftAsAPlaceholderIsAskedInTheEventSourceFormAndNeverSaved() {
-        // Seen in testing: the source's name went in as the System/Name, and the user was never asked for either.
-        // Decided by the user 2026-12-12: asked in the draft's EventSource form, only those rows, and saved with the
-        // answers.
+        // The source's name would otherwise go in as the System/Name, and the user never be asked for either. Asked in
+        // the draft's EventSource form, only those rows, and saved with the answers.
         world.forms = true;
         world.answers.put("Type another name", "Acme VPN");
         world.answers.put("Type another environment", "Prod");
@@ -1596,7 +1590,7 @@ class TestBuildTranslationXsltTool {
                 "System/Environment", EventSourceForm.CHOICES_ARG);
         assertThat(world.xslt("S")).isNull();
 
-        // The user's answer in the chat (decided by the user 2026-12-12: the save takes event_source_choices).
+        // The user's answer in the chat (the save takes event_source_choices).
         final Map<String, Object> saved = world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
                 "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("System/Name", "Acme VPN",
                         "System/Environment", "Prod")));
@@ -1666,7 +1660,7 @@ class TestBuildTranslationXsltTool {
 
         final String putAside = String.valueOf(world.call(tool, Map.of("mapping", placeholders(), "build",
                 "acme-v1", "name", "S", "sample", LOGINS)).get("error"));
-        // Not declined: the forms left are shown on the next save (decided by the user 2026-12-14).
+        // Not declined: the forms left are shown on the next save.
         assertThat(putAside).contains("instead of answering", "still unanswered: System")
                 .doesNotContain("declined");
 
@@ -1685,7 +1679,7 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void loggingUnmappedFieldsTurnedOffInTheXsltStaysOff() {
-        // Asked for by the user: the switch is in the XSLT, so it can be turned off in Stroom's editor, and a save
+        // The switch is in the XSLT, so it can be turned off in Stroom's editor, and a save
         // from the tools after keeps it off.
         final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("{\"input\": \"json\",",
                 "{\"input\": \"json\", \"json_layout\": \"lines\","), Map.class);
@@ -1715,8 +1709,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void answersGivenBeforeStillAnswerWhileTheSampleHasOtherProblems() {
-        // Seen in testing: the user was asked again about the same stand-ins on each round of fixing other problems,
-        // as the answers were only looked up once the sample check passed.
+        // The user was asked again about the same stand-ins on each round of fixing other problems, as the answers were
+        // only looked up once the sample check passed.
         final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("{\"input\": \"json\",",
                 "{\"input\": \"json\", \"json_layout\": \"lines\","), Map.class);
         final String sample = """
@@ -1745,7 +1739,7 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void standInsForNoneArePutToTheUserBeforeSaving() {
-        // Asked for by the user: W3C logs' '-' for a missing address went on into an Elasticsearch ip field.
+        // W3C logs' '-' for a missing address would otherwise go on into an Elasticsearch ip field.
         final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("{\"input\": \"json\",",
                 "{\"input\": \"json\", \"json_layout\": \"lines\","), Map.class);
         final String sample = """
@@ -1789,8 +1783,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aStandInInTheOnlyDeviceFieldIsNotLeftOutWithoutTheSenderStandingIn() {
-        // Seen in testing: '-' in the host field, EventSource/Device's only source, was put to the user with
-        // "Leave out" recommended, which would have left those events without the Device the schema requires.
+        // '-' in the host field, EventSource/Device's only source, was put to the user with "Leave out" recommended,
+        // which would have left those events without the Device the schema requires.
         final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("{\"input\": \"json\",",
                 "{\"input\": \"json\", \"json_layout\": \"lines\","), Map.class);
         final String sample = """
@@ -1825,10 +1819,9 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aLaterFormTheClientCantShowNeitherFailsTheCallNorLosesAnEarlierChoice() {
-        // Seen in testing: the domain split answered, then the stand-ins' form couldn't be shown, so the call failed
-        // before saving, and each call after asked about the domain again; the user could never get past it. Now
-        // (decided 2026-11-18: never a dead end) a form the client can't show is left to the agent to ask in the
-        // chat, and the call goes on with the choice already made.
+        // The domain split answered, then the stand-ins' form couldn't be shown, so the call failed before saving, and
+        // each call after asked about the domain again; the user could never get past it. Never a dead end: a form the
+        // client can't show is left to the agent to ask in the chat, and the call goes on with the choice already made.
         final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("{\"input\": \"json\",",
                 "{\"input\": \"json\", \"json_layout\": \"lines\","), Map.class);
         final String sample = """
@@ -1854,7 +1847,7 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void anIdWrittenFromTwoFieldsIsAskedAboutOnce() {
-        // Seen: Authenticate/User/Id from By User in some rules and Target User in others, two forms in a row.
+        // Authenticate/User/Id from By User in some rules and Target User in others, two forms in a row.
         final Map<String, Object> mapping = JsonUtil.readValue("""
                 {"input": "json", "json_layout": "lines",
                  "common": [{"path": "EventTime/TimeCreated", "field": "ts"},
@@ -1892,9 +1885,9 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void changesAreMergedOnceWhenAFormStopsTheCall() {
-        // Seen in the chat: a form stops the call, which is made again with the answer; the changes merged into
-        // the mapping kept as sent on the first run were merged again on the second ("changes.common removes
-        // 'EventDetail/Purpose', which the mapping does not have"), and the answer was lost with the call.
+        // A form stops the call, which is made again with the answer; the changes merged into the mapping kept as sent
+        // on the first run were merged again on the second ("changes.common removes 'EventDetail/Purpose', which the
+        // mapping does not have"), and the answer was lost with the call.
         final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("{\"input\": \"json\",",
                 "{\"input\": \"json\", \"json_layout\": \"lines\",").replace(
                 "{\"path\": \"EventSource/Device/HostName\", \"field\": \"host\"}",
@@ -1924,8 +1917,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aFieldAnInferredSplitterLacksIsAWarningNotARefusal() {
-        // Seen: a hand-written syslog splitter names a field 'pwd'; the sample, read with the spec inferred from
-        // it, has 'pid' instead, and the mapping was refused though the build's converter does write 'pwd'.
+        // A hand-written syslog splitter names a field 'pwd'; the sample, read with the spec inferred from it, has
+        // 'pid' instead, and the mapping was refused though the build's converter does write 'pwd'.
         final Map<String, Object> mapping = TranslationWorld.mapping();
         final List<Object> common = new ArrayList<>(list(mapping.get("common")));
         common.add(Map.of("path", "EventSource/Device/Name", "field", "hosts"));
@@ -1947,7 +1940,7 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aMappingRefusedForItsShapeSaysWhatIsMissingAndShowsAWholeOne() {
-        // Seen (a VS Code session): input left out, a rule without name, and an xpath run into its path's string
+        // Input left out, a rule without name, and an xpath run into its path's string
         // ('EventDetail/View/User/Id**,xpath:'), answered with "Field required" and "give exactly one of".
         final Map<String, Object> bad = Map.of("events", List.of(Map.of("name", "a"), Map.of("fields", List.of(
                 Map.of("path", "EventDetail/View/User/Id**,xpath: \"User\"")))));
@@ -2011,17 +2004,16 @@ class TestBuildTranslationXsltTool {
 
         assertThat(result.get("ok")).isEqualTo(false);
         assertThat(result.get("sample_check")).isEqualTo("not run: fix the problems first");
-        // Without each rule's summary, so the problems come back whole (seen: 20-70 KB results, read in parts).
+        // Without each rule's summary, so the problems come back whole (not 20-70 KB results, read in parts).
         assertThat(result).containsKey("problems").doesNotContainKey("events");
         Mockito.verifyNoInteractions(world.sampleStreamTexts);
     }
 
     @Test
     void theSameSchemaProblemInManyRulesComesBackOnceNamingThem() {
-        // Seen in eval case 68 on Haiku (300 event types, one rule each): EventSource/Device left out, every rule's
-        // "is required by the schema" problem came back on its own line, 511 problems, a 48,000-character result
-        // (the client's limit is 40,000). Problems are never outlined, so the same problem is said once, naming its
-        // rules, as the draft's are.
+        // 300 event types, one rule each, with EventSource/Device left out: every rule's "is required by the schema"
+        // problem came back on its own line, 511 problems, a 48,000-character result (the client's limit is 40,000).
+        // Problems are never outlined, so the same problem is said once, naming its rules, as the draft's are.
         final Map<String, Object> mapping = good();
         mapping.put("common", list(mapping.get("common")).stream()
                 .filter(entry -> !"EventSource/Device/HostName".equals(map(entry).get("path")))
@@ -2086,9 +2078,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aFirstSaveAppliesChangesToTheDraft() {
-        // Seen in testing: a Fortigate draft of 50 KB (60 extract entries, 10 rules with their data lists) had to
-        // be sent whole in the first build_translation_xslt call; the agent couldn't write it out in one call, and
-        // stopped twice to ask.
+        // A Fortigate draft of 50 KB (60 extract entries, 10 rules with their data lists) had to be sent whole in the
+        // first build_translation_xslt call; the agent couldn't write it out in one call, and stopped twice to ask.
         final Map<String, Object> draft = world.call(world.draftTool(), Map.of("samples", Map.of("fw.jsonl",
                 fortigate()), "source_name", "Fortigate", "build", "fg-v1"));
         assertThat((String) draft.get("hint")).contains("changes= only the rules and entries you change");
@@ -2137,7 +2128,7 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aFailedBuildSaysWhatTheNextChangesStartFrom() {
-        // From the chat 163 review: after a failed build the agent couldn't tell which mapping changes= applied to.
+        // After a failed build the agent couldn't tell which mapping changes= applied to.
         final Map<String, Object> broken = TranslationWorld.mapping();
         broken.put("common", List.of(Map.of("path", "EventSource/Nonsense", "value", "x")));
 
@@ -2174,9 +2165,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void changesWithoutBuildOrNameApplyToTheSessionsLatestDraft() {
-        // Seen in eval case 36 on Haiku over Claude Code: right after draft_translation_mapping build=, changes= with
-        // neither build nor name was refused, "changes needs a mapping to apply to"; the draft, outlined for a
-        // client outside Stroom, can't be sent whole instead.
+        // Right after draft_translation_mapping build=, changes= with neither build nor name was refused, "changes
+        // needs a mapping to apply to"; the draft, outlined for a client outside Stroom, can't be sent whole instead.
         world.call(world.draftTool(), Map.of("samples", Map.of("fw.jsonl", fortigate()), "source_name", "Fortigate",
                 "build", "fg-v1"));
 
@@ -2192,8 +2182,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void changesInANewSessionApplyToTheBuildsDraftFromAnEarlierOne() {
-        // Seen in eval case 36 on Haiku over Claude Code: the client gave up on a call and started a new session;
-        // changes= right after the draft was refused, the draft gone with the old session.
+        // The client gave up on a call and started a new session; changes= right after the draft was refused, the draft
+        // gone with the old session.
         world.world.guard().buildFolder("fg-v1");
         world.call(world.draftTool(), Map.of("samples", Map.of("fw.jsonl", fortigate()), "source_name", "Fortigate",
                 "build", "fg-v1"));
@@ -2293,7 +2283,7 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void changesAfterAFailedBuildOfTheDraftApplyToThatBuildsMapping() {
-        // From the same eval: changes= with build and name right after an ok:false build of the draft.
+        // changes= with build and name right after an ok:false build of the draft.
         world.call(world.draftTool(), Map.of("samples", Map.of("fw.jsonl", fortigate()), "source_name", "Fortigate",
                 "build", "fg-v1"));
         final Map<String, Object> broken = world.call(tool, Map.of("changes", Map.of("common",
@@ -2314,8 +2304,8 @@ class TestBuildTranslationXsltTool {
     @Test
     @SuppressWarnings("unchecked")
     void aFixSendsOnlyTheEntryItChanges() {
-        // Seen (Gemma 4 31B, VS Code): four failed builds, each resending the whole mapping at ~40 s of writing
-        // apiece. And a rule of ~140 entries resent whole to change one, then edited by hand.
+        // Four failed builds, each resending the whole mapping at ~40 s of writing apiece. And a rule of ~140 entries
+        // resent whole to change one, then edited by hand.
         final Map<String, Object> broken = TranslationWorld.mapping();
         final List<Object> events = new ArrayList<>(list(broken.get("events")));
         final Map<String, Object> logon = new LinkedHashMap<>((Map<String, Object>) events.getFirst());
@@ -2346,8 +2336,8 @@ class TestBuildTranslationXsltTool {
     @Test
     @SuppressWarnings("unchecked")
     void changesThatLeaveAMappingThatDoesntParseAreNotKeptAsTheNextBase() {
-        // Seen in testing: changes leaving an entry with no source were refused, yet kept as the mapping later
-        // changes merged into, so the next changes, written against the mapping before them, were refused too.
+        // Changes leaving an entry with no source were refused, yet kept as the mapping later changes merged into, so
+        // the next changes, written against the mapping before them, were refused too.
         final Map<String, Object> broken = TranslationWorld.mapping();
         final List<Object> events = new ArrayList<>(list(broken.get("events")));
         final Map<String, Object> logon = new LinkedHashMap<>((Map<String, Object>) events.getFirst());
@@ -2389,9 +2379,9 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aCallWithoutChangesKeepsTheChangesSentBeforeIt() {
-        // Seen in eval case 61: changes adding rules were refused (a field the sample lacked), then a call giving
-        // only source_types, no changes, took the saved XSLT's mapping: the added rules were lost, the kinds they
-        // took counted "taken by no rule", and every later save was refused.
+        // Changes adding rules were refused (a field the sample lacked), then a call giving only source_types, no
+        // changes, took the saved XSLT's mapping: the added rules were lost, the kinds they took counted "taken by no
+        // rule", and every later save was refused.
         final String uuid = keptXslt("acme-v1", "ACME-Events", TranslationWorld.mapping(), null);
         final Map<String, Object> broken = Map.of("events", List.of(Map.of("name", "logon", "fields", List.of(
                 Map.of("path", "EventDetail/Nope", "value", "x")))));
@@ -2421,9 +2411,9 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aForkTranslationChangedByUuidInANewSessionStaysInTheFork() {
-        // Seen in testing: a change by uuid alone, in a session that remembered no schema choice, fell back to
-        // event-logging's document of the version and moved the fork's translation into event-logging:3. The XML
-        // schema document kept with the XSLT says which it was generated against.
+        // A change by uuid alone, in a session that remembered no schema choice, fell back to event-logging's document
+        // of the version and moved the fork's translation into event-logging:3. The XML schema document kept with the
+        // XSLT says which it was generated against.
         final XmlSchemaDoc fork = XmlSchemaDoc.builder().uuid("fork-1").name("Test fork")
                 .systemId(FORK_SYSTEM_ID).namespaceURI(FORK_NS).schemaGroup("EVENTS")
                 .data(TranslationWorld.resource("test-fork-events.xsd")).build();
@@ -2457,8 +2447,8 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aSavedXsltIsRegeneratedFromItsKeptMappingWithoutSendingIt() {
-        // Seen in production: asked to restyle an XSLT, an agent wrote a mapping from memory (refused), then sent
-        // the 1,400-line kept mapping back whole. uuid alone regenerates it, as the generator writes it now.
+        // Asked to restyle an XSLT, an agent wrote a mapping from memory (refused), then sent the 1,400-line kept
+        // mapping back whole. uuid alone regenerates it, as the generator writes it now.
         final String uuid = keptXslt("acme-v1", "ACME-Events", TranslationWorld.mapping(), "3.5.2");
 
         final Map<String, Object> result = world.call(tool, Map.of("uuid", uuid));

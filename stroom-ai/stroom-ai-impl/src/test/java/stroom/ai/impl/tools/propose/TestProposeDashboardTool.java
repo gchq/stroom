@@ -90,8 +90,8 @@ class TestProposeDashboardTool {
 
     @Test
     void aDashboardWaitsForTheBuildsIndexingToBeVerified() {
-        // Seen in testing: mid-build, the agent skipped the processor filter and verify_index, and proposed a
-        // dashboard over the last 24 hours that showed none of the sample's events.
+        // Mid-build, an agent skipping the processor filter and verify_index would propose a dashboard (over the last
+        // 24 hours, say) showing none of the sample's events.
         Mockito.when(buildProgress.beforeDashboard(Mockito.any()))
                 .thenReturn(Optional.of("No dashboard was proposed: do the plan's next step, verify_index"));
 
@@ -170,7 +170,7 @@ class TestProposeDashboardTool {
 
     @Test
     void aQueryJoiningADataSourceTheUserCantUseIsRefused() {
-        // Decided by the user: the checks before a query is offered cover every data source it names.
+        // The checks before a query is offered cover every data source it names.
         final DocRef secret = new DocRef("Index", "secret-uuid", "Secret events");
         Mockito.when(stroomQlSources.of(Mockito.anyString())).thenReturn(List.of(
                 new StroomQlSources.Source(VIEW, null, false),

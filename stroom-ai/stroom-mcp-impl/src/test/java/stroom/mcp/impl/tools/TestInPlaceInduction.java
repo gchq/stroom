@@ -159,8 +159,8 @@ class TestInPlaceInduction {
 
     @Test
     void aTranslationFromAContentStorePackIsDescribedInTheBuildOnlyNothingWrittenInThePack() {
-        // Decided by the user (2026-11-25): an upgrade pulls the pack again, overwriting the hidden blocks, so the
-        // change belongs in the pack's source; the induction is kept in the build.
+        // An upgrade pulls the pack again, overwriting the hidden blocks, so the change belongs in the pack's source;
+        // the induction is kept in the build.
         inRepository(GitRepoDoc.builder().uuid("repo").name("VPN pack")
                 .contentStoreMetadata(new ContentStoreMetadata("owner", "Owner", null, null, null))
                 .contentStoreContentPackId("vpn-pack").build());
@@ -262,8 +262,8 @@ class TestInPlaceInduction {
 
     @Test
     void theSampleFieldsTheTranslationNeverReadsAreLeftOutOfTheMappingKeptWithIt() {
-        // Decided by the user (2026-11-25; seen in eval case 105): src_ip, which the XSLT never reads, is left out
-        // on purpose, so a translation regenerated from the mapping logs what the original did.
+        // src_ip, which the XSLT never reads, is left out on purpose, so a translation regenerated from the mapping
+        // logs what the original did.
         final SampleFieldNames sampleFields = Mockito.mock(SampleFieldNames.class);
         Mockito.when(sampleFields.of(any(), anyString(), anyString(), anyString())).thenReturn(List.of("ts",
                 "action", "user", "src_ip", "host"));
@@ -298,9 +298,9 @@ class TestInPlaceInduction {
 
     @Test
     void anXsltThatCantBeReadBackIsDescribedAsFarAsItCanBeWithoutAMapping() {
-        // Decided by the user (2026-11-25): no mapping block; the catalogue (and its timeline roles) made from the
-        // survey, as for a new translation; the source notes beside the pipeline and the link to them in the XSLT's
-        // description once confirmed; the result says the mapping couldn't be read and why.
+        // No mapping block: the catalogue (and its timeline roles) made from the survey, as for a new translation; the
+        // source notes beside the pipeline and the link to them in the XSLT's description once confirmed; the result
+        // says the mapping couldn't be read and why.
         world.docs.put("hand-xslt", XsltDoc.builder().uuid("hand-xslt").name("VPN-Events").version("v0")
                 .data(UNREADABLE).description(USERS_TEXT).build());
         final InPlaceInduction.Scope scope = induction.scope("hand-pipeline").orElseThrow();
@@ -466,7 +466,7 @@ class TestInPlaceInduction {
 
     @Test
     void aTranslationNamedByUuidAloneInItsPipelineIsDescribedAndRemembered() {
-        // Seen in the e2e suite: a pipeline naming its XSLT by UUID alone failed to be remembered (no name to say).
+        // A pipeline naming its XSLT by UUID alone must still be remembered, though there is no name to say.
         PipelineLayers.given(world.pipelineService, "hand-pipeline", PipelineLayers.of(
                 PipelineLayers.layer("t").chain("jsonParser", "JSONParser", "translationFilter", "XSLTFilter"),
                 PipelineLayers.layer("hand-pipeline").property("translationFilter", "xslt",

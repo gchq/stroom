@@ -32,10 +32,10 @@ import java.util.function.IntFunction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A list's shape is its field's, whatever holds it (decided by the user 2026-12-01): repeat, for_each and pairs over
-/// JSON held as text (a key of it, or the array the text is, double encoded too), over held XML and over the XML
-/// input, drafted and written as the record's own are. Each case is drafted from a sample, generated and run with
-/// Saxon over its first record (the 2026-12-01 probe 1201D: each held case wrote nothing, or one value).
+/// A list's shape is its field's, whatever holds it: repeat, for_each and pairs over JSON held as text (a key of it, or
+/// the array the text is, double encoded too), over held XML and over the XML input, drafted and written as the
+/// record's own are. Each case is drafted from a sample, generated and run with Saxon over its first record (otherwise
+/// each held case writes nothing, or one value).
 class TestXsltGeneratorHeldLists {
 
     private static final EventSchema SCHEMA = EventSchema.parse(HeldSchemasWorld.XSD_4_1_0);
@@ -80,8 +80,8 @@ class TestXsltGeneratorHeldLists {
 
     @Test
     void aRepeatOverJsonAnExtractionTakesFromAnElementWritesEveryValue() {
-        // Eval 139 (2026-12-01): the topics array of JSON an element held, taken out by an extraction from an xpath,
-        // written as its first topic only.
+        // The topics array of JSON an element held, taken out by an extraction from an xpath, must not be written as
+        // its first topic only.
         final Map<String, Object> mapping = new LinkedHashMap<>();
         mapping.put("input", "xml_fragments");
         mapping.put("xml_namespace", "urn:s");
@@ -114,7 +114,7 @@ class TestXsltGeneratorHeldLists {
 
     @Test
     void aRepeatOverJsonAnElementHoldsWritesEveryValue() {
-        // Eval 139 (Haiku, 2026-12-01): json_fields naming the element itself, as the draft gives it (no extraction).
+        // json_fields naming the element itself, as the draft gives it (no extraction).
         final Map<String, Object> mapping = new LinkedHashMap<>();
         mapping.put("input", "xml_fragments");
         mapping.put("xml_namespace", "urn:s");
@@ -147,8 +147,8 @@ class TestXsltGeneratorHeldLists {
 
     @Test
     void elementsInANamespaceOtherThanTheRecordsAreRead() {
-        // Probe X6 (2026-12-01): the record in no namespace, its Root in another; drafted as Root/User, which the
-        // XSLT (reading the record's namespace by default) read as nothing while the tools read it by local name.
+        // The record in no namespace, its Root in another; drafted as Root/User, which the XSLT (reading the record's
+        // namespace by default) would read as nothing while the tools read it by local name.
         final StringBuilder records = new StringBuilder("<Records>");
         for (int n = 0; n < RECORDS; n++) {
             records.append("<Rec><id>").append(n).append("</id><time>").append(time(n)).append("</time><action>")
@@ -162,8 +162,8 @@ class TestXsltGeneratorHeldLists {
 
     @Test
     void anXmlNameValueListIsWrittenAPairADataHeldOrNot() {
-        // Decision 1 (2026-12-01): XML element lists of names and values, by shape: a name attribute and a value
-        // attribute, or its text. Before: a Data per name the sample showed, each by its keyed path.
+        // XML element lists of names and values, by shape: a name attribute and a value attribute, or its text; not a
+        // Data per name the sample showed, each by its keyed path.
         final IntFunction<String> items = n -> "<Items><Item Name=\"UserId\" Value=\"user" + n + "\"/>"
                                                + "<Item Name=\"Operation\" Value=\"op" + (n % 3) + "\"/>"
                                                + "<Item Name=\"Zone" + n + "\" Value=\"z" + n + "\"/></Items>";

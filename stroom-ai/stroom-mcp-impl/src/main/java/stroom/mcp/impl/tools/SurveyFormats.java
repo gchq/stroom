@@ -26,22 +26,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// The one decision of what formats a survey call reads its records as, seeded from the survey's state and shared
-/// with the workers that read its streams (review #3, 2026-12-04: it was spread over the stream fetches, the
-/// survey's format for weak parts and the survey doc's merge).
+/// The one decision of what formats a survey call reads its records as, seeded from the survey's state and shared with
+/// the workers that read its streams (rather than spread over the stream fetches, the survey's format for weak parts
+/// and the survey doc's merge).
 ///
-/// **Every part is read in its own format** (decided by the user, 2026-12-04: a format per source type): a feed
-/// whose sources write different envelopes (JSON arrays and delimited lines, say) has each part read as it is
-/// written, never skipped for being of another format than the survey's first. The survey's format (its state's
-/// `format`) is the format of the first part read whose records the survey counts (within a build's scope, the
-/// group's), or the group's format kept from an earlier call; [#formats()] counts the records read of each.
+/// **Every part is read in its own format** (a format per source type): a feed whose sources write different envelopes
+/// (JSON arrays and delimited lines, say) has each part read as it is written, never skipped for being of another
+/// format than the survey's first. The survey's format (its state's `format`) is the format of the first part read
+/// whose records the survey counts (within a build's scope, the group's), or the group's format kept from an earlier
+/// call; [#formats()] counts the records read of each.
 ///
-/// **Weak parts** (decided 2026-12-03): a part's format told only by how its lines compare (delimited, or no format:
-/// unknown text) from fewer than [#FORMAT_LINES] lines is weakly decided. Such parts are held until the survey has
-/// that many lines (or a part of a line format told surely), the line format decided over them together, and each
-/// read as it where its lines split so. Seen in eval case 142 (2026-12-03): a first part of two lines, each with
-/// " - " as often, read as delimited, and every later part of one line ("unknown text, not delimited") skipped, its
-/// rarer kinds of event never seen.
+/// **Weak parts**: a part's format told only by how its lines compare (delimited, or no format: unknown text) from
+/// fewer than [#FORMAT_LINES] lines is weakly decided. Such parts are held until the survey has that many lines (or a
+/// part of a line format told surely), the line format decided over them together, and each read as it where its lines
+/// split so. Otherwise a first part of two lines, each with " - " as often, is read as delimited, and every later part
+/// of one line ("unknown text, not delimited") skipped, its rarer kinds of event never seen.
 ///
 /// **For the workers**: the line format the first stream with records was split by ([#known()]), which later
 /// streams' lines are split by where they read the same way, and whether that stream's first part was a JSON array
@@ -199,8 +198,8 @@ final class SurveyFormats {
     }
 
     // A part's lone line, read as a header, read as a record where the decided line format is the part's and has no
-    // header (seen 2026-12-04: a stream's first part of one record, read as a header, and the survey counted one
-    // record short); a header where the format has one, as a file of only its header is.
+    // header (otherwise a stream's first part of one record is read as a header, and the survey counts one record
+    // short); a header where the format has one, as a file of only its header is.
     private RecordSplitter.Chunk loneLineAsRecord(final RecordSplitter.Chunk chunk) {
         if (!settled || detected == null || !chunk.format().equals(lineFormat)
             || Boolean.TRUE.equals(detected.info().get("has_header"))

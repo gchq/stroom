@@ -34,7 +34,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// The EventSource form's rows, answers and the entries they write (decided by the user 2026-12-11).
+/// The EventSource form's rows, answers and the entries they write.
 class TestEventSourceForm {
 
     private static final EventSchema SCHEMA = EventSchema.parse(TranslationWorld.resource("event-logging-v4.1.0.xsd"));
@@ -45,8 +45,8 @@ class TestEventSourceForm {
 
     @Test
     void eachFormsMessageIsWordedOnItsOwnNamingNoAssistantItsTitleCarryingNoPlace() {
-        // Decided by the user 2026-12-17 (chat 234): no "n of m" in the titles, messages not repeating them, and no
-        // "assistant" named; a message still names the group, as an MCP client is shown no title.
+        // No "n of m" in the titles, messages not repeating them, and no "assistant" named; a message still names the
+        // group, as an MCP client is shown no title.
         for (final String group : List.of("System", "Generator", "Device")) {
             final String title = EventSourceForm.title(group);
             final String intro = EventSourceForm.intro(group);
@@ -65,7 +65,7 @@ class TestEventSourceForm {
 
     @Test
     void headersOfferedAtTheSaveMakeNoRowAndAreNeverTheProposal() {
-        // Decided by the user 2026-12-12: the save's form where the draft's step never finished.
+        // The save's form where the draft's step never finished.
         final EventSourceHeaders.Headers headers = EventSourceHeaders.of(List.of(Map.of("Environment", "Prod")));
         final Map<String, Object> mapping = Map.of("common", List.of(
                 Map.of("path", "EventSource/Device/HostName", "field", "host")));
@@ -75,7 +75,7 @@ class TestEventSourceForm {
                 Set.of(), headers.headers(), List.of(), EventSourceForm.SampleFill.NONE);
 
         // Only the Environment, the user's to give, is a row; the header offered after another value, typed, its
-        // default (decided by the user 2026-12-16: no "No header" option, which recorded nothing chosen).
+        // default (no "No header" option, which would record nothing chosen).
         assertThat(plan.rows()).singleElement().satisfies(row -> {
             assertThat(row.element()).isEqualTo(EventSourceForm.ENVIRONMENT);
             assertThat(row.options()).extracting(EventSourceForm.Option::label)
@@ -90,8 +90,7 @@ class TestEventSourceForm {
 
     @Test
     void aProposedValueIsShownWholeNotCutAtThirtyCharacters() {
-        // Haiku eval 56 (2026-12-14): 'Microsoft 365 unified audit lo...' - the user asked that options don't
-        // truncate, and the paged forms' options wrap.
+        // Options don't truncate (not 'Microsoft 365 unified audit lo...'), and the paged forms' options wrap.
         final String generator = "Microsoft 365 unified audit log";
         final EventSourceForm.Row row = EventSourceForm.rowFor(EventSourceForm.GENERATOR, null);
 
@@ -114,8 +113,8 @@ class TestEventSourceForm {
 
     @Test
     void theRequiredElementsAreReadFromTheSchema() {
-        // Decided by the user 2026-12-12: read from the build's schema, never a list. Device requires none of its
-        // children, so any one will do: asked in its first candidate's row.
+        // Read from the build's schema, never a list. Device requires none of its children, so any one will do: asked
+        // in its first candidate's row.
         assertThat(EventSourceForm.required(SCHEMA)).containsExactly(
                 new EventSourceForm.Required("System/Name", "System/Name", List.of()),
                 new EventSourceForm.Required("System/Environment", "System/Environment", List.of()),
@@ -147,9 +146,8 @@ class TestEventSourceForm {
 
     @Test
     void aDeviceLocationOrClassificationNeverFillsDevice() {
-        // Seen in Haiku eval 156 (2026-12-16): a header matched to Device/Location/Site counted as Device's value,
-        // so Device was never asked. Decided by the user 2026-12-16: only a value that identifies the device (one of
-        // the set's own children, read from the schema) fills it.
+        // A header matched to Device/Location/Site must not count as Device's value, or Device is never asked: only a
+        // value that identifies the device (one of the set's own children, read from the schema) fills it.
         final List<EventSourceForm.Required> required = EventSourceForm.required(SCHEMA);
         final Map<String, Object> mapping = new LinkedHashMap<>();
         mapping.put("common", List.of(Map.of("path", "EventSource/System/Name", "value", "S"),
@@ -272,8 +270,8 @@ class TestEventSourceForm {
 
     @Test
     void anElementTheSitesSharedTemplateWritesIsNeitherAskedNorSettled() {
-        // Decided by the user 2026-12-12: the generator can't override the template (an entry below a shared call is
-        // written twice), so asking was pointless.
+        // The generator can't override the template (an entry below a shared call is written twice), so asking is
+        // pointless.
         final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Generator", "value", "app"));
         mapping.put("shared", List.of(Map.of("href", "Site Device", "template", "device", "at",
                 "EventSource/Device")));
@@ -283,7 +281,7 @@ class TestEventSourceForm {
                 Map.of("System/Name", "Shop", "System/Environment", "Prod"),
                 Map.of("Device/Name", EventSourceForm.Answer.parse("Front door")), Set.of());
 
-        // The System/Name given (the agent's) is suggested (decided by the user 2026-12-14); no Device row.
+        // The System/Name given (the agent's) is suggested; no Device row.
         assertThat(plan.rows()).extracting(EventSourceForm.Row::element).containsExactly("System/Name",
                 "Generator");
         assertThat(plan.settled()).isEmpty();
@@ -295,7 +293,7 @@ class TestEventSourceForm {
                 Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator", "app"),
                 Map.of("Device/Name", EventSourceForm.Answer.parse("Front door")), Set.of());
 
-        // Only the System/Name given, the agent's, suggested (decided by the user 2026-12-14): no Device/HostName.
+        // Only the System/Name given, the agent's, suggested: no Device/HostName.
         assertThat(plan.rows()).extracting(EventSourceForm.Row::element).containsExactly("System/Name");
         assertThat(plan.settled()).containsOnlyKeys("Device/Name");
     }
@@ -383,9 +381,9 @@ class TestEventSourceForm {
 
     @Test
     void aHeadersOptionLabelIsShortItsValuesPartsGoToTheTableShownBeforeTheForm() {
-        // Seen in the 2026-12-17 audit: "Header 'LoggingHostname': azlog-col01.contoso.example (8 parts),
-        // azlog-col02.contoso.example (6 parts), azlog-col-test01.contoso.example (1 part)" (145 characters).
-        // Decided by the user 2026-12-17: labels about 80 characters at most, the detail in the chat.
+        // Labels about 80 characters at most, the detail in the chat, not e.g. "Header 'LoggingHostname':
+        // azlog-col01.contoso.example (8 parts), azlog-col02.contoso.example (6 parts),
+        // azlog-col-test01.contoso.example (1 part)" (145 characters).
         final List<Map<String, String>> parts = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
             parts.add(Map.of("LoggingHostname", "azlog-col01.contoso.example"));
@@ -440,8 +438,8 @@ class TestEventSourceForm {
         assertThat(EventSourceForm.shownFirst(List.of(), "T")).isEqualTo("T");
     }
 
-    // Decided by the user 2026-12-17: what the sample shows of the required values is always shown before their
-    // forms over /mcp, as in Stroom AI's chat, not only where a value is standardised or optional values are asked.
+    // What the sample shows of the required values is always shown before their forms over /mcp, as in Stroom AI's
+    // chat, not only where a value is standardised or optional values are asked.
     @Test
     void theRequiredValuesSourcesAreAlwaysShownFirst() {
         final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, HEADERS,
@@ -480,16 +478,14 @@ class TestEventSourceForm {
         // Gaps: one row, the source and its fallback; nothing to propose, so asked plainly.
         final EventSourceForm.Row host = plan(mapping, given, fill(Map.of("host", Arrays.asList("a", "b", null))))
                 .rows().getFirst();
-        // Filled in most records: a question of Device's of its own (decided by the user 2026-12-14), which may be
-        // left out.
+        // Filled in most records: a question of Device's of its own, which may be left out.
         assertThat(host.element()).isEqualTo("Device/HostName");
         assertThat(host.set()).isEqualTo("Device");
         assertThat(host.options()).extracting(EventSourceForm.Option::label)
                 .containsExactly("Record field 'host'", Consent.LEAVE_OUT);
         assertThat(host.typedTitle()).isEqualTo("Type the host name for where the chosen source is empty, or "
                                                 + "another host name");
-        // What the sample shows is said in the table before the form, the description short (decided by the user
-        // 2026-12-17).
+        // What the sample shows is said in the table before the form, the description short.
         assertThat(EventSourceForm.description(host)).doesNotContain("sampled records").hasSizeLessThanOrEqualTo(150);
         assertThat(EventSourceForm.sourcesTable(List.of(host))).hasValue("""
                 What the sample shows of the required EventSource values:
@@ -513,7 +509,7 @@ class TestEventSourceForm {
 
     @Test
     void anOptionalValueWhoseSourceSomePartsOrRecordsLackHasItsGapSaidForItsFallback() {
-        // Decided by the user 2026-12-17 (chat 238): the optional values' form asks a fallback for these only.
+        // The optional values' form asks a fallback for these only.
         final List<EventSourceForm.Extra> optional = List.of(
                 new EventSourceForm.Extra("System/Classification/Text", new EventSourceForm.Answer(null, "Hostname",
                         null), false),
@@ -530,8 +526,8 @@ class TestEventSourceForm {
                         Map.entry("System/Version", "empty in 1 of 3 sampled records"));
         assertThat(EventSourceForm.optionalGaps(optional, HEADERS, EventSourceForm.SampleFill.NONE))
                 .containsOnlyKeys("System/Classification/Text");
-        // Each fallback box's placeholder: the source's commonest value, then where it is written (decided by the user
-        // 2026-12-18: the placeholder had no example and named no source).
+        // Each fallback box's placeholder: the source's commonest value, then where it is written (not a placeholder
+        // with no example that names no source).
         assertThat(EventSourceForm.optionalFallbacks(optional, HEADERS, fill(Map.of("ver", Arrays.asList("1.2", null,
                 "1.2", "1.3")))))
                 .containsExactly(Map.entry("System/Classification/Text",
@@ -542,8 +538,8 @@ class TestEventSourceForm {
 
     @Test
     void aHeaderMissingFromSomePartsIsOneRowItsValuesThenWhatIsMissing() {
-        // Seen in chat 237: the header's values in one row and what is missing in another, with no source named.
-        // Decided by the user 2026-12-17: a row a source, each value with its count, what is missing after them.
+        // A row a source, each value with its count, what is missing after them (not the header's values in one row
+        // and what is missing in another, with no source named).
         final List<Map<String, String>> parts = new ArrayList<>();
         for (int i = 0; i < 15; i++) {
             final Map<String, String> part = new LinkedHashMap<>();
@@ -671,7 +667,7 @@ class TestEventSourceForm {
                 Map.of("Environment", "System/Organisation"), Map.of("System/Name", "Shop",
                         "System/Environment", "Prod", "Generator", "app"), Map.of(), Set.of(), List.of(), required,
                 EventSourceForm.SampleFill.NONE);
-        // Nor a row (decided by the user 2026-12-14): an optional value, shown in the table.
+        // Nor a row: an optional value, shown in the table.
         assertThat(organisation.rows()).extracting(EventSourceForm.Row::element)
                 .doesNotContain("System/Organisation");
         assertThat(organisation.optional()).containsExactly(new EventSourceForm.Extra("System/Organisation",
@@ -721,8 +717,8 @@ class TestEventSourceForm {
 
     @Test
     void aFieldNameHoldingSpacesIsReadWrittenAndAskedAsItIsSpelt() {
-        // Asked by the user 2026-12-13: a JSON key "Host Name" or {"device info": {"host name": ...}} (named
-        // `device info.host name`), a CSV heading "Host Name" (Data Splitter trims a heading's ends).
+        // A JSON key "Host Name" or {"device info": {"host name": ...}} (named `device info.host name`), a CSV heading
+        // "Host Name" (Data Splitter trims a heading's ends).
         for (final String name : List.of("Host Name", "device info.host name")) {
             // (a) The chat syntax reads it whole, the space after the separator's colon aside.
             final EventSourceForm.Answer answer = EventSourceForm.Answer.parse("field:" + name + "|unknown");
@@ -789,9 +785,9 @@ class TestEventSourceForm {
 
     @Test
     void aJsonKeyWithSpacesAtItsEndsIsNamedNormalisedFromTheMappingToTheEntryWritten() {
-        // A JSON key " Pad Name " is named with its white space normalised, 'Pad Name', everywhere (decided by the
-        // user 2026-12-13): the records as read, the mapping's entries, the form's options and an answer, however
-        // the answer spells it; the XSLT reads the key normalised.
+        // A JSON key " Pad Name " is named with its white space normalised, 'Pad Name', everywhere: the records as
+        // read, the mapping's entries, the form's options and an answer, however the answer spells it; the XSLT reads
+        // the key normalised.
         final String spaced = " Pad Name ";
         final String normal = "Pad Name";
         final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Device/HostName", "field", spaced));
@@ -821,7 +817,7 @@ class TestEventSourceForm {
 
     @Test
     void aQuotedNameMayHoldTheSeparatorAQuoteOrSpacesAndRoundTrips() {
-        // Decided by the user 2026-12-13: field:"a|b"|x names field a|b, fallback x; meta:"..." likewise.
+        // field:"a|b"|x names field a|b, fallback x; meta:"..." likewise.
         assertThat(EventSourceForm.Answer.parse("field:\"a|b\"|x")).isEqualTo(new EventSourceForm.Answer("a|b",
                 null, "x"));
         assertThat(EventSourceForm.Answer.parse("field:\"a|b\"|meta:\"Host|Name\"|x")).isEqualTo(
@@ -851,8 +847,8 @@ class TestEventSourceForm {
 
     @Test
     void theFormAsksOnlyTheRequiredElementsAndTheOthersAreOptionalValues() {
-        // Decided by the user 2026-12-14: System/Name, Environment, Generator and Device (4.1's required) are rows;
-        // a header matched to Organisation, a record field at Version, a Device location are optional values.
+        // System/Name, Environment, Generator and Device (4.1's required) are rows; a header matched to Organisation, a
+        // record field at Version, a Device location are optional values.
         final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/System/Version", "field", "ver"),
                 Map.of("path", "EventSource/Device/Location/Site", "field", "site"));
         final Map<String, String> matched = Map.of("Environment", "System/Organisation", "Hostname",
@@ -861,8 +857,8 @@ class TestEventSourceForm {
         final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, CANDIDATES, HEADERS, matched, Map.of(),
                 Map.of(), Set.of(), List.of(), EventSourceForm.required(SCHEMA), EventSourceForm.SampleFill.NONE);
 
-        // Device's values: a question for the header matched to its address, which most parts carry (decided by
-        // the user 2026-12-14), titled by the element, and no question of Device's own.
+        // Device's values: a question for the header matched to its address, which most parts carry, titled by the
+        // element, and no question of Device's own.
         assertThat(plan.rows()).extracting(EventSourceForm.Row::element).containsExactly("System/Name",
                 "System/Environment", "Generator", "Device/IPAddress");
         final EventSourceForm.Row address = row(plan, "Device/IPAddress");
@@ -925,7 +921,7 @@ class TestEventSourceForm {
                 .filter(one -> !one.isLeaf()).findFirst().orElseThrow(), CANDIDATES, null)
                 .withProposals(proposals.of("Device"));
         // Device's own question: the suggestion, then one other value, typed, with which of Device's values it is
-        // chosen beside it (decided by the user 2026-12-14).
+        // chosen beside it.
         assertThat(device.set()).isEqualTo("Device");
         assertThat(device.options()).extracting(EventSourceForm.Option::label)
                 .containsExactly("Device/Name: 'Microsoft 365' (suggested)");
@@ -970,8 +966,7 @@ class TestEventSourceForm {
 
     @Test
     void aSuggestionOrChoiceGivenAsJsonIsRefusedAndAPlainValueIsNot() {
-        // Decided by the user 2026-12-16 (Haiku eval 156): a JSON object or array, or a string holding one, is never
-        // one EventSource value.
+        // A JSON object or array, or a string holding one, is never one EventSource value.
         final List<EventSourceForm.Required> required = EventSourceForm.required(SCHEMA);
         final EventSourceForm.SampleFill fill = fill(Map.of());
         for (final Object source : List.of("{\"a\": \"Acme agent\"}", " [\"Acme agent\", \"Acme relay\"] ",
@@ -1007,7 +1002,7 @@ class TestEventSourceForm {
     @Test
     void aSetsOwnQuestionBesideItsValuesQuestionsTakesOneOtherValueForTheValueChosen() {
         // A set some of whose values the data fill well (a question each) and the agent suggested another for: its
-        // own question follows them, with leaving it out and one other value (decided by the user 2026-12-14).
+        // own question follows them, with leaving it out and one other value.
         final List<EventSourceForm.Required> required = EventSourceForm.required(SCHEMA);
         final List<EventSourceForm.Row> rows = new ArrayList<>(plan(mapping(Map.of("path",
                 "EventSource/Device/HostName", "field", "host")), Map.of("System/Name", "Shop",
@@ -1079,8 +1074,8 @@ class TestEventSourceForm {
 
     @Test
     void aNameForEachSourceTypeComesAfterTheGroupsNamesUnlessTheAgentSuggestedEachOnes() {
-        // Decided by the user 2026-12-16: offered after the names and before another value; first, the default, only
-        // where the agent suggested a name for each source type.
+        // Offered after the names and before another value; first, the default, only where the agent suggested a name
+        // for each source type.
         final EventSourceForm.Row named = EventSourceForm.groupNameRow("Acme", List.of("db", "web"));
 
         assertThat(labels(EventSourceForm.withEachSourceType(named, unsuggested()))).containsExactly(
@@ -1109,9 +1104,9 @@ class TestEventSourceForm {
 
     @Test
     void aNameForEachSourceTypesNoteListsTheNamesSuggestedInTheGroupsOrder() {
-        // Seen in chat 225, decided by the user 2026-12-16: the option says which name each source type would get, as
-        // the agent's own forms once did ("ExchangeOnline -> 'Exchange Online', ..."); one with no suggestion is typed
-        // in the next form; with none suggested, the note names the source types the next form asks.
+        // The option says which name each source type would get, as the agent's own forms once did
+        // ("ExchangeOnline -> 'Exchange Online', ..."); one with no suggestion is typed in the next form; with none
+        // suggested, the note names the source types the next form asks.
         final EventSourceForm.Row named = EventSourceForm.groupNameRow("Acme", List.of("db", "web"));
 
         assertThat(eachNote(EventSourceForm.withEachSourceType(named, suggested())))
@@ -1142,8 +1137,8 @@ class TestEventSourceForm {
 
     @Test
     void anOptionCarryingItsFallbackShowsNoTypedBoxTheSourceAloneStillDoes() {
-        // Seen in chat 229, decided by the user 2026-12-16: "Header 'Environment', else 'Production' (proposed)"
-        // showed the typed box as if asking for a fallback it already had. The header alone still takes one typed.
+        // "Header 'Environment', else 'Production' (proposed)" would show the typed box as if asking for a fallback it
+        // already had. The header alone still takes one typed.
         final EventSourceHeaders.Headers headers = EventSourceHeaders.of(List.of(
                 Map.of("Environment", "Prod", "Generator", "logstash"),
                 Map.of("Environment", "Test", "Generator", "logstash")));
@@ -1176,9 +1171,9 @@ class TestEventSourceForm {
 
     @Test
     void aRequiredValuesHeaderMissingFromSomePartsNeedsItsFallbackTypedOneEveryPartCarriesDoesNot() {
-        // Seen in chat 231: "Header 'Environment': Production (13 parts), PreProduction (1 part); 1 of 15 parts lack
-        // it" accepted with its fallback blank, so that part's events lacked System/Environment. Decided by the user
-        // 2026-12-16: the fallback is then required; where every part carries the header it stays optional.
+        // "Header 'Environment': Production (13 parts), PreProduction (1 part); 1 of 15 parts lack it" accepted with
+        // its fallback blank would leave that part's events without System/Environment, so the fallback is then
+        // required; where every part carries the header it stays optional.
         final EventSourceHeaders.Headers headers = EventSourceHeaders.of(List.of(
                 Map.of("Environment", "Prod", "Generator", "logstash"),
                 Map.of("Generator", "logstash")));
@@ -1197,9 +1192,9 @@ class TestEventSourceForm {
 
     @Test
     void anAgentSuggestedHeaderMissingFromSomePartsIsLabelledShownFirstAndItsTypedBoxIsItsFallback() {
-        // Chat 240 (2026-12-18): Generator's suggestion meta:Version, the header matched to System/Version and missing
-        // from 1 of 15 parts, was offered as "Header 'Version'" with no part count, no row in the table shown first,
-        // and its required fallback box titled "Type another generator", read as another value's.
+        // Generator's suggestion meta:Version, the header matched to System/Version and missing from 1 of 15 parts,
+        // must not be offered as "Header 'Version'" with no part count, no row in the table shown first, and its
+        // required fallback box titled "Type another generator", read as another value's.
         final List<Map<String, String>> parts = new ArrayList<>();
         for (int i = 0; i < 15; i++) {
             parts.add(i == 7
@@ -1236,7 +1231,7 @@ class TestEventSourceForm {
 
     @Test
     void aTypedBoxsPlaceholderIsAnExampleFromItsOptionsThenWhatItIsFor() {
-        // Decided by the user 2026-12-18 (chat 240): the example first, what the box is for in brackets after it.
+        // The example first, what the box is for in brackets after it.
         final List<Map<String, String>> parts = new ArrayList<>();
         for (int i = 0; i < 15; i++) {
             parts.add(i == 7
@@ -1316,7 +1311,7 @@ class TestEventSourceForm {
 
     @Test
     void eachSourceTypesTabOffersItsValueAsTheRecordsWriteItAfterItsSuggestionBeforeAnotherValue() {
-        // Seen in chat 229, decided by the user 2026-12-16: tabs with nothing suggested offered only another value.
+        // Tabs with nothing suggested offer only another value.
         final List<EventSourceForm.Row> rows = EventSourceForm.typeRows(List.of("db", "web", "www"), Map.of("db",
                 "Acme DB", "www", "www"), Map.of("db", "db", "web", "web", "www", "www"));
 

@@ -290,7 +290,7 @@ class TestSkillChecks {
 
     @Test
     void aStepNamingATimelinesViewLanesTableFileOrColumnByItsOldNameIsAProblemWithTheNewOne() {
-        // Renamed by the user 2026-11-29: the tiers are themes, tasks, activities and events, from the broadest.
+        // The tiers are themes, tasks, activities and events, from the broadest.
         final Skill skill = SkillDoc.parse("""
                 # Working on
 

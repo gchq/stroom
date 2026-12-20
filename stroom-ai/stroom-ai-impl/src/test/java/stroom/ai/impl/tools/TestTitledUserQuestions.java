@@ -24,7 +24,7 @@ class TestTitledUserQuestions {
 
     @Test
     void contentWithNoHeadingOfItsOwnIsHeadedByTheFormsTitle() {
-        // Seen in chat 246 (2026-12-20): a confirmation's details and a table shown above their forms, headless.
+        // A confirmation's details and a table shown above their forms must not be headless.
         assertThat(TitledUserQuestions.headed("Start processing", "Process 5 sample stream(s).\n\n- **Pipeline:** P"))
                 .isEqualTo("**Start processing**\n\nProcess 5 sample stream(s).\n\n- **Pipeline:** P");
         assertThat(TitledUserQuestions.headed("Create the pipeline", "- **Build:** b\n- **Pipeline name:** p"))

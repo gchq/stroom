@@ -102,7 +102,7 @@ class TestTurnDigests {
 
     @Test
     void aDigestNeverCutsAnIdentifierInACallsArguments() {
-        // Seen in chat 194: the digest cut index_uuid at "81b", and after compaction the model called
+        // The digest must not cut index_uuid (at "81b", say): after compaction the model would call
         // create_indexing_pipeline and find_pipeline_templates with the cut UUIDs.
         final String arguments = "{\"build\": \"endpoint-logs-v1.0\", \"name\": \"Endpoint-Logs-V1.0-Indexing\", "
                                  + "\"template_uuid\": \"1c70ba40-29be-44f1-891b-183acb84b7e4\", "
@@ -131,7 +131,7 @@ class TestTurnDigests {
 
     @Test
     void aDigestNeverCutsAnIdentifierInAResultsPreview() {
-        // Seen in chat 194: folder_contents' preview cut a folder's docUuid.
+        // folder_contents' preview must not cut a folder's docUuid.
         final String result = "Folder 'endpoint-logs-v1.0' (/MCP Workspace/endpoint-logs-v1.0, uuid "
                               + "d96be8d9-f7fa-41a0-b012-c7d229d09e60, [endpoint-logs-v1.0](?action=open-doc&docType="
                               + "Folder&docUuid=d96be8d9-f7fa-41a0-b012-c7d229d09e60))\n"

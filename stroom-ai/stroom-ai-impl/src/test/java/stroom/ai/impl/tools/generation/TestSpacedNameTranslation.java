@@ -50,8 +50,8 @@ import javax.xml.transform.stream.StreamResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Audit of 2026-12-13: record field names holding white space (a JSON key `host name`, nested or padded, a CSV
-/// heading `Host Name`), drafted, generated and run by Saxon over the records as Stroom's own parsers present them.
+/// Record field names holding white space (a JSON key `host name`, nested or padded, a CSV heading `Host Name`),
+/// drafted, generated and run by Saxon over the records as Stroom's own parsers present them.
 class TestSpacedNameTranslation extends XsltRuns {
 
     private static final SplitterSpec CSV = SplitterSpec.builder("delimited").delimiter(",").header(true)
@@ -74,8 +74,8 @@ class TestSpacedNameTranslation extends XsltRuns {
         }
         final String json = "[" + String.join(",", records) + "]";
         final Map<String, Object> draft = DraftMapping.draft(List.of(json), "App", "App", "Test", null, null, null);
-        // Names normalised (decided by the user 2026-12-13): ' user ' clashes with 'user', so is read apart under a
-        // proposed name, 'user_2', the user's to change.
+        // Names normalised: ' user ' clashes with 'user', so is read apart under a proposed name, 'user_2', the user's
+        // to change.
         assertThat(JsonValues.strings(draft.get("fields_seen"))).as("the names the draft shows the agent")
                 .contains("host name", "device info.host name", "user", "user_2", "Src IP", "src ip")
                 .doesNotContain(" user ");
@@ -87,7 +87,7 @@ class TestSpacedNameTranslation extends XsltRuns {
         // Data, keys differing only in case apart, the padded one under its proposed name.
         assertThat(text(find(event, "EventSource/Device"), "HostName")).as(XmlSerialiser.toXml(event))
                 .isEqualTo("gw00");
-        // A nested key's Data by its path, joined by '_' (decided by the user 2026-12-06), its own spaces kept.
+        // A nested key's Data by its path, joined by '_', its own spaces kept.
         assertThat(values(event, "device info_host name")).as(ToolJson.dumps(mapping)).containsExactly("dev00");
         assertThat(values(event, "user_2")).containsExactly("padded0");
         assertThat(text(find(event, "EventSource/User"), "Id")).isEqualTo("plain0");
@@ -185,7 +185,7 @@ class TestSpacedNameTranslation extends XsltRuns {
         final XmlElement event = children(transform(generate(ready(mapOf(draft.get("mapping")))), records), "Event")
                 .getFirst();
 
-        // Seen: one Data 'Host Name' of 'a'; 'b' is in no element, and nothing says so.
+        // Otherwise one Data 'Host Name' of 'a'; 'b' is in no element, and nothing says so.
         assertThat(String.valueOf(draft.get("notes")) + XmlSerialiser.toXml(event)).as(ToolJson.dumps(draft))
                 .contains("\"b\"");
     }
@@ -217,7 +217,7 @@ class TestSpacedNameTranslation extends XsltRuns {
         final StroomSplitterRun.Result stroom = StroomSplitterRun.run(SplitterXml.converter(spec), text);
         final Map<String, Object> draft = DraftMapping.draft(List.of(text), "App", "App", "Test", null, null, null);
 
-        // Seen: Stroom reads no record ("Expressions failed to match all of the content"); the draft infers a
+        // Otherwise Stroom reads no record ("Expressions failed to match all of the content"); the draft infers a
         // one-word prefix field and a key=value body, its first key 'Name' ('Host' left in the prefix).
         assertThat(stroom.records()).as(stroom.records() + " " + stroom.errors())
                 .contains(Map.of("Host Name", "gw01", "User Id", "alice", "Src IP", "10.0.0.1"));
@@ -289,8 +289,8 @@ class TestSpacedNameTranslation extends XsltRuns {
 
     @Test
     void csvHeadingsAlikeOnceNormalisedReadWithASavedConverterAreAskedAndKeepBothValues() {
-        // Asked by the user 2026-12-13: with a Data Splitter saved, the draft reads the records with it (Stroom's own
-        // parser), not with a spec's dry run.
+        // With a Data Splitter saved, the draft reads the records with it (Stroom's own parser), not with a spec's dry
+        // run.
         final String converter = SplitterXml.converter(CSV);
         final SplitterSpec saved = SplitterSpec.ofConverter(converter);
         for (final String spelling : List.of(" Host Name ", "Host  Name")) {

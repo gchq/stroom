@@ -44,14 +44,14 @@ import java.util.stream.Stream;
 
 /// Fields whose values are lists, drafted as repeated groups (one level deep): a field whose text is often a list of
 /// values of one kind (addresses, ids, hosts...) parted by `,` or `;` is split, each piece a Data of its own; a JSON
-/// field holding an array of objects gives a Data per object, holding a Data per key of the objects. Asked for by the
-/// user: a mail gateway's recipients were drafted as one Data holding the whole comma list.
+/// field holding an array of objects gives a Data per object, holding a Data per key of the objects. Otherwise a mail
+/// gateway's recipients would be drafted as one Data holding the whole comma list.
 ///
-/// An old/new property-change list (2026-11-23, [NameValueLists#changes(java.util.Collection)]) under an Update is
-/// drafted as its Before and After snapshots: the object changed (the one the rule's other entries write in a snapshot,
-/// else `Object`) in each, every property a Data of the side's value; an array whose items each hold one (targets, each
-/// with the properties changed) as a group over the items in each snapshot, an object per item. Elsewhere such a list
-/// is an array of objects as any other.
+/// An old/new property-change list ([NameValueLists#changes(java.util.Collection)]) under an Update is drafted as its
+/// Before and After snapshots: the object changed (the one the rule's other entries write in a snapshot, else `Object`)
+/// in each, every property a Data of the side's value; an array whose items each hold one (targets, each with the
+/// properties changed) as a group over the items in each snapshot, an object per item. Elsewhere such a list is an
+/// array of objects as any other.
 ///
 /// Format-level knowledge only: what a list looks like, never a source's field names. A value is never run through a
 /// regex whole: it is split by plain string search, and only its first [#MAX_PIECES] pieces, each at most
@@ -127,7 +127,7 @@ final class ListFields {
     }
 
     /// As [#propose(Map, Map, boolean)], with the user's answers of which key of each old/new list holds the value
-    /// before the change (2026-11-23), and the old/new lists found said for the draft's tool to ask of.
+    /// before the change, and the old/new lists found said for the draft's tool to ask of.
     ///
     /// @param mapping The draft's mapping, changed in place.
     /// @param values  Each field's non-empty values in the sample.
@@ -158,7 +158,7 @@ final class ListFields {
         // Each field examined once, though many rules carry its Data.
         final Set<String> examined = new HashSet<>();
         final List<String> jsonFields = JsonValues.strings(mapping.get(JSON_FIELDS));
-        // A group's Data named as every route names a field's (decided by the user 2026-12-06).
+        // A group's Data named as every route names a field's.
         final DataNaming naming = DataNaming.of(mapping);
         for (final Map<String, Object> entry : entries(mapping)) {
             if (!plainData(entry)) {
@@ -233,9 +233,9 @@ final class ListFields {
             }
         }
         insertAfters(mapping, afters);
-        // The old/new lists of the groups and entries the draft didn't write itself (a catalogue's placements: seen
-        // in eval case 76, targets placed as a group in After alone, no property written): a Data per property in
-        // each snapshot whatever placed them (2026-11-23).
+        // The old/new lists of the groups and entries the draft didn't write itself (a catalogue's placements, e.g.
+        // targets placed as a group in After alone, no property written): a Data per property in each snapshot whatever
+        // placed them.
         final List<String> written = jsonInput
                 ? SnapshotChanges.apply(mapping, field -> values.getOrDefault(field, List.of()), sides)
                 : List.of();
@@ -617,9 +617,9 @@ final class ListFields {
         return group(path, field, forEach, item, itemData(keys, List.of(), List.of(), item, join));
     }
 
-    /// As [#arrayGroup(String, String, List)], each list a key of the objects holds (a folder's items) a group of
-    /// its own inside it: a Data per object of that list holding a Data per key of it, or a Data per value of a list
-    /// of values (chat 211: a folder's items, each with its message id and size, were in no Event, not even as Data).
+    /// As [#arrayGroup(String, String, List)], each list a key of the objects holds (a folder's items) a group of its
+    /// own inside it: a Data per object of that list holding a Data per key of it, or a Data per value of a list of
+    /// values (otherwise a folder's items, each with its message id and size, would be in no Event, not even as Data).
     /// A list inside those is left out.
     ///
     /// @param path     The Data entry's path (ending Data).
@@ -644,8 +644,8 @@ final class ListFields {
     }
 
     // An old/new list's ([NameValueLists#changes]) two value keys, written as Data of each item, unwrapped where held
-    // as JSON text of one value (decided by the user 2026-12-06: as the change form writes them in snapshots,
-    // wherever such a list is written as Data). Its items' other keys, and any other list, as they are.
+    // as JSON text of one value (as the change form writes them in snapshots, wherever such a list is written as Data).
+    // Its items' other keys, and any other list, as they are.
     private static void unwrapChanges(final Map<String, Object> group, final List<String> values) {
         NameValueLists.changes(values).ifPresent(changes -> {
             final Set<String> sides = Set.of(changes.oldKey(), changes.newKey());
@@ -661,9 +661,9 @@ final class ListFields {
     /// The Data entries of a group's items for keys of them it doesn't otherwise read (relative to the item): a Data
     /// per key holding no list, and each list a key holds a group of its own, as
     /// [#arrayGroup(String, String, List, List, List)] writes them inside its Data per item; also what a placed group
-    /// over the array writes inside its own element, where that element takes Data (decided by the user
-    /// 2026-12-05). Each Data named by its key as every route names a key of JSON, below the item
-    /// ([DataNames#objectKeyNames]: `['@odata.id']` is `odata.id`), the key read as it is spelt.
+    /// over the array writes inside its own element, where that element takes Data. Each Data named by its key as every
+    /// route names a key of JSON, below the item ([DataNames#objectKeyNames]: `['@odata.id']` is `odata.id`), the key
+    /// read as it is spelt.
     ///
     /// @param keys     The objects' keys holding no list.
     /// @param listKeys The objects' keys holding a list ([#nestedListKeys]).
@@ -912,7 +912,7 @@ final class ListFields {
                                              final List<Map<String, Object>> fields) {
         final Map<String, Object> group = new LinkedHashMap<>();
         group.put(PATH, path);
-        // Named by the item the field holds, never a path (decided by the user 2026-12-01).
+        // Named by the item the field holds, never a path.
         group.put(DATA_NAME, DataNames.itemName(field));
         group.put("for_each", forEach);
         group.put("as", as);

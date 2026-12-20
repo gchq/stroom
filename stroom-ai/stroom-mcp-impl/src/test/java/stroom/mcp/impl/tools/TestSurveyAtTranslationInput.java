@@ -46,9 +46,9 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// survey_feed for a build describing a pipeline in place whose translation a pre-processor feeds (decided with the
-/// user 2026-11-25): each stream is surveyed where the translation reads it (the pre-processor's output, stepped),
-/// not as the parser reads it; any other build surveys the raw streams as before.
+/// survey_feed for a build describing a pipeline in place whose translation a pre-processor feeds: each stream is
+/// surveyed where the translation reads it (the pre-processor's output, stepped), not as the parser reads it; any other
+/// build surveys the raw streams as before.
 class TestSurveyAtTranslationInput {
 
     private static final long STREAM = 9L;

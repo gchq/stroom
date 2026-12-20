@@ -26,7 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/// An entry's `change` (decided by the user 2026-11-23): a JSON input's old/new property-change list
+/// An entry's `change`: a JSON input's old/new property-change list
 /// ([stroom.ai.impl.tools.sample.NameValueLists#changes(java.util.Collection)]), each item a property's name with its
 /// old and new values (`[{"Name": "DisplayName", "OldValue": "Sam T", "NewValue": "Sam Taylor"}, ...]`), written as an
 /// Update's Before and After snapshots. Which value an entry reads is said by its path: below `Before` the old value,
@@ -44,7 +44,7 @@ import java.util.stream.Collectors;
 /// A value held as JSON text of a string or an array of one scalar is unwrapped to it (`"[\"true\"]"` is `true`,
 /// `"\"Sam T\""` is `Sam T`). For one property by name, a longer array or an object stays as its JSON text and a
 /// JSON array of scalars (as the parser writes it) is joined with `, `, as a name/value list's pair's is; a Data per
-/// property writes a structured value as nested Data by its shape ([ChangeData], 2026-12-02). In a group's fields
+/// property writes a structured value as nested Data by its shape ([ChangeData]). In a group's fields
 /// (`for_each` over targets each holding a list, `targetResources[].modifiedProperties`) the list is a key of the
 /// item.
 ///
@@ -187,7 +187,7 @@ public record ListChange(String list, String name, String nameKey, String oldKey
         return itemsXpath() + "[normalize-space(" + named + ") and normalize-space(" + valueOfItem() + ")]" + left;
     }
 
-    /// @return The xpath the sample check reads it by (2026-11-23): the property of its name's value on its side, or
+    /// @return The xpath the sample check reads it by: the property of its name's value on its side, or
     /// the items a Data per property writes, as the record holds them, without the unwrapping of JSON text, whose
     /// function only the generated XSLT declares (read with it, the check said each change selects nothing).
     public String checkedXpath() {

@@ -43,9 +43,9 @@ import java.util.stream.Stream;
 /// a list pasted in one) is given where it came.
 ///
 /// A model server that keeps what it has read (e.g. llama.cpp's prompt cache) reads only what is new, so long as
-/// the steps are given as they were sent before the run stopped. Given in any other shape (seen: responses that
-/// said nothing merged into one message, and a response's waiting calls given in messages of their own), the
-/// server read the whole turn again after each form.
+/// the steps are given as they were sent before the run stopped. Given in any other shape (e.g. responses that
+/// said nothing merged into one message, or a response's waiting calls given in messages of their own), the
+/// server reads the whole turn again after each form.
 ///
 /// The calls of a response are told apart by the response's id ([ToolCallRecord#responseId()]). Calls stored
 /// before it was recorded are put with the calls before them that the model said the same thing with.

@@ -60,9 +60,9 @@ class SummariseStreamsTool extends AbstractBuiltInTool {
     /// What the generated translation logs for a record its catch-all rule took ([XsltGenerator#CAUGHT]), up to the
     /// rule's name.
     static final String CAUGHT = XsltGenerator.CAUGHT.substring(0, XsltGenerator.CAUGHT.indexOf('\''));
-    /// Said where the Error streams hold records a catch-all rule took: the tool that groups them (seen in eval
-    /// cases 150 and 152, 2026-12-05: asked for a feed's unhandled event types, the agent read the Error streams
-    /// with this tool, fetch_events and stream_meta instead, four runs out of four).
+    /// Said where the Error streams hold records a catch-all rule took: the tool that groups them (asked for a feed's
+    /// unhandled event types, the agent otherwise reads the Error streams with this tool, fetch_events and stream_meta
+    /// instead).
     static final String CAUGHT_HINT = "Some records were taken by a catch-all rule (" + CAUGHT.strip() + " "
                                       + "markers): review_coverage on the events pipeline groups them, feed-wide, "
                                       + "into the shapes the catalogue lacks, for catalogue_event_types to propose "

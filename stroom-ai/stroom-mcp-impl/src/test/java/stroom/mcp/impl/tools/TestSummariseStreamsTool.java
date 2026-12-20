@@ -54,8 +54,8 @@ class TestSummariseStreamsTool {
         assertThat(json("{\"stream_ids\": 1, \"kind\": \"events\"}")).isEqualTo(Map.of("events", 3));
     }
 
-    // Eval cases 150 and 152 (2026-12-05): asked for a feed's unhandled event types, the agent never used
-    // review_coverage, which groups the records a catch-all rule took.
+    // Asked for a feed's unhandled event types, the agent would otherwise not use review_coverage, which groups the
+    // records a catch-all rule took.
     @Test
     void errorStreamsHoldingRecordsACatchAllRuleTookPointAtReviewCoverage() {
         final Map<String, Object> caught = Map.of("groups", List.of(Map.of("class", "benign", "examples",

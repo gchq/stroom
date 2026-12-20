@@ -27,12 +27,11 @@ import java.util.Map;
 import java.util.Optional;
 
 /// A pipeline's or an index's documentation not yet written, for the session: write_documentation asked for field
-/// descriptions
-/// (`needs_descriptions`) and wrote nothing. Seen in testing: descriptions given over several calls were lost, as
-/// they were kept only with a written doc, so each round asked for every field again; the markdown was sent whole in
-/// each of nine calls; and the agent, its reply moved to a file, said "Documentation is done" and went on to indexing
-/// with nothing written. So what was given is kept here until the doc is written, and the next stage's tools are
-/// told of documentation still pending.
+/// descriptions (`needs_descriptions`) and wrote nothing. Kept only with a written doc, descriptions given over several
+/// calls would be lost, so each round would ask for every field again; the markdown would be sent whole in each call;
+/// and the agent, its reply moved to a file, could say "Documentation is done" and go on to indexing with nothing
+/// written. So what was given is kept here until the doc is written, and the next stage's tools are told of
+/// documentation still pending.
 @Singleton
 class PendingDocumentation {
 
@@ -64,8 +63,8 @@ class PendingDocumentation {
                 "pipeline '" + pipelineName + "'", markdown, Map.copyOf(descriptions)));
     }
 
-    /// Remembers what a call gave for an existing index's doc that wasn't written (seen in testing: its
-    /// descriptions, given in batches, were each lost with the call that gave them).
+    /// Remembers what a call gave for an existing index's doc that wasn't written (otherwise its descriptions, given in
+    /// batches, are each lost with the call that gave them).
     ///
     /// @param session      The session.
     /// @param indexUuid    The index documented.

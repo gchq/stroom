@@ -63,18 +63,18 @@ import java.util.Set;
 /// combined; coloured by theme; each bar's children packed below it; its lane axis titled by what the lanes are;
 /// each bar's tooltip saying when, how long, how many events and what happened), and below it a table.
 ///
-/// The levels are drawn at the detail chosen when the dashboard was built (decided by the user 2026-11-30): its
-/// Data Connection holds only the levels down to it, so the dashboard has no level input.
+/// The levels are drawn at the detail chosen when the dashboard was built: its Data Connection holds only the levels
+/// down to it, so the dashboard has no level input.
 ///
 /// The table lists the clicked bar's events where the timeline's events are written beside its table (a Data
 /// Connection of their own, each event with the ids of the bars it is part of; a second query): a click on a bar
 /// keeps the events whose bars hold its id. Without them, the table is the timeline's own rows, each column typed as
 /// the Data Connection types it, in time order, a click on a bar keeping the rows starting within its interval.
 ///
-/// The chart draws from a table of its own, of the same query with no filter, in a hidden tab behind it: drawn from
-/// the filtered table, a click narrowed the chart's own data to the bar clicked, its axis shrank to it, and there was
-/// no way back (chat 195). A click on the selected bar, or on the chart's background, clears the selection, and the
-/// table shows every row again.
+/// The chart draws from a table of its own, of the same query with no filter, in a hidden tab behind it: drawn from the
+/// filtered table, a click would narrow the chart's own data to the bar clicked, its axis shrink to it, with no way
+/// back. A click on the selected bar, or on the chart's background, clears the selection, and the table shows every row
+/// again.
 public final class TimelineDashboardConfig {
 
     /// The query's component id.
@@ -92,8 +92,8 @@ public final class TimelineDashboardConfig {
     /// The columns the chart's own table holds besides those it draws, for its Colour to be set to in its settings:
     /// each bar's theme, kind and action, where the table has them.
     public static final List<String> COLOUR_CHOICES = List.of("theme_label", "kind", "action");
-    /// The colours the chart gives their own legend entry, the rest grey as Other: as many as the chat's chart's
-    /// legend shows (decided by the user 2026-11-30).
+    /// The colours the chart gives their own legend entry, the rest grey as Other: as many as the chat's chart's legend
+    /// shows.
     public static final int MAX_CATEGORIES = 8;
     // The versions of the settings that the browser's components write, so they don't upgrade what is built here.
     private static final String DASHBOARD_MODEL_VERSION = "7.2.0";
@@ -118,11 +118,11 @@ public final class TimelineDashboardConfig {
         return mappings(table, lanes, false, characterised);
     }
 
-    /// The column the timeline chart draws for each of its roles: start and end; for the spans, each span's label,
-    /// a lane as the run's lanes were chosen (by host unless the call chose otherwise), coloured by its theme
-    /// where the run found themes, else by its kind; for the levels, each row, laned as the chat's chart lanes them
-    /// (decided by the user 2026-11-29): a lane a day up to 7 days, a lane a week past that (the `week` column), a
-    /// lane a theme, or one lane where the lanes are combined (no lane column); coloured by theme.
+    /// The column the timeline chart draws for each of its roles: start and end; for the spans, each span's label, a
+    /// lane as the run's lanes were chosen (by host unless the call chose otherwise), coloured by its theme where the
+    /// run found themes, else by its kind; for the levels, each row, laned as the chat's chart lanes them: a lane a day
+    /// up to 7 days, a lane a week past that (the `week` column), a lane a theme, or one lane where the lanes are
+    /// combined (no lane column); coloured by theme.
     ///
     /// @param table         [TimelineDataConnection#SPANS] or [TimelineDataConnection#LEVELS].
     /// @param lanes         The run's lanes, or null for the view's default.
@@ -159,7 +159,7 @@ public final class TimelineDashboardConfig {
             if (choice != null && TimelineLanes.THEME.equals(choice.text())) {
                 mappings.put("lane", "theme_label");
             } else if (choice != null && TimelineLanes.HOST.equals(choice.text())) {
-                // A lane a host, as the chat's levels chart draws it (decided by the user 2026-11-30).
+                // A lane a host, as the chat's levels chart draws it.
                 mappings.put("lane", "lane");
             } else if (choice == null || !choice.combined()) {
                 mappings.put("lane", byWeek
@@ -371,11 +371,10 @@ public final class TimelineDashboardConfig {
         return chartStyle(plan.mappings(), plan.laneTitle());
     }
 
-    /// The chart's style: its colours, at most [#MAX_CATEGORIES] of them before Other; its lane axis titled by what
-    /// the lanes are, where there is a title; and, where its lanes are days (the levels' `day` column), each lane
-    /// drawn over its own day, 00:00 to 24:00, each bar at its time of day ([StyleSetting#TIME_OF_DAY]), as the
-    /// chat's chart draws day lanes (decided by the user 2026-11-30). Lanes of weeks, themes or hosts, and one lane
-    /// combined, are drawn on the period's time.
+    /// The chart's style: its colours, at most [#MAX_CATEGORIES] of them before Other; its lane axis titled by what the
+    /// lanes are, where there is a title; and, where its lanes are days (the levels' `day` column), each lane drawn
+    /// over its own day, 00:00 to 24:00, each bar at its time of day ([StyleSetting#TIME_OF_DAY]), as the chat's chart
+    /// draws day lanes. Lanes of weeks, themes or hosts, and one lane combined, are drawn on the period's time.
     ///
     /// @param mappings  The columns the chart draws, by role id ([#mappings(String, String, boolean, boolean)]).
     /// @param laneTitle What the lanes are, or null for no title.

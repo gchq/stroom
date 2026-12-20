@@ -39,8 +39,8 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The detector of binary data written as text, as the tools read records for analysis (decided by the user
-/// 2026-12-03): each format, its thresholds, near misses, and what is never touched.
+/// The detector of binary data written as text, as the tools read records for analysis: each
+/// format, its thresholds, near misses, and what is never touched.
 class TestBinaryText {
 
     private static final byte[] PNG = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};

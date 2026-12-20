@@ -36,14 +36,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 
-/// A table shown to the user before its form. In Stroom AI's chat, while the user is watching it, the tool shows
-/// the table in the chat itself and asks the form straight after, in the same call ([#shownInChat]; decided by the
-/// user 2026-12-16: seen in chats 220 and 223, the agent given the table in a `needs_showing` result told the user
-/// "the form is up" and ended its turn before calling again for the form, so no form was ever shown). Elsewhere (a
-/// client over /mcp, whose agent shows the table) the table comes back in the result, and the form follows on the
-/// next call if it starts within [#SHOWN_FRESH_MS] of the table being shown; past it, the table is shown again
-/// first, saying why ([#why]; decided with the user 2026-12-07: seen in an external /mcp onboarding, where the
-/// agent took the same table shown again and again for forms not round-tripping in its client).
+/// A table shown to the user before its form. In Stroom AI's chat, while the user is watching it, the tool shows the
+/// table in the chat itself and asks the form straight after, in the same call ([#shownInChat]: an agent given the
+/// table in a `needs_showing` result may tell the user "the form is up" and end its turn before calling again for the
+/// form, so no form would ever be shown). Elsewhere (a client over /mcp, whose agent shows the table) the table comes
+/// back in the result, and the form follows on the next call if it starts within [#SHOWN_FRESH_MS] of the table being
+/// shown; past it, the table is shown again first, saying why ([#why]: otherwise an agent may take the same table shown
+/// again and again for forms not round-tripping in its client).
 final class ShownAgain {
 
     /// The key of a mark's chat: the session a form was answered in.
@@ -136,12 +135,12 @@ final class ShownAgain {
     }
 
     /// A short form's detail (the fields it is about, their values, why one option is recommended) shown before it,
-    /// never inside it, everywhere (decided by the user 2026-12-17: one short form text for every client, its detail
-    /// always shown first). In Stroom AI's chat the detail is shown there now and the form is asked in this call
-    /// ([#shownInChat]); for a client over /mcp the detail goes back in a `needs_showing` result, and the form
-    /// follows on the next call made within [#SHOWN_FRESH_MS] of it (else it is shown again first, saying why). The
-    /// detail's mark is kept in the build's record where there is a build, else in the MCP session's own state
-    /// ([Consent#shownMarks]), so every form can show first.
+    /// never inside it, everywhere (one short form text for every client, its detail always shown first). In Stroom
+    /// AI's chat the detail is shown there now and the form is asked in this call ([#shownInChat]); for a client over
+    /// /mcp the detail goes back in a `needs_showing` result, and the form follows on the next call made within
+    /// [#SHOWN_FRESH_MS] of it (else it is shown again first, saying why). The detail's mark is kept in the build's
+    /// record where there is a build, else in the MCP session's own state ([Consent#shownMarks]), so every form can
+    /// show first.
     ///
     /// @param call      The call asking the form.
     /// @param context   Its context.
@@ -231,8 +230,7 @@ final class ShownAgain {
 
     /// Marks a detail as shown first now, over /mcp, in the MCP session, by the call's tool and the detail: for a
     /// detail joined to the table another stop of the same call shows, so that the call made again within
-    /// [#SHOWN_FRESH_MS] asks its form at once ([#showFirst] finds the mark), the call stopping once (decided by the
-    /// user 2026-12-17: one stop).
+    /// [#SHOWN_FRESH_MS] asks its form at once ([#showFirst] finds the mark), the call stopping once.
     ///
     /// @param call    The call stopping to show the table the detail is joined to.
     /// @param context Its context.

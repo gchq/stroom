@@ -217,7 +217,7 @@ class BuildIndexes {
 
     /// Renames the index a build's pipeline writes to (its own property, over its templates'), keeping the name it
     /// wrote to before with it ([KeptMapping#withFormerIndexName]), so what that name left on the cluster may be
-    /// shown for removal to any client, checked against Stroom (decided by the user, 2026-12-03).
+    /// shown for removal to any client, checked against Stroom.
     ///
     /// @param session  The session, for the audit of a refusal.
     /// @param pipeline The pipeline.

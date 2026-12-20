@@ -24,8 +24,8 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A semantic search's hits are sorted by their rerank score, highest first, where the searched dense vector field
-/// has a rerank model (the user, 2026-11-27): Stroom gives them in no order of similarity, so a limit would keep any.
+/// A semantic search's hits are sorted by their rerank score, highest first, where the searched dense vector field has
+/// a rerank model: Stroom gives them in no order of similarity, so a limit would keep any.
 class TestRerankOrder {
 
     private static final VectorFields.VectorField RANKED = new VectorFields.VectorField("message", 3, "cosine",

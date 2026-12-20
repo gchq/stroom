@@ -42,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// An index's dense vector fields, as the search tools describe and check them (asked for by the user: a site's
+/// An index's dense vector fields, as the search tools describe and check them (a site's
 /// hand-edited indexing pipelines write embeddings, and a condition on such a field is Stroom's semantic search).
 class TestVectorFields {
 

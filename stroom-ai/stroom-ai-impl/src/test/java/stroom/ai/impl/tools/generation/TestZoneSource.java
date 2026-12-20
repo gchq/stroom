@@ -30,9 +30,9 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// A time's zone read record by record from a field or the stream's meta (asked for by the user), its values in the
-/// forms sources write: read as Stroom's stroom:format-date reads a zone, the plain offsets it can't read written as
-/// it does, the rest mapped as the user says, the default where a record gives none.
+/// A time's zone read record by record from a field or the stream's meta, its values in the forms sources write: read
+/// as Stroom's stroom:format-date reads a zone, the plain offsets it can't read written as it does, the rest mapped as
+/// the user says, the default where a record gives none.
 class TestZoneSource extends XsltRuns {
 
     private static final Map<String, Object> SYDNEY = Map.of("AEST", "Australia/Sydney");

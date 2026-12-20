@@ -118,7 +118,7 @@ class TestXsltLookupAnalyser {
 
     @Test
     void aCallToAnImportedFunctionThatLooksUpThroughStroomIsALookup() {
-        // Asked for by the user (2026-11-25): ref:lookup in a common XSLT calls stroom:http-call through another
+        // ref:lookup in a common XSLT calls stroom:http-call through another
         // of its functions; the translation names no Stroom function itself.
         final String functions = """
                 <?xml version="1.0" encoding="UTF-8" ?>

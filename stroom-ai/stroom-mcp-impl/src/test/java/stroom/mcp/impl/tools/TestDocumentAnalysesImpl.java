@@ -57,7 +57,7 @@ class TestDocumentAnalysesImpl {
         survey.put("fields", List.of());
         survey.put("fed_by", List.of(withPlan, withoutPlan));
         survey.put("documents", List.of(Map.of("StreamId", List.of("1"))));
-        // Without the totals: counting them read every document through Stroom (seen: three minutes before the
+        // Without the totals: counting them read every document through Stroom (minutes, e.g. three, before the
         // agent could go on).
         Mockito.when(indexSurveys.surveyIndex(context, INDEX, 100, false)).thenReturn(survey);
 

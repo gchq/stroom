@@ -76,11 +76,11 @@ public class WriteGuard {
     /// The tag on an XSLT saved with the mapping (or plan) it is generated from, kept in its description: outside
     /// the description, so a mapping deleted from its Documentation tab is known to have been there.
     public static final String KEPT_MAPPING = "mcp-kept-mapping";
-    /// A build's documents by role, each in a subfolder of the build (asked for by the user): the build is still
-    /// the top folder under the workspace, so a document in any of them is in the build. Feeds, the build's record
-    /// and its notes stay at the build's top. A translation's folder is named for what it writes (asked for by the
-    /// user): Events, or Records for a pipeline writing Records streams (live: STROOM_PROXY-RECEIVE-EVENTS, Raw
-    /// Events made Records by 'Stroom Proxy Receive Events', its feed's own stream type Raw Events all the same).
+    /// A build's documents by role, each in a subfolder of the build: the build is still the top folder under the
+    /// workspace, so a document in any of them is in the build. Feeds, the build's record and its notes stay at the
+    /// build's top. A translation's folder is named for what it writes: Events, or Records for a pipeline writing
+    /// Records streams (e.g. STROOM_PROXY-RECEIVE-EVENTS, Raw Events made Records by 'Stroom Proxy Receive Events', its
+    /// feed's own stream type Raw Events all the same).
     public static final List<String> ROLES = List.of("Events", "Records", "Indexing", "CEF", "Reference");
     /// The roles of a pipeline that reads a source's raw data.
     public static final List<String> SOURCE_ROLES = List.of("Events", "Records");
@@ -157,8 +157,8 @@ public class WriteGuard {
     }
 
     /// The parent's folder of that name: the one already there if there is one, else a new one tagged `tags`
-    /// ([Folder#created()]). Stroom lets a parent hold several folders of the same name, so making one without
-    /// looking first left twins (asked for by the user). One already there keeps its tags.
+    /// ([Folder#created()]). Stroom lets a parent hold several folders of the same name, so making one without looking
+    /// first would leave twins. One already there keeps its tags.
     ///
     /// @param parent A folder.
     /// @param name   The folder's name.
@@ -226,7 +226,7 @@ public class WriteGuard {
 
     /// @param build A build's name.
     /// @throws ToolRefusal if the workspace has no build of the name (a folder the user can view), naming the
-    ///                     user's builds: read as a new build, it would show an empty plan (seen in chat 195).
+    ///                     user's builds: read as a new build, it would show an empty plan.
     public void refuseUnlessABuild(final String build) {
         if (buildFolder(build, false).isPresent()) {
             return;
@@ -588,8 +588,8 @@ public class WriteGuard {
     public Set<String> checkManaged(final ToolSession session, final DocRef ref) {
         final Set<String> tags = tags(ref);
         if (!tags.contains(MANAGED)) {
-            // A new version, never a working copy (decided by the user, 2026-11-17): copy_pipeline refuses
-            // working_copy=true, so the hint doesn't send the agent there.
+            // A new version, never a working copy: copy_pipeline refuses working_copy=true, so the hint doesn't send
+            // the agent there.
             final String message = describe(ref) + " was not created by this server. Make a new version of its "
                                    + "pipeline in a build (copy_pipeline, which copies the code it runs) and change "
                                    + "that instead; promote_build puts it beside the original after approval.";
@@ -599,9 +599,8 @@ public class WriteGuard {
         return tags;
     }
 
-    /// A doc the tools created that sits in one of the workspace's build folders. Index docs and pipelines are
-    /// changed only there (asked for by the user), whatever their tags say: a doc moved out of its build in Stroom
-    /// keeps them.
+    /// A doc the tools created that sits in one of the workspace's build folders. Index docs and pipelines are changed
+    /// only there, whatever their tags say: a doc moved out of its build in Stroom keeps them.
     ///
     /// @param session The session the call is made in, for the audit log.
     /// @param ref     A document a tool is about to change.
@@ -653,7 +652,8 @@ public class WriteGuard {
 
     /// An explorer path's folder names, starting with System: `System / Feeds` (as Stroom's explorer search gives
     /// paths), `System/Feeds/`, `/Feeds` (Stroom's own folder tools) and `Feeds` all work. The explorer has the one
-    /// root, System: seen, `Feeds/Test/...` and `/Feeds/Test/...` refused for want of it, and the agent tried again.
+    /// root, System: otherwise `Feeds/Test/...` and `/Feeds/Test/...` are refused for want of it, and the agent tries
+    /// again.
     ///
     /// @param path An explorer path.
     /// @return Its folder names, the first System.
@@ -677,7 +677,7 @@ public class WriteGuard {
     }
 
     /// A folder path as Stroom's own explorer tools take it (`System / Feeds / Events` as `/Feeds/Events`, System as
-    /// `/`): seen, a folder tool refused the explorer search's `System / Feeds / Events` and took `/Feeds/Events`.
+    /// `/`): a folder tool refuses the explorer search's `System / Feeds / Events` and takes `/Feeds/Events`.
     ///
     /// @param path A folder path, in any of the forms [#folderParts(String)] takes, or null.
     /// @return It from `/`, without System.

@@ -38,9 +38,9 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// What a timeline's tables must hold of each other (found in the invariants audit of 2026-11-30, chat 202: tasks
-/// outside their parents, counts their events dialogs didn't list), as the timeline tests and the end-to-end tests
-/// check every run's tables. For every row of `levels.csv` (or a redraw's `levels-only-*.csv`):
+/// What a timeline's tables must hold of each other (otherwise tasks fall outside their parents, and counts differ from
+/// what their events dialogs list), as the timeline tests and the end-to-end tests check every run's tables. For every
+/// row of `levels.csv` (or a redraw's `levels-only-*.csv`):
 ///
 /// * its parent is a row of the table, one level broader, whose start and end hold its own and whose theme is its
 ///   own. The roots, by design, are the level-1 rows (themes' pieces and periods' bands) and the rows in no theme

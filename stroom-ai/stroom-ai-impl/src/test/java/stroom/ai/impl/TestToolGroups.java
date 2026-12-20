@@ -138,8 +138,8 @@ class TestToolGroups {
 
     @Test
     void groupsTheLatestQuestionsUsedAreOnAsARunStartsAndOlderOnesAreOff() {
-        // Seen: groups turned on once stayed on for the rest of the chat, so a long chat was sent the definitions
-        // of every group it had ever used.
+        // Groups turned on once would otherwise stay on for the rest of the chat, so a long chat would be sent the
+        // definitions of every group it had ever used.
         final AiDao aiDao = Mockito.mock(AiDao.class);
         StoredChats.stub(aiDao, 1, List.of(
                 message(1, 10, AiMessageType.USER_MESSAGE, "first"),

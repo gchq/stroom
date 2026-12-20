@@ -38,9 +38,9 @@ import java.util.regex.Pattern;
 /// default, [CatalogueKept#typeIdOf]). An event type whose records are dropped writes no event, so it is not looked
 /// for; nor is the catch-all, which isn't an event type.
 ///
-/// Seen in user testing (chat 182): the first 50 records of each of two streams were stepped, 57 of the 100 passed
-/// over as other source types' records, and nothing said whether any of the build's 7 event types was among the 43
-/// left: a clean verdict proved little, the rest met only at processing.
+/// Otherwise, where the first 50 records of each of two streams were stepped and 57 of the 100 passed over as other
+/// source types' records, nothing said whether any of the build's 7 event types was among the 43 left: a clean verdict
+/// proved little, the rest met only at processing.
 final class SteppedEventTypes {
 
     /// The result's key for the records stepped of each event type that was stepped, by TypeId.
@@ -103,10 +103,10 @@ final class SteppedEventTypes {
         byRecord.put(record, found);
     }
 
-    /// Adds [#UNREAD_IN] to each group of fields no rule reads: for each field, how many records held it and the
-    /// event types they are of. Seen in chat 194: step_sample said 'app' was in 59 records that no rule reads, and the
-    /// build that the records of nine rules never hold it; with nothing saying which records were meant, the agent
-    /// took the two for a contradiction and added 'app' to all 12 rules, when only the focus events' rules lacked it.
+    /// Adds [#UNREAD_IN] to each group of fields no rule reads: for each field, how many records held it and the event
+    /// types they are of. Without them, an agent told by step_sample that 'app' was in 59 records that no rule reads,
+    /// and by the build that the records of nine rules never hold it, took the two for a contradiction and added 'app'
+    /// to all 12 rules, when only the focus events' rules lacked it.
     ///
     /// @param summary The step's triage, its groups listing their records.
     /// @param markers The markers met, each of its record.

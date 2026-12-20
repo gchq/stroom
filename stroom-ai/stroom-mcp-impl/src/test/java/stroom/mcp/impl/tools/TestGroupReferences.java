@@ -96,9 +96,8 @@ class TestGroupReferences {
 
     @Test
     void aProductionPipelineTheContentIndexHasNotSeenYetIsFoundByItsDependencies() {
-        // Decided by the user 2026-12-06: the content index takes a save in a moment (seen for index surveys,
-        // 16aab8e3e3b), so the pipelines running the original are read from Stroom's dependency records too; each
-        // candidate still confirmed by its XSLT properties.
+        // The content index takes a save in a moment, so the pipelines running the original are read from Stroom's
+        // dependency records too; each candidate still confirmed by its XSLT properties.
         pipelines.xslt("copy", "ACME mail", Map.of());
         Mockito.when(groups.groupOf(BUILD, "copy")).thenReturn(Optional.of(mail("copy")));
         pipelines.productionPipeline("prod", "ACME ACME mail", null, PipelineLayers.layer("prod")

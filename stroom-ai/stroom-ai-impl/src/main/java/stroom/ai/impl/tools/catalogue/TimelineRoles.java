@@ -27,7 +27,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
-/// The timeline roles of a catalogue's event types (decided with the user 2026-11-25): where an event type's
+/// The timeline roles of a catalogue's event types: where an event type's
 /// EventDetail element and Action settle it, by the event-logging schema's table, its role is filled in (and filled
 /// in again whenever its element or Action changes); the user is asked only for the rest (an `Unknown` or missing
 /// element, an element this Stroom's schema fork adds, an `Authenticate` or `Process` Action the table doesn't
@@ -38,7 +38,7 @@ import java.util.stream.Collectors;
 /// | --- | --- |
 /// | Authenticate Logon, ScreenUnlock | `active` |
 /// | Authenticate Logoff, ScreenLock | `idle` |
-/// | Authenticate Connect, Reconnect | `period_start` of a `remote_session` (decided 2026-11-26) |
+/// | Authenticate Connect, Reconnect | `period_start` of a `remote_session` |
 /// | Authenticate Disconnect | `period_end` of a `remote_session` |
 /// | Process Execute, Startup | `open` |
 /// | Process Terminate, Shutdown | `close` |
@@ -49,8 +49,8 @@ public final class TimelineRoles {
     public static final String FROM_SCHEMA = "schema";
     /// A role given: the user's, accepted in the set's form; kept as given.
     public static final String FROM_GIVEN = "given";
-    /// A role the agent proposed, for a type the schema doesn't settle, not yet accepted by the user (decided by the
-    /// user 2026-12-07): kept as proposed, shown to the user in the set's table, and not read by a timeline.
+    /// A role the agent proposed, for a type the schema doesn't settle, not yet accepted by the user: kept as proposed,
+    /// shown to the user in the set's table, and not read by a timeline.
     public static final String FROM_PROPOSED = "proposed";
     /// The EventDetail elements of the event-logging schema.
     public static final Set<String> ELEMENTS = Set.of("Authenticate", "Authorise", "Process", "Create", "View",
@@ -76,9 +76,9 @@ public final class TimelineRoles {
                     : name)
             .toList();
 
-    /// What the agent is told of event types that aren't a user's activity (decided by the user 2026-12-08: alerts
-    /// and operational noise the schema settles as actions were left on the timeline): they take `ignore`, which a
-    /// proposal may give over the schema's role.
+    /// What the agent is told of event types that aren't a user's activity (otherwise alerts and operational noise the
+    /// schema settles as actions are left on the timeline): they take `ignore`, which a proposal may give over the
+    /// schema's role.
     public static final String NOT_A_USERS_ACTIVITY = "An event type that isn't a user's activity (operational "
                                                       + "noise, alerts, system health) takes ignore, even where the "
                                                       + "schema settles its role.";
@@ -210,7 +210,7 @@ public final class TimelineRoles {
         return unsettled(types).stream().filter(type -> type.timelineRole() == null).toList();
     }
 
-    /// The user's answer to the proposed roles of some event types (decided by the user 2026-12-07).
+    /// The user's answer to the proposed roles of some event types.
     ///
     /// @param catalogue A catalogue.
     /// @param typeIds   The event types the user answered for.
@@ -252,10 +252,10 @@ public final class TimelineRoles {
         return out;
     }
 
-    /// What a set put to the user shows of its roles (decided by the user 2026-12-07): a small table of the event
+    /// What a set put to the user shows of its roles: a small table of the event
     /// types whose role the schema doesn't settle and the user hasn't given, with the role proposed in plain words
     /// ([#plain]), or `none proposed`; nothing where every role is settled. No role names: those are for the agent
-    /// ([#agentHint]). A row a role (decided by the user 2026-12-08: a set of hundreds made a row each), naming at
+    /// ([#agentHint]). A row a role (a set of hundreds would otherwise make a row each), naming at
     /// most [#MOST_A_ROLE] of its event types alphabetically, then how many more (each is in its row of the source
     /// notes); the rows alphabetically by role, `none proposed` last.
     ///
@@ -324,12 +324,11 @@ public final class TimelineRoles {
         };
     }
 
-    /// What the agent is told, beside the event types whose role the schema doesn't settle and none is proposed
-    /// for (decided by the user 2026-12-07: role names and period kinds for the agent only), with what takes
-    /// `ignore` ([#NOT_A_USERS_ACTIVITY]).
+    /// What the agent is told, beside the event types whose role the schema doesn't settle and none is proposed for
+    /// (role names and period kinds for the agent only), with what takes `ignore` ([#NOT_A_USERS_ACTIVITY]).
     ///
-    /// @return Propose a role for each before the set is put to the user (the user answers them once they accept
-    /// the set, decided by the user 2026-12-08), the roles ([#roleNames]), and what takes `ignore`.
+    /// @return Propose a role for each before the set is put to the user (the user answers them once they accept the
+    /// set), the roles ([#roleNames]), and what takes `ignore`.
     public static String agentHint() {
         return "Before confirm=true, propose a " + EventType.TIMELINE_ROLE + " for each (op: change), for the user "
                + "to accept, change or leave once they accept the set: " + roleNames() + " " + NOT_A_USERS_ACTIVITY;

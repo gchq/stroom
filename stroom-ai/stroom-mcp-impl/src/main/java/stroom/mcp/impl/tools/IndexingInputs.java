@@ -105,8 +105,8 @@ class IndexingInputs {
                 : freshnessProvider.get().oldSaid(streamIds, then);
     }
 
-    /// Each stream is an Events stream: never a source's own data, whatever its content looks like (seen: a raw
-    /// `<records>` stream taken as the Events to plan an index from, and a plan drafted from nothing).
+    /// Each stream is an Events stream: never a source's own data, whatever its content looks like (e.g. a raw
+    /// `<records>` stream taken as the Events to plan an index from would draft a plan from nothing).
     ///
     /// @param streamIds The streams.
     /// @throws ToolRefusal for a stream that isn't Events, or can't be read.
@@ -138,7 +138,7 @@ class IndexingInputs {
     }
 
     /// The streams an indexing pipeline is checked over: Events, unless it is a discovery pipeline, which indexes a
-    /// source's own data as it is (seen in e2e: a discovery index's template refused for its raw sample).
+    /// source's own data as it is (so a discovery index's template isn't refused for its raw sample).
     ///
     /// @param pipelineUuid The indexing pipeline.
     /// @param streamIds    The streams.
@@ -154,8 +154,8 @@ class IndexingInputs {
             }
             return;
         }
-        // The template is agreed (or checked) over the documents these Events make: never Events the translation's
-        // code no longer writes (decided by the user, 2026-12-01).
+        // The template is agreed (or checked) over the documents these Events make: never Events the translation's code
+        // no longer writes.
         oldEvents(streamIds, "this call again over the new Events streams").ifPresent(old -> {
             throw new ToolRefusal(old);
         });
@@ -319,9 +319,9 @@ class IndexingInputs {
     }
 
     /// [#population(Map)], with each Data element's share by its Name as well (`<path>[@Name='<name>']/@Value`), so a
-    /// field read from one Data entry is counted. Seen in testing, when only paths were counted: the documentation said
-    /// "not in the sample" for every such field (SecretServer's, read from `EventDetail//Data[@Name='...']/@Value`,
-    /// though the documents written from the sample held their values).
+    /// field read from one Data entry is counted. Counting only paths, the documentation would say "not in the sample"
+    /// for every such field (e.g. SecretServer's, read from `EventDetail//Data[@Name='...']/@Value`, though the
+    /// documents written from the sample held their values).
     ///
     /// Nested Data ([NestedData]) is counted by its own path (`.../Data[@Name='<name>']`), and each value below it by
     /// its path from it, positions pooled.

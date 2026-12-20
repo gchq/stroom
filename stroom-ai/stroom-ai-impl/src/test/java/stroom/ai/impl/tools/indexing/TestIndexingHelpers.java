@@ -82,7 +82,7 @@ class TestIndexingHelpers {
 
     @Test
     void fieldsWhoseSourceNoEventCanHoldAreNamed() {
-        // Seen in testing: an index plan written by hand named sources no Event has, and nothing said so.
+        // An index plan written by hand that names sources no Event has must be reported, not passed over in silence.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("user.name", "keyword", "EventSource/User/Id"),
@@ -115,8 +115,8 @@ class TestIndexingHelpers {
 
     @Test
     void thePlanGivenComesFirstThenTheOneKeptWithThePipelineThenTheSessions() {
-        // Seen in Ask Stroom AI: past the client's step cap the agent had lost its earlier extra_fields, and the
-        // 50-field plan went inline to save_xslt, create_index_doc and propose_index_template, five times in all.
+        // Past the client's step cap the agent can lose its earlier extra_fields, and a 50-field plan then goes inline
+        // to save_xslt, create_index_doc and propose_index_template, five times in all.
         final FieldPlan given = plan("given-v1");
         final FieldPlan kept = plan("kept-v1");
         final FieldPlan drafted = plan("ecs-firewall-v1");
@@ -144,8 +144,8 @@ class TestIndexingHelpers {
 
     @Test
     void aDraftSaysWhatTheIndexItReplacesWroteThatItDoesnt() {
-        // Asked for by the user, after an agent fell into a loop reading the old indexing XSLT from a file its
-        // client spilled describe_document's output to.
+        // Otherwise an agent can fall into a loop reading the old indexing XSLT from a file its client spilled
+        // describe_document's output to.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "ecs-fortigate", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("destination.ip", "ip", "EventDetail/Network/*/Destination/Device/IPAddress")))
@@ -175,8 +175,7 @@ class TestIndexingHelpers {
 
     @Test
     void fieldsAPipelineWritesThatTheIndexLacksAreNamed() {
-        // Asked for by the user: an error to put to them (reindex, or check again), not a doc that leaves the
-        // field out.
+        // An error to put to the user (reindex, or check again), not a doc that leaves the field out.
         final Map<String, List<String>> expected = Map.of("Web - Indexing", List.of("user.name", "user.role"));
         assertThat(IndexingHelpers.fieldsNotListed(expected, Set.of("user.name", "user.role"))).isEmpty();
         final Map<String, List<String>> missing = IndexingHelpers.fieldsNotListed(expected, Set.of("user.name"));
@@ -216,8 +215,8 @@ class TestIndexingHelpers {
 
     @Test
     void anIndexNameBuiltFromValuesIsAPatternAndANameWithoutThem() {
-        // Seen: a literal pattern 'ecs-windows{_suffix}v1*' that matched no index, the self-check passing it, the
-        // commit button dropped.
+        // A literal pattern 'ecs-windows{_suffix}v1*' matches no index: the self-check must not pass it, or the commit
+        // button is dropped.
         assertThat(IndexingHelpers.templateTarget("ecs-windows{_suffix}v1"))
                 .isEqualTo(new TemplateTarget("ecs-windowsv1", "ecs-windows*v1"));
         assertThat(IndexingHelpers.templateTarget("ecs-{a}-{b}-v1"))
@@ -231,8 +230,8 @@ class TestIndexingHelpers {
         assertThat(IndexingHelpers.componentNotes(List.of())).isEmpty();
         assertThat(IndexingHelpers.componentNotes(List.of("ecs-base")).getFirst())
                 .startsWith("composed_of ['ecs-base'] not given, so not checked");
-        // Seen in testing: a PascalCase example (User.Id), drafted with the ECS profile picking its paths, got
-        // ecs@mappings and dynamic mapping for @timestamp: only an example that composes it leaves fields to it.
+        // A PascalCase example (User.Id), drafted with the ECS profile picking its paths, must not get ecs@mappings and
+        // dynamic mapping for @timestamp: only an example that composes it leaves fields to it.
         assertThat(IndexingHelpers.ecsBase(Map.of("composed_of", List.of("ecs@mappings")))).isTrue();
         assertThat(IndexingHelpers.ecsBase(Map.of("composed_of", List.of("org-base")))).isFalse();
         assertThat(IndexingHelpers.ecsBase(Map.of())).isFalse();
@@ -272,8 +271,8 @@ class TestIndexingHelpers {
                 PlannedField.of("StreamId", "id", "@StreamId")));
     }
 
-    // Seen in eval 142 (2026-12-01): Data read at EventDetail/*/Data, the Network events' a level deeper under
-    // Network/Permit; the plan raised nothing and every Network document left the fields empty.
+    // Data read at EventDetail/*/Data, the Network events' a level deeper under Network/Permit: unless the plan raises
+    // it, every Network document leaves the fields empty.
     @Test
     void aDataEntryTheEventsAlsoHoldWhereTheSourceDoesNotReadIsSaid() {
         final FieldPlan plan = FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(
@@ -310,9 +309,8 @@ class TestIndexingHelpers {
                 + "it reads nothing: end the path with /@Value");
     }
 
-    // Lane 11 (2026-12-02): nested Data (a structured old/new value) is one entry by its whole chain of Data: the
-    // same key in another property's Data is not the same entry, and a source naming a position reads the pooled
-    // one.
+    // Nested Data (a structured old/new value) is one entry by its whole chain of Data: the same key in another
+    // property's Data is not the same entry, and a source naming a position reads the pooled one.
     @Test
     void aNestedDataEntryIsTheWholeChainOfItsData() {
         final String sam = "EventDetail/Update/After/User/Data[@Name='StrongAuthenticationMethod']";

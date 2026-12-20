@@ -35,8 +35,8 @@ class TestProcessingApprovals {
 
     @Test
     void theUserCanGoOnWithAnIndexTemplateOfTheirOwn() {
-        // Seen in testing: the user had committed their template, and the agreement still stopped indexing, however
-        // they said so. They confirm it in a form (the agent's word for it isn't theirs), and it is kept with the
+        // A user who has committed their template must not have the agreement still stop indexing, however they say
+        // so. They confirm it in a form (the agent's word for it isn't theirs), and it is kept with the
         // pipeline.
         final ProcessingWorld w = new ProcessingWorld();
         final PipelineDoc doc = w.pipeline(ProcessingWorld.P1, true, "Indexes Acme.");

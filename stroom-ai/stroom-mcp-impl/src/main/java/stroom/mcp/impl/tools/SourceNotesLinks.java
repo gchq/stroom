@@ -33,12 +33,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/// The hidden link from a build's translation XSLT to its source notes doc ([KeptMapping#SOURCE_NOTES], decided
-/// with the user 2026-11-25): the notes doc's UUID, so the event type catalogue is found from the XSLT wherever
-/// either is moved. Written wherever the tools write a translation's mapping block and the build has source notes,
-/// and again once notes are made or carried into the build after its translation was written. Notes in a build
-/// that are a working copy of promoted notes are linked by the promoted doc's UUID, which promotion writes the copy
-/// back over.
+/// The hidden link from a build's translation XSLT to its source notes doc ([KeptMapping#SOURCE_NOTES]): the notes
+/// doc's UUID, so the event type catalogue is found from the XSLT wherever either is moved. Written wherever the tools
+/// write a translation's mapping block and the build has source notes, and again once notes are made or carried into
+/// the build after its translation was written. Notes in a build that are a working copy of promoted notes are linked
+/// by the promoted doc's UUID, which promotion writes the copy back over.
 final class SourceNotesLinks {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SourceNotesLinks.class);

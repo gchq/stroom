@@ -25,13 +25,13 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// XML fragments (several root elements, no root of their own) read inside a root, as the XMLFragmentParser reads
-/// them inside its text converter's wrapper, with the namespace prefixes the fragments use but never declare
-/// declared on that root. Seen in eval case 138: log4j's XMLLayout writes `<log4j:event>` and never declares
-/// `log4j:` (the reader's wrapper does), so the fragments read in a bare root failed to parse, and the profile, the
-/// survey, the catalogue and the checks read them as key=value text. A prefix the tools can't know the namespace of
-/// is declared with a placeholder namespace ([#UNDECLARED_NAMESPACE] and the prefix), said wherever it is used, for
-/// the source's own to be put in its place.
+/// XML fragments (several root elements, no root of their own) read inside a root, as the XMLFragmentParser reads them
+/// inside its text converter's wrapper, with the namespace prefixes the fragments use but never declare declared on
+/// that root. For example, log4j's XMLLayout writes `<log4j:event>` and never declares `log4j:` (the reader's wrapper
+/// does), so the fragments read in a bare root would fail to parse, and the profile, the survey, the catalogue and the
+/// checks would read them as key=value text. A prefix the tools can't know the namespace of is declared with a
+/// placeholder namespace ([#UNDECLARED_NAMESPACE] and the prefix), said wherever it is used, for the source's own to be
+/// put in its place.
 public final class XmlFragmentWrap {
 
     /// The start of the placeholder namespace an undeclared prefix is read in: the prefix follows it.

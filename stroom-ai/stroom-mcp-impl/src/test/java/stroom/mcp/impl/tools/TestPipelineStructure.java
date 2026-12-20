@@ -83,7 +83,7 @@ class TestPipelineStructure {
     @Test
     void aRegexIsWrittenWithEscapeFindFalseSoStroomTakesItAsWritten() {
         // Stroom's FindReplaceFilter unescapes find with unescapeJava while escapeFind is true (its default):
-        // \x00 became x00 and matched nothing (seen 2026-12-02).
+        // \x00 becomes x00 and matches nothing.
         final ReaderRequest reader = ReaderRequest.listOf(List.of(reader("FindReplaceFilter", Map.of("find",
                 "[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]", "regex", true, "replacement", " "))), "readers").getFirst();
 
@@ -102,8 +102,8 @@ class TestPipelineStructure {
 
     @Test
     void aReplacementHoldingAPrivateUseOrControlCharacterIsRefused() {
-        // The tools' sentinels are printable Control Pictures (2026-12-02): a Private Use Area character (U+E001)
-        // was blanked on its way through Stroom.
+        // The tools' sentinels are printable Control Pictures: a Private Use Area character (U+E001) is blanked on
+        // its way through Stroom.
         for (final String replacement : List.of("\uE001", "\\ue001", "\u0001")) {
             assertThatThrownBy(() -> ReaderRequest.listOf(List.of(reader("FindReplaceFilter", Map.of("find",
                     "\u0000", "replacement", replacement))), "readers"))
@@ -118,7 +118,7 @@ class TestPipelineStructure {
 
     @Test
     void aControlCharacterReplacementIsRefusedAsTheDataSplitterDropsIt() {
-        // Seen 2026-12-04: NUL replaced by US (U+001F) still ran the fields together, as Stroom's Data Splitter
+        // NUL replaced by US (U+001F) still runs the fields together, as Stroom's Data Splitter
         // drops every character below a space but tab and new line before it splits (DS3Reader).
         final Map<String, String> types = Map.of("findReplaceFilter", "FindReplaceFilter");
         for (final String replacement : List.of("\u001f", "\\u001f", "\u0000", "\r", "\\u000d")) {
@@ -269,7 +269,7 @@ class TestPipelineStructure {
 
     @Test
     void onlyAFindReplaceFilterWritingTheSentinelBeforeTheParserIsTheSamplesReader() {
-        // Seen in a SAP onboarding test (2026-12-11): any FindReplaceFilter passed the check, whatever it wrote.
+        // Not any FindReplaceFilter passes the check, whatever it writes.
         final List<Map<String, Object>> needed = StroomInput.readers(List.of(NUL_LINE + "\n" + NUL_LINE));
         final String sentinel = String.valueOf(needed.getFirst().get("replacement"));
         assertThat(sentinel).isEqualTo("\\u2400");

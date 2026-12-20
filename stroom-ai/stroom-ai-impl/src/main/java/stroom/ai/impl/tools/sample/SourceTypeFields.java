@@ -224,8 +224,8 @@ public final class SourceTypeFields {
                 return entry.getKey();
             }
             // Free text inside an object the record holds is a payload the record carries (a mail's body, a chat
-            // message's content), not the record's own message: seen in chat 211, mail and chat bodies profiled as
-            // the audit records' messages ("xml html 82", "94 failed to parse", heartbeat words in 6.5%).
+            // message's content), not the record's own message: otherwise mail and chat bodies are profiled as the
+            // audit records' messages ("xml html 82", "94 failed to parse", heartbeat words in 6.5%).
             if (entry.getKey().indexOf('.') < 0 && text.length() >= FREE_TEXT && ToolText.count(text, " ") >= 5
                 && (longest == null || text.length() > ((String) record.get(longest)).length())) {
                 longest = entry.getKey();

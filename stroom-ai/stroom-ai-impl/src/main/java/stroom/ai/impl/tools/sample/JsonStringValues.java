@@ -29,12 +29,12 @@ import java.util.Set;
 ///
 /// * **Long values.** The parser cuts a string longer than its `stringTruncateLength` (10,000 characters by
 ///   default) at that length and logs a Warning ("String value truncated to length N, original length: M"); its
-///   `maxStringLength` (100,000,000 by default) is a different limit, past which the parser logs an Error. Seen: an
-///   agent that wasn't told set `maxStringLength` to 10,000 and every long body became an Error.
+///   `maxStringLength` (100,000,000 by default) is a different limit, past which the parser logs an Error. An agent
+///   that isn't told may set `maxStringLength` to 10,000, making every long body an Error.
 /// * **NUL characters** (U+0000, escaped in the JSON). The parser decodes the escape into the character itself, which
 ///   XML can't hold, and Stroom's XML writer takes it for its escape switch (its `preventEscapeSwitching` is false
 ///   by default): the text after it is written unescaped, so an `&`, `<` or control character in it makes the
-///   Events stream not well-formed. Seen: mail bodies holding `&nbsp;` and a form feed after a NUL.
+///   Events stream not well-formed. E.g. mail bodies holding `&nbsp;` and a form feed after a NUL.
 public final class JsonStringValues {
 
     /// The JSONParser's default `stringTruncateLength`.

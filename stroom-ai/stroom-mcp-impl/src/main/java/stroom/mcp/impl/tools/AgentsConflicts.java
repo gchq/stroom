@@ -43,12 +43,12 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /// The rules the tools apply themselves from AGENTS docs (`## Fields`, `## Required imports`, `## Component
-/// templates`, `## Documentation`) that differ between the folders of a build's feeds (decided by the user,
-/// 2026-11-25: asked, a conflict at a time; the answer recorded in the build and used). Before, the docs on every
-/// feed's path were merged in order, and the most specific one's rule taken without a word.
+/// templates`, `## Documentation`) that differ between the folders of a build's feeds: asked, a conflict at a time,
+/// the answer recorded in the build and used, rather than the docs on every feed's path merged in order and the most
+/// specific one's rule taken without a word.
 ///
 /// A rule conflicts where two or more feeds' docs give it and their values differ; a rule only some feeds' docs give
-/// is taken as it is, as before.
+/// is taken as it is.
 class AgentsConflicts {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(AgentsConflicts.class);
@@ -271,8 +271,8 @@ class AgentsConflicts {
         }
 
         /// The values to choose between, as [#options], each labelled by its value alone: where each is from is
-        /// shown in the chat before the form ([#detailRows]; decided by the user 2026-12-17: form wording short, the
-        /// detail in the chat before the form).
+        /// shown in the chat before the form ([#detailRows]: form wording short, the detail in the chat before the
+        /// form).
         ///
         /// @param feedOrder The feeds, in order.
         /// @return Each value, by its label, in feed order.

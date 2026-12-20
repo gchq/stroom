@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The hints a failed StroomQL query's error gets for SQL habits Stroom doesn't share, read with Stroom's own
-/// tokeniser (seen with Haiku in eval cases 71 to 73).
+/// tokeniser.
 class TestStroomQlErrorHints {
 
     @Test
@@ -32,7 +32,7 @@ class TestStroomQlErrorHints {
                 .isEqualTo(StroomQlErrorHints.CLAUSE_ORDER);
         assertThat(StroomQlErrorHints.of("from E select UserId limit 5"))
                 .isEqualTo(StroomQlErrorHints.CLAUSE_ORDER);
-        // Every clause but show, as Sonnet wrote where after select in eval case 72.
+        // Every clause but show, as where written after select.
         assertThat(StroomQlErrorHints.of("from E select UserId where Action = Logon"))
                 .isEqualTo(StroomQlErrorHints.CLAUSE_ORDER);
         assertThat(StroomQlErrorHints.of("from E select UserId eval x = 1"))
@@ -59,7 +59,7 @@ class TestStroomQlErrorHints {
 
     @Test
     void aBetweenWithoutAndIsNamed() {
-        // Sonnet wrote between "a,b" in eval cases 72 and 73, and Stroom said only "Expected between and".
+        // between "a,b" alone gets only "Expected between and" from Stroom.
         assertThat(StroomQlErrorHints.of("from E where EventTime between \"2026-01-05T00:00:00Z,2026-01-12T00:00:00Z\" "
                                          + "select UserId"))
                 .isEqualTo(StroomQlErrorHints.BETWEEN_AND);
@@ -73,8 +73,7 @@ class TestStroomQlErrorHints {
 
     @Test
     void aFunctionInSortByOrHavingIsNamed() {
-        // Seen with Haiku and Sonnet in eval case 75: "Syntax exception, expected string" and "Expected field
-        // string" said nothing of why.
+        // "Syntax exception, expected string" and "Expected field string" alone say nothing of why.
         assertThat(StroomQlErrorHints.of("from E group by hr.Department sort by sum(Files) desc "
                                          + "select hr.Department, sum(Files) as Files"))
                 .isEqualTo(StroomQlErrorHints.FIELD_NOT_FUNCTION);
@@ -101,7 +100,7 @@ class TestStroomQlErrorHints {
 
     @Test
     void aJoinLineAfterAnotherClauseIsNamed() {
-        // Seen with Sonnet in eval case 71: "Unexpected token JOIN after WHERE".
+        // "Unexpected token JOIN after WHERE" alone says nothing of why.
         assertThat(StroomQlErrorHints.of("from E where Action = Export join \"HR\" as hr on UserId = hr.Username "
                                          + "select hr.Department"))
                 .isEqualTo(" Join lines go straight after from.");

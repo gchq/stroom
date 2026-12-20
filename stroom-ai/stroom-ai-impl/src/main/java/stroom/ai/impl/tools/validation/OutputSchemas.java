@@ -35,13 +35,13 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
-/// Checks what a pipeline's XSLT writes for the element after it against the schema Stroom holds for its
-/// namespace: records:2 (an IndexingFilter), reference-data:2 (a ReferenceDataFilter) and kafka-records:1 (a
-/// StandardKafkaProducer). Those elements read only the elements they know and pass over the rest, with no error,
-/// so without a schema filter in the pipeline, output in the wrong shape is lost silently (seen in Stroom's own
-/// Indexing template, which has none). A translation's Events are checked ([#checkEvents]) where no schema filter
-/// follows it (a hand-written pipeline may have none, and processing then writes invalid Events as they are), and
-/// by check_events once processed; JSON by the schema filter every Elasticsearch template has.
+/// Checks what a pipeline's XSLT writes for the element after it against the schema Stroom holds for its namespace:
+/// records:2 (an IndexingFilter), reference-data:2 (a ReferenceDataFilter) and kafka-records:1 (a
+/// StandardKafkaProducer). Those elements read only the elements they know and pass over the rest, with no error, so
+/// without a schema filter in the pipeline, output in the wrong shape is lost silently (as with Stroom's own Indexing
+/// template, which has none). A translation's Events are checked ([#checkEvents]) where no schema filter follows it (a
+/// hand-written pipeline may have none, and processing then writes invalid Events as they are), and by check_events
+/// once processed; JSON by the schema filter every Elasticsearch template has.
 public class OutputSchemas {
 
     /// The namespaces checked.

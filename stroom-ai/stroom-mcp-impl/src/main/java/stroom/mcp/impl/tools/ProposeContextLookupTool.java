@@ -240,8 +240,8 @@ class ProposeContextLookupTool extends AbstractBuiltInTool {
         }
         final List<Map<String, Object>> previews = previews(parts, key, outputs);
         result.put("previews", previews);
-        // Stroom AI's chat shows the table itself, right above the form, both in this call (decided by the user
-        // 2026-12-16); elsewhere the first call gives it back, the agent to show it before confirm=true.
+        // Stroom AI's chat shows the table itself, right above the form, both in this call; elsewhere the first call
+        // gives it back, the agent to show it before confirm=true.
         final String table = table(key, previews);
         if (!ShownAgain.shownInChat(call, context.formTitled("Context lookup"), table) && !confirming(call)) {
             result.put("status", NEEDS_SHOWING);

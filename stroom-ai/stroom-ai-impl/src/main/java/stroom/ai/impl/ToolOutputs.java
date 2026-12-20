@@ -68,11 +68,11 @@ public final class ToolOutputs {
     static final int MAX_SHOWN_IN_FULL_CHARS = 64_000;
     /// The field of an MCP server's result that says what it is, e.g. `needs_review`.
     static final String STATUS_FIELD = "status";
-    /// The statuses of results whose content the user must be shown, exactly as it is: a review (e.g. an index
-    /// template in `dev_tools`, records in `show_user`, a layout in `layout`), or a confirmation or approval (its
-    /// `summary` and `details`), before the agent calls the tool again with the result's id; or content to show
-    /// with no id to send back (`needs_showing`, e.g. catalogue_event_types' `table`; seen: a table of ten proposals
-    /// saved to the workspace, and retyped by the agent, shortened and restyled).
+    /// The statuses of results whose content the user must be shown, exactly as it is: a review (e.g. an index template
+    /// in `dev_tools`, records in `show_user`, a layout in `layout`), or a confirmation or approval (its `summary` and
+    /// `details`), before the agent calls the tool again with the result's id; or content to show with no id to send
+    /// back (`needs_showing`, e.g. catalogue_event_types' `table`; otherwise a table of ten proposals saved to the
+    /// workspace is retyped by the agent, shortened and restyled).
     public static final Set<String> SHOWN_TO_USER_STATUSES = Set.of("needs_review", "needs_confirmation",
             "needs_approval", "needs_showing");
     /// The fields of such a result that are for the agent, not to be shown to the user, in the order looked for.
@@ -87,23 +87,22 @@ public final class ToolOutputs {
     /// The most characters of each part of a result that says what to act on ([LargeResults#ACT_ON]) repeated in
     /// its stub, but those given more room ([#LONG_PART_CHARS]).
     static final int MAX_ACT_ON_PART_CHARS = 4_000;
-    /// The most characters of a result's notes repeated in its stub: a draft's notes are the decisions to take
-    /// (seen in chat 184: 13 notes cut after 11 at 4,000 characters, the one offering a System/Name per source type
-    /// among those cut).
+    /// The most characters of a result's notes repeated in its stub: a draft's notes are the decisions to take (at
+    /// 4,000 characters, a draft's 13 notes can be cut after 11, dropping the one offering a System/Name per source
+    /// type).
     static final int MAX_NOTES_CHARS = 8_000;
-    /// The most characters of a `needs_descriptions` round's fields to describe repeated in its stub, and so the
-    /// most a round's fields come to (write_documentation sizes each round to fit, see its `needsDescriptions`; seen
-    /// in chats 184 to 186: 25 fields of 7,000 to 8,000 characters cut at 4,000 eleven times, and 30 reads of the
-    /// rest from the saved result).
+    /// The most characters of a `needs_descriptions` round's fields to describe repeated in its stub, and so the most a
+    /// round's fields come to (write_documentation sizes each round to fit, see its `needsDescriptions`; at 4,000, a
+    /// round of 25 fields of 7,000 to 8,000 characters is cut, and the rest read back from the saved result, call after
+    /// call).
     public static final int MAX_FIELDS_TO_DESCRIBE_CHARS = 8_000;
-    /// The most characters of a catalogue check's typing (`check.typing`, an event type a line) repeated in its
-    /// stub: a typical set of event types, each with what it could type (seen in chats 184 to 186: 7 event types of
-    /// 1,200 to 1,450 characters each, once the schema homes every one has open are said once, cut after the first
-    /// two at 4,000, 29 times).
+    /// The most characters of a catalogue check's typing (`check.typing`, an event type a line) repeated in its stub: a
+    /// typical set of event types, each with what it could type (e.g. 7 event types of 1,200 to 1,450 characters each,
+    /// once the schema homes every one has open are said once, which 4,000 cut after the first two).
     static final int MAX_TYPING_CHARS = 12_000;
-    /// The most characters of a failed verification's checks that didn't pass (verify_index's `failed`, without
-    /// their samples) repeated in its stub: room for a verification's ten checks or so all failing (seen in chat
-    /// 188: ten checks, the failures read from 130 lines of the saved result).
+    /// The most characters of a failed verification's checks that didn't pass (verify_index's `failed`, without their
+    /// samples) repeated in its stub: room for a verification's ten checks or so all failing (otherwise the failures
+    /// are read back from some 130 lines of the saved result).
     static final int MAX_FAILED_CHARS = 8_000;
     /// The parts given more room than [#MAX_ACT_ON_PART_CHARS] in a stub, each with its most characters.
     static final Map<String, Integer> LONG_PART_CHARS = Map.of(
@@ -111,12 +110,11 @@ public final class ToolOutputs {
             "fields", MAX_FIELDS_TO_DESCRIBE_CHARS,
             "check.typing", MAX_TYPING_CHARS,
             "failed", MAX_FAILED_CHARS);
-    /// The most characters of all the parts that say what to act on repeated in a stub: room for a catalogue
-    /// check's problems, unplaced elements (4,000 each), the homes its event types share and their typing
-    /// ([#MAX_TYPING_CHARS]) together, or a draft's notes ([#MAX_NOTES_CHARS]), problems and schema check, as each
-    /// would otherwise be read back from the saved result with a call of its own, which costs the same characters
-    /// and a call more (seen in chat 186: all three of a check's read back, round after round). A result has only
-    /// some of these parts, so most stubs come to far less.
+    /// The most characters of all the parts that say what to act on repeated in a stub: room for a catalogue check's
+    /// problems, unplaced elements (4,000 each), the homes its event types share and their typing ([#MAX_TYPING_CHARS])
+    /// together, or a draft's notes ([#MAX_NOTES_CHARS]), problems and schema check, as each would otherwise be read
+    /// back from the saved result with a call of its own, which costs the same characters and a call more (all three of
+    /// a check's read back, round after round). A result has only some of these parts, so most stubs come to far less.
     static final int MAX_ACT_ON_CHARS = 24_000;
     // Less room than this left for the parts to act on, the rest are only named.
     private static final int FEWEST_ACT_ON_CHARS = 200;
@@ -258,8 +256,8 @@ public final class ToolOutputs {
                 : Optional.empty();
     }
 
-    // The parts of the result that say what to act on, each in full but capped, so that they need not be read
-    // from the workspace (seen in chat 183: 60 workspace calls, most to find a draft's notes and a catalogue
+    // The parts of the result that say what to act on, each in full but capped, so that they need not be read from the
+    // workspace (otherwise a chat can take some 60 workspace calls, most to find a draft's notes and a catalogue
     // check's problems).
     private static String actOn(final JsonNode json, final String path) {
         final List<String> parts = actOnParts(json);
@@ -475,8 +473,8 @@ public final class ToolOutputs {
         return sb.append("\n\n").toString();
     }
 
-    // The result's next call and hint, which the preview may not reach (seen in Ask Stroom AI: a large draft's
-    // next, its last field, was cut from the stub, and the agent asked the user what to do instead of doing it).
+    // The result's next call and hint, which the preview may not reach (a large draft's next, its last field, can be
+    // cut from the stub, and the agent then asks the user what to do instead of doing it).
     private static String nextSteps(final JsonNode json) {
         final JsonNode next = json.get(NEXT_FIELD);
         final JsonNode hint = json.get(HINT_FIELD);
@@ -524,8 +522,8 @@ public final class ToolOutputs {
 
     /// @param json A JSON value.
     /// @return What it holds: an array's length and its first item's keys, or an object's fields, each with what
-    /// it holds (an object's keys, an array's length and its first item's keys). Seen: the agent guessed `.name`
-    /// where the items' key was `field`, and an array's key that wasn't there, a jq call each.
+    /// it holds (an object's keys, an array's length and its first item's keys). Without it, the agent guesses `.name`
+    /// where the items' key is `field`, and an array's key that isn't there, a jq call each.
     public static String shapeOf(final JsonNode json) {
         if (json == null || json.isValueNode()) {
             return "a single " + (json == null
@@ -578,10 +576,10 @@ public final class ToolOutputs {
     // The output read as a JSON object or array, or null if it is something else.
     /// A result as the model is given it in Stroom AI's chat: what the chat shows the user itself replaced by
     /// [#SHOWN_TABLE], the `table` of a `needs_showing` result, and of a `needs_review` one its index template
-    /// (`dev_tools`), `table` or `show_user`. Seen in chats 168 and 169: the agent retyped the table the chat had just
-    /// shown, and said it showed "all 33 kinds" when it showed ten. Seen in testing: told to print an index template
-    /// and call again without waiting, the agent called again, and the form asked the user to confirm a template
-    /// never shown (as in chat 220 a review's table and show_user). Any other result as it is.
+    /// (`dev_tools`), `table` or `show_user`. Otherwise the agent retypes the table the chat has just shown, and says
+    /// it showed "all 33 kinds" when it showed ten; and, told to print an index template (or a review's table and
+    /// show_user) and call again without waiting, it calls again, and the form asks the user to confirm a template
+    /// never shown. Any other result as it is.
     ///
     /// @param output A tool's output, as stored.
     /// @return It for the model.

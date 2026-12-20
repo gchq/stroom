@@ -456,7 +456,7 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
             return ToolResult.text(DocumentAccess.NO_PERMISSION);
         }
         // With new_table, table is the one it is added beside; the new table's own name is taken for it when there is
-        // only one it could be beside. Seen in testing: given the new table's name, the chart was refused.
+        // only one it could be beside, rather than refusing the chart.
         final String tableArg = stringArg(request, TABLE_ARG);
         final boolean namesNewTable = tableArg != null && tableArg.strip().equalsIgnoreCase(newTableName(request));
         final AiTabSearch table = CurrentResultsTool.chooseTable(NullSafe.list(tab.searches()), namesNewTable
@@ -814,8 +814,8 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
                 }
             }
             case DashboardChanges.GROUP -> {
-                // A change's level counts from 1, a column's group from 0. Seen in testing: a column grouped
-                // at level 2 was said to be at level 3.
+                // A change's level counts from 1, a column's group from 0, so a column grouped at level 2
+                // isn't said to be at level 3.
                 if (before != null) {
                     columns.put(before.name(), new TableColumn(before.name(), before.format(),
                             before.expression(), change.level() == null

@@ -39,13 +39,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/// The documented search (decided by the user 2026-12-05): documented event types (`basis: documentation`) the
-/// build's sample has no record of, looked for through the whole feed, newest streams first, a step a call as
-/// survey_feed's `find=` reads (up to [FeedParts#STREAMS_A_CALL] streams, within the call's time, carrying on from the
-/// oldest stream read), each stream read to the survey's depth ([FeedParts]). Every record read is matched, whatever
-/// its source type (the build's scope ignored), read as the build's catalogue reads its records; each type's records
-/// are counted by source type, a few of those in the build's scope located (to join its sample), and the near misses
-/// of its conditions kept ([DocumentedMatches]).
+/// The documented search: documented event types (`basis: documentation`) the build's sample has no record of, looked
+/// for through the whole feed, newest streams first, a step a call as survey_feed's `find=` reads (up to
+/// [FeedParts#STREAMS_A_CALL] streams, within the call's time, carrying on from the oldest stream read), each stream
+/// read to the survey's depth ([FeedParts]). Every record read is matched, whatever its source type (the build's scope
+/// ignored), read as the build's catalogue reads its records; each type's records are counted by source type, a few of
+/// those in the build's scope located (to join its sample), and the near misses of its conditions kept
+/// ([DocumentedMatches]).
 ///
 /// The search's state is JSON, kept with the catalogue's confirmation by the caller: each feed's progress, the totals,
 /// and each type's findings.

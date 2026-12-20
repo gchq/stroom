@@ -112,8 +112,8 @@ class TestProcessingStatusTool {
 
     @Test
     void tasksOfAFeedSinceDeletedStillCount() {
-        // Chat 243: a promotion's tidy-up deleted the test feed after its build filter had finished; the filter
-        // then read as never run, and the agent offered to enable it again.
+        // A promotion's tidy-up can delete the test feed after its build filter has finished; the filter must not then
+        // read as never run, or the agent offers to enable it again.
         Mockito.when(feedAccess.isMissing("TEST")).thenReturn(true);
         Mockito.when(taskService.find(Mockito.any(ExpressionCriteria.class))).thenAnswer(invocation -> {
             final ExpressionCriteria criteria = invocation.getArgument(0);
@@ -143,7 +143,7 @@ class TestProcessingStatusTool {
 
     @Test
     void filtersWithNothingMovingPointToTheDiagnosis() {
-        // Asked for by the user: no progress hands over to explain_processing.
+        // No progress hands over to explain_processing.
         Mockito.when(taskService.find(Mockito.any(ExpressionCriteria.class))).thenReturn(ResultPage.empty());
 
         final Map<String, Object> result = tool.status("p", List.of(done));

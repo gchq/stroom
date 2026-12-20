@@ -55,11 +55,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
-/// `gantt_chart`: draws a workspace table of times as a timeline in the chat, as a ```` ```mermaid ```` `gantt`
-/// block ([GanttCharts]) kept with the result, the agent given only a marker of it ([AiChartMarkers]) to place in
-/// its reply, where the chat draws the block with its own renderer: the agent never retypes it (seen in chat 197:
-/// 46,000 characters, 200 bars, most of the time the answer took). The chat draws only this kind of chart: for any
-/// other the agent offers a dashboard.
+/// `gantt_chart`: draws a workspace table of times as a timeline in the chat, as a ```` ```mermaid ```` `gantt` block
+/// ([GanttCharts]) kept with the result, the agent given only a marker of it ([AiChartMarkers]) to place in its reply,
+/// where the chat draws the block with its own renderer: the agent never retypes it (a block can run to 46,000
+/// characters, 200 bars, most of the time an answer takes). The chat draws only this kind of chart: for any other the
+/// agent offers a dashboard.
 public class GanttChartTool extends AbstractWorkspaceTool {
 
     public static final String NAME = "gantt_chart";
@@ -79,12 +79,12 @@ public class GanttChartTool extends AbstractWorkspaceTool {
     static final String EVENTS_COLUMN = "events";
     /// The column of what kind of span a row of a level is (e.g. `theme`), which the chat can colour it by.
     static final String KIND_COLUMN = "kind";
-    /// The column naming the theme a row of a level is part of (as a timeline's levels table has it): the rows of
-    /// one theme (its pieces, a bar a day or between long gaps, each labelled by its own children) are kept as one
-    /// label, or shown as Other together, and share a colour (decided by the user 2026-11-29).
+    /// The column naming the theme a row of a level is part of (as a timeline's levels table has it): the rows of one
+    /// theme (its pieces, a bar a day or between long gaps, each labelled by its own children) are kept as one label,
+    /// or shown as Other together, and share a colour.
     static final String SERIES_COLUMN = "theme_label";
     /// The column of what was done in a row of a level (as a timeline's levels table has it, e.g. `View`), which the
-    /// chat can colour it by (decided by the user 2026-11-29).
+    /// chat can colour it by.
     static final String ACTION_COLUMN = "action";
     /// The column of how many minutes of a row's time were active (e.g. a timeline's activity, from its first span
     /// to its last), shown with its length when its bar is pointed at.
@@ -294,8 +294,7 @@ public class GanttChartTool extends AbstractWorkspaceTool {
     /// @param mermaid A chart's block, as [GanttCharts#write] writes it.
     /// @param path    The table it was drawn from.
     /// @return It naming the table (`%% table <path>`, after its axis format), for the chat to list a bar's events
-    /// from the events table beside it (chat 197, 2026-11-29); as it was where the path holds a character the
-    /// block can't.
+    /// from the events table beside it; as it was where the path holds a character the block can't.
     static String withTable(final String mermaid, final WorkspacePath path) {
         final String text = path.path();
         final boolean writable = text.chars().noneMatch(c -> c < ' '

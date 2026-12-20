@@ -278,8 +278,7 @@ class CompareOutputsTool extends AbstractBuiltInTool {
                 stopped = true;
                 break;
             }
-            // Exactly the located events' records, wherever they are (asked for by the user: a fix proven on what
-            // a search found).
+            // Exactly the located events' records, wherever they are (so a fix is proven on what a search found).
             final long raw = ((Number) loc.get("raw")).longValue();
             final StepLocation where = new StepLocation(raw, ((Number) loc.get("part")).longValue(),
                     ((Number) loc.get("record")).longValue());

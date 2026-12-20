@@ -62,24 +62,24 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/// The tidy-up at promotion (decided by the user, 2026-11-17: on by default, the user can untick it in the approval
-/// or pass `tidy_up=false`): what the build made only to test with goes once the build is promoted. Each of the
-/// build's test feeds has its streams marked deleted, as Stroom's Data screen deletes them (logically: data retention
-/// purges them later; nothing is deleted physically), each of its Lucene test indexes has its shards deleted, as the
-/// Index Shards screen deletes them, and then the test documents themselves are deleted: the test feeds, the test
-/// index docs (an Elastic Index doc's index on the cluster is never touched) and the verification dashboards made on
-/// them. Strictly in that order, each step only after the one before it succeeded for that item; a failure is said
-/// and that item's later steps skipped, the others carry on.
+/// The tidy-up at promotion (on by default, the user can untick it in the approval or pass `tidy_up=false`): what the
+/// build made only to test with goes once the build is promoted. Each of the build's test feeds has its streams marked
+/// deleted, as Stroom's Data screen deletes them (logically: data retention purges them later; nothing is deleted
+/// physically), each of its Lucene test indexes has its shards deleted, as the Index Shards screen deletes them, and
+/// then the test documents themselves are deleted: the test feeds, the test index docs (an Elastic Index doc's index on
+/// the cluster is never touched) and the verification dashboards made on them. Strictly in that order, each step only
+/// after the one before it succeeded for that item; a failure is said and that item's later steps skipped, the others
+/// carry on.
 ///
 /// Only what the build's record or workspace proves the build made is tidied: a feed or index in the build's own
-/// workspace folder, made by the tools, that the record (or the tools' own name for a test feed, `-MCP-TEST`) says is
-/// a test feed or test index, and that nothing outside the build reads or uses (a pipeline's processor filter, a
-/// pipeline or dashboard naming it). Never a promoted document, a production feed or its streams, a feed the build
-/// works from, the survey doc or the build's record. What uses it is checked twice: before the promotion, where a
-/// document the promotion moves to production (a dashboard, say) is said to use it up front, and again once the build
-/// is promoted, before anything is tidied (found in review, 2026-11-18: a promoted dashboard querying the test index,
-/// or a promoted document naming the test feed in a property the promotion doesn't rewrite, was in the build at the
-/// first check, and production then used what was deleted).
+/// workspace folder, made by the tools, that the record (or the tools' own name for a test feed, `-MCP-TEST`) says is a
+/// test feed or test index, and that nothing outside the build reads or uses (a pipeline's processor filter, a pipeline
+/// or dashboard naming it). Never a promoted document, a production feed or its streams, a feed the build works from,
+/// the survey doc or the build's record. What uses it is checked twice: before the promotion, where a document the
+/// promotion moves to production (a dashboard, say) is said to use it up front, and again once the build is promoted,
+/// before anything is tidied (a promoted dashboard querying the test index, or a promoted document naming the test feed
+/// in a property the promotion doesn't rewrite, can be in the build at the first check, and production would then use
+/// what was deleted).
 class PromotionTidyUp {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PromotionTidyUp.class);
@@ -147,8 +147,8 @@ class PromotionTidyUp {
     }
 
     /// As [#testDocs(String, List, Map)], with the build's documents nothing promoted uses ([PromotionUses]): a Lucene
-    /// index doc among them is one the agent made to test with (its name marks it so), a test index too. Seen in an
-    /// eval (case 61): an agent's own test indexes, and the verification dashboards on them, were promoted.
+    /// index doc among them is one the agent made to test with (its name marks it so), a test index too, so an agent's
+    /// own test indexes, and the verification dashboards on them, aren't promoted.
     ///
     /// @param build       The build.
     /// @param docs        Its documents, as the plan lists them.
@@ -291,10 +291,10 @@ class PromotionTidyUp {
     /// @param plan     The promotion's plan.
     /// @param testDocs The build's test documents ([#testDocs]).
     /// @param tidy     The tidy-up.
-    /// @param counted  True for each item with its streams' count and size, or its shards' count, as of now (shown
-    ///                 to the user); false for each by what it is and what is done to it only, which the approval is
-    ///                 bound to (found in review, 2026-11-18: bound to the counts, a test feed still being written to
-    ///                 changed the review on every call, and the promotion was never approved).
+    /// @param counted  True for each item with its streams' count and size, or its shards' count, as of now (shown to
+    ///                 the user); false for each by what it is and what is done to it only, which the approval is bound
+    ///                 to (bound to the counts, a test feed still being written to would change the review on every
+    ///                 call, and the promotion would never be approved).
     /// @return The note, or empty when there is nothing to say.
     static String layoutNote(final List<PromotionLayout.Step> plan,
                              final Set<String> testDocs,
@@ -538,9 +538,9 @@ class PromotionTidyUp {
 
     /// Whether a processor filter still reads what it names: a filter selecting streams by id with no Feed term of its
     /// own (a build's sample filter) reads only those streams, so it reads none once every one of them is deleted.
-    /// Seen in an eval (case 61): an earlier build's sample filter, left on its indexing pipeline when that build was
-    /// promoted, selected a stream of the earlier build's test feed, deleted by its tidy-up; a later build's test
-    /// feed, named the same, was then said to be read by the production pipeline and never tidied up.
+    /// Otherwise an earlier build's sample filter, left on its indexing pipeline when that build was promoted and
+    /// selecting a stream of the earlier build's test feed deleted by its tidy-up, would make a later build's test
+    /// feed, named the same, read by the production pipeline and never tidied up.
     ///
     /// @param filter A processor filter.
     /// @return False only for a filter by stream id whose streams are all deleted (or gone).

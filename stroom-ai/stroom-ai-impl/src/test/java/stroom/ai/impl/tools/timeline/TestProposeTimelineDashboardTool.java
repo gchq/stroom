@@ -191,8 +191,7 @@ class TestProposeTimelineDashboardTool {
 
         assertThat(result.text()).contains("the user didn't choose a folder");
         assertThat(result.userActions()).isEmpty();
-        // No folder to suggest: the box says what it is for alone, no invented folder (decided by the user
-        // 2026-12-18).
+        // No folder to suggest: the box says what it is for alone, no invented folder.
         assertThat((Map<String, Object>) ((Map<String, Object>) asked.getFirst().get("properties")).get("folder"))
                 .doesNotContainKey("default")
                 .containsEntry("x-stroom-placeholder", "The folder the timeline goes in");
@@ -357,8 +356,8 @@ class TestProposeTimelineDashboardTool {
 
     @Test
     void theLevelsAreLanedAsTheChatsChartIsAWeekARowPastSevenDays() {
-        // Decided by the user 2026-11-29: the dashboard's levels follow the chat's chart, a lane a day up to 7 days,
-        // a lane a week past that, one lane where the lanes are combined.
+        // The dashboard's levels follow the chat's chart, a lane a day up to 7 days, a lane a week past that, one lane
+        // where the lanes are combined.
         levelsTimeline("2026-11-01T00:00:00Z", null);
 
         final ToolResult result = run(Map.of("entity", "jsmith", "table", "levels", "folder", FOLDER_PATH));
@@ -396,7 +395,7 @@ class TestProposeTimelineDashboardTool {
 
     @Test
     void theLevelsDetailIsAskedTasksRecommendedAndTheDataConnectionHoldsTheLevelsDownToIt() {
-        // Decided by the user 2026-11-30: the detail is fixed once the dashboard is built.
+        // The detail is fixed once the dashboard is built.
         levelsOfThree();
 
         final ToolResult result = run(Map.of("entity", "jsmith", "table", "levels", "folder", FOLDER_PATH),

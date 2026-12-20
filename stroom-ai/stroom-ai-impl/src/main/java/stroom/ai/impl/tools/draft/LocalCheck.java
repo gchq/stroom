@@ -202,9 +202,9 @@ public final class LocalCheck {
         return withHeldFields(records, List.of(), xmlFields);
     }
 
-    /// Records with the fields their json_fields and xml_fields hold added, each held value parsed once into the
-    /// tree a record of its kind reads to (decided by the user 2026-12-01), to a fixed point: JSON held in JSON held
-    /// in XML and so on, each held field read once the one holding it is.
+    /// Records with the fields their json_fields and xml_fields hold added, each held value parsed once into the tree a
+    /// record of its kind reads to, to a fixed point: JSON held in JSON held in XML and so on, each held field read
+    /// once the one holding it is.
     ///
     /// * JSON: its keys as `<field>.<key>`, valued as a JSON record's own are (numbers as written, an array a list,
     ///   a repeated key every value); JSON encoded twice read again, as the XSLT's mcp:json-to-xml reads it.
@@ -612,9 +612,9 @@ public final class LocalCheck {
     }
 
     // A field's value in a record of a pool (the records, or for_each items): the record's own; else, for a path into
-    // XML a field holds (`soap//CorrelationId`, the XML an extraction gives, a predicate quoted the other way) or a
-    // key of JSON one holds (an XML record's element holding JSON, `Body/Prefs.channel`), as the conditions read it,
-    // the record's extracted values given: one reader for values and conditions (2026-12-01).
+    // XML a field holds (`soap//CorrelationId`, the XML an extraction gives, a predicate quoted the other way) or a key
+    // of JSON one holds (an XML record's element holding JSON, `Body/Prefs.channel`), as the conditions read it, the
+    // record's extracted values given: one reader for values and conditions.
     private static String heldValueOf(final CheckedRecords checked, final List<Object> pool, final int n,
                                       final String field) {
         final Object record = pool.get(n);
@@ -866,8 +866,8 @@ public final class LocalCheck {
         return derived;
     }
 
-    /// The rules with conditions that none of the sample's records reach. Seen in testing: a sample of mostly one
-    /// kind of event checked clean, and the rules it never reached failed only in processing.
+    /// The rules with conditions that none of the sample's records reach, as a sample of mostly one kind of event can
+    /// check clean while the rules it never reaches fail only in processing.
     ///
     /// @param mapping The mapping.
     /// @param records The sample's records.
@@ -1099,7 +1099,7 @@ public final class LocalCheck {
     }
 
     /// A TypeId read from one field for every rule that, in the sample, is the same for records of different
-    /// rules: events of different kinds share it. Seen: TypeId the SecretServer category ('User') for logons,
+    /// rules: events of different kinds share it, e.g. TypeId the SecretServer category ('User') for logons,
     /// logoffs and role changes alike. Told from the sample, not the mapping's shape: a TypeId field whose values
     /// already differ per kind (a firewall's action, FortiGate's logid) is fine though the rules test other fields
     /// as well. A TypeId joining fields (join) is told the same way, from its joined values.
@@ -1167,8 +1167,8 @@ public final class LocalCheck {
         if (examples.isEmpty()) {
             return List.of();
         }
-        // A problem, not a warning (seen in testing, as a warning: two runs that left TypeId the category alone,
-        // 'User' for logons, logoffs and lockouts, the warning one among many).
+        // A problem, not a warning (as a warning, TypeId left the category alone, e.g. 'User' for logons, logoffs and
+        // lockouts, is one among many).
         return List.of("EventDetail/TypeId reads " + (typeId.join() == null
                 ? "'" + typeId.field() + "'"
                 : "join " + ToolText.list(typeId.join())) + ", which in the sample is the same for events of different "
@@ -1183,8 +1183,8 @@ public final class LocalCheck {
 
     /// Required elements a rule writes only when their inputs have a value, whose inputs are empty in sample records
     /// the rule takes: those events fail the schema, which reports the element written after the one left out
-    /// (seen: "Invalid content was found starting with element '{Data}'. One of '{Command}' is expected", read as
-    /// Data put in the wrong place, two rounds of stepping before the Command entry was given a default). Only
+    /// (e.g. "Invalid content was found starting with element '{Data}'. One of '{Command}' is expected", easily read
+    /// as Data put in the wrong place, costing rounds of stepping before the Command entry is given a default). Only
     /// entries read from fields are counted (an xpath's value, or a stream meta header's, isn't known here).
     ///
     /// @param mapping         The mapping.
@@ -1222,10 +1222,10 @@ public final class LocalCheck {
         return out;
     }
 
-    // EventTime left empty, said once for every rule leaving it so, loudly (decided by the user 2026-12-11, from a
-    // colleague's SAP onboarding test: never filled in silently; time_fallback stays for times that don't parse):
-    // how many records, which rules, the fields of those records whose values look like a date or time (as the
-    // profile reads one, TimePatterns), and that the stream's received or created time is the user's choice only.
+    // EventTime left empty, said once for every rule leaving it so, loudly (never filled in silently; time_fallback
+    // stays for times that don't parse): how many records, which rules, the fields of those records whose values look
+    // like a date or time (as the profile reads one, TimePatterns), and that the stream's received or created time is
+    // the user's choice only.
     private static Optional<String> timeLeftEmpty(final CheckedRecords checked, final List<RequiredCount> counts) {
         final List<RequiredCount> empty = counts.stream()
                 .filter(count -> isTimePath(count.path()) && count.empty() > 0)
@@ -1310,11 +1310,11 @@ public final class LocalCheck {
                 .toList();
     }
 
-    /// The required elements written only when their inputs have a value that every sample record of their rule
-    /// fills, by rule: the warning that they may be left out says nothing more once the sample has been counted
-    /// (seen in chat 185: kept beside a check that found none empty, the agent asked the user about them all and put
-    /// 'Unknown' in each). Only entries read from fields are counted, as in [#requiredLeftEmpty(CheckedRecords, Map)],
-    /// and only rules that took a sample record.
+    /// The required elements written only when their inputs have a value that every sample record of their rule fills,
+    /// by rule: the warning that they may be left out says nothing more once the sample has been counted (otherwise,
+    /// kept beside a check that found none empty, the agent asks the user about them all and puts 'Unknown' in each).
+    /// Only entries read from fields are counted, as in [#requiredLeftEmpty(CheckedRecords, Map)], and only rules that
+    /// took a sample record.
     ///
     /// @param checked         The sample's records, as the mapping reads them.
     /// @param requiredOnInput Each rule's required elements written only when their inputs have a value, by rule.
@@ -1387,7 +1387,7 @@ public final class LocalCheck {
                     taken++;
                     final Object record = records.get(n);
                     final Map<String, String> values = extracted.get(n);
-                    // A value the mapping's nil_values leaves out is empty too (seen: '-' counted as a value).
+                    // A value the mapping's nil_values leaves out is empty too (e.g. '-' is not counted as a value).
                     if (fields.stream().allMatch(field -> {
                         final String value = derived.contains(field)
                                 ? (values == null
@@ -1407,10 +1407,10 @@ public final class LocalCheck {
         return out;
     }
 
-    /// Data entries reading fields that none of the sample records their rule takes holds: Data the kind doesn't
-    /// carry, which the documentation then lists as "(not in the sample)". A warning, as the sample may lack them
-    /// while other records have them. Seen in testing: a SecretServer launch rule's rpc_account, target and
-    /// duration_ms, in none of its records.
+    /// Data entries reading fields that none of the sample records their rule takes holds: Data the kind doesn't carry,
+    /// which the documentation then lists as "(not in the sample)". A warning, as the sample may lack them while other
+    /// records have them, e.g. a SecretServer launch rule's rpc_account, target and duration_ms, in none of its
+    /// records.
     ///
     /// @param mapping The mapping.
     /// @param records The sample's records.
@@ -1470,9 +1470,8 @@ public final class LocalCheck {
                 }
             }
             if (!unheld.isEmpty()) {
-                // Chat 194: said with no word of which records hold the field, while step_sample said it was in 59
-                // records no rule reads, the agent took the two for a contradiction: the rules whose records hold it
-                // are named.
+                // Said with which records hold the field: otherwise, with step_sample saying it is in 59 records no
+                // rule reads, the agent takes the two for a contradiction. The rules whose records hold it are named.
                 out.add("[" + rule.name() + "] Data " + String.join(", ", unheld) + " read" + (unheld.size() == 1
                         ? "s a field"
                         : " fields") + " none of the " + taken.size() + " sample records this rule takes holds"
@@ -1509,8 +1508,8 @@ public final class LocalCheck {
     }
 
     /// Value maps none of whose keys is a value the sample records give them: every record gets the default (or
-    /// nothing). Seen in testing: iptables' `PROTO=TCP` mapped by protocol number (6, 17, 1), so every dropped
-    /// packet's TransportProtocol was Other, and no check said so.
+    /// nothing), e.g. iptables' `PROTO=TCP` mapped by protocol number (6, 17, 1), so every dropped packet's
+    /// TransportProtocol is Other, which no other check says.
     ///
     /// @param mapping The mapping.
     /// @param records The sample records, as the mapping reads them.
@@ -1595,8 +1594,8 @@ public final class LocalCheck {
     }
 
     /// Fields mapped as they are into a user's Id whose sample values are domain-qualified (`DOMAIN\\user`,
-    /// `user@domain`): an Id is usually the account name alone, which `strip_domain` gives (seen in eval cases 35,
-    /// 36 and 43, with nothing said: the domain kept in every Id).
+    /// `user@domain`): an Id is usually the account name alone, which `strip_domain` gives (otherwise the domain is
+    /// kept in every Id, with nothing said).
     ///
     /// @param mapping The mapping.
     /// @param records The sample's records.
@@ -1627,10 +1626,10 @@ public final class LocalCheck {
     }
 
     /// The fields mapped as they are into users' Ids whose sample values are domain-qualified (`DOMAIN\\user`,
-    /// `user@domain`), read from the record or from what the mapping's extractions give it (seen: SecretServer's
-    /// `By User`, read from its message's key/value pairs, never checked, and the domain kept in every Id). The Ids
-    /// are those of the schema's users (User, RunAs, Approver, Requestor, wherever they are: Send/Destination/User,
-    /// say), not an email's addressees (From, To, Cc, Bcc), whose Ids are email addresses.
+    /// `user@domain`), read from the record or from what the mapping's extractions give it (e.g. SecretServer's
+    /// `By User`, read from its message's key/value pairs, would otherwise go unchecked, the domain kept in every
+    /// Id). The Ids are those of the schema's users (User, RunAs, Approver, Requestor, wherever they are:
+    /// Send/Destination/User, say), not an email's addressees (From, To, Cc, Bcc), whose Ids are email addresses.
     ///
     /// @param mapping The mapping.
     /// @param records The sample's records.
@@ -1702,9 +1701,9 @@ public final class LocalCheck {
                 : List.of(field.substring(0, at), field.substring(at + ITEM_KEY.length()));
     }
 
-    // The users' Ids a group writes from a key of each item of a JSON array (chat 211: a team's members' UPN and a
-    // meeting's attendees' UPN stayed whole, as only the record's own fields were looked at, while the user had chosen
-    // to split the domain off the others): each named by [#itemField], with the Id paths it goes into.
+    // The users' Ids a group writes from a key of each item of a JSON array (e.g. a team's members' UPN and a meeting's
+    // attendees' UPN, which would otherwise stay whole, as only the record's own fields were looked at, while the user
+    // had chosen to split the domain off the others): each named by [#itemField], with the Id paths it goes into.
     private static void groupItemIds(final TranslationMapping mapping,
                                      final FieldValues values,
                                      final EventSchema schema,
@@ -1748,9 +1747,9 @@ public final class LocalCheck {
         }
     }
 
-    // A repeat entry's values one by one, a JSON array's text read as its values (seen, chat 183: recipients held
-    // in an array, read whole as its text, so two recipients were never found as domain-qualified); any other
-    // entry's values as they are.
+    // A repeat entry's values one by one, a JSON array's text read as its values (otherwise recipients held in an array
+    // are read whole as its text, so two recipients are never found as domain-qualified); any other entry's values as
+    // they are.
     private static List<String> eachValue(final FieldMapping entry, final List<String> values) {
         if (!entry.repeat()) {
             return values;
@@ -1780,10 +1779,10 @@ public final class LocalCheck {
     }
 
     /// Values the sample's records hold in the fields the mapping writes, that look like stand-ins for none (`-`,
-    /// `N/A`, ...; see [Placeholders]), for the user to say whether to leave them out. Asked for by the user (seen:
-    /// W3C logs' `-` for a missing address went on into an Elasticsearch ip field). A value that only misfits its
-    /// field's other values is asked only where the schema would refuse it: in a field every entry writes into a
-    /// string element without a pattern or a list of values, or into a Data element's Value, it is data.
+    /// `N/A`, ...; see [Placeholders]), for the user to say whether to leave them out (e.g. W3C logs' `-` for a missing
+    /// address would otherwise go on into an Elasticsearch ip field). A value that only misfits its field's other
+    /// values is asked only where the schema would refuse it: in a field every entry writes into a string element
+    /// without a pattern or a list of values, or into a Data element's Value, it is data.
     ///
     /// @param mapping The mapping.
     /// @param records The sample's records.
@@ -1871,10 +1870,10 @@ public final class LocalCheck {
         return USER_TYPE.equals(schema.typeName(user.decl())) && !EMAIL_USERS.contains(user.name());
     }
 
-    /// Fields mapped as they are into an element whose schema type has a pattern (an address, a port, a MAC),
-    /// whose sample values don't fit it: Stroom's schema check refuses such events. Seen in eval case 40:
-    /// CloudTrail's sourceIPAddress is an AWS service's name for calls a service made, and the step failed on
-    /// 'cloudformation.amazonaws.com' in EventSource/Client/IPAddress, which nothing had checked before.
+    /// Fields mapped as they are into an element whose schema type has a pattern (an address, a port, a MAC), whose
+    /// sample values don't fit it: Stroom's schema check refuses such events. For example, CloudTrail's sourceIPAddress
+    /// is an AWS service's name for calls a service made, and the step fails on 'cloudformation.amazonaws.com' in
+    /// EventSource/Client/IPAddress unless it is checked first.
     ///
     /// @param mapping The mapping.
     /// @param records The sample's records.
@@ -1894,8 +1893,8 @@ public final class LocalCheck {
     public static List<String> checkSchemaValues(final CheckedRecords checked, final EventSchema schema) {
         final TranslationMapping mapping = checked.mapping();
         final List<String> out = new ArrayList<>();
-        // Read from the record or from what the mapping's extractions give it (seen: SecretServer's fields, read
-        // from its message's key/value pairs, never checked when the record's own fields alone were read).
+        // Read from the record or from what the mapping's extractions give it (e.g. SecretServer's fields, read
+        // from its message's key/value pairs, go unchecked when the record's own fields alone are read).
         final FieldValues fieldValues = new FieldValues(checked);
         final Set<String> nil = new HashSet<>(mapping.nilValues() == null
                 ? List.of()
@@ -1941,8 +1940,8 @@ public final class LocalCheck {
         return out;
     }
 
-    // An IP address element given addresses with ports, every one: the extract that splits them into the address
-    // and the port, and where each goes (eval case 136, Haiku 2026-12-01: told only to map the values that fit).
+    // An IP address element given addresses with ports, every one: the extract that splits them into the address and
+    // the port, and where each goes (not only told to map the values that fit).
     private static Optional<String> addressPortSplit(final EventSchema schema,
                                                      final FieldMapping entry,
                                                      final List<String> values) {
@@ -2286,8 +2285,8 @@ public final class LocalCheck {
                         ? "sample items"
                         : "sample records";
                 if (seen.contains(name)) {
-                    // The sample has the field, empty (null) in every record: not a slip to correct (seen: "did you
-                    // mean ['AppAccessContext.IssuedAtTime']" said of that very field), its element left out.
+                    // The sample has the field, empty (null) in every record: not a slip to correct (else "did
+                    // you mean ['AppAccessContext.IssuedAtTime']" is said of that very field), its element left out.
                     warnings.add("field '" + name + "' (used for " + used.getFirst() + (used.size() > 1
                             ? " and more"
                             : "") + ") is empty in all " + pool.size() + " " + what + ": its element is left out "
@@ -2361,8 +2360,8 @@ public final class LocalCheck {
         }
 
         // Two fields reading one node of the sample by different paths (`payload//User` and `payload/Root/User`, a
-        // predicate and a position), both written: one value written twice (decided by the user 2026-12-01), as
-        // WrittenTwice says of one field written twice.
+        // predicate and a position), both written: one value written twice, as WrittenTwice says of one field written
+        // twice.
         private void checkSameNodes() {
             final Set<String> read = new LinkedHashSet<>();
             mapping.allEntries().stream().map(FieldMapping::field).filter(LocalCheck::hasText).forEach(read::add);
@@ -2389,10 +2388,10 @@ public final class LocalCheck {
             }
         }
 
-        // The text a field's pairs leave unread (decided 2026-12-01, root cause B: no check said what they left, so
-        // a run-on value cut at its first space, or a trace's prose, was in no event): for each text a pairs entry
-        // reads and not written whole (the generator warns of that), what none of its extractions read (the pairs
-        // whose keys an entry lists, and each regex's match), the separators and brackets between pairs aside.
+        // The text a field's pairs leave unread (otherwise a run-on value cut at its first space, or a trace's prose,
+        // is in no event): for each text a pairs entry reads and not written whole (the generator warns of that), what
+        // none of its extractions read (the pairs whose keys an entry lists, and each regex's match), the separators
+        // and brackets between pairs aside.
         private void checkLeftOver() {
             final Set<String> written = new HashSet<>();
             mapping.allEntries().stream().map(FieldMapping::field).filter(LocalCheck::hasText).forEach(written::add);
@@ -2455,7 +2454,7 @@ public final class LocalCheck {
                 if (pattern == null) {
                     continue;
                 }
-                // Through the guard (seen 2026-12-08: regexes over sample values ran deaf to the chat's Stop).
+                // Through the guard (so regexes over sample values heed the chat's Stop).
                 final Matcher matcher = SafePattern.matcher(pattern, text);
                 if (matcher.find()) {
                     covered.set(matcher.start(), matcher.end());
@@ -2553,10 +2552,10 @@ public final class LocalCheck {
         }
 
         // An entry (not a group) reading a field whose values are items with fields of their own (objects): each item
-        // would be written as its fields' text run together. Seen in chat 183: an array of {Name, Value} written to
-        // Configuration/Name as "NameFW to personal". A warning: the catalogue's check refuses such a placement. A
-        // Data entry too (decided by the user 2026-12-20: a sent mail's attachments written as one Data,
-        // "export.csvtext/csv519920"), its fields better a Data each.
+        // would be written as its fields' text run together, e.g. an array of {Name, Value} written to
+        // Configuration/Name as "NameFW to personal". A warning: the catalogue's check refuses such a placement. A Data
+        // entry too (e.g. a sent mail's attachments written as one Data, "export.csvtext/csv519920"), its fields better
+        // a Data each.
         private void checkItemFields() {
             for (final FieldMapping entry : mapping.allEntries()) {
                 if (entry.group() != null) {
@@ -2591,10 +2590,10 @@ public final class LocalCheck {
                    + "\"Data\", \"data_name\": \"" + first + "\", \"field\": \"" + first + "\"}, ...]}";
         }
 
-        // A group over a record's array whose field reads the item whole (item: true) where the items are objects
-        // with fields of their own: each is written as its fields' text run together. Seen in chat 184:
-        // {path: 'Configuration', for_each: {array: 'event.Parameters'}, fields: [{path: 'Name', item: true}]}
-        // wrote each {Name, Value} item to Configuration/Name as "NameFW to personal".
+        // A group over a record's array whose field reads the item whole (item: true) where the items are objects with
+        // fields of their own: each is written as its fields' text run together, e.g. {path: 'Configuration', for_each:
+        // {array: 'event.Parameters'}, fields: [{path: 'Name', item: true}]} writing each {Name, Value} item to
+        // Configuration/Name as "NameFW to personal".
         private void checkGroupItems(final FieldMapping entry) {
             final ItemSource source = entry.group().forEach();
             if (source == null || !hasText(source.array()) || source.item() != null
@@ -2649,8 +2648,8 @@ public final class LocalCheck {
                     : List.of();
         }
 
-        // A time whose zone a field gives (asked for by the user): the sample's zones Stroom wouldn't read, mapped
-        // and normalised, are named, as Stroom would read each such record's time as UTC with only a warning.
+        // A time whose zone a field gives: the sample's zones Stroom wouldn't read, mapped and normalised, are named,
+        // as Stroom would read each such record's time as UTC with only a warning.
         private void checkZoneSources() {
             for (final FieldMapping entry : mapping.allEntries()) {
                 final ZoneSource source = entry.zoneSource();
@@ -2724,8 +2723,7 @@ public final class LocalCheck {
                     .filter(k -> !k.equals(mapping.forEach()))
                     .filter(k -> !derived.contains(k) && !suggested.contains(k) && !MappingFacts.readsInput(mapping, k))
                     .filter(k -> !(xml && readWords.containsAll(ToolText.findall(WORD, k))))
-                    // Left out on purpose: not read by nothing (seen in eval case 105 on Haiku, src_ip listed in
-                    // ignored_fields and still warned of).
+                    // Left out on purpose: not read by nothing (e.g. src_ip listed in ignored_fields is not warned of).
                     .filter(k -> !mapping.ignoredFields().contains(k))
                     // An XML node blank in every record (an empty element): nothing to read.
                     .filter(k -> populated.contains(k) || !readsXml(k))

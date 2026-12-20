@@ -66,7 +66,7 @@ class TestSampleTexts {
 
     @Test
     void samplesCutUpByTheToolCallAreExplained() {
-        // Gemma 4 on vLLM, onboarding a CSV: the file's text cut at ':' and ',' into an object, inside a list.
+        // A model onboarding a CSV may send the file's text cut at ':' and ',' into an object, inside a list.
         final Map<String, Object> broken = new LinkedHashMap<>();
         broken.put("\"sample_firewall_logs_20.csv\"", "\"timestamp");
         broken.put("device,event_type,severity,src_ip\\n2026-10-01T09", "00:12+10:00");
@@ -97,7 +97,7 @@ class TestSampleTexts {
         expected.put("sample 2", FORTIOS);
 
         assertThat(SampleTexts.asNamedSamples(List.of(named("fw.log", FORTIOS), FORTIOS), null)).isEqualTo(expected);
-        // Decided with the user (2026-11-30): refused with what to send instead, never repaired.
+        // Refused with what to send instead, never repaired.
         assertThatThrownBy(() -> SampleTexts.asNamedSamples(List.of("a,b\\n1,2\\n3,4"), null))
                 .isInstanceOf(ToolRefusal.class)
                 .hasMessage("sample 1 looks escaped twice: it is one line whose 2 literal \\n escapes read as line "
@@ -112,8 +112,8 @@ class TestSampleTexts {
 
     @Test
     void aFileAReaderCutShortIsNotSampleData() {
-        // Seen: VS Code's read_file cut 755 KB one-line JSON files at 2,000 characters; the agent closed each array
-        // after three records, completing the cut one with values it made up, and uploaded that as the sample.
+        // A client's read_file may cut 755 KB one-line JSON files at 2,000 characters; the agent then closes each array
+        // after three records, completing the cut one with values it made up, and uploads that as the sample.
         final String cut = "[{\"a\": \"1\"}, {\"b\": \"2 x=1 [... truncated at 2000 characters]";
 
         assertThat(SampleTexts.whyNotData(cut, "sample")).contains("holds a file reader's cut ('[... truncated')");
@@ -142,8 +142,8 @@ class TestSampleTexts {
 
     @Test
     void aJsonLineHoldingAnEscapedStackTraceIsLeftAsItIs() {
-        // Seen in user testing (2026-11-30): a JSON-lines export whose record held JSON text with an escaped stack
-        // trace, one record to a part; its quotes were unescaped with its newlines, and the line no longer parsed.
+        // A JSON-lines export whose record held JSON text with an escaped stack trace, one record to a part; its quotes
+        // must not be unescaped with its newlines, or the line no longer parses.
         assertThat(SampleTexts.asNamedSamples(List.of(ESCAPED_STACK), null)).isEqualTo(Map.of("sample 1",
                 ESCAPED_STACK));
         // A scope's one-record text ends with its line's newline.

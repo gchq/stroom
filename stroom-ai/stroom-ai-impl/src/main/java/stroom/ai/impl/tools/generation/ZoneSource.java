@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// Where a time's zone comes from, record by record (asked for by the user): an input field or a stream meta
+/// Where a time's zone comes from, record by record: an input field or a stream meta
 /// attribute, its values read as Stroom's `stroom:format-date` reads a zone (`ZoneId.of`: IANA names, `UTC`, offsets
 /// such as `+10:00` or `UTC+10`). Offsets it can't read but whose meaning is plain (`+5:30`, `+10.5`) are written as it
 /// reads them; other values (abbreviations such as `AEST`, which can mean more than one zone) need `map`, as the user

@@ -382,7 +382,7 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
                                   + "first.");
         }
         // Error streams the pipeline's older code wrote (their raw streams not processed again since) show what that
-        // code missed, not this one: left out, and said (a review, 2026-12-02).
+        // code missed, not this one: left out, and said.
         final EventsFreshness.CodeChange changed = codeChange(request.pipelineUuid());
         final List<CoverageReads.ErrorStream> current = new ArrayList<>();
         final List<CoverageReads.ErrorStream> older = new ArrayList<>();
@@ -407,8 +407,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
         final Map<List<Object>, Map<String, Object>> byKey = new LinkedHashMap<>();
         final Map<Long, Long> raws = new LinkedHashMap<>();
         // Every raw stream each group was logged in, its raw_streams list kept short (to 50) for the result: the
-        // streams to process again are read from these (found in review, 2026-11-27: read from the short lists, the
-        // affected count stopped at 50 and the list to process again was cut short).
+        // streams to process again are read from these (read from the short lists, the affected count would stop at 50
+        // and the list to process again be cut short).
         final Map<Map<String, Object>, Set<Long>> rawsOfGroup = new IdentityHashMap<>();
         for (final CoverageReads.Logged entry : logged.records()) {
             raws.putIfAbsent(entry.raw(), entry.created());
@@ -432,8 +432,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
             if (examples.size() < 2) {
                 final Map<String, Object> example = new LinkedHashMap<>();
                 example.put("raw_stream", entry.raw());
-                // As step_records takes it, from 0: the log's record numbers are from 1 (seen in e2e: the record
-                // after the one missed was given).
+                // As step_records takes it, from 0: the log's record numbers are from 1 (otherwise the record after the
+                // one missed is given).
                 example.put("record", entry.record() - 1);
                 examples.add(example);
             }
@@ -473,8 +473,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
         final boolean logsUnknown = kept.isPresent() && NullSafe.string(kept.get().xslt().getData())
                 .contains(loggedUnknown);
         // Every rule keeping records as Unknown a catch-all its XSLT logs the records of (`Caught by`): its caught
-        // groups already say them, so its Events aren't sampled as well (decided by the user 2026-12-14: seen with
-        // wide records, the same records reported twice, 32 entries).
+        // groups already say them, so its Events aren't sampled as well (otherwise, with wide records, the same records
+        // are reported twice).
         final boolean caughtSaysThem = mapping != null && !keptUnknown.isEmpty()
                                        && logsCaught(kept.map(xslt -> xslt.xslt().getData()).orElse(null))
                                        && NullSafe.list(mapping.events()).stream()
@@ -750,8 +750,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
                                 + ", in " + affectedIds.size() + " raw stream(s). " + needed(groups.size() - kept,
                 kept));
         if (groups.size() == kept) {
-            // Kept as Unknown as the user agreed, and nothing else: no rule to add, nothing to process again (seen
-            // in the chat 163 review: told agreed Unknown kinds needed rules).
+            // Kept as Unknown as the user agreed, and nothing else: no rule to add, nothing to process again (rather
+            // than telling the agent agreed Unknown kinds need rules).
             result.put("next", List.of("Show the user the kinds kept as Unknown (missed), as they agreed; nothing "
                                        + "needs changing unless they now want a kind translated (then a rule for it "
                                        + "with build_translation_xslt changes)."));
@@ -965,8 +965,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
             events.addAll(CefEvents.eventsOf(eventStreams.read(request.eventsStreamIds(),
                     PipelineStepping.MAX_SAMPLE_RECORDS).eventsXml()));
         } else if (request.changedPipelineUuid() != null) {
-            // Its Events, stepped: a copy in a build can't process production streams (seen: the prompts asked for
-            // "Events with the change", which only a step can give).
+            // Its Events, stepped: a copy in a build can't process production streams (the prompts ask for "Events with
+            // the change", which only a step can give).
             stepping.checkCanStep();
             final SteppedPipeline loaded = stepping.load(request.changedPipelineUuid());
             final Optional<KeptMappings.KeptXslt> changed = keptMappings.keptXslt(request.changedPipelineUuid());
@@ -1043,7 +1043,7 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
         final Map<String, Object> out = new LinkedHashMap<>(entry);
         out.put("stage", shape.stage());
         out.put("backend", shape.backend());
-        // A follow-on importing a module that no longer exists fails whatever the change (seen in chat 192).
+        // A follow-on importing a module that no longer exists fails whatever the change.
         final List<String> broken = pipelineShapes.brokenImports(uuid);
         if (!broken.isEmpty()) {
             out.put("imports_broken", broken.stream().map(line -> "Production pipeline '" + entry.get("name")

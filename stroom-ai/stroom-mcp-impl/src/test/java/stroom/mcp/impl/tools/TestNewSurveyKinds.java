@@ -36,7 +36,7 @@ class TestNewSurveyKinds {
 
     @Test
     void theDraftReadsTheFirstExampleOfAtMostTheCapsShapesTheMostRecordedFirst() {
-        // Seen in testing: some 15,500 shapes, three examples each drafted on every plan status.
+        // Otherwise some 15,500 shapes, three examples each, would be drafted on every plan status.
         final Map<String, Object> shapes = new LinkedHashMap<>();
         for (int n = 0; n < 1_000; n++) {
             final List<Object> examples = new ArrayList<>();
@@ -58,8 +58,8 @@ class TestNewSurveyKinds {
 
     @Test
     void aNewCombinationOfFieldsOfAKindTheCatchAllWasConfirmedForIsRecognised() {
-        // Decided by the user 2026-12-14: optional fields made every record a shape of its own, and a known kind
-        // with a field it hadn't had before reopened the catalogue as a new kind.
+        // Optional fields mustn't make every record a shape of its own, nor a known kind with a field it hadn't had
+        // before reopen the catalogue as a new kind.
         final String known = "fields:Operation,UserId | Operation=Set-Mailbox";
         final String moreFields = "fields:ClientIP,Operation,UserId | Operation=Set-Mailbox";
         final String newKind = "fields:Operation,UserId | Operation=New-InboxRule";

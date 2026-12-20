@@ -34,11 +34,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/// Groups records no event type recognises by their kind of event (decided by the user, 2026-12-14): by the values of
-/// their kind fields (`Operation=Set-Mailbox`), not by every field they have, so records of one kind with different
-/// optional fields are one group. The kind fields are the build's known ones (the survey's, and those the catalogue's
-/// event types are recognised by), else those [Shapes] takes by their names; a record with no kind value is grouped
-/// by its fields, as before.
+/// Groups records no event type recognises by their kind of event: by the values of their kind fields
+/// (`Operation=Set-Mailbox`), not by every field they have, so records of one kind with different optional fields are
+/// one group. The kind fields are the build's known ones (the survey's, and those the catalogue's event types are
+/// recognised by), else those [Shapes] takes by their names; a record with no kind value is grouped by its fields.
 ///
 /// Each group says the fields its records always have, beyond those every record has (said once, apart), and those
 /// they sometimes have, with how many have each.

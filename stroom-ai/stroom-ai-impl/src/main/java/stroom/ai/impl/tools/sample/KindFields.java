@@ -46,10 +46,10 @@ import java.util.regex.Pattern;
 /// however long. The survey and the draft choose the same way, so the kinds the survey counts are the
 /// kinds the draft makes rules for.
 ///
-/// Asked for by the user (seen in testing, a CSV mail log whose kind column was `msg_act`): the survey chose its
-/// columns afresh in each part read, by name or a narrow fallback, so its kinds shifted from part to part and it was
-/// never covered; the draft knew the column by no name, so every record was one 'other' event, nothing was put to the
-/// user to classify, and records went to the catch-all as Unknown.
+/// Without that (e.g. a CSV mail log whose kind column is `msg_act`), the survey would choose its columns afresh in
+/// each part read, by name or a narrow fallback, so its kinds shift from part to part and it is never covered; and the
+/// draft would know the column by no name, so every record is one 'other' event, nothing is put to the user to
+/// classify, and records go to the catch-all as Unknown.
 public final class KindFields {
 
     /// The kind fields that say the records are all one kind of event (the user's choice): no field tells them apart.
@@ -69,11 +69,11 @@ public final class KindFields {
     private static final int MAX_LENGTH = 40;
     private static final int MAX_WORDS = 3;
     // The most words in a value of a field named like a kind field: a short phrase (`SSLVPN LOGIN`, `user login
-    // failed`), not a sentence naming the user it is about (seen in testing: a Synology DSM `event` field, "User
-    // [anja.michel] logged in from [10.0.0.5] via [SSH]", drafted as a kind per user and action).
+    // failed`), not a sentence naming the user it is about (e.g. a Synology DSM `event` field, "User [anja.michel]
+    // logged in from [10.0.0.5] via [SSH]", which would otherwise be drafted as a kind per user and action).
     private static final int MAX_NAMED_WORDS = 6;
     // The records a field must have values in to be put to the user as a kind field without a kind field's name,
-    // each of its values in two of them on average: a few records show nothing repeating (seen: {"a": 1}, {"a": 2}).
+    // each of its values in two of them on average: a few records show nothing repeating (e.g. {"a": 1}, {"a": 2}).
     static final int MIN_RECORDS = 6;
     // The most candidates put to the user.
     private static final int MAX_CANDIDATES = 5;
@@ -99,8 +99,8 @@ public final class KindFields {
     private static final Pattern HOLDS_ADDRESS = Pattern.compile("@|\\b\\d{1,3}(\\.\\d{1,3}){3}\\b");
     private static final Pattern TIME = Pattern.compile("\\d{1,2}:\\d{2}|\\d{4}-\\d{2}-\\d{2}|^\\d{10,13}$");
     // A field's own name said of a time (`time`, `timestamp`, `event_time`, `orig_rt`, `ts`, `date`, `eventTime`):
-    // never offered as a kind field, whatever its values (seen in testing, 2026-11-18: an aggregated feed's `time`, in
-    // epoch milliseconds, and `fields.orig_rt`, in epoch nanoseconds, put to the user as the kinds of event).
+    // never offered as a kind field, whatever its values (e.g. an aggregated feed's `time`, in epoch milliseconds, and
+    // `fields.orig_rt`, in epoch nanoseconds, would otherwise be put to the user as the kinds of event).
     private static final Pattern TIME_NAMED = Pattern.compile("(?i)^@?(time|timestamp|ts|rt|date|datetime|"
                                                               + "date_?time)$|[_-](time|timestamp|ts|rt|date|"
                                                               + "datetime|date_?time)$|^(time|timestamp|date)[_-]");
@@ -116,16 +116,16 @@ public final class KindFields {
     // The longest a qualified name ([#QUALIFIED]) may be and still be a kind.
     private static final int MAX_QUALIFIED_LENGTH = 200;
     // A qualified name: three or more identifiers (each a letter, `_` or `$`, then word characters or `$`) joined by
-    // `.`, `::`, `/` or `$`, with no whitespace, e.g. a Java logger's class. A code however long (seen in testing,
-    // 2026-11-19: Pega's `logger_name`, class names past 80 characters, refused as "whole messages"). Digit-led
+    // `.`, `::`, `/` or `$`, with no whitespace, e.g. a Java logger's class. A code however long (e.g. Pega's
+    // `logger_name`, class names past 80 characters, which would otherwise be refused as "whole messages"). Digit-led
     // parts are not identifiers, so an IP address or a version string is no qualified name.
     private static final Pattern QUALIFIED = Pattern.compile(
             "^[A-Za-z_$][\\w$]*(?:(?:\\.|::|/|\\$)[A-Za-z_$][\\w$]*){2,}$");
     private static final Pattern QUALIFIED_SEPARATOR = Pattern.compile("\\.|::|/|\\$");
     // A field's own name (or its parent's and its own, joined: FieldHomes.keys) saying where a record was handled
-    // rather than what happened: a host or node, a severity, a log shipper's own field. Never offered as a kind
-    // field, though the user may name one (seen in testing, 2026-11-19: Pega's source_host, nodeId and level offered,
-    // its logger never).
+    // rather than what happened: a host or node, a severity, a log shipper's own field. Never offered as a kind field,
+    // though the user may name one (e.g. Pega's source_host, nodeId and level would otherwise be offered, its logger
+    // never).
     private static final Pattern HANDLED_WHERE = Pattern.compile(
             "^(host|hostname|host_name|source_host|src_host|node|node_id|nodeid|server|server_name|pod|pod_name"
             + "|instance|instance_id"
@@ -143,15 +143,15 @@ public final class KindFields {
         final Map<String, List<String>> values = valuesByField(records);
         final List<Candidate> candidates = passing(values);
         // The names inside the structured data the records' string fields hold (`event` a JSON string holding
-        // `logger_name`), at any held depth as the source type field's candidates are (decided 2026-12-04, its
-        // reach extended 2026-12-08): spelt as the draft reads them (`event.logger_name`; a pair's key by itself,
-        // `pxEventType`), and chosen only where none of the records' own fields is a kind field.
+        // `logger_name`), at any held depth as the source type field's candidates are: spelt as the draft reads them
+        // (`event.logger_name`; a pair's key by itself, `pxEventType`), and chosen only where none of the records' own
+        // fields is a kind field.
         final Held held = held(records, values.keySet());
         final Set<String> recordFields = new LinkedHashSet<>(values.keySet());
         recordFields.addAll(held.values().keySet());
-        // Named like a kind field and with a value in most records: else the kinds it tells leave most records in
-        // none (seen in testing, 2026-11-19: Pega's `operation`, on the SOAP third of the Integration records,
-        // settled the choice, no form was shown, and the draft ended in one kind), so it is a candidate with the rest.
+        // Named like a kind field and with a value in most records: else the kinds it tells leave most records in none
+        // (e.g. Pega's `operation`, on the SOAP third of the Integration records, would otherwise settle the choice,
+        // with no form shown and the draft ending in one kind), so it is a candidate with the rest.
         final List<String> named = candidates.stream()
                 .filter(Candidate::named)
                 .filter(candidate -> inMost(candidate, records.size()))
@@ -160,11 +160,10 @@ public final class KindFields {
         if (!named.isEmpty()) {
             return new Choice(named, true, List.of(), Set.copyOf(recordFields));
         }
-        // By how their values behave (decided by the user 2026-12-08): a field whose few values part the records
-        // into groups of different fields is a kind field whatever its name, the records' own first, then a held
-        // value's names; a name like a kind field's breaks ties. A field of the records' own named so and in most
-        // records is still taken first, above: a protocol parts a firewall's records too (ports or none), but names
-        // no kind.
+        // By how their values behave: a field whose few values part the records into groups of different fields is a
+        // kind field whatever its name, the records' own first, then a held value's names; a name like a kind field's
+        // breaks ties. A field of the records' own named so and in most records is still taken first, above: a protocol
+        // parts a firewall's records too (ports or none), but names no kind.
         final List<Map<String, String>> rows = rows(records, held);
         final List<String> ownSplitting = splitting(candidates, rows);
         if (!ownSplitting.isEmpty()) {
@@ -284,9 +283,9 @@ public final class KindFields {
     }
 
     /// Why a field can't tell the records' kinds of event apart, judged by its values as [#choose] judges them: a field
-    /// the records don't have, one whose values are each a record's own (an id), sentences, addresses or times, or
-    /// too many to be kinds. Asked for by the user (seen in testing: `kind_field: "body"`, a whole syslog message,
-    /// taken by name, and the kinds then chosen silently another way).
+    /// the records don't have, one whose values are each a record's own (an id), sentences, addresses or times, or too
+    /// many to be kinds (e.g. `kind_field: "body"`, a whole syslog message, would otherwise be taken by name, and the
+    /// kinds then chosen silently another way).
     ///
     /// @param field   A field, as the records spell it.
     /// @param records The records, parsed.
@@ -379,11 +378,11 @@ public final class KindFields {
         return messagesConcern(field, values).map(Concern::said);
     }
 
-    /// Whether a value of a field taken by its name as one that tells kinds apart (by [Shapes], where no kind field
-    /// was chosen) is a record's own rather than a kind: an address, an identifier (a UUID, a long hex number), a time
-    /// or a number of 10 to 13 digits (an epoch time, an identifier), as [#choose] refuses them in a field named like
-    /// a kind field. Seen in chat 211 (2026-12-05): a per-message id beside the operation, a 13-digit number a record,
-    /// made every message a kind of its own.
+    /// Whether a value of a field taken by its name as one that tells kinds apart (by [Shapes], where no kind field was
+    /// chosen) is a record's own rather than a kind: an address, an identifier (a UUID, a long hex number), a time or a
+    /// number of 10 to 13 digits (an epoch time, an identifier), as [#choose] refuses them in a field named like a kind
+    /// field. For example, a per-message id beside the operation, a 13-digit number a record, would make every message
+    /// a kind of its own.
     ///
     /// @param value A value, or null.
     /// @return True if it is a record's own.
@@ -494,11 +493,10 @@ public final class KindFields {
         return TIME_NAMED.matcher(own).find() || TIME_NAMED_CAMEL.matcher(own).find();
     }
 
-    /// Every field that could tell the records' kinds apart, named like a kind field or not, best first (most
-    /// records with a value, then most values: a level, `info` or `warning`, beside the kinds it is in, isn't them;
-    /// seen in testing, a mail gateway's [info] put before its [SEGTrap]), for the user to choose among: where the
-    /// kinds a field named like one tells leave most records in none (seen in testing: one kind of 433 records told,
-    /// 5,567 of 6,000 in none).
+    /// Every field that could tell the records' kinds apart, named like a kind field or not, best first (most records
+    /// with a value, then most values: a level, `info` or `warning`, beside the kinds it is in, isn't them, e.g. a mail
+    /// gateway's [info] must not come before its [SEGTrap]), for the user to choose among: where the kinds a field
+    /// named like one tells leave most records in none (e.g. one kind of 433 records told, 5,567 of 6,000 in none).
     ///
     /// @param records The records, parsed.
     /// @return The choice: not certain, its candidates every field that passes (at most five), the first chosen.

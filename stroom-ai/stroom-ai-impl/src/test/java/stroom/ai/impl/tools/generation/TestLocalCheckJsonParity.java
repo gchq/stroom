@@ -36,8 +36,8 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Found in the audit of 2026-11-26: the tools' verdicts on JSON records (LocalCheck) against the generated XSLT run
-/// over the records as Stroom's own JSONParser writes them (not a re-implementation of it).
+/// The tools' verdicts on JSON records (LocalCheck) against the generated XSLT run over the records as Stroom's own
+/// JSONParser writes them (not a re-implementation of it).
 class TestLocalCheckJsonParity extends XsltRuns {
 
     private static final String PARITY = "urn:audit-parity";
@@ -158,7 +158,7 @@ class TestLocalCheckJsonParity extends XsltRuns {
         } catch (final IllegalStateException e) {
             time = "error: " + e.getMessage();
         }
-        // 1764151200.1 s is 2025-11-26T10:00:00.1Z (the audit's expectation said 2026, a slip).
+        // 1764151200.1 s is 2025-11-26T10:00:00.1Z.
         assertThat(time).as("processing's TimeCreated").isEqualTo("2025-11-26T10:00:00.100Z");
     }
 

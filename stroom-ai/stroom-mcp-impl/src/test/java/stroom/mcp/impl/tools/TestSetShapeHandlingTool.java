@@ -57,8 +57,8 @@ class TestSetShapeHandlingTool {
         final String shown = "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], "
                              + "\"handling\": \"drop\", \"reason\": \"cluster housekeeping, no security value\"";
 
-        // First the kinds as a table for the chat (asked for by the user: seen, the kinds run together in the
-        // form's message and cut short); nothing written, no form.
+        // First the kinds as a table for the chat (in the form's message they run together and are cut short); nothing
+        // written, no form.
         final BuildToolCalls.FormUser viewer = BuildToolCalls.user(Map.of("value", true));
         final Map<String, Object> table = json(call(shown + "}", viewer.chatContext()));
         assertThat(table).containsEntry("status", "needs_showing");
@@ -84,8 +84,7 @@ class TestSetShapeHandlingTool {
             // The kinds table shown first above the details, read as the summary's other lines.
             assertThat(String.valueOf(asked.get("summary"))).startsWith("Leave untranslated (no Events): 1 kind(s) of "
                                                                         + "event in feed 'ACME'");
-            // Short and plain: the kinds are in the table shown; the details shown first (decided by the user
-            // 2026-12-17).
+            // Short and plain: the kinds are in the table shown; the details shown first.
             assertThat(String.valueOf(((Map<?, ?>) asked.get("details")).get("kinds")))
                     .isEqualTo("1, in the table shown");
         });
@@ -97,7 +96,7 @@ class TestSetShapeHandlingTool {
                 "cluster housekeeping, no security value")));
         final List<?> locations = (List<?>) done.get("locations");
         assertThat(locations).hasSize(2).allMatch(location -> "none".equals(((Map<?, ?>) location).get("expect")));
-        // Decided by the user (2026-12-15): the drop goes in the catalogue; the mapping only without one.
+        // The drop goes in the catalogue; the mapping only without one.
         assertThat(String.valueOf(done.get("hint"))).startsWith("Add a drop rule for these kinds to the catalogue")
                 .contains("catalogue_event_types", "op: add", "drop: true",
                         "Where the build has no catalogue, add it to the mapping");
@@ -108,8 +107,8 @@ class TestSetShapeHandlingTool {
 
     @Test
     void inStroomsChatTheFirstCallShowsTheTableAndAsksTheFormAtOnce() {
-        // Decided by the user 2026-12-16 (seen in chats 220 and 223: the agent given a table to show ended its turn
-        // before calling again for its form): the table shown in the chat, the form right after, in one call.
+        // The table shown in the chat, the form right after, in one call (an agent given a table to show would
+        // otherwise end its turn before calling again for its form).
         final String uuid = survey();
         final ChatTableUser user = ChatTableUser.answering(Map.of("value", true));
 
@@ -118,8 +117,8 @@ class TestSetShapeHandlingTool {
                 + "\"drop\", \"reason\": \"cluster housekeeping\"}"), tool::execute, user::context));
 
         assertThat(done).doesNotContainEntry("status", "needs_showing").containsEntry("handling", "drop");
-        // The table once, its form's details under it (one message, decided by the user 2026-12-17), right above
-        // its form, though the call was made again with the answer.
+        // The table once, its form's details under it (one message), right above its form, though the call was made
+        // again with the answer.
         assertThat(user.chat()).hasSize(2);
         assertThat(user.chat().get(0)).isEqualTo(
                 ChatTableUser.TABLE + "## Leave untranslated (no Events): kinds of event in 'ACME'");
@@ -170,7 +169,7 @@ class TestSetShapeHandlingTool {
 
     @Test
     void aKindIsNamedByItsPair() {
-        // Decided by the user 2026-12-15: an agent names a kind by its pair, as survey_feed's kinds give it.
+        // An agent names a kind by its pair, as survey_feed's kinds give it.
         survey();
 
         final Map<String, Object> table = json(call("{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": "
@@ -184,9 +183,9 @@ class TestSetShapeHandlingTool {
 
     @Test
     void overMcpConfirmingFirstShowsTheKindsTableBeforeItsFormStoppingOnce() {
-        // Found in review (2026-12-17): confirm=true with no call without it first, the form said "1, in the table
-        // shown" of a table never shown over /mcp. The table and the form's details shown in one stop, the call made
-        // again asks the form (one stop, decided by the user 2026-12-17).
+        // confirm=true with no call without it first must not give a form saying "1, in the table shown" of a table
+        // never shown over /mcp. The table and the form's details shown in one stop, the call made again asks the form
+        // (one stop).
         final String uuid = survey();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
         final ToolCallContext context = user.context();

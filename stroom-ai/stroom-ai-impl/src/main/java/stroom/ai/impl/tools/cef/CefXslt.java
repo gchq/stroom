@@ -37,7 +37,7 @@ import java.util.stream.Collectors;
 
 /// The CEF XSLT a plan generates: a Kafka record per Event whose value is the CEF line (or the lines as text, or
 /// each line handed on in the intermediate form a shared XSLT after it reads: [CefHandoff]),
-/// written as an Events translation is (asked for by the user): a template a part (the line, each kind of event's
+/// written as an Events translation is: a template a part (the line, each kind of event's
 /// keys, the keys every event gets), in its own mode, or named, or inline (the style's layout), named in the style's
 /// naming, each with a comment; an input read often, a variable.
 public final class CefXslt {

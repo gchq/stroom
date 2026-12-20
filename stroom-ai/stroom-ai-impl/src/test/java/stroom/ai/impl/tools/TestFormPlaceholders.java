@@ -27,7 +27,7 @@ class TestFormPlaceholders {
 
     @Test
     void anExampleComesFirstThenWhatTheBoxIsForInBrackets() {
-        // Decided by the user 2026-12-18: no "e.g.", the example first, the purpose in brackets after it.
+        // No "e.g.": the example first, the purpose in brackets after it.
         assertThat(FormPlaceholders.of("Office 365 Management Activity API v1.0",
                 "written where the Version header is missing"))
                 .isEqualTo("Office 365 Management Activity API v1.0 (written where the Version header is missing)");

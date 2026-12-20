@@ -155,8 +155,8 @@ public class AskUserTool extends AbstractBuiltInTool {
         }
         final Optional<McpElicitations.ReviewedCall> pending = context.userQuestions().reviewedCallPending();
         if (pending.isPresent()) {
-            // Its form asks the user (decided by the user 2026-12-17; seen in chat 238: asked first with ask_user,
-            // then again by record_source_types' own form).
+            // Its form asks the user (otherwise the user is asked first with ask_user, then again by
+            // record_source_types' own form).
             return ToolResult.text("Not asked: first call " + pending.get().tool() + " again with reviewed='"
                                    + pending.get().reviewId() + "', as its hint says: its form asks the user. "
                                    + "Don't ask them yourself.");
@@ -359,8 +359,8 @@ public class AskUserTool extends AbstractBuiltInTool {
             if (question.options().isEmpty()) {
                 FormPlaceholders.put(field, FormPlaceholders.of(question.placeholder(), "your answer"));
             } else if (ownAnswerOption) {
-                // The user's own answer reached by a last option, which shows its box (decided by the user
-                // 2026-12-18, from chat 243: never a box standing alone under the options).
+                // The user's own answer reached by a last option, which shows its box (never a box standing alone
+                // under the options).
                 final List<String> options = new ArrayList<>(question.options());
                 options.add(question.another());
                 field.put("oneOf", options.stream().map(AskUserTool::option).toList());
@@ -404,8 +404,8 @@ public class AskUserTool extends AbstractBuiltInTool {
         final Map<String, Object> typed = new LinkedHashMap<>();
         typed.put("type", "string");
         typed.put("title", question.another());
-        // The agent's example of the user's own answer, if it gave one (agreed with the user 2026-12-18, from chat
-        // 243: an index name's box without a valid name), then what the box is for.
+        // The agent's example of the user's own answer, if it gave one (so an index name's box isn't left without a
+        // valid name), then what the box is for.
         FormPlaceholders.put(typed, FormPlaceholders.of(question.placeholder(),
                 FormPlaceholders.purposeOf(question.another())));
         typed.put("maxLength", MAX_ANSWER_CHARS);

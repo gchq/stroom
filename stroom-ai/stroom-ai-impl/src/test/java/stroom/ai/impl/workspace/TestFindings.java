@@ -109,7 +109,7 @@ class TestFindings {
 
     @Test
     void everyRowMustCiteItsEvidenceAnEventOrForAnAbsenceItsTimeline() {
-        // Decided by the user 2026-11-27: no finding without evidence.
+        // No finding without evidence.
         for (final String evidence : List.of("", " ", ";")) {
             assertThatThrownBy(() -> Findings.check(Findings.COLUMNS, List.of(List.of("i", "p", "t", "", "s",
                     evidence, "w", "low", "k"))))

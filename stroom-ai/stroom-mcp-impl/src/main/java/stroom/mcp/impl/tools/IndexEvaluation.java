@@ -148,8 +148,8 @@ class IndexEvaluation {
             section.put("status", "partial");
         }
         if (index.elastic() != null) {
-            // What the index's documents of these streams dropped, as indexed (stepping indexes nothing): a finding
-            // for the report, never a failure here (decided by the user, 2026-12-02).
+            // What the index's documents of these streams dropped, as indexed (stepping indexes nothing): a finding for
+            // the report, never a failure here.
             final FieldPlan plan = plans == null || pipeline == null
                     ? null
                     : plans.kept(pipeline.getUuid()).orElse(null);

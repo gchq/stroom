@@ -66,7 +66,7 @@ import java.util.stream.Collectors;
 /// pipeline's Events are not the build's to make again.
 ///
 /// The one place the build's tools tell old Events from current ones: the plan's `processed` step, check_events
-/// (which refuses old Events, decided by the user 2026-12-01) and the tools that read Events for an index.
+/// (which refuses old Events) and the tools that read Events for an index.
 class EventsFreshness {
 
     /// The key, in a pipeline's build record entry, of its code's digest (`digest`) and when that code was first

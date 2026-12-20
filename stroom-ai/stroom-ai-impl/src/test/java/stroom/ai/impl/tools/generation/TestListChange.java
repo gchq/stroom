@@ -98,8 +98,8 @@ class TestListChange extends XsltRuns {
         assertThat(value(after, "JobTitle")).isEqualTo("Analyst");
         assertThat(value(before, "Manager")).isEqualTo("kate");
         assertThat(having(after, EVT, "Data", "Name", "Manager")).isEmpty();
-        // A list of one value is the value; a longer one, as JSON text or as parsed, a Data per value by position
-        // (2026-12-02: kept as its text, or joined, before).
+        // A list of one value is the value; a longer one, as JSON text or as parsed, a Data per value by position (not
+        // kept as its text, or joined).
         assertThat(value(before, "Licences")).isEqualTo("E3");
         assertThat(dataTrees(after)).contains("Licences{1=E3, 2=E5}");
         assertThat(value(before, "Tags")).isEqualTo("a");
@@ -171,8 +171,8 @@ class TestListChange extends XsltRuns {
 
     @Test
     void aStructuredValueIsNestedDataByShape() {
-        // Eval case 134 (2026-12-02): StrongAuthenticationMethod's new value, a list of objects as JSON text, was
-        // written as one Data holding the text, its pairs left unread.
+        // StrongAuthenticationMethod's new value, a list of objects as JSON text, must not be written as one Data
+        // holding the text, its pairs left unread.
         final TranslationMapping mapping = ruleMapping(snapshots("Before"), snapshots("After"));
         final XsltGenerator.Generated result = XsltGenerator.generate(mapping, SCHEMA, "4.1.0");
         assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
@@ -196,7 +196,7 @@ class TestListChange extends XsltRuns {
 
     @Test
     void aPropertysNameDropsItsLeadingUnderscores() {
-        // Stroom's Elasticsearch indexing drops any key starting with _ (decided by the user 2026-12-02).
+        // Stroom's Elasticsearch indexing drops any key starting with _.
         final TranslationMapping mapping = ruleMapping(snapshots("After"));
         final XsltGenerator.Generated result = XsltGenerator.generate(mapping, SCHEMA, "4.1.0");
         assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();

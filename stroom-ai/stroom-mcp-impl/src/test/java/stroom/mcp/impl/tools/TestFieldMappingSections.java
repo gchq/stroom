@@ -109,8 +109,8 @@ class TestFieldMappingSections {
 
     @Test
     void aTemplatesDecorationStepIsDocumentedWithItsLookupsAndThePathsItAdds() {
-        // Found 2026-12-02: the documentation never said a template's decoration step ran after the translation, so
-        // the paths it adds were documented nowhere.
+        // The documentation must say a template's decoration step runs after the translation, or the paths it adds are
+        // documented nowhere.
         final DocRef decorator = new DocRef(XsltDoc.TYPE, "dec", "Site Decoration");
         final DocRef template = new DocRef(PipelineDoc.TYPE, "tpl", "Event Data (Decorated)");
         final SteppedPipeline loaded = decorated(new MergedPipeline.TranslationDoc("decorationFilter", "XSLTFilter",
@@ -228,7 +228,7 @@ class TestFieldMappingSections {
 
     @Test
     void anXsltWrittenByHandIsDocumentedByTheEventTypesItWrites() {
-        // Seen in testing: the agent's own section for an XSLT written by hand had no event type's fields.
+        // The agent's own section for an XSLT written by hand must still list each event type's fields.
         final MergedPipeline merged = Mockito.mock(MergedPipeline.class);
         final DocRef xslt = new DocRef(XsltDoc.TYPE, "x", "ACME-Events");
         Mockito.when(merged.translationDocs("p")).thenReturn(List.of(new MergedPipeline.TranslationDoc(
@@ -285,8 +285,7 @@ class TestFieldMappingSections {
 
     @Test
     void aTranslationSectionSaysWhichRecordsWereSteppedAndWhatTheCallsTimeCutShort() {
-        // Decided by the user (2026-12-03): the section says what was stepped, and records the call's time didn't
-        // reach are said, not silently missing.
+        // The section says what was stepped, and records the call's time didn't reach are said, not silently missing.
         final SteppedSamples samples = Mockito.mock(SteppedSamples.class);
         final FieldMappingSections surveyed = new FieldMappingSections(stepping,
                 Mockito.mock(DraftCefMappingTool.class), pipelineShapes, world.eventVersions, drift,
@@ -359,9 +358,9 @@ class TestFieldMappingSections {
 
     @Test
     void theIndexSectionCountsTheEventsSteppedAndAsksTheIndexForAFieldTheirDocumentsLack() {
-        // Seen: a field shown in 2.5% of events with "(none in the sample)" for its values: the share was of records
-        // read spread through the first stream, the values of other records stepped, and only fields in no event
-        // were looked up in the index.
+        // A field must not be shown in 2.5% of events with "(none in the sample)" for its values, as it was when the
+        // share was of records read spread through the first stream, the values of other records stepped, and only
+        // fields in no event were looked up in the index.
         final SteppedPipeline loaded = Mockito.mock(SteppedPipeline.class);
         Mockito.when(loaded.name()).thenReturn("ACME-Index");
         Mockito.when(stepping.load("p")).thenReturn(loaded);
@@ -423,7 +422,7 @@ class TestFieldMappingSections {
 
     @Test
     void anAgreedTemplateMakingADataStreamSaysSoAndGivesItsKeywordLimits() {
-        // Seen in chat 211: a data stream's template documented as an index's, its keyword limits unsaid.
+        // A data stream's template must not be documented as an index's, its keyword limits unsaid.
         final String request = """
                 PUT _index_template/mail-v1
                 {"index_patterns": ["mail-v1"], "data_stream": {},
@@ -523,8 +522,8 @@ class TestFieldMappingSections {
 
     @Test
     void aGroupsCountsSayHowManyRecordsItTranslatedTheRestPassedOver() {
-        // Seen in chat 182: "206 sample records", "84 events" and the agent's "1,207 records" in one doc, with
-        // nothing saying the 206 held other source types' records the group passes over.
+        // "206 sample records", "84 events" and the agent's "1,207 records" in one doc must not appear with nothing
+        // saying the 206 held other source types' records the group passes over.
         final Map<String, String> outputs = new LinkedHashMap<>();
         final String event = "<Events xmlns=\"event-logging:3\"><Event><EventDetail><TypeId>x</TypeId>"
                              + "</EventDetail></Event></Events>";
@@ -550,9 +549,9 @@ class TestFieldMappingSections {
 
     @Test
     void aGroupsCountsAreOfItsOwnRecordsAndSayThoseOfOtherSourceTypesSteppedPast() {
-        // Seen in eval case 134 (2026-12-01): "Counts are of 232 sample records (128 of stream 5, 104 of stream 6),
-        // 4 of them translated by this group": the group's records were in the streams' later parts. Its own are
-        // stepped now, those passed over on the way left out, and said.
+        // "Counts are of 232 sample records (128 of stream 5, 104 of stream 6), 4 of them translated by this group" is
+        // wrong when the group's records are in the streams' later parts. Its own are stepped, those passed over on the
+        // way left out, and said.
         final Map<String, String> outputs = new LinkedHashMap<>();
         final String event = "<Events xmlns=\"event-logging:3\"><Event><EventDetail><TypeId>x</TypeId>"
                              + "</EventDetail></Event></Events>";
@@ -569,7 +568,7 @@ class TestFieldMappingSections {
 
     @Test
     void aBuildOfSeveralFeedsSaysWhichFeedsStreamsWereStepped() {
-        // The many-feeds audit (2026-11-25): the documentation named no feed, nor which feeds' streams were stepped.
+        // With many feeds, the documentation must name each feed, and which feeds' streams were stepped.
         final Map<String, String> outputs = new LinkedHashMap<>();
         outputs.put("10:0", "<Events/>");
         outputs.put("10:1", "<Events/>");

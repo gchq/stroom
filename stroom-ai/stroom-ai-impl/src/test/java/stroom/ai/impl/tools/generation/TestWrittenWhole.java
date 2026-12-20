@@ -22,9 +22,8 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The warning of a text written whole beside parts of it read out (decided by the user 2026-12-01). Seen in chat
-/// (user note 3): once the agent read a message's JSON keys out with extract, the message was still written whole
-/// to Description, and nothing said so.
+/// The warning of a text written whole beside parts of it read out: otherwise, once the agent reads a message's JSON
+/// keys out with extract, the message is still written whole to Description, and nothing says so.
 class TestWrittenWhole {
 
     private static List<String> warnings(final String mapping) {

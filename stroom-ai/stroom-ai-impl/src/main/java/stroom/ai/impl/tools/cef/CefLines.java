@@ -78,7 +78,7 @@ public final class CefLines {
                 // Read as text.
             }
         }
-        // Stroom's stepping puts an XML declaration before a text XSLT's output (seen: '<?xml version="1.1"
+        // Stroom's stepping puts an XML declaration before a text XSLT's output (e.g. '<?xml version="1.1"
         // encoding="UTF-8"?>CEF:0|...'): not part of the line. A syslog prefix is, and stays.
         text = DECLARATION.matcher(text).replaceAll("");
         if (text.strip().startsWith("<")) {

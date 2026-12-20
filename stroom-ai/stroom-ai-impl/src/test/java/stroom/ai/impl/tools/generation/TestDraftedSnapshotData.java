@@ -31,10 +31,10 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The Events written from a catalogue's draft whose Update places its targets as a `for_each` group in After alone,
-/// the targets' items holding an old/new property list (eval case 76, a directory's audit records): the list is
-/// written once, as the snapshots' Data per property, its JSON-text values unwrapped (decided 2026-11-23); not again
-/// as a Data group of the targets at the action element (seen in the Haiku rerun of 2026-12-06, the raw JSON-array
-/// values written beside the snapshots). The targets' other keys stay Data (decided 2026-12-05).
+/// the targets' items holding an old/new property list (a directory's audit records): the list is written once, as
+/// the snapshots' Data per property, its JSON-text values unwrapped; not again as a Data group of the targets at the
+/// action element (which would write the raw JSON-array values beside the snapshots). The targets' other keys stay
+/// Data.
 class TestDraftedSnapshotData extends XsltRuns {
 
     // Directory audit records: a user renamed, a user disabled, and a member added to a group (no snapshots there).
@@ -156,8 +156,8 @@ class TestDraftedSnapshotData extends XsltRuns {
 
     @Test
     void anOldNewListOfTargetsPlacedOutsideTheSnapshotsIsDataWithItsJsonTextUnwrapped() {
-        // Decided by the user 2026-12-06: a JSON string or one-scalar array is unwrapped wherever an old/new list is
-        // written as Data, not only in an Update's snapshots (case 76's Add member to group, an Authorise); a longer
+        // A JSON string or one-scalar array is unwrapped wherever an old/new list is written as Data, not only in an
+        // Update's snapshots (the Add member to group record, an Authorise); a longer
         // array stays as its JSON text, and a value not JSON as it is.
         final XsltGenerator.Generated result = XsltGenerator.generate(TranslationMapping.fromJson(drafted(
                 DetailCheck.of(SCHEMA))), SCHEMA, "4.1.0");
@@ -178,7 +178,7 @@ class TestDraftedSnapshotData extends XsltRuns {
     @Test
     void anOldNewListOfTargetsPlacedOutsideTheSnapshotsStaysData() {
         // Add-Member-To-Group places its targets as an Authorise's User: no snapshots, so the list is Data of each
-        // target (decided 2026-12-05), as the change form has no place there.
+        // target, as the change form has no place there.
         final Map<String, Object> mapping = drafted(DetailCheck.of(SCHEMA));
         final Map<String, Object> rule = JsonValues.maps(mapping.get("events")).stream()
                 .filter(event -> "add_member_to_group".equals(event.get("name")))
@@ -207,7 +207,7 @@ class TestDraftedSnapshotData extends XsltRuns {
         return mapping;
     }
 
-    // Targets placed in After alone, as Haiku did in case 76: the snapshots are written from them.
+    // Targets placed in After alone: the snapshots are written from them.
     private static Map<String, Object> updateUser() {
         final Map<String, Object> update = type("Update-User", "Update", "Update user");
         update.put("placements", List.of(Map.of("path", "After/User", "for_each", Map.of("array", "targetResources"),

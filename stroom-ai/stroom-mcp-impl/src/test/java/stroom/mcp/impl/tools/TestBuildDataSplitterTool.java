@@ -52,7 +52,7 @@ class TestBuildDataSplitterTool {
 
     private static final String CSV = "time,user,action\n2026-10-01T10:00:00Z,alice,login\n"
                                        + "2026-10-01T10:05:00Z,bob,logout\n";
-    // Fields NUL-delimited (an ERP feed's, 2026-12-02), values holding spaces.
+    // Fields NUL-delimited (as an ERP feed's are), values holding spaces.
     private static final String NUL_FIELDS = String.join("\n",
             "2026-11-30 10:00:01\u0000alice smith\u0000LOGIN\u0000Head office, floor 2",
             "2026-11-30 10:05:12\u0000bob jones\u0000PAY RUN\u0000Batch #42 (approved)",
@@ -80,7 +80,7 @@ class TestBuildDataSplitterTool {
 
     @Test
     void theBufferHoldsTheLongestRecordOfTheWholeStreamNotJustItsStart() {
-        // Seen: a buffer sized from the start of a 159 MB stream lost records of over 105,000 characters further in.
+        // A buffer sized from the start of a 159 MB stream would lose records of over 105,000 characters further in.
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", CSV), List.of()));
         Mockito.when(world.streamReader.recordLengths(7L, null)).thenReturn(lengths(150_000, true));
@@ -168,8 +168,8 @@ class TestBuildDataSplitterTool {
 
     @Test
     void recordsWiderThanTheHeaderAreNotSavedAndAMissingQuoteIsNamed() {
-        // Seen in both runs of a 185-column CSV: no quote in the spec, "Every line parsed", and quoted values
-        // holding a comma split, so every field after them took the next one's value.
+        // A 185-column CSV with no quote in the spec was "Every line parsed", and quoted values holding a comma split,
+        // so every field after them took the next one's value.
         final String quoted = "time,user,group,action\n2026-10-01T10:00:00Z,alice,\"OU=Staff,DC=example\",login\n"
                               + "2026-10-01T10:05:00Z,bob,\"OU=Admins,DC=example\",logout\n";
         final Map<String, Object> spec = Map.of("kind", "delimited", "delimiter", ",", "header", true);
@@ -201,8 +201,8 @@ class TestBuildDataSplitterTool {
     @Test
     @SuppressWarnings("unchecked")
     void delimitedLinesBesideAnotherFormatsAreReadByAPartWhoseCatchAllKeepsTheOthers() {
-        // A feed of line envelopes (decided 2026-12-04): its delimited lines and its JSON lines, in parts of its
-        // streams. A delimited spec takes no catch_all, yet the hint said to give one.
+        // A feed of line envelopes: its delimited lines and its JSON lines, in parts of its streams. A delimited spec
+        // takes no catch_all, yet the hint said to give one.
         Mockito.when(world.sampleStreamTexts.read(List.of(7L, 8L))).thenReturn(new SampleStreamTexts.Texts(
                 orderedOf("stream 7 part 0", "SM20;20261201;USER1;AU1\nSM20;20261201;USER2;AU2\n",
                         "stream 7 part 1", "{\"sourcetype\": \"app:json\", \"user\": \"u1\"}\n"
@@ -245,8 +245,8 @@ class TestBuildDataSplitterTool {
 
     @Test
     void longLinesGetAReadBufferBigEnoughForThem() {
-        // Seen in testing: CSV lines of about 20,000 characters, longer than the Data Splitter's default buffer,
-        // were lost in processing.
+        // CSV lines of about 20,000 characters, longer than the Data Splitter's default buffer, are lost in
+        // processing.
         final String csv = "time,user,action\n2026-10-01T10:00:00Z,alice," + "x".repeat(20_000) + "\n";
 
         final Map<String, Object> splitter = world.call(tool, Map.of("sample", csv));
@@ -256,7 +256,7 @@ class TestBuildDataSplitterTool {
         // And Stroom's own parser keeps the line whole with it.
         assertThat(stroomCheck(splitter)).containsEntry("matches", true).containsEntry("records", 1);
         assertThat(firstRecord(splitter)).containsEntry("action", "x".repeat(20_000));
-        // Agreeing on the sample says nothing of records further in (seen in testing: taken for the whole feed).
+        // Agreeing on the sample says nothing of records further in (it must not be taken for the whole feed).
         assertThat((String) stroomCheck(splitter).get("summary"))
                 .startsWith("writes the same 1 record(s), of the 20,045 characters of sample read.")
                 .contains("Records further in, longer or laid out differently, are not checked");
@@ -264,8 +264,8 @@ class TestBuildDataSplitterTool {
 
     @Test
     void anExhaustedBufferIsExplainedAsOverHalfOfIt() {
-        // Seen in testing: told a record was "longer than the read buffer", the agent took a lost 751,000-character
-        // record under a 1,000,000 buffer for a quoting fault.
+        // Told only that a record was "longer than the read buffer", the agent took a lost 751,000-character record
+        // under a 1,000,000 buffer for a quoting fault.
         assertThat(ErrorTriage.bundled().classify("ERROR", "dsParser", true, "Top level expression 'split[1]' "
                                                   + "matched too much content and exhausted the buffer.").reason())
                 .contains("longer than half the Data Splitter's read buffer")
@@ -275,7 +275,7 @@ class TestBuildDataSplitterTool {
     @ParameterizedTest(name = "a line of {0} characters")
     @ValueSource(ints = {9_990, 10_010, 15_000, 19_990, 20_010, 39_990, 100_000})
     void stroomKeepsALongLineWithTheBufferItIsGiven(final int length) {
-        // Seen in Stroom: the default buffer keeps a line of 19,990 characters and loses one of 20,010.
+        // In Stroom, the default buffer keeps a line of 19,990 characters and loses one of 20,010.
         final String csv = "time,user,action\n2026-10-01T10:00:00Z,alice," + "x".repeat(length) + "\n"
                            + "2026-10-01T10:05:00Z,bob,logout\n";
 
@@ -286,7 +286,7 @@ class TestBuildDataSplitterTool {
 
     @Test
     void onlyARecordUpToHalfTheBufferIsSureToFit() {
-        // Seen in testing: a 751,000-character record lost with bufferSize 1000000, after many shorter ones. Stroom
+        // A 751,000-character record can be lost with bufferSize 1000000, after many shorter ones. Stroom
         // refills the buffer only once less than half of it is unread, so a record over half fits or not by where
         // it starts (a long line near the start of a sample fits, which the tests above rely on).
         final int buffer = 40_000;
@@ -352,7 +352,7 @@ class TestBuildDataSplitterTool {
 
     @Test
     void aBufferGivenForTheFeedsLongerRecordsKeepsThemInStroom() {
-        // The sample's lines are short; the feed's are not (seen in testing: found only in processing).
+        // The sample's lines are short; the feed's are not (otherwise found only in processing).
         final Map<String, Object> splitter = world.call(tool, Map.of("sample", CSV, "buffer_size", 100_000));
         final String feed = "time,user,action\n2026-10-01T10:00:00Z,alice," + "z".repeat(60_000) + "\n";
 
@@ -409,8 +409,7 @@ class TestBuildDataSplitterTool {
     @Test
     @SuppressWarnings("unchecked")
     void aConverterStroomLosesRecordsWithIsNotSaved() {
-        // Seen in testing: a value holding a space, read as pairs ending at the space; Stroom kept zones=Zone and
-        // reported the rest.
+        // A value holding a space, read as pairs ending at the space: Stroom keeps zones=Zone and reports the rest.
         final Map<String, Object> splitter = world.call(tool, Map.of("sample", "zones=Zone 1, Zone 2 user=al\n",
                 "spec", Map.of("kind", "key_value", "delimiter", " "), "save_as", "ACME-SPLITTER", "build",
                 "acme-v1"));
@@ -427,9 +426,9 @@ class TestBuildDataSplitterTool {
     @Test
     @SuppressWarnings("unchecked")
     void aLineHoldingABracketedSpacedPairMatchesNothingSoTheSpecIsNotSaved() {
-        // Lane 2b (2026-12-02) reported a key=value spec writing no record for a NetScaler line holding
-        // `[Remote ip = ...]`. The dry run counts the line as matching nothing, so the save is refused with the line
-        // shown, and Stroom's own parser agrees it loses it: the model sees it before the converter is saved.
+        // A key=value spec can write no record for a NetScaler line holding `[Remote ip = ...]`. The dry run counts the
+        // line as matching nothing, so the save is refused with the line shown, and Stroom's own parser agrees it loses
+        // it: the model sees it before the converter is saved.
         final String line = "src=10.0.0.9 user=jo [Remote ip = 10.1.2.3][Username = jo] action=login";
         for (final Map<String, Object> spec : List.<Map<String, Object>>of(Map.of("kind", "key_value", "delimiter",
                 " "), Map.of("kind", "key_value", "delimiter", " ", "spaced_values", true))) {
@@ -460,8 +459,8 @@ class TestBuildDataSplitterTool {
 
     @Test
     void aSpecOfMoreThanAHundredNamedColumnsIsRefusedBeforeSaving() {
-        // Reported 2026-12-02: an ERP feed of about 150 delimited fields with no header. Data Splitter's schema allows
-        // at most 100 children in one element, so a data element a column is an invalid converter past 100.
+        // An ERP feed of about 150 delimited fields with no header. Data Splitter's schema allows at most 100 children
+        // in one element, so a data element a column is an invalid converter past 100.
         final List<String> columns = IntStream.rangeClosed(1, 150).mapToObj(n -> "f" + n).toList();
         final String line = String.join("|", columns.stream().map(name -> name + "v").toList());
 
@@ -520,7 +519,7 @@ class TestBuildDataSplitterTool {
 
     @Test
     void linesEndedByACarriageReturnAloneAreNotSaved() {
-        // Seen in Stroom: such a stream is one line to the Data Splitter, which writes no records and no error.
+        // In Stroom, such a stream is one line to the Data Splitter, which writes no records and no error.
         final Map<String, Object> splitter = world.call(tool, Map.of("sample", CSV.replace("\n", "\r"), "save_as",
                 "ACME-SPLITTER", "build", "acme-v1"));
 
@@ -570,8 +569,7 @@ class TestBuildDataSplitterTool {
 
     @Test
     void theConverterStepGivesFragmentsTheirWrapperRatherThanSkippingIt() {
-        // Seen: the plan's converter step called build_data_splitter, which said "no Data Splitter", and none was
-        // saved.
+        // The plan's converter step calls build_data_splitter, which must not say "no Data Splitter" and save none.
         final FragmentWrappers wrappers = Mockito.mock(FragmentWrappers.class);
         final Map<String, Object> live = new LinkedHashMap<>();
         live.put("name", "Event Logging v3.4.2 Fragments");
@@ -602,7 +600,7 @@ class TestBuildDataSplitterTool {
     @Test
     void aBuildReadsEveryStreamsSeparatorAsTheSentinelFirstChosenForIt() {
         // Stream 7's values hold NUL's own picture, so its separator is read as the next, ␁; stream 8's don't, and
-        // read on its own it would get ␀. One build, one sentinel (decided 2026-12-02): the pipeline's reader
+        // read on its own it would get ␀. One build, one sentinel: the pipeline's reader
         // writes ␁ for every stream, so stream 8 is read with ␁ too.
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", NUL_FIELDS.replace("floor 2", "floor ␀ 2")), List.of()));
@@ -672,9 +670,9 @@ class TestBuildDataSplitterTool {
     @Test
     @SuppressWarnings("unchecked")
     void theGuidesCefAfterASyslogHeaderExampleReadsBothTheHeaderAndTheCefFields() throws IOException {
-        // The data-splitter guide's hand-written CEF part (seen in testing: some twelve tries before the inferred
-        // spec was copied): its header as the cef part's body, beside a part for other lines, as Stroom's parser
-        // reads it.
+        // The data-splitter guide's hand-written CEF part (without it, an agent can take some twelve tries before
+        // copying the inferred spec): its header as the cef part's body, beside a part for other lines, as Stroom's
+        // parser reads it.
         final String guide;
         try (InputStream in = TestBuildDataSplitterTool.class.getResourceAsStream(
                 "/stroom/mcp/impl/knowledge/guides/data-splitter.md")) {
@@ -701,8 +699,8 @@ class TestBuildDataSplitterTool {
     @Test
     @SuppressWarnings("unchecked")
     void theGuidesNonStandardSyslogHeaderExampleReadsThePriorityTimeHostAndMessage() throws IOException {
-        // Decided by the user 2026-12-15: no inference for a syslog header that is neither RFC 3164's nor 5424's
-        // (it fell to a ' - ' delimited reading or 'unknown text'); the guide's example reads it instead.
+        // No inference for a syslog header that is neither RFC 3164's nor 5424's (it would fall to a ' - ' delimited
+        // reading or 'unknown text'); the guide's example reads it instead.
         final String guide;
         try (InputStream in = TestBuildDataSplitterTool.class.getResourceAsStream(
                 "/stroom/mcp/impl/knowledge/guides/data-splitter.md")) {
@@ -729,8 +727,8 @@ class TestBuildDataSplitterTool {
     @Test
     @SuppressWarnings("unchecked")
     void aShortFirstStreamIsReadAsTheOthersAreItsSeparatorsTheirs() {
-        // 2026-12-04: the first stream's first part held one record; alone, its NULs were taken out, a ',' header
-        // spec was inferred from its message, and an explicit ␀ spec found its line matched nothing.
+        // The first stream's first part holds one record; alone, its NULs would be taken out, a ',' header spec
+        // inferred from its message, and an explicit ␀ spec would find its line matched nothing.
         Mockito.when(world.sampleStreamTexts.read(List.of(7L, 8L, 9L))).thenReturn(new SampleStreamTexts.Texts(
                 orderedOf("stream 7", NulDelimitedFixtures.part(0, 1, true), "stream 8",
                         NulDelimitedFixtures.part(1, 200, false), "stream 9", NulDelimitedFixtures.part(0, 2, true)),

@@ -30,8 +30,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// What a check covered of each feed of a build of several ([FeedCoverage]): decided by the user (2026-11-25),
-/// coverage per feed, so a feed missing from it is seen.
+/// What a check covered of each feed of a build of several ([FeedCoverage]): coverage per feed, so a feed missing from
+/// it is seen.
 class TestFeedCoverage {
 
     @Test

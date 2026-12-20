@@ -26,8 +26,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Each feed of a build of several as the build summary gives it ([FeedOverviews]): decided by the user (2026-11-25),
-/// a dormant feed (by its own dates, never its name) is included, its volume and dates stated.
+/// Each feed of a build of several as the build summary gives it ([FeedOverviews]): a dormant feed (by its own dates,
+/// never its name) is included, its volume and dates stated.
 class TestFeedOverviews {
 
     private static final long NOW = Instant.parse("2026-11-25T00:00:00Z").toEpochMilli();

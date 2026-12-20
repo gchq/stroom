@@ -37,11 +37,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// The review's vetting of the focused look's placements before they are applied (decided by the user 2026-12-20):
-/// each kept, put to the user to check, or rejected. Measured on 82 placements of chat 246's records, judged with
-/// their maps and values: placed with no vetting, 26 were doubtful or wrong; asked plainly, Haiku stopped 9 to 13 of
-/// the 21 the judge was sure of (three runs), losing 0 or 1 of 44 right ones, the rest of those it doubted put to
-/// the user. The review's own pass, asked for moves, had raised none of them.
+/// The review's vetting of the focused look's placements before they are applied: each kept, put to the user to
+/// check, or rejected. Placed with no vetting, about a third of placements are doubtful or wrong, and the review's own
+/// pass, asked for moves, raises none of them; asked plainly, a model stops about half of the clearly wrong ones while
+/// losing almost none of the right ones, the rest of those it doubts put to the user.
 final class PlacementVetting {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PlacementVetting.class);

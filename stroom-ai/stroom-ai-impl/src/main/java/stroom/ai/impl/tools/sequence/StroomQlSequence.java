@@ -82,7 +82,7 @@ import java.util.function.BooleanSupplier;
 class StroomQlSequence {
 
     /// The most first-step events a windowed join is run for. Measured on 1 million synthetic events on one node
-    /// (2026-11-20, `TestBenchSequenceJoins`): a Lucene windowed join costs about 11 µs per joined row read plus
+    /// (`TestBenchSequenceJoins`): a Lucene windowed join costs about 11 µs per joined row read plus
     /// 0.37 µs per joined row read for each first-step event of the same entity; 10,000 first-step events ran in
     /// under 5 seconds with a filtered second step, 100,000 by 100 users took 37 seconds.
     static final long MAX_ANCHORS = 100_000;

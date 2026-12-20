@@ -167,7 +167,7 @@ class TestModelStreamer {
 
     @Test
     void longReasoningIsNotRewrittenEveryInterval() {
-        // Seen with a local Qwen model: 100,000s of characters of reasoning, rewritten whole every 300 ms.
+        // e.g. a local model's 100,000s of characters of reasoning, rewritten whole every 300 ms.
         final String longThinking = "x".repeat(100_000);
         final StreamingChatModel model = new StreamingChatModel() {
             @Override

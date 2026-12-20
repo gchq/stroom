@@ -44,7 +44,7 @@ import java.util.function.Predicate;
 /// A session is kept for one place, a tool session's walk of one stream through one pipeline (and child stream),
 /// after every walk of it, whether the walk found its records or was cut by the call's time, and whatever code it
 /// stepped with: each step sends its code, and Stroom reprocesses a changed element's records from the capture it
-/// has (measured 2026-12-04: 43 ms for an XSLT edit to a record in part 29 of a large stream). It is taken back by
+/// has (an XSLT edit to a record in part 29 of a large stream takes about 43 ms). It is taken back by
 /// the next walk of the same place. One not taken back within [#IDLE_EXPIRY] is ended, a tool session keeps at most
 /// [#MAX_PER_SESSION] and the node at most its [SteppingNodeCap] (from the stepping store's free temp space, read at
 /// each keep), the oldest ended first, so captures don't pile up; with no room for one, none is kept.

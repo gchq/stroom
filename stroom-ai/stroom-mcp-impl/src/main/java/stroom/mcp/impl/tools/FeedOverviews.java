@@ -28,10 +28,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// Each feed of a build of several, as the survey and build summary give it (decided by the user, 2026-11-25): its
-/// raw streams, their size, and when its first and last were created ([FeedVolumes]), and whether it is dormant. A
-/// dormant feed (no stream for [#DORMANT_AFTER], by its own dates, never by its name) is included like any other:
-/// its history is processed too once its filter runs, so its volume is stated.
+/// Each feed of a build of several, as the survey and build summary give it: its raw streams, their size, and when its
+/// first and last were created ([FeedVolumes]), and whether it is dormant. A dormant feed (no stream for
+/// [#DORMANT_AFTER], by its own dates, never by its name) is included like any other: its history is processed too once
+/// its filter runs, so its volume is stated.
 class FeedOverviews {
 
     /// How long a feed goes without a new stream before it is said to be dormant.

@@ -37,13 +37,11 @@ import java.util.Set;
 /// @param eventTypes `event_types`: the event types, in the catalogue's order (more specific first).
 /// @param catchAll   `catch_all`: the catch-all's agreement.
 /// @param scope      The source type group it is for.
-/// @param checkedFeeds `checked_feeds`: the feeds whose records it was checked against (every feed of every
-///                     pipeline a translation inducted in place serves, decided 2026-11-25); empty when not
-///                     recorded.
+/// @param checkedFeeds `checked_feeds`: the feeds whose records it was checked against (every feed of every pipeline a
+///                     translation inducted in place serves); empty when not recorded.
 /// @param keptUnknown  `kept_unknown`: the translation's rules that keep records of their own as Unknown on purpose
-///                     (heartbeats, say: a rule with conditions and allow_unknown, logging `Kept as Unknown`), which
-///                     no event type describes, so a draft from the catalogue keeps them (case 150, 2026-12-05);
-///                     empty when there are none.
+///                     (heartbeats, say: a rule with conditions and allow_unknown, logging `Kept as Unknown`), which no
+///                     event type describes, so a draft from the catalogue keeps them; empty when there are none.
 public record Catalogue(List<EventType> eventTypes,
                         CatchAll catchAll,
                         Scope scope,
@@ -215,9 +213,8 @@ public record Catalogue(List<EventType> eventTypes,
     ///                     null for Unknown.
     /// @param caught       `caught`: the uncatalogued records the user confirmed it for, by their shape's signature, so
     ///                     a change to the event types that leaves only some of them uncatalogued keeps it confirmed,
-    ///                     and one leaving more of a shape, or another shape, uncatalogued puts it to them again
-    ///                     (decided by the user 2026-11-27); null where they weren't kept (it is put to them again on
-    ///                     any change).
+    ///                     and one leaving more of a shape, or another shape, uncatalogued puts it to them again; null
+    ///                     where they weren't kept (it is put to them again on any change).
     public record CatchAll(String status, String allowUnknown, Translation translation, Map<String, Integer> caught) {
 
         /// The catch-all not yet confirmed.
@@ -273,11 +270,10 @@ public record Catalogue(List<EventType> eventTypes,
         }
 
         /// @param shapes The uncatalogued records now, by their kind ([KindGroups]).
-        /// @return True if it was confirmed for every one of their kinds, whatever their records now (more of the
-        /// same is no new kind of event, nor is another combination of a kind's fields: decided by the user,
-        /// 2026-12-14; a kind is covered only by a kept key that holds all of its pairs ([KindGroups#covers]), so a
-        /// finer kind is not: decided by the user, 2026-12-15); true too where what it was confirmed for wasn't kept,
-        /// which can't be judged.
+        /// @return True if it was confirmed for every one of their kinds, whatever their records now (more of the same
+        /// is no new kind of event, nor is another combination of a kind's fields; a kind is covered only by a kept key
+        /// that holds all of its pairs ([KindGroups#covers]), so a finer kind is not); true too where what it was
+        /// confirmed for wasn't kept, which can't be judged.
         public boolean coversKinds(final Map<String, Integer> shapes) {
             return caught == null || shapes.keySet().stream().allMatch(key -> caughtAs(key).isPresent());
         }

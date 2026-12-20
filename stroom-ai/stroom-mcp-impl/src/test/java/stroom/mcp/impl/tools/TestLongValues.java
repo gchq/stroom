@@ -70,7 +70,7 @@ class TestLongValues {
 
     @Test
     void theFormOffersToKeepThemWholeAtTwiceTheLongestRoundedUp() {
-        // The limit kept whole is unchanged (2026-12-03): twice the longest, rounded up to a multiple of 10,000.
+        // The limit kept whole is unchanged: twice the longest, rounded up to a multiple of 10,000.
         final List<Map<String, Object>> longest = List.of(Map.of("field", "body", "length", 25_486, "record", 2,
                 "records", 1));
 
@@ -100,7 +100,7 @@ class TestLongValues {
 
     @Test
     void aHeldFieldReadInsideNamesWhatFailsWhereItIsCutAndKeepingWholeIsRecommended() {
-        // Seen in a PEGA chat (2026-12-03): 'event' held JSON cut on 42 records, a drop rule read inside it.
+        // 'event' holding JSON cut on 42 records, a drop rule read inside it.
         final List<Map<String, Object>> longest = List.of(
                 Map.of("field", "event", "length", 25_000, "record", 7, "records", 42),
                 Map.of("field", "detail", "length", 11_000, "record", 3, "records", 1));
@@ -124,9 +124,8 @@ class TestLongValues {
                 Map.entry("Keep them whole (raise the JSON parser's limit to 50,000 characters) (recommended)",
                         LongValues.WHOLE),
                 Map.entry("Cut them at 10,000 characters", LongValues.CUT));
-        // The form's message short, the fields and the recommendation shown before it (decided by the user
-        // 2026-12-17; seen in the 2026-12-17 audit: per-field detail and a 'Recommended' line in a 316-character
-        // message).
+        // The form's message short, the fields and the recommendation shown before it (otherwise per-field detail and a
+        // 'Recommended' line make a 316-character message).
         assertThat(LongValues.shortQuestion(longest, fields)).isEqualTo("Some values are longer than Stroom's JSON "
                                                                         + "parser keeps (10,000 characters; the "
                                                                         + "longest 25,000). Keep them whole or cut "
@@ -181,8 +180,8 @@ class TestLongValues {
 
     @Test
     void aFreeTextFieldNamesTheConditionsThatReadPastItsCut() {
-        // Decided by the user 2026-12-03: a condition on a plain field the cut decides, and one that may depend on
-        // what lies past the cut, are named; only the first makes keeping the values whole the recommendation.
+        // A condition on a plain field the cut decides, and one that may depend on what lies past the cut, are named;
+        // only the first makes keeping the values whole the recommendation.
         final List<Map<String, Object>> longest = List.of(Map.of("field", "body", "length", 25_000, "records", 4));
         final Map<String, Object> mayOnly = Map.of(RecordSourceNotesTool.CONFIRMING, Map.of("held_cuts", List.of(
                 Map.of("type_id", "Error-Report", "field", "body", "held", "body", "records", 4, "decided", 0,

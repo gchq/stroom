@@ -47,14 +47,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/// draft_translation_mapping's EventSource step (decided by the user 2026-12-11): the sample parts' stream meta
-/// headers collected ([EventSourceHeaders]), the agent's proposal of what each fills taken
-/// ([EventSourceForm#HEADERS_ARG]), one form asking each element with a real choice once ([EventSourceForm]), and the
-/// answers written into the draft and kept with the build (and, for an aggregated feed, copied into the feed's
-/// registry when its group is saved).
+/// draft_translation_mapping's EventSource step: the sample parts' stream meta headers collected
+/// ([EventSourceHeaders]), the agent's proposal of what each fills taken ([EventSourceForm#HEADERS_ARG]), one form
+/// asking each element with a real choice once ([EventSourceForm]), and the answers written into the draft and kept
+/// with the build (and, for an aggregated feed, copied into the feed's registry when its group is saved).
 /// It replaces the draft's notes asking the agent to ask for System/Name and Environment, and for a Device where the
-/// records name no host. A required element's row asks its fallback beside its source where the sample shows the
-/// source isn't always filled, or it reads a header (decided by the user 2026-12-13, [EventSourceForm#plan]).
+/// records name no host. A required element's row asks its fallback beside its source where the sample shows the source
+/// isn't always filled, or it reads a header ([EventSourceForm#plan]).
 final class EventSourceStep {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(EventSourceStep.class);
@@ -108,10 +107,10 @@ final class EventSourceStep {
     }
 
     /// Refuses, once a build, the agent's header proposal ([EventSourceForm#HEADERS_ARG]) given before a draft of the
-    /// build returned the headers to match: seen in eval case 154, Haiku read the headers itself (stream_meta) and
-    /// proposed on its first draft, so never saw the candidate elements or the matching hint, and left a header
-    /// unmatched. The refusal carries what the draft would have returned, and is marked with the build
-    /// ([#HEADERS_LISTED]), so the proposal given again is taken.
+    /// build returned the headers to match: an agent that reads the headers itself (stream_meta) and proposes on its
+    /// first draft never sees the candidate elements or the matching hint, and leaves a header unmatched. The refusal
+    /// carries what the draft would have returned, and is marked with the build ([#HEADERS_LISTED]), so the proposal
+    /// given again is taken.
     ///
     /// @param call      The draft's call.
     /// @param build     The build, or null (no refusal outside a build: it couldn't be marked).
@@ -138,11 +137,10 @@ final class EventSourceStep {
                 schema)));
     }
 
-    // The sample parts' headers the agent matches: the build's source type field left out, which names the source
-    // type, never an EventSource value (decided by the user 2026-12-15); kept where the build's survey can't be read.
-    // Read from the streams drafted, then every other stream the build's survey read (decided by the user 2026-12-16;
-    // seen in chat 229: drafted from one of five surveyed streams, the others' header values were missed), the
-    // parts' meta only, at most PartAttributes.MOST_PARTS parts in all.
+    // The sample parts' headers the agent matches: the build's source type field left out, which names the source type,
+    // never an EventSource value; kept where the build's survey can't be read. Read from the streams drafted, then
+    // every other stream the build's survey read (drafted from one of five surveyed streams, the others' header values
+    // would otherwise be missed), the parts' meta only, at most PartAttributes.MOST_PARTS parts in all.
     private EventSourceHeaders.Headers headersOf(final String build, final List<Long> streamIds) {
         final List<Map<String, String>> parts = new ArrayList<>(NullSafe.list(sampleStreamTexts.partHeaders(
                 streamIds)));
@@ -180,11 +178,10 @@ final class EventSourceStep {
     }
 
     /// Settles the draft's EventSource values: asks the form, or says what is left to ask. The form asks only the
-    /// required elements (decided by the user 2026-12-14); the others found are shown in a table first (the draft
-    /// stopping there, `needs_showing`; in Stroom AI's chat shown there right above the last form, in this call, since
-    /// 2026-12-16) and put to the user in one question of the form. The agent is first
-    /// asked, once a build, for its suggestions for every required element asked ([EventSourceForm#PROPOSALS_ARG]),
-    /// even one the data offer values for (decided by the user 2026-12-14), in the same round as the headers to match
+    /// required elements; the others found are shown in a table first (the draft stopping there, `needs_showing`; in
+    /// Stroom AI's chat shown there right above the last form, in this call) and put to the user in one question of the
+    /// form. The agent is first asked, once a build, for its suggestions for every required element asked
+    /// ([EventSourceForm#PROPOSALS_ARG]), even one the data offer values for, in the same round as the headers to match
     /// where they are listed; the data's options come first in each row.
     ///
     /// @param call      The draft's call.
@@ -243,11 +240,11 @@ final class EventSourceStep {
                 .orElse(Map.of()));
         kept.putAll(answers.kept(build));
         // A System/Name or Environment given now as a value is the latest word for it: an Environment settles it; a
-        // System/Name other than the one the user chose is asked again, as suggested (decided by the user
-        // 2026-12-14: the agent's system_name settles nothing unasked).
+        // System/Name other than the one the user chose is asked again, as suggested: the agent's system_name settles
+        // nothing unasked.
         // Not on the call made again after one of its forms (Stroom AI's chat): its arguments predate the user's
-        // answers (seen in the 2026-12-16 checks of chat 230's flow: an Environment given with the call, the user's
-        // header answer was taken out and the System form shown again).
+        // answers (otherwise an Environment given with the call takes out the user's header answer, and the System form
+        // is shown again).
         final boolean madeAgain = answers.madeAgain(call, build);
         given.forEach((element, value) -> {
             if (!madeAgain && ToolArgs.raw(call, argumentOf(element)) != null && NullSafe.isNonBlankString(value)
@@ -275,7 +272,7 @@ final class EventSourceStep {
         }
         final boolean asksAgent = NullSafe.isNonBlankString(build) && context.userQuestions().canAsk();
         // The agent's choices for required elements whose form the user hasn't been shown settle nothing where forms
-        // can be shown: pre-selected in the forms instead (decided by the user 2026-12-16; seen in Haiku eval 154).
+        // can be shown: pre-selected in the forms instead.
         final Map<String, EventSourceForm.Answer> preselected = new LinkedHashMap<>(asksAgent
                 ? answers.unasked(call, build, chosen, mustHave)
                 : Map.of());
@@ -317,8 +314,8 @@ final class EventSourceStep {
                 withNames = suggested.withNamesEach(names.get());
             }
         }
-        // Each source type's product name where the agent gave none (decided by the user 2026-12-20, chat 246): offered
-        // in the form of their names, the agent's own first.
+        // Each source type's product name where the agent gave none: offered in the form of their names, the agent's
+        // own first.
         final Map<String, String> agentsNames = withNames.namesEach();
         final Map<String, String> productNames = eachNamed == null
                 ? Map.of()
@@ -327,8 +324,8 @@ final class EventSourceStep {
         final EventSourceForm.Proposals proposals = productNames.isEmpty()
                 ? withNames
                 : withNames.withNamesEach(productNames);
-        // The agent's standardised values: given now (kept for the build, checked once the rows are worked out),
-        // else kept from an earlier draft (decided by the user 2026-12-17).
+        // The agent's standardised values: given now (kept for the build, checked once the rows are worked out), else
+        // kept from an earlier draft.
         final Object standardGiven = ToolArgs.raw(call, EventSourceStandard.ARG);
         final Map<String, Map<String, String>> standard = EventSourceStandard.read(standardGiven != null
                 ? standardGiven
@@ -368,8 +365,7 @@ final class EventSourceStep {
             // The agent proposes what each header fills first; the form follows on the next draft.
             result.put("meta_headers", headers.toJson());
             remember(build, HEADERS_LISTED, true);
-            // Unfinished until the agent drafts again with its proposal: the save asks the form where it never does
-            // (seen in Haiku evals 01 and 56).
+            // Unfinished until the agent drafts again with its proposal: the save asks the form where it never does.
             answers.stepUnfinished(build, headers);
             EventSourceForm.apply(mapping, kept);
             answers.keep(build, chosen);
@@ -471,8 +467,8 @@ final class EventSourceStep {
         final String table = askOptional
                 ? EventSourceForm.table(optional, headers, fill)
                 : null;
-        // For a client over /mcp, what a standardised option writes is shown with it (decided by the user
-        // 2026-12-17: the mapping in a table before the form, not its label).
+        // For a client over /mcp, what a standardised option writes is shown with it: the mapping in a table before the
+        // form, not its label.
         final String shownFirst = EventSourceForm.shownFirst(rows, askOptional
                 ? table
                 : null);
@@ -518,7 +514,7 @@ final class EventSourceStep {
             }
             if (each.isPresent()) {
                 // A name for each source type chosen, and each given in their form: each written from the source type
-                // field (decided by the user 2026-12-16).
+                // field.
                 namesEach = each.get();
             }
             if (!asked.leftOut().isEmpty()) {
@@ -615,10 +611,10 @@ final class EventSourceStep {
         return withSetQuestions(rows, proposals, required, candidates);
     }
 
-    /// Puts the agent's choices given before their forms were shown first in their rows, each the row's default for
-    /// the user to confirm or change (decided by the user 2026-12-16): in the element's own row, else in its set's
-    /// question (Device), else, where it was asked for it ([EventSourceForm#plan] `forced`) and its set's other
-    /// values have questions of their own, in a set question added after theirs.
+    /// Puts the agent's choices given before their forms were shown first in their rows, each the row's default for the
+    /// user to confirm or change: in the element's own row, else in its set's question (Device), else, where it was
+    /// asked for it ([EventSourceForm#plan] `forced`) and its set's other values have questions of their own, in a set
+    /// question added after theirs.
     ///
     /// @param rows       The rows asked, changed in place.
     /// @param chosen     The agent's choices pre-selected, by element.
@@ -636,7 +632,7 @@ final class EventSourceStep {
     }
 
     /// Puts the agent's choices first in their rows, each labelled and said in the table shown before the form as a
-    /// suggestion of the same source is, with what its source leaves without a value (chat 240, 2026-12-18).
+    /// suggestion of the same source is, with what its source leaves without a value.
     ///
     /// @param rows       The rows asked, changed in place.
     /// @param chosen     The agent's choices pre-selected, by element.
@@ -703,9 +699,9 @@ final class EventSourceStep {
     /// @param required   The required elements.
     /// @param candidates The candidate elements.
     /// @return The rows, each suggestion for a set's value with a question of its own one more option of that
-    /// question (one the same as an option of its own left out), and a set's own question after its children's for
-    /// the suggestions left (suggestions get no question of their own, decided by the user 2026-12-14): never one
-    /// element asked in two questions (decided by the user 2026-12-16), no set question where none is left.
+    /// question (one the same as an option of its own left out), and a set's own question after its children's for the
+    /// suggestions left (suggestions get no question of their own): never one element asked in two questions, no set
+    /// question where none is left.
     static List<EventSourceForm.Row> withSetQuestions(final List<EventSourceForm.Row> rows,
                                                       final EventSourceForm.Proposals proposals,
                                                       final List<EventSourceForm.Required> required,
@@ -725,9 +721,9 @@ final class EventSourceStep {
                 continue;
             }
             // A suggestion for a value with a question of the set of its own goes there, after the data's options
-            // (seen in chat 231: the Device question's "Device/HostName: 'Microsoft 365' (suggested)" beside the
-            // Device/HostName tab of the header, both answered; seen in chat 230 with the same answer as the tab's
-            // own option; decided by the user 2026-12-16); none left, no question of the set's own.
+            // (otherwise the Device question's "Device/HostName: 'Microsoft 365' (suggested)" sits beside the
+            // Device/HostName tab of the header and both are answered, even with the same answer as the tab's own
+            // option); none left, no question of the set's own.
             final List<EventSourceForm.Proposal> own = new ArrayList<>();
             for (final EventSourceForm.Proposal proposal : proposals.of(one.element())) {
                 final int at = questionOf(rows, one.element(), proposal.element());
@@ -763,10 +759,9 @@ final class EventSourceStep {
                 .toList();
     }
 
-    // The elements of the rows asked, a set's questions by their set (Device), once each: every required element is
-    // put to the agent for its suggestions, not only those the data can't fill (decided by the user 2026-12-14; seen
-    // in Haiku eval 154, where Environment had a header to offer, so the records' own field naming it, which the
-    // draft didn't map, was never suggested).
+    // The elements of the rows asked, a set's questions by their set (Device), once each: every required element is put
+    // to the agent for its suggestions, not only those the data can't fill (where Environment has a header to offer,
+    // the records' own field naming it, which the draft didn't map, would otherwise never be suggested).
     private static List<String> wanting(final List<EventSourceForm.Row> rows) {
         final Set<String> out = new LinkedHashSet<>();
         rows.stream()
@@ -792,10 +787,10 @@ final class EventSourceStep {
         }
     }
 
-    /// The sources the agent is asked to check for one value written several ways (decided by the user 2026-12-17,
-    /// seen in chat 237: asked only in a note, the agent gave no `event_source_standard`): the headers, and the
-    /// record fields the rows and optional values read, holding from two values to as many as a source standardised
-    /// may ([EventSourceStandard#MOST_VALUES]). The agent, not the server, tells which values are one value.
+    /// The sources the agent is asked to check for one value written several ways (asked only in a note, the agent
+    /// gives no `event_source_standard`): the headers, and the record fields the rows and optional values read, holding
+    /// from two values to as many as a source standardised may ([EventSourceStandard#MOST_VALUES]). The agent, not the
+    /// server, tells which values are one value.
     ///
     /// @param headers  The sample parts' headers.
     /// @param rows     The rows asked.
@@ -838,10 +833,9 @@ final class EventSourceStep {
 
     // What the agent is asked for its suggestions: the elements, the argument, and how.
     private static String proposalAsk(final List<String> wanting, final SourceTypeScope eachNamed) {
-        // Seen in chat 222: asked for its suggestions, the agent asked the user these values itself (ask_user), so
-        // the server's forms, with each source type's System/Name, never ran (decided by the user 2026-12-15).
-        // Seen in chat 225: one constant suggested for System/Name and Environment each, where the agent's own forms
-        // had offered alternatives with reasons and per-record fields (decided by the user 2026-12-16).
+        // Asked for its suggestions, an agent may ask the user these values itself (ask_user), so the server's forms,
+        // with each source type's System/Name, never run. Nor should it suggest one constant for System/Name and
+        // Environment each, where its own forms would offer alternatives with reasons and per-record fields.
         return "Suggest values for " + String.join(", ", wanting) + " (the server's forms then ask the user them: "
                + "never ask the user these yourself, by ask_user or in the chat): draft again with "
                + EventSourceForm.PROPOSALS_ARG + "={\"<element>\": [{\"source\": \"<a value, field:<name> or "
@@ -853,8 +847,7 @@ final class EventSourceStep {
                + "written several ways in a header or record field (in case or punctuation, e.g. Contoso Ltd, "
                + "CONTOSO LTD, Contoso Ltd., or abbreviated, e.g. Contoso Limited), also give "
                + EventSourceStandard.ARG + "={\"<element>\": {\"<written as>\": [\"<value read>\"]}}."
-               // Seen in chat 230: the Generator suggested was the translation itself (decided by the user
-               // 2026-12-16).
+               // The Generator suggested must not be the translation itself.
                + (wanting.contains(EventSourceForm.GENERATOR)
                 ? " Generator is the software that wrote or forwarded the records (an agent, collector or API), "
                   + "never this translation, its pipeline or Stroom; a header naming such software may be one."
@@ -872,7 +865,7 @@ final class EventSourceStep {
     /// suggestions are wanted ([#WANTED_KEY]): `draft_translation_mapping` called again with the same arguments and
     /// [EventSourceForm#PROPOSALS_ARG] (after [EventSourceForm#HEADERS_ARG] where the headers to match are listed too,
     /// the headers first), the EventSource forms following, where the plan's next step would have sent the agent on to
-    /// build_translation_xslt (decided by the user 2026-12-15; seen in chat 222). Unchanged otherwise.
+    /// build_translation_xslt. Unchanged otherwise.
     ///
     /// @param call   The draft's call.
     /// @param result The draft's result, with the plan's `next` where it has one.
@@ -892,7 +885,7 @@ final class EventSourceStep {
             arguments.put(EventSourceForm.HEADERS_ARG, "<each meta_headers header to the element it fills>");
         }
         // A group's System/Name: each source type's name asked by its name, as next survives a stub of a result too
-        // large (seen in chat 229: asked only in a note, no source type was named).
+        // large (asked only in a note, no source type is named).
         final List<String> types = JsonValues.strings(result.get(NAMES_EACH_KEY));
         final String each = types.isEmpty()
                 ? ""
@@ -907,8 +900,7 @@ final class EventSourceStep {
         if (planNext.get("step") != null) {
             next.put("step", planNext.get("step"));
         }
-        // A header or field holding a few values: checked for one value written several ways, by the agent (decided
-        // by the user 2026-12-17, seen in chat 237).
+        // A header or field holding a few values: checked for one value written several ways, by the agent.
         final List<String> several = JsonValues.strings(result.get(SEVERAL_VALUES_KEY));
         if (!several.isEmpty() && !arguments.containsKey(EventSourceStandard.ARG)) {
             arguments.put(EventSourceStandard.ARG, "<for each value written several ways: {\"<element>\": "

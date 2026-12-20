@@ -37,9 +37,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/// Very noisy event types (or a type at one object) of a timeline, found in code before anything else is worked
-/// out (decided with the user 2026-11-26), so the timeline shows what the person did, not the background, and no
-/// model call is spent on it. Only statistical and structural signals, never a list of names:
+/// Very noisy event types (or a type at one object) of a timeline, found in code before anything else is worked out, so
+/// the timeline shows what the person did, not the background, and no model call is spent on it. Only statistical and
+/// structural signals, never a list of names:
 ///
 /// - **rate**: more than [#RATE_PER_HOUR] an hour, over the hours it occurs in;
 /// - **periodic**: regular intervals (the spread of its gaps under [#PERIODIC_SPREAD] of their mean);
@@ -55,8 +55,8 @@ import java.util.Set;
 /// the person's: repeats, a service account, or many hosts at once. Rate and regularity alone never are: a script
 /// downloading many different documents at a steady pace is just what an analyst needs to see. Noise is proposed
 /// to the user, never dropped unasked; an exclusion the user agreed to is kept for the chat ([Exclusion], [#FILE], in
-/// the chat's own workspace: decided by the user 2026-11-27) and applied in both views on every run before the
-/// sessions, the spans and any model call; the result says what was left out and how many. An `## Exclusions` line
+/// the chat's own workspace) and applied in both views on every run before the sessions, the spans and any model
+/// call; the result says what was left out and how many. An `## Exclusions` line
 /// of the AGENTS doc where an index is, or of the skill in use, is applied with no form, first, and never proposed.
 final class TimelineNoise {
 

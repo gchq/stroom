@@ -59,7 +59,7 @@ class IndexTemplateAgreements {
     /// The agreed template's key for the digest of the indexing XSLT code it was last agreed for.
     static final String XSLT = "xslt";
     /// The agreed template's key for the digests of the earlier code it was agreed for, oldest first: code
-    /// reverted to any of these needs no new agreement (decided by the user 2026-12-15).
+    /// reverted to any of these needs no new agreement.
     static final String EARLIER_XSLTS = "earlier_xslts";
     /// How many digests of agreed code are kept with a template, the last one included: enough for a few
     /// reverts, while the description stays small.
@@ -163,8 +163,8 @@ class IndexTemplateAgreements {
     }
 
     /// Puts the code a template is now agreed for in what is to be kept for it, with the code the same template
-    /// was agreed for before: seen in an eval run, the indexing XSLT was reverted to code the user had agreed, and
-    /// they were asked to agree it again. Only the last [#KEPT_DIGESTS] are kept. A different template (its name,
+    /// was agreed for before, so an indexing XSLT reverted to code the user had agreed doesn't ask them to
+    /// agree it again. Only the last [#KEPT_DIGESTS] are kept. A different template (its name,
     /// request, component templates, index or cluster, or whether it is the user's own) starts afresh: it was never
     /// agreed for the earlier code.
     ///

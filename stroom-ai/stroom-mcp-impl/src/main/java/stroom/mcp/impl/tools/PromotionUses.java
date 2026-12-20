@@ -51,19 +51,18 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/// Which of a build's documents nothing promoted uses (decided by the user, 2026-11-18: seen in a user test, an
-/// older Data Splitter the build had replaced was promoted with the rest). Promotion moves only what the build's
-/// pipelines need: walked from every document that is always promoted (its pipelines and the parent pipelines they
-/// inherit from, its feeds, working copies, an aggregated feed's modules, documentation of its own kind), through
-/// the documents each references: a pipeline's elements' documents (XSLTs, text converters, dictionaries) and its
-/// reference lookups' pipelines and feeds, an XSLT's imports, includes and dictionary lookups, a dictionary's imports.
-/// What that never reaches of the build's XSLTs, text converters and dictionaries, and the documentation named after
-/// only those, stays in the build. An indexing XSLT holding its index plan is always promoted (the feed's index
-/// decisions and the plan's index read it, with or without a pipeline yet), as are indexes (a registry names them),
-/// but an index doc whose name marks it as one to test with (`-TEST`, `-TEST2`) that nothing promoted writes to and
-/// no plan or registry of the build names, and the verification dashboards searching only such indexes: test
-/// documents, which stay in the build (seen in an eval, case 61: an agent's own test indexes and their dashboards
-/// were promoted beside the new version's pipeline).
+/// Which of a build's documents nothing promoted uses (otherwise, e.g., an older Data Splitter the build had replaced
+/// is promoted with the rest). Promotion moves only what the build's pipelines need: walked from every document that is
+/// always promoted (its pipelines and the parent pipelines they inherit from, its feeds, working copies, an aggregated
+/// feed's modules, documentation of its own kind), through the documents each references: a pipeline's elements'
+/// documents (XSLTs, text converters, dictionaries) and its reference lookups' pipelines and feeds, an XSLT's imports,
+/// includes and dictionary lookups, a dictionary's imports. What that never reaches of the build's XSLTs, text
+/// converters and dictionaries, and the documentation named after only those, stays in the build. An indexing XSLT
+/// holding its index plan is always promoted (the feed's index decisions and the plan's index read it, with or without
+/// a pipeline yet), as are indexes (a registry names them), but an index doc whose name marks it as one to test with
+/// (`-TEST`, `-TEST2`) that nothing promoted writes to and no plan or registry of the build names, and the verification
+/// dashboards searching only such indexes: test documents, which stay in the build (so an agent's own test indexes and
+/// their dashboards aren't promoted beside the new version's pipeline).
 ///
 /// The walk never leaves out what it can't be sure of: in a build of no pipeline, where a pipeline of the build can't
 /// be read, or one picks its XSLT or text converter by a name pattern, nothing is left out.

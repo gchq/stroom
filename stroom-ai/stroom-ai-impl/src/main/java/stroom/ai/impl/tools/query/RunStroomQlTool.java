@@ -582,10 +582,10 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
                + translation.get().pipeline() + "'.";
     }
 
-    // The parser's error for the query as the agent wrote it, when what this tool changed (the limit, or a date
-    // point put in the call's time zone) is in the one that failed: a query with group by after select fails at the
-    // limit added before select, a token the agent never wrote (seen with Haiku in eval case 71). Empty if the query
-    // ran as written, or the query as written parses.
+    // The parser's error for the query as the agent wrote it, when what this tool changed (the limit, or a date point
+    // put in the call's time zone) is in the one that failed: a query with group by after select fails at the limit
+    // added before select, a token the agent never wrote. Empty if the query ran as written, or the query as written
+    // parses.
     private static Optional<String> errorAsWritten(final QueryService queryService,
                                                    final String given,
                                                    final boolean changed) {

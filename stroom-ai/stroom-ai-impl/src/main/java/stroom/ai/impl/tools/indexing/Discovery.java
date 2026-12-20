@@ -54,7 +54,7 @@ import java.util.Objects;
 /// @param totalFieldsLimit      `total_fields_limit`: Elasticsearch's limit on mapped fields (2000 by default).
 /// @param standIns              `stand_ins`: values the source writes for none (e.g. `-`), each with what the user
 ///                              chose to index it as ([#STAND_IN_TREATMENTS]): left out, null, an empty string, or
-///                              kept as written. Asked for by the user.
+///                              kept as written.
 public record Discovery(String input,
                         String record,
                         String timestampField,

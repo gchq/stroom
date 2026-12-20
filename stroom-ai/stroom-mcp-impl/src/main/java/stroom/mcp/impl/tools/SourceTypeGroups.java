@@ -87,12 +87,12 @@ import java.util.stream.Collectors;
 /// (`<feed> <group>` until create_pipeline makes it) and its output feed (absent for the feed's own Events).
 ///
 /// A later build finds the modules a group imports through its XSLT's imports (a new group's through the registry,
-/// which names the feed's newest), beside the feed. A promoted module is never changed in place (decided by the user,
-/// 2026-11-17): a change to it makes a new version of it in the build ([#newModuleVersion]: its version bumped,
-/// `<feed> - Common V1.1` after `<feed> - Common`), imported only by the build's group, so the feed's other groups keep
-/// importing the version they import now. Each module versions on its own, but the chain is by UUID: a common module
-/// importing a helpers' new version is a new version too. Working copies of modules from builds opened before this
-/// are refused at promotion; [#toOriginals] still points the build's modules at the originals of unchanged copies.
+/// which names the feed's newest), beside the feed. A promoted module is never changed in place: a change to it makes a
+/// new version of it in the build ([#newModuleVersion]: its version bumped, `<feed> - Common V1.1` after `<feed> -
+/// Common`), imported only by the build's group, so the feed's other groups keep importing the version they import now.
+/// Each module versions on its own, but the chain is by UUID: a common module importing a helpers' new version is a new
+/// version too. Working copies of modules from builds opened before this are refused at promotion; [#toOriginals] still
+/// points the build's modules at the originals of unchanged copies.
 class SourceTypeGroups {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SourceTypeGroups.class);
@@ -122,7 +122,7 @@ class SourceTypeGroups {
     private static final String GENERATOR = "EventSource/Generator";
     private static final String DEVICE = "EventSource/Device";
     /// A build changing a group whose pipeline is promoted makes a new version of it (copy_pipeline): the only way a
-    /// promoted pipeline changes (decided by the user, 2026-11-17).
+    /// promoted pipeline changes.
     static final String NEW_VERSION = "new_version";
     // A row's keys: where it is translated, and its group's reference data.
     static final String PIPELINE = "pipeline";
@@ -161,8 +161,8 @@ class SourceTypeGroups {
         return FeedDocNames.name(feed, FeedDocNames.COMMON);
     }
 
-    /// Refuses a source type group named `common` or `helpers` (any case): its pipeline and XSLT,
-    /// `<feed> <group> V1.0`, would read as the feed's shared modules' (decided by the user, 2026-12-01).
+    /// Refuses a source type group named `common` or `helpers` (any case): its pipeline and XSLT, `<feed> <group>
+    /// V1.0`, would read as the feed's shared modules'.
     ///
     /// @param group The group's name.
     static void refuseReservedGroup(final String group) {
@@ -248,9 +248,9 @@ class SourceTypeGroups {
     }
 
     /// What a draft of a build's source type group starts from for the parts the feed's common module already holds
-    /// (decided by the user 2026-12-11, seen in chat 220: a redraft wrote 'TODO generator' and no Device, and the
-    /// feed's Generator and Device, saved with the first draft as changes, were lost): the module's Generator (else
-    /// the feed's own the registry keeps, where the module's is the placeholder or it has none) and its Device.
+    /// (otherwise a redraft can write 'TODO generator' and no Device, losing the feed's Generator and Device saved with
+    /// the first draft as changes): the module's Generator (else the feed's own the registry keeps, where the module's
+    /// is the placeholder or it has none) and its Device.
     ///
     /// @param build A build, or null.
     /// @return The seeds; empty outside a build of an aggregated feed, or where neither the module nor the registry
@@ -300,8 +300,8 @@ class SourceTypeGroups {
     }
 
     /// The feed's EventSource answers its registry keeps ([EventSourceForm#KEPT_KEY]), from an earlier group's draft
-    /// form, the feed's own Generator, and its Environment and System Name: a later group's draft takes them, not
-    /// asked again (decided by the user 2026-12-11 and 2026-12-13).
+    /// form, the feed's own Generator, and its Environment and System Name: a later group's draft takes them, not asked
+    /// again.
     ///
     /// @param build A build, or null.
     /// @return The feed's answers (each element's answer text), Generator, System Name and Environment; empty outside
@@ -503,10 +503,10 @@ class SourceTypeGroups {
     /// @param generator   The feed's own Generator the user gave now (in its form, or as `feed_generator`), else
     ///                    null: then the registry's ([FeedGenerators#kept]).
     /// @return The plan.
-    /// @throws ToolRefusal if a source type isn't the registry's, the group is a second one in the build (a build
-    /// makes one source type group), the source types given leave out one the build's scope puts in the group, or
-    /// the feed's other groups are translated already and its common module can't be found (a group never makes
-    /// the feed's shared module from its own mapping, decided by the user 2026-11-23).
+    /// @throws ToolRefusal if a source type isn't the registry's, the group is a second one in the build (a build makes
+    /// one source type group), the source types given leave out one the build's scope puts in the group, or the feed's
+    /// other groups are translated already and its common module can't be found (a group never makes the feed's shared
+    /// module from its own mapping).
     Plan plan(final String build,
               final Registry registry,
               final String group,
@@ -520,13 +520,13 @@ class SourceTypeGroups {
                 ModuleAnswers.NONE, Map.of());
     }
 
-    /// Splits a mapping into a source type group's and the feed's common module's, as
-    /// [#plan(String, Registry, String, List, List, TranslationMapping, EventSchema, String, String)] does, with the
-    /// user's answers about the feed's modules edited by hand in Stroom since the tools saved them ([ModuleEdits],
-    /// decided by the user 2026-11-24). A common module's edit whose values read back from its code is what the module
-    /// runs, so the group is split and documented from those values (a hand-replaced Generator placeholder is no
-    /// placeholder), unless the user discarded it; an edit of a module the save would write that the user hasn't
-    /// answered about is in the plan's `moduleEdits().asked()`, to be asked before anything is written.
+    /// Splits a mapping into a source type group's and the feed's common module's, as [#plan(String, Registry, String,
+    /// List, List, TranslationMapping, EventSchema, String, String)] does, with the user's answers about the feed's
+    /// modules edited by hand in Stroom since the tools saved them ([ModuleEdits]). A common module's edit whose values
+    /// read back from its code is what the module runs, so the group is split and documented from those values (a
+    /// hand-replaced Generator placeholder is no placeholder), unless the user discarded it; an edit of a module the
+    /// save would write that the user hasn't answered about is in the plan's `moduleEdits().asked()`, to be asked
+    /// before anything is written.
     ///
     /// @param build       The build.
     /// @param registry    The feed's registry.
@@ -722,9 +722,9 @@ class SourceTypeGroups {
         return documentAccess.read(new DocRef(XsltDoc.TYPE, module.uuid(), module.name()), XsltDoc.class);
     }
 
-    // A later group's build whose feed's common module isn't found (other groups translated already): refused, never
-    // a common module made anew from this group's mapping, which would hold its own parts (decided by the user
-    // 2026-11-23: a group build never changes the shared module).
+    // A later group's build whose feed's common module isn't found (other groups translated already): refused, never a
+    // common module made anew from this group's mapping, which would hold its own parts (a group build never changes
+    // the shared module).
     private static void refuseCommonAnew(final Map<String, Object> state, final String group, final String feed) {
         final List<String> others = JsonValues.maps(state.get("rows")).stream()
                 .filter(row -> SourceTypeRegistry.TRANSLATED.equals(row.get("status")))
@@ -758,9 +758,9 @@ class SourceTypeGroups {
 
     /// Saves what the group's XSLT imports before it: the feed's helpers (made, or written again when the generator
     /// writes them otherwise now: a promoted one as a new version) and its common module (made, where the feed has
-    /// none; written again with a shared call the group added to it, or importing the helpers' new version: a
-    /// promoted one as a new version). A promoted module is never changed in place (decided by the user, 2026-11-17),
-    /// and only the build's group imports its new version: the feed's other groups import what they import now.
+    /// none; written again with a shared call the group added to it, or importing the helpers' new version: a promoted
+    /// one as a new version). A promoted module is never changed in place, and only the build's group imports its new
+    /// version: the feed's other groups import what they import now.
     ///
     /// @param context The call's context.
     /// @param build   The build.
@@ -844,8 +844,8 @@ class SourceTypeGroups {
                                                       + ", given in group '" + plan.group() + "''s build"
                                                     : "The shared calls of group '" + plan.group() + "' added"));
         } else if (helpersMoved) {
-            // The helpers' new version, imported by UUID: the common module importing it is a new version too (seen
-            // in testing when the helpers were regenerated: the chain is by UUID).
+            // The helpers' new version, imported by UUID: the common module importing it is a new version too (the
+            // chain is by UUID, so a regenerated helpers module changes it).
             final String into = commonDoc.inBuild()
                     ? commonDoc.uuid()
                     : newModuleVersion(context, build, state, COMMON_KEY, commonDoc, commonName(plan.feed()));
@@ -896,10 +896,10 @@ class SourceTypeGroups {
         return versionOf(original.uuid(), VersionNames.nextModule(base, names), build);
     }
 
-    /// The XSLT a group is saved in: the build's own (the one the registry names, or of the name given), else a
-    /// new version of the group's promoted XSLT made now, promoted beside its predecessor (a promoted group's code is
-    /// never changed in place: decided by the user, 2026-11-17). It imports the build's copies of the feed's modules,
-    /// so the chain stays the build's. A copy made before (an older build's working copy) is used as it is.
+    /// The XSLT a group is saved in: the build's own (the one the registry names, or of the name given), else a new
+    /// version of the group's promoted XSLT made now, promoted beside its predecessor (a promoted group's code is never
+    /// changed in place). It imports the build's copies of the feed's modules, so the chain stays the build's. A copy
+    /// made before (an older build's working copy) is used as it is.
     ///
     /// @param context The call's context.
     /// @param build   The build.
@@ -977,10 +977,10 @@ class SourceTypeGroups {
                 .findFirst();
     }
 
-    /// The constant values a group's translation writes (its common parts and its rules': a Device or System Name,
-    /// a Generator) that name one of the feed's source types outside the group, compared without case, spaces or
+    /// The constant values a group's translation writes (its common parts and its rules': a Device or System Name, a
+    /// Generator) that name one of the feed's source types outside the group, compared without case, spaces or
     /// punctuation ('Azure Active Directory' names `AzureActiveDirectory`). A group's events come only from its own
-    /// source types (seen in chat 192: a parked source type's name offered as the Messaging group's Device/Name).
+    /// source types (e.g. a parked source type's name must not be offered as the Messaging group's Device/Name).
     ///
     /// @param mapping What the group writes, as one translation's mapping.
     /// @param plan    The group's plan: its source types and the feed's registry.
@@ -1049,12 +1049,12 @@ class SourceTypeGroups {
         return GROUP_PIPELINE_VERSION.matcher(name.substring(base.length())).matches();
     }
 
-    /// The registry with a promoted group's placement recovered from its pipeline, where the registry has none for
-    /// it (seen in chat 192: the folder holding the feed's registry was deleted, the build's new registry had no
-    /// row placed for 'Messaging', and the user was asked where the Events of a "new" group go, though its
-    /// promoted pipeline translated the feed). The group's rows (the source types given, else the scope's) name the
-    /// pipeline, its XSLT and its output feed, as a promoted group's do: the change goes to a new version of it.
-    /// Only in memory: the save writes it to the registry.
+    /// The registry with a promoted group's placement recovered from its pipeline, where the registry has none for it
+    /// (e.g. where the folder holding the feed's registry was deleted, so the build's new registry has no row placed
+    /// for 'Messaging', the user would otherwise be asked where the Events of a "new" group go, though its promoted
+    /// pipeline translates the feed). The group's rows (the source types given, else the scope's) name the pipeline,
+    /// its XSLT and its output feed, as a promoted group's do: the change goes to a new version of it. Only in memory:
+    /// the save writes it to the registry.
     ///
     /// @param build       The build.
     /// @param registry    The feed's registry.
@@ -1162,9 +1162,8 @@ class SourceTypeGroups {
     /// @param feed  An aggregated feed's name.
     /// @param group One of its source type groups.
     /// @return The name its pipeline is given by default: `<feed> <group>`, with ` V1.0` after it where it holds no
-    /// version of its own (decided by the user, 2026-11-17: promotion files a pipeline by the version in its name,
-    /// and a later version's name is proposed from it). A version token of the feed's or the group's own name is
-    /// theirs, not the pipeline's (found in review, 2026-11-18).
+    /// version of its own (promotion files a pipeline by the version in its name, and a later version's name is
+    /// proposed from it). A version token of the feed's or the group's own name is theirs, not the pipeline's.
     static String pipelineName(final String feed, final String group) {
         final String name = feed + " " + group;
         return VersionNames.token(name, List.of(feed, group)).isPresent()
@@ -1175,15 +1174,15 @@ class SourceTypeGroups {
     /// @param feed  An aggregated feed's name.
     /// @param group One of its source type groups.
     /// @return The name of the group's index doc: `<feed> <group>`, its version as [#pipelineName] gives it (`V1.0`
-    /// where neither holds one): never "Index" in it (decided by the user, 2026-12-05).
+    /// where neither holds one): never "Index" in it.
     static String indexDocName(final String feed, final String group) {
         return pipelineName(feed, group);
     }
 
     /// @param feed  An aggregated feed's name.
     /// @param group One of its source type groups.
-    /// @return The name of the group's indexing pipeline, and of its indexing XSLT: `<feed> <group> Indexing`, with
-    /// ` V1.0` after it where the name holds no version of its own (decided by the user, 2026-12-05).
+    /// @return The name of the group's indexing pipeline, and of its indexing XSLT: `<feed> <group> Indexing`, with `
+    /// V1.0` after it where the name holds no version of its own.
     static String indexingPipelineName(final String feed, final String group) {
         final String name = feed + " " + group + " Indexing";
         return VersionNames.token(name, List.of(feed, group)).isPresent()
@@ -1191,9 +1190,9 @@ class SourceTypeGroups {
                 : name + " " + PromotionLayout.FIRST_VERSION;
     }
 
-    /// The name a new XSLT of a group is saved with: its pipeline's, so the two documents a group adds are named
-    /// alike, whatever name the agent passed (seen in chat 185: the XSLT was saved under the agent's own name, not
-    /// the group's, and create_pipeline then proposed the group's pipeline name beside it).
+    /// The name a new XSLT of a group is saved with: its pipeline's, so the two documents a group adds are named alike,
+    /// whatever name the agent passed (otherwise the XSLT is saved under the agent's own name, not the group's, and
+    /// create_pipeline then proposes the group's pipeline name beside it).
     ///
     /// @param plan The group's plan.
     /// @return The name the registry's rows of the group give its pipeline (the user may have changed it in
@@ -1252,9 +1251,9 @@ class SourceTypeGroups {
                 : name;
     }
 
-    // The feed's Environment and System Name the first group's save writes into the common module: none for an
-    // element the user answered in the build's form or gave its draft (the mapping holds their answer, never
-    // replaced by the registry's; decided by the user 2026-12-13), else the registry's.
+    // The feed's Environment and System Name the first group's save writes into the common module: none for an element
+    // the user answered in the build's form or gave its draft (the mapping holds their answer, never replaced by the
+    // registry's), else the registry's.
     private static FeedSystem feedSystem(final Map<String, Object> state,
                                          final Map<String, Object> answered,
                                          final Map<String, Object> buildSystem) {
@@ -1376,18 +1375,17 @@ class SourceTypeGroups {
         }
         state.put("rows", rows);
         state.put("updated", now);
-        // The feed's Environment and System Name: those the user gave this build's translation, where none is
-        // recorded (seen in chat 211: "Environment: not set" in the registry, the translation writing Prod, the
-        // user's answer), or where this group made the feed's common module (decided by the user 2026-12-13: the
-        // form's answer is the feed's, over an older registry's).
+        // The feed's Environment and System Name: those the user gave this build's translation, where none is recorded
+        // (e.g. "Environment: not set" in the registry, the translation writing Prod, the user's answer), or where this
+        // group made the feed's common module (the form's answer is the feed's, over an older registry's).
         final Map<String, Object> buildSystem = buildSystem(build);
         final boolean madeCommon = plan.commonDoc() == null;
         feedValue(state, "environment", JsonValues.text(buildSystem.get("environment")).strip(), madeCommon);
         feedValue(state, "system_name", singleName(buildSystem), madeCommon);
         final Map<String, Object> answers = buildEventSource(build);
         if (!answers.isEmpty()) {
-            // The EventSource values the user settled in the draft's form are the feed's: its later groups' drafts
-            // take them, not asked again (decided by the user 2026-12-11).
+            // The EventSource values the user settled in the draft's form are the feed's: its later groups' drafts take
+            // them, not asked again.
             final Map<String, Object> feedAnswers = new LinkedHashMap<>(JsonValues.mapOrEmpty(
                     state.get(EventSourceForm.KEPT_KEY)));
             feedAnswers.putAll(answers);
@@ -1432,10 +1430,10 @@ class SourceTypeGroups {
         return out;
     }
 
-    // A new version of a promoted group's XSLT, in the build: its content as the original's (so a later save is
-    // checked for hand edits as a working copy is), named for its pipeline's new version as copy_pipeline names the
-    // documents it copies (seen in testing: under the original's name, it was told apart only by its version
-    // folder), promoted beside its predecessor, importing the build's copies of the feed's modules.
+    // A new version of a promoted group's XSLT, in the build: its content as the original's (so a later save is checked
+    // for hand edits as a working copy is), named for its pipeline's new version as copy_pipeline names the documents
+    // it copies (under the original's name, it would be told apart only by its version folder), promoted beside its
+    // predecessor, importing the build's copies of the feed's modules.
     private String versionCopy(final ToolCallContext context,
                                final String build,
                                final String original,
@@ -1452,7 +1450,7 @@ class SourceTypeGroups {
     /// The name of a new version of a group's XSLT: its version token following its pipeline's next version's, as
     /// copy_pipeline proposes the documents it copies ([VersionNames#following]), else its own bumped.
     ///
-    /// A version token of the feed's or the group's own name is theirs, never changed (found in review, 2026-11-18).
+    /// A version token of the feed's or the group's own name is theirs, never changed.
     ///
     /// @param xslt     The group's XSLT's name.
     /// @param pipeline Its pipeline's name, or "" when it has none.
@@ -1758,11 +1756,11 @@ class SourceTypeGroups {
         return types;
     }
 
-    /// The answers the feed's promoted source type groups give the question whether to split the domain off users'
-    /// Ids: a feed-level answer, so one feed's groups write their Ids one way (seen in an eval: a later build's
-    /// group was asked again, "Split" first, though the feed's promoted group kept the Ids whole). Each promoted
-    /// group's XSLT and the feed's common module is read: the answers kept with it, else what its kept mapping
-    /// writes for these fields' Ids. The build's own documents are not read: their answers are the caller's.
+    /// The answers the feed's promoted source type groups give the question whether to split the domain off users' Ids:
+    /// a feed-level answer, so one feed's groups write their Ids one way (otherwise a later build's group can be asked
+    /// again, "Split" first, though the feed's promoted group keeps the Ids whole). Each promoted group's XSLT and the
+    /// feed's common module is read: the answers kept with it, else what its kept mapping writes for these fields' Ids.
+    /// The build's own documents are not read: their answers are the caller's.
     ///
     /// @param build  The build.
     /// @param plan   The group's plan, whose registry names the feed's group XSLTs and modules.
@@ -1842,9 +1840,9 @@ class SourceTypeGroups {
     }
 
     // A module of the feed as the registry promoted beside the feed names it, where the build's own registry names
-    // none: a build whose registry was made anew, not copied from the promoted one, still builds on the feed's
-    // modules (seen in chat 189: the registry promoted into the feed's own folder wasn't found, the build made one of
-    // its own, and its group's mapping made a new common module, its own Generator in it). Null for none.
+    // none: a build whose registry was made anew, not copied from the promoted one, still builds on the feed's modules
+    // (otherwise, where the registry promoted into the feed's own folder isn't found, the build makes one of its own,
+    // and its group's mapping makes a new common module, its own Generator in it). Null for none.
     private Module promotedModule(final String build, final String feed, final String key) {
         try {
             return registries.registry(null, feed)
@@ -2095,12 +2093,12 @@ class SourceTypeGroups {
                 });
     }
 
-    // The group's source types: those given, else the build's scope's with those the group translates already (a
-    // group named again adds the scope's to its own); each a row of the registry, and translated by no other group.
-    // A saved group's own (its kept mapping's) stand for those it translates, the scope's joining them where the
-    // scope names the group (seen in eval case 61: OneDrive joining the promoted Messaging group was left out, as the
-    // group's kept mapping named only its first two, so the sample check never read a OneDrive record). Source types
-    // given must hold every one the scope puts in the group: the sample, the XSLT and the registry all follow them.
+    // The group's source types: those given, else the build's scope's with those the group translates already (a group
+    // named again adds the scope's to its own); each a row of the registry, and translated by no other group. A saved
+    // group's own (its kept mapping's) stand for those it translates, the scope's joining them where the scope names
+    // the group (otherwise, e.g., OneDrive joining the promoted Messaging group is left out where the group's kept
+    // mapping names only its first two, so the sample check never reads a OneDrive record). Source types given must
+    // hold every one the scope puts in the group: the sample, the XSLT and the registry all follow them.
     private List<String> sourceTypes(final String build,
                                      final Map<String, Object> state,
                                      final String group,
@@ -2170,8 +2168,8 @@ class SourceTypeGroups {
     }
 
     // The group's System Name: its source types' own where they all have the same, else the mapping's (a value). The
-    // mapping's alone where the user gave the build its System/Name (their answer is the one written, never a
-    // registry row's; decided by the user 2026-12-13).
+    // mapping's alone where the user gave the build its System/Name (their answer is the one written, never a registry
+    // row's).
     private static String systemName(final Map<String, Object> state,
                                      final List<String> types,
                                      final TranslationMapping given,
@@ -2184,7 +2182,7 @@ class SourceTypeGroups {
                 .map(JsonValues::text)
                 .filter(name -> !name.isBlank())
                 .forEach(named::add);
-        // As it goes into the Event: no control characters (user, 2026-11-22).
+        // As it goes into the Event: no control characters.
         if (named.size() == 1 && !givenByUser) {
             return HeldText.clean(named.iterator().next());
         }
@@ -2212,19 +2210,18 @@ class SourceTypeGroups {
                     .filter(entry -> root.equals(SourceTypeModule.partOf(entry.strippedPath())))
                     .toList();
             // A System/Name read per record (each source type's own) is the group's: the feed's common module, which
-            // every group imports, holds no group's names (seen in chat 182: a later group got no System/Name).
+            // every group imports, holds no group's names (otherwise a later group gets no System/Name).
             if (!entries.isEmpty() && entries.stream().allMatch(entry -> recordLevel(entry, given))
                 && entries.stream().noneMatch(SourceTypeGroups::nameReadPerRecord)) {
                 moving.add(root);
             }
         }
-        // A Generator naming the group's source types is the group's own: the feed's common module writes the feed's
-        // (decided by the user 2026-11-23, seen in chat 188).
+        // A Generator naming the group's source types is the group's own: the feed's common module writes the feed's.
         final List<String> named = moving.contains(GENERATOR)
                 ? generatorNames(given, state, feed)
                 : List.of();
-        // The placeholder is no Generator at all: never the module's value unasked, nor the group's own (seen in
-        // chat 220: a redraft's placeholder was saved over the feed's Generator).
+        // The placeholder is no Generator at all: never the module's value unasked, nor the group's own (otherwise a
+        // redraft's placeholder can be saved over the feed's Generator).
         final boolean placeholder = moving.contains(GENERATOR) && FeedGenerators.isPlaceholder(generatorValue(given));
         final List<Map<String, Object>> commonEntries = new ArrayList<>();
         final List<FieldMapping> kept = new ArrayList<>();
@@ -2269,9 +2266,9 @@ class SourceTypeGroups {
                           + "group that writes none of its own");
             }
         } else if (moving.contains(GENERATOR) && generatorValue(given) != null) {
-            // A value naming no source type is a proposal for the feed's own until the user gives it (decided by the
-            // user 2026-12-11, seen in chat 220: the agent's own value was saved as the feed's, then asked in prose):
-            // asked once; without forms the module writes it meanwhile, and the result says to confirm it.
+            // A value naming no source type is a proposal for the feed's own until the user gives it (otherwise the
+            // agent's own value can be saved as the feed's, then asked in prose): asked once; without forms the module
+            // writes it meanwhile, and the result says to confirm it.
             final String own = generatorValue(given);
             if (feedGenerator == null) {
                 generatorAsk = own;
@@ -2388,16 +2385,15 @@ class SourceTypeGroups {
                                       final ModuleAnswers answers,
                                       final List<EventSourceForm.Required> required) {
         final List<String> notes = new ArrayList<>();
-        // What the module writes once the user's EventSource answers for its placeholders are written in (decided by
-        // the user 2026-12-12: a header answer for an element only the module writes is the module's, never a
-        // refusal).
+        // What the module writes once the user's EventSource answers for its placeholders are written in (a header
+        // answer for an element only the module writes is the module's, never a refusal).
         final List<String> moduleWrites = new ArrayList<>();
         final TranslationMapping answered = withAnswers(kept, answers.answers(), required, feedGenerator, commonSaid,
                 moduleWrites, notes);
         // The common module's Generator a placeholder (the feed's own not given when it was made): the feed's own
         // replaces it once given, the one change to it a group makes (no group relies on a placeholder). Else asked,
-        // the group's own proposing it. A value the user never gave (none kept with the registry, none edited into
-        // the module by hand) is asked too, proposed, and replaced by their answer (decided by the user 2026-12-11).
+        // the group's own proposing it. A value the user never gave (none kept with the registry, none edited into the
+        // module by hand) is asked too, proposed, and replaced by their answer.
         final String moduleValue = generatorValue(answered);
         final boolean placeholder = FeedGenerators.isPlaceholder(moduleValue);
         final boolean unconfirmed = moduleValue != null && !placeholder && FeedGenerators.kept(state) == null
@@ -2442,8 +2438,8 @@ class SourceTypeGroups {
             if (GENERATOR.equals(part.at()) && (FeedGenerators.isPlaceholder(theirValue)
                                                 || generatorGiven && Objects.equals(theirValue, moduleValue))) {
                 // The group's placeholder is no Generator of its own, nor the module's value the user's answer
-                // replaced: the module's part is called (seen in chat 220: a redraft's placeholder was saved as the
-                // group's override of the feed's Generator).
+                // replaced: the module's part is called (otherwise a redraft's placeholder can be saved as the group's
+                // override of the feed's Generator).
                 own.removeAll(theirs);
                 continue;
             }
@@ -2455,10 +2451,10 @@ class SourceTypeGroups {
                     .toList();
             if (theirs.stream().anyMatch(SourceTypeGroups::nameReadPerRecord)
                 || commons.stream().anyMatch(SourceTypeGroups::nameReadPerRecord)) {
-                // Names read per record are a group's own: its System is written by itself, the common module's
-                // part (a name passed to it, or one written before) not called for it. The module's other entries of
-                // the part (its Environment) are written by the group too (seen in chat 219: a group's one name
-                // changed to one per source type lost the module's Environment, and was refused for it).
+                // Names read per record are a group's own: its System is written by itself, the common module's part (a
+                // name passed to it, or one written before) not called for it. The module's other entries of the part
+                // (its Environment) are written by the group too (otherwise a group's one name changed to one per
+                // source type loses the module's Environment, and is refused for it).
                 final Set<String> givenPaths = theirs.stream()
                         .map(FieldMapping::strippedPath)
                         .collect(Collectors.toSet());
@@ -2563,9 +2559,8 @@ class SourceTypeGroups {
     }
 
     // The common module's mapping with the fallbacks (filled) in the parts the group leaves to it, each said in the
-    // notes and in written (decided by the user 2026-12-12: a fallback for an element the module writes is the
-    // module's, else it is written nowhere). A part the group writes itself isn't the module's for it: its fallback
-    // is its own entry's default.
+    // notes and in written (a fallback for an element the module writes is the module's, else it is written nowhere). A
+    // part the group writes itself isn't the module's for it: its fallback is its own entry's default.
     private static TranslationMapping fallbacksWhereCalled(final TranslationMapping module,
                                                            final TranslationMapping filled,
                                                            final List<FieldMapping> own,
@@ -2633,8 +2628,7 @@ class SourceTypeGroups {
     // An entry reading only the record's own fields, or a constant: one the common module can write for every group.
     private static boolean recordLevel(final FieldMapping entry, final TranslationMapping mapping) {
         if (readsMeta(entry) && entry.field() == null) {
-            // A stream meta header, read per part: the feed's answer, as a constant is (decided by the user
-            // 2026-12-11).
+            // A stream meta header, read per part: the feed's answer, as a constant is.
             return !entry.isGroup() && !entry.repeat() && entry.lookup() == null;
         }
         if (entry.isGroup() || entry.repeat() || entry.lookup() != null || entry.xpath() != null
@@ -2694,8 +2688,7 @@ class SourceTypeGroups {
                 || ("Event/" + path).equals(JsonValues.text(entry.get("path")))) {
                 if (entry.get("meta") != null || entry.get("meta_fallback") != null
                     || META_READ.matcher(JsonValues.text(entry.get("xpath")).strip()).matches()) {
-                    // A header the user accepted for the element: the feed's value is only its fallback (decided by
-                    // the user 2026-12-11).
+                    // A header the user accepted for the element: the feed's value is only its fallback.
                     entry.put("default", value);
                     return;
                 }
@@ -2855,8 +2848,8 @@ class SourceTypeGroups {
         }
     }
 
-    /// The feed's own Generator, which its common module writes for every group writing none of its own (decided by
-    /// the user 2026-11-23: naming no source type).
+    /// The feed's own Generator, which its common module writes for every group writing none of its own (one naming no
+    /// source type).
     ///
     /// @param proposed The value proposed to the user where the common module needs it (the group's own with its
     ///                 source types' names taken out), or null where it doesn't.
@@ -2865,10 +2858,9 @@ class SourceTypeGroups {
 
     }
 
-    /// The user's EventSource values kept with a build that its group's save writes into the feed's common module
-    /// (decided by the user 2026-12-12), which writes them for every group importing it: an answer for an element the
-    /// module holds a placeholder at, in its place; a fallback for an element whose module entry the group calls, as
-    /// that entry's default.
+    /// The user's EventSource values kept with a build that its group's save writes into the feed's common module,
+    /// which writes them for every group importing it: an answer for an element the module holds a placeholder at, in
+    /// its place; a fallback for an element whose module entry the group calls, as that entry's default.
     ///
     /// @param answers   The answers kept with the build, by element below EventSource.
     /// @param fallbacks The fallbacks kept with the build, by element below EventSource.
@@ -3015,7 +3007,7 @@ class SourceTypeGroups {
         /// registry keeps, and its Environment and System Name where it keeps no answer for them (a registry written
         /// before they were asked in the draft's form holds them alone). The build's own System/Name or Environment,
         /// where other than the feed's, wins over it; a group whose System/Name is its own (one name or each source
-        /// type's, in the group name row) takes no System/Name from the feed (decided by the user 2026-12-13).
+        /// type's, in the group name row) takes no System/Name from the feed.
         ///
         /// @param given      Each element's value the build has as the user gave it; only System/Name and
         ///                   Environment are read.
@@ -3027,7 +3019,7 @@ class SourceTypeGroups {
             settle(out, EventSourceForm.SYSTEM_NAME, systemName);
             for (final String element : List.of(EventSourceForm.ENVIRONMENT, EventSourceForm.SYSTEM_NAME)) {
                 // The feed's own kept where the build's is the same: a System/Name given (the agent's word) is then
-                // settled as the feed's, not asked again (decided by the user 2026-12-14).
+                // settled as the feed's, not asked again.
                 if (NullSafe.isNonBlankString(given.get(element))
                     && !EventSourceForm.isValue(out.get(element), given.get(element))) {
                     out.remove(element);

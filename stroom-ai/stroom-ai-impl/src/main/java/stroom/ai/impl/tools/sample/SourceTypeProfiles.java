@@ -60,20 +60,20 @@ public final class SourceTypeProfiles {
     /// The survey state's key for the rows proposed for a combination of readings ([SourceTypeCombinations#propose]),
     /// as the registry keeps rows: kept when the user confirms the combination, for record_source_types to propose.
     public static final String ROWS_PROPOSED = "rows_proposed";
-    /// The key for the user's choice to translate the aggregated feed whole, in no source type group (`by`, `at`):
-    /// the survey reads every record of the sample, no scope (decided by the user, 2026-12-04).
+    /// The key for the user's choice to translate the aggregated feed whole, in no source type group (`by`, `at`): the
+    /// survey reads every record of the sample, no scope.
     public static final String WHOLE_FEED = "whole_feed";
-    /// The key marking counts made before the build's group (or whole feed) was chosen (decided by the user,
-    /// 2026-12-04): the first form's candidate streams, and a few records of each value read where the census found
-    /// them. The survey of the group, or of the whole feed, replaces them ([#merge]).
+    /// The key marking counts made before the build's group (or whole feed) was chosen: the first form's candidate
+    /// streams, and a few records of each value read where the census found them. The survey of the group, or of the
+    /// whole feed, replaces them ([#merge]).
     public static final String BEFORE_GROUP = "before_group";
     // The keys of the counts themselves, replaced as a whole.
     private static final List<String> COUNTS = List.of("records", "bytes", "fields", "values", "stream_scale");
     /// The state's key for each stream's scale: its parts' bytes over the bytes of its records read.
     public static final String STREAM_SCALE = "stream_scale";
-    /// A value's key for the envelope formats its records were read in (the format of the parts they were in:
-    /// JSON array, delimited...), each with its records: a source type's format is its commonest (decided by the
-    /// user, 2026-12-04: a format per source type).
+    /// A value's key for the envelope formats its records were read in (the format of the parts they were in: JSON
+    /// array, delimited...), each with its records: a source type's format is its commonest, one format per source
+    /// type.
     public static final String ENVELOPES = "envelopes";
     /// A source type's summary key for its envelope format, where the feed's source types' differ.
     public static final String ENVELOPE = "envelope";
@@ -199,10 +199,10 @@ public final class SourceTypeProfiles {
         };
     }
 
-    /// What a record shows its source type's profile, read from it alone (its value, held message, fields, kinds,
-    /// level and signals): the costly part of counting it, which changes nothing here, so a survey's workers read it
-    /// beside the stream (decided 2026-12-04: it took about 1.1 s a 3 MB stream on the call's own thread), and it is
-    /// counted in stream order ([#add(Observation, String, long, int, long)]).
+    /// What a record shows its source type's profile, read from it alone (its value, held message, fields, kinds, level
+    /// and signals): the costly part of counting it, which changes nothing here, so a survey's workers read it beside
+    /// the stream (on the call's own thread it takes about 1.1 s a 3 MB stream), and it is counted in stream order
+    /// ([#add(Observation, String, long, int, long)]).
     ///
     /// @param parsed The record's fields (flattened), or null for a record with none.
     /// @param text   Its text.
@@ -513,7 +513,7 @@ public final class SourceTypeProfiles {
             }
             if (mixed && envelope != null) {
                 // The feed's records come in more than one envelope: each source type's said, as a group's pipeline
-                // parses one (decided 2026-12-04).
+                // parses one.
                 summary.put(ENVELOPE, envelope);
                 if (2 * number(profile.get(MULTI_LINE_RECORDS)) > number(profile.get("records"))) {
                     summary.put(ENVELOPE_MULTI_LINE, true);

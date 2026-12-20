@@ -35,9 +35,9 @@ class TestSteppedEventTypes {
     private static final String UNREAD = "Log - No rule reads field %s (map it, or list it in ignored_fields to "
                                          + "leave it out)";
 
-    // Chat 194 (an endpoint log): step_sample said 'app' was in 59 records that no rule reads, the build that none
-    // of the records of nine rules hold it. Both were right, of different records, and the agent, told neither which,
-    // added 'app' to all 12 rules. The group now says which event types the records holding it are of.
+    // An endpoint log: step_sample says 'app' is in 59 records that no rule reads, the build that none of the records
+    // of nine rules hold it. Both are right, of different records, and an agent told neither which would add 'app' to
+    // all 12 rules. The group says which event types the records holding it are of.
     @Test
     @SuppressWarnings("unchecked")
     void aFieldNoRuleReadsIsSaidWithTheEventTypesOfTheRecordsHoldingIt() {

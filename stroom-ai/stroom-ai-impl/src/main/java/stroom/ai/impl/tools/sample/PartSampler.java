@@ -27,7 +27,7 @@ import java.util.function.BooleanSupplier;
 /// A stream part's sample: read as a stream of whole events up to the part's share of characters, not its first so
 /// many characters, so no event in it is ever cut, and an event too long to sample is left out (said, with its
 /// length and its longest string value) rather than kept cut. Binary data written in an event (a data URI, a base64
-/// run...) is read as its placeholder ([BinaryText], decided by the user 2026-12-03), so the event is sampled, its
+/// run...) is read as its placeholder ([BinaryText]), so the event is sampled, its
 /// other fields seen; the part itself is never changed. Characters decide how much is read, whatever the
 /// format. How the part is read is told by its first character:
 ///

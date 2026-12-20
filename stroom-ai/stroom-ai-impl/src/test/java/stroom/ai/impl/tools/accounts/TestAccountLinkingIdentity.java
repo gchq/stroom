@@ -34,9 +34,9 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The identity source's place in the precedence (decided by the user 2026-11-27): after the user's word in the chat
-/// and the exceptions, before `never:` and the naming rules; where it and a rule disagree it decides, and the
-/// disagreement is worth a look; where it doesn't hold an account, the rules and the evidence decide as before.
+/// The identity source's place in the precedence: after the user's word in the chat and the exceptions, before
+/// `never:` and the naming rules; where it and a rule disagree it decides, and the disagreement is worth a look;
+/// where it doesn't hold an account, the rules and the evidence decide as before.
 class TestAccountLinkingIdentity {
 
     private static final List<String> OWN = List.of("jsmith");

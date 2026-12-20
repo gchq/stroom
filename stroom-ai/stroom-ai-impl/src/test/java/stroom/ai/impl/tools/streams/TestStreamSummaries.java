@@ -53,7 +53,8 @@ class TestStreamSummaries {
                                           + "<Event><EventDetail><TypeId>logon</TypeId><Authenticate>"
                                           + "<Action>Logoff</Action></Authenticate></EventDetail></Event>"
                                           + "</Events>";
-    // Eval case 134's StrongAuthenticationMethod, as Lane 11 writes it: a list of objects, a Data per position.
+    // A StrongAuthenticationMethod old/new value, as the generated XSLT writes it: a list of objects, a Data per
+    // position.
     private static final String NESTED = """
             <Events xmlns="event-logging:3"><Event><EventDetail><TypeId>Update user</TypeId><Update><After><User>\
             <Id>ari</Id><Data Name="StrongAuthenticationMethod">\
@@ -79,8 +80,8 @@ class TestStreamSummaries {
 
     @Test
     void pastTheCapAStreamsWarningsAreKeptBeforeItsInfoLines() {
-        // Seen in testing: a stream's first 1,000 markers were all INFO (a kept-Unknown line a record), and the one
-        // warning further in, a field no rule read, was never reported.
+        // A stream's first 1,000 markers all INFO (a kept-Unknown line a record), and the one warning further in, a
+        // field no rule read, must still be reported.
         final List<StoredError> stored = new ArrayList<>();
         for (int n = 0; n < 5; n++) {
             stored.add(new StoredError(Severity.INFO, null, null, "info " + n));
@@ -130,7 +131,7 @@ class TestStreamSummaries {
         assertThat(out.get("error_streams")).isEqualTo(List.of(10L, 9L));
         assertThat(out.get("unread")).isEqualTo(List.of("Error stream 10: 500 volume gone"));
         assertThat(groups(out)).isEmpty();
-        // Not clean, with one not read (seen in testing: an Error stream still being written, said to be clean).
+        // Not clean, with one not read (e.g. an Error stream still being written must not be said to be clean).
         assertThat(out.get("verdict")).isEqualTo(StreamSummaries.UNREAD);
         assertThat((String) out.get("hint")).contains("doesn't say they are clean").contains("wait_for_processing");
     }
@@ -213,7 +214,7 @@ class TestStreamSummaries {
     @Test
     @SuppressWarnings("unchecked")
     void eachPathIsAlsoCountedByTheActionElementOfItsEvents() {
-        // For documenting a field only some kinds of event have under each (seen: source.ip, from EventSource, in
+        // For documenting a field only some kinds of event have under each (e.g. source.ip, from EventSource, in
         // 40% of the events, under no event type): shares of all the events, named Data entries too.
         world.addSegmented(8, StreamTypeNames.EVENTS, null, null, List.of(EVENTS));
 
@@ -233,8 +234,8 @@ class TestStreamSummaries {
 
     @Test
     void eventsInAnEnvironmentsForkedNamespaceAreProfiledAndTheNamespaceIsSaid() {
-        // Seen in testing: Events in an environment's fork of the schema were profiled as no events, so an index
-        // plan found no populated paths.
+        // Events in an environment's fork of the schema must be profiled as events, or an index plan finds no
+        // populated paths.
         final String forked = EVENTS.replace("event-logging:3", "file://xml/schema/accounting/events");
         world.addSegmented(8, StreamTypeNames.EVENTS, null, null, List.of(forked));
 
@@ -275,9 +276,9 @@ class TestStreamSummaries {
         assertThat(profile.get("data_names")).isEqualTo(Map.of());
     }
 
-    // Lane 11 (2026-12-02): a structured old/new value is nested Data, a list's items a Data per position. Seen in
-    // eval case 134: profiled as .../User/Data/Data/Data holding MethodType and Default, the property's name and
-    // the positions lost, and every Data level a populated path of its own.
+    // A structured old/new value is nested Data, a list's items a Data per position. Otherwise it is profiled as
+    // .../User/Data/Data/Data holding MethodType and Default, the property's name and the positions lost, and every
+    // Data level a populated path of its own.
     @Test
     void nestedDataIsProfiledByItsNamesThePositionsPooled() {
         final Map<String, Object> profile = StreamSummaries.summariseEventRecords(List.of(NESTED), 200);

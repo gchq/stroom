@@ -119,8 +119,8 @@ final class ContextLookups {
     ///
     /// @param text      One part's raw text.
     /// @param max       The most records.
-    /// @param truncated True if the text is the part's start only: its last record, cut off, is left out (seen in
-    ///                  the stream-paths audit, 2026-11-30: read as a whole one, its key's value cut short).
+    /// @param truncated True if the text is the part's start only: its last record, cut off, is left out (read as a
+    ///                  whole one, its key's value would be cut short).
     /// @return Its records, as [#records(String, int)] gives them.
     static List<Map<String, List<String>>> records(final String text, final int max, final boolean truncated) {
         final RecordSplitter.Chunk chunk = RecordSplitter.split(text, max, truncated);

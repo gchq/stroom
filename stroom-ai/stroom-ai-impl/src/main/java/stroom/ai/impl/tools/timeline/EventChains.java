@@ -49,10 +49,10 @@ import java.util.regex.Pattern;
 /// A chain line (`- Endpoint: chain File/Read -> Archive/Create -> Upload within 1h`) is a staging chain: its steps'
 /// event types one after another by one person, all within the window after the first, as `sequence_query`'s steps
 /// are. Not the timeline's: `compare_activity`'s population screen run under the skill counts each person's
-/// completed chains a day, a daily feature of its own (DESIGN item 8). Between [#MIN_CHAIN_STEPS] and
+/// completed chains a day, a daily feature of its own. Between [#MIN_CHAIN_STEPS] and
 /// [#MAX_CHAIN_STEPS] steps; the window as `sequence_query`'s `maxspan` is written, at most 24 hours.
 ///
-/// A chain may span several indexes (decided by the user 2026-11-27): a step written `<index>:<type>` is of that
+/// A chain may span several indexes: a step written `<index>:<type>` is of that
 /// index (`- any: chain Endpoint:File/Read -> Endpoint:Archive/Create -> Proxy:Upload within 1h`), a step with no
 /// index the line's (so the line's source must be an index, not `any`, where any step names one). Each index's
 /// steps are read from it, and the people's events merged by person.

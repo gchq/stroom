@@ -29,12 +29,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// Record fields whose names normalise alike (decided by the user 2026-12-13): JSON keys `" user "` and `"user"`, CSV
-/// headings `Host Name` and `Host  Name`, a padded and an unpadded regex name. The readers keep the one already so
-/// spelt (else the first) under the normalised name and each other under its own spelling ([FieldNames#names]); the
-/// draft reads each other one under the name the user gave it (`field_renames`, kept with the build), else one it
-/// proposes (`user_2`), and writes the clash into the mapping's `raw_names`, so the XSLT reads each field by its own
-/// spelling ([stroom.ai.impl.tools.generation.RawName]).
+/// Record fields whose names normalise alike: JSON keys `" user "` and `"user"`, CSV headings `Host Name` and `Host
+/// Name`, a padded and an unpadded regex name. The readers keep the one already so spelt (else the first) under the
+/// normalised name and each other under its own spelling ([FieldNames#names]); the draft reads each other one under the
+/// name the user gave it (`field_renames`, kept with the build), else one it proposes (`user_2`), and writes the clash
+/// into the mapping's `raw_names`, so the XSLT reads each field by its own spelling
+/// ([stroom.ai.impl.tools.generation.RawName]).
 public final class NameClashes {
 
     /// The source notes' key for the user's renames: each field's name as read (its own spelling) to the name the
@@ -238,8 +238,8 @@ public final class NameClashes {
                 .RAW_NAMES + "); keep raw_names as drafted.";
     }
 
-    /// The survey's note of the clashes among the records it read (decided by the user 2026-12-13): it names them and
-    /// asks nothing, the draft asking the user to rename one of each, or stop.
+    /// The survey's note of the clashes among the records it read: it names them and asks nothing, the draft asking the
+    /// user to rename one of each, or stop.
     ///
     /// @param clashes The clashes.
     /// @return The note, or null for no clash.

@@ -199,7 +199,7 @@ class FieldMappingSections {
     }
 
     /// What the field rows say of the source fields the user chose to cut (long_values=cut): each such field's
-    /// sentence, by its name. Seen in chat 211: said under Errors alone, so the email body's row read as whole.
+    /// sentence, by its name (said under Errors alone, the email body's row would read as whole).
     ///
     /// @param records The build records, or null.
     /// @param build   The build, or null.
@@ -739,16 +739,16 @@ class FieldMappingSections {
         }
         final SteppedPipeline loaded = load(pipeline.getUuid());
         final Map<String, String> markedCode = Map.of(kept.element(), marked.xslt());
-        // The records the build's survey chooses, up to three of each kind of event it found (decided by the user,
-        // 2026-12-03 and 2026-12-07); the streams' first records without one; a group's own records, those it passes
+        // The records the build's survey chooses, up to three of each kind of event it found; the streams' first
+        // records without one; a group's own records, those it passes
         // over stepped past.
         final SteppedSamples.Sample sample = sampled(context, loaded, streamIds, kept.element(), markedCode, build);
         final PipelineStepping.Outputs sampled = sample.outputs();
         final Map<String, String> outputs = sampled.outputs();
         final Optional<String> drift = mappingDrift.drift(kept);
         // An XSLT that isn't what its mapping generates (edited by hand) is documented as it runs: its own events,
-        // each given the rule the mapping's marked XSLT gave the same record's event. Seen: a hand edit making
-        // users distinct documented from what the mapping generates, duplicates and all.
+        // each given the rule the mapping's marked XSLT gave the same record's event. Otherwise a hand edit making
+        // users distinct is documented from what the mapping generates, duplicates and all.
         final SteppedSamples.Sample running = drift.isPresent()
                 ? sampled(context, loaded, streamIds, kept.element(), null, build)
                 : null;
@@ -884,7 +884,7 @@ class FieldMappingSections {
             // What the index gets: the indexing pipeline stepped over its Events streams, its XSLT's documents read.
             stepped = steppedOutputs(context, load(pipeline.getUuid()), streamIds, kept.element(), null);
             // The population is of the Events the XSLT got for those same records, so a field some of them have
-            // isn't shown with no values only because the two columns read different records (seen: one in 2.5%
+            // isn't shown with no values only because the two columns read different records (e.g. one in 2.5%
             // of events, from records read spread through the first stream, with none in the records stepped).
             summary = StreamSummaries.summariseEventRecords(new ArrayList<>(stepped.inputs().values()), RECORDS);
             if (NullSafe.isEmptyMap(IndexingInputs.populationWithDataNames(summary))) {
@@ -918,8 +918,8 @@ class FieldMappingSections {
                     e.getMessage()));
             schema = null;
         }
-        // Example values from the index for the fields the documents stepped have none of, whatever their share of
-        // the events (asked for by the user).
+        // Example values from the index for the fields the documents stepped have none of, whatever their share of the
+        // events.
         final List<String> missing = documents == null
                 ? List.of()
                 : IndexValues.withoutValues(plan, documents);
@@ -983,15 +983,15 @@ class FieldMappingSections {
                + "from " + records + " records rather than the usual " + RECORDS + ".";
     }
 
-    // Which records the counts are of: seen in VS Code, counts from a different sample (the first records of one
-    // stream, then records spread over every stream) taken for a change in how events are routed.
+    // Which records the counts are of, so counts from a different sample (the first records of one stream, then records
+    // spread over every stream) aren't taken for a change in how events are routed.
     private static String countsLine(final Map<String, String> outputs) {
         return countsLine(outputs, null);
     }
 
-    /// The line saying which records the counts are of, and for a source type group's pipeline how many of them
-    /// it translated, the rest passed over (seen in chat 182: "206 sample records", "84 events" and the agent's own
-    /// "1,207 records" in one doc, with nothing tying them together).
+    /// The line saying which records the counts are of, and for a source type group's pipeline how many of them it
+    /// translated, the rest passed over (otherwise e.g. "206 sample records", "84 events" and the agent's own "1,207
+    /// records" can sit in one doc, with nothing tying them together).
     ///
     /// @param outputs The stepped outputs, keyed `stream:record`.
     /// @param group   The group's mapping, or null for a pipeline that is not a group's.
@@ -1035,8 +1035,8 @@ class FieldMappingSections {
         return line + ".\n\n";
     }
 
-    // For a build of several feeds (or records from several), which feeds' streams were stepped, and the build's
-    // feeds none of whose streams were (the many-feeds audit, 2026-11-25): empty otherwise.
+    // For a build of several feeds (or records from several), which feeds' streams were stepped, and the build's feeds
+    // none of whose streams were: empty otherwise.
     private String feedsLine(final String build, final Map<String, String> outputs) {
         final Map<String, String> feedOf = new LinkedHashMap<>();
         for (final String key : outputs.keySet()) {

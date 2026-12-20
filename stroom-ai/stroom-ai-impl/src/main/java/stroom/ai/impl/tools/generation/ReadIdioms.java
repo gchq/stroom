@@ -441,10 +441,10 @@ final class ReadIdioms {
             base.put("value", normal.valueText());
             return new Entry(base, false);
         }
-        // A boolean or number (data[@name='result']/@value = 'ok', say) as the string xsl:value-of wrote: seen in
-        // the e2e suite's hand-written CSV translation (2026-11-26), whose regenerated XSLT didn't compile
-        // (normalize-space() of a boolean), so the read-back wrote no Events. Kept as written: normal() takes the
-        // brackets off a nested list (x = ('a', 'b')), which its text can't lose.
+        // A boolean or number (data[@name='result']/@value = 'ok', say) as the string xsl:value-of wrote, as a
+        // hand-written CSV translation may: otherwise its regenerated XSLT doesn't compile (normalize-space() of a
+        // boolean), so the read-back writes no Events. Kept as written: normal() takes the brackets off a nested list
+        // (x = ('a', 'b')), which its text can't lose.
         base.put("xpath", atomic(normal)
                 ? "string(" + portable(XPathTrees.unbracketed(node).text()) + ")"
                 : portable(keptText(normal)));
@@ -791,10 +791,9 @@ final class ReadIdioms {
                 }
             }
             if ((found == null || found.isEmpty()) && byHand()) {
-                // Written by hand: kept as written, as a test of its truth. A present test of the record
-                // (self::*[...]) is false for a record of no text of its own (records:2's, an XML element of
-                // attributes), the generator's present test reading its text (found reading XSLTs written by hand,
-                // 2026-11-24).
+                // Written by hand: kept as written, as a test of its truth. A present test of the record (self::*[...])
+                // is false for a record of no text of its own (records:2's, an XML element of attributes), the
+                // generator's present test reading its text.
                 found = new LinkedHashMap<>();
                 found.put("xpath", "string(boolean(" + portable(part.text()) + "))");
                 found.put("equals", "true");

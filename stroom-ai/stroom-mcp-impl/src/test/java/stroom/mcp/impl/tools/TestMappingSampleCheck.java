@@ -121,9 +121,9 @@ class TestMappingSampleCheck {
 
     @Test
     void aRuleWhoseConditionsCanNeverHoldTogetherIsWarnedOfNotRefused() {
-        // Seen in a SAP onboarding test (2026-12-11): a rule's two conditions on one field with different values,
-        // meant as either, took no record. Told from the mapping, whatever the sample holds; a warning, as a field
-        // holding several values (a repeated element, an array, a duplicated key) can meet both.
+        // A rule's two conditions on one field with different values, meant as either, take no record. Told from the
+        // mapping, whatever the sample holds; a warning, as a field holding several values (a repeated element, an
+        // array, a duplicated key) can meet both.
         final String sample = "{\"time\": \"2026-10-01T00:00:00.000Z\", \"action\": \"login\"}\n";
         final Map<String, Object> json = JsonUtil.readValue("""
                 {"input": "json", "json_layout": "lines",
@@ -149,8 +149,8 @@ class TestMappingSampleCheck {
 
     @Test
     void aRuleThatTookNoRecordSaysWhatEachOfItsConditionsHoldsForAlone() {
-        // Seen in a SAP onboarding test (2026-12-11): the warning said to step a record or give a bigger sample,
-        // where a condition testing a value no record had was why the rule took none.
+        // Where a condition testing a value no record has is why the rule takes none, the warning says so, rather than
+        // saying to step a record or give a bigger sample.
         final String sample = "{\"time\": \"2026-10-01T00:00:00.000Z\", \"action\": \"login\", \"user\": \"pat\"}\n"
                               + "{\"time\": \"2026-10-01T00:00:01.000Z\", \"action\": \"logout\", \"user\": \"pat\"}\n"
                               + "{\"time\": \"2026-10-01T00:00:02.000Z\", \"action\": \"usb\"}\n";
@@ -188,8 +188,8 @@ class TestMappingSampleCheck {
 
     @Test
     void aCodeAMapSendsToItsDefaultIsCheckedAsTheXsltKeepsIt() {
-        // Decided by the user 2026-12-02 (eval case 137: LogonType 5 written as Other, the 5 lost): the XSLT keeps
-        // the code as Data too, and the check agrees, so the vendor's code isn't said to be lost.
+        // A code written as another value (LogonType 5 written as Other) would otherwise lose the 5: the XSLT keeps the
+        // code as Data too, and the check agrees, so the vendor's code isn't said to be lost.
         final String sample = "{\"time\": \"2026-10-01T00:00:00.000Z\", \"code\": \"2\"}\n"
                               + "{\"time\": \"2026-10-01T00:00:01.000Z\", \"code\": \"5\"}\n";
         final Map<String, Object> json = JsonUtil.readValue("""
@@ -327,7 +327,7 @@ class TestMappingSampleCheck {
 
     @Test
     void anEntryWithoutRepeatGivingSeveralValuesIsWarnedOf() {
-        // Seen: TWITTER's mentions without repeat came out joined in one Data, and the agent wrote the XSLT by hand.
+        // Mentions without repeat would come out joined in one Data, and the agent would write the XSLT by hand.
         final String sample = "<tweets><tweet><data name=\"@timestamp\" value=\"2022-01-15T14:52:23.000Z\"/>"
                               + "<data name=\"text\" value=\"@pataz1 @Lancegooden Facts much\"/></tweet></tweets>";
         final Map<String, Object> mentions = new LinkedHashMap<>(Map.of("path", "EventDetail/Create/Document/Data",
@@ -353,8 +353,7 @@ class TestMappingSampleCheck {
 
     @Test
     void anOldNewListsValuesNestedPastTheCapAreSaidToBeKeptAsText() {
-        // Decided by the user 2026-12-02: a structured value is nested Data, to 3 levels; below them its JSON text,
-        // which the check says.
+        // A structured value is nested Data, to 3 levels; below them its JSON text, which the check says.
         final Map<String, Object> deep = Map.of("a", Map.of("b", Map.of("c", Map.of("d", 1))));
         final Map<String, Object> policy = new LinkedHashMap<>(Map.of("Name", "Policy", "NewValue",
                 ToolJson.dumps(deep)));
@@ -380,9 +379,9 @@ class TestMappingSampleCheck {
 
     @Test
     void pairAndChangeEntriesAreTheLoopsTheyAreAndReadTheirLists() {
-        // Seen in chat 188: a Data per pair was warned of as giving several values without repeat (the agent then
-        // tried repeat: true three times, refused each time), and the lists the pair entries read were said to be
-        // read by nothing; a change was said to select nothing.
+        // A Data per pair must not be warned of as giving several values without repeat (an agent would then try
+        // repeat: true again and again, refused each time), nor the lists the pair entries read said to be read by
+        // nothing, nor a change said to select nothing.
         final String sample = String.join("\n",
                 "{\"time\": \"2026-10-01T00:00:00.000Z\", \"op\": \"read\", \"event\": {\"OperationProperties\": "
                 + "[{\"Name\": \"MailAccessType\", \"Value\": \"Sync\"}, {\"Name\": \"IsThrottled\", \"Value\": "
@@ -423,8 +422,8 @@ class TestMappingSampleCheck {
 
     @Test
     void aRequiredElementEverySampleRecordFillsIsNoLongerSaidToBeMaybeLeftOut() {
-        // Seen in chat 185: the generator's "required [...] are left out when their input fields are empty" kept
-        // beside a sample check that found none empty; the agent asked the user and put 'Unknown' in each.
+        // The generator's "required [...] are left out when their input fields are empty" must not stand beside a
+        // sample check that found none empty, or the agent asks the user and puts 'Unknown' in each.
         final String sample = "<records><record><t>2022-01-15T14:52:23.000Z</t><cmd>run.exe</cmd><dir>c</dir>"
                               + "</record><record><t>2022-01-15T14:52:24.000Z</t><cmd>b.exe</cmd></record></records>";
         final Map<String, Object> json = new LinkedHashMap<>(Map.of("input", "xml", "root", "records",
@@ -466,8 +465,8 @@ class TestMappingSampleCheck {
 
     @Test
     void aRequiredElementLeftOutWhenEmptyIsExplainedInPlainWordsForTheUser() {
-        // Decided by the user 2026-12-11, seen in chat 220: warned of EventDetail/Send/Destination from an empty
-        // recipient list, the user had to ask why a live record could have gaps.
+        // Warned of EventDetail/Send/Destination from an empty recipient list, the user would otherwise have to ask why
+        // a live record could have gaps.
         final String sample = "<records><record><t>2022-01-15T14:52:23.000Z</t><kind>other</kind></record>"
                               + "</records>";
         final Map<String, Object> json = new LinkedHashMap<>(Map.of("input", "xml", "root", "records",
@@ -521,8 +520,8 @@ class TestMappingSampleCheck {
 
     @Test
     void aRequiredElementWhoseInputIsEmptyInSampleRecordsIsCounted() {
-        // Seen: "Invalid content was found starting with element '{Data}'. One of '{Command}' is expected" in 87
-        // records, read as Data put in the wrong place: Command was left out where its field was empty.
+        // "Invalid content was found starting with element '{Data}'. One of '{Command}' is expected" in many records,
+        // read as Data put in the wrong place, means Command was left out where its field was empty.
         final String sample = "<records><record><t>2022-01-15T14:52:23.000Z</t><cmd>run.exe</cmd><note>a</note>"
                               + "</record><record><t>2022-01-15T14:52:24.000Z</t><note>b</note></record></records>";
         final Map<String, Object> command = new LinkedHashMap<>(Map.of("path", "EventDetail/Process/Command",
@@ -561,8 +560,8 @@ class TestMappingSampleCheck {
                 TranslationWorld.SCHEMA, false, Clock.systemUTC()).get("warnings")))
                 .noneSatisfy(warning -> assertThat(warning).contains("is required by the schema, but its input"));
 
-        // Read else from a stream meta header (decided by the user 2026-12-11: a record field, else the header): the
-        // header's value isn't known from the records, so nothing to say (seen in eval case 154's reference).
+        // Read else from a stream meta header (a record field, else the header): the header's value isn't known from
+        // the records, so nothing to say.
         command.remove("default");
         command.put("meta_fallback", List.of("Command"));
         assertThat(strings(MappingSampleCheck.check(TranslationMapping.fromJson(json), List.of(sample), null,
@@ -572,8 +571,8 @@ class TestMappingSampleCheck {
 
     @Test
     void anEmptyEventTimeIsSaidOnceWithItsRulesAndTheFieldsHoldingTimes() {
-        // Decided by the user 2026-12-11 (a colleague's SAP onboarding test): EventTime left empty is never filled in
-        // silently; it is said, with counts, rules, the fields that look like times, and the user's choice.
+        // EventTime left empty is never filled in silently; it is said, with counts, rules, the fields that look like
+        // times, and the user's choice.
         final String sample = "{\"t\": \"2026-10-01T00:00:00.000Z\", \"action\": \"a\", \"col7\": \"x\"}\n"
                               + "{\"t\": \"\", \"action\": \"a\", \"col7\": \"2026-11-01 12:00:01\"}\n"
                               + "{\"t\": \"\", \"action\": \"b\", \"col7\": \"2026-11-01 12:00:02\"}\n"
@@ -608,8 +607,8 @@ class TestMappingSampleCheck {
 
     @Test
     void aTypeIdTheSameForDifferentKindsIsAProblemAndAJoinOfTheirFieldsIsNot() {
-        // Seen: two runs that left TypeId the SecretServer category alone ('User' for logons and logoffs), the
-        // warning one among many.
+        // A TypeId left as the SecretServer category ('User' for logons and logoffs) must not be a warning lost among
+        // many.
         final String sample = "<records><record><t>2022-01-15T14:52:23.000Z</t><event>User</event>"
                               + "<action>Login</action><who>pat</who></record><record><t>2022-01-15T14:52:24.000Z</t>"
                               + "<event>User</event><action>Logout</action><who>sam</who></record></records>";
@@ -646,8 +645,8 @@ class TestMappingSampleCheck {
 
     @Test
     void dataNoneOfARulesRecordsHoldIsWarnedOf() {
-        // Seen: a SecretServer launch rule's rpc_account, target and duration_ms, in none of its records: listed by
-        // the documentation as "(not in the sample)".
+        // A SecretServer launch rule's rpc_account, target and duration_ms, in none of its records, would otherwise be
+        // listed by the documentation as "(not in the sample)".
         final String sample = "<records><record><t>2022-01-15T14:52:23.000Z</t><action>Login</action><who>pat</who>"
                               + "<node>ss-web-02</node></record><record><t>2022-01-15T14:52:24.000Z</t>"
                               + "<action>Login</action><who>sam</who></record></records>";
@@ -729,8 +728,8 @@ class TestMappingSampleCheck {
 
     @Test
     void aFieldAnInferredSplitterLacksIsAWarningNotARefusal() {
-        // Seen: a hand-written syslog splitter names a field 'pwd'; the sample, read with the spec inferred from
-        // it, has 'pid' instead, and the mapping was refused though the build's converter does write 'pwd'.
+        // A hand-written syslog splitter names a field 'pwd'; the sample, read with the spec inferred from it, has
+        // 'pid' instead, and the mapping must not be refused, as the build's converter does write 'pwd'.
         final Map<String, Object> json = TranslationWorld.mapping();
         @SuppressWarnings("unchecked") final List<Object> common = new ArrayList<>((List<Object>) json.get("common"));
         common.add(Map.of("path", "EventSource/Device/Name", "field", "hosts"));
@@ -795,9 +794,9 @@ class TestMappingSampleCheck {
 
     @Test
     void heldXmlReadByItsPairsIsCheckedAsTheGeneratedXsltReadsIt() {
-        // Regression (eval case 133, Haiku round 2): a Data per pair of EventData's Data list, held as XML text, was
-        // said to select "nothing in any of the 232 sample records (Namespace prefix 'mcp' has not been declared)",
-        // though Stroom wrote every pair: the check couldn't call the generated XSLT's own mcp:parse-xml.
+        // Regression: a Data per pair of EventData's Data list, held as XML text, was said to select "nothing in any of
+        // the 232 sample records (Namespace prefix 'mcp' has not been declared)", though Stroom wrote every pair: the
+        // check couldn't call the generated XSLT's own mcp:parse-xml.
         final TranslationMapping m = TranslationMapping.parse(ToolJson.loads("""
                 {"input": "json", "json_layout": "lines", "xml_fields": ["EventData"],
                  "common": [{"path": "EventTime/TimeCreated", "field": "TimeGenerated"},

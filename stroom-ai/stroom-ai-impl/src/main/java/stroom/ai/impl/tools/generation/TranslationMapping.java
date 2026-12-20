@@ -51,10 +51,10 @@ import java.util.stream.Stream;
 /// @param xmlFields    `xml_fields`: input fields holding XML text.
 /// @param wrapperFields `wrapper_fields`: JSON objects (the JSON input's keys, or keys of JSON a field holds) that
 ///                     wrap the source's own fields: their keys' Data are named from below them, as a key of held
-///                     JSON is named from below its holder ([DataNaming], decided by the user 2026-12-07). For
+///                     JSON is named from below its holder ([DataNaming]). For
 ///                     naming only: the keys are read as any other key is.
 /// @param dataNameJoin `data_name_join`: how a JSON path's keys are joined into a Data Name, in the source's own key
-///                     style ([DataNameJoin], decided by the user 2026-12-07); underscores when not given.
+///                     style ([DataNameJoin]); underscores when not given.
 /// @param columns      data_splitter input: the names of a record's unnamed data elements, by position (a
 ///                     positional Data Splitter's cells, [stroom.ai.impl.tools.sample.PositionalColumns]); "" for a
 ///                     position not read. The mapping's fields use the names; the XSLT reads `data[n]`.
@@ -69,8 +69,8 @@ import java.util.stream.Stream;
 /// @param unmatched    Records no rule matches: `warn` or `skip`.
 /// @param ignoredFields `ignored_fields`: input fields left out of the events on purpose. Any other field a record
 ///                      has that no rule reads is logged (WARN) once a stream, with its name, so processing reports
-///                      what the sample the mapping was drafted from lacked (seen in testing: a field only some
-///                      records had was never mapped, and nothing said so). Data Splitter and JSON input only.
+///                      what the sample the mapping was drafted from lacked (otherwise a field only some records
+///                      have is never mapped, and nothing says so). Data Splitter and JSON input only.
 /// @param logUnmappedFields `log_unmapped_fields`: whether those fields are logged (default true). Written into the
 ///                      XSLT as its variable log_unmapped_fields, so it can be turned off in Stroom's editor as well,
 ///                      and read back from there.
@@ -84,8 +84,7 @@ import java.util.stream.Stream;
 ///                     type field: the values seen, a value outside them logged once a stream; null for none.
 /// @param rawNames     `raw_names`: json and data_splitter input, the fields read by their names exactly as the
 ///                     records spell them ([RawName]): where two of a record's names normalise alike, each is read
-///                     by its own spelling; every other field is read by its name normalised (decided by the user
-///                     2026-12-13).
+///                     by its own spelling; every other field is read by its name normalised.
 public record TranslationMapping(String input,
                                  String root,
                                  String record,
@@ -186,8 +185,8 @@ public record TranslationMapping(String input,
         final List<String> jsonFields = fields.fieldNames("json_fields");
         final List<String> xmlFields = fields.fieldNames("xml_fields");
         final List<String> wrapperFields = fields.fieldNames(DataNaming.WRAPPER_FIELDS);
-        // How a rule's data list names its Data: by what the fields are (keys of JSON, decided by the user
-        // 2026-12-06), and which objects wrap the source's own fields (2026-12-07).
+        // How a rule's data list names its Data: by what the fields are (keys of JSON), and which objects wrap the
+        // source's own fields.
         final DataNameJoin dataNameJoin = DataNameJoin.of(fields.literal(DataNameJoin.KEY,
                 DataNameJoin.UNDERSCORE.value(), DataNameJoin.VALUES));
         final DataNaming naming = new DataNaming("json".equals(inputKind), jsonFields, xmlFields, wrapperFields,
@@ -306,7 +305,7 @@ public record TranslationMapping(String input,
     }
 
     // A pair (ListPair) or a change (ListChange) reads a list of the JSON input's records, the XML input's, or one in
-    // JSON or XML a field holds (decided by the user 2026-12-01: a list's shape is the field's, whatever holds it); a
+    // JSON or XML a field holds (a list's shape is the field's, whatever holds it); a
     // Data Splitter's has no list shape. Null when every pair and change can be read.
     private String listPairProblem() {
         for (final FieldMapping entry : everyEntry()) {
@@ -371,7 +370,7 @@ public record TranslationMapping(String input,
     }
 
     // Each Data per pair (ListPair) without the pairs its event's other entries (its rule's and the common ones)
-    // read from the same list by name: each pair written once (decided by the user 2026-11-23).
+    // read from the same list by name: each pair written once.
     private TranslationMapping withListPairsExcepted() {
         final boolean any = Stream.concat(common.stream(), events.stream().flatMap(rule -> rule.fields().stream()))
                 .anyMatch(FieldMapping::dataPerPair);
@@ -389,8 +388,8 @@ public record TranslationMapping(String input,
     }
 
     // Each Data per property (ListChange) without the properties its event's other entries (its rule's and the common
-    // ones, a group's fields too) read from the same list by name: each property written once, in its typed element
-    // on both sides (decided by the user 2026-11-23).
+    // ones, a group's fields too) read from the same list by name: each property written once, in its typed element on
+    // both sides.
     private TranslationMapping withListChangesExcepted() {
         if (everyEntry().stream().noneMatch(FieldMapping::dataPerChange)) {
             return this;
@@ -514,7 +513,7 @@ public record TranslationMapping(String input,
                 functions, module, seenSourceTypes, rawNames);
     }
 
-    // Data Names without leading underscores (decided by the user 2026-12-02: Stroom's Elasticsearch indexing drops
+    // Data Names without leading underscores (Stroom's Elasticsearch indexing drops
     // any key starting with _), applied to the mapping itself as the style is: each name dropped to its DataNames
     // name, numbered where that makes another Data's name at the same path (DataNames.inElement), each data_parent's
     // Data too.

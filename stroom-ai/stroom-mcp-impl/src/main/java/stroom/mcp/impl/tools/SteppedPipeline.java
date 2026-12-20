@@ -77,7 +77,7 @@ final class SteppedPipeline {
         return new SteppedPipeline(merged, mistyped);
     }
 
-    /// Seen: jsonParser.addRootObject written as the string 'false', and every step, of any stream, outlasted
+    /// E.g. jsonParser.addRootObject written as the string 'false' makes every step, of any stream, outlast
     /// Stroom's wait; with several Stroom nodes that read as a load-balancing failure.
     ///
     /// @throws ToolRefusal if the pipeline has a property Stroom can't take as written.

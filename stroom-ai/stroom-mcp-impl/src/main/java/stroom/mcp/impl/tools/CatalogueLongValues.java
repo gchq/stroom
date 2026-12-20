@@ -22,7 +22,7 @@ import stroom.util.shared.NullSafe;
 
 import java.util.List;
 
-/// Where catalogue_event_types asks the user's choice for long values itself (decided by the user 2026-12-07):
+/// Where catalogue_event_types asks the user's choice for long values itself:
 /// where processing's string cut hides the source type of some of the scope's records ([CutSourceTypes]), so its
 /// group's pipeline can't route them, and the catalogue would refuse their event types.
 final class CatalogueLongValues {

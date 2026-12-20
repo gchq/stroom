@@ -174,8 +174,8 @@ class TestPipelineWrites {
 
     @Test
     void aStringForABooleanIsWrittenAsABoolean() {
-        // Seen: addRootObject given as "false" and written {'string': 'false'}; every step of the pipeline then
-        // outlasted Stroom's wait, on any stream.
+        // addRootObject given as "false" would otherwise be written {'string': 'false'}; every step of the pipeline
+        // then outlasts Stroom's wait, on any stream.
         final Typed typed = writes.typedProperties(TYPES, List.of(
                 PropertyValue.plain("jsonParser", "addRootObject", "false"),
                 PropertyValue.plain("splitFilter", "splitCount", "100"),
@@ -232,8 +232,8 @@ class TestPipelineWrites {
                 new PipelineLink("xmlFragmentParser", "splitFilter"));
         assertThat(swap.removedLinks()).containsExactly(new PipelineLink("Source", "xmlParser"),
                 new PipelineLink("xmlParser", "splitFilter"));
-        // The child's layer applied over the template gives the swapped chain, fed from Source (seen: the new
-        // parser was linked onwards only, so nothing fed it, the UI didn't show it and stepping failed).
+        // The child's layer applied over the template gives the swapped chain, fed from Source (otherwise the new
+        // parser is linked onwards only, so nothing feeds it, the UI doesn't show it and stepping fails).
         final Layout child = Layout.of(List.of(template, layer("c", swap.applyTo(new PipelineDataBuilder())
                 .build())));
         assertThat(child.elements().keySet()).containsExactlyInAnyOrder("Source", "xmlFragmentParser",
@@ -247,8 +247,8 @@ class TestPipelineWrites {
 
     @Test
     void aTemplateWithNoSourceElementHasTheNewParserFedFromAddedSource() {
-        // A template with no Source element (Event Data (XML), locally and live): the new parser is fed from a
-        // Source added as Stroom's own children write it (seen: the UI showed Source linked to nothing).
+        // A template with no Source element (Event Data (XML), locally and live): the new parser is fed from a Source
+        // added as Stroom's own children write it (otherwise the UI shows Source linked to nothing).
         final PipelineLayer legacy = layer("t", PipelineLayers.layer("t").chain("xmlParser", "XMLParser",
                 "splitFilter", "SplitFilter").data());
 
@@ -265,7 +265,8 @@ class TestPipelineWrites {
 
     @Test
     void aJsonArrayMappingSetsTheParserToReadEachItemAsARecord() {
-        // Seen: four 755 KB arrays each stepped as one record of 985 events, every step outlasting Stroom's wait.
+        // Four 755 KB arrays would otherwise each be stepped as one record of 985 events, every step outlasting
+        // Stroom's wait.
         final Map<String, String> elements = new LinkedHashMap<>();
         elements.put("jsonParser", "JSONParser");
         elements.put("translationFilter", "XSLTFilter");
@@ -347,8 +348,8 @@ class TestPipelineWrites {
 
     @Test
     void aDataSplitterThatTheTranslationReadsIsTheParserWhateverTheSamplesFormat() {
-        // A group of a feed of line envelopes (decided 2026-12-04): its JSON lines kept whole by the group's Data
-        // Splitter and parsed in the XSLT. Seen in the e2e: refused, the build's sample read as JSON lines.
+        // A group of a feed of line envelopes: its JSON lines kept whole by the group's Data Splitter and parsed in the
+        // XSLT, not refused for the build's sample being read as JSON lines.
         final Layout merged = Layout.of(List.of(layer("t", PipelineLayers.layer("t").chain("dsParser",
                 "DSParser", "translationFilter", "XSLTFilter").data())));
         pipelines.feeds.facts.ownRaw = List.of(7L);
@@ -369,7 +370,7 @@ class TestPipelineWrites {
 
     @Test
     void aPipelineFedEventsIsToldApartByTheXsltItSets() {
-        // Seen in testing: a CEF pipeline reading the build's Events was refused for not reading its JSON sample.
+        // A CEF pipeline reading the build's Events is not refused for not reading its JSON sample.
         final String forkNs = "file://xml/schema/test-fork/events";
         final Set<String> events = Set.of("event-logging:3", forkNs);
         pipelines.xslt("cef", "Fork-CEF", null);
@@ -409,8 +410,8 @@ class TestPipelineWrites {
 
     @Test
     void xmlFragmentsUnderAnXmlParserAreToldToReplaceIt() {
-        // Seen in testing: the XMLParser template taken for XML fragments, without replace_parser, kept only each
-        // record's <System> block, so no rule of the translation matched.
+        // The XMLParser template taken for XML fragments, without replace_parser, keeps only each record's <System>
+        // block, so no rule of the translation matches.
         final Layout merged = Layout.of(List.of(layer("t", PipelineLayers.layer("t").chain("xmlParser",
                 "XMLParser", "translationFilter", "XSLTFilter").data())));
         pipelines.feeds.facts.ownRaw = List.of(7L);
@@ -468,8 +469,8 @@ class TestPipelineWrites {
 
     @Test
     void aPropertyOfAnElementTheTemplateDoesNotHaveIsNotValidation() {
-        // As create_pipeline replace_parser='XMLFragmentParser' sets the new parser's text converter: seen in the
-        // evaluation set's XML fragment cases, the element's missing type failed the call.
+        // As create_pipeline replace_parser='XMLFragmentParser' sets the new parser's text converter: without it, the
+        // element's missing type fails the call.
         final Map<String, String> types = Map.of("dsParser", "DSParser", "schemaFilter", "SchemaFilter");
 
         assertThatCode(() -> PipelineWrites.keepValidation(types, List.of(
@@ -491,8 +492,8 @@ class TestPipelineWrites {
 
     @Test
     void theIndexNameIsSetOnAPipelineOnlyAsItsDocNamesIt() {
-        // Seen in testing: the doc named as the user said, the pipeline the plan's name, and the index template
-        // made for the pipeline's, so for an index Stroom doesn't search.
+        // The doc named as the user said, the pipeline the plan's name: the index template made for the pipeline's name
+        // would be for an index Stroom doesn't search.
         pipelines.world.inBuild(BUILD, ElasticIndexDoc.TYPE, "ACME-ES", "i");
         pipelines.world.docs.put("i", ElasticIndexDoc.builder().uuid("i").name("ACME-ES").indexName("acme-v1")
                 .build());

@@ -101,9 +101,8 @@ final class TimelineClassification {
         return new Result(out, byId, routes, ignored, roles.origins(), roles.replaced());
     }
 
-    /// Each automatic source's event codes classified by the Events XML of the few of their events read (decided
-    /// with the user 2026-11-25): a code once, by its events' most common schema type (the earliest on a tie), to
-    /// apply to all its events.
+    /// Each automatic source's event codes classified by the Events XML of the few of their events read: a code once,
+    /// by its events' most common schema type (the earliest on a tie), to apply to all its events.
     ///
     /// @param events The events read.
     /// @param extras Their more fields, by event id.
@@ -255,8 +254,8 @@ final class TimelineClassification {
         final String window = c.role() == Role.OPEN || c.role() == Role.CLOSE
                 ? firstNonNull(c.keys().get("ProcessId"), c.application())
                 : null;
-        // The index's own application, title and window where the call names their fields: a code or an index
-        // field says what an event was, not its application (eval case 77 with no roles: focus sessions with none).
+        // The index's own application, title and window where the call names their fields: a code or an index field
+        // says what an event was, not its application (with no roles, focus sessions would otherwise have none).
         final String application = event.process() != null
                 ? NullSafe.nonBlankStringElse(EventXmlClassifier.baseName(event.process()), event.process())
                 : c.application();

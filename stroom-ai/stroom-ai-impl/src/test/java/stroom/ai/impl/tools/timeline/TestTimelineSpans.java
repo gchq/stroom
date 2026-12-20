@@ -75,7 +75,7 @@ class TestTimelineSpans {
 
     @Test
     void eachSpanSaysWhatHappenedAndItsLabelLeadsWithIt() {
-        // Chat 195: a span's label was only its object, so it was unclear whether it was opened, focused or written.
+        // A span's label of only its object leaves it unclear whether it was opened, focused or written.
         final PairRule focus = new PairRule(0, "Focus-Window", "Unfocus-Window", "Window", null,
                 PairRule.Origin.INFERRED, 1);
         typed("09:00", "Focus-Window", Map.of("Window", "w1"), "Forecast FY27.xlsx");
@@ -109,7 +109,7 @@ class TestTimelineSpans {
 
     @Test
     void eachSpanNamesTheEventsItStartsAndEndsAt() {
-        // Chat 195: a bar's start and end markers name their events.
+        // A bar's start and end markers name their events.
         final PairRule focus = new PairRule(0, "Focus-Window", "Unfocus-Window", "Window", null,
                 PairRule.Origin.INFERRED, 1);
         typed("09:00", "Focus-Window", Map.of("Window", "w1"), "Forecast FY27.xlsx");
@@ -219,7 +219,7 @@ class TestTimelineSpans {
 
     @Test
     void aSourceWhoseEventsAllHoldOneApplicationHasItsPeriodsLabelledByWhatTheyTouched() {
-        // Eval case 78: the call's process field is the source column, 'proxy' on every event.
+        // The call's process field is the source column, 'proxy' on every event.
         action("09:00", "proxy", "https://research.example.org/a");
         action("09:05", "proxy", "https://research.example.org/b");
         action("09:20", "proxy", "https://news.example.com/");
@@ -355,7 +355,7 @@ class TestTimelineSpans {
                 .allSatisfy(span -> assertThat(span.isItem()).isTrue());
         assertThat(TimelineSpans.sessionLevel(EventXmlClassifier.of("Authenticate", "Logon", null, null, null,
                 null, Map.of(), Route.XML))).isTrue();
-        // A connect starts a remote session's period (decided 2026-11-26), not a session.
+        // A connect starts a remote session's period, not a session.
         assertThat(TimelineSpans.sessionLevel(EventXmlClassifier.of("Authenticate", "Connect", null, null, null,
                 null, Map.of(), Route.XML))).isFalse();
         assertThat(TimelineSpans.sessionLevel(EventXmlClassifier.of("Authenticate", "Other", null, null, null,

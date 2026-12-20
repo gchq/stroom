@@ -28,7 +28,7 @@ import java.util.Set;
 
 /// A source type group's index plan against the other groups' indexes of its aggregated feed, as the feed's registry
 /// records them ([FeedIndexes#INDEXES]): searching across a feed's groups works best where they name and type a field
-/// alike (decided by the user 2026-12-03: notes worth a look, never refusals). Said of each field of the plan:
+/// alike (notes worth a look, never refusals). Said of each field of the plan:
 ///
 /// - an Events path another group's index names otherwise (offered under that name first, where the plan is drafted
 ///   and the name is free and of the same type);

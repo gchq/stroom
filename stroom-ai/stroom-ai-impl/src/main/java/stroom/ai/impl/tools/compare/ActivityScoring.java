@@ -547,8 +547,7 @@ final class ActivityScoring {
         for (final Map.Entry<String, Map<LocalDate, Double>> feature : features.entrySet()) {
             ToolDeadline.checkStop();
             // A field the feature reads held over only part of the source's days: scored over those days alone
-            // (decided by the user, 2026-11-25: distinct destinations rising from nothing where the field starts
-            // being held is no finding).
+            // (distinct destinations rising from nothing where the field starts being held is no finding).
             final Optional<HeldDays> held = heldDays(spec, data, feature.getKey());
             final Map<LocalDate, Double> series = held
                     .map(days -> days.only(feature.getValue()))

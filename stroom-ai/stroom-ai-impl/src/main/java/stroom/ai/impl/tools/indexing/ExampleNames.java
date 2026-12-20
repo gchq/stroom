@@ -410,8 +410,8 @@ public final class ExampleNames {
             final String last = lastSegment(source);
             if (JsonValues.truthy(hit) && squash(hit).equals(squash(last))
                 && fields.stream().filter(f -> lastSegment(source(f)).equals(last)).count() > 1) {
-                // The example's IpAddress names an address, but which? Seen: it took the source's of two, and the
-                // destination's was named apart. Both are named in the example's style instead.
+                // The example's IpAddress names an address, but which? Of two, it would take the source's, and
+                // the destination's would be named apart. Both are named in the example's style instead.
                 hit = null;
             }
             final Set<String> inUse = new HashSet<>(taken);

@@ -22,8 +22,8 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A Documentation doc's title is its name (seen in production: the title said V1.2 on the doc of the V1.1
-/// pipeline); its sections at `## `; text added under the agent's own.
+/// A Documentation doc's title is its name (so the title can't say V1.2 on the doc of the V1.1 pipeline); its
+/// sections at `## `; text added under the agent's own.
 class TestDocumentationText {
 
     @Test
@@ -44,8 +44,8 @@ class TestDocumentationText {
 
     @Test
     void sectionsWrittenAtLevelOneGoDownALevel() {
-        // Seen (Haiku, eval): '# Purpose and data' first; the survey went in a '## Purpose and data' of its own
-        // above it, and as a pipeline's first line the heading would have been taken for the title.
+        // '# Purpose and data' first: the survey would otherwise go in a '## Purpose and data' of its own above it,
+        // and as a pipeline's first line the heading would have been taken for the title.
         final String given = "# ACME\n\n# Purpose and data\n\nA door.\n\n## Volumes\n\nFew.\n\n```\n# a comment\n```"
                              + "\n\n# Open items\n\nNone.";
         assertThat(DocumentationText.sectionLevels(given)).isEqualTo("## Purpose and data\n\nA door.\n\n### Volumes\n\n"

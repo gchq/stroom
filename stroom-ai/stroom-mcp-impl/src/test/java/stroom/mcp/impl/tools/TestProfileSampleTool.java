@@ -49,7 +49,7 @@ class TestProfileSampleTool {
                                   + "dstport=80 action=\"deny\"\n";
 
     private static final String BUILD = "acme-v1";
-    // Fields NUL-delimited (an ERP feed's, 2026-12-02), values holding spaces.
+    // Fields NUL-delimited (an ERP feed's), values holding spaces.
     private static final String NUL_FIELDS = String.join("\n",
             "2026-11-30 10:00:01\u0000alice smith\u0000LOGIN\u0000Head office, floor 2",
             "2026-11-30 10:05:12\u0000bob jones\u0000PAY RUN\u0000Batch #42 (approved)",
@@ -74,7 +74,7 @@ class TestProfileSampleTool {
 
     @Test
     void samplesCutUpByTheToolCallAreExplained() {
-        // Gemma 4 on vLLM, onboarding a CSV: the file's text cut at ':' and ',' into an object, inside a list.
+        // A model onboarding a CSV may send the file's text cut at ':' and ',' into an object, inside a list.
         final Map<String, Object> broken = new LinkedHashMap<>();
         broken.put("\"sample_firewall_logs_20.csv\"", "\"timestamp");
         broken.put("device,event_type,severity,src_ip\\n2026-10-01T09", "00:12+10:00");
@@ -150,8 +150,8 @@ class TestProfileSampleTool {
 
     @Test
     void aStreamFromBeforeItsFeedWasMadeIsRead() {
-        // Seen in testing: a feed deleted and made again; its streams from before, shown in its Data tab, were
-        // refused as an earlier feed's. Stroom files streams by feed name, so they are the feed's own.
+        // A feed deleted and made again: its streams from before, shown in its Data tab, are its own, not an earlier
+        // feed's, as Stroom files streams by feed name.
         final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);
         Mockito.when(documentAccess.canViewData()).thenReturn(true);
         final StreamReader streamReader = Mockito.mock(StreamReader.class);
@@ -167,8 +167,8 @@ class TestProfileSampleTool {
 
     @Test
     void everyPartOfASampleStreamIsReadAsItsOwnText() {
-        // Seen in testing: a feed's five latest streams uploaded again as one stream of five parts; only the first
-        // part was read, so the checks saw almost none of its kinds of event.
+        // A feed's five latest streams uploaded again as one stream of five parts: every part is read, not only the
+        // first, or the checks see almost none of its kinds of event.
         final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);
         Mockito.when(documentAccess.canViewData()).thenReturn(true);
         final StreamReader streamReader = Mockito.mock(StreamReader.class);
@@ -187,8 +187,8 @@ class TestProfileSampleTool {
 
     @Test
     void aLongValueInAnEventTooLongToSampleIsStillReported() {
-        // Seen in user testing: OpenWebUI events too long to sample, left out; the JSONParser would still cut their
-        // message, which the profile says.
+        // OpenWebUI events too long to sample are left out; the JSONParser would still cut their message, which the
+        // profile says.
         final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);
         Mockito.when(documentAccess.canViewData()).thenReturn(true);
         final StreamReader streamReader = Mockito.mock(StreamReader.class);

@@ -31,9 +31,9 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The one pair reader (2026-12-01, root cause B): every way a text writes its pairs that it reads, what it leaves
-/// to the model (said as left over), and the regexes it reads them by reading the same in Java and in the XSLT.
-/// Cases from the probe of each reader's disagreements (1201E) and eval cases 136 and 140.
+/// The one pair reader: every way a text writes its pairs that it reads, what it leaves to the model (said as left
+/// over), and the regexes it reads them by reading the same in Java and in the XSLT. The cases include texts the
+/// readers once read differently.
 class TestPairScanner {
 
     private static final String NETSCALER_TRACE = "ns_vpn_csg.c:880 [TECHSUPPORT][LAUNCH][Remote ip = "
@@ -169,8 +169,8 @@ class TestPairScanner {
                                                final String text,
                                                final String key,
                                                final List<String> expected) {
-        // Decided by the user 2026-12-02 (eval case 136: sshd's "user gus.pereira(uid=1106) by (uid=0)", the second
-        // uid lost): each time a field of its own, `key#n` read from one pass (2026-12-08).
+        // Each time a field of its own, `key#n` read from one pass (e.g. sshd's "user gus.pereira(uid=1106) by
+        // (uid=0)", whose second uid would otherwise be lost).
         final List<PairScanner.Pair> given = PairScanner.scan(text).pairs().stream()
                 .filter(pair -> pair.key().equals(key))
                 .toList();
@@ -224,9 +224,9 @@ class TestPairScanner {
 
     @Test
     void colonItemsWithNoSpaceInAValueAreLeftOverNotRead() {
-        // A case management feed's audit messages (2026-12-09): `k:v` with no space is never read as a pair
-        // (decided by the user: timestamps and the like would be false pairs), but a value holding two or more
-        // such items parted by `,` or `;` is said left over, so the tools tell the model it went unread.
+        // A case management feed's audit messages: `k:v` with no space is never read as a pair (timestamps and the like
+        // would be false pairs), but a value holding two or more such items parted by `,` or `;` is said left over, so
+        // the tools tell the model it went unread.
         final String items = "ViewedBy:test.user@example.com.au, CaseID:T-3366123, CaseType:TestEvent, "
                              + "Author's ID:ABC123";
         final PairScanner.Scan scan = PairScanner.scan("Case is Viewed: " + items);
@@ -297,7 +297,7 @@ class TestPairScanner {
     @Test
     @Timeout(10)
     void hostileColonItemsAreFoundInLinearTime() {
-        // The ReDoS of 2026-12-08: shapes made to fail at the end, each read within the limit.
+        // Shapes made to fail at the end (a ReDoS), each read within the limit.
         for (final String text : List.of(
                 "Note: " + "a:1, ".repeat(40_000),
                 "Note: " + "a".repeat(200_000) + ":",
@@ -314,7 +314,7 @@ class TestPairScanner {
 
     @Test
     void anUnclosedQuoteIsReadAsAnyOtherCharacter() {
-        // Seen in testing: an unclosed quote in a browser's name.
+        // An unclosed quote in a browser's name.
         final PairScanner.Scan scan = PairScanner.scan("Context a@b - Browser_type \"Mozilla/5.0 (X11) - User bob "
                                                        + "- Vserver 10.1.1.1:443");
         final Map<String, String> read = new LinkedHashMap<>();
@@ -325,10 +325,10 @@ class TestPairScanner {
     @Test
     @Timeout(10)
     void aLongQuotedValueAndALongRunAreReadWithoutOverflowInLinearTime() {
-        // Lane 2b (2026-12-02): a quoted value's regex repeated an alternation a character at a time, so Java's
-        // regex recursed once a character and overflowed its stack on a 10,000-character value (a source type
-        // reading of the awkward values' long one); and a long run with no = after it was searched for a key from
-        // every position in it (the 250,000-character URL that once took seven minutes to profile).
+        // A quoted value's regex must not repeat an alternation a character at a time, or Java's regex recurses once a
+        // character and overflows its stack on a 10,000-character value (a source type reading of the awkward values'
+        // long one); and a long run with no = after it must not be searched for a key from every position in it (a
+        // 250,000-character URL once took seven minutes to profile).
         final String value = "L".repeat(50_000) + "\\\" escaped";
         final String single = "S".repeat(50_000);
         final Map<String, String> read = new LinkedHashMap<>();
@@ -345,8 +345,8 @@ class TestPairScanner {
     @Test
     @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void aKeyGivenDozensOfTimesIsReadInOnePass() {
-        // Seen 2026-12-08: a catalogue call hung for over an hour reading a key's later times one regex a time; the
-        // one pass reads every time at once.
+        // Otherwise a catalogue call can hang for over an hour reading a key's later times one regex a time; the one
+        // pass reads every time at once.
         assertThat(PairMap.read(unreadLaterTimes(30), Pairs.DASHED)).isNotNull();
     }
 

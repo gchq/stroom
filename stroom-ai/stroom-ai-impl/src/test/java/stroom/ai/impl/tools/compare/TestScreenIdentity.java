@@ -109,7 +109,7 @@ class TestScreenIdentity {
                 "srv-1", "2026-05-06"), row("other_a", "srv-1", "2026-05-06")), false, 1, List.of(), null), LINES,
                 identity, Map.of(), WINDOW, "w");
 
-        // No one is taken to have left (decided by the user 2026-11-27): only the shape the source doesn't hold.
+        // No one is taken to have left: only the shape the source doesn't hold.
         assertThat(orphans).containsOnlyKeys("other_a");
     }
 

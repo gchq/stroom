@@ -50,9 +50,9 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
 /// The records the documentation is written from: those the build's survey chooses (up to three of each shape), or the
-/// streams' first records without one, kept for the session while nothing they depend on changes. Seen in chat 173:
-/// a stream of 10,000 records documented from its first 200, and the same 200 stepped again in each of some 20 rounds
-/// of field descriptions.
+/// streams' first records without one, kept for the session while nothing they depend on changes. Otherwise a stream of
+/// 10,000 records may be documented from its first 200, and the same 200 stepped again in each of some 20 rounds of
+/// field descriptions.
 class TestSteppedSamples {
 
     private static final DocRef XSLT = new DocRef(XsltDoc.TYPE, "x1");
@@ -102,7 +102,7 @@ class TestSteppedSamples {
 
     @Test
     void steppingsPastTheLimitDropTheLeastRecentlyUsedAcrossSessions() {
-        // Decided by the user (2026-12-07): at most SteppedSamples.MOST_BYTES of stepped records kept in all.
+        // At most SteppedSamples.MOST_BYTES of stepped records kept in all.
         final long one = SteppedSamples.bytesOf(outputs(false, "7:0", "7:1"));
         final SteppedSamples small = new SteppedSamples(stepping, guard, () -> documentAccess, () -> 0L,
                 one * 2 + one / 2);
@@ -164,8 +164,7 @@ class TestSteppedSamples {
     @Test
     @SuppressWarnings("unchecked")
     void theSurveysRecordsAreSteppedInPlaceOfTheStreamsFirstRecords() {
-        // Decided by the user (2026-12-03): with a survey, the records stepped are chosen for coverage, not the
-        // streams' first records.
+        // With a survey, the records stepped are chosen for coverage, not the streams' first records.
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
         shapes.put("row:a", shape("row:a", "a", 1));
         shapes.put("row:b", shape("row:b", "b", 4500));
@@ -273,8 +272,8 @@ class TestSteppedSamples {
     @Test
     @SuppressWarnings("unchecked")
     void aGroupsPipelineStepsOnlyTheSurveysExamplesOfItsOwnSourceTypes() {
-        // Seen in eval case 134 (2026-12-01): of the 32 survey examples stepped for an aggregated feed's Identity
-        // group, 4 were its own (AuditLogs); the limit of examples taken before the others were left out.
+        // Of 32 survey examples stepped for an aggregated feed's Identity group, only 4 might be its own (AuditLogs) if
+        // the limit of examples were taken before the others were left out.
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
         shapes.put("json:security", shape("json:security", "{\"Type\": \"SecurityEvent\", \"a\": 1}", 3));
         shapes.put("json:audit", shape("json:audit", "{\"Type\": \"AuditLogs\", \"b\": 2}", 4500));
@@ -300,8 +299,8 @@ class TestSteppedSamples {
     @Test
     @SuppressWarnings("unchecked")
     void everySurveyShapeHasARecordSteppedBeforeASecondOfAny() {
-        // Seen 2026-12-03: 40 shapes, 2 examples each (the default examples_per_shape), 80 locations; the most
-        // stepped were taken in the survey's shape order, so the last 10 shapes' records were never stepped.
+        // 40 shapes, 2 examples each (the default examples_per_shape), 80 locations; if the most stepped were taken in
+        // the survey's shape order, the last 10 shapes' records would never be stepped.
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
         for (int i = 0; i < 40; i++) {
             final String signature = "json:kind" + i;
@@ -326,17 +325,16 @@ class TestSteppedSamples {
     @Test
     @SuppressWarnings("unchecked")
     void theSurveysStreamsArePickedWithinTheCataloguesReadingBudgetAndNoneIsCapturedPastIt() {
-        // Decided by the user (2026-12-04 and 2026-12-07): the catalogue's budgeted cover, and no stream captured
-        // past the budget. Each shape is first seen in a stream of its own (300 + i) and held by another (100 + i),
-        // which the cover picks while it fits.
+        // The catalogue's budgeted cover, and no stream captured past the budget. Each shape is first seen in a stream
+        // of its own (300 + i) and held by another (100 + i), which the cover picks while it fits.
         budgetedThirtyShapes();
 
         samples.stepped(context, pipeline, List.of(7L), "translation", null, 200, BUILD);
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
         Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
-        // The cover's four within the budget, each other shape's first at its own first location (decided by the
-        // user, 2026-12-07), and no second record past the budget.
+        // The cover's four within the budget, each other shape's first at its own first location, and no second record
+        // past the budget.
         assertThat(located.getValue()).hasSize(30);
         assertThat(located.getValue()).extracting(StepLocation::getMetaId)
                 .filteredOn(stream -> stream < 300L)
@@ -366,8 +364,8 @@ class TestSteppedSamples {
     @Test
     @SuppressWarnings("unchecked")
     void goingOnAfterTheDefaultSampleStepsTheWholeNewSampleAgain() {
-        // Decided by the user (2026-12-07, to keep heap down): an answer to go on that comes after the default sample
-        // was stepped steps the whole new sample from the start, and nothing of the earlier one stays in the section.
+        // To keep heap down, an answer to go on that comes after the default sample was stepped steps the whole new
+        // sample from the start, and nothing of the earlier one stays in the section.
         budgetedThirtyShapes();
         Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any(), anyInt()))
                 .thenReturn(located(false, 30, "100:0"), located(false, 60, "300:0"));
@@ -426,8 +424,8 @@ class TestSteppedSamples {
     @Test
     @SuppressWarnings("unchecked")
     void aRecordOfEachOfTheCataloguesEventTypesIsSteppedFirst() {
-        // Decided by the user (2026-12-07): seen from an external tester, some 15,500 shapes, so an event type whose
-        // shapes came past the most records stepped showed "(not in the sample)".
+        // A feed may have some 15,500 shapes, so an event type whose shapes came past the most records stepped would
+        // show "(not in the sample)".
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
         for (int i = 0; i < 1_200; i++) {
             final String signature = "json:kind" + i;
@@ -459,8 +457,7 @@ class TestSteppedSamples {
 
     @Test
     void eachEventTypesSurveyExamplesAreGivenForStepSampleToStep() {
-        // Decided by the user (2026-12-11): step_sample steps an event type's survey example where a stream's head
-        // didn't step it.
+        // step_sample steps an event type's survey example where a stream's head didn't step it.
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
         shapes.put("json:a", shape("json:a", "{\"action\": \"common\"}", 0));
         shapes.put("json:b", shape("json:b", "{\"action\": \"rare\"}", 812));

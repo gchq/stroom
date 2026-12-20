@@ -32,11 +32,11 @@ import java.util.regex.Pattern;
 /// @param jsonFields    The mapping's json_fields: fields holding JSON text.
 /// @param xmlFields     The mapping's xml_fields: fields holding XML text (a path into one is XML, not JSON, where it
 ///                      is held more closely than by any json_fields).
-/// @param wrapperFields The mapping's wrapper_fields: JSON objects wrapping the source's own fields (decided by the
-///                      user 2026-12-07), its keys named from below the object as a key of held JSON is named from
-///                      below its holder. For naming only: the keys are read as any other key of JSON is.
-/// @param join          How a path's keys are joined into one Name (`data_name_join`, decided by the user 2026-12-07:
-///                      the source's own key style); [DataNameJoin#UNDERSCORE] for null.
+/// @param wrapperFields The mapping's wrapper_fields: JSON objects wrapping the source's own fields, its keys named
+///                      from below the object as a key of held JSON is named from below its holder. For naming only:
+///                      the keys are read as any other key of JSON is.
+/// @param join          How a path's keys are joined into one Name (`data_name_join`: the source's own key style);
+///                      [DataNameJoin#UNDERSCORE] for null.
 public record DataNaming(boolean jsonInput, List<String> jsonFields, List<String> xmlFields,
                          List<String> wrapperFields, DataNameJoin join) {
 

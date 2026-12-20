@@ -46,8 +46,8 @@ class TestTimelineTables {
 
     @Test
     void anActivityOfLooseItemsAloneHasARowSpanningItsItemsTimes() {
-        // Eval case 115: a chat thread's messages placed in an activity of their own, in no span of it; beside an
-        // activity of a focus session.
+        // A chat thread's messages placed in an activity of their own, in no span of it; beside an activity of a focus
+        // session.
         final Activity chat = activity("a1", List.of());
         final Activity report = activity("a2", List.of("report.docx"));
         final List<Item> items = List.of(item("e1", "Can you cover the weekend on-call rota?", "10:00"),
@@ -207,8 +207,8 @@ class TestTimelineTables {
 
     @Test
     void aThemeDrawnInPiecesHasEachPieceLabelledByItsOwnChildren() {
-        // Decided by the user 2026-11-29: a theme drawn as a bar a day is labelled, each day, by that day's
-        // children (as its tooltip's Contains lists them, the most events first), not the whole theme's.
+        // A theme drawn as a bar a day is labelled, each day, by that day's children (as its tooltip's Contains lists
+        // them, the most events first), not the whole theme's.
         final List<List<String>> rows = List.of(
                 level("a1", "1", "", "a1", "Build agent, Review PR +2", "0"),
                 level("a1_2", "1", "", "a1", "Build agent, Review PR +2", "0"),
@@ -227,9 +227,8 @@ class TestTimelineTables {
                 // A piece with no children, nor events of its own, keeps its label.
                 level("a4", "1", "", "a4", "Read mail", "0"),
                 level("a4_2", "1", "", "a4", "Read mail", "0"),
-                // A piece with no children is labelled by its own events, as an activity's bar is (decided by the
-                // user 2026-11-29: it kept the whole theme's label while its tooltip's Contains was empty); one
-                // with children by them.
+                // A piece with no children is labelled by its own events, as an activity's bar is (not by the whole
+                // theme's label while its tooltip's Contains is empty); one with children by them.
                 level("a5", "1", "", "a5", "Browse chrome and related sites +7", "0"),
                 level("a5_2", "1", "", "a5", "Browse chrome and related sites +7", "0"),
                 level("m5", "2", "a5_2", "a5", "Browse org chart (6 events)", "6"),
@@ -254,8 +253,8 @@ class TestTimelineTables {
 
     @Test
     void aPeriodsRowCountsTheEventsDuringItAndAPieceThoseInItsTime() {
-        // Decided by the user 2026-11-29: a period's bar counts the events its events table lists (those naming it
-        // in their periods), a piece of it drawn a day at a time those in the piece's time; other rows none.
+        // A period's bar counts the events its events table lists (those naming it in their periods), a piece of it
+        // drawn a day at a time those in the piece's time; other rows none.
         final Map<String, List<Long>> during = Map.of("pr1", List.of(at("09:00"), at("12:00"), at("23:30")));
         final List<List<String>> spans = List.of(List.of("pr1", "x"), List.of("s1", "y"));
         final List<List<String>> pieces = List.of(
@@ -273,8 +272,8 @@ class TestTimelineTables {
 
     @Test
     void piecesSharingACutsInstantGiveItToTheLaterPiece() {
-        // The invariants audit (2026-11-30): a period cut at midnight ends where its next piece starts; an event at
-        // that instant was counted in both (and the earlier test's pieces sidestepped it, a second apart).
+        // A period cut at midnight ends where its next piece starts; an event at that instant must be counted in only
+        // one of them (the earlier test's pieces sidestep it, a second apart).
         final Map<String, List<Long>> during = Map.of("pr1", List.of(at("09:00"), at("12:00"), at("23:30")));
         final List<List<String>> pieces = List.of(
                 List.of("pr1", "pr1", "2026-11-19T09:00:00Z", "2026-11-19T12:00:00Z"),

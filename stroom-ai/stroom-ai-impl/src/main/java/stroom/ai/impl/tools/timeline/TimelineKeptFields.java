@@ -28,9 +28,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// The fields an activity timeline keeps with its events (decided by the user 2026-11-27): those an AGENTS doc's or
-/// the skill's `## Fields to keep` lines name (`- <index>: <field>, <field>`, or `- *:` for every source) and the
-/// call's `keep_fields` (every source), fetched with the events and written as columns of `events.csv`, so a measure
+/// The fields an activity timeline keeps with its events: those an AGENTS doc's or the skill's `## Fields to keep`
+/// lines name (`- <index>: <field>, <field>`, or `- *:` for every source) and the call's `keep_fields` (every
+/// source), fetched with the events and written as columns of `events.csv`, so a measure
 /// per span or activity is a `table` step over the membership columns and the timeline holds no measure logic of its
 /// own. Applied in code, as `## Exclusions` are: a field the source's index doesn't have is left out and said (the
 /// call's refused, where no source has it), and at most [InstructionRules#MAX_KEPT_FIELDS] are kept a source. An

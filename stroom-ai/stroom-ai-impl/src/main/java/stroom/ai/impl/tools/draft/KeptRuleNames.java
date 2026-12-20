@@ -30,9 +30,8 @@ import java.util.Objects;
 import java.util.Set;
 
 /// The names a build's existing mapping gives its rules, kept when the build's translation is drafted again from the
-/// catalogue (decided by the user, 2026-11-26): a rule new to the build is named as [CatalogueTranslation#ruleName]
-/// says, but one the build already has keeps the name it has there, old style or new (`searchquery_2`), so its
-/// template and documentation keep theirs too.
+/// catalogue: a rule new to the build is named as [CatalogueTranslation#ruleName] says, but one the build already has
+/// keeps the name it has there, old style or new (`searchquery_2`), so its template and documentation keep theirs too.
 ///
 /// A rule is matched to an existing one by what it is for, never by its name: the same TypeId and the same
 /// conditions (in any order); else, where the type's conditions changed, the same TypeId and the same place among

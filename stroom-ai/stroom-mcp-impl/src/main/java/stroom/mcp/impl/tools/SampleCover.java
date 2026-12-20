@@ -34,10 +34,10 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 
-/// The fewest of a survey's streams that hold every kind of event (shape) it found (decided by the user,
-/// 2026-12-03): a greedy set cover over each shape's locations (a record in each of a few streams, and its examples'),
-/// so the catalogue reads the records of every shape, not the survey's newest streams. Seen in user testing
-/// (2026-12-03): a 24-hour window of 1,000 streams surveyed, and the catalogue read its last 5.
+/// The fewest of a survey's streams that hold every kind of event (shape) it found: a greedy set cover over each
+/// shape's locations (a record in each of a few streams, and its examples'), so the catalogue reads the records of
+/// every shape, not the survey's newest streams (otherwise, with a 24-hour window of 1,000 streams surveyed, the
+/// catalogue reads only its last 5).
 final class SampleCover {
 
     /// The most of a shape's examples read where no stream read holds it.
@@ -51,11 +51,10 @@ final class SampleCover {
         // Static methods only.
     }
 
-    /// The fewest streams holding the shapes given, picked as [#within] picks them: the stream holding the most
-    /// shapes not yet held first (of those holding as many, the lowest id), while their costs fit the budget, the
-    /// first whatever its cost. One cover for the catalogue's sample, the plan's streams ([StroomBuildFacts]) and the
-    /// documentation's stepping ([SurveySteps]) (decided by the user, 2026-12-04: the plan and the documentation
-    /// took at most 20 streams, whatever their size).
+    /// The fewest streams holding the shapes given, picked as [#within] picks them: the stream holding the most shapes
+    /// not yet held first (of those holding as many, the lowest id), while their costs fit the budget, the first
+    /// whatever its cost. One cover for the catalogue's sample, the plan's streams ([StroomBuildFacts]) and the
+    /// documentation's stepping ([SurveySteps]), rather than at most 20 streams whatever their size.
     ///
     /// @param shapes Each shape's streams, by the shape.
     /// @param costs  What a stream costs to read and the budget, or null for no budget.
@@ -64,10 +63,10 @@ final class SampleCover {
         return cover(shapes, new Budget(costs, new HashMap<>())).streams();
     }
 
-    /// The streams catalogue_event_types reads within its budget (decided by the user, 2026-12-03): the fewest
-    /// holding the survey's shapes ([#coverWithin]); of streams given, those holding the shapes first, then the rest
-    /// in the order given while they fit. The first stream is read whatever its cost. The shapes the streams picked
-    /// don't hold are read from a few of their examples only ([#over]).
+    /// The streams catalogue_event_types reads within its budget: the fewest holding the survey's shapes
+    /// ([#coverWithin]); of streams given, those holding the shapes first, then the rest in the order given while they
+    /// fit. The first stream is read whatever its cost. The shapes the streams picked don't hold are read from a few of
+    /// their examples only ([#over]).
     ///
     /// @param states The build's survey states (one a feed); none reads the streams given in order.
     /// @param given  The streams given, or null to pick from the survey's.
@@ -105,8 +104,8 @@ final class SampleCover {
     }
 
     /// What is read once the streams are: a shape is held by a stream read only where one of its locations is within
-    /// what was read of it (review #12, decided by the user 2026-12-04: a stream read only to its share holds the
-    /// shapes of its records past it no more than a stream not read); the others are read from their examples.
+    /// what was read of it (a stream read only to its share holds the shapes of its records past it no more than a
+    /// stream not read); the others are read from their examples.
     ///
     /// @param states The build's survey states (one a feed).
     /// @param read   What [#within] picked.
@@ -144,8 +143,8 @@ final class SampleCover {
         return new Picking(List.copyOf(picked), false);
     }
 
-    /// The streams read, and a few examples of each of the survey's shapes they don't hold, read from where the
-    /// survey found them, in any stream (decided by the user 2026-12-04: of streams given or not).
+    /// The streams read, and a few examples of each of the survey's shapes they don't hold, read from where the survey
+    /// found them, in any stream (of streams given or not).
     ///
     /// @param states  The build's survey states (one a feed).
     /// @param streams The streams read.
@@ -197,10 +196,9 @@ final class SampleCover {
                 List.copyOf(exampleShapes), List.copyOf(leftOut), budget, full, 0, List.of(), 0);
     }
 
-    /// The survey's examples of shapes the streams read hold, but whose kind values are far commoner in the survey
-    /// than in what was read ([SurveyKindCounts], decided by the user 2026-12-09): up to [#EXAMPLES_A_SHAPE] of
-    /// each, as for a shape the streams don't hold, those already read left out; to be read in the order
-    /// [Read#examplesInOrder()] gives.
+    /// The survey's examples of shapes the streams read hold, but whose kind values are far commoner in the survey than
+    /// in what was read ([SurveyKindCounts]): up to [#EXAMPLES_A_SHAPE] of each, as for a shape the streams don't hold,
+    /// those already read left out; to be read in the order [Read#examplesInOrder()] gives.
     ///
     /// @param states      The build's survey states (one a feed).
     /// @param keys        The shapes, by their keys ([#key]).
@@ -421,10 +419,10 @@ final class SampleCover {
                     budget, full, examplesCut, noExample, shapes);
         }
 
-        /// The examples' records in the order they are read within the budget (decided by the user 2026-12-07):
-        /// breadth-first, one of every shape's first, then a second of each, then a third; within a round the
-        /// rarest shapes (fewest records in the survey) first, of those as rare by their key. So the budget can't
-        /// leave a rare shape with no example while common shapes keep a second and a third.
+        /// The examples' records in the order they are read within the budget: breadth-first, one of every shape's
+        /// first, then a second of each, then a third; within a round the rarest shapes (fewest records in the survey)
+        /// first, of those as rare by their key. So the budget can't leave a rare shape with no example while common
+        /// shapes keep a second and a third.
         ///
         /// @return The records (stream, part, record), each once.
         List<List<Long>> examplesInOrder() {

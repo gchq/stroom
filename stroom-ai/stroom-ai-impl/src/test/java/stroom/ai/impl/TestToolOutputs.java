@@ -104,7 +104,7 @@ class TestToolOutputs {
                 .contains("`.next`");
 
         assertThat(ToolOutputs.stub("[1, 2, 3]", "/p")).contains("It is a JSON array of 3 items.");
-        // Seen: `.name` guessed where the items' key was `field`, a jq call each time.
+        // Otherwise `.name` is guessed where the items' key is `field`, a jq call each time.
         final String fields = ToolOutputs.forSaving("{\"fields\": [{\"field\": \"user\", \"fill_rate\": 1.0}], "
                                                     + "\"hint\": \"x\"}");
         assertThat(ToolOutputs.stub(fields, "/p")).contains("It is a JSON object with the fields fields (1 items, each "
@@ -153,7 +153,7 @@ class TestToolOutputs {
 
     @Test
     void contentToShowIsGivenInFull() {
-        // Seen in testing: classify_kinds' table of ten proposals saved to the workspace, and the agent retyped it,
+        // classify_kinds' table of ten proposals saved to the workspace would otherwise be retyped by the agent,
         // shortened and restyled.
         final String output = reply("needs_showing", "table", "## Medium-confidence classifications\n".repeat(300),
                 "hint", "Show the table to the user in your reply, as it is");
@@ -268,8 +268,8 @@ class TestToolOutputs {
 
     @Test
     void aDraftsNotesAreGivenWholeAndFirst() {
-        // Seen in chat 184: 13 notes of a draft cut after 11 ("… 2 more"), the one offering a System/Name per source
-        // type among those cut; the agent asked the user for one name.
+        // 13 notes of a draft cut after 11 ("… 2 more"), the one offering a System/Name per source type among those
+        // cut, and the agent asks the user for one name.
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", "drafted");
         final List<String> notes = new ArrayList<>();
@@ -289,8 +289,8 @@ class TestToolOutputs {
 
     @Test
     void theStubOfAResultWithoutAnOutlineStillCarriesWhatToActOn() {
-        // Seen in chat 183: a catalogue check's problems and unplaced fields, and a draft's notes, past the preview's
-        // lines, read from the workspace with jq in 60 calls.
+        // A catalogue check's problems and unplaced fields, and a draft's notes, past the preview's lines, would
+        // otherwise be read from the workspace with jq in 60 calls.
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", "checked");
         for (int i = 0; i < 60; i++) {
@@ -330,9 +330,9 @@ class TestToolOutputs {
 
     @Test
     void aFailedVerificationsFailedChecksAreGivenInTheStub() {
-        // Seen in chat 188: verify_index's result past the inline limit, its stub showing its first lines (the
-        // dashboard and the first check, which passed), and the agent grepped and read 130 lines of the saved
-        // result to find the checks that failed.
+        // verify_index's result past the inline limit, its stub showing its first lines (the dashboard and the first
+        // check, which passed), and the agent greps and reads 130 lines of the saved result to find the checks that
+        // failed.
         final List<Map<String, Object>> checks = new ArrayList<>();
         for (int i = 0; i < 9; i++) {
             checks.add(Map.of("check", "events with EventId " + i, "expected", 1, "returned", 1, "pass", true,
@@ -486,7 +486,7 @@ class TestToolOutputs {
 
     @Test
     void aTableTheChatShowsIsntGivenToTheModelToRepeat() {
-        // Seen in chats 168 and 169: the agent retyped the table the chat had just shown the user.
+        // Otherwise the agent retypes the table the chat has just shown the user.
         final String shown = "{\"status\": \"needs_showing\", \"table\": \"| # | Kind |\\n| 1 | Logon |\", "
                              + "\"hint\": \"Call confirm=true\"}";
 
@@ -502,8 +502,8 @@ class TestToolOutputs {
 
     @Test
     void aTableUnderReviewIsTheChatsToShow() {
-        // Seen in chat 220: record_source_types' table was left for the agent to show, and its form spoke of "the
-        // table shown in the chat" with none shown. The chat shows it itself.
+        // Left for the agent to show, record_source_types' table may not be shown, and its form speaks of "the table
+        // shown in the chat" with none shown. The chat shows it itself.
         final String review = "{\"status\": \"needs_review\", \"table\": \"| Source type |\\n| FW |\", "
                               + "\"review_id\": \"r1\", \"rows\": [\"FW\"]}";
 
@@ -515,7 +515,7 @@ class TestToolOutputs {
 
     @Test
     void whatAReviewShowsTheUserIsTheChatsToShow() {
-        // Seen in chat 220: build_translation_xslt's show_user was left for the agent to show, and it didn't.
+        // Left for the agent to show, build_translation_xslt's show_user may not be shown.
         final String review = "{\"status\": \"needs_review\", \"show_user\": \"**Event types you confirmed**\", "
                               + "\"review_id\": \"r2\", \"hint\": \"Call again\"}";
 
@@ -535,8 +535,8 @@ class TestToolOutputs {
 
     @Test
     void anIndexTemplateUnderReviewIsTheChatsToShow() {
-        // Seen in testing: told to print the template and call again without waiting, the agent called again, and
-        // the form asked the user to confirm a template they were never shown. The chat shows it itself.
+        // Told to print the template and call again without waiting, the agent may call again, and the form asks the
+        // user to confirm a template they were never shown. The chat shows it itself.
         final String review = "{\"status\": \"needs_review\", \"dev_tools\": \"PUT _index_template/acme\\n{}\", "
                               + "\"review_id\": \"r1\", \"notes\": [\"keyword from the example\"]}";
 

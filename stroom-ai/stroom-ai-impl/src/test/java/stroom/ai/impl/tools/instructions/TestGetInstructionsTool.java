@@ -133,7 +133,7 @@ class TestGetInstructionsTool {
 
     @Test
     void aDocThatCantBeReadIsSaidAndTheOthersStillFollowed() {
-        // Seen in testing: one such doc had failed every tool that hands back standing instructions.
+        // One such doc must not fail every tool that hands back standing instructions.
         fixture.folders.put("gone", List.of("Feeds"));
         fixture.add(new DocRef(DocumentationDoc.TYPE, "gone", AgentInstructions.DOC_NAME), null, true);
 

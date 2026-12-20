@@ -42,14 +42,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/// `offer_downloads`: offers files of the chat's `/outputs/` to the user for download, as cards in the chat
-/// (decided by the user 2026-12-04): a table as CSV, a document as Markdown, JSON, XML and text as they are, and all
-/// of them as a zip. The offer is kept with the result ([DownloadOffer]); the agent is given only a marker of it
-/// ([AiDownloadMarkers]) to put in its answer, where the chat shows the cards.
+/// `offer_downloads`: offers files of the chat's `/outputs/` to the user for download, as cards in the chat: a table as
+/// CSV, a document as Markdown, JSON, XML and text as they are, and all of them as a zip. The offer is kept with the
+/// result ([DownloadOffer]); the agent is given only a marker of it ([AiDownloadMarkers]) to put in its answer, where
+/// the chat shows the cards.
 ///
-/// Over /mcp (decided by the user 2026-12-05) the offer is checked and made the same way, but there are no cards: the
-/// session keeps the offer, and the call's result links each file as an MCP resource the client reads whole
-/// (`resources/read`, see [AiDownloads#read]), outside the model's context. There is no zip over /mcp.
+/// Over /mcp the offer is checked and made the same way, but there are no cards: the session keeps the offer, and the
+/// call's result links each file as an MCP resource the client reads whole (`resources/read`, see [AiDownloads#read]),
+/// outside the model's context. There is no zip over /mcp.
 public class OfferDownloadsTool extends AbstractWorkspaceTool {
 
     public static final String NAME = "offer_downloads";

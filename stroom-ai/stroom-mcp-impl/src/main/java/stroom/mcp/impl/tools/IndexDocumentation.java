@@ -123,8 +123,8 @@ class IndexDocumentation {
         if (!request.indexItself()) {
             final Optional<Map<String, Object>> own = ownIndexingPipeline(request.build(), ref, indexName);
             if (own.isPresent()) {
-                // Seen: asked to document the indexing pipeline, the agent documented the build's new index doc
-                // instead, surveying it for a minute, then documented the pipeline as well.
+                // Asked to document the indexing pipeline, an agent may document the build's new index doc instead,
+                // surveying it at length, then document the pipeline as well.
                 throw new ToolRefusal("'" + ref.getName() + "' is an index this build made: its documentation is "
                                       + "its indexing pipeline's. Call write_documentation pipeline_uuid='"
                                       + own.get().get("uuid") + "' ('" + own.get().get("name") + "') "
@@ -145,8 +145,8 @@ class IndexDocumentation {
         asked.put("promoted (once you agree)", beside != null
                 ? "written back into the existing Documentation '" + ref.getName() + "' beside it, after a backup"
                 : "beside the index doc, in " + folder + ", unless you choose another folder");
-        // Once a session for this doc, folder and build: seen in chat 177, asked four times for one index doc, a
-        // round of descriptions or a call made again each asking afresh. Another doc or folder asks again.
+        // Once a session for this doc, folder and build: otherwise one index doc may be asked for four times, a round
+        // of descriptions or a call made again each asking afresh. Another doc or folder asks again.
         final String target = request.build() + "\n" + ref.getUuid() + "\n" + folder + "\n" + (beside == null
                 ? ""
                 : beside.getUuid());
@@ -208,8 +208,8 @@ class IndexDocumentation {
                 ? existing
                 : beside;
         final Map<String, String> descriptions = new LinkedHashMap<>(docs.keptDescriptions(previous));
-        // And those given by earlier calls that wrote nothing, as for a pipeline's doc (seen in testing: given in
-        // batches, each batch was lost with the call that gave it).
+        // And those given by earlier calls that wrote nothing, as for a pipeline's doc (given in batches, each batch
+        // would otherwise be lost with the call that gave it).
         final Map<String, String> pending = pendingDocs.of(context.session(), ref.getUuid())
                 .map(PendingDocumentation.Pending::descriptions)
                 .orElse(Map.of());

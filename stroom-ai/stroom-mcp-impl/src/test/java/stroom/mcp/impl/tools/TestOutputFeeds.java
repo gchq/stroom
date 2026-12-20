@@ -78,7 +78,7 @@ class TestOutputFeeds {
 
     @Test
     void aTestFeedForSeveralFeedsSaysWhoseSettingsItTakes() {
-        // The many-feeds audit (2026-11-25): the test feed took the first feed's settings without a word.
+        // The test feed must not take the first feed's settings without a word.
         w.feedAt("System/Feeds", "PROD-FEED-B", "pfb", "Raw Events");
         w.world.docs.put("pfb", w.feedDoc("pfb").copy().encoding("UTF-8").build());
 
@@ -107,8 +107,8 @@ class TestOutputFeeds {
 
     @Test
     void theTestFeedTakesAFreeName() {
-        // Seen in Ask Stroom AI: an earlier build's PROD-FEED-MCP-TEST held the name, and every filter failed on
-        // Stroom's 500 ("A feed named ... already exists"); the user's own name for it was refused.
+        // An earlier build's PROD-FEED-MCP-TEST may hold the name; otherwise every filter fails on Stroom's 500 ("A
+        // feed named ... already exists") and the user's own name for it is refused.
         w.feedAt("System/Feeds", "PROD-FEED-MCP-TEST", "other-1", "Raw Events");
         w.feedAt("System/Feeds", "PROD-FEED-MCP-TEST-2", "other-2", "Raw Events");
 

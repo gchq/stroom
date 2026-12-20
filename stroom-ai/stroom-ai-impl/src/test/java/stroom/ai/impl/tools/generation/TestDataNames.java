@@ -47,14 +47,13 @@ class TestDataNames {
         assertThat(DataNames.itemName("payload.op")).isEqualTo("payload.op");
         assertThat(DataNames.itemName("src_ip")).isEqualTo("src_ip");
         assertThat(DataNames.itemName(null)).isNull();
-        // A bracketed key's selector characters underscores (decided by the user 2026-12-09).
+        // A bracketed key's selector characters underscores.
         assertThat(DataNames.itemName("labels['app.kubernetes.io/name']")).isEqualTo("app.kubernetes.io_name");
         // A key value no name holds as it is.
         assertThat(DataNames.itemName("EventData/Data[@Name='a/b']")).isEqualTo("a_b");
     }
 
-    // Decided by the user 2026-12-06: a key of JSON is named by its path below the field holding the JSON, the
-    // path's delimiter an underscore.
+    // A key of JSON is named by its path below the field holding the JSON, the path's delimiter an underscore.
     @Test
     void aKeyOfHeldJsonIsNamedByItsPathBelowTheFieldHoldingIt() {
         final DataNaming held = new DataNaming(true, List.of("event"), List.of());
@@ -96,8 +95,8 @@ class TestDataNames {
     void aBracketedKeyIsOneKeyItsDotsItsOwn() {
         final DataNaming json = new DataNaming(true, List.of("event"), List.of());
 
-        // Alone, as it is spelt (as before 2026-12-06), its selector characters underscores (decided by the user
-        // 2026-12-09: no Name the tools write leans on the bracketed-key exception).
+        // Alone, as it is spelt, its selector characters underscores (no Name the tools write leans on the
+        // bracketed-key exception).
         assertThat(DataNames.itemName("['log.level']", json)).isEqualTo("log.level");
         assertThat(DataNames.itemName("event['log.level']", json)).isEqualTo("log.level");
         assertThat(DataNames.itemName("['app.kubernetes.io/name']", json)).isEqualTo("app.kubernetes.io_name");
@@ -110,9 +109,9 @@ class TestDataNames {
         assertThat(DataNames.fullName("event['log.level']", json)).isEqualTo("event_log.level");
     }
 
-    // Chat 212 (2026-12-07): an audit record's `event` object wrapping each workload's own fields named its keys'
-    // Data event_Item_Attachments. The model marks a wrapper (wrapper_fields, decided by the user 2026-12-07): its
-    // keys named from below it, as a key of held JSON is named from below its holder.
+    // An audit record's `event` object wrapping each workload's own fields would name its keys' Data
+    // event_Item_Attachments. The model marks a wrapper (wrapper_fields): its keys named from below it, as a key of
+    // held JSON is named from below its holder.
     @Test
     void aKeyBelowAWrapperIsNamedByItsPathBelowTheWrapper() {
         final DataNaming wrapped = new DataNaming(true, List.of(), List.of(), List.of("event"));
@@ -190,8 +189,7 @@ class TestDataNames {
         assertThat(DataNaming.of(mapping).wrapperFields()).isEmpty();
     }
 
-    // Decided by the user 2026-12-07: a path's keys joined in the source's own key style, the whole-path fallback and
-    // a bracketed key's name too.
+    // A path's keys joined in the source's own key style, the whole-path fallback and a bracketed key's name too.
     @Test
     void aPathsKeysAreJoinedAsTheMappingsDataNameJoinSays() {
         final DataNaming concatenated = new DataNaming(true, List.of(), List.of(), List.of("event"),
@@ -249,8 +247,7 @@ class TestDataNames {
         assertThat(DataNames.itemName("cs.uri", new DataNaming(false, List.of(), List.of()))).isEqualTo("cs.uri");
     }
 
-    // Eval case 66 (Haiku, 2026-12-06): event.@timestamp, event holding JSON, was named event._timestamp, its '@'
-    // read as a path into XML.
+    // event.@timestamp, event holding JSON, must not be named event._timestamp, its '@' read as a path into XML.
     @Test
     void aJsonKeyHoldingAnAtSignIsAKeyOfJson() {
         final DataNaming held = new DataNaming(false, List.of("event"), List.of());
@@ -411,7 +408,7 @@ class TestDataNames {
 
     @Test
     void anItemsNameDropsItsLeadingUnderscores() {
-        // Stroom's Elasticsearch indexing drops any key starting with _ (decided by the user 2026-12-02).
+        // Stroom's Elasticsearch indexing drops any key starting with _.
         assertThat(DataNames.itemName("_type")).isEqualTo("type");
         assertThat(DataNames.itemName("__meta_")).isEqualTo("meta_");
         assertThat(DataNames.itemName("payload/_source/@_id")).isEqualTo("id");
@@ -492,7 +489,7 @@ class TestDataNames {
                 .toList()).containsExactly("type_2", "type", "level", "unnamed");
     }
 
-    // Chat 212 (2026-12-07): a rule's data list names a key below a wrapper the mapping marks from below it.
+    // A rule's data list names a key below a wrapper the mapping marks from below it.
     @Test
     void aRulesDataListNamesKeysBelowAWrapperFromBelowIt() {
         final Map<String, Object> rule = new LinkedHashMap<>();
@@ -527,7 +524,7 @@ class TestDataNames {
                 .contains("reads like a path or selector").contains("'TargetUserName'");
         assertThat(DataNames.problem("EventDetail/Authenticate/Data", "TargetUserName", null)).isNull();
         // A JSON key its field names in brackets is the key's own spelling, not a selector: kept for a data_name
-        // given so (decided by the user 2026-12-02), though the tools never write one.
+        // given so, though the tools never write one.
         assertThat(DataNames.problem("EventDetail/Authenticate/Data", "app.kubernetes.io/name",
                 "labels['app.kubernetes.io/name']")).isNull();
         assertThat(DataNames.problem("EventDetail/Authenticate/Data", "app.kubernetes.io/name", "labels.app"))
@@ -550,8 +547,8 @@ class TestDataNames {
                 .hasMessageContaining("data_name 'Name'");
     }
 
-    // Decided by the user 2026-12-09 (an Azure Log Analytics feed's OData keys drafted as Names the mapping refused,
-    // its refusal offering a name it refused too): one route for a key's spelling into a Name.
+    // One route for a key's spelling into a Name (otherwise an Azure Log Analytics feed's OData keys are drafted as
+    // Names the mapping refuses, its refusal offering a name it refuses too).
     @Test
     void aKeysRefusedCharactersAreUnderscoredAndTrimmed() {
         assertThat(DataNames.plainName("@odata.id")).isEqualTo("odata.id");

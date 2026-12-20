@@ -29,9 +29,8 @@ import java.util.regex.Pattern;
 
 /// The text fields whose values list `word:value` items with no white space after the colon (`ViewedBy:a@b,
 /// CaseID:T-1`), which no pairs reading reads ([PairScanner.Scan#unreadItems]): said, so the model knows they went
-/// unread (decided by the user 2026-12-09, seen in a case management feed's audit messages, `Case is Viewed:
-/// ViewedBy:a@b, CaseID:T-1, CaseType:x`, read as one pair and held as plain text, the items never said). A fact
-/// only: nothing reads them for it.
+/// unread (e.g. a case management feed's audit messages, `Case is Viewed: ViewedBy:a@b, CaseID:T-1, CaseType:x`, read
+/// as one pair and held as plain text, the items never said). A fact only: nothing reads them for it.
 public final class UnreadItems {
 
     /// The name a record that isn't a JSON object is said by: its text is its one field.
@@ -123,9 +122,9 @@ public final class UnreadItems {
     }
 
     /// As [#notesOfTexts], of records chosen as likely to list items ([#mayListItems]) from more read (survey_feed's
-    /// records read): how many values list them is said as "at least N values read", no share of the values looked
-    /// at, which the choosing makes far more than the records read hold (seen 2026-12-09: "5 of 7" said of 5 audit
-    /// messages in 10,000 records).
+    /// records read): how many values list them is said as "at least N values read", no share of the values looked at,
+    /// which the choosing makes far more than the records read hold (e.g. "5 of 7" said of 5 audit messages in 10,000
+    /// records).
     ///
     /// @param texts Records' texts, so chosen: a JSON object each, or any other text.
     /// @return What is said of each text field whose values list items unread, in the order first seen.

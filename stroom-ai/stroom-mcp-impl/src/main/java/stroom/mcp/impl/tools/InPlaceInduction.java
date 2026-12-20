@@ -62,7 +62,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongSupplier;
 
-/// Describing a hand-written translation in place (decided with the user 2026-11-25): an existing pipeline's
+/// Describing a hand-written translation in place: an existing pipeline's
 /// translation read into the tools' knowledge without a new version. Its translation XSLT ([XsltStages]: never a
 /// pre-processor before it) is read back into a mapping as rebuild_mapping reads one ([XsltReader]), and that into
 /// a catalogue of event types; then, without asking (only the tools' hidden blocks change):
@@ -92,8 +92,8 @@ class InPlaceInduction {
     /// The kept mapping's key saying it was read from a hand-written XSLT, not generated: `at`, `build`, `xslt` (the
     /// UUID of the XSLT it was read from) and `note`.
     static final String INDUCTED = "inducted";
-    /// The record's key, and the result's, saying why the XSLT couldn't be read back into a mapping: it is
-    /// described as far as it can be, without one (decided by the user, 2026-11-25).
+    /// The record's key, and the result's, saying why the XSLT couldn't be read back into a mapping: it is described as
+    /// far as it can be, without one.
     static final String MAPPING_NOT_READ = "mapping_not_read";
     // The record's keys of what was written in place.
     static final String XSLT = "xslt";
@@ -272,8 +272,8 @@ class InPlaceInduction {
             return describedUnread(context, build, scope, xslt, feeds, RebuildMappingTool.whyNotRead(rebuilt),
                     rebuilt, out);
         }
-        // The sample's fields the XSLT never reads, left out on purpose (decided by the user, 2026-11-25; seen in
-        // eval case 105): a translation regenerated from the mapping logs what the original did.
+        // The sample's fields the XSLT never reads, left out on purpose: a translation regenerated from the mapping
+        // logs what the original did.
         final List<String> leftOut = sampleFieldNames == null
                 ? List.of()
                 : FieldsLeftOut.of(code, rebuilt.mapping(), sampleFieldNames.get().of(context, build,
@@ -290,7 +290,7 @@ class InPlaceInduction {
         // The catalogue: beside the pipeline, the build's notes a working copy of it.
         final DocRef pipeline = scope.pipeline();
         // From a content pack the Content Store installed (an upgrade pulls it again, overwriting it): nothing is
-        // written in it, and the induction is kept in the build (decided by the user, 2026-11-25).
+        // written in it, and the induction is kept in the build.
         final Optional<String> xsltPack = packs.packOf(xsltRef);
         final Optional<String> pipelinePack = packs.packOf(pipeline);
         Optional<DocRef> original = pipelinePack.isPresent()
@@ -358,7 +358,7 @@ class InPlaceInduction {
         return out;
     }
 
-    // Described as far as it can be, its XSLT not read back into a mapping (decided by the user, 2026-11-25): no
+    // Described as far as it can be, its XSLT not read back into a mapping: no
     // mapping block; the catalogue, and its timeline roles, made from the survey as for a new translation (the notes
     // already beside the pipeline carried in, where there are some); the notes beside the pipeline and the link to
     // them in the XSLT's description written once there are notes to link (now, for those already beside it, else

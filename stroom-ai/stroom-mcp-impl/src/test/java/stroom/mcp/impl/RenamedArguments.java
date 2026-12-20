@@ -19,9 +19,9 @@ package stroom.mcp.impl;
 import java.util.Map;
 import java.util.Set;
 
-/// The tool argument names normalised to snake_case (#5848, decided by the user 2026-12-14), and the names left as
-/// they are, in one place for [TestToolArgumentNames]. Nothing is in production, so an old name is not read
-/// anywhere: `ToolCallGuard` reads a near-miss (`streamId` as `stream_id`) with a note, but nothing else.
+/// The tool argument names normalised to snake_case, and the names left as they are, in one place for
+/// [TestToolArgumentNames]. Nothing is in production, so an old name is not read anywhere: `ToolCallGuard` reads a
+/// near-miss (`streamId` as `stream_id`) with a note, but nothing else.
 final class RenamedArguments {
 
     /// Each old argument name renamed, to its new name. An old name may have been taken by several tools; a name
@@ -38,9 +38,8 @@ final class RenamedArguments {
             Map.entry("ignoreCase", "ignore_case"),
             Map.entry("parentId", "parent_id"),
             Map.entry("groupBy", "group_by"),
-            // A time range is time_from and time_to on every tool (decided by the user, 2026-12-14): search_events'
-            // and esql_query's timeFrom/timeTo, stream_meta's and survey_feed's from/to, processor_tasks'
-            // since/until.
+            // A time range is time_from and time_to on every tool: search_events' and esql_query's timeFrom/timeTo,
+            // stream_meta's and survey_feed's from/to, processor_tasks' since/until.
             Map.entry("timeFrom", "time_from"),
             Map.entry("timeTo", "time_to"),
             Map.entry("from", "time_from"),
@@ -132,8 +131,8 @@ final class RenamedArguments {
             Map.entry("shapes", "kinds"));
 
     /// propose_visualisation's `style` keys and `columns` roles are the visualisation's own setting ids and role
-    /// names, read by the vis scripts and saved in dashboards, so they stay as they are (decided by the user
-    /// 2026-12-14). By the path of the name within the tool's arguments.
+    /// names, read by the vis scripts and saved in dashboards, so they stay as they are. By the path of the name within
+    /// the tool's arguments.
     static final Set<String> VIS_ID_PATHS = Set.of(
             "propose_visualisation:style.*",
             "propose_visualisation:columns.sourceGroup",

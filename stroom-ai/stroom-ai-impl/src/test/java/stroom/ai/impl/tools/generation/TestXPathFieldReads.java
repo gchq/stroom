@@ -35,7 +35,7 @@ class TestXPathFieldReads {
 
     @Test
     void theKeysOfJsonHeldInAFieldAndInAKeyOfItAreFieldsBelowIt() {
-        // Seen in testing: event.original JSON text, its details JSON text again, query_text placed by an xpath.
+        // e.g. event.original JSON text, its details JSON text again, query_text placed by an xpath.
         final String xpath = "json-to-xml(json-to-xml(*[@key='event']/*[@key='original'])/*/*[@key='details'])"
                              + "/*/*[@key='query_text']";
         assertThat(XPathFieldReads.fields(xpath)).containsExactly("event.original.details.query_text");

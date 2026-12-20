@@ -104,14 +104,14 @@ public final class DraftMapping {
     private static final Pattern LOGOFF = ignoringCase("(logoff|logout|signout|sign_out)");
     private static final Pattern COMMAND = ignoringCase(
             "^(command|cmd|cmd_?line|command_?line|process_?command)$");
-    // A kinds field's values past which it is an identifier, not kinds of event: the field's name already says
-    // kinds (event id, type, action), so up to 200 (asked for by the user: a source of a hundred event types; until
-    // 2026-11-07, 12, when a domain controller's 40 event ids were drafted as no kinds at all; then 64).
+    // A kinds field's values past which it is an identifier, not kinds of event: the field's name already says kinds
+    // (event id, type, action), so up to 200 (a source can have a hundred event types; a much lower limit drafts e.g. a
+    // domain controller's 40 event ids as no kinds at all).
     private static final int MAX_KINDS = 200;
     // How deep JSON held in held JSON is read for keys of its own: JSON text in JSON text in JSON text.
     private static final int MAX_HELD_JSON_LEVELS = 3;
-    // The records, or the share of a field's values, holding JSON objects for the field to be read as held JSON
-    // (2026-12-04, the user's choice: JSON in a few records' messages is still read).
+    // The records, or the share of a field's values, holding JSON objects for the field to be read as held JSON (JSON
+    // in a few records' messages is still read).
     private static final int HELD_JSON_RECORDS = 3;
     private static final double HELD_JSON_SHARE = 0.05;
     // The record's own id, and how it is told: a name ending in id, a value in nine records in ten, every one
@@ -125,13 +125,13 @@ public final class DraftMapping {
     private static final int MAX_HELD_PASSES = 4;
     // The fewest fields a JSON object holds for the draft to ask if it is a wrapper (wrapper_fields).
     private static final int MIN_WRAPPED_FIELDS = 3;
-    // The most wrappers in a chain of them, one inside another (decided by the user 2026-12-07).
+    // The most wrappers in a chain of them, one inside another.
     private static final int MAX_WRAPPER_LEVELS = 3;
     // The records a naming field's values must each be in one of, a value a record, for it to read as an
     // identifier rather than kinds.
     private static final int EACH_ONCE_RECORDS = 5;
     // Values a kinds field may have without repeating (the limit before it was raised to 200): a sample's excerpt
-    // may show each of a few dozen kinds once (seen: a Windows excerpt's event ids).
+    // may show each of a few dozen kinds once (e.g. a Windows excerpt's event ids).
     private static final int FEW_KINDS = 64;
     // A field tying records written of one change or action (a correlation id), by generic names.
     private static final Pattern CORRELATION = ignoringCase("(correlation_?id|corr_?id|correlation|op_?correlation_?id|"
@@ -145,13 +145,13 @@ public final class DraftMapping {
     /// The draft's key for the kinds (or the whole sample) where two times could each be the event's: each with
     /// what tells them apart, for the agent to choose from.
     public static final String TIME_CANDIDATES = "time_candidates";
-    /// The draft's key for the old/new lists it found (2026-11-23): each list's name, keys (`old_key` as drafted),
+    /// The draft's key for the old/new lists it found: each list's name, keys (`old_key` as drafted),
     /// `by` (`user` where the user's answer set it, `order` where the proposal did: the keys' names, else their
     /// order) and an example item,
     /// for the draft's tool to ask the user which key holds the value before the change.
     public static final String CHANGE_LISTS = "change_lists";
     /// The draft result's chain of JSON objects that may only wrap the source's own fields, each inside the one
-    /// before, for the user to say (decided by the user 2026-12-07): `chain` (the objects' paths, outermost first),
+    /// before, for the user to say: `chain` (the objects' paths, outermost first),
     /// `chain_holds` (the fields each holds), `object` and `holds` (the outermost's), `fields` (the records'), and
     /// `examples` (a few keys: `field`, `names` (its Name with each choice, the whole chain left out first, then all
     /// but the innermost, and so on, its Name as now last), `below` (the first) and `whole` (the last)).
@@ -166,8 +166,8 @@ public final class DraftMapping {
     // character.
     private static final String SOME_OF_LINE = "([^\\n]+)$";
     // The fields a CEF or LEEF header names each kind of event in, best first: the format's own, so taken before a
-    // field whose name only looks like a kind's (seen: NetScaler's CEF split by act, blocked or not, rather than by
-    // its name, APPFW_SQL...).
+    // field whose name only looks like a kind's (e.g. NetScaler's CEF would otherwise be split by act, blocked or
+    // not, rather than by its name, APPFW_SQL...).
     private static final List<String> HEADER_KINDS = List.of("cef_name", "cef_signature_id", "leef_event_id");
     /// The draft's key for the variants whose times have no date and no header giving it: `field`, `variant_field`
     /// and `variants` (each variant's time format, e.g. `HH:mm:ss.SSS`), for the user to say where the date comes
@@ -229,9 +229,9 @@ public final class DraftMapping {
     // The type of a value ending in a JSON object after words of its own.
     private static final String JSON_AFTER_WORDS = "embedded json after prefix";
     // The words and the JSON object a text ends with. No lookahead: the XSLT's regexes have none. The words hold no
-    // brace: written as any text (`^(.*?)`), each place tried took the rest of the text again, quadratic, and Saxon
-    // stopped at its backtracking limit on JSON cut short at 51 KB (the regex audit of 2026-12-08). The object
-    // starts at the first brace either way.
+    // brace: written as any text (`^(.*?)`), each place tried would take the rest of the text again, quadratic, and
+    // Saxon stops at its backtracking limit on JSON cut short at 51 KB. The object starts at the first brace either
+    // way.
     static final String JSON_TAIL = "^([^{]*?)\\s*(\\{.*\\})\\s*$";
     // What the JSON after a text's words is read out as: <field>.json.
     private static final String JSON_SUFFIX = ".json";
@@ -248,8 +248,8 @@ public final class DraftMapping {
     // The XML a text ends with, after words of its own: from the first < opening an element (as
     // SampleProfiler.xmlStart finds it). No lookahead: the XSLT's regexes have none. Before it, text that can't
     // pass a < opening an element (a < before anything else is passed over): written as any text (`^.*?`), each
-    // place tried took the rest of the text again, quadratic, Saxon stopping at its backtracking limit on XML cut
-    // short at 51 KB (the regex audit of 2026-12-08).
+    // place tried would take the rest of the text again, quadratic, Saxon stopping at its backtracking limit on XML cut
+    // short at 51 KB.
     static final String XML_TAIL = "^[^<]*(?:<+[^A-Za-z_?<][^<]*)*<*(<[A-Za-z_?].*>)\\s*$";
     private static final Pattern SOURCE_SIDE = ignoringCase("^(src|source|client|orig|origin)(_|$)");
     private static final Pattern DESTINATION_SIDE = ignoringCase(
@@ -283,7 +283,7 @@ public final class DraftMapping {
     private static final String PAIRS = "pairs";
     private static final String DATA_NAME = "data_name";
     private static final String GENERATOR = "EventSource/Generator";
-    // Where a code naming the component that wrote the record belongs (decided by the user 2026-12-06): it says
+    // Where a code naming the component that wrote the record belongs: it says
     // where the record came from, not what happened. The agent places it; the draft keeps it as the action's Data.
     static final String COMPONENT_HOME = "A component's name (a logger's class) belongs in EventSource/System/Data, "
                                          + "an appliance's module in EventSource/Device/Data, not the action's Data.";
@@ -317,9 +317,9 @@ public final class DraftMapping {
                + "as Unknown) and record it as an open item, rather than stopping.";
     }
 
-    /// The note of a draft where no host field was recognised: each kind of device paired with its element, a
-    /// host's name first (seen in eval cases 41 and 69 on Haiku: a host put in Device/Name, which the note named
-    /// first), with what the schema says of HostName and Name, as write_documentation's `schemas_say` gives it.
+    /// The note of a draft where no host field was recognised: each kind of device paired with its element, a host's
+    /// name first (otherwise a host can be put in Device/Name, which the note named first), with what the schema says
+    /// of HostName and Name, as write_documentation's `schemas_say` gives it.
     ///
     /// @param schemaSays What the schema says of a path below Event (e.g. `EventSource/Device/HostName`), or ""
     ///                   where it says nothing or can't be read.
@@ -517,7 +517,7 @@ public final class DraftMapping {
     }
 
     /// [#draft(Map, Records, String, String, String, Map, DetailCheck, PairMatches, Map)] with the JSON objects the
-    /// user said wrap the source's own fields (`wrapper_fields`, decided by the user 2026-12-07): kept in the mapping,
+    /// user said wrap the source's own fields (`wrapper_fields`): kept in the mapping,
     /// their keys' Data named from below them as a key of held JSON is named from below its holder; a wrapper the
     /// records hold no object of is left out. And with the join of a JSON path's keys into a Data Name the build
     /// keeps (`data_name_join`), or, for none, the join of the style most of the records' keys are written in
@@ -615,7 +615,7 @@ public final class DraftMapping {
 
     // Records whose cells a Data Splitter writes unnamed (a positional spec, for records of over 100 columns): each
     // position named, from the user's or vendor's column list where it gives one, else col1, col2... for the model or
-    // the user to rename; never a name guessed (decided by the user 2026-12-02). The mapping's columns give the names
+    // the user to rename; never a name guessed. The mapping's columns give the names
     // (Drafting.input), so the XSLT reads each position as its name.
     private static Records withColumnsNamed(final Records read, final Map<Integer, String> columnNames) {
         if (!PositionalColumns.positional(read.records())) {
@@ -629,9 +629,8 @@ public final class DraftMapping {
         return new Records(info, records, read.spec());
     }
 
-    // Texts of different formats are drafted together, as one reading (decided with the user, 2026-11-30), and said
-    // to be: the rules a reading of one gives may match nothing in the others (stream-paths audit). Null for texts of
-    // one format.
+    // Texts of different formats are drafted together, as one reading, and said to be: the rules a reading of one gives
+    // may match nothing in the others. Null for texts of one format.
     private static String formatsNote(final Map<String, Object> info) {
         if (!(info.get("files") instanceof final Map<?, ?> files) || files.size() < 2) {
             return null;
@@ -668,16 +667,15 @@ public final class DraftMapping {
     /// @return What [#records(Map, SplitterSpec)] returns; with items, the profile says the field holding them and
     /// the enclosing records' own fields.
     public static Records records(final Map<String, String> named, final SplitterSpec given, final String forEach) {
-        // A model's JSON text keeps its file's byte order mark (a stream's is dropped as it is read): its first
-        // line, read as JSON, wasn't (stream-paths audit, 2026-11-30). Other text keeps it, as a Data Splitter
-        // reads it before the first name.
+        // A model's JSON text keeps its file's byte order mark (a stream's is dropped as it is read): otherwise its
+        // first line, read as JSON, isn't. Other text keeps it, as a Data Splitter reads it before the first name.
         final Map<String, String> unmarked = new LinkedHashMap<>();
         named.forEach((name, text) -> unmarked.put(name, text.startsWith(BYTE_ORDER_MARK + "{")
                                                           || text.startsWith(BYTE_ORDER_MARK + "[")
                 ? text.substring(BYTE_ORDER_MARK.length())
                 : text));
-        // The texts read as one sample: a text too short to show its field separators on its own (a part of one
-        // record) reads them as the others do (2026-12-04).
+        // The texts read as one sample: a text too short to show its field separators on its own (a part of one record)
+        // reads them as the others do.
         final Records read = StroomInput.together(List.copyOf(unmarked.values()), () ->
                 recordsAsTheyAre(unmarked, given));
         final String format = String.valueOf(read.info().get("format"));
@@ -780,8 +778,8 @@ public final class DraftMapping {
                 case SampleProfiler.XML, SampleProfiler.XML_FRAGMENTS -> elements.addAll(xmlElements(fmt, text));
                 default -> {
                     if (spec == null) {
-                        // Inferred over all the texts, not the first alone (2026-12-04: a first text of one
-                        // record was read as a ',' header).
+                        // Inferred over all the texts, not the first alone (a first text of one record could be read as
+                        // a ',' header).
                         spec = SplitterDryRun.inferSpec(List.copyOf(named.values())).spec();
                     }
                     if (spec != null) {
@@ -795,8 +793,7 @@ public final class DraftMapping {
             }
         }
         for (final Map<String, Object> flat : LocalCheck.xmlFlats(elements)) {
-            // Siblings no attribute tells apart, each value kept (2026-12-01): a Data per value, as for a key given
-            // more than once.
+            // Siblings no attribute tells apart, each value kept: a Data per value, as for a key given more than once.
             flat.forEach((name, value) -> {
                 if (value instanceof ToolJson.Repeated) {
                     repeated.add(name);
@@ -893,16 +890,16 @@ public final class DraftMapping {
 
     /// Fields whose values hold key/value pairs, found by the one pair reader ([PairScanner]): two or more pairs whose
     /// shape says they are pairs ([PairScanner.Pair#strong]) in at least half of them, their keys read in one pass
-    /// by pairs entries ([PairMap], decided by the user 2026-12-08), in order of first appearance. Keys seen once in
+    /// by pairs entries ([PairMap]), in order of first appearance. Keys seen once in
     /// five values or more are left out: in free text they are words before a colon, not keys. Each name is the key
-    /// as the text spells it (decided by the user 2026-12-01: `SHA256`, not `sha256`; [Pairs#keyName]), unique among
+    /// as the text spells it (`SHA256`, not `sha256`; [Pairs#keyName]), unique among
     /// the fields. A key is read by the [PairMap#MIXED] pass where that reads its values as the scanner does in the
     /// most of them, else by the pass of the style that does (an entry a style); pairs joined by `&` by their own
     /// pass, so they are URL-decoded. A key no pass reads as the scanner does is said, not drafted. A quoted value's
     /// own pairs are read where most values giving its key hold them (the format's nesting: auditd's
     /// `msg='op=login acct=alice res=success'`), not where a value's text happens to look like pairs (a mail's
     /// subject `ref=123 status=paid`). A key's later times are checked within one limit for all the fields; those
-    /// left when it runs out are skipped and their keys said unread (decided by the user 2026-12-08).
+    /// left when it runs out are skipped and their keys said unread.
     ///
     /// @param values Each field's values.
     /// @param skip   Fields not to read (JSON or XML held in text).
@@ -919,8 +916,8 @@ public final class DraftMapping {
                 continue;
             }
             final List<PairScanner.Scan> scans = vals.stream().map(PairScanner::scan).toList();
-            // Weak pairs alone (key = value between words) aren't read for pairs: seen in testing, SQL's "SET
-            // credit_limit = 5000 WHERE id = 42" taken for pairs, and a log's message lost.
+            // Weak pairs alone (key = value between words) aren't read for pairs: otherwise SQL's "SET credit_limit =
+            // 5000 WHERE id = 42" is taken for pairs, and a log's message lost.
             if (scans.stream().filter(scan -> scan.strongPairs() >= 2).count() * 2 < vals.size()) {
                 continue;
             }
@@ -988,9 +985,8 @@ public final class DraftMapping {
             if (!name.equals(Pairs.keyName(key))) {
                 namesByStyle.computeIfAbsent(chosen, k -> new LinkedHashMap<>()).put(key, name);
             }
-            // A key given more than once in a value: each later time a field of its own, numbered (uid, uid_2;
-            // decided by the user 2026-12-02), `key#n` in its entry (2026-12-08), its Data named by the key and the
-            // number.
+            // A key given more than once in a value: each later time a field of its own, numbered (uid, uid_2), `key#n`
+            // in its entry, its Data named by the key and the number.
             again.getOrDefault(key, Map.of()).forEach((time, timed) -> {
                 if (timed.size() < 2 && vals.size() >= 5 || fields.size() >= MAX_PAIR_KEYS) {
                     return;
@@ -1070,7 +1066,7 @@ public final class DraftMapping {
 
     // The style whose one-pass reading reads the key's value as the scanner read it in the most values giving it:
     // the mixed pass where it reads as many as any (so a text's keys are one entry), pairs joined by '&' by their own
-    // (URL-decoded, decided 2026-12-03); else the styles the scanner read the key in, most first, then their kin
+    // (URL-decoded); else the styles the scanner read the key in, most first, then their kin
     // (listed beside equals, dashed beside dashed_quoted). Null where none reads one.
     private static String readingStyle(final String key,
                                        final Map<String, Integer> counts,
@@ -1177,7 +1173,7 @@ public final class DraftMapping {
 
     // The regex reading the words before a text's first pair (all of a text with none), by the keys its values'
     // pairs start with. No lookahead: the XSLT's regexes have none. Never matching an empty text, which the XSLT's
-    // analyze-string() refuses for every record (seen in TestE2eMixedLines, where every part was optional): a text
+    // analyze-string() refuses for every record (e.g. where every part is optional): a text
     // starting with a pair is the first alternative, its group left empty; any other has a character or more.
     static String proseRegex(final List<String> firstKeys) {
         final String keys = firstKeys.stream().map(Pairs::literal).collect(Collectors.joining("|"));
@@ -1209,7 +1205,7 @@ public final class DraftMapping {
         for (final Map<String, Object> record : records) {
             for (int i = 0; i < extracts.size(); i++) {
                 final Map<String, Object> ex = extracts.get(i);
-                // Through the guard (seen 2026-12-08: regexes over sample values ran deaf to the chat's Stop).
+                // Through the guard (so regexes over sample values heed the chat's Stop).
                 final String[] found = matches.firstMatch(patterns.get(i),
                         JsonValues.text(record.get((String) ex.get(FIELD))), true);
                 if (found != null && found[0] != null && !ToolText.isBlank(found[0])) {
@@ -1267,8 +1263,8 @@ public final class DraftMapping {
         }
     }
 
-    // A field's own name: the last part of a JSON key or XML path, without an attribute's @ (seen: an XML source's
-    // action="login" attribute not taken for the kind of event).
+    // A field's own name: the last part of a JSON key or XML path, without an attribute's @ (else an XML source's
+    // action="login" attribute is not taken for the kind of event).
     private static String key(final String name) {
         final String[] parts = KEY_SPLIT.split(name, -1);
         String last = parts[parts.length - 1];
@@ -1348,8 +1344,8 @@ public final class DraftMapping {
         return element;
     }
 
-    // Whether a value is text holding a JSON array (once or twice encoded): a field's text, not the record's own
-    // array (2026-12-01: a top-level array held as text was read as nothing).
+    // Whether a value is text holding a JSON array (once or twice encoded): a field's text, not the record's own array
+    // (a top-level array held as text would otherwise be read as nothing).
     private static boolean heldArray(final Object value) {
         if (!(value instanceof final String text)) {
             return false;
@@ -1395,7 +1391,7 @@ public final class DraftMapping {
 
     // A field value that is XML, as text (a SOAP payload held in a JSON string), as the one reader reads it
     // (XmlFields.held): a whole document, or fragments with no single root and nothing but white space between them
-    // (2026-12-01: `<UserId>u</UserId><Op>x</Op>` held in a field was one Data value).
+    // (e.g. `<UserId>u</UserId><Op>x</Op>` held in a field must not be one Data value).
     private static boolean xmlElement(final String value) {
         return XmlFields.held(value).map(XmlFields.Held::elementsOnly).orElse(false);
     }
@@ -1427,10 +1423,10 @@ public final class DraftMapping {
         return null;
     }
 
-    // How a text field's syslog lines are read, by the format most of its lines are in, when at least the share of
-    // its values given are lines in that format (and one is); else null. The header is optional however many of the
-    // values are lines (decided by the user 2026-12-08): a value that is no syslog line is read whole as the message,
-    // not matched by nothing and lost. Some lines among other text: so described.
+    // How a text field's syslog lines are read, by the format most of its lines are in, when at least the share of its
+    // values given are lines in that format (and one is); else null. The header is optional however many of the values
+    // are lines: a value that is no syslog line is read whole as the message, not matched by nothing and lost. Some
+    // lines among other text: so described.
     private static HeldHeader syslogLines(final List<String> held, final double share, final boolean some) {
         final List<String> texts = held.stream().map(value -> ToolText.strip(value.replace(BYTE_ORDER_MARK, "")))
                 .filter(value -> !value.isEmpty())
@@ -1724,9 +1720,9 @@ public final class DraftMapping {
             ArrayConditions.overItems(mapping);
             enclosingRecordScoped();
             wrapperCandidate();
-            // Two Data of one event named alike from keys of JSON told apart by their whole paths (2026-12-06).
+            // Two Data of one event named alike from keys of JSON told apart by their whole paths.
             DataNames.apartInEvents(mapping);
-            // Data Names without the leading underscores their sources spell them with (2026-12-02).
+            // Data Names without the leading underscores their sources spell them with.
             final String renamed = DataNames.renamedNote(mapping);
             if (renamed != null) {
                 notes.add(renamed);
@@ -1779,7 +1775,7 @@ public final class DraftMapping {
             }
         }
 
-        // The join of a JSON path's keys into a Data Name (decided by the user 2026-12-07): the build's, else the style
+        // The join of a JSON path's keys into a Data Name: the build's, else the style
         // most of the records' keys of JSON are written in; kept in the mapping where it isn't underscores.
         private void dataNameJoin() {
             final DataNaming naming = DataNaming.of(mapping);
@@ -1792,7 +1788,7 @@ public final class DraftMapping {
         }
 
         // A chain of JSON objects, each inside the one before, that may only wrap the source's own fields: said, for
-        // the user to answer (decided by the user 2026-12-07), never marked here. From the records' top (below a
+        // the user to answer, never marked here. From the records' top (below a
         // field holding JSON text, whose keys are named from below it already), the object holding at least 3 and
         // over half of the level's fields joins the chain, and the next level is inside it; up to 3.
         private void wrapperCandidate() {
@@ -1969,9 +1965,9 @@ public final class DraftMapping {
                 }
             }
             if ("json".equals(mapping.get("input"))) {
-                // Read by Stroom's JSONParser: what it would cut is said here before processing, not found in a
-                // Warning after it. A NUL isn't said: Stroom's XML writer removes it (stroom#6036), so there is
-                // nothing to map (seen in chats 182 and 183: the agent spent calls adding strip_control for it).
+                // Read by Stroom's JSONParser: what it would cut is said here before processing, not found in a Warning
+                // after it. A NUL isn't said: Stroom's XML writer removes it (stroom#6036), so there is nothing to map
+                // (otherwise the agent spends calls adding strip_control for it).
                 if (info.get(JsonStringValues.LONG_STRINGS_NOTE) instanceof final String note) {
                     notes.add(note);
                 }
@@ -2021,8 +2017,9 @@ public final class DraftMapping {
                     : Optional.empty();
         }
 
-        // Fields whose text is a JSON array (a top-level array held as text, double encoded or not; 2026-12-01: drafted
-        // as a list but read as nothing, its text not parsed): json_fields, so the translation parses them; their
+        // Fields whose text is a JSON array (a top-level array held as text, double encoded or not, which would
+        // otherwise be drafted as a list but read as nothing, its text not parsed): json_fields, so the translation
+        // parses them; their
         // values read decoded here, so their list shape (values, objects, pairs) is drafted as the record's own
         // array's is. The field itself stays mapped: its items are.
         @SuppressWarnings("unchecked")
@@ -2054,8 +2051,8 @@ public final class DraftMapping {
 
         // The fields JSON and XML held in the records' fields give them, read as the checks read them (the one reader,
         // LocalCheck.withHeldFields), each value as the draft's records hold values: as text, a repeated one's first.
-        // A field the record had before (its own array, already written as text here) is no held array (eval case 61:
-        // event.Parameters, the record's own list, put in json_fields beside a field holding JSON).
+        // A field the record had before (its own array, already written as text here) is no held array (e.g.
+        // event.Parameters, the record's own list, must not be put in json_fields beside a field holding JSON).
         private void readHeld(final List<String> json, final List<String> xml) {
             final List<Set<String>> before = records.stream()
                     .map(record -> Set.copyOf(record.keySet()))
@@ -2079,16 +2076,16 @@ public final class DraftMapping {
         }
 
         // Fields holding JSON text: their keys are fields of their own (<field>.<key>, read through json_fields),
-        // and the text itself is never mapped into an element. Seen: a whole JSON line written into TypeId.
-        // An object only: a JSON array in the record (seen: "tags": ["vpn"]) is the record's own, not text holding
+        // and the text itself is never mapped into an element (never a whole JSON line written into TypeId). An object
+        // only: a JSON array in the record (e.g. "tags": ["vpn"]) is the record's own, not text holding
         // JSON.
         // JSON held in a key of held JSON (a JSON string inside the JSON text, encoded again) is held JSON too, its
         // keys fields of their own (<field>.<key>.<inner key>), each level listed after the one holding it, as the
-        // XSLT reads it through each in turn. Seen in testing: a key of an event's original JSON held a JSON
-        // object as text, so its keys, one of them placed, were never fields and stayed in one Data.
-        // A field holding JSON in only some of its records (HELD_JSON_RECORDS of them, or HELD_JSON_SHARE of its
-        // values; 2026-12-04: a log's message held JSON in its rare security records only) is held JSON too: its
-        // text records read no keys, and where its commonest values aren't JSON its text stays mapped.
+        // XSLT reads it through each in turn (otherwise, where a key of an event's original JSON holds a JSON object as
+        // text, its keys, one of them placed, are never fields and stay in one Data). A field holding JSON in only some
+        // of its records (HELD_JSON_RECORDS of them, or HELD_JSON_SHARE of its values, e.g. a log's message holding
+        // JSON in its rare security records only) is held JSON too: its text records read no keys, and where its
+        // commonest values aren't JSON its text stays mapped.
         @SuppressWarnings("unchecked")
         private List<String> heldJson(final List<String> heldFields) {
             final List<String> already = mapping.get("json_fields") instanceof final List<?> held
@@ -2144,8 +2141,8 @@ public final class DraftMapping {
                     .toList();
         }
 
-        // Fields of words then JSON ("Session launched {...}"; user note 3, 2026-12-01, and eval case 140's
-        // application lines): the JSON is a field of its own through extract (<field>.json), its keys fields of their
+        // Fields of words then JSON ("Session launched {...}", application lines):
+        // the JSON is a field of its own through extract (<field>.json), its keys fields of their
         // own through json_fields, and the words before it, where they are prose, <field>.text; the text itself
         // isn't mapped. JSON in the middle of words is left to the model.
         @SuppressWarnings("unchecked")
@@ -2424,7 +2421,7 @@ public final class DraftMapping {
 
         // Text holding a syslog line (a shipper's JSON around the source's own line: a container runtime's log, a
         // collector's message), or what follows the host in an RFC 5424 header (a shipper that read the header up to
-        // the host into keys of its own, the rest kept as one value: seen in testing): the header's parts are fields
+        // the host into keys of its own, the rest kept as one value): the header's parts are fields
         // of their own through extract (<field>.time, <field>.app, ... <field>.message), any pairs in them read
         // after, and the text itself isn't mapped. A line's header is the source's, so its time and host are read
         // before the wrapper's.
@@ -2435,8 +2432,8 @@ public final class DraftMapping {
             skipped.addAll(EventTimes.wrappedTexts(spec));
             // Nor a document held as XML (HeldMarkup): kept whole.
             skipped.addAll(documents);
-            // Nor text the splitter reads further itself (seen in testing: a mail gateway's message, its words and
-            // pairs already fields, read again as a header's app, procid and msgid: `message.pid` 2026-11-10).
+            // Nor text the splitter reads further itself (e.g. a mail gateway's message, its words and pairs already
+            // fields, must not be read again as a header's app, procid and msgid).
             skipped.addAll(parsedFurther(spec));
             final List<String> derived = new ArrayList<>();
             for (final String name : List.copyOf(names)) {
@@ -2501,7 +2498,7 @@ public final class DraftMapping {
         // A text field too few of whose values are syslog lines for heldHeader (fewer than four in five), but whose
         // lines' messages hold the key/value pairs heldPairs finds (HeldText#pairsText): its header is read into
         // fields of its own all the same, so the pairs entry is on the message, and the XSLT reads the pairs the
-        // draft found, not the header's `app: ` as a pair (decided by the user 2026-12-08). The header is optional
+        // draft found, not the header's `app: ` as a pair. The header is optional
         // in the regex: a value that is no syslog line is its message whole. Else null.
         private HeldHeader pairedSyslogLines(final String name, final List<String> held) {
             if (held.stream().allMatch(value -> value.equals(HeldText.pairsText(value))) || pairsAlreadyRead(name)
@@ -2543,7 +2540,7 @@ public final class DraftMapping {
             // A document held as XML (HeldMarkup): its attributes aren't the record's pairs.
             skipped.addAll(documents);
             // The text the splitter read its pairs from (a syslog line's key=value message): its pairs are fields
-            // already, so it isn't read again (seen in testing: every key twice, the second read short) or mapped.
+            // already, so it isn't read again (which would give every key twice, the second read short) or mapped.
             final List<String> read = names.stream()
                     .filter(name -> !skipped.contains(name) && pairsAlreadyRead(name))
                     .toList();
@@ -2555,9 +2552,9 @@ public final class DraftMapping {
                         : "are") + " the text the splitter read its key/value pairs from: they are fields "
                           + "already, so the text isn't read again or mapped.");
             }
-            // Nor text whose pairs a body of the splitter's reads already, by names of its own (eval case 07,
-            // 2026-12-06: a sudo message's TTY=, PWD=, USER= and COMMAND= read by the body's regex as tty, pwd, run_as
-            // and command, then read again as TTY_2 ... COMMAND_2, every value written twice).
+            // Nor text whose pairs a body of the splitter's reads already, by names of its own (e.g. a sudo message's
+            // TTY=, PWD=, USER= and COMMAND= read by the body's regex as tty, pwd, run_as and command, must not be read
+            // again as TTY_2 ... COMMAND_2, every value written twice).
             final Map<String, List<String>> bodies = SplitterBodies.of(spec);
             final List<String> bodyRead = bodies.keySet().stream()
                     .filter(name -> !skipped.contains(name) && pairsReadByBody(name, bodies.get(name)))
@@ -2576,8 +2573,8 @@ public final class DraftMapping {
             paired.forEach((field, pairs) -> {
                 withPairEntries(records, pairs.entries(), matches, pairs.fields());
                 pairKeys.putAll(pairs.keys());
-                // The text itself is never written whole beside its parts (decided by the user 2026-12-01): only the
-                // prose before its pairs, a field of its own.
+                // The text itself is never written whole beside its parts: only the prose before its pairs, a field of
+                // its own.
                 out.add(field);
                 final String prose = pairs.proseFirst() && pairs.entries().stream().noneMatch(e -> e.get("style")
                         instanceof final String style && style.startsWith(Pairs.DASHED))
@@ -2606,8 +2603,8 @@ public final class DraftMapping {
                           + leftoverNote(pairs)
                           + "A key only one record shows is left out: add it the same way if it's wanted.");
             });
-            // Items written word:value, no space after the colon, listed in a text: read by no pairs entry, said so
-            // (decided by the user 2026-12-09), whether the text's other pairs are read or it is held as text.
+            // Items written word:value, no space after the colon, listed in a text: read by no pairs entry, said so,
+            // whether the text's other pairs are read or it is held as text.
             values.forEach((name, held) -> {
                 if (!skipped.contains(name)) {
                     UnreadItems.note(name, held).ifPresent(note -> notes.add(note + " Read them through extract if "
@@ -2629,8 +2626,8 @@ public final class DraftMapping {
         }
 
         // First, then the fields fitting the same test that the records lacking it hold: one record shape's time
-        // field, then another's. Seen: two JSON shapes in one sample, and every event of the second without a
-        // time.
+        // field, then another's. Otherwise, with two JSON shapes in one sample, every event of the second is
+        // without a time.
         private List<String> covering(final String first, final Predicate<String> fits) {
             final List<String> chosen = new ArrayList<>(List.of(first));
             List<Map<String, Object>> lacking = records.stream()
@@ -2665,9 +2662,9 @@ public final class DraftMapping {
             return types.get(name);
         }
 
-        // The most precise time the records hold: a time whose values carry fractions of a second wins over one
-        // without (seen in production: a Bluecoat log's date and time columns were joined, dropping the
-        // milliseconds its epoch column had). Read from the values and their patterns, not the fields' names.
+        // The most precise time the records hold: a time whose values carry fractions of a second wins over one without
+        // (otherwise e.g. a Bluecoat log's date and time columns are joined, dropping the milliseconds its epoch column
+        // has). Read from the values and their patterns, not the fields' names.
         private boolean subSecond(final String name) {
             if (name == null) {
                 return false;
@@ -2782,8 +2779,8 @@ public final class DraftMapping {
             timesNote(stamps);
             timeZoneField();
             if (timeField == null) {
-                // Seen: an else on the zone test above, so a draft that mapped EventTime said no timestamp was
-                // recognised.
+                // Not an else on the zone test above, which would say no timestamp was recognised for a draft that
+                // mapped EventTime.
                 notes.add("No timestamp field was recognised: map EventTime/TimeCreated yourself (time_format from "
                           + "the profile).");
             }
@@ -2793,7 +2790,7 @@ public final class DraftMapping {
         // A field's own name for what it says of a time: an XML Data element's Name (Data[@Name='lastLogon']), else
         // its key.
         private static String timeKey(final String name) {
-            // Without a byte order mark the file's first name carries (seen: a BOM before 'time').
+            // Without a byte order mark the file's first name carries (e.g. a BOM before 'time').
             return FieldHomes.keys(name).getFirst().replace(BYTE_ORDER_MARK, "");
         }
 
@@ -2884,9 +2881,9 @@ public final class DraftMapping {
 
         // The time fields EventTime/TimeCreated doesn't read, nor anything else (in rest), that only say again the
         // time it reads: in every record, the same instant (or the same shifted by a whole zone offset, a local copy
-        // of a UTC time), a date and a time of day together counted as one. Asked for by the user (seen in testing:
-        // a proxy's date and time columns, left unread beside its x-cs-timestamp, were logged to the Error streams as
-        // fields no rule reads). A time saying something else (a session's start, a log's receipt) stays to be
+        // of a UTC time), a date and a time of day together counted as one (e.g. a proxy's date and time columns, left
+        // unread beside its x-cs-timestamp, would otherwise be logged to the Error streams as fields no rule reads). A
+        // time saying something else (a session's start, a log's receipt) stays to be
         // mapped, as does one named as a start or a creation (the sample's values may agree by chance), and any where
         // a record lacks the time EventTime reads.
         private List<String> unusedTimes(final List<String> rest) {
@@ -2994,8 +2991,7 @@ public final class DraftMapping {
             candidate.put(FIELDS, EventTimes.evidence(fields, formats, scope, keys));
             timeCandidates.add(candidate);
             if (entry != null) {
-                // Asked for by the user: the choice can't be left unmade (seen: the agent kept the draft's first
-                // without a word).
+                // The choice can't be left unmade (otherwise the agent keeps the draft's first without a word).
                 entry.put(CHOOSE_FROM, new ArrayList<>(fields));
             }
             notes.add((rule == null
@@ -3099,7 +3095,7 @@ public final class DraftMapping {
             } else {
                 entry.put("time_format", pattern);
                 if (!TimePatterns.hasZone(pattern)) {
-                    // The zone the source writes in is the user's to say: never assumed (asked for by the user).
+                    // The zone the source writes in is the user's to say: never assumed.
                     timeExamples.put(timeField, values.get(timeField).stream().limit(5).toList());
                     notes.add("'" + timeField + "' has no time zone or offset. " + NO_ZONE);
                 }
@@ -3108,7 +3104,7 @@ public final class DraftMapping {
             taken.add(timeField);
             if (pattern.contains("VV") && entry.containsKey(FIELD)) {
                 // The time names its region (Australia/Sydney): converted to UTC by it, and the zone kept with the
-                // event, where the schema has it (asked for by the user).
+                // event, where the schema has it.
                 ((List<Map<String, Object>>) mapping.computeIfAbsent(EXTRACT, k -> new ArrayList<>()))
                         .add(dict(FIELD, timeField, "regex", "([A-Z][a-z]+/[A-Za-z_]+)\\]?\\s*$", NAMES,
                                 new ArrayList<>(List.of("time_zone"))));
@@ -3122,7 +3118,7 @@ public final class DraftMapping {
                     .filter(n -> !taken.contains(n) && !values.get(n).isEmpty()
                                  && values.get(n).stream().filter(v -> !ToolText.isBlank(v))
                                          .allMatch(v -> ToolText.fullmatch(ZONE_NAME, ToolText.strip(v))
-                                                        // A zone Stroom reads, not any Word/Word (seen: Windows'
+                                                        // A zone Stroom reads, not any Word/Word (e.g. Windows'
                                                         // CategoryId, Logon/Logoff, taken for zone names).
                                                         && !ZoneSource.unreadable(ToolText.strip(v)))
                                  && values.get(n).stream().anyMatch(v -> !ToolText.isBlank(v)))
@@ -3143,8 +3139,8 @@ public final class DraftMapping {
             }
         }
 
-        // Only what the user (or a standing instruction) gives: seen in testing, the source's name went in as the
-        // System/Name unasked, and the user was never asked for either. A placeholder left in is refused on saving.
+        // Only what the user (or a standing instruction) gives: otherwise the source's name goes in as the System/Name
+        // unasked, and the user is never asked for either. A placeholder left in is refused on saving.
         private void system(final String systemName, final String environment, final String timeField) {
             common.add(dict(PATH, "EventSource/System/Name", VALUE, firstText(systemName, null,
                     SYSTEM_NAME_PLACEHOLDER)));
@@ -3168,10 +3164,10 @@ public final class DraftMapping {
             for (final FieldHomes.Home home : FieldHomes.HOMES) {
                 // A name that is a user only by its values (subject) fits the user home when they read as one.
                 final boolean byValue = FieldHomes.USER_ID.equals(home.path());
-                // An address home by name only where the values are addresses too (2026-12-01: a field named for
-                // an address holding a host name, or a service's name, failed the schema's IP pattern).
+                // An address home by name only where the values are addresses too (a field named for an address holding
+                // a host name, or a service's name, fails the schema's IP pattern).
                 final boolean address = home.path().endsWith("/IPAddress");
-                // Generator by its name and its values' shape (decided by the user 2026-12-02): the names of what
+                // Generator by its name and its values' shape: the names of what
                 // emitted the events, which may differ per record.
                 final boolean generator = GENERATOR.equals(home.path());
                 final Pattern regex = generator
@@ -3180,8 +3176,8 @@ public final class DraftMapping {
                 final Predicate<String> named = n -> !"empty".equals(type(n)) && (FieldHomes.matches(regex, n)
                         || byValue && FieldHomes.matches(FieldHomes.USER_BY_VALUE, n)
                            && FieldHomes.readsAsIdentifiers(values.get(n)));
-                // A long rendering of many lines restating the fields (Windows' rendered Message) is no Description;
-                // a short one-line one (Log Analytics' Activity) is (decided by the user 2026-12-01).
+                // A long rendering of many lines restating the fields (Windows' rendered Message) is no Description; a
+                // short one-line one (Log Analytics' Activity) is.
                 final boolean described = DESCRIPTION.equals(home.path());
                 final Predicate<String> fits = n -> named.test(n) && (!address || addresses(values.get(n)))
                                                     && !(described && FieldHomes.longRenderings(values.get(n)))
@@ -3231,16 +3227,15 @@ public final class DraftMapping {
                 common.add(dict(PATH, GENERATOR, VALUE, firstText(sourceName, null, GENERATOR_PLACEHOLDER)));
             }
             if (common.stream().noneMatch(e -> ((String) e.get(PATH)).startsWith("EventSource/Device/"))) {
-                // Required by the schema (seen in chat 182: the agent offered the user "Leave it empty", which
-                // fails validation).
+                // Required by the schema ("Leave it empty" fails validation).
                 notes.add(noHostNote(path -> ""));
             }
         }
 
         // A field named for an address whose values are every one an address with a port, where no field fits the
         // address's element: split by an extract as a text's pairs are read (<field>.address, <field>.port), the
-        // address placed there and the port beside it (eval case 136, 2026-12-01: '203.0.113.10:443' refused by the
-        // schema's IP pattern). False, and nothing done, otherwise.
+        // address placed there and the port beside it (otherwise e.g. '203.0.113.10:443' is refused by the schema's IP
+        // pattern). False, and nothing done, otherwise.
         @SuppressWarnings("unchecked")
         private boolean splitAddressPort(final String field, final String path, final Predicate<String> fits) {
             // A placeholder for none (`-`, `N/A`) is no value either way: the extract leaves it unread.
@@ -3323,7 +3318,7 @@ public final class DraftMapping {
             }
         }
 
-        // The record's own id (EventSource/EventId), told by shape and the element's name alone (2026-12-01): a field
+        // The record's own id (EventSource/EventId), told by shape and the element's name alone: a field
         // whose name ends in id, holding a value in nine records in ten, every value different and id-like (at least
         // EVENT_ID_LENGTH characters, a digit among them: a GUID, a long number). One such field is drafted; several
         // are named for the agent to choose, none said nothing of.
@@ -3368,9 +3363,9 @@ public final class DraftMapping {
         }
 
         // Whether the fields are empty in every sample record of some event type of the catalogue: the schema
-        // requires Generator, and an entry reading them would leave it out of those events. Seen in chat 194: 'app'
-        // (the window an endpoint log's focus events name) drafted as the Generator of all 11 event types, filled
-        // in two of them; the draft's constant stands instead, and the note says why.
+        // requires Generator, and an entry reading them would leave it out of those events. E.g. 'app' (the window an
+        // endpoint log's focus events name) drafted as the Generator of all 11 event types would be filled in two of
+        // them; the draft's constant stands instead, and the note says why.
         private boolean unfilledIn(final List<String> fields, final String path) {
             final Function<Map<String, Object>, Object> typeOf = eventTypeOf();
             if (typeOf == null) {
@@ -3476,17 +3471,17 @@ public final class DraftMapping {
         }
 
         // What the notes say of the event's message: where the draft put it, or, if it found none, a field of free text
-        // that may be it (seen in eval cases 22, 23 and 42, with neither said: the message, a CEF msg or a ticket's
-        // comment, went into a Document's Description or a Data entry).
+        // that may be it (with neither said, the message, a CEF msg or a ticket's comment, can go into a Document's
+        // Description or a Data entry).
         private void descriptionNote() {
             final Optional<Object> mapped = common.stream()
                     .filter(e -> DESCRIPTION.equals(e.get(PATH)) && e.get(FIELD) != null)
                     .map(e -> e.get(FIELD))
                     .findFirst();
             if (mapped.isPresent()) {
-                // A message some of whose values hold pairs or JSON (fewer than the draft reads for all of them):
-                // where a rule reads their parts, its Description is what they leave over, never the whole body
-                // (decided by the user 2026-12-01; seen in eval case 138, the note said to keep it whole everywhere).
+                // A message some of whose values hold pairs or JSON (fewer than the draft reads for all of them): where
+                // a rule reads their parts, its Description is what they leave over, never the whole body (the note
+                // must not say to keep it whole everywhere).
                 final Optional<String> withParts = NullSafe.list(values.get(String.valueOf(mapped.get()))).stream()
                         .filter(DraftMapping::holdsParts)
                         .findFirst();
@@ -3518,8 +3513,8 @@ public final class DraftMapping {
             final Set<String> kinds = new HashSet<>(values.get(name));
             kinds.removeAll(NIL);
             // By its own name or with its parent's (Winlogbeat's event.code is event_code).
-            // And by its values: short codes or phrases, not messages or addresses (seen in testing: a Synology DSM
-            // `event` field of sentences naming the user, drafted as a kind per user and action).
+            // And by its values: short codes or phrases, not messages or addresses (otherwise e.g. a Synology DSM
+            // `event` field of sentences naming the user is drafted as a kind per user and action).
             return FieldHomes.keys(name).stream().anyMatch(k -> ToolText.match(NAMING, k)) && !kinds.isEmpty()
                    && kinds.size() <= MAX_KINDS && repeats(name, kinds.size())
                    && KindFields.messagesNotKinds(name, kinds).isEmpty();
@@ -3543,10 +3538,11 @@ public final class DraftMapping {
             return held.size() >= EACH_ONCE_RECORDS && new HashSet<>(held).size() == held.size();
         }
 
-        // Seen: syslog's msgid, always '-', taken over an action field: a field with only nil values names no kind.
+        // A field with only nil values names no kind (e.g. syslog's msgid, always '-', would be taken over an action
+        // field).
         // One number, the same in every record, names no kind (a word may: SYSTEM, its actions split in another
-        // field). Seen: a Windows EventID always 1000 taken over the category in the text's pairs (Event: [User],
-        // [Secret]...).
+        // field), e.g. a Windows EventID always 1000 would be taken over the category in the text's pairs (Event:
+        // [User], [Secret]...).
         private boolean oneNumber(final String name) {
             final Set<String> kinds = new LinkedHashSet<>(values.get(name));
             kinds.removeAll(NIL);
@@ -3586,8 +3582,8 @@ public final class DraftMapping {
         private Kinds kinds() {
             String naming = headerKinds();
             if (naming == null) {
-                // A naming field whose values repeat before one with a value a record: seen in testing, a mail log's
-                // msgid (each message's own id) drafted as the kinds over its action (deliver, reject...).
+                // A naming field whose values repeat before one with a value a record: otherwise a mail log's msgid
+                // (each message's own id) is drafted as the kinds over its action (deliver, reject...).
                 naming = names.stream()
                         .filter(n -> !taken.contains(n) && namesKinds(n) && !oneNumber(n) && !eachOnce(n))
                         .findFirst()
@@ -3603,9 +3599,9 @@ public final class DraftMapping {
                 naming = names.stream().filter(n -> !taken.contains(n) && namesKinds(n)).findFirst().orElse(null);
             }
             if (naming == null) {
-                // No field named like one: by how the fields' values behave (decided by the user 2026-12-08), a field
-                // whose few values part the records into groups of different fields, as the survey chooses its kind
-                // fields (KindFields; seen in a probe: a held text's `pxEventType`, drafted as one 'other' event). Not
+                // No field named like one: by how the fields' values behave, a field whose few values part the records
+                // into groups of different fields, as the survey chooses its kind fields (KindFields; otherwise e.g. a
+                // held text's `pxEventType` is drafted as one 'other' event). Not
                 // before a named field: a protocol parts a firewall's records too (ports or none), but names no kind.
                 final List<String> parting = KindFields.splitting(records, names.stream()
                         .filter(n -> !taken.contains(n))
@@ -3679,7 +3675,7 @@ public final class DraftMapping {
             }
             usedNames.add(name);
             final List<Map<String, Object>> ofKind = records.stream().filter(r -> kind.equals(r.get(naming))).toList();
-            // A kind named as an authentication. No product's codes are known here (asked for by the user: the tools
+            // A kind named as an authentication. No product's codes are known here (the tools
             // hold no one source's handling): what a code means comes from the agent, the user's documentation
             // (source notes) and the user.
             if (ToolText.search(AUTH, kind)) {
@@ -3730,16 +3726,16 @@ public final class DraftMapping {
             if (found.rules().isEmpty() || !found.left().isEmpty()) {
                 final List<String> kept = held(ofKind, rest);
                 // Its records holding none of the rest, the kind field: a rule with no action element fails the
-                // mapping (seen with event phrases, the message mapped to Description and nothing left).
+                // mapping (e.g. with event phrases, the message mapped to Description and nothing left).
                 rules.add(kindRule(name, naming, kind, dataEntries("Unknown", kept.isEmpty()
                         ? List.of(naming)
                         : kept)));
             }
         }
 
-        // The fields of the rest a rule's records hold: what its Data carries (seen in testing, with every rule
-        // given the whole rest: 23 SecretServer rules, each with the same 63 Data entries, a logon's
-        // checkout_id and old_role among them, kept by the agent beside the elements it then mapped them to).
+        // The fields of the rest a rule's records hold: what its Data carries (not the whole rest for every rule, or
+        // e.g. 23 SecretServer rules each get the same 63 Data entries, a logon's checkout_id and old_role among them,
+        // kept by the agent beside the elements it then maps them to).
         private static List<String> held(final List<Map<String, Object>> taken, final List<String> rest) {
             return rest.stream()
                     .filter(n -> taken.stream()
@@ -3783,9 +3779,9 @@ public final class DraftMapping {
             return out;
         }
 
-        // The Name of a field's Data: the item it holds (decided by the user 2026-12-01: `TargetUserName`, never a
-        // path), told apart from another field's of the same item name over all the records' fields. A key of JSON
-        // by its path below the field holding the JSON (decided by the user 2026-12-06), told apart from another
+        // The Name of a field's Data: the item it holds (`TargetUserName`, never a path), told apart from another
+        // field's of the same item name over all the records' fields. A key of JSON by its path below the field holding
+        // the JSON, told apart from another
         // Data of its event only where one is named alike (DataNames.apartInEvents, once the draft is made).
         private String dataName(final String field) {
             final String key = pairKeys.get(field);
@@ -3804,7 +3800,7 @@ public final class DraftMapping {
         }
 
         // No field names kinds, but every record runs a command (sudo, a job scheduler): Process, not an Unknown
-        // placeholder (seen: sudo drafted as Unknown, then made Authorise by the agent). Otherwise the rule for
+        // placeholder (else sudo is drafted as Unknown, then made Authorise by the agent). Otherwise the rule for
         // the rest. Returns the command field, or null.
         private String commandOrOther(final Kinds kinds, final String naming) {
             final List<Map<String, Object>> rules = kinds.rules();
@@ -3830,7 +3826,7 @@ public final class DraftMapping {
                 return command;
             }
             // The rest's Unknown carries what the record has left; with every field mapped already, the kind field
-            // (seen: an empty catch-all rule, which has no action element, failing the whole mapping).
+            // (an empty catch-all rule, which has no action element, would fail the whole mapping).
             List<Map<String, Object>> unknownData = dataEntries("Unknown", kinds.rest());
             if (unknownData.isEmpty()) {
                 unknownData = dataEntries("Unknown", naming != null

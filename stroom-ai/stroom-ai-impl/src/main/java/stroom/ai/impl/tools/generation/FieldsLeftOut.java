@@ -26,10 +26,10 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /// The sample's fields a hand-written translation never reads, for the mapping read back from it to leave out on
-/// purpose (`ignored_fields`; decided by the user, 2026-11-25). The XSLT regenerated from that mapping then logs what
-/// the original did, not a "No rule reads field" line for each field the original left out (seen in eval case 105:
-/// the regenerated XSLT logged src_ip, which the original never read, and the agent mapped it unasked); mapping one
-/// of them is the user's explicit request (a field both mapped and ignored is read, and never logged).
+/// purpose (`ignored_fields`). The XSLT regenerated from that mapping then logs what the original did, not a "No rule
+/// reads field" line for each field the original left out (otherwise the regenerated XSLT logs src_ip, which the
+/// original never read, and the agent maps it unasked); mapping one of them is the user's explicit request (a field
+/// both mapped and ignored is read, and never logged).
 ///
 /// A field counts as read where the original names it as a quoted literal anywhere (`@key='src_ip'`,
 /// `@name="src_ip"`): a field it never names it can't read by name. An XSLT that logs its own unread fields (one the

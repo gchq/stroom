@@ -27,19 +27,19 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/// The source's code kept where a map sends values to its default (decided by the user 2026-12-02; eval case 137: a
-/// logon's LogonType 5 mapped to Other, and the 5 lost). An entry reading one field through a map with a default
+/// The source's code kept where a map sends values to its default (e.g. a logon's LogonType 5 mapped
+/// to Other would otherwise lose the 5). An entry reading one field through a map with a default
 /// has the field's raw value written beside it as Data, named after the field (`LogonType`), for every event, not
 /// only those whose value fell to the default: every event then carries the code alike, so a search or an index by
 /// the code finds all of them, and the XSLT needs no test of whether the map knew the value. Not where the mapping
 /// already writes the field, or a Data of that name.
 ///
-/// Where the Data goes (decided by the user 2026-12-03): a code mapped inside EventDetail is kept as Data of the
+/// Where the Data goes: a code mapped inside EventDetail is kept as Data of the
 /// rule's action element. A code mapped elsewhere (e.g. EventSource/System/Environment) is kept beside the element
 /// it was mapped to: in the Data of its nearest ancestor the schema allows one (EventSource/System/Data in 4.1.0,
 /// EventSource/Data in 3.5.2; Event's own Data is not one, the paths being below Event), once in the common entries
 /// for a common entry, else in the rule. A code mapped outside EventDetail where no ancestor takes a Data is not kept
-/// (no fall back to the action element, decided by the user 2026-12-03). A common code some rule writes itself (a
+/// (no fall back to the action element). A common code some rule writes itself (a
 /// Data of its name, or the field as it is) is kept in each other rule instead of in common, so no event carries it
 /// twice: the rule's own wins.
 ///
@@ -194,8 +194,8 @@ public final class MappedCodes {
         return null;
     }
 
-    // The Name of the Data keeping a lossy entry's field, as every route names a field's Data (decided by the user
-    // 2026-12-06): a key of JSON's whole path where another entry's Data, reading another field, has its name.
+    // The Name of the Data keeping a lossy entry's field, as every route names a field's Data: a key
+    // of JSON's whole path where another entry's Data, reading another field, has its name.
     private static String name(final List<FieldMapping> entries, final FieldMapping lossy, final DataNaming naming) {
         final String name = DataNames.itemName(lossy.field(), naming);
         final boolean taken = entries.stream()

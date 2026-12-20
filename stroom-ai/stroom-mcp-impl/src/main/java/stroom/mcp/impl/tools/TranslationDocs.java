@@ -96,8 +96,8 @@ public class TranslationDocs {
     private static final Pattern FRAGMENT_ENTITY = Pattern.compile(
             "<!ENTITY\\s+fragment\\s+SYSTEM\\s+[\"']fragment[\"']");
 
-    // How a Data Splitter names its fields. Seen in testing: a hand-written converter with <entry> elements naming
-    // the fields under a <regex>, which Stroom ignores, so its records had no fields.
+    // How a Data Splitter names its fields. A hand-written converter with <entry> elements naming the fields under a
+    // <regex> is ignored by Stroom, so its records have no fields.
     private static final String NAMING = "Each field is a <data name=\"field\" value=\"$1\"/> inside the <regex> or "
                                          + "<split> that matches it ($1 its first group).";
     private static final String PREFER_SPEC = "Prefer build_data_splitter with a spec and save_as: it writes a "
@@ -448,8 +448,7 @@ public class TranslationDocs {
     /// Refuses a change to an XSLT that its build's start keeps as it is: the XSLT a build describes in place (no
     /// new version: the user chose it, and its code is the authority), and a copy's XSLT not read back yet
     /// (rebuild_mapping comes first, so the original's translation becomes the copy's mapping and catalogue).
-    /// Seen in eval cases 97 and 109 on Haiku: the copy's XSLT edited by hand with no read-back, and a save over
-    /// the described XSLT.
+    /// Otherwise a copy's XSLT may be edited by hand with no read-back, or saved over the described XSLT.
     ///
     /// @param given The build the call names, or null: the XSLT's own build where it is in one.
     /// @param uuid  The XSLT to change.
@@ -551,8 +550,8 @@ public class TranslationDocs {
         tagKept(saved, source.keeps());
         if (source.mapping() != null) {
             // What the XSLT is now generated from is what the next changes= start from, whichever tool saved it.
-            // Seen in testing: rebuild_mapping carried a hand edit into the kept mapping, but changes= then
-            // started from the copy the session last sent (from before the edit), and the edit was lost.
+            // Otherwise, where rebuild_mapping carried a hand edit into the kept mapping, changes= would start from
+            // the copy the session last sent (from before the edit), and the edit would be lost.
             SentMappings.remember(context, uuid, source.mapping().toJson(DumpMode.COMPACT));
         }
         final Map<String, Object> result = summary(saved);
@@ -562,7 +561,7 @@ public class TranslationDocs {
 
     /// Asks, before anything is written, whether new code may be saved over an XSLT edited by hand since the tools
     /// saved it ([HandEditGate]), as [#updateXslt] asks: a source type group's save decides it before it writes the
-    /// feed's modules, so nothing is written when the user is asked (decided by the user, 2026-11-24).
+    /// feed's modules, so nothing is written when the user is asked.
     ///
     /// @param call    The call, whose id tells its forms apart.
     /// @param context The call's context.

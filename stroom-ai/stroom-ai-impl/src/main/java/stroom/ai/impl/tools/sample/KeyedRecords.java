@@ -27,11 +27,10 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// Records of several lines told apart by a key each line holds (auditd's `msg=audit(1791676800.123:4567)`
-/// envelope): consecutive lines with the same key are one record, as the Data Splitter's record regex takes them,
-/// the key's later lines matched by a backreference. Lines of one record that come between another's (interleaved)
-/// are not put back together: the user's decision, as Stroom's own tools can't (its translation reads records in
-/// chunks), so the profile only warns.
+/// Records of several lines told apart by a key each line holds (auditd's `msg=audit(1791676800.123:4567)` envelope):
+/// consecutive lines with the same key are one record, as the Data Splitter's record regex takes them, the key's later
+/// lines matched by a backreference. Lines of one record that come between another's (interleaved) are not put back
+/// together, as Stroom's own tools can't (its translation reads records in chunks), so the profile only warns.
 public final class KeyedRecords {
 
     // The fewest lines, records and lines joined to suggest a key from.

@@ -146,7 +146,7 @@ class TestTimelineRoles {
 
     @Test
     void aSetShowsNothingOfRolesWhenEveryOneIsSettled() {
-        // Decided by the user 2026-12-07: no list of settled or given roles.
+        // No list of settled or given roles.
         final List<EventType> settled = List.of(type("Logon-User", "Authenticate", "Logon"),
                 type("View-File", "View", null),
                 type("Gained-Focus", "Unknown", null).withTimelineRole("focus", TimelineRoles.FROM_GIVEN));
@@ -184,8 +184,8 @@ class TestTimelineRoles {
 
     @Test
     void aSetsRolesAreARowARoleNamingAtMostThreeEventTypesAlphabetically() {
-        // Decided by the user 2026-12-08: a row a role, up to three event types then how many more, so the table
-        // stays short however many event types a set has (the 300-type scale test showed 100 rows).
+        // A row a role, up to three event types then how many more, so the table stays short however many event
+        // types a set has (otherwise 300 event types give 100 rows).
         final List<EventType> set = new ArrayList<>();
         for (int i = 1; i <= 100; i++) {
             set.add(type(String.format("Tick-Thing%03d", i), "Unknown", null));
@@ -279,7 +279,7 @@ class TestTimelineRoles {
                                    + "open, close, action, ignore, or period_start/period_end with a kind "
                                    + "(remote_session, on_site, elevated, device_attached, call, or another), e.g. "
                                    + "'period_start call'. " + TimelineRoles.NOT_A_USERS_ACTIVITY);
-        // Decided by the user 2026-12-08: what isn't a user's activity takes ignore, over the schema's role too.
+        // What isn't a user's activity takes ignore, over the schema's role too.
         assertThat(TimelineRoles.NOT_A_USERS_ACTIVITY).isEqualTo("An event type that isn't a user's activity "
                                                                  + "(operational noise, alerts, system health) "
                                                                  + "takes ignore, even where the schema settles its "
@@ -330,7 +330,7 @@ class TestTimelineRoles {
 
     @Test
     void aConnectFilledInAsActiveBeforeIsFilledInAgainAsARemoteSessionAndAGivenOneKept() {
-        // As a catalogue written before 2026-11-26 holds it: active, from the schema.
+        // As an older catalogue holds it: active, from the schema.
         final EventType before = type("Connect-Vpn", "Authenticate", "Connect")
                 .withTimelineRole("active", TimelineRoles.FROM_SCHEMA);
 

@@ -30,10 +30,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/// The data sources a session's queries read, for the hint that points to the joins guide when a query reads a
-/// data source other than one queried a little before: the moment an agent may join two queries' rows by reading
-/// them (seen with Haiku in eval cases 71 to 74). In a chat, the sources of the current question (the agent run);
-/// over MCP, those of the session's queries within a window. Each pair of sources is hinted once.
+/// The data sources a session's queries read, for the hint that points to the joins guide when a query reads a data
+/// source other than one queried a little before: the moment an agent may join two queries' rows by reading them. In a
+/// chat, the sources of the current question (the agent run); over MCP, those of the session's queries within a window.
+/// Each pair of sources is hinted once.
 final class QueriedSources {
 
     // The query tools, and the argument that names the data source each reads.
@@ -144,8 +144,8 @@ final class QueriedSources {
         return "from \"" + first + "\" join \"" + joined + "\" as " + alias + " on <key> = " + alias + ".<key>";
     }
 
-    /// The join lines of two data sources a session queried apart, both ways round, and the fact that decides
-    /// between them (decided by the user, 2026-11-21: the agent chose the order the queries happened to run in).
+    /// The join lines of two data sources a session queried apart, both ways round, and the fact that decides between
+    /// them (otherwise the agent chooses the order the queries happened to run in).
     ///
     /// @param first  The data source queried first, as given.
     /// @param joined The one queried since, as given.

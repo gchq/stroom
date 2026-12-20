@@ -26,9 +26,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/// An entry's `pair` (decided by the user 2026-11-23): a JSON input's name/value list
-/// ([stroom.ai.impl.tools.sample.NameValueLists]), each item a pair of a name and its value
-/// (`[{"Name": "From", "Value": "..."}, ...]`), read by its pairs' names rather than by a hand-written xpath.
+/// An entry's `pair`: a JSON input's name/value list ([stroom.ai.impl.tools.sample.NameValueLists]), each item a pair
+/// of a name and its value (`[{"Name": "From", "Value": "..."}, ...]`), read by its pairs' names rather than by a
+/// hand-written xpath.
 ///
 /// * With `name`, one pair's value: `{"path": "EventDetail/Create/Configuration/Name", "pair": {"list":
 ///   "event.Parameters", "name": "Name", "name_key": "Name", "value_key": "Value"}}`, read as the xpath

@@ -127,7 +127,7 @@ class TestSpanEventsView {
 
     @Test
     void anyColumnOfTheEventsTableIsSortedAndFilteredAndHasItsValues() {
-        // Decided by the user 2026-11-30: every column of the events, not only the six shown by default.
+        // Every column of the events, not only the six shown by default.
         // As a dashboard table's values: 9 before 10; a blank last either way, equal values in time order.
         assertThat(labels(request(null, "bytes", false))).containsExactly("Run build", "View Ledger",
                 "View mail", "Edit Ledger");

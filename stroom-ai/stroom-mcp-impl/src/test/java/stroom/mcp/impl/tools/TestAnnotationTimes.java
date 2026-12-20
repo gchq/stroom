@@ -45,7 +45,7 @@ class TestAnnotationTimes {
                                            + "Australia/Canberra (+11:00 and +10:00).");
     }
 
-    /// The zone is said with the offsets of the times shown, not today's (seen: September's said as +11:00).
+    /// The zone is said with the offsets of the times shown, not today's (e.g. not September's said as +11:00).
     @Test
     void theZoneIsSaidWithTheShownTimesOffsets() {
         final AnnotationTimes none = AnnotationTimes.of(CANBERRA, Optional.empty());

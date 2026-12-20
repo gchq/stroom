@@ -44,13 +44,12 @@ import java.util.regex.Pattern;
 /// the XSLT by hand (in Stroom's editor), what changed, and for an agent change who made it (the tools' version,
 /// the client and the model the client names), and the digest of the code it describes.
 ///
-/// Within a build an XSLT is saved many times; the user asked for one row for the lot, written when the build is
-/// done. So each save adds its change to the pending changes kept in the description, and promotion turns them
-/// into one row. Until then the table previews it: the row (or rows, an edit made by hand before the build too)
-/// promotion will write, marked Unreleased instead of numbered, rewritten each save. The user asked for that, to
-/// see what a build has done before it is released, and for the history to stay out of the code (a comment there
-/// changed the code, and every check comparing code had to look past it); an XSLT saved with such a comment has it
-/// moved here when next saved.
+/// Within a build an XSLT is saved many times; one row covers the lot, written when the build is done. So each save
+/// adds its change to the pending changes kept in the description, and promotion turns them into one row. Until then
+/// the table previews it: the row (or rows, an edit made by hand before the build too) promotion will write, marked
+/// Unreleased instead of numbered, rewritten each save. That shows what a build has done before it is released, and
+/// keeps the history out of the code (a comment there changed the code, and every check comparing code had to look past
+/// it); an XSLT saved with such a comment has it moved here when next saved.
 ///
 /// ```
 /// ## Version history
@@ -182,9 +181,8 @@ public final class XsltVersionHistory {
     }
 
     /// Whether the code is what the tools last generated: neither changed since they saved it, nor last saved as
-    /// written by hand (save_xslt's code, not a mapping's or plan's; seen in testing: without that, an agent's
-    /// hand edit saved so was taken for what an earlier generator wrote, and regenerating it from the mapping,
-    /// undoing the edit, was offered).
+    /// written by hand (save_xslt's code, not a mapping's or plan's; without that, an agent's hand edit saved so would
+    /// be taken for what an earlier generator wrote, and regenerating it from the mapping, undoing the edit, offered).
     ///
     /// @param description An XSLT's description, or null.
     /// @param code        Its code, or null.

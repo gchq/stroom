@@ -153,9 +153,8 @@ class TestReviewCoverageTool {
     @Test
     @SuppressWarnings("unchecked")
     void anElasticsearchFollowOnGetsTheAdminsDeleteBeforeReindexing() {
-        // Asked for by the user: a reindex is handled carefully. The cluster's admin deletes what the old Events
-        // streams put in the index before the affected streams are processed again, or those events are indexed
-        // twice.
+        // A reindex is handled carefully. The cluster's admin deletes what the old Events streams put in the index
+        // before the affected streams are processed again, or those events are indexed twice.
         final Map<String, Object> plan = indexPlan("ecs-vault-v1", List.of(
                 field("StreamId", "long", "@StreamId"),
                 field("UserId", "keyword", "EventSource/User/Id")));
@@ -271,8 +270,8 @@ class TestReviewCoverageTool {
 
     @Test
     void errorStreamsWrittenBeforeThePipelinesCodeLastChangedAreLeftOutAndSaid() {
-        // Item 8 of a review (2026-12-02): Error streams the older code wrote (their raw streams not processed again
-        // since) were read as current misses: a kind the new code translates was still reported missed.
+        // Error streams the older code wrote (their raw streams not processed again since) must not be read as current
+        // misses, or a kind the new code translates is still reported missed.
         Mockito.when(reads.errorBatch(any(), anyLong(), anyInt())).thenReturn(new CoverageReads.ErrorBatch(
                 List.of(new CoverageReads.ErrorStream(10, 3L, 1_000L, Map.of()),
                         new CoverageReads.ErrorStream(11, 4L, 3_000L, Map.of())), null));
@@ -358,7 +357,7 @@ class TestReviewCoverageTool {
 
     @Test
     void kindsKeptAsUnknownAsTheUserAgreedNeedNoRule() {
-        // From the chat 163 review: the agent was told agreed Unknown kinds needed rules.
+        // The agent must not be told agreed Unknown kinds need rules.
         Mockito.when(reads.errorBatch(any(), anyLong(), anyInt())).thenReturn(new CoverageReads.ErrorBatch(
                 List.of(new CoverageReads.ErrorStream(11, 4L, 1_790_000_100_000L, Map.of())), null));
         Mockito.doReturn(new CoverageReads.LoggedRecords(List.of(
@@ -448,7 +447,7 @@ class TestReviewCoverageTool {
 
     @Test
     void examplesAreReadWithThePipelinesOwnDataSplitter() {
-        // From the chat 163 review: examples read with an inferred spec came from a different split.
+        // Examples read with an inferred spec must not come from a different split.
         Mockito.when(reads.errorBatch(any(), anyLong(), anyInt())).thenReturn(new CoverageReads.ErrorBatch(
                 List.of(new CoverageReads.ErrorStream(11, 4L, 1_790_000_100_000L, Map.of())), null));
         Mockito.doReturn(new CoverageReads.LoggedRecords(List.of(
@@ -485,8 +484,8 @@ class TestReviewCoverageTool {
                                                                 + "this call read; there are more)");
     }
 
-    // Decided by the user 2026-12-14: seen with wide records, the catch-all's caught groups and the Unknown events
-    // sampled from the same records reported twice (32 entries, the sampled ones split by optional fields).
+    // With wide records, the catch-all's caught groups and the Unknown events sampled from the same records would
+    // otherwise be reported twice (32 entries, the sampled ones split by optional fields).
     @Test
     void unknownEventsAreNotSampledWhenTheCatchAllThatKeepsThemLogsWhatItCatches() {
         keptCatchAll("<xsl:message>Caught by rule 'other': record 1</xsl:message>");
@@ -533,9 +532,8 @@ class TestReviewCoverageTool {
     }
 
     // The pipeline's XSLT logs its Unknown records: none are sampled.
-    // Found in review (2026-11-27): one missed kind in 60 raw streams, and a kind of another source type (passed
-    // over) in one more. With the judgement, the streams to process again were read from the kind's raw_streams list,
-    // which keeps 50.
+    // One missed kind in 60 raw streams, and a kind of another source type (passed over) in one more. With the
+    // judgement, the streams to process again must not be read from the kind's raw_streams list, which keeps 50.
     @Test
     void theAffectedRawStreamsOfAJudgedFeedAreEveryStreamOfTheKindsMissed() {
         loggedLogins(60);
@@ -548,8 +546,7 @@ class TestReviewCoverageTool {
         assertThat((List<?>) result.get("affected_raw_stream_ids")).hasSize(60);
     }
 
-    // Found in review (2026-11-27): the passed-over stream created before every missed one gave the affected
-    // streams' time range its start.
+    // The passed-over stream created before every missed one must not give the affected streams' time range its start.
     @Test
     void theAffectedRawStreamsTimeRangeIsTheirOwn() {
         loggedLogins(3);

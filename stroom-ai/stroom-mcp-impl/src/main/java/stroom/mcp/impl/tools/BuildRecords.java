@@ -100,11 +100,11 @@ public class BuildRecords {
     public static final String INDEXED_STREAMS = "indexed_streams";
     /// In an events pipeline's entry: the last check_events that reported `ok: false` for its current code, as
     /// `code` (the code's fingerprint digest) and `streams` (the Events checked). Indexing is refused while it holds
-    /// for the code saved now (decided by the user, 2026-12-01); a check that passes clears it.
+    /// for the code saved now; a check that passes clears it.
     public static final String CHECK_FAILED = "check_failed";
     /// In an events pipeline's entry: the check_events quality findings the user accepted for its code, as `code`
     /// (the code's digest, [EventsFreshness#codeDigest]) and `findings` (each `rule` and element `path`). They apply
-    /// only while the code is the same (decided by the user, 2026-12-14).
+    /// only while the code is the same.
     public static final String ACCEPTED_FINDINGS = "accepted_findings";
     /// What the record keeps digests of.
     public static final List<String> KINDS = List.of(STEPPED, VERIFIED, VALIDATED);
@@ -116,24 +116,23 @@ public class BuildRecords {
     public static final String EVENT_LOGGING_VERSION = "event_logging_version";
     /// The record's key for the build's latest index plan for each index, by index name: the plan as drafted or
     /// amended (draft_index_mapping) or saved with the indexing XSLT (save_xslt), so an amendment outlives the
-    /// session and the node (decided by the user, 2026-12-01).
+    /// session and the node.
     public static final String INDEX_PLANS = "index_plans";
     /// The record's key for the index the build planned last, of [#INDEX_PLANS]: the one a new indexing XSLT is
     /// saved from when nothing else names one.
     public static final String INDEX_PLANNED_LAST = "index_planned_last";
     /// The record's key for the index plans the user confirmed, by index name: the digest of the plan's fields as
-    /// they confirmed them (create_index_doc waits for it; decided by the user, 2026-12-05).
+    /// they confirmed them (create_index_doc waits for it).
     public static final String INDEX_PLANS_CONFIRMED = "index_plans_confirmed";
     /// The record's key for the sources each index's latest draft proposed, by index name: what a plan drafted
-    /// again tells the fields the user left out from those the new mapping writes by (decided by the user,
-    /// 2026-12-02).
+    /// again tells the fields the user left out from those the new mapping writes by.
     public static final String INDEX_PLAN_PROPOSALS = "index_plan_proposals";
     /// The record's key for the digests of the inputs each of the build's outputs and decisions was made from, by
     /// output (e.g. `catalogue`, `documentation <pipeline uuid>`), each a map of input (`survey`, `code`,
-    /// `mapping`) to its digest then ([InputDigests]; decided by the user, 2026-12-01).
+    /// `mapping`) to its digest then ([InputDigests]).
     public static final String INPUT_DIGESTS = "input_digests";
     /// The record's key for the stages the user said the build is not to do (build_status skip_stage=), as the plan
-    /// names them (decided by the user, 2026-12-01: kept in the record, not one node's memory).
+    /// names them (kept in the record, not one node's memory).
     public static final String SKIPPED_STAGES = "skipped_stages";
     /// The record's key for the indexing choices the user made in forms (`backend`, `naming`).
     public static final String INDEXING_CHOICES = "indexing_choices";
@@ -145,11 +144,11 @@ public class BuildRecords {
     /// The record's key for the kind of work the build was started as, when it was named: `events`, `discovery`,
     /// `reference` or `assessment` (a feed surveyed and its source types registered, nothing onboarded).
     public static final String KIND = "kind";
-    /// The build-level key of how the build starts when a pipeline already translates what it is to (decided by the
-    /// user, 2026-11-24): `choice` (`existing` or `draft`), `pipeline` (`name`, `uuid`) and `at`.
+    /// The build-level key of how the build starts when a pipeline already translates what it is to:
+    /// `choice` (`existing` or `draft`), `pipeline` (`name`, `uuid`) and `at`.
     public static final String START_FROM = "start_from";
     /// The record's key for the digest of the catalogue whose dropping of every record the user confirmed (it keeps
-    /// no event type, only drop rules): decided by the user 2026-12-03.
+    /// no event type, only drop rules).
     public static final String ALL_DROPPED = "catalogue_all_dropped";
     /// The record's key for the feeds whose survey for the build read nothing, each with why
     /// (catalogue_event_types then goes on without the survey, saying so).
@@ -406,7 +405,7 @@ public class BuildRecords {
     }
 
     /// Records an indexing choice the user made in a form, so a later call (after the agent's context was compacted,
-    /// or in another session) doesn't ask again. Seen in testing: the backend was asked twice in one build.
+    /// or in another session) doesn't ask again (the backend asked twice in one build).
     ///
     /// @param build  A build's name.
     /// @param key    `backend` or `naming`.
@@ -679,7 +678,7 @@ public class BuildRecords {
     }
 
     /// Records the EventSource/System/Name and Environment the user gave for the build's translation, so a later
-    /// draft follows them, and one passed otherwise is caught (seen in chat 163: the user answered Test, and the
+    /// draft follows them, and one passed otherwise is caught (e.g. the user answered Test, and a
     /// second draft was given Prod).
     ///
     /// @param build       A build's name.
@@ -720,8 +719,8 @@ public class BuildRecords {
     }
 
     /// Records warnings and errors the user accepted as expected for the build, so later triage of its pipelines'
-    /// output classes them benign, saying why, and the documentation records them (decided by the user,
-    /// 2026-12-09: accepted while the build processes, not only when it is documented). An entry for the same
+    /// output classes them benign, saying why, and the documentation records them (accepted while the
+    /// build processes, not only when it is documented). An entry for the same
     /// element and kind of message replaces the one kept.
     ///
     /// @param build   A build's name.
@@ -767,8 +766,8 @@ public class BuildRecords {
                 : Optional.empty();
     }
 
-    /// Records the user's answer to how far the documentation's stepped sample goes past its limits (decided by the
-    /// user, 2026-12-07), so the documentation's later rounds don't ask again.
+    /// Records the user's answer to how far the documentation's stepped sample goes past its limits, so the
+    /// documentation's later rounds don't ask again.
     ///
     /// @param build  A build's name.
     /// @param answer The answer, as [DocumentationSampling] writes it.
@@ -780,9 +779,8 @@ public class BuildRecords {
     }
 
     /// Records the user's choice for JSON string values longer than Stroom's JSON parser keeps (cut or kept whole),
-    /// so step_sample and processing follow it, and a later draft doesn't ask again (seen in user test chat 182: the
-    /// user said "Cut them" in the chat, nothing kept it, and every clean step was refused for the parser's
-    /// Warning).
+    /// so step_sample and processing follow it, and a later draft doesn't ask again (an answer of "Cut them" in the
+    /// chat alone isn't kept, and every clean step would then be refused for the parser's Warning).
     ///
     /// @param build  A build's name.
     /// @param choice The choice, as [LongValues] writes it.
@@ -826,8 +824,8 @@ public class BuildRecords {
     }
 
     /// Records the sentinels first chosen for field separators of the build, so every later read of its samples
-    /// reads them as the same ones (decided by the user 2026-12-02: one sentinel per build, as its pipeline's one
-    /// reader writes it). A separator with a sentinel recorded for the feed keeps it.
+    /// reads them as the same ones (one sentinel per build, as its pipeline's one reader writes it). A separator with
+    /// a sentinel recorded for the feed keeps it.
     ///
     /// @param build  A build's name.
     /// @param feed   The feed the samples are of, or [#SAMPLE_TEXT].
@@ -885,8 +883,7 @@ public class BuildRecords {
     }
 
     /// Records the zone the user chose for the build's times with no zone or offset, so a later draft of the build
-    /// reads them in it rather than asking again (seen in chats 185 and 186: a redraft asked the zone again, and the
-    /// user answered UTC both times).
+    /// reads them in it rather than asking again (a redraft would otherwise ask the zone again).
     ///
     /// @param build  A build's name.
     /// @param choice The choice, as [TimeSources] writes it.
@@ -986,7 +983,7 @@ public class BuildRecords {
 
     /// Records that the user confirmed in a form that the build's catalogue, which keeps no event type (only drop
     /// rules), is to drop every record: the plan then goes on to the translation for that catalogue only, a changed
-    /// one asking again (decided by the user 2026-12-03).
+    /// one asking again.
     ///
     /// @param build  A build's name.
     /// @param digest The catalogue's digest ([CatalogueEventTypesTool#droppedDigest]).
@@ -1048,9 +1045,9 @@ public class BuildRecords {
                 : Optional.empty();
     }
 
-    /// Records that rebuild_mapping couldn't read a build's copied translation XSLT back into a mapping (decided by
-    /// the user, 2026-11-25): the gate that holds the catalogue and saves for the read-back lifts, and the translation
-    /// may be drafted anew for the build, whichever node or session calls next.
+    /// Records that rebuild_mapping couldn't read a build's copied translation XSLT back into a mapping: the gate
+    /// that holds the catalogue and saves for the read-back lifts, and the translation may be drafted anew for the
+    /// build, whichever node or session calls next.
     ///
     /// @param build  A build's name, or null (nothing is recorded).
     /// @param failed `xslt` (`uuid`, `name`), `why` and `at`.
@@ -1115,7 +1112,7 @@ public class BuildRecords {
 
     /// Keeps the user's answer to survey_feed's source type field form for a feed as soon as they give it, so a call
     /// that then runs out of time, or is refused before it keeps the survey, doesn't lose it: the next call takes it,
-    /// not asking again (seen in user testing, 2026-11-30: asked three times). Whichever node or session calls next,
+    /// not asking again. Whichever node or session calls next,
     /// and after a restart.
     ///
     /// @param build  A build's name, or null (nothing is recorded).
@@ -1255,7 +1252,7 @@ public class BuildRecords {
         return samples;
     }
 
-    /// Keeps the build's survey sample of a feed as soon as it is chosen (decided by the user, 2026-12-03): the
+    /// Keeps the build's survey sample of a feed as soon as it is chosen: the
     /// survey's later calls read it, and the catalogue and processing work from it. One sample a feed: another takes
     /// its place.
     ///
@@ -1433,7 +1430,7 @@ public class BuildRecords {
     }
 
     /// Records that check_events reported `ok: false` for Events the pipeline's saved code wrote, so indexing them is
-    /// refused until a check passes (decided by the user, 2026-12-01). Only pipelines in a build are recorded.
+    /// refused until a check passes. Only pipelines in a build are recorded.
     ///
     /// @param pipeline The events pipeline.
     /// @param streams  The Events streams checked.

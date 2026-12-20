@@ -364,8 +364,8 @@ class TestProposeDashboardChangeTool {
 
     @Test
     void withoutATabTheDashboardAttachedEarlierIsNamed() {
-        // Seen in testing: asked a follow-up without the tab attached, the agent couldn't tell the user clearly
-        // what to attach again.
+        // Asked a follow-up without the tab attached, the agent must be able to tell the user clearly what to attach
+        // again.
         Mockito.when(tabSnapshots.forLatestQuestion(CHAT)).thenReturn(Optional.empty());
         Mockito.when(tabSnapshots.latestOfType(CHAT, Set.of(DashboardDoc.TYPE))).thenReturn(Optional.of(
                 new StoredTabSnapshot(5, 9, new DocRef(DashboardDoc.TYPE, "d9", "Chat logs"), "/", "Chat logs",
@@ -495,8 +495,8 @@ class TestProposeDashboardChangeTool {
 
     @Test
     void aGeneratedChartIsReconfiguredByItsSettingsButNotMadeAnotherKind() {
-        // Seen in testing: a line chart made a bar chart by its pane's settings asked for x and y, which its
-        // Visualisation's Data tab still had.
+        // A line chart made a bar chart by its pane's settings must not ask for x and y, which its Visualisation's Data
+        // tab still has.
         final String withVis = SETTINGS + "## Visualisation 'Chats' (id vis-1)\n"
                                + "Visualisation: 'Chats by user' (uuid line-uuid)\n"
                                + "Linked table: 'Events'\n"
@@ -613,7 +613,7 @@ class TestProposeDashboardChangeTool {
 
     @Test
     void aSelectionFilterIsRemovedByItsId() {
-        // Seen in testing: a selection filter that did the wrong thing couldn't be removed or changed.
+        // A selection filter that does the wrong thing can be removed or changed.
         dashboardTab(false, SETTINGS.replace("## Table 'Events' (id table-1)\n- UserId\n",
                 "## Table 'Events' (id table-1)\n- UserId\nTable selection filters: [id ab12c] OR {UserId = "
                 + "${component.vis-1.selection.node}}; [id cd34e] UserId = x\n")
@@ -638,8 +638,8 @@ class TestProposeDashboardChangeTool {
 
     @Test
     void aFilterMatchingAnyTermGivesEachItsOwnOperator() {
-        // Seen in testing: Stroom ANDs the terms of an operator that name the same chart's selection, whatever the
-        // operator, so "sender or recipient is the clicked node" matched only messages to oneself: no data.
+        // Stroom ANDs the terms of an operator that name the same chart's selection, whatever the operator, so
+        // "sender or recipient is the clicked node" would match only messages to oneself: no data.
         chartTab();
 
         run(List.of(Map.of("op", "add_selection_filter", "target", "Events", "chart", "Chart", "mode", "table",
@@ -688,9 +688,9 @@ class TestProposeDashboardChangeTool {
 
     @Test
     void aDateTheChartSelectsIsFilteredByTimeNotEquality() {
-        // Seen in testing: a line chart of days filtered the query by @timestamp = its x, which matched only the
-        // instant a clicked day starts at, and nothing for a range dragged along its time axis (which selects only
-        // from and to). The stub index's fields are UserId and EventType, so EventType stands in for a date field.
+        // A line chart of days filtering the query by @timestamp = its x would match only the instant a clicked day
+        // starts at, and nothing for a range dragged along its time axis (which selects only from and to). The stub
+        // index's fields are UserId and EventType, so EventType stands in for a date field.
         final String chartOfDays = "Time range: last hour\n"
                                    + "## Query 'Query' (id query-1)\n"
                                    + "Data source: Index 'Windows events' (uuid index-uuid)\n"
@@ -741,9 +741,8 @@ class TestProposeDashboardChangeTool {
 
     @Test
     void aLinksEndsStayTogetherWhenAnyTermMayMatch() {
-        // Seen in testing: clicking a link filtered nothing, as the filter had only node terms. With the link's
-        // ends too, a node matches either end, and a link matches both its ends (either way round, as the chart
-        // sends an undirected link both ways).
+        // With only node terms, clicking a link would filter nothing. With the link's ends too, a node matches either
+        // end, and a link matches both its ends (either way round, as the chart sends an undirected link both ways).
         dashboardTab(false, SETTINGS + "## Visualisation 'Network' (id vis-1)\n"
                             + "Visualisation: 'Network' (uuid vis-uuid)\n"
                             + "Linked table: 'Events'\n"
@@ -767,9 +766,9 @@ class TestProposeDashboardChangeTool {
 
     @Test
     void anyEndOfALinkAlsoMatchesAClickedNode() {
-        // Chat 120, as the agent gave it: asked for "the person as sender or as recipient", it gave only the link's
-        // ends, so a clicked node (which selects node, not source or target) filtered nothing. Node terms are added
-        // for the same columns, so a node matches either end, and a link still matches both its ends.
+        // As an agent may give it: asked for "the person as sender or as recipient", it gives only the link's ends, so
+        // a clicked node (which selects node, not source or target) would filter nothing. Node terms are added for the
+        // same columns, so a node matches either end, and a link still matches both its ends.
         dashboardTab(false, SETTINGS + "## Visualisation 'Chat flows' (id vis-1)\n"
                             + "Visualisation: 'Network' (uuid vis-uuid)\n"
                             + "Linked table: 'Events'\n"
@@ -827,8 +826,8 @@ class TestProposeDashboardChangeTool {
 
     @Test
     void aTableFilterCanUseAColumnTheProposalAdds() {
-        // Seen in testing: a column added for a table filter, and the filter on it, were refused together, as the
-        // filter was checked against the table's columns before the proposal's changes.
+        // A column added for a table filter, and the filter on it, are not refused together, as the filter is checked
+        // against the table's columns after the proposal's changes.
         chartTab();
 
         assertThat(run(List.of(
@@ -885,7 +884,7 @@ class TestProposeDashboardChangeTool {
                 "Net", "vis-1", null, null, "Events", Map.of("source", "Sender", "target", "Recipient",
                 "directed", "true"))))
                 .containsExactlyInAnyOrder("source", "Sender", "target", "Recipient", "node");
-        // Its groups, which its legend selects (asked for by the user: the legend filters the dashboard).
+        // Its groups, which its legend selects (the legend filters the dashboard).
         assertThat(ProposeDashboardChangeTool.selectionKeys(new Component("Visualisation",
                 "Net", "vis-1", null, null, "Events", Map.of("source", "Sender", "target", "Recipient",
                 "sourceGroup", "Dept"))))
@@ -1061,8 +1060,8 @@ class TestProposeDashboardChangeTool {
     // chart's click selects. Written to a golden file (selection-filters/scenarios.json), which the client's
     // TestDashboardContextImpl reads: it puts each case's selections, as the charts give them, into the expression
     // built here, and checks the rows kept are those expected. Together they test the whole chain a click goes
-    // through, which each side's own tests can't. Seen in testing: a filter on "the person as sender or as
-    // recipient" filtered nothing for a clicked node, though every part passed its own tests.
+    // through, which each side's own tests can't: a filter on "the person as sender or as recipient" could filter
+    // nothing for a clicked node, though every part passed its own tests.
     @Test
     void selectionFiltersKeepTheRowsTheUserMeans() {
         final List<Map<String, Object>> scenarios = List.of(

@@ -111,7 +111,8 @@ class TestSurveyFeedTool {
 
     @Test
     void theValuesNamingTheKindOfEventAreCountedOverEveryShape() {
-        // Seen: a 790 KB survey regrouped by x-type and x-action with jq, its shapes being their combinations.
+        // Counted here, so that a 790 KB survey whose shapes are combinations of x-type and x-action needn't be
+        // regrouped by them with jq.
         final List<Map<String, Object>> found = List.of(
                 Map.of("signature", "row:x-type=nspolicy, x-action=allow", "count", 70L),
                 Map.of("signature", "row:x-type=nspolicy, x-action=block", "count", 20L),
@@ -131,7 +132,7 @@ class TestSurveyFeedTool {
 
     @Test
     void everyValueOfAKindFieldIsCountedNotOnlyTheCommonest() {
-        // Seen in testing (2026-12-03): 25 values of a kind field kept, the rarer ones dropped unsaid.
+        // 25 values of a kind field kept must not drop the rarer ones unsaid.
         assertThat(SurveyFeedTool.kinds(loggers(40)).get("logger")).hasSize(40);
     }
 
@@ -220,9 +221,8 @@ class TestSurveyFeedTool {
 
     @Test
     void fewerStreamsThanTheDefaultAreTheUsersToConfirmOnce() {
-        // Seen in VS Code: an agent surveyed a live feed 3 streams at a time until the user asked for a larger
-        // sample. A number the user gives is still theirs: fewer is confirmed in a form, then not asked again for
-        // that feed.
+        // An agent may survey a live feed 3 streams at a time until the user asks for a larger sample. A number the
+        // user gives is still theirs: fewer is confirmed in a form, then not asked again for that feed.
         feedHoldsMany();
         // Without a form, the user can't confirm it: nothing is read.
         assertThat(call("{\"feed\": \"ACME-VPN\", \"max_streams\": 3}", BuildToolCalls.context()).text())
@@ -244,8 +244,8 @@ class TestSurveyFeedTool {
 
     @Test
     void fewerStreamsAreNotAskedAboutWhenTheFeedHoldsNoMoreThanThoseLeftUndeleted() {
-        // Seen in chat 183: a feed of 2 streams surveyed 2 a call was put to the user ("only 2 stream(s) a call, the
-        // default is 10"), its 4 deleted streams counted as more to read.
+        // A feed of 2 streams surveyed 2 a call is not put to the user ("only 2 stream(s) a call, the default is 10"),
+        // its 4 deleted streams not counted as more to read.
         Mockito.when(streamReader.find(any(), anyInt(), anyBoolean())).thenAnswer(find -> {
             final int limit = find.getArgument(1);
             if (limit != 3) {
@@ -289,8 +289,8 @@ class TestSurveyFeedTool {
 
     @Test
     void aSampleReadWholeIsNotSaidToHaveAddedNoNewKinds() {
-        // Measured 2026-12-15: a sample read whole, every kind new, and the hint said "The last streams read added no
-        // new kinds of event".
+        // A sample read whole, every kind new: the hint must not say "The last streams read added no new kinds of
+        // event".
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, JSON_LINES, false);
 
@@ -303,7 +303,7 @@ class TestSurveyFeedTool {
 
     @Test
     void recordFieldsThatAreOneNameOnceWhiteSpaceIsNormalisedAreNoted() {
-        // Decided by the user 2026-12-13: the survey says which fields clash; the draft asks rename or stop.
+        // The survey says which fields clash; the draft asks rename or stop.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, "time,Host Name, Host Name ,User  Id,User Id\n"
                                  + "2026-10-01T10:00:00Z,web01,web02,alice,a1\n"
@@ -344,9 +344,9 @@ class TestSurveyFeedTool {
 
     @Test
     void aPartCutAtItsHeadIsReadInWindowsToItsEndTheirRecordsWhereTheyAre() {
-        // Seen in testing: only the first 5,000,000 characters of a 160 MB part were surveyed, so the kinds of
-        // event further in were found only once the feed was processed; and the coverage said to survey again at
-        // the size just read.
+        // Not only the first 5,000,000 characters of a 160 MB part are surveyed: the kinds of event further in would
+        // otherwise be found only once the feed was processed, and the coverage would say to survey again at the size
+        // just read.
         sampleFeedInABuild();
         final String header = "time,user,action";
         stream(7, "ACME-VPN", 0, header + "\n2026-10-01T10:00:00Z,alice,login\n2026-10-01T10:01:00Z,bob,login\n",
@@ -375,8 +375,8 @@ class TestSurveyFeedTool {
 
     @Test
     void quotedValuesOverSeveralLinesAreSaidToNeedQuotedNewlines() {
-        // Seen in testing: the Data Splitter was built from the first lines, which held none, so processing split
-        // each such record into pieces, the first translated with fields missing.
+        // A Data Splitter built from the first lines alone, which hold none, would have processing split each such
+        // record into pieces, the first translated with fields missing.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, "time,user,reason\n2026-10-01T10:00:00Z,alice,ok\n"
                                  + "2026-10-01T10:01:00Z,bob,\"Approved.\nTicket CHG-1\"\n"
@@ -396,9 +396,8 @@ class TestSurveyFeedTool {
     @Test
     @SuppressWarnings("unchecked")
     void aBuildsSurveyRecordsTheSentinelFirstChosenAndWarnsOfAStreamHoldingIt() {
-        // One sentinel per build (2026-12-02): stream 7's values hold ␀, so its NULs read as ␁, and stream 8 and
-        // every later read of the build's feed read them so too; a later stream whose values hold ␁ is said, not
-        // read with another.
+        // One sentinel per build: stream 7's values hold ␀, so its NULs read as ␁, and stream 8 and every later read of
+        // the build's feed read them so too; a later stream whose values hold ␁ is said, not read with another.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, nulFields().replace("floor 2", "floor ␀ 2"), false);
         stream(8, "ACME-VPN", 1, nulFields(), false);
@@ -426,7 +425,7 @@ class TestSurveyFeedTool {
 
     @Test
     void aFewOfAnExistingFeedsStreamsByIdAreTheUsersToConfirm() {
-        // Seen in testing: an existing feed onboarded from 5 streams, given by id, so not asked about.
+        // An existing feed onboarded from 5 streams, given by id, so not asked about.
         final DocRef existing = new DocRef(FeedDoc.TYPE, "feed-0", "ACME-VPN");
         Mockito.when(feedNames.feedsNamed("ACME-VPN")).thenReturn(List.of(existing));
         for (int id = 1; id <= 5; id++) {
@@ -445,8 +444,7 @@ class TestSurveyFeedTool {
 
     @Test
     void aFeedOfNoMoreStreamsThanGivenIsNotAskedAbout() {
-        // Seen in testing: a feed of one stream, and the user asked to agree to survey only that one, which was no
-        // choice at all.
+        // A feed of one stream: the user isn't asked to agree to survey only that one, which would be no choice at all.
         final DocRef existing = new DocRef(FeedDoc.TYPE, "feed-0", "ACME-VPN");
         Mockito.when(feedNames.feedsNamed("ACME-VPN")).thenReturn(List.of(existing));
         final Meta only = stream(1, "ACME-VPN", 0, "{\"a\": 1}\n", false);
@@ -460,8 +458,8 @@ class TestSurveyFeedTool {
 
     @Test
     void aStreamNamedByIdIsSurveyedThroughEveryPart() {
-        // Seen in testing: a feed's five latest streams uploaded again as one stream of five parts was surveyed
-        // through three, so the kinds of event only in the last two were never seen.
+        // A feed's five latest streams uploaded again as one stream of five parts must be surveyed through more than
+        // three, or the kinds of event only in the last two are never seen.
         final Meta meta = meta(9, "ACME", 1_760_000_000_000L);
         Mockito.when(streamReader.meta(9L)).thenReturn(meta);
         Mockito.when(streamReader.readHead(eq(9L), anyInt(), anyInt())).thenAnswer(invocation ->
@@ -479,8 +477,8 @@ class TestSurveyFeedTool {
 
     @Test
     void aFeedsLastStreamsAreReadWholeAndOneReadOnlyInPartIsNotCovered() {
-        // Seen in Ask Stroom AI: a one-stream feed read to its 334th record of 1,000 was "covered: every stream in
-        // the feed has been read", saturated, and the agent found the other 666 records only through read_stream.
+        // A one-stream feed read to its 334th record of 1,000 must not be "covered: every stream in the feed has been
+        // read", saturated, leaving the agent to find the other 666 records only through read_stream.
         final String records = IntStream.range(0, 3)
                 .mapToObj(i -> "{\"action\": \"a" + i + "\"}\n")
                 .collect(Collectors.joining());
@@ -505,7 +503,7 @@ class TestSurveyFeedTool {
 
     @Test
     void inTheChatThePartsReadOnlyInPartAreShownAboveAShortForm() {
-        // Decided by the user 2026-12-17: form wording short, each part in the chat before the form.
+        // Form wording short, each part in the chat before the form.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, logins(10), true);
         Mockito.when(streamReader.partSize(7L, 0)).thenReturn(30_000L);
@@ -531,7 +529,7 @@ class TestSurveyFeedTool {
 
     @Test
     void inTheChatTheStreamsTooBigToReadFurtherAreShownAboveAShortForm() {
-        // Decided by the user 2026-12-17: form wording short, each stream in the chat before the form.
+        // Form wording short, each stream in the chat before the form.
         sampleFeedInABuild();
         final Meta meta = meta(7, "ACME-VPN", 0);
         Mockito.when(streamReader.meta(7L)).thenReturn(meta);
@@ -558,8 +556,8 @@ class TestSurveyFeedTool {
 
     @Test
     void aPartReadOnlyInPartIsReadDeeperAsTheUserSaysFindingKindsFurtherIn() {
-        // Seen in testing: a 25,000-record stream surveyed to its 10,000th record, its two rarest kinds, near its
-        // end, never seen nor classified. The user is asked whether to read deeper, and how far.
+        // A 25,000-record stream surveyed to its 10,000th record would leave its two rarest kinds, near its end, never
+        // seen nor classified. The user is asked whether to read deeper, and how far.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, logins(10), true);
         Mockito.when(streamReader.partSize(7L, 0)).thenReturn(30_000L);
@@ -588,9 +586,9 @@ class TestSurveyFeedTool {
         assertThat(result.get("coverage")).isEqualTo("covered: every part read to its end");
     }
 
-    // Found in review (2026-11-27): a stream read to its 8th record, then (the user choosing to read to the end)
-    // deeper to its 10th, was "covered: every part read to its end" with records_read 10, but its per_stream entry
-    // still said 8 records, read only in part (head_only), and it was among the streams read in part.
+    // A stream read to its 8th record, then (the user choosing to read to the end) deeper to its 10th, is "covered:
+    // every part read to its end" with records_read 10, and its per_stream entry must not still say 8 records, read
+    // only in part (head_only), nor be among the streams read in part.
     @Test
     @SuppressWarnings("unchecked")
     void aStreamReadDeeperIsCountedAsReadInItsPerStreamEntry() {
@@ -661,8 +659,8 @@ class TestSurveyFeedTool {
 
     @Test
     void eachPartOfAStreamHasItsOwnBudget() {
-        // Asked for by the user: a source can write different data to different parts, so a budget shared by the
-        // parts could miss kinds of event in the later ones.
+        // A source can write different data to different parts, so a budget shared by the parts could miss kinds of
+        // event in the later ones.
         final Meta meta = meta(9, "ACME-VPN", 0);
         Mockito.when(streamReader.meta(9L)).thenReturn(meta);
         Mockito.when(streamReader.readHead(eq(9L), eq(0), anyInt())).thenReturn(new StreamReader.RawHead(
@@ -682,7 +680,7 @@ class TestSurveyFeedTool {
 
     @Test
     void readingTheFeedsStreamsSaysSo() {
-        // Seen: 28 stream searches, 2.4 s each, most of a 35 s survey_feed call.
+        // Stream searches can be most of a survey_feed call (e.g. 28 searches of 2.4 s each in a 35 s call).
         final Meta meta = stream(6, "ACME", 1_700_000_000_000L, JSON_LINES, false);
         Mockito.when(streamReader.find(any(), anyInt(), anyBoolean()))
                 .thenReturn(new ResultPage<>(List.of(new MetaRow(meta, null, Map.of()))));
@@ -700,8 +698,8 @@ class TestSurveyFeedTool {
 
     @Test
     void aBuildsSurveyHintLeavesTheNextStepToThePlan() {
-        // Chat 239 (2026-12-18): a group's survey, next catalogue_event_types, hinted "Translate every kind and check
-        // it with step_records ... Then run the broad check (step_sample ...)".
+        // A group's survey, next catalogue_event_types, must not hint "Translate every kind and check it with
+        // step_records ... Then run the broad check (step_sample ...)".
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, JSON_LINES, false);
 
@@ -731,7 +729,7 @@ class TestSurveyFeedTool {
         assertThat(login.get("count")).isEqualTo(2);
         assertThat(login.get("share_percent")).isEqualTo(66.7);
         assertThat(login.get("new")).isEqualTo(true);
-        // The kind's other record too, its values differing (work package E9).
+        // The kind's other record too, its values differing.
         assertThat((List<Object>) login.get("more_examples")).hasSize(1).doesNotContain(login.get("example"));
         assertThat((List<?>) first.get("locations")).hasSize(3);
         final Map<?, ?> doc = (Map<?, ?>) first.get("survey_doc");
@@ -750,9 +748,8 @@ class TestSurveyFeedTool {
 
     @Test
     void shapesSeenOnlyInStreamsDeletedSinceAreSurveyedAgainWithLocationsInTheStreamsThereAreNow() {
-        // Seen in testing: a feed's streams deleted part-way through a build and its latest uploaded again; the
-        // survey took the shapes it knew as known, so they had locations only in the deleted streams and couldn't
-        // be stepped.
+        // A feed's streams deleted part-way through a build and its latest uploaded again: a survey taking the shapes
+        // it knew as known would leave them with locations only in the deleted streams, which can't be stepped.
         sampleFeedInABuild();
         final String records = "{\"user\": \"a\", \"action\": \"login\"}\n"
                                + "{\"user\": \"b\", \"action\": \"login\"}\n"
@@ -786,8 +783,8 @@ class TestSurveyFeedTool {
 
     @Test
     void aStreamReadOnlyInPartKeepsTheSurveyFromBeingCompleteUntilTheUserSettlesIt() {
-        // Seen in testing: a stream read to its 10,000th record of many more, then a survey with no streams left to
-        // pick said it was complete, and kinds only further in were found at processing.
+        // A stream read to its 10,000th record of many more, then a survey with no streams left to pick, must not say
+        // it is complete, or kinds only further in are found at processing.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, logins(10), true);
         json(call("{\"stream_ids\": [7], \"max_streams\": 1, \"max_records_per_stream\": 10, "
@@ -811,7 +808,7 @@ class TestSurveyFeedTool {
 
     @Test
     void linesOfMixedFormatsReadOnlyInPartAreOfferedDeeper() {
-        // Seen in testing: a NetScaler stream of mixed lines read to its 10,000th record was never offered deeper.
+        // A NetScaler stream of mixed lines read to its 10,000th record is offered deeper.
         sampleFeedInABuild();
         final String mixed = IntStream.range(0, 4).mapToObj(i -> String.join("\n",
                         "<13>Oct 11 22:14:1%d host1 app[42]: user=alice action=login".formatted(i),
@@ -834,8 +831,8 @@ class TestSurveyFeedTool {
 
     @Test
     void syslogReadOnlyInPartIsOfferedDeeper() {
-        // Seen in testing (2026-11-12): a mail gateway's 30,000-line syslog streams could only be stopped at, "can't
-        // be read further in a call", as syslog wasn't read from part-way through.
+        // A mail gateway's 30,000-line syslog streams could otherwise only be stopped at, "can't be read further in a
+        // call", if syslog weren't read from part-way through.
         sampleFeedInABuild();
         final String syslog = IntStream.range(0, 12).mapToObj(i -> ("Nov  9 00:02:%02d svr01.example.com msw "
                                                                      + "2026-11-09 00:01:%02d.240795 [1080890] "
@@ -873,8 +870,8 @@ class TestSurveyFeedTool {
 
     @Test
     void jsonLinesWhoseValuesHoldLineSeparatorsAreReadARecordALine() {
-        // Seen in chat 176: Azure audit JSON lines whose string values held \u2028 were split there, every part
-        // failed to split, and the survey refused with nothing readable.
+        // Azure audit JSON lines whose string values hold \u2028 must not be split there: every part would fail to
+        // split, and the survey refuse with nothing readable.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, "{\"a\": \"x\u2028y\", \"b\": 1}\n{\"a\": \"p\u2029q\u0085r\", \"b\": 2}\n"
                                  + "{\"a\": \"z\", \"b\": 3}\r\n", false);
@@ -887,8 +884,8 @@ class TestSurveyFeedTool {
 
     @Test
     void jsonLinesHoldingRawControlCharactersAreReadAsStroomReadsThem() {
-        // Seen: JSON lines with a raw form feed and NUL inside a string were called unreadable by the survey, where
-        // Stroom's parser takes them out and processed every record.
+        // JSON lines with a raw form feed and NUL inside a string must not be called unreadable by the survey: Stroom's
+        // parser takes them out and processes every record.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, "{\"a\": \"x\fy\", \"b\": 1}\n{\"a\": \"p\0q\", \"b\": 2}\n"
                                  + "{\"a\": \"z\", \"b\": 3}\n", false);
@@ -941,7 +938,7 @@ class TestSurveyFeedTool {
 
     @Test
     void aSurveyCallRunsWithinTheSessionsQueryTimeLimitNotItsToolTimeLimit() {
-        // Decided by the user, 2026-12-04: with the 30 s tool time limit a call read 15 to 20 streams of 3 MB.
+        // With the 30 s tool time limit a call reads 15 to 20 streams of 3 MB.
         sampleFeedInABuild();
         for (int id = 1; id <= 3; id++) {
             stream(id, "ACME-VPN", 0, JSON_LINES, false);
@@ -990,8 +987,8 @@ class TestSurveyFeedTool {
 
     @Test
     void theSurveyStopsShortOfTheCallsTimeLimit() {
-        // Seen in a SAP onboarding test (2026-12-11): the survey's limit was the call's own, so the call was cut as
-        // the survey stopped, and its partial results were lost.
+        // The survey's limit isn't the call's own: the call would otherwise be cut as the survey stopped, and its
+        // partial results lost.
         sampleFeedInABuild();
         stream(1, "ACME-VPN", 0, JSON_LINES, false);
         final List<Duration> remaining = new ArrayList<>();
@@ -1054,8 +1051,8 @@ class TestSurveyFeedTool {
     // first find is of one, the newest).
     @Test
     void anAgreementToFewerStreamsIsKeptWithTheBuildsSurvey() {
-        // Asked for by the user: kept in node memory alone, the agreement was lost on a restart (and after four
-        // hours), and the user asked again.
+        // Kept in node memory alone, the agreement would be lost on a restart (and after four hours), and the user
+        // asked again.
         // An existing feed, outside the build, three of its many streams named.
         world.inBuild("acme-v1", FeedDoc.TYPE, "ACME-VPN-TEST", "feed-2");
         feedHoldsMany();
@@ -1124,8 +1121,8 @@ class TestSurveyFeedTool {
 
     @Test
     void aFeedWithARegistryTakesItsSourceTypeFieldUnasked() {
-        // Seen in an e2e walk: a later build's survey chose the field again from the newest stream's head, the user
-        // was asked, and another field than the registry's came first.
+        // A later build's survey must not choose the field again from the newest stream's head, asking the user, with
+        // another field than the registry's first.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, wrappedLines(60), false);
         final SourceTypeRegistries registered = Mockito.mock(SourceTypeRegistries.class);
@@ -1197,8 +1194,8 @@ class TestSurveyFeedTool {
                         + "\"source_type_field\": \"verdict\"}").text()).contains("names no field of the records");
     }
 
-    // Chat 209 (2026-12-04): Haiku passed source_type_field 'none' before the user was asked, for a feed of five
-    // workloads; the survey took it as the user's answer and no source type was put to them.
+    // A model may pass source_type_field 'none' before the user is asked, for a feed of five workloads; the survey must
+    // not take it as the user's answer and put no source type to them.
 
     @Test
     @SuppressWarnings("unchecked")
@@ -1288,8 +1285,8 @@ class TestSurveyFeedTool {
 
     @Test
     void aStreamMetaAttributeNamedAsTheSourceTypeFieldIsReadForEachPartAndCountedByItsValue() {
-        // Named by the user, asked in the chat: a header the agent gives unasked is only suggested (decided by the
-        // user 2026-12-18; TestSurveyFeedToolHeaders).
+        // Named by the user, asked in the chat: a header the agent gives unasked is only suggested
+        // (TestSurveyFeedToolHeaders).
         askedInChat();
         sampleFeedInABuild();
         final Meta meta = meta(9, "ACME-VPN", 0);
@@ -1350,8 +1347,8 @@ class TestSurveyFeedTool {
     @Test
     @SuppressWarnings("unchecked")
     void aScopeRecordedBeforeTheBuildsFirstSurveyScopesIt() {
-        // Seen in an eval of a later build on a promoted aggregated feed: record_source_types came before survey_feed,
-        // the survey was unscoped and the plan's source types step stayed to do.
+        // A later build on a promoted aggregated feed, record_source_types coming before survey_feed: the survey must
+        // not be unscoped, nor the plan's source types step stay to do.
         sampleFeedInABuild();
         final Map<String, Object> registry = new LinkedHashMap<>();
         registry.put("field", "source");
@@ -1408,8 +1405,8 @@ class TestSurveyFeedTool {
     @SuppressWarnings("unchecked")
     void eachShapeAndLocationOfAnAggregatedFeedSaysItsSourceTypes() {
         askedInChat();
-        // Seen in chat 177: the survey's examples spanned every source type, nothing saying which a value was of,
-        // and the agent checked its group's translation with a SharePoint record's address.
+        // The survey's examples span every source type, so each kind and location says which source types it is of;
+        // otherwise the agent may check its group's translation with a SharePoint record's address.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, wrappedLines(60), false);
 
@@ -1528,8 +1525,7 @@ class TestSurveyFeedTool {
         assertThat(SurveyDoc.readFor(state, 12L)).containsExactly("Security");
     }
 
-    // Decided by the user (2026-12-04): find= reads outside the build's sample, says so, and changes neither the
-    // sample nor its gate.
+    // find= reads outside the build's sample, says so, and changes neither the sample nor its gate.
     @Test
     @SuppressWarnings("unchecked")
     void findReadsOutsideTheBuildsSampleSaysSoAndLeavesTheSampleAndItsGate() {
@@ -1784,7 +1780,7 @@ class TestSurveyFeedTool {
     @Test
     void aReadingWithItsStepWrittenAsAnEntityIsTakenAsTheReadingAndSaidSo() {
         askedInChat();
-        // Testing note 1 (2026-12-03): the agent sent event&gt;logger_name; it was refused as naming no field.
+        // The agent may send event&gt;logger_name, which must not be refused as naming no field.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, heldLines(72), false);
 
@@ -1799,9 +1795,9 @@ class TestSurveyFeedTool {
 
     @Test
     void anAggregatedFeedReadByAHeldSourceTypeIsAskedNoKindFieldAndKeepsItsKindsWithinSourceTypes() {
-        // Seen in testing (2026-11-18): a held source type reading, `event>logger_name`, set nothing aside, and the
-        // kind field was chosen over every source type's records together, so only the outer fields they shared
-        // were put to the user. Here `tier` repeats across the feed and would be offered.
+        // A held source type reading, `event>logger_name`, must set its records aside, or the kind field is chosen over
+        // every source type's records together, and only the outer fields they share are put to the user. Here `tier`
+        // repeats across the feed and would be offered.
         sampleFeedInABuild();
         final StringBuilder lines = new StringBuilder();
         for (int i = 0; i < 60; i++) {
@@ -1997,8 +1993,8 @@ class TestSurveyFeedTool {
 
     @Test
     void theUserMayGoAheadWithTheSurveyAsItIs() {
-        // Seen in testing: a feed's survey couldn't be covered, the user asked to go ahead with a limited sample, and
-        // there was nowhere to record it, so the agent kept surveying.
+        // A feed's survey that can't be covered, the user asking to go ahead with a limited sample: the go-ahead is
+        // recorded, or the agent keeps surveying.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, logins(3), false);
         json(call("{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}"));
@@ -2014,7 +2010,7 @@ class TestSurveyFeedTool {
         final Map<String, Object> accepted = json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", "
                                                        + "\"accept_as_is\": \"true\"}", user.context()));
 
-        // No internal tool's name in the form (the 2026-12-17 audit: it named review_coverage).
+        // No internal tool's name in the form (e.g. review_coverage).
         assertThat(user.shown()).singleElement().asString().contains("1 stream(s) of feed 'ACME-VPN' surveyed",
                 "until the coverage review finds them").doesNotContain("review_coverage");
         assertThat(accepted).containsEntry("saturated", true).containsKey(SurveyDoc.ACCEPTED);
@@ -2023,7 +2019,7 @@ class TestSurveyFeedTool {
 
     @Test
     void theUsersGoAheadStandsUntilReadingOnFindsANewKindOfEvent() {
-        // Decided by the user (2026-12-01): the go-ahead stands unless reading on finds new shapes.
+        // The go-ahead stands unless reading on finds new shapes.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, logins(3), false);
         json(call("{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}"));
@@ -2047,8 +2043,8 @@ class TestSurveyFeedTool {
 
     @Test
     void theUsersYesInTheChatIsTakenAsAcceptAsIsTrue() {
-        // Seen: told to ask the user in the chat and pass their answer, the agent passed 'true' for their yes, and
-        // was told to ask them again, for ever.
+        // Told to ask the user in the chat and pass their answer, an agent may pass 'true' for their yes; refused, it
+        // would be told to ask them again, for ever.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, logins(3), false);
         json(call("{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}"));
@@ -2062,8 +2058,8 @@ class TestSurveyFeedTool {
 
     @Test
     void aStreamTooBigToReadFurtherIsSettledWhenTheUserStopsThere() {
-        // Seen in testing: three 20,000-30,000-record streams could never be reported read whole; the user chose to
-        // stop and accept them, the choice had nowhere to go, and the agent was told to raise max_chars_per_stream.
+        // Three 20,000-30,000-record streams that can never be reported read whole: the user choosing to stop and
+        // accept them is recorded, rather than the agent being told to raise max_chars_per_stream.
         sampleFeedInABuild();
         final Meta meta = meta(7, "ACME-VPN", 0);
         Mockito.when(streamReader.meta(7L)).thenReturn(meta);
@@ -2073,8 +2069,8 @@ class TestSurveyFeedTool {
         final String args = "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"";
 
         final Map<String, Object> asked = json(call(args + "}"));
-        // Said plainly: how much was read, and why no more can be (seen: "records read: per_stream").
-        // The parts read named (seen in user testing: "can't read further into it" of a stream of 787 parts).
+        // Said plainly: how much was read, and why no more can be (not "records read: per_stream").
+        // The parts read named (not "can't read further into it" of a stream of 787 parts).
         assertThat((String) asked.get("coverage")).startsWith("NOT COVERED: The survey read only part of stream 7, "
                                                              + "too big to read whole in one go. Stream 7: 60 "
                                                              + "records from parts 0, 1, 2, 3, 5, 6, …, 18, 20, 21, "
@@ -2135,9 +2131,8 @@ class TestSurveyFeedTool {
                 new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client"));
     }
 
-    // The source type field form's detail moved to a table shown before a short form (decided by the user
-    // 2026-12-17, from chat 235: the form's message had grown to about 900 characters, every candidate's values,
-    // evidence and what was read in it).
+    // The source type field form's detail moved to a table shown before a short form (the form's message would
+    // otherwise grow to about 900 characters, every candidate's values, evidence and what was read in it).
 
     @Test
     @SuppressWarnings("unchecked")
@@ -2152,7 +2147,7 @@ class TestSurveyFeedTool {
 
         // The table first, the form straight after it, each once though the call was made again with the answer.
         assertThat(user.chat()).hasSize(2);
-        // Headed by its form's title (decided by the user 2026-12-20).
+        // Headed by its form's title.
         assertThat(user.chat().getFirst()).isEqualTo(ChatTableUser.TABLE + "**" + SourceFieldForm.TITLE + "**");
         assertThat(user.tables().getFirst()).startsWith("**" + SourceFieldForm.TITLE + "**\n\n"
                                                         + "| Field | Values (share of 60 records) | Told apart by |");
@@ -2220,8 +2215,8 @@ class TestSurveyFeedTool {
         assertThat((Map<String, Object>) surveyed.get("source_types")).containsEntry("field", "source");
     }
 
-    // A call starting more than 90 s after the table was shown to a client over /mcp shows it again, saying why,
-    // before the form (as the Data names' table is, decided with the user 2026-12-07).
+    // A call starting more than 90 s after the table was shown to a client over /mcp shows it again, saying why, before
+    // the form (as the Data names' table is).
     @Test
     @SuppressWarnings("unchecked")
     void overMcpALateCallShowsTheSourceTypeFieldTableAgainSayingWhy() {
@@ -2355,9 +2350,8 @@ class TestSurveyFeedTool {
         return new LinkedHashMap<>(JsonUtil.readValue(result.text(), Map.class));
     }
 
-    // The source type field's form, as Stroom AI's chat answers it: the run stops to wait for the answer, and the
-    // call is made again once the user has given it (seen in user testing, 2026-11-30: asked three times, the field's
-    // values read again in between).
+    // The source type field's form, as Stroom AI's chat answers it: the run stops to wait for the answer, and the call
+    // is made again once the user has given it (not asked three times, the field's values read again in between).
 
     @Test
     @SuppressWarnings("unchecked")
@@ -2437,8 +2431,8 @@ class TestSurveyFeedTool {
     @Test
     @SuppressWarnings("unchecked")
     void aSourceValueOnlyPastEachStreamsHeadIsOfferedWithTheValuesCountsAndTheFormKeptByItsFields() {
-        // Seen in user testing (2026-11-30): streams of large records, each head holding a stream's first minutes,
-        // and the form offered 2, then 3, of a field's 6 values, saying nothing of more.
+        // Streams of large records, each head holding a stream's first minutes: the form must not offer 2, then 3, of a
+        // field's 6 values, saying nothing of more.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, sourcedLines(40, "Security", "Database"), true);
         Mockito.when(streamReader.readWindows(eq(7L), eq(0), anyLong(), anyInt(), anyInt())).thenReturn(List.of(
@@ -2467,9 +2461,9 @@ class TestSurveyFeedTool {
 
     @Test
     void aQuestionTypedInTheSourceTypeFieldFormIsPutToTheAgentToAnswerNotTakenForAFieldName() {
-        // Seen in testing: the user put a question in the own-words ("Other") box of "Which field says which source
-        // a record came from?". It was taken for a field's name, and refused as naming none of the records'
-        // fields, so the agent asked the same question again in the chat rather than answering the user's.
+        // The user may put a question in the own-words ("Other") box of "Which field says which source a record came
+        // from?". Taken for a field's name, it would be refused as naming none of the records' fields, and the agent
+        // ask the same question again in the chat rather than answering the user's.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, wrappedLines(60), false);
         final String question = "What's the difference between event.app and event.logger_name?";
@@ -2511,8 +2505,8 @@ class TestSurveyFeedTool {
                 .containsEntry("by", "user");
     }
 
-    // The source type candidates, read from streams spread over the feed's life: seen in testing, an aggregated
-    // feed's form offered a field with 2 values, read from its newest stream alone, where the feed held about 5.
+    // The source type candidates, read from streams spread over the feed's life: otherwise an aggregated feed's form
+    // may offer a field with 2 values, read from its newest stream alone, where the feed holds about 5.
 
     @Test
     @SuppressWarnings("unchecked")

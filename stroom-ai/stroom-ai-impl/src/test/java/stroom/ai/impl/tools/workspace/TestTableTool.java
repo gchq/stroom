@@ -81,9 +81,9 @@ class TestTableTool {
                 .isEqualTo(" Its expressions' dates are in UTC. " + UserTimeZones.DEVICE_NOT_KNOWN);
     }
 
-    /// Chat 200 (2026-11-29): a timeline's first and last times, read with table, were reported in UTC to a
-    /// user in Australia/Sydney. The result shows each instant in UTC in the call's zone (the user's by default),
-    /// the min and max of them too, the zone said once; the file keeps them as written.
+    /// A timeline's first and last times, read with table, must not be reported in UTC to a user in
+    /// Australia/Sydney. The result shows each instant in UTC in the call's zone (the user's by default), the min and
+    /// max of them too, the zone said once; the file keeps them as written.
     @Test
     void instantsInUtcAreShownInTheCallsZoneAndTheFileKeepsThemAsWritten() {
         files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/themes.csv"), """
@@ -115,7 +115,7 @@ class TestTableTool {
 
     @Test
     void aFileOfAKindThatIsNeverATableIsNotReadAsOne() {
-        // Seen: a survey's JSON given to table, read as CSV, and refused for a stray quote on its first line.
+        // A survey's JSON given to table must not be read as CSV and refused for a stray quote on its first line.
         assertThatThrownBy(() -> TableTool.refuseUnlessATable(WorkspacePath.parse("/outputs/delinea_shapes.json")))
                 .isInstanceOf(WorkspaceException.class)
                 .hasMessage("/outputs/delinea_shapes.json is JSON, not a table: query it with jq. table reads .csv, "
@@ -132,7 +132,7 @@ class TestTableTool {
                 .doesNotThrowAnyException();
     }
 
-    /// Seen in chat 140: aggregates given as a JSON string, with a stray trailing comma.
+    /// Aggregates given as a JSON string, with a stray trailing comma.
     @Test
     void aListGivenAsJsonTextWithATrailingCommaIsRead() {
         final String result = run("{\"path\":\"" + TABLE + "\",\"group_by\":\"[\\\"user\\\"]\","
@@ -228,8 +228,8 @@ class TestTableTool {
                 .startsWith("2 of 4 rows matched");
     }
 
-    /// Seen in chat 141: a result written to a .md file as CSV, which fetch_events then read as a table of one
-    /// column, saying it had no StreamId and EventId.
+    /// A result written to a .md file as CSV would otherwise be read by fetch_events as a table of one column, said
+    /// to have no StreamId and EventId.
     @Test
     void aResultIsWrittenInTheFormatItsFileIsNamedFor() {
         assertThat(run("{\"path\":\"" + TABLE + "\",\"where\":[{\"column\":\"user\",\"op\":\"=\","
@@ -248,8 +248,8 @@ class TestTableTool {
 
     @Test
     void anotherTableIsJoinedFirstAndTheQueryIsOfTheJoinedRows() {
-        // Seen: a chat matched mail items read then deleted, by user and message id within 5 minutes, across two
-        // files: some 15 calls of grep, jq and table, the jq join failing.
+        // E.g. matching mail items read then deleted, by user and message id within 5 minutes, across two files,
+        // which otherwise takes many calls of grep, jq and table, the jq join failing.
         files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/accesses.csv"), """
                 user,msg,time
                 li.wei,m1,2026-11-10T00:00:17

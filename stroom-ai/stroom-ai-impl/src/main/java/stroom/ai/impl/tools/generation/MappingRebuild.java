@@ -254,9 +254,8 @@ final class MappingRebuild {
         final boolean byHand = reading.notes().stream().anyMatch(note -> note.startsWith(HandLayouts.HAND));
         for (final LeafReading leaf : rule.leaves()) {
             if (byHand && HandLayouts.conditionalGuard(leaf.guard(), leaf.expr())) {
-                // Written by hand only when a test holds that isn't its value being there: no entry says that, so
-                // the regenerated XSLT would write it whenever it has a value (seen in the reader's hand-written
-                // fixtures: a user written only when not '-').
+                // Written by hand only when a test holds that isn't its value being there: no entry says that, so the
+                // regenerated XSLT would write it whenever it has a value (a user written only when not '-', say).
                 final String said = which + leaf.path() + (XsltReader.truthy(leaf.dataName())
                         ? " Data " + leaf.dataName()
                         : "") + " is written only when " + XsltReader.head(leaf.guard(), 120) + " (an xsl:if), "
@@ -569,7 +568,7 @@ final class MappingRebuild {
                 : node;
     }
 
-    // A split's pieces, as the generator writes them, or as it wrote them before 2026-12-08 (trimmed by replace()).
+    // A split's pieces, as the generator writes them, or as an earlier version of it wrote them (trimmed by replace()).
     private static XPathMatch pieces(final XPathNode node) {
         final XPathMatch now = unify("pieces", node);
         return now != null

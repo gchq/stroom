@@ -47,12 +47,11 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
-/// The events a bar of a chat's chart is made of (asked for by the user 2026-11-29, chat 197: a bar's count of
-/// events opens a table of them), read from the chat's workspace: the chart's table and the timeline's events table
-/// beside it ([SpanEvents]), a page of them at a time, sorted and filtered, and a column's distinct values for its
-/// filter ([SpanEventsView]), their times in the chart's zone ([SpanEventZone], the user's own zone where it fits
-/// the chart's offsets). Only the chat's owner may read them, and only while they may still use what the files came
-/// from (the workspace's own check of each file's source).
+/// The events a bar of a chat's chart is made of (a bar's count of events opens a table of them), read from the chat's
+/// workspace: the chart's table and the timeline's events table beside it ([SpanEvents]), a page of them at a time,
+/// sorted and filtered, and a column's distinct values for its filter ([SpanEventsView]), their times in the chart's
+/// zone ([SpanEventZone], the user's own zone where it fits the chart's offsets). Only the chat's owner may read them,
+/// and only while they may still use what the files came from (the workspace's own check of each file's source).
 public class AiSpanEventsService {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(AiSpanEventsService.class);

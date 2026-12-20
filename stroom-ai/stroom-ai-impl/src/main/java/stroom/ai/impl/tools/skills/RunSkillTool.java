@@ -73,7 +73,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /// `run_skill` - runs a saved skill for each person in a list or a table's column (e.g. `compare_activity`'s
-/// population screen's top N), one of two ways by the skill ([SkillRunPlan], decided by the user 2026-11-27): a
+/// population screen's top N), one of two ways by the skill ([SkillRunPlan]): a
 /// skill whose steps are all explicit calls runs by code, each person's calls made as written (at most
 /// [#MAX_CODE_PEOPLE] people a call); a skill with a judgement step runs its calls by code and then asks the model,
 /// outside the chat, to apply the judgement steps to that person's results alone (at most [#MAX_MODEL_PEOPLE]).

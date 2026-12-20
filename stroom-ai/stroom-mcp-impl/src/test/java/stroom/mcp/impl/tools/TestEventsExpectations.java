@@ -73,8 +73,8 @@ class TestEventsExpectations {
 
     @Test
     void anExactCountIsTheEventsOwnNotTheAgents() {
-        // Seen in chat 177: the agent's asserted counts were wrong four times, then it took every expected count
-        // from the index itself.
+        // Otherwise the agent's asserted counts can be wrong time after time, until it takes every expected count from
+        // the index itself.
         stream(6L, 3L, List.of(event("alice", "Send"), event("bob", "Send"), event("alice", null)));
 
         final EventsExpectations.Sample sample = expectations.read(plan(), List.of(6L));
@@ -92,8 +92,8 @@ class TestEventsExpectations {
 
     @Test
     void theValuesTheEventsHoldAreTheCommonestFirst() {
-        // Seen in a UniFi OS chat: exact checks of values from before a TypeId rewrite failed with only "in none of
-        // the Events read", and the agent took about 50 calls to find the values the Events did hold.
+        // Exact checks of values from before a TypeId rewrite failing with only "in none of the Events read" can leave
+        // the agent some 50 calls finding the values the Events do hold.
         final List<String> records = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
             records.add(event("dave", "Send"));
@@ -170,7 +170,7 @@ class TestEventsExpectations {
 
     @Test
     void coreFieldsMostEventsLeaveEmptyAreFound() {
-        // Seen in chat 177: event.action empty in 2,233 of 2,457 documents, and nothing said so.
+        // event.action empty in most documents (2,233 of 2,457) must be reported, not passed over in silence.
         stream(6L, 4L, List.of(event("a", "Send"), event("b", null), event("c", null), event("d", null)));
         final EcsSchema ecs = EcsSchema.from(new BundledKnowledge()).orElseThrow();
 
@@ -182,8 +182,8 @@ class TestEventsExpectations {
 
     @Test
     void anActionWithoutAnActionElementIsCountedByItsTypeId() {
-        // Asked for by the user: event.action from an action's Action, else from the event's TypeId (most actions,
-        // View, Send, Create..., have no Action, and event.action was empty for every event).
+        // event.action from an action's Action, else from the event's TypeId (most actions, View, Send, Create...,
+        // have no Action, and event.action would otherwise be empty for every event).
         stream(6L, 3L, List.of(typed("MailSent", "Send"), typed("MailItemsAccessed", null),
                 typed("MailItemsAccessed", null)));
         final FieldPlan plan = FieldPlan.of("elasticsearch", "acme", "@timestamp", List.of(
@@ -203,8 +203,8 @@ class TestEventsExpectations {
 
     @Test
     void aCoreFieldTheIndexDoesNotListIsFoundHoweverManyEventsHoldIt() {
-        // Seen in chat 178: event.action written by no event, so Elasticsearch never mapped it, and a search on it
-        // was refused before anything said so.
+        // event.action written by no event is never mapped by Elasticsearch, and a search on it must not be refused
+        // before anything says so.
         stream(6L, 2L, List.of(event("a", "Send"), event("b", "Send")));
         final EcsSchema ecs = EcsSchema.from(new BundledKnowledge()).orElseThrow();
         final EventsExpectations.Sample sample = expectations.read(plan(), List.of(6L));

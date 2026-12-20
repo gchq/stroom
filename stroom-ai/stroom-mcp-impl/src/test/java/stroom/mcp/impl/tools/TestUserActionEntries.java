@@ -96,9 +96,9 @@ class TestUserActionEntries {
         assertThat(TestCreateProcessorFilterTool.actions(kept).getFirst().get("id")).isEqualTo("enable-1");
     }
 
-    // Seen (2026-12-01, external test note 8): the agent said "There's a `Commit the agreed index template` button
-    // below" once the template was agreed, and the chat showed nothing: the entry names no pipeline, and the chat
-    // checked it as another server's request, which must name one.
+    // The agent said "There's a `Commit the agreed index template` button below" once the template was agreed, and the
+    // chat showed nothing: the entry names no pipeline, and the chat checked it as another server's request, which must
+    // name one.
     @Test
     void theAgreedTemplatesCommitRequestIsShownInTheChat() {
         final Map<String, Object> result = new LinkedHashMap<>();

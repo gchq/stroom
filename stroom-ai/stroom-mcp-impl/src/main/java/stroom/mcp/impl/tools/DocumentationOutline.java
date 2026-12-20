@@ -27,11 +27,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/// A write_documentation result too large for a client outside Stroom ([LargeResults]): seen in eval cases 35, 36
-/// and 56 on Haiku, results of 73,000 to 88,000 characters, almost all the generated Field mapping section given
-/// back for the agent to check. Outlined: the section (or Reference maps) by its headings and size, written to the
-/// doc as generated and saved whole; the fields to describe (needs_descriptions) each with where its value comes from
-/// cut short; the doc, its link and what comes next kept whole.
+/// A write_documentation result too large for a client outside Stroom ([LargeResults]): results of 73,000 to 88,000
+/// characters, almost all the generated Field mapping section given back for the agent to check. Outlined: the section
+/// (or Reference maps) by its headings and size, written to the doc as generated and saved whole; the fields to
+/// describe (needs_descriptions) each with where its value comes from cut short; the doc, its link and what comes next
+/// kept whole.
 final class DocumentationOutline {
 
     private static final String FROM = "from";
@@ -64,8 +64,8 @@ final class DocumentationOutline {
                 .apply(caller, workspace, result, limit);
     }
 
-    // The fields to describe (needs_descriptions), each whole but where its value comes from, cut short: seen in
-    // eval case 68 (300 event types), 46,000 characters, each TypeId and Description listed in `from`.
+    // The fields to describe (needs_descriptions), each whole but where its value comes from, cut short: with 300 event
+    // types they come to 46,000 characters, each TypeId and Description listed in `from`.
     private static Object fieldsToDescribe(final Object value) {
         final List<Object> fields = new ArrayList<>();
         for (final Object entry : JsonValues.listOrEmpty(value)) {

@@ -31,8 +31,8 @@ import static org.assertj.core.api.Assertions.tuple;
 /// Text as the build's pipeline reads it: field separators Stroom's parser would take out read as sentinels.
 class TestStroomInput {
 
-    // An ERP feed's lines as the external bug report had them (2026-12-02): newline-delimited records, fields
-    // NUL-delimited, values holding spaces and any printable ASCII.
+    // An ERP feed's lines: newline-delimited records, fields NUL-delimited, values holding spaces and any printable
+    // ASCII.
     private static final String NUL_FIELDS = String.join("\n",
             "2026-11-30 10:00:01\u0000alice smith\u0000LOGIN\u0000Head office, floor 2",
             "2026-11-30 10:05:12\u0000bob jones\u0000PAY RUN\u0000Batch #42 (approved)",
@@ -97,8 +97,8 @@ class TestStroomInput {
 
     @Test
     void aSeparatorOfSomePartsAlonePartsOfOtherEnvelopesHoldingNoneIsFound() {
-        // A feed whose parts are in different envelopes (decided 2026-12-04: a format per source type): its
-        // NUL-separated parts and its JSON lines, the NULs in under the most of all the lines read.
+        // A feed whose parts are in different envelopes (a format per source type): its NUL-separated parts and its
+        // JSON lines, the NULs in under the most of all the lines read.
         final String jsonLines = IntStream.range(0, 12)
                 .mapToObj(i -> "{\"time\": \"2026-12-01T11:%02d:00Z\", \"user\": \"u%d\"}".formatted(i, i))
                 .collect(Collectors.joining("\n", "", "\n"));
@@ -257,8 +257,8 @@ class TestStroomInput {
 
     @Test
     void aShortTextReadsTheSentinelInForceAsThePipelinesReaderWritesIt() {
-        // A stream's first part of one record (2026-12-04): alone, its NULs can't be told to separate fields, and
-        // were taken out, the fields running together. The pipeline's reader writes the sentinel for every NUL.
+        // A stream's first part of one record: alone, its NULs can't be told to separate fields, and would otherwise be
+        // taken out, the fields running together. The pipeline's reader writes the sentinel for every NUL.
         final String shortPart = NulDelimitedFixtures.part(0, 1, true);
         final StroomInput.Sentinels sentinels = new StroomInput.Sentinels(Map.of(0x00, 0x2400));
 

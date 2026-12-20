@@ -41,9 +41,9 @@ import java.util.Map;
 import java.util.OptionalInt;
 
 /// `measure_records` - the longest record of whole raw streams, read through once on the server, and the Data
-/// Splitter `bufferSize` that holds it ([StreamReader#recordLengths]). Asked for by the user: an agent whose
-/// converter lost records longer than half its buffer, in a 159 MB stream, had no way to find the longest and tried
-/// to work it out from a sample.
+/// Splitter `bufferSize` that holds it ([StreamReader#recordLengths]). Without it, an agent whose
+/// converter loses records longer than half its buffer, in a large stream (e.g. 159 MB), has no way to find the
+/// longest but to try to work it out from a sample.
 class MeasureRecordsTool extends AbstractBuiltInTool {
 
     static final String NAME = "measure_records";

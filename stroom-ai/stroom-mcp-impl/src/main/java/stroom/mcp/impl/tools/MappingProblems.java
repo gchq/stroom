@@ -40,8 +40,8 @@ import java.util.TreeSet;
 final class MappingProblems {
 
     /// How a regex or xpath travels: written once, as XPath reads it; the call's JSON doubles each backslash; the
-    /// tools write it into the XSLT as it is. Seen: agents escaping again for XSLT and for JSON, a hundred times
-    /// over.
+    /// tools write it into the XSLT as it is. Agents must not escape again for XSLT and for JSON, which compounds
+    /// a hundred times over.
     static final String ESCAPING = "Regexes and xpaths are written once, as XPath reads them (a literal [ in a "
                                    + "regex is \\[). Only the JSON of your call doubles each backslash (\\[ is "
                                    + "\"\\\\[\" in JSON); the server puts them in the XSLT as they are, so nothing "
@@ -97,8 +97,8 @@ final class MappingProblems {
 
     /// What is wrong with a model given as an argument (a mapping, an index plan, a discovery and the like), in plain
     /// words for a refusal: each key left out said as missing, each other error where it is with the value given.
-    /// Seen in a Haiku eval run: an index plan without its fields refused as "1 validation error for FieldPlan
-    /// fields Field required", the validator's own wording, which named neither the argument nor what to do.
+    /// The validator's own wording (e.g. "1 validation error for FieldPlan fields Field required" for an index plan
+    /// without its fields) names neither the argument nor what to do.
     ///
     /// @param e Why the model doesn't validate.
     /// @return Its errors (the first 8), joined with `; `, e.g. `` `fields` is missing``.

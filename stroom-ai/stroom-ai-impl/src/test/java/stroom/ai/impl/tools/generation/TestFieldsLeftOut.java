@@ -24,9 +24,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The sample's fields a hand-written translation never reads, left out of the mapping read back from it
-/// (`ignored_fields`), so the XSLT regenerated from that mapping logs what the original did (decided by the user,
-/// 2026-11-25; seen in eval case 105: the regenerated XSLT logged "No rule reads field src_ip", which the original
-/// never did, and the agent mapped src_ip unasked).
+/// (`ignored_fields`), so the XSLT regenerated from that mapping logs what the original did (otherwise the regenerated
+/// XSLT logs "No rule reads field src_ip", which the original never did, and the agent maps src_ip unasked).
 class TestFieldsLeftOut {
 
     // A hand-written JSON translation: it reads action, ts and user, never src_ip or host.

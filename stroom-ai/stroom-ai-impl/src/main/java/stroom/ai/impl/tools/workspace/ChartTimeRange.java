@@ -25,10 +25,9 @@ import java.time.zone.ZoneRules;
 import java.util.ArrayList;
 import java.util.List;
 
-/// The note a chart's title ends with: the range of time it shows and the zone its times are in, as an offset
-/// (asked for by the user 2026-11-29, in place of "times in <zone>"), e.g. `2026-10-23 00:00 – 2026-10-31 00:00
-/// (UTC)`, `2026-11-02 09:00 – 2026-11-02 17:30 (GMT +11:00)`; a range over a change of offset (daylight saving)
-/// names each, `(GMT +10:00 / +11:00)`.
+/// The note a chart's title ends with: the range of time it shows and the zone its times are in, as an offset (rather
+/// than "times in <zone>"), e.g. `2026-10-23 00:00 – 2026-10-31 00:00 (UTC)`, `2026-11-02 09:00 – 2026-11-02 17:30 (GMT
+/// +11:00)`; a range over a change of offset (daylight saving) names each, `(GMT +10:00 / +11:00)`.
 public final class ChartTimeRange {
 
     /// Between the range's start and its end.

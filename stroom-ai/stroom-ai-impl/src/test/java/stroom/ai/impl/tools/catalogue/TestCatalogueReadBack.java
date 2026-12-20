@@ -27,9 +27,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Event types read back from an existing pipeline a build starts from (decided by the user, 2026-11-24): proposed
-/// for the user to confirm, their TypeIds kept as the pipeline writes them (hand-written content seldom writes
-/// Verb-Object), so the new version's Events keep them; any other event type is still held to Verb-Object.
+/// Event types read back from an existing pipeline a build starts from: proposed for the user to confirm, their
+/// TypeIds kept as the pipeline writes them (hand-written content seldom writes Verb-Object), so the new version's
+/// Events keep them; any other event type is still held to Verb-Object.
 class TestCatalogueReadBack {
 
     private static final EventSchema SCHEMA = EventSchema.parse(HeldSchemasWorld.XSD_4_1_0);

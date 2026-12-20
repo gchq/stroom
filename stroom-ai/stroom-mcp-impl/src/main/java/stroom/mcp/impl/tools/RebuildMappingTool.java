@@ -297,8 +297,8 @@ class RebuildMappingTool extends AbstractBuiltInTool {
         result.put("rebuilt", rebuilt.summary());
         if (rebuilt.mapping() == null || !rebuilt.problems().isEmpty()) {
             result.put("saved", null);
-            // Seen in testing: an XSLT rewritten by hand outside the generator's layout read back as nothing, and the
-            // agent took it for an empty mapping and the edit for one no mapping can express.
+            // An XSLT rewritten by hand outside the generator's layout would read back as nothing, and the agent
+            // would take it for an empty mapping and the edit for one no mapping can express.
             final boolean unlaid = rebuilt.notes().stream().anyMatch(note -> note.startsWith("no record template"));
             result.put("hint", unlaid && base != null
                     ? "The XSLT isn't laid out as the generator writes one (a template per rule), so nothing in it "
@@ -315,8 +315,8 @@ class RebuildMappingTool extends AbstractBuiltInTool {
             return result;
         }
         if (!rebuilt.lost().isEmpty() && !ToolArgs.flag(call, ACCEPT_UNREAD_ARG)) {
-            // Seen in testing: a construct the reader doesn't know (an xsl:iterate making users distinct, say) was left
-            // out, and the proof by stepping showed nothing when no sample record reached it.
+            // A construct the reader doesn't know (an xsl:iterate making users distinct, say) would be left out, and
+            // the proof by stepping would show nothing when no sample record reached it.
             result.put("saved", null);
             result.put("unread", rebuilt.lost());
             result.put("hint", "Parts of the XSLT's events couldn't be read back (unread): a mapping rebuilt from "
@@ -378,7 +378,7 @@ class RebuildMappingTool extends AbstractBuiltInTool {
             }
         }
         // Read back from a hand-written translation: the sample's fields it never reads are left out on purpose, so
-        // the regenerated XSLT logs what it did (decided by the user, 2026-11-25; seen in eval case 105).
+        // the regenerated XSLT logs what it did.
         final List<String> leftOut = base == null
                 ? FieldsLeftOut.of(code, rebuilt.mapping(), TranslationInputText.fieldNames(proof.inputs()))
                 : List.of();
@@ -471,7 +471,7 @@ class RebuildMappingTool extends AbstractBuiltInTool {
             return Optional.of(new CatalogueReadBack(build.get(), before, read));
         }
         // A build starting from an existing pipeline: the event types read back from its XSLT are proposed, put to
-        // the user by catalogue_event_types with its check against the sample (decided by the user, 2026-11-24).
+        // the user by catalogue_event_types with its check against the sample.
         final Set<String> known = new HashSet<>();
         if (before != null) {
             before.eventTypes().stream().filter(EventType::confirmed).map(EventType::typeId).forEach(known::add);
@@ -606,7 +606,7 @@ class RebuildMappingTool extends AbstractBuiltInTool {
 
     // A copied translation XSLT that can't be read back, in a build starting from an existing pipeline (the user's
     // choice, or a copy made unasked): recorded, so the gate holding the catalogue and saves for the read-back lifts
-    // and the translation is drafted anew (decided by the user, 2026-11-25); the result says so.
+    // and the translation is drafted anew; the result says so.
     private void unreadable(final DocRef ref, final String why, final Map<String, Object> result) {
         if (buildRecordsProvider == null) {
             return;
@@ -642,7 +642,7 @@ class RebuildMappingTool extends AbstractBuiltInTool {
         }
     }
 
-    // Whether the XSLT is in a build that started from an existing pipeline (decided by the user, 2026-11-24).
+    // Whether the XSLT is in a build that started from an existing pipeline.
     private boolean inducting(final DocRef ref) {
         if (buildRecordsProvider == null) {
             return false;

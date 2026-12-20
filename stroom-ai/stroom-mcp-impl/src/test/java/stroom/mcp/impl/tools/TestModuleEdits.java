@@ -50,12 +50,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// An aggregated feed's shared modules edited by hand in Stroom since the tools saved them (decided by the user,
-/// 2026-11-24): a build that writes one asks first, before anything is written, whether to keep the edit (read into
-/// the module's mapping, what the build adds beside it), discard it, or stop; without a form it is refused, saying the
-/// choices. A common module's values as edited are what a later group is split and documented from, a hand-replaced
-/// Generator placeholder no placeholder; helpers edited by hand are told from an older generator's; the group's own
-/// hand edit is decided before the modules are written; and promotion's checks say a module edited by hand.
+/// An aggregated feed's shared modules edited by hand in Stroom since the tools saved them: a build that writes one
+/// asks first, before anything is written, whether to keep the edit (read into the module's mapping, what the build
+/// adds beside it), discard it, or stop; without a form it is refused, saying the choices. A common module's values as
+/// edited are what a later group is split and documented from, a hand-replaced Generator placeholder no placeholder;
+/// helpers edited by hand are told from an older generator's; the group's own hand edit is decided before the modules
+/// are written; and promotion's checks say a module edited by hand.
 class TestModuleEdits {
 
     private static final String BUILD = "pega-v1";
@@ -73,7 +73,7 @@ class TestModuleEdits {
     private static final long EDITED_AT = Instant.parse("2026-11-20T10:00:00Z").toEpochMilli();
     private static final String COMMON_QUESTION = "The common module was edited by hand";
     private static final String HELPERS_QUESTION = "The feed's helpers were edited by hand";
-    // The short forms' questions, their detail shown first (decided by the user 2026-12-17).
+    // The short forms' questions, their detail shown first.
     private static final String COMMON_FORM = "'PEGA - Common' was edited by hand";
     private static final String HELPERS_FORM = "'PEGA - Helpers' was edited by hand";
 
@@ -153,7 +153,7 @@ class TestModuleEdits {
 
     @Test
     void inTheChatWhatChangedIsShownAboveAShortQuestion() {
-        // Decided by the user 2026-12-17: form wording short, what changed in the chat before the form.
+        // Form wording short, what changed in the chat before the form.
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         final String common = xsltsInBuild().get("PEGA - Common");
         editByHand(common, code -> code.replace("<Environment>Prod</Environment>",
@@ -267,8 +267,8 @@ class TestModuleEdits {
 
     @Test
     void aHandReplacedGeneratorIsReadFromTheCodeAndNotAskedAgain() {
-        // The first group's Generator names its source types: the module writes the feed's own, as the user gave it
-        // (a placeholder is never saved since 2026-12-12). The user replaces it by hand in Stroom.
+        // The first group's Generator names its source types: the module writes the feed's own, as the user gave it (a
+        // placeholder is never saved). The user replaces it by hand in Stroom.
         final Map<String, Object> first = args(withGenerator(security(), "Pega platform (PEGA Security)"),
                 "PEGA security", List.of("PegaSecurityEvent"));
         first.put("feed_generator", "Pega module");

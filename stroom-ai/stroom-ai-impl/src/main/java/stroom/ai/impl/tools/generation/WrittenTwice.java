@@ -28,17 +28,16 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
-/// The same input a rule writes to two places, one of them (or both) a Data: the event says it twice. Seen (chat
-/// 182, rule update_inboxrule): `event.Parameters`' items written as Data of `EventDetail/Update/After/Object` (the
-/// agent's change) and as Data of `EventDetail/Update` (the draft's, kept as the agent's removal named another
-/// path). The same input is the same entry but for where it is written (its path, data_name and data_parent), read
-/// in the same groups (their for_each): the same value. A warning, never a problem, as a copy may be kept on purpose;
-/// one written to two typed elements (UserId as EventSource/User/Id and Send/Source/User/Id) is the schema's own
-/// shape and not warned of, nor is a top-level field written as it is to an element and as Data, which
-/// [EventTrees] warns of in its own words. The mapping's common entries are written in every rule's events, so each
-/// is checked against the rule's entries too (two common entries alike would be said once per rule, so they are
-/// not). A `repeat` entry writes its field's values one by one, as a group over the field (`for_each: {array:
-/// <field>}`) does with its item: the same input.
+/// The same input a rule writes to two places, one of them (or both) a Data: the event says it twice. For example (rule
+/// update_inboxrule): `event.Parameters`' items written as Data of `EventDetail/Update/After/Object` (the agent's
+/// change) and as Data of `EventDetail/Update` (the draft's, kept as the agent's removal named another path). The same
+/// input is the same entry but for where it is written (its path, data_name and data_parent), read in the same groups
+/// (their for_each): the same value. A warning, never a problem, as a copy may be kept on purpose; one written to two
+/// typed elements (UserId as EventSource/User/Id and Send/Source/User/Id) is the schema's own shape and not warned of,
+/// nor is a top-level field written as it is to an element and as Data, which [EventTrees] warns of in its own words.
+/// The mapping's common entries are written in every rule's events, so each is checked against the rule's entries too
+/// (two common entries alike would be said once per rule, so they are not). A `repeat` entry writes its field's values
+/// one by one, as a group over the field (`for_each: {array: <field>}`) does with its item: the same input.
 public final class WrittenTwice {
 
     private static final String TYPE_ID = "EventDetail/TypeId";
@@ -55,8 +54,8 @@ public final class WrittenTwice {
         return warnings(common, rule, UnaryOperator.identity());
     }
 
-    /// The same input written twice where two fields are one node read by two paths (decided by the user
-    /// 2026-12-01: two paths to one node are one value, written twice), as the sample shows them.
+    /// The same input written twice where two fields are one node read by two paths (two paths to one node are one
+    /// value, written twice), as the sample shows them.
     ///
     /// @param common The mapping's common entries, written in every rule's events.
     /// @param rule   A rule.
@@ -95,7 +94,7 @@ public final class WrittenTwice {
                     continue;
                 }
                 final List<Integer> pair = List.of(first.top(), second.top());
-                // One node read by two fields (2026-12-01): both named.
+                // One node read by two fields: both named.
                 final String also = Objects.equals(first.entry().field(), second.entry().field())
                         ? ""
                         : " (read there as " + second.describe() + ", the same node)";

@@ -168,8 +168,8 @@ class TestPipelineShapes {
 
     @Test
     void testEveryPipelinesStageIsReadByTheConfiguredMarkers() {
-        // Seen: a translation pipeline the template search found by the policy's markers, classed 'other' when
-        // processed, so its sample's filter was made disabled for the user to enable.
+        // A translation pipeline the template search finds by the policy's markers must not be classed 'other' when
+        // processed, which would make its sample's filter disabled for the user to enable.
         final Map<String, String> elements = Map.of("p", "JSONParser", "x", "XSLTFilter", "s", "SchemaFilter");
         final Map<ElementProperty, Object> properties = Map.of(new ElementProperty("s", "schemaGroup"),
                 "ACME-EVENTS");

@@ -45,15 +45,15 @@ import java.util.Set;
 ///                    or each as a value (Lucene).
 /// @param items       Elasticsearch, with type `object`: the fields of each object of an array of them, one object
 ///                    per element the source selects (each item's source read from that element), e.g. `users` from
-///                    `EventSource/User | EventDetail//User` with `login` from `Id`. Asked for by the user: one
-///                    field of every user an event names. Empty for a field of values.
+///                    `EventSource/User | EventDetail//User` with `login` from `Id`: one field of every user an event
+///                    names. Empty for a field of values.
 /// @param distinctBy  `distinct_by`: with items, the XPath, from each element, of the key the objects are made
 ///                    distinct by: one object per key, the first element with it, in the order first met (an element
 ///                    without one is left out), e.g. `Id` for each user once by login name. Null for every element.
-/// @param constant    `value`, with type `constant`: the one value every document holds, asked for by the user (e.g.
-///                    the organisation's name). Elasticsearch maps it `constant_keyword` with the value, and the
-///                    indexing XSLT doesn't write it; Lucene indexes it as a keyword the indexing XSLT writes with
-///                    the value in every document. Such a field has no source (empty). Null for any other field.
+/// @param constant    `value`, with type `constant`: the one value every document holds (e.g. the organisation's
+///                    name). Elasticsearch maps it `constant_keyword` with the value, and the indexing XSLT doesn't
+///                    write it; Lucene indexes it as a keyword the indexing XSLT writes with the value in every
+///                    document. Such a field has no source (empty). Null for any other field.
 public record PlannedField(String name,
                            String type,
                            String source,
@@ -72,8 +72,8 @@ public record PlannedField(String name,
     public static final String CONSTANT = "constant";
     /// The type of an Elasticsearch field holding a nested Data's names and values as one object, whatever its names
     /// ([NestedData]): its source is the nested Data, each name below it a field of its own (`<field>.<name>`), the
-    /// object mapped with `dynamic: true` so Elasticsearch maps each name as it first arrives (decided by the user,
-    /// 2026-12-02, replacing `flattened`). Lucene has no such field.
+    /// object mapped with `dynamic: true` so Elasticsearch maps each name as it first arrives. Lucene has no such
+    /// field.
     public static final String DYNAMIC = "dynamic";
 
     /// Fills in the defaults for nulls; a constant field has no source.
@@ -95,7 +95,7 @@ public record PlannedField(String name,
         return new Builder(this);
     }
 
-    /// A field holding one value in every document, asked for by the user.
+    /// A field holding one value in every document.
     ///
     /// @param name        Field name in the index.
     /// @param value       The value every document holds.

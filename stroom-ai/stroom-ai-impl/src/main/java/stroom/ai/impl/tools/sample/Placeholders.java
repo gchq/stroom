@@ -32,16 +32,15 @@ import java.util.stream.Collectors;
 /// Values a source writes in a field to stand for none, such as `-` or `N/A`, found in sample values so the user
 /// can say what to do with them: leave them out, write them as null or empty, or keep them as they are.
 ///
-/// Seen in testing: W3C logs' `-` for a missing address went into an Elasticsearch ip field, which refused every
-/// document holding it. Only syslog, CEF and key=value drafts knew `-` meant none.
+/// W3C logs' `-` for a missing address, written to an Elasticsearch ip field, gets every document holding it
+/// refused. Only syslog, CEF and key=value drafts knew `-` meant none.
 ///
 /// A value counts when it recurs in a field (two records or more) and is either one of the usual stand-ins
 /// ([#KNOWN]), or, in a field whose other values are nearly all of one kind (addresses, numbers, times or
 /// booleans), a short value that isn't of that kind (a misfit). The destination decides whether a misfit is
 /// asked: one a field's destination takes as text (a string element, a keyword index field) is written as it is,
 /// so only the usual stand-ins are asked there. Among numbers, a misfit holding a digit is data, not a stand-in
-/// (seen in testing: `146.0.0.0`, `7.0;` and `11.0)` among browser versions, `D02` and `102-0082` among post
-/// codes).
+/// (e.g. `146.0.0.0`, `7.0;` and `11.0)` among browser versions, `D02` and `102-0082` among post codes).
 public final class Placeholders {
 
     /// The usual stand-ins for none, compared ignoring case.
@@ -152,7 +151,7 @@ public final class Placeholders {
     }
 
     // Whether the value holds a digit in a field of numbers: data, not a stand-in. Digits alone are a number, though
-    // they could be read as a time (seen in testing: a file size of 20231015 is a date by its digits); digits with
+    // they could be read as a time (e.g. a file size of 20231015 is a date by its digits); digits with
     // more are a version, a code or an address the source writes there (146.0.0.0 among browser versions, D02
     // among post codes).
     private static boolean dataAmongNumbers(final String kind, final String value) {

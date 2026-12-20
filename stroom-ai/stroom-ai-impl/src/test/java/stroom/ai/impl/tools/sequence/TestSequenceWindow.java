@@ -30,7 +30,7 @@ class TestSequenceWindow {
     @Test
     @SuppressWarnings("unchecked")
     void theIntervalsBoxHasAPlaceholderForTheUsersOwn() {
-        // Decided by the user 2026-12-18: a placeholder on every text box.
+        // A placeholder on every text box.
         final Map<String, Duration> options = new LinkedHashMap<>();
         options.put("5 minutes", Duration.ofMinutes(5));
         options.put(SequenceQueryTool.ANOTHER_INTERVAL, null);
@@ -42,8 +42,8 @@ class TestSequenceWindow {
         assertThat(field).containsEntry("default", "5 minutes")
                 .doesNotContainKey("examples")
                 .doesNotContainKey("x-stroom-placeholder");
-        // The user's own interval reached by the last option, which shows its box (decided by the user 2026-12-18:
-        // never a box standing alone under the options).
+        // The user's own interval reached by the last option, which shows its box (never a box standing alone under
+        // the options).
         assertThat((List<Map<String, Object>>) field.get("oneOf")).extracting(option -> option.get("const"))
                 .containsExactly("5 minutes", SequenceQueryTool.ANOTHER_INTERVAL);
         final Map<String, Object> typed = (Map<String, Object>) ((Map<String, Object>) form.get("properties"))

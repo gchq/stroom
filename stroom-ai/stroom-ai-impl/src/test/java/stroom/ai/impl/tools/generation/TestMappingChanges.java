@@ -53,9 +53,9 @@ class TestMappingChanges {
                                          {"path": "EventDetail/Unknown/Data", "data_name": "a", "field": "a"}],
              "events": [{"name": "logon", "fields": []}, {"name": "other", "fields": []}]}""";
 
-    // Decided by the user 2026-12-07: where the user says an object only wraps the source's own fields and no form
-    // could ask, the agent sends wrapper_fields with changes=, and the Data the draft named are named from below it;
-    // a name given otherwise is kept.
+    // Where the user says an object only wraps the source's own fields and no form could ask, the agent sends
+    // wrapper_fields with changes=, and the Data the draft named are named from below it; a name given otherwise is
+    // kept.
     @SuppressWarnings("unchecked")
     @Test
     void wrapperFieldsSentWithChangesRenameTheDraftsData() {
@@ -86,8 +86,8 @@ class TestMappingChanges {
     @Test
     @SuppressWarnings("unchecked")
     void oneEntryOfARuleIsChangedRemovedOrAddedAndTheRestKept() {
-        // Seen: a rule replaced whole meant resending all of its ~140 entries to change one, so the agent edited the
-        // mapping file by hand (a dozen calls), and a rule it resent without its TypeId lost it.
+        // A rule replaced whole means resending all of its ~140 entries to change one, so an agent may edit the mapping
+        // file by hand (a dozen calls), and a rule resent without its TypeId loses it.
         final Map<String, Object> base = json("""
                 {"events": [{"name": "allow", "when": [{"field": "x-action", "equals": "allow"}],
                              "fields": [{"path": "EventDetail/TypeId", "value": "Allow"},
@@ -143,8 +143,7 @@ class TestMappingChanges {
 
     @Test
     void aReplacementSaysWhatItRemoved() {
-        // Seen in a SAP onboarding test (2026-12-11): a rule replaced whole with one entry lost its other 76, and the
-        // change said only "replaced whole".
+        // A rule replaced whole with one entry must not lose its other 76 with the change saying only "replaced whole".
         final List<Object> fields = new ArrayList<>();
         fields.add(Map.of("path", "EventDetail/TypeId", "value", "Allow"));
         for (int n = 1; n <= 7; n++) {
@@ -189,8 +188,8 @@ class TestMappingChanges {
 
     @Test
     void aChangeToARuleNamedByItsTypeIdIsRefusedNamingTheRuleNotAddedAsANewRule() {
-        // Seen in chat 246 (2026-12-20): the agent named the rule by its catalogue TypeId; its one entry removal was
-        // added as a new rule and refused by validation as "events[8].fields[0]: ... (none given)".
+        // A rule named by its catalogue TypeId: its one entry removal must not be added as a new rule and refused by
+        // validation as "events[8].fields[0]: ... (none given)".
         final Map<String, Object> base = json("{\"events\": [{\"name\": \"send_teams_message\", \"when\": [{"
                                               + "\"field\": \"Operation\", \"equals\": \"MessageSent\"}], \"fields\": ["
                                               + "{\"path\": \"EventDetail/TypeId\", \"value\": \"Send-TeamsMessage\"}, "
@@ -218,9 +217,9 @@ class TestMappingChanges {
 
     @Test
     void aRuleOrExtractRemovedByAnEarlierCallIsSaidAndAWrongNameRefused() {
-        // Seen in testing: changes build on the mapping last sent, even by a refused call, so a removal sent again
-        // was refused four times as "which the mapping does not have". Only what the mapping from before had is
-        // taken as removed already: a name it never had is a mistake, refused.
+        // Changes build on the mapping last sent, even by a refused call, so a removal sent again would otherwise be
+        // refused as "which the mapping does not have". Only what the mapping from before had is taken as removed
+        // already: a name it never had is a mistake, refused.
         final Map<String, Object> base = json("{\"events\": [{\"name\": \"allow\", \"fields\": ["
                                               + "{\"path\": \"EventDetail/Unknown/Data\", \"data_name\": \"raw\", "
                                               + "\"field\": \"message\"}]}], \"extract\": []}");
@@ -251,10 +250,10 @@ class TestMappingChanges {
     @Test
     @SuppressWarnings("unchecked")
     void aDataEntryARuleCarriesInItsDataListIsRemovedByItsName() {
-        // Seen in eval case 56 (Haiku): a rule's Data from its data list (what a draft gives) were in the saved
-        // mapping the agent read as Data entries, but not in the mapping the changes merge into, so removing one by
-        // its path and data_name was refused as "which the mapping does not have", twice. The data list becomes
-        // Data entries, as validating the mapping makes them, so each can be changed one by one.
+        // A rule's Data from its data list (what a draft gives) are in the saved mapping the agent reads as Data
+        // entries, but were not in the mapping the changes merge into, so removing one by its path and data_name was
+        // refused as "which the mapping does not have". The data list becomes Data entries, as validating the mapping
+        // makes them, so each can be changed one by one.
         final Map<String, Object> base = json("""
                 {"events": [{"name": "view", "fields": [
                     {"path": "EventDetail/View/User/Id", "field": "owner"},
@@ -305,9 +304,9 @@ class TestMappingChanges {
 
     @Test
     void aRefusedRemovalNamesEachEntryOfThePathByWhatTellsThemApart() {
-        // Seen in eval case 56 (Haiku): the refusal listed "entry 'EventDetail/View/Data', entry
-        // 'EventDetail/View/Data' (Data 'event.Folders')": one with no name, and several of one path, so the agent
-        // couldn't tell which it meant, and sent the same call again.
+        // A refusal listing "entry 'EventDetail/View/Data', entry 'EventDetail/View/Data' (Data 'event.Folders')": one
+        // with no name, and several of one path, leaves the agent unable to tell which it meant, so it sends the same
+        // call again.
         final Map<String, Object> base = json("""
                 {"events": [{"name": "view", "fields": [
                     {"path": "EventDetail/View/Data", "pair": {"list": "props", "name_key": "Name",
@@ -407,8 +406,8 @@ class TestMappingChanges {
 
     @Test
     void aNewRuleIsAddedBeforeTheCatchAll() {
-        // Seen in testing: a new rule added after the catch-all was refused (catch_all not last), and the agent
-        // removed the catch-all, added the rule, then added the catch-all back.
+        // A new rule added after the catch-all would otherwise be refused (catch_all not last), and the agent would
+        // remove the catch-all, add the rule, then add the catch-all back.
         final Map<String, Object> base = json("""
                 {"input": "json", "events": [
                   {"name": "logon", "when": [{"field": "action", "equals": "login"}], "fields": []},
@@ -443,8 +442,8 @@ class TestMappingChanges {
 
     @Test
     void extractEntriesAreChangedOneByOneByTheFieldsTheyExtract() {
-        // Seen in testing: changes.extract replaced the whole list, so the few new entries an agent sent wiped the
-        // rest (26 cut to 2), and every record fell to the rule for the rest.
+        // changes.extract must not replace the whole list: the few new entries an agent sent would wipe the rest (26
+        // cut to 2), and every record fall to the rule for the rest.
         final Map<String, Object> base = json("""
                 {"input": "data_splitter",
                  "extract": [{"field": "message", "regex": "^(\\\\S+) (.*)$", "names": ["prog", "body"]},
@@ -473,9 +472,9 @@ class TestMappingChanges {
                 .hasMessageContaining("are extracted by 2 entries");
     }
 
-    // Chat 194 (an endpoint log, `<time> <host> <program>[<pid>]: evt=... key=value`): the agent placed prefix2,
-    // the host, at EventSource/Device/HostName with a common change, and the draft's Data 'prefix2' stayed in all 12
-    // rules (a data list in some, fields entries in the catch-all), taking four more builds to remove.
+    // An endpoint log ( `<time> <host> <program>[<pid>]: evt=... key=value`), the agent placing prefix2, the host, at
+    // EventSource/Device/HostName with a common change: the draft's Data 'prefix2' would otherwise stay in all 12 rules
+    // (a data list in some, fields entries in the catch-all), taking four more builds to remove.
     @Test
     void aFieldAChangePlacesTakesItsDataCopiesWithIt() {
         final Map<String, Object> base = json("""

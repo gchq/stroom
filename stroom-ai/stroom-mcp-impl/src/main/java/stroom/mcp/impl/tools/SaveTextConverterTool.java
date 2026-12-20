@@ -167,8 +167,8 @@ class SaveTextConverterTool extends AbstractBuiltInTool {
                 sampleRun);
     }
 
-    // A converter is XML: JSON (a spec, or the sample itself) is refused saying so. Seen in the chat 163 review: a
-    // spec given as code came back as "Content is not allowed in prolog".
+    // A converter is XML: JSON (a spec, or the sample itself) is refused saying so, rather than as Stroom's "Content is
+    // not allowed in prolog".
     private static void notJson(final String code) {
         final String start = code.stripLeading();
         if (start.startsWith("{") || start.startsWith("[")) {
@@ -180,9 +180,9 @@ class SaveTextConverterTool extends AbstractBuiltInTool {
     }
 
     // A Data Splitter is checked as the DSParser checks it, then run by Stroom's parser on the build's newest sample
-    // streams: not saved if Stroom reports errors or writes no records. Seen in testing: a converter written by
-    // hand, its fields named with elements Stroom ignores, saved, and its records had no fields. Empty for another
-    // converter type; else what the run found, or why there was none.
+    // streams: not saved if Stroom reports errors or writes no records. So a converter written by hand, its fields
+    // named with elements Stroom ignores, isn't saved giving records with no fields. Empty for another converter type;
+    // else what the run found, or why there was none.
     private Optional<String> sampleRun(final String converterType,
                                        final String code,
                                        final String uuid,

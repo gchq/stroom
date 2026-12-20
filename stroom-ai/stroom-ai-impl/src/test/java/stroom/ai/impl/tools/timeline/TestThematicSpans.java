@@ -114,7 +114,7 @@ class TestThematicSpans {
 
     @Test
     void runsAndChainsAreAskedForAsActivityPhrases() {
-        // Decided by the user 2026-11-28: a span reads as an activity, a verb phrase with no tense.
+        // A span reads as an activity, a verb phrase with no tense.
         assertThat(ThematicSpans.SYSTEM)
                 .contains("activity phrase: a verb phrase in sentence case, no tense, no full stop")
                 .contains("\"Discuss the Q3 budget with Alice\"")
@@ -125,7 +125,7 @@ class TestThematicSpans {
 
     @Test
     void aRunIsSplitIntoPartsOnlyWhereItsSubjectChangesNotForTheStepsOfOneTask() {
-        // Decided by the user 2026-11-29 (eval case 115: Haiku split export, zip and copy of one file in two).
+        // A model would otherwise split the export, zip and copy of one file in two.
         assertThat(ThematicSpans.SYSTEM)
                 .contains("Only where its subject changes to another matter, give \"parts\"")
                 .contains("successive steps of one task are one run, not parts")
@@ -178,8 +178,8 @@ class TestThematicSpans {
 
     @Test
     void anAnswerGivenAsEscapedJsonIsReadAsTheJsonItHolds() throws IOException {
-        // Case 115 (2026-11-29): the model gave its answer escaped, as a JSON string's content would be, and it
-        // was dropped, the runs falling back to code. This is that answer's text exactly.
+        // A model may give its answer escaped, as a JSON string's content would be, which must be read rather than
+        // dropped with the runs falling back to code. This is such an answer's text exactly.
         final String answer;
         try (InputStream in = Objects.requireNonNull(TestThematicSpans.class.getResourceAsStream(
                 "escaped-side-call-answer-115.txt"))) {
@@ -233,7 +233,7 @@ class TestThematicSpans {
         final List<String> said = new ArrayList<>();
         ThematicSpans.build(spans, Map.of(), events, classified, NAMES, CAP, model, cache, said::add);
 
-        // Chat 197: its model calls ran for minutes with "Characterising 3301 session(s)" still shown.
+        // Otherwise its model calls run for minutes with "Characterising 3301 session(s)" still shown.
         assertThat(said).hasSize(3);
         assertThat(said.getFirst()).matches("Grouping \\d+ span\\(s\\) into tasks");
         assertThat(said.get(1)).matches("Grouping into tasks: \\d+ question\\(s\\) for the model in 1 "
@@ -336,7 +336,7 @@ class TestThematicSpans {
 
     @Test
     void aDescriptionPastTheLimitIsShortenedAtAWordAndTheLimitIsSaid() {
-        // As Haiku answered in eval case 115: a run split in two, each part's line longer than the limit.
+        // A run split in two, each part's line longer than the limit, as a small model may answer.
         for (int i = 0; i < 4; i++) {
             message("10:0" + i, "ops", i < 2
                     ? "Who covers the weekend on-call rota?"
@@ -365,7 +365,7 @@ class TestThematicSpans {
 
     @Test
     void aRunWhoseEventsAllShareOneSignatureIsAThemeInCodeAndNeverAsked() {
-        // Decided by the user, 2026-11-28: the same command again and again needs no model to describe it.
+        // The same command again and again needs no model to describe it.
         for (int i = 0; i < 4; i++) {
             message("10:0" + i, "ops", "ping 10.0.0." + i + " timed out");
         }
@@ -384,7 +384,7 @@ class TestThematicSpans {
 
     @Test
     void eachQuestionsAnswerIsCachedByItsContentSoAReRunWithOneMoreAsksOnlyIt() {
-        // Chat 197: cached per batch of twenty, so one more question re-asked all twenty.
+        // Cached per batch of twenty, one more question would re-ask all twenty.
         for (int i = 0; i < 3; i++) {
             message("10:0" + i, "budget", "Q3 budget for " + WORDS.get(i));
             message("10:0" + i + ":30", "rota", "weekend rota for " + WORDS.get(i + 3));
@@ -489,8 +489,8 @@ class TestThematicSpans {
 
     @Test
     void theThemesCodeGroupedByWhatTheyShareAreGivenToTheNamingCallTheMostEventsFirst() {
-        // Decided by the user 2026-11-29: the spans merged in code, a run of one text and a span bounded by a key are
-        // named by the model with the activities.
+        // The spans merged in code, a run of one text and a span bounded by a key are named by the model with the
+        // activities.
         web("09:00", "09:05", "https://www.realestate.example.com.au/buy", Map.of());
         web("09:10", "09:15", "https://m.realestate.example.com.au/rent", Map.of());
         for (int i = 0; i < 3; i++) {

@@ -100,8 +100,8 @@ class TestSourceNotes {
 
     @Test
     void dataBelowAnActionElementIsNoActionElement() {
-        // Eval case 136 (2026-12-03): event_detail Network/Data recorded (the schema lets Network hold Data, and Data
-        // holds Data), refused only once the translation was built.
+        // event_detail Network/Data recorded (the schema lets Network hold Data, and Data holds Data) would otherwise
+        // be refused only once the translation was built.
         assertThat(CHECK.apply("Network/Data")).isEqualTo("'Network/Data' is not an EventDetail action element: "
                                                           + "Data holds values kept as Data, not what happened. "
                                                           + CHECK.apply("Network"));
@@ -223,8 +223,8 @@ class TestSourceNotes {
     @Test
     @SuppressWarnings("unchecked")
     void aFieldsTimeFormatIsKeptWhenANoteMapsItAndNotTakenFromAnotherField() {
-        // Seen: the note for an epoch field replaced the drafted TimeCreated entry and its time_format with it, and
-        // the agent spent turns finding the syntax.
+        // The note for an epoch field must not replace the drafted TimeCreated entry and its time_format with it,
+        // leaving the agent spending turns finding the syntax.
         final List<Map<String, Object>> common = new ArrayList<>(List.of(
                 new LinkedHashMap<>(Map.of("path", "EventTime/TimeCreated", "field", "ts", "time_format", "epoch_s",
                         "timezone", "UTC")),
@@ -249,7 +249,7 @@ class TestSourceNotes {
 
     @Test
     void anActionIsReadAgainstTheEnumerationOfItsActionElement() {
-        // Seen in the agent eval (cases 60 and 65): "Add member to role" and "MFA" accepted as Actions.
+        // Otherwise "Add member to role" and "MFA" are accepted as Actions.
         assertThat(SourceNotes.allowedActions(SCHEMA, "Authorise")).containsExactly("Request", "Modify");
         assertThat(SourceNotes.allowedAction(SCHEMA, "Authorise", "Add member to role")).isEmpty();
         assertThat(SourceNotes.allowedAction(SCHEMA, "Authenticate", "MFA")).isEmpty();

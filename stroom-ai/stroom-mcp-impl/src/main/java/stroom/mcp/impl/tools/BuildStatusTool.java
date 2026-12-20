@@ -177,13 +177,13 @@ class BuildStatusTool extends AbstractBuiltInTool {
             final Map<String, Object> status = new LinkedHashMap<>(plan.status(build, null));
             final boolean empty = status.get("documents") instanceof final List<?> held && held.isEmpty();
             if (promoted.isEmpty() && empty) {
-                // A name the workspace has no build of reads as a new build's empty plan (seen in chat 195).
+                // A name the workspace has no build of reads as a new build's empty plan.
                 plan.refuseUnlessABuild(build);
             }
             if (!promoted.isEmpty() && (empty || plan.onlyKeptAtPromotion(build))) {
-                // Promoted in this session, nothing left in it but what promotion leaves there on purpose (the
-                // feed's survey, say: seen in e2e, a promoted build's kept survey reported as a plan still to do,
-                // its next a copy_pipeline): what matters now is how its feeds are selected.
+                // Promoted in this session, nothing left in it but what promotion leaves there on purpose (the feed's
+                // survey, say, which would otherwise be reported as a plan still to do, its next a copy_pipeline): what
+                // matters now is how its feeds are selected.
                 return JsonResults.of(promotedStatus(build, selection));
             }
             if (!promoted.isEmpty()) {
@@ -192,8 +192,7 @@ class BuildStatusTool extends AbstractBuiltInTool {
                         : selection);
             }
             if (overviewsProvider != null) {
-                // A build of several feeds: each feed's streams and dates, a dormant one included like the others
-                // (decided by the user, 2026-11-25).
+                // A build of several feeds: each feed's streams and dates, a dormant one included like the others.
                 final List<String> feeds = plan.buildFeeds(build);
                 if (feeds.size() > 1) {
                     final ToolTimeZone zone = UserTimeZones.preference(context);
@@ -231,7 +230,7 @@ class BuildStatusTool extends AbstractBuiltInTool {
     }
 
     /// A build promoted in this session with nothing left in it: how the feeds its promotion gave new filters are
-    /// selected now, report only (decided by the user, 2026-11-25).
+    /// selected now, report only.
     ///
     /// @param build     The build.
     /// @param selection What [PromotedFeeds#report] says.
@@ -254,9 +253,8 @@ class BuildStatusTool extends AbstractBuiltInTool {
 
     /// For each new version of an events (or records) pipeline in the build whose predecessor's Events promoted
     /// pipelines read (a CEF flattener, an indexing pipeline: their filters name it), the review to do before
-    /// promotion: the new version can't process production streams, so review_coverage steps it
-    /// (changed_pipeline_uuid) and checks them against its Events. Promotion gives each a filter reading the new
-    /// version's Events (decided by the user, 2026-11-17).
+    /// promotion: the new version can't process production streams, so review_coverage steps it (changed_pipeline_uuid)
+    /// and checks them against its Events. Promotion gives each a filter reading the new version's Events.
     ///
     /// @param docs    The build's documents, as its status lists them.
     /// @param filters The processor filters.
@@ -287,8 +285,8 @@ class BuildStatusTool extends AbstractBuiltInTool {
         return out;
     }
 
-    /// The status, put briefly (seen in testing: the full 10 KB result saved to the workspace and called for again and
-    /// again, as the agent couldn't keep it in view): `next`, `before_promotion` and the steps first, each step by its
+    /// The status, put briefly (otherwise the full 10 KB result is saved to the workspace and called for again and
+    /// again, as the agent can't keep it in view): `next`, `before_promotion` and the steps first, each step by its
     /// state, each document on one line, the rest as it is.
     ///
     /// @param status The build's status, as [BuildPlan#status] gives it.

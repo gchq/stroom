@@ -63,14 +63,13 @@ import java.util.Set;
 ///   `stringTruncateLength` past the longest value ([#parserLimit]);
 /// * **cut**: the parser's Warning is benign in triage for the build's pipelines ([#accepted]), so a step can be
 ///   clean and processing go ahead, and `write_documentation` records it with the errors the user accepted;
-/// * **leave_out** (decided by the user 2026-12-03, recommended where a long field's values are binary data): each
+/// * **leave_out** (recommended where a long field's values are binary data): each
 ///   entry reading a binary field is given `transform: leave_out`, which writes a long value's media type and length
 ///   (`[left out: image/png, 6370070 characters]`), not the value; the parser's limit is raised as for whole, so
 ///   the lengths are true and the rest is read whole, and the local check and stepping read it as processing does.
 ///
-/// With no choice recorded, the Warning stays for review, its reason naming `long_values`. Seen in user test chat
-/// 182: the user said "Cut them" in the chat, nothing kept it, and `create_processor_filter` was refused for want of
-/// a clean step.
+/// With no choice recorded, the Warning stays for review, its reason naming `long_values`; a choice said only in the
+/// chat ("Cut them") is not kept, and `create_processor_filter` is refused for want of a clean step.
 final class LongValues {
 
     /// The draft's argument giving the user's choice: [#WHOLE], [#CUT] or [#LEAVE_OUT].
@@ -97,7 +96,7 @@ final class LongValues {
     private static final String HOW = "how";
     private static final String RECORDED = "recorded";
     // What fails where the values are cut, kept with a choice to cut them: the conditions and mapped fields read
-    // inside a held field cut (decided by the user 2026-12-03).
+    // inside a held field cut.
     private static final String CUT_LOSES = "cut_loses";
     // The binary fields left out, kept with a choice to leave them out.
     private static final String LEFT_OUT = "left_out";
@@ -124,8 +123,7 @@ final class LongValues {
     /// @param notesNow The build's source notes (its catalogue, its reading, and the conditions its check found read
     ///                 inside a field the cut leaves unreadable), or empty: a field holding JSON, XML or pairs that is
     ///                 cut can't be read at all on those records, so the form names every condition and mapped field
-    ///                 read inside it (decided by the user 2026-12-03), and after a cut the documentation names what
-    ///                 fails.
+    ///                 read inside it, and after a cut the documentation names what fails.
     /// @param startedMs When the call started, before its own work, in epoch milliseconds: the long fields' table
     ///                  shown before the form ([ShownAgain#showFirst]) is in view for it if shown within
     ///                  [ShownAgain#SHOWN_FRESH_MS] of it.
@@ -170,7 +168,7 @@ final class LongValues {
         final List<LongField> fields = LongField.of(longest, JsonValues.mapOrEmpty(result.get("mapping")),
                 NullSafe.map(notesNow));
         if (choice == null && !longest.isEmpty() && context.userQuestions().canAsk()) {
-            // The long fields shown before the form, its message short (decided by the user 2026-12-17).
+            // The long fields shown before the form, its message short.
             final Optional<Map<String, Object>> showing = ShownAgain.showFirst(call, context, consent, records,
                     build, SHOWN, detail(longest, fields), startedMs, "a short form asks the user whether to keep "
                                                                       + "the long values whole or cut them.");
@@ -527,8 +525,8 @@ final class LongValues {
 
     // The user's answer in a short form; empty when no form can be shown. The recommended answer is listed first
     // and marked: binary data left out, else kept whole where cutting leaves a held field unreadable that something
-    // reads inside, else cut (decided by the user 2026-12-03). What cutting does to each long field (or that it is
-    // binary data) is shown before the form, its message short, for every client (decided by the user 2026-12-17).
+    // reads inside, else cut. What cutting does to each long field (or that it is binary data) is shown before the
+    // form, its message short, for every client.
     private static Optional<String> asked(final ToolCall call,
                                           final ToolCallContext context,
                                           final Consent consent,
@@ -593,8 +591,8 @@ final class LongValues {
                            + choices + ": their answer is kept for the build, and the draft follows it.");
     }
 
-    /// The form's short message, the long fields shown before it ([#detail]; decided by the user 2026-12-17: form
-    /// wording short, supporting detail in the chat before the form).
+    /// The form's short message, the long fields shown before it ([#detail]: form wording short, supporting detail in
+    /// the chat before the form).
     ///
     /// @param longest The longest values, as [JsonStringValues#longStrings] gives them.
     /// @param fields  What cutting does to each long field ([LongField#of]).

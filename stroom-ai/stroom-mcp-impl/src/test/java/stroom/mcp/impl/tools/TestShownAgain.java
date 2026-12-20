@@ -114,7 +114,7 @@ class TestShownAgain {
                 .isFalse();
     }
 
-    // Decided by the user 2026-12-17: one short form text everywhere, its detail always shown first.
+    // One short form text everywhere, its detail always shown first.
     @Test
     void askingGivesTheOneShortMessageItsDetailShownInTheChatInTheSameCall() {
         final ToolCall call = new ToolCall("c1", "tool", "{}");
@@ -131,8 +131,8 @@ class TestShownAgain {
                 .isEqualTo("Short?");
     }
 
-    // Decided by the user 2026-12-17: with no build, the mark kept in the MCP session's own state, so every form
-    // shows its detail first over /mcp too, never a long form text instead.
+    // With no build, the mark kept in the MCP session's own state, so every form shows its detail first over /mcp
+    // too, never a long form text instead.
     @Test
     void aFormWithNoBuildOverMcpShowsItsDetailFirstThenAsksItsShortForm() {
         final ToolCallContext mcp = mcp("s1");

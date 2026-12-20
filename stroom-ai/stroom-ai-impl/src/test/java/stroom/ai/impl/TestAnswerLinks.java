@@ -125,7 +125,7 @@ class TestAnswerLinks {
 
     @Test
     void testALinkTheModelWritesIsCheckedByItsUuid() {
-        // Asked for by the user: the document is the UUID's, never a guess. Given by UUID alone, or with the wrong
+        // The document is the UUID's, never a guess. Given by UUID alone, or with the wrong
         // type, it is written with its own; one that isn't there (or the user may not view) is its text alone.
         final Map<String, DocRef> known = Map.of(EVENTS_PIPELINE.getUuid(), EVENTS_PIPELINE);
         final Function<String, Optional<DocRef>> resolve = uuid -> Optional.ofNullable(known.get(uuid));
@@ -148,7 +148,7 @@ class TestAnswerLinks {
 
     @Test
     void testANameInCapitalsIsLinkedUnlessItIsAWordAnAnswerUses() {
-        // Seen: "all of TWITTER's existing data" not linked, TWITTER taken for an ordinary word.
+        // "all of TWITTER's existing data" is linked, TWITTER not taken for an ordinary word.
         final Map<String, List<DocRef>> documents = Map.of("TWITTER", List.of(TWITTER), "JSON", List.of(JSON_FEED));
         assertThat(AnswerLinks.link("It processes all of TWITTER's existing data.", documents, KNOWN_STREAMS))
                 .isEqualTo("It processes all of " + docLink("TWITTER", TWITTER) + "'s existing data.");
@@ -160,8 +160,7 @@ class TestAnswerLinks {
 
     @Test
     void testAPipelinesNameIsThePipelinesNotItsDocumentations() {
-        // Seen: "Enable filter 58 on Twitter-Events-V1.1" not linked, the pipeline's documentation sharing its
-        // name.
+        // "Enable filter 58 on Twitter-Events-V1.1" is linked, though the pipeline's documentation shares its name.
         final Map<String, List<DocRef>> documents = Map.of("Twitter-Events-V1.1",
                 List.of(EVENTS_DOCUMENTATION, EVENTS_PIPELINE));
         assertThat(AnswerLinks.link("Enable filter 58 on Twitter-Events-V1.1, on its Processors tab.", documents,
@@ -176,7 +175,7 @@ class TestAnswerLinks {
 
     @Test
     void testANameWrittenWithTypographicHyphensOrSpacesIsLinkedUnderItsName() {
-        // Seen: a table of pipelines written with non-breaking hyphens (U+2011), none of them linked.
+        // A table of pipelines written with non-breaking hyphens (U+2011) still has them linked.
         final DocRef errors = new DocRef("Pipeline", "465bb324-f137-4538-98ba-f8758e460fd7",
                 "Stroom Errors - Indexing");
         final DocRef ipv4 = new DocRef("Pipeline", "b3bc9162-561c-40ef-b897-57d2815b4b09",

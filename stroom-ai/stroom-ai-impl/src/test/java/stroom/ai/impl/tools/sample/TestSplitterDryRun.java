@@ -106,8 +106,8 @@ class TestSplitterDryRun {
     @Test
     void aSavedConverterReadsTheTextAsThePipelinesReadersGiveIt() {
         // A build's saved Data Splitter, read by Stroom's parser for the catalogue: the NULs separating the fields
-        // written as the sentinel the converter reads, as the pipeline's FindReplaceFilter writes it. Seen in eval
-        // case 147: Stroom's parser took them out, and every record was one run-together line.
+        // written as the sentinel the converter reads, as the pipeline's FindReplaceFilter writes it. Otherwise
+        // Stroom's parser takes them out, and every record is one run-together line.
         final String text = IntStream.range(0, 6)
                 .mapToObj(i -> String.join("\u0000", "SM20", "USER" + i, "AU" + i % 3))
                 .collect(Collectors.joining("\n", "", "\n"));
@@ -124,7 +124,7 @@ class TestSplitterDryRun {
 
     @Test
     void cefAloneAndAfterSyslogIsItsHeaderThenPairsWhoseValuesHoldSpaces() {
-        // Seen: CEF read as key=value, its header fields taken for keys and its values cut at the first space.
+        // CEF must not be read as key=value, its header fields taken for keys and its values cut at the first space.
         for (final String name : List.of("cef", "syslog_cef")) {
             assertThat(SampleProfiler.profile(SampleFixtures.format(name))).containsEntry("format", "cef");
             final Map<String, String> first = records(name).getFirst();
@@ -140,9 +140,8 @@ class TestSplitterDryRun {
 
     @Test
     void cefAfterRsyslogsIsoHeaderHasItsTimeAndHost() {
-        // Seen in testing: a relay's lines, rsyslog's RFC 3339 header before CEF, were read with the whole header as
-        // one field, so the draft found no time (and asked the user what time to give events that had one) and no
-        // host.
+        // A relay's lines, rsyslog's RFC 3339 header before CEF, must not be read with the whole header as one field,
+        // or the draft finds no time (and asks the user what time to give events that have one) and no host.
         final String sample = """
                 2026-11-16T00:00:02+00:00 ns-gw01 ns: CEF:0|Citrix|NetScaler|NS13.1|APPFW|APPFW_SQL|6|src=203.0.113.2 \
                 act=blocked
@@ -163,8 +162,8 @@ class TestSplitterDryRun {
 
     @Test
     void keyValuePairsAreOneRegexWithOneValueGroupQuotedOrNot() {
-        // Seen in Stroom: a split on '=' with $2 (a split has none), then $2$3 (a group that took no part can't be
-        // named).
+        // A split on '=' with $2 (a split has none), then $2$3 (a group that took no part can't be named), both fail in
+        // Stroom.
         final Map<String, String> expected = new LinkedHashMap<>();
         expected.put("date", "2026-10-01");
         expected.put("time", "08:05:00");
@@ -184,9 +183,9 @@ class TestSplitterDryRun {
 
     @Test
     void longValuesAreReadWithoutRecursingOnceACharacter() throws InterruptedException {
-        // Seen in testing: a mail gateway's quoted list of 168 recipients (about 5,000 characters) overflowed the
-        // stack of the key=value regex, (?:\\.|[^"\\])* recursing once a character, in the tools' checks and in
-        // Stroom's Data Splitter. Run on a stack far smaller than a thread's default.
+        // A mail gateway's quoted list of 168 recipients (about 5,000 characters) would overflow the stack of a
+        // key=value regex such as (?:\\.|[^"\\])*, recursing once a character, in the tools' checks and in Stroom's
+        // Data Splitter. Run on a stack far smaller than a thread's default.
         final String recipients = IntStream.range(0, 400)
                 .mapToObj(n -> "user." + n + "@domain" + (n % 37) + ".example.co.uk")
                 .collect(Collectors.joining(","));
@@ -287,8 +286,8 @@ class TestSplitterDryRun {
 
     @Test
     void aLongListOfRecipientsIsReadWholeHoweverItIsWritten() {
-        // Seen in testing: a mail gateway's syslog key=value lines with some 300 recipients, beside a quoted
-        // subject. Written with '; ' and unquoted, all but the first went into words.
+        // A mail gateway's syslog key=value lines with some 300 recipients, beside a quoted subject. Written with '; '
+        // and unquoted, all but the first would otherwise go into words.
         for (final String separator : List.of(",", "; ")) {
             for (final boolean quoted : List.of(true, false)) {
                 final List<String> lists = new ArrayList<>();
@@ -325,7 +324,7 @@ class TestSplitterDryRun {
 
     @Test
     void aRepeatedKeyIsReadByItsFirst() {
-        // Seen in eval case 50: normalize-space() over every rcpt failed each record with two recipients.
+        // normalize-space() over every rcpt would fail each record with two recipients.
         final SplitterSpec spec = SplitterSpec.builder("key_value").delimiter(" ").build();
 
         assertThat(SplitterDryRun.dryRun(spec, "rcpt=bob rcpt=carol from=alice\n").records().getFirst())
@@ -373,8 +372,8 @@ class TestSplitterDryRun {
 
     @Test
     void aHeaderOverAColumnOfTimesIsAHeader() {
-        // Seen in e2e: time,user,host,action over ISO times and words was read as a record (only the time column
-        // differed from its name), and the columns were called col1 to col4.
+        // time,user,host,action over ISO times and words must not be read as a record (only the time column differs
+        // from its name), nor the columns called col1 to col4.
         assertThat(SplitterDryRun.inferSpec("time,user,host,action\n2026-10-01T08:00:00Z,alice,ws01,start\n"
                                             + "2026-10-01T08:05:00Z,bob,ws02,stop\n").spec().header())
                 .isEqualTo(true);
@@ -418,7 +417,7 @@ class TestSplitterDryRun {
 
     @Test
     void aBodyItsExpressionsDoNotMatchIsAnUnmatchedRecord() {
-        // Seen: a Palo Alto body short of a column, fine here and refused in Stroom.
+        // A Palo Alto body short of a column must not pass here when Stroom refuses it.
         final SplitterSpec spec = SplitterSpec.builder("syslog")
                 .body(SplitterSpec.builder("delimited").header(List.of("a", "b", "c")).build()).build();
 
@@ -431,7 +430,7 @@ class TestSplitterDryRun {
 
     @Test
     void aLongSampleIsReadAtLinesSpreadOverIt() {
-        // Seen in an eval case (a day's CEF file): the first 200 lines held only two kinds of event.
+        // A day's CEF file: the first 200 lines held only two kinds of event.
         final StringBuilder text = new StringBuilder();
         for (int i = 0; i < 5000; i++) {
             text.append("n=").append(i).append('\n');
@@ -576,8 +575,8 @@ class TestSplitterDryRun {
 
     @Test
     void aSyslogBodysWordsBeforeItsPairsAreFieldsOfTheirOwn() {
-        // Seen in testing (2026-11-12): a mail gateway's `msw <date> <time> [pid] [level] [tag]` before its pairs,
-        // kept as one words field, so its kind of event ([SEGTrap]) was in no field of its own.
+        // A mail gateway's `msw <date> <time> [pid] [level] [tag]` before its pairs, kept as one words field, would
+        // leave its kind of event ([SEGTrap]) in no field of its own.
         final String sample = IntStream.range(0, 6).mapToObj(i -> ("Nov  9 00:02:%02d svr01.example.com msw "
                                                                     + "2026-11-09 00:01:%02d.240795 [10808%02d] "
                                                                     + "[%s] [%s] id=\"q%d\"; subject=\"Test, "
@@ -680,7 +679,7 @@ class TestSplitterDryRun {
 
     @Test
     void aSpecInferredFromTextsTogetherReadsAShortFirstTextAsTheOthers() {
-        // A stream's first part of one record (2026-12-04): alone, its NULs were taken out and a ',' header spec
+        // A stream's first part of one record: alone, its NULs would otherwise be taken out and a ',' header spec
         // inferred from its message's commas.
         final List<String> texts = List.of(NulDelimitedFixtures.part(0, 1, true),
                 NulDelimitedFixtures.part(1, 200, false), NulDelimitedFixtures.part(0, 2, true));

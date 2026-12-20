@@ -34,54 +34,52 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/// The records the documentation steps where the build has a survey (decided by the user, 2026-12-03): chosen for
-/// coverage, not a count of records from a few streams. The survey's streams that hold its kinds of record (shapes)
-/// are picked as the catalogue picks them, within its reading budget ([SampleCover#coverWithin], 2026-12-04), and
-/// the records are given stream by stream, so each stream is captured once for all of its records: stepping costs a
-/// capture a stream, then a step a record.
+/// The records the documentation steps where the build has a survey: chosen for coverage, not a count of records from a
+/// few streams. The survey's streams that hold its kinds of record (shapes) are picked as the catalogue picks them,
+/// within its reading budget ([SampleCover#coverWithin]), and the records are given stream by stream, so each stream is
+/// captured once for all of its records: stepping costs a capture a stream, then a step a record.
 ///
-/// The records are taken in rounds, up to [#ROUNDS] (decided by the user, 2026-12-07): round 1 takes one record of
-/// each event type of the build's catalogue ([SurveyEventTypes]), then the catch-all's, then one of each shape not yet
-/// held; round 2 a second of each event type, then of each shape; round 3 a third. In each, a record in a stream
-/// already taken comes first, else in the stream the cover picked first. The survey keeps at most three locations of
-/// a shape ([Shapes#LOCATIONS]), so three is the most of one. The event types come first because the documentation is
-/// written by event type, and a feed of some 15,500 shapes left event types' records past the most stepped.
+/// The records are taken in rounds, up to [#ROUNDS]: round 1 takes one record of each event type of the build's
+/// catalogue ([SurveyEventTypes]), then the catch-all's, then one of each shape not yet held; round 2 a second of each
+/// event type, then of each shape; round 3 a third. In each, a record in a stream already taken comes first, else in
+/// the stream the cover picked first. The survey keeps at most three locations of a shape ([Shapes#LOCATIONS]), so
+/// three is the most of one. The event types come first because the documentation is written by event type, and a feed
+/// of some 15,500 shapes left event types' records past the most stepped.
 ///
 /// Every event type has its first record whatever the limits, and the shapes their firsts, rarest first (the fewest
-/// records in the survey), up to the most records whatever the budget (decided by the user, 2026-12-07): in a stream
-/// already taken where one serves, else in the cover's, else at its own first location. The second and third rounds
-/// stop at whichever comes first: the reading budget (no record whose stream would be captured
-/// past it: the cover's streams are within it, and any other stream is taken only while it still fits) or the most
-/// records ([Limits#most()]). Where they stop before every event type and shape has its three (or every record the
-/// survey kept of it), the plan says by how much ([Shortfall]), so the user is asked once for the build whether to go
-/// on ([DocumentationSampling]).
+/// records in the survey), up to the most records whatever the budget: in a stream already taken where one serves, else
+/// in the cover's, else at its own first location. The second and third rounds stop at whichever comes first: the
+/// reading budget (no record whose stream would be captured past it: the cover's streams are within it, and any other
+/// stream is taken only while it still fits) or the most records ([Limits#most()]). Where they stop before every event
+/// type and shape has its three (or every record the survey kept of it), the plan says by how much ([Shortfall]), so
+/// the user is asked once for the build whether to go on ([DocumentationSampling]).
 ///
 /// Where no catalogue tells event types, the streams' first records fill up to [#FILLED_TO] once every round is done
 /// ([Plan#share()]), as before: for the kinds of event a shape holds more than one of (told by a field's value, which
-/// the survey's shapes don't tell apart: seen in TestE2eGroupInLaterParts, three operations one shape). Where one does,
-/// its event types' three records each are what told those kinds apart, so nothing is filled.
+/// the survey's shapes don't tell apart, e.g. three operations in one shape). Where one does, its event types' three
+/// records each are what told those kinds apart, so nothing is filled.
 ///
-/// Seen in user testing (2026-12-03): a 24-hour sample of 1,000 streams surveyed, and the documentation stepped the
-/// first 200 records of the build's 10 processed streams and 60 survey examples, so most rules said "(no sample
-/// record reaches this rule)".
+/// Without this, for a 24-hour sample of 1,000 streams surveyed, the documentation would step the first 200 records of
+/// the build's 10 processed streams and 60 survey examples, so most rules would say "(no sample record reaches this
+/// rule)".
 final class SurveySteps {
 
     /// The most records of one event type or shape stepped: a round each.
     static final int ROUNDS = 3;
-    /// The most records stepped unless the user chooses to go on (decided by the user, 2026-12-07). Measured on e2e
-    /// data (2026-12-07): a record steps in some 3 to 60 ms once its stream is captured, so 1,000 records are under a
-    /// minute; the captures, bounded by the reading budget, cost more ([#CAPTURE_MS_PER_MB]).
+    /// The most records stepped unless the user chooses to go on. Measured on e2e data: a record steps in some 3 to 60
+    /// ms once its stream is captured, so 1,000 records are under a minute; the captures, bounded by the reading
+    /// budget, cost more ([#CAPTURE_MS_PER_MB]).
     static final int MOST_RECORDS = 1_000;
     /// The most records stepped, the streams' first records filling up to it, where no catalogue tells event types.
     static final int FILLED_TO = 300;
     /// About how long Stroom's capture of a stream for stepping takes before reading it, in milliseconds (measured on
-    /// e2e data, 2026-12-07: some 60 to 130 ms for a stream of a few KB).
+    /// e2e data: some 60 to 130 ms for a stream of a few KB).
     static final long CAPTURE_MS = 100;
-    /// About how long Stroom's capture of a stream takes a megabyte of it, in milliseconds (measured on e2e data,
-    /// 2026-12-07: 34.5 s to capture a stream of 40,000 records, about 5.2 MB, before its first record was stepped).
+    /// About how long Stroom's capture of a stream takes a megabyte of it, in milliseconds (measured on e2e data: 34.5
+    /// s to capture a stream of 40,000 records, about 5.2 MB, before its first record was stepped).
     static final long CAPTURE_MS_PER_MB = 6_500;
-    /// About how long stepping a record takes once its stream is captured, in milliseconds (measured on e2e data,
-    /// 2026-12-07: 3 to 61 ms, the more for the first records of a large stream).
+    /// About how long stepping a record takes once its stream is captured, in milliseconds (measured on e2e data: 3 to
+    /// 61 ms, the more for the first records of a large stream).
     static final long RECORD_MS = 50;
 
     private SurveySteps() {
@@ -119,10 +117,10 @@ final class SurveySteps {
         return of(states, scope, new Limits(costs, most, null), typed);
     }
 
-    /// The records to step, in rounds up to [#ROUNDS] (decided by the user, 2026-12-07): in each, the catalogue's
-    /// event types first (and, in the first, the catch-all's), then the shapes; each record in a stream already taken
-    /// where one serves, else in the stream picked first. Where the limits stop the rounds short, the plan's
-    /// [Plan#shortfall()] says what going on would take, from the plan without them.
+    /// The records to step, in rounds up to [#ROUNDS]: in each, the catalogue's event types first (and, in the first,
+    /// the catch-all's), then the shapes; each record in a stream already taken where one serves, else in the stream
+    /// picked first. Where the limits stop the rounds short, the plan's [Plan#shortfall()] says what going on would
+    /// take, from the plan without them.
     ///
     /// @param states The build's survey states (one a feed).
     /// @param scope  The source type group's scope whose pipeline is stepped, or null for every shape.
@@ -168,9 +166,8 @@ final class SurveySteps {
                 limits, shortfall);
     }
 
-    // The rounds (decided by the user, 2026-12-07): every event type's first (and the catch-all's) whatever the limits;
-    // the shapes' firsts, rarest first, within the most records whatever the budget; the seconds and thirds within
-    // both.
+    // The rounds: every event type's first (and the catch-all's) whatever the limits; the shapes' firsts, rarest first,
+    // within the most records whatever the budget; the seconds and thirds within both.
     private static Chooser choose(final Map<String, List<List<Long>>> shapes,
                                   final List<String> rarestFirst,
                                   final SurveyEventTypes.Typed typed,

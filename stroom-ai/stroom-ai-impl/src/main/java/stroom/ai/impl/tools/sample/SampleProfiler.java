@@ -93,9 +93,9 @@ public final class SampleProfiler {
     public static final Pattern SYSLOG_3164 = ToolText.re(
             "^(<\\d{1,3}>)?[A-Z][a-z]{2} [ \\d]\\d \\d{2}:\\d{2}:\\d{2} \\S+ ");
     // A key starts only where no word character is before it, and is taken whole (possessive): otherwise a long run
-    // of word characters with no '=' after it (a 100,000-character value, a long URL's hex) was scanned to its end
-    // from every position in it, its time growing with the square of its length (seen in testing: a 250,000-character
-    // URL took about seven minutes to profile). The pairs found are the same: a key from inside a run would only
+    // of word characters with no '=' after it (a 100,000-character value, a long URL's hex) would be scanned to its
+    // end from every position in it, its time growing with the square of its length (a 250,000-character URL would
+    // take about seven minutes to profile). The pairs found are the same: a key from inside a run would only
     // match where the one from its start does.
     /// A key=value pair, as the Data Splitter's spec and dry run find them (a line's pairs: [#keyValues(String)]).
     public static final Pattern KEY_VALUE = ToolText.re("(?<!\\w)(\\w[\\w.-]*+)=(\"[^\"]*\"|\\S*)");
@@ -116,7 +116,7 @@ public final class SampleProfiler {
     /// The deepest an object is flattened into fields ([#flatten(Object)]): past it, a guard only.
     public static final int MAX_FLATTEN_DEPTH = 32;
     /// The Data Splitter regex reading a JSON line whole: `[^\n]`, not `.`, which stops at `\u2028` and the like
-    /// (seen: `^(.*)$` failed in Stroom at the first line whose string values held `\u2028`).
+    /// (`^(.*)$` fails in Stroom at the first line whose string values hold `\u2028`).
     public static final String JSON_LINE_PATTERN = "^" + SplitterDryRun.REST_OF_LINE;
     /// The Data Splitter spec for JSON lines some of which aren't JSON: one record a line, the JSON parsed in the
     /// XSLT.
@@ -141,8 +141,8 @@ public final class SampleProfiler {
             """;
     /// The wrapper for fragments that are already event-logging `<Event>`s, in event-logging:3, `{version}` its
     /// schema version: in a records one they would be records:2 elements. Environments write their own wrappers
-    /// this way too (seen on live: 'Event Logging v3.4.2 Fragments', whose Events root puts every fragment that
-    /// declares no namespace in event-logging:3).
+    /// this way too (e.g. 'Event Logging v3.4.2 Fragments', whose Events root puts every fragment that declares no
+    /// namespace in event-logging:3).
     public static final String EVENTS_FRAGMENT_WRAPPER = """
             <?xml version="1.1" encoding="UTF-8"?>
             <!DOCTYPE Events [
@@ -284,10 +284,10 @@ public final class SampleProfiler {
                 : ""};
     }
 
-    /// An environment's fragment wrapper as a build saves its copy: without comments (seen: live's 'Event Logging
-    /// v3.4.2 Fragments' carries an older version of itself commented out, curly quotes and all, which every copy
-    /// inherited), its DOCTYPE named after the root element it wraps (seen: DOCTYPE records on an `<Events>` root),
-    /// and no blank lines left behind. The environment's own wrapper is left as it is.
+    /// An environment's fragment wrapper as a build saves its copy: without comments (e.g. 'Event Logging v3.4.2
+    /// Fragments' can carry an older version of itself commented out, curly quotes and all, which every copy would
+    /// inherit), its DOCTYPE named after the root element it wraps (not, say, DOCTYPE records on an `<Events>`
+    /// root), and no blank lines left behind. The environment's own wrapper is left as it is.
     ///
     /// @param code The wrapper's code.
     /// @return It cleaned.
@@ -319,8 +319,8 @@ public final class SampleProfiler {
     }
 
     /// A single-root XML document of which only the start was read (a big stream's head: no closing root tag): its
-    /// root holding the complete records before the cut. Seen in production: a 54 MB `<tweets>` stream, read to
-    /// 1 MB, failed to parse as a document, wasn't fragments either, and was profiled as CSV with no records.
+    /// root holding the complete records before the cut. Otherwise a 54 MB `<tweets>` stream, read to 1 MB, fails to
+    /// parse as a document, isn't fragments either, and is profiled as CSV with no records.
     ///
     /// @param text The text.
     /// @return The root's name and namespace with its complete records, or null when the text isn't the start of
@@ -649,8 +649,8 @@ public final class SampleProfiler {
     /// A JSON value's fields, nested objects flattened into dotted names, each key's white space normalised
     /// ([FieldNames]) (a value that isn't an object is the field `(value)`). An object nested past
     /// [#MAX_FLATTEN_DEPTH] levels is left out rather than kept whole: kept, it read as JSON held in a field's text,
-    /// which the XSLT (reading the record's own tree) never finds. Seen in the audit of 2026-11-26: a cap of four
-    /// levels made a fifth-level key read as nothing.
+    /// which the XSLT (reading the record's own tree) never finds. A cap of four levels would make a fifth-level key
+    /// read as nothing.
     ///
     /// @param value A value read from JSON.
     /// @return Its fields by name.
@@ -708,8 +708,8 @@ public final class SampleProfiler {
     /// Each field of the records: how often it has a value, how often a placeholder for none, its commonest type,
     /// and up to three examples. `fill_rate` counts real values only: an empty value and a placeholder (`-`,
     /// `null`, `N/A` and the like, [Placeholders#isKnown]) are not filled; `placeholder_rate`, when there are
-    /// any, says how many records hold a placeholder. The rest are empty or lack the field. Seen: `-` counted as
-    /// filled, so a required element read from a field of dashes looked always filled, and stepping found it
+    /// any, says how many records hold a placeholder. The rest are empty or lack the field. Were `-` counted as
+    /// filled, a required element read from a field of dashes would look always filled, and stepping would find it
     /// missing.
     ///
     /// @param records Records, as field name to value.
@@ -914,9 +914,9 @@ public final class SampleProfiler {
     // --------------------------------------------------------------------------------
 
     // The complete items at the start of a JSON array whose text was cut short (a stream read up to a limit), or
-    // null when what comes before the cut isn't a JSON array. Seen: a 755 KB one-line array read to 20,000
-    // characters profiled as key=value (its records' body field), and create_pipeline refused the JSON parser it
-    // needed.
+    // null when what comes before the cut isn't a JSON array. Otherwise a 755 KB one-line array read to 20,000
+    // characters is profiled as key=value (its records' body field), and create_pipeline refuses the JSON parser it
+    // needs.
     private static List<Object> arrayHead(final String text, final int limit) {
         final List<Object> items = new ArrayList<>();
         int at = text.indexOf('[') + 1;
@@ -941,8 +941,8 @@ public final class SampleProfiler {
                 : items;
     }
 
-    /// Text that starts as JSON and doesn't parse, with where and why. Seen: a FortiOS file's text retyped by the
-    /// agent with `tz=\"\+1000\"` (`\+` is no JSON escape), profiled as key=value from its records' body field,
+    /// Text that starts as JSON and doesn't parse, with where and why. Otherwise a FortiOS file's text retyped by the
+    /// agent with `tz=\"\+1000\"` (`\+` is no JSON escape) is profiled as key=value from its records' body field,
     /// with a key=value template proposed for a JSON file.
     private static ToolRefusal notJson(final String text) {
         final boolean array = text.stripLeading().startsWith("[");
@@ -971,9 +971,9 @@ public final class SampleProfiler {
         }
     }
 
-    /// JSON cut short by a read limit before its first record ends: said so, not "isn't valid JSON". Seen in user
-    /// testing: an OpenWebUI audit stream's part, one newline-free JSON array, read to 100,000 characters and cut
-    /// inside a `\\u` escape, refused as "Invalid \\uXXXX escape at character 99996".
+    /// JSON cut short by a read limit before its first record ends: said so, not "isn't valid JSON". E.g. an
+    /// OpenWebUI audit stream's part, one newline-free JSON array, read to 100,000 characters and cut inside a
+    /// `\\u` escape, would otherwise be refused as "Invalid \\uXXXX escape at character 99996".
     private static ToolRefusal cutInFirstRecord(final String text) {
         return new ToolRefusal("This JSON is cut at the read limit (" + String.format(Locale.ROOT, "%,d",
                 text.length()) + " characters) inside its first record, so no whole record was read. It isn't "
@@ -983,7 +983,7 @@ public final class SampleProfiler {
 
     /// (key, records) for one JSON object whose array holds the records, as AWS CloudTrail writes them
     /// (`{"Records": [...]}`) and many APIs do ("data", "events", "items"...): the key whose array of objects is the
-    /// longest. Seen: such a file refused as "starts as JSON but isn't valid JSON", read a line at a time.
+    /// longest. Otherwise such a file is refused as "starts as JSON but isn't valid JSON", read a line at a time.
     ///
     /// @param text A text.
     /// @return The key and the records (of a text cut off, the items whole before the cut), or null if it isn't
@@ -997,8 +997,8 @@ public final class SampleProfiler {
             value = ToolJson.loads(text);
         } catch (final ToolJson.JsonDecodeException e) {
             // JSON lines (a whole object, then more text on the next line) are records of their own, even where each
-            // holds an array of objects: not one object cut off (seen in the probe of 2026-12-01: the first line's
-            // array items read as the records, the lines' time, id and action lost).
+            // holds an array of objects: not one object cut off (otherwise the first line's array items are read as
+            // the records, the lines' time, id and action lost).
             return wholeFirstLine(text)
                     ? null
                     : wrappedHead(text);
@@ -1083,8 +1083,8 @@ public final class SampleProfiler {
     }
 
     /// A first line of names (user, src_ip, eventTime), each unique, over columns whose values aren't names like
-    /// it: a header the sniffer missed because every column is text (seen: user,name,department,site over people's
-    /// names, the header read as a record and the columns called col1, col2 ...).
+    /// it: a header the sniffer missed because every column is text (e.g. user,name,department,site over people's
+    /// names, otherwise the header read as a record and the columns called col1, col2 ...).
     ///
     /// @param rows Delimited rows.
     /// @return True if the first row names the columns.
@@ -1101,8 +1101,8 @@ public final class SampleProfiler {
             return false;
         }
         // A column whose every value is typed (a time, a number, an IP address) under a first cell that is a plain
-        // name: a header, whatever the other columns hold (seen: time,user,host,action over ISO times and words,
-        // the header read as a record, as only one column of four differed).
+        // name: a header, whatever the other columns hold (e.g. time,user,host,action over ISO times and words,
+        // otherwise the header read as a record, as only one column of four differs).
         for (int n = 0; n < first.size(); n++) {
             final List<String> values = new ArrayList<>();
             for (final List<String> row : body) {
@@ -1143,7 +1143,7 @@ public final class SampleProfiler {
         for (final String start : RECORD_STARTS) {
             final Pattern pattern = ToolText.re(start);
             final long begins = lines.stream().filter(line -> ToolText.match(pattern, line)).count();
-            // Few entries are enough where every other line continues one (seen: stack traces outnumbering the
+            // Few entries are enough where every other line continues one (e.g. stack traces outnumbering the
             // entries they belong to, a fifth of the lines no longer entries).
             if (begins >= 2 && begins < lines.size() && ToolText.match(pattern, lines.getFirst())
                 && (begins >= 0.2 * lines.size() || lines.stream()
@@ -1219,8 +1219,8 @@ public final class SampleProfiler {
     }
 
     /// A separator the CSV sniffer doesn't try: longer than one character (' ~ ', '||', ' :: ') or an unusual one
-    /// ('~', '^'), found the same number of times (two or more) on every line. Seen unknown text: '... ~ alice ~
-    /// LOGIN ~ OK ~ ...'.
+    /// ('~', '^'), found the same number of times (two or more) on every line, e.g. '... ~ alice ~ LOGIN ~ OK ~
+    /// ...'.
     ///
     /// @param lines The text's lines.
     /// @return The separator, or null.
@@ -1298,10 +1298,10 @@ public final class SampleProfiler {
     }
 
     // The key=value lines the inferred split (build_data_splitter's) wouldn't parse, though they hold a pair: text
-    // around the pairs it doesn't read (seen in lane 2b, 2026-12-02: a line holding `[Remote ip = 10.1.2.3]` matched
-    // nothing, and only build_data_splitter's dry run said so). Said early, with the lines; none where the split
-    // can't be run. Run over the lines up to UNPARSED_SCAN_CHARS (seen: 5,000 lines of 8,000 characters each took
-    // longer than the whole profile may), so a long sample's later lines are left to build_data_splitter.
+    // around the pairs it doesn't read (e.g. a line holding `[Remote ip = 10.1.2.3]` matches nothing, and otherwise
+    // only build_data_splitter's dry run says so). Said early, with the lines; none where the split can't be run. Run
+    // over the lines up to UNPARSED_SCAN_CHARS (5,000 lines of 8,000 characters each would take longer than the whole
+    // profile may), so a long sample's later lines are left to build_data_splitter.
     private static List<Map<String, Object>> unparsed(final List<String> lines,
                                                       final List<Map<String, Object>> already) {
         int chars = 0;
@@ -1437,9 +1437,8 @@ public final class SampleProfiler {
         return profile(sample, MAX_RECORDS);
     }
 
-    /// [#profile(String, int)] of a named text (a stream's part, say), a refusal saying which text it is of (seen
-    /// in user testing, 2026-11-30: "This starts as JSON but isn't valid JSON" over several streams' parts, naming
-    /// none).
+    /// [#profile(String, int)] of a named text (a stream's part, say), a refusal saying which text it is of (not
+    /// "This starts as JSON but isn't valid JSON" over several streams' parts, naming none).
     ///
     /// @param name       The text's name, e.g. `stream 7 part 2`.
     /// @param sample     The text.
@@ -1665,8 +1664,8 @@ public final class SampleProfiler {
             bad = new ArrayList<>();
             read--;
         }
-        // One object on the only line is a record too (seen in the many-feeds e2e, 2026-11-25: a dormant feed's only
-        // stream, one JSON line, profiled as delimited text).
+        // One object on the only line is a record too (otherwise a dormant feed's only stream, one JSON line, is
+        // profiled as delimited text).
         final boolean oneLine = lines.size() == 1 && jsonLines.size() == 1 && bad.isEmpty();
         if ((jsonLines.size() >= 2 || oneLine) && jsonLines.size() >= 0.8 * (read - bad.size())
             && jsonLines.size() >= 0.8 * read) {
@@ -1679,8 +1678,8 @@ public final class SampleProfiler {
                 // Only for Stroom's JSONParser: lines read by a Data Splitter are parsed by json-to-xml() instead.
                 JsonStringValues.addTo(found, jsonLines);
             } else {
-                // Seen on the local Stroom: a line cut short stopped the JSONParser with a fatal error, and every
-                // record after it in the stream was lost.
+                // A line cut short stops the JSONParser with a fatal error, and every record after it in the stream
+                // is lost.
                 found.putAll(jsonSetup("lines_with_bad"));
                 found.put("malformed_lines", bad.subList(0, Math.min(20, bad.size())));
                 found.put("note", bad.size() + " of the " + read + " lines read aren't JSON objects (first: line "
@@ -1743,8 +1742,8 @@ public final class SampleProfiler {
     }
 
     // CEF, syslog, CRI, records of several lines, key=value and mixed lines: formats read a line (or a few) a
-    // record. Each format is judged on records' first lines, a stack trace grouped with its entry first: seen,
-    // traces outnumbering their entries, so no format reached its share of the lines.
+    // record. Each format is judged on records' first lines, a stack trace grouped with its entry first: otherwise
+    // traces outnumbering their entries leave no format reaching its share of the lines.
     private static Map<String, Object> profileLines(final String text,
                                                     final List<String> lines,
                                                     final Map<String, Object> result,
@@ -1770,7 +1769,7 @@ public final class SampleProfiler {
                         .toList();
         if (firsts.isEmpty()) {
             // No whole line (a head of one record longer than the read): no line format, where every share of none
-            // was met (seen in testing, 2026-12-03: such a head called CEF with no record).
+            // was met (otherwise such a head is called CEF with no record).
             return null;
         }
         if (count(firsts, line -> ToolText.search(LEEF, line)) >= 0.8 * firsts.size()) {
@@ -1780,8 +1779,8 @@ public final class SampleProfiler {
                                         + "(1.0) (build_data_splitter infers it)"), grouped);
         }
         if (count(firsts, line -> ToolText.search(CEF, line)) >= 0.8 * firsts.size()) {
-            // CEF, alone or after a syslog header: seen read as key=value, its header fields taken for keys and its
-            // values cut at their first space.
+            // CEF, alone or after a syslog header: otherwise read as key=value, its header fields taken for keys and
+            // its values cut at their first space.
             return continued(with(result, "format", CEF_FORMAT, "records", firsts.size(), "examples", examples,
                     "suggested_parser", "Data Splitter for CEF: the header's fields, then the extension's key=value "
                                         + "pairs, whose values may hold spaces (build_data_splitter infers it; a "
@@ -1820,7 +1819,7 @@ public final class SampleProfiler {
                 .filter(line -> keyValues(line).size() >= 3)
                 .count() >= 0.8 * head.size() || ":".equals(SplitterDryRun.pairSeparator(head)));
         if (!pairsMostly) {
-            // No one format: two or more, each with its share of the records (asked for by the user: 10% each).
+            // No one format: two or more, each with its share of the records (10% each).
             final Map<String, Object> mixed = LineFormats.mixed(grouped == null
                     ? lines
                     : grouped.records(), grouped != null);
@@ -1926,7 +1925,7 @@ public final class SampleProfiler {
         return found;
     }
 
-    /// A line's pairs as the profile reads them (lane 2b, 2026-12-02: one pair reader): those [PairScanner] reads that
+    /// A line's pairs as the profile reads them (one pair reader): those [PairScanner] reads that
     /// a Data Splitter splits, `key=value` quoted or not, a key's first value kept, a single-quoted value's pairs
     /// (auditd's `msg='op=login res=success'`) in its place, a double-quoted one whole; each key and value trimmed as
     /// Data Splitter writes it ([SplitterDryRun#asWritten(String)]). `key = value`, `key: value`,

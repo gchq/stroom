@@ -70,8 +70,8 @@ class TestGanttChartTool {
                                       + "\"time_zone\":\"Europe/London\"}");
         final String result = drawn.text();
 
-        // Chat 197: the model retyped a 46,000-character block; it is given a marker of it instead, the block kept
-        // with the result for the chat to draw where the marker is put.
+        // Rather than the model retyping a 46,000-character block, it is given a marker of it, the block kept with the
+        // result for the chat to draw where the marker is put.
         assertThat(drawn.charts()).hasSize(1);
         final Map.Entry<String, String> chart = drawn.charts().entrySet().iterator().next();
         assertThat(chart.getKey()).matches("[0-9a-f]{" + GanttChartTool.CHART_ID_LENGTH + "}");
@@ -91,8 +91,8 @@ class TestGanttChartTool {
                             Word :2026-11-23 10:00:00, 2026-11-23 10:21:00
                         """);
         assertThat(result)
-                // A row with no end, still open: drawn to the end of the data's time (Word's end), tagged active
-                // (decided by the user 2026-11-27, as the dashboard's chart draws it).
+                // A row with no end, still open: drawn to the end of the data's time (Word's end), tagged active (as
+                // the dashboard's chart draws it).
                 .contains("- Drew 1 row(s) with no end in End to the end of the data's time, marked active (still "
                           + "open).")
                 .contains("3 bar(s) and 0 marker(s) in 2 section(s), from 6 row(s) of " + TABLE
@@ -113,7 +113,7 @@ class TestGanttChartTool {
 
     @Test
     void laneNoneDrawsEveryRowInOneLaneWithNoDaySections() {
-        // Chat 197 (2026-11-29): "a continuous timeline with a single lane".
+        // Asked for "a continuous timeline with a single lane".
         files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/days.csv"), """
                 Start,End,Application
                 2026-11-23T09:00:00.000Z,2026-11-23T09:30:00.000Z,Chrome
@@ -292,8 +292,8 @@ class TestGanttChartTool {
 
     @Test
     void aPeriodsEventsDuringItAreWrittenForTheChatToCountAndList() {
-        // Decided by the user 2026-11-29: a period (a VPN connect to its disconnect) is made of its two events, and
-        // its tooltip counts the events during it, as its events table lists them.
+        // A period (a VPN connect to its disconnect) is made of its two events, and its tooltip counts the events
+        // during it, as its events table lists them.
         files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/spans.csv"), """
                 span,start,end,label,lane,events,start_detail,end_detail,events_during
                 pr1,2026-11-23T09:00:00Z,2026-11-23T17:00:00Z,Remote session,ns-gw01,2,Connect,Disconnect,193
@@ -314,8 +314,8 @@ class TestGanttChartTool {
 
     @Test
     void aLevelsTablesThemeLabelIsEachRowsSeriesAndATableWithoutLevelsHasNone() {
-        // Decided by the user 2026-11-29: a theme's pieces, each labelled by its own children, are one label and
-        // colour, the theme's (its theme_label); a table without levels (spans.csv has a theme_label too) as before.
+        // A theme's pieces, each labelled by its own children, are one label and colour, the theme's (its theme_label);
+        // a table without levels (spans.csv has a theme_label too) as before.
         files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/levels.csv"), """
                 id,level,parent,theme,theme_label,start,end,bar_label,lane
                 a1,1,,a1,Browse and build +3,2026-11-23T09:00:00Z,2026-11-23T10:00:00Z,Build agent,ws-01
@@ -344,8 +344,8 @@ class TestGanttChartTool {
 
     @Test
     void aLevelsTablesActionIsEachRowsActionAndATableWithoutLevelsHasNone() {
-        // Decided by the user 2026-11-29: the chat's "By action" colours, from the timeline's levels table; the spans
-        // table's own action column (a pair's types) isn't a level's, so it is drawn as before.
+        // The chat's "By action" colours, from the timeline's levels table; the spans table's own action column (a
+        // pair's types) isn't a level's, so it is drawn as before.
         files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/levels.csv"), """
                 id,level,parent,start,end,bar_label,lane,action
                 a1,1,,2026-11-23T09:00:00Z,2026-11-23T10:00:00Z,Browse,ws-01,View
@@ -376,8 +376,8 @@ class TestGanttChartTool {
 
     @Test
     void aBarsWholeNameIsWrittenOnlyWhereItsNameWasCutAndCutFromTheMiddleToTheLongest() {
-        // Decided by the user 2026-11-29: the chat's pinned tooltip and its copy button show a bar's whole name,
-        // at most 100 characters, cut from the middle past that.
+        // The chat's pinned tooltip and its copy button show a bar's whole name, at most 100 characters, cut from the
+        // middle past that.
         final String cut = "Execute/Terminate C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE";
         final String long1 = "View " + "a".repeat(100) + " end";
         files.workspace().writeTabFile(CHAT, WorkspacePath.parse("/outputs/levels.csv"), "id,level,parent,start,end,"

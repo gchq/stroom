@@ -106,17 +106,16 @@ public final class MappingFacts {
         return Collections.unmodifiableMap(prefixes);
     }
 
-    /// Why a field name that is a function call isn't one. Seen (Gemma 4 31B): every field given as
-    /// `extract(EventData/Data, 'Action: \[([^\]]+)\]')`, written into the XSLT as XPath; each step failed to
-    /// compile ("Cannot find a 2-argument function named extract()") until the agent gave up.
+    /// Why a field name that is a function call isn't one. A model may give every field as `extract(EventData/Data,
+    /// 'Action: \[([^\]]+)\]')`, written into the XSLT as XPath; each step then fails to compile ("Cannot find a
+    /// 2-argument function named extract()") until the agent gives up.
     ///
     /// A name that is a word and one bare word in parentheses, with nothing after, whose first word is no function
-    /// XPath has, is a field's name, not a call: the W3C extended log format names its header fields so
-    /// (`cs(Referer)`, `rs(Content-Type)`), and Data Splitter writes them as they are. Seen in the agent eval (case
-    /// 39, 2026-12-06): the draft's own mapping refused them, and the agent wrote the mapping by hand. A standard
-    /// function (`lower-case(user)`), a kind test, a constructor, a text function, a prefixed call or one with
-    /// anything more in it is still a call. A name so written that no sample record has (a made-up `lower(x)`) is
-    /// refused by the sample check instead ([#namedLikeCall(String)]).
+    /// XPath has, is a field's name, not a call: the W3C extended log format names its header fields so (`cs(Referer)`,
+    /// `rs(Content-Type)`), and Data Splitter writes them as they are. Otherwise the draft's own mapping refuses them,
+    /// and the agent writes the mapping by hand. A standard function (`lower-case(user)`), a kind test, a constructor,
+    /// a text function, a prefixed call or one with anything more in it is still a call. A name so written that no
+    /// sample record has (a made-up `lower(x)`) is refused by the sample check instead ([#namedLikeCall(String)]).
     ///
     /// @param name A field name.
     /// @return Why it is no field, or null if it is not a call.
@@ -216,8 +215,8 @@ public final class MappingFacts {
             if (entry.fillTemplate() != null) {
                 names.add(entry.fillTemplate().valuesField());
             }
-            // The list a pair or a change reads (2026-11-23, chat 188: lists read by pairs said to be read by
-            // nothing, their xpaths naming the list's keys one by one).
+            // The list a pair or a change reads (otherwise lists read by pairs are said to be read by nothing, their
+            // xpaths naming the list's keys one by one).
             if (entry.pair() != null) {
                 names.add(entry.pair().list());
             }
@@ -244,8 +243,8 @@ public final class MappingFacts {
         mapping.extract().forEach(extraction -> xpaths.add(extraction.xpath()));
         xpaths.add(mapping.forEach());
         // $name too: not a working read (the generator declares no such variable, see variable_reads), but what was
-        // meant; seen, "extract names ['kv'], which nothing reads" the only word on an xpath of $kv that failed every
-        // record.
+        // meant; otherwise "extract names ['kv'], which nothing reads" is the only word on an xpath of $kv that failed
+        // every record.
         final Pattern read = Pattern.compile("['\"]" + Pattern.quote(name) + "['\"]|\\$" + Pattern.quote(name)
                                              + "(?![\\w.-])", Pattern.UNICODE_CHARACTER_CLASS);
         return xpaths.stream().anyMatch(xpath -> xpath != null && !xpath.isEmpty() && read.matcher(xpath).find());
@@ -400,12 +399,12 @@ public final class MappingFacts {
         return String.join("/", steps);
     }
 
-    /// Whether an entry may lose the value it reads on the way to the element, so the field's Data copy is no copy
-    /// and is kept beside it: a transform, or a map (several values to one, a default for the values it doesn't name,
-    /// or with no default, no element for them: e.g. allow/deny to Permitted true/false, a reset left with none).
-    /// Decided by the user 2026-11-27, in a mapping change, the catalogue's placements and the written-twice warnings
-    /// alike: a time format, a lookup, a dictionary or a default alone gives the field's value in the element's
-    /// terms, and takes its Data copy's place, as an entry written as it is does.
+    /// Whether an entry may lose the value it reads on the way to the element, so the field's Data copy is no copy and
+    /// is kept beside it: a transform, or a map (several values to one, a default for the values it doesn't name, or
+    /// with no default, no element for them: e.g. allow/deny to Permitted true/false, a reset left with none). In a
+    /// mapping change, the catalogue's placements and the written-twice warnings alike: a time format, a lookup, a
+    /// dictionary or a default alone gives the field's value in the element's terms, and takes its Data copy's place,
+    /// as an entry written as it is does.
     ///
     /// @param entry A translation mapping's fields entry (or a catalogue placement), as JSON-like values.
     /// @return True if the element doesn't keep the value whole.
@@ -485,8 +484,8 @@ public final class MappingFacts {
         return Map.copyOf(out);
     }
 
-    /// The innermost held field a field is read through, of either kind (decided by the user 2026-12-01: held values
-    /// read to a fixed point, JSON in XML in JSON...): the longer of the json_fields and xml_fields it is below.
+    /// The innermost held field a field is read through, of either kind (held values read to a fixed point, JSON in XML
+    /// in JSON...): the longer of the json_fields and xml_fields it is below.
     ///
     /// @param jsonFields The mapping's json_fields.
     /// @param xmlFields  The mapping's xml_fields.
@@ -505,8 +504,8 @@ public final class MappingFacts {
                 : new HeldField(json, false);
     }
 
-    /// What a field of a mapping is (the registry of a record's fields: a lane of 2026-12-01 reads list and pair
-    /// shapes per kind from it).
+    /// What a field of a mapping is (the registry of a record's fields, from which list and pair shapes are read per
+    /// kind).
     ///
     /// @param mapping   The mapping.
     /// @param fieldName A field's name.
@@ -591,7 +590,7 @@ public final class MappingFacts {
     public static String patternProblem(final String pattern) {
         final String epoch = epochName(pattern);
         if (epoch != null) {
-            // Seen: 'epoch seconds' told to quote its letters, "ep'o'ch sec'o'nds", which isn't a time at all.
+            // Otherwise 'epoch seconds' is told to quote its letters, "ep'o'ch sec'o'nds", which isn't a time at all.
             return "time_format " + ToolText.repr(pattern) + " describes an epoch time: write it as " + epoch
                    + " (epoch_s, epoch_ms, epoch_us or epoch_ns for seconds, milli-, micro- or nanoseconds; "
                    + "windows_filetime for Windows FILETIME)";
@@ -638,9 +637,8 @@ public final class MappingFacts {
     }
 
     /// @param mapping A mapping.
-    /// @return The namespace the XSLT reads its input in. XML fragments that declare none take the wrapper's
-    /// default, records:2 (seen: fragments read with no namespace selected nothing, and every record came out
-    /// empty).
+    /// @return The namespace the XSLT reads its input in. XML fragments that declare none take the wrapper's default,
+    /// records:2 (fragments read with no namespace select nothing, and every record comes out empty).
     public static String inputNamespace(final TranslationMapping mapping) {
         return switch (mapping.input()) {
             case "xml_fragments" -> mapping.xmlNamespace().isEmpty()

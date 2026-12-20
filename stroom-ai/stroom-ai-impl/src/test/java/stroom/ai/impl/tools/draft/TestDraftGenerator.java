@@ -27,9 +27,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// The draft's EventSource/Generator (decided by the user 2026-12-02, from the schema: the application, service or OS
-// entity that generated the event, a namespace for its type ids, which may differ per record): a field named as one
-// whose values read as such names, never a component inside an application; otherwise a constant.
+// The draft's EventSource/Generator (from the schema: the application, service or OS entity that generated the event,
+// a namespace for its type ids, which may differ per record): a field named as one whose values read as such names,
+// never a component inside an application; otherwise a constant.
 class TestDraftGenerator extends DraftFixtures {
 
     private static final String GENERATOR = "EventSource/Generator";
@@ -161,8 +161,8 @@ class TestDraftGenerator extends DraftFixtures {
         assertThat(notes(draft)).anyMatch(note -> note.startsWith("'logger' would be " + GENERATOR + " by its name")
                                                   && note.contains("classes' paths")
                                                   && note.endsWith(DraftMapping.COMPONENT_HOME));
-        // Decided by the user 2026-12-06: the note says where a component's name belongs; the agent places it
-        // there, and the draft's own default stays Data of the action element.
+        // The note says where a component's name belongs; the agent places it there, and the draft's own default stays
+        // Data of the action element.
         assertThat(DraftMapping.COMPONENT_HOME).contains("EventSource/System/Data", "EventSource/Device/Data");
         assertThat(rules(draft).values()).allSatisfy(rule -> assertThat(dataNames(rule)).contains("logger"));
 

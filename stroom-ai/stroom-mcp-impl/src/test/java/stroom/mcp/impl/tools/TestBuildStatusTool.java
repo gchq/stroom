@@ -34,7 +34,7 @@ class TestBuildStatusTool {
 
     @Test
     void aBuildOfSeveralFeedsGivesEachFeedsStreamsAndDates() {
-        // Decided by the user (2026-11-25): a dormant feed is included like the others, its volume stated.
+        // A dormant feed is included like the others, its volume stated.
         final FakeBuildFacts facts = new FakeBuildFacts();
         facts.sources = List.of("ACME-A", "ACME-OLD");
         final BuildWorld world = new BuildWorld();
@@ -61,8 +61,8 @@ class TestBuildStatusTool {
 
     @Test
     void aBuildThatIsntThereIsRefusedNamingTheUsersBuilds() {
-        // Chat 195: build_status for a name the workspace has no build of gave an empty plan, "step 1 of 16, create
-        // the feed", as if a new build.
+        // build_status for a name the workspace has no build of must not give an empty plan, "step 1 of 16, create the
+        // feed", as if a new build.
         final BuildWorld world = new BuildWorld();
         world.guard().buildFolder("endpoint-logs-v1.0");
         final BuildPlan plan = new BuildPlan(new FakeBuildFacts(), world.guard(),
@@ -90,9 +90,8 @@ class TestBuildStatusTool {
 
     @Test
     void aNewEventsVersionsFollowOnPipelinesArePointedAtReviewCoverageBeforePromotion() {
-        // Decided by the user (2026-11-17): promotion gives the pipelines reading the predecessor's Events filters
-        // reading the new version's, so they are reviewed against its Events first (it can't process production
-        // streams: changed_pipeline_uuid steps it).
+        // Promotion gives the pipelines reading the predecessor's Events filters reading the new version's, so they are
+        // reviewed against its Events first (it can't process production streams: changed_pipeline_uuid steps it).
         final ProcessorFilters filters = Mockito.mock(ProcessorFilters.class);
         Mockito.when(filters.followOnPipelines("ev1", Set.of())).thenReturn(List.of(
                 Map.of("uuid", "cef", "name", "ACME-CEF", "filters", List.of(5)),

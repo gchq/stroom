@@ -208,10 +208,9 @@ class IndexFields {
         return typed;
     }
 
-    /// Of these fields, those no search finds, with why: a Lucene field not indexed, one Stroom lists as not
-    /// queryable, or one the template agreed with the pipeline doesn't index (index: false, or under an object
-    /// with enabled: false). Asked about by the user: a check on such a field finds nothing, as if documents were
-    /// missing.
+    /// Of these fields, those no search finds, with why: a Lucene field not indexed, one Stroom lists as not queryable,
+    /// or one the template agreed with the pipeline doesn't index (index: false, or under an object with enabled:
+    /// false). A check on such a field finds nothing, as if documents were missing, so the why is given.
     ///
     /// @param ref          The index doc.
     /// @param names        The fields searched.
@@ -242,11 +241,10 @@ class IndexFields {
         return out;
     }
 
-    /// The fields each pipeline writes that Stroom doesn't list for the index, of those expected, after looking
-    /// again a few times: a field just indexed can take Stroom a moment to list. Seen in production: the
-    /// documentation of an index came out without a field the pipeline writes, though its data was indexed and
-    /// refreshed, and nothing said so; a minute later Stroom listed it (asked for by the user: an error, not
-    /// silence).
+    /// The fields each pipeline writes that Stroom doesn't list for the index, of those expected, after looking again a
+    /// few times: a field just indexed can take Stroom a moment to list. Otherwise the documentation of an index can
+    /// come out without a field the pipeline writes, though its data was indexed and refreshed, and nothing says so; a
+    /// minute later Stroom lists it. A field still missing is an error, not silence.
     ///
     /// @param ref      The index doc.
     /// @param expected The fields each pipeline writes, by pipeline.
@@ -312,10 +310,10 @@ class IndexFields {
         return notInIndex(ref, expected);
     }
 
-    /// Refuses table columns Stroom doesn't list for the index: a column on one is empty in every row. Seen in Ask
-    /// Stroom AI: EventSource.User.Id, the Events path, was offered and chosen in place of user.name, the field the
-    /// plan indexed it as; the dashboard was saved and verification passed with that column empty. A path the
-    /// pipeline's plan indexes is answered with the field it became.
+    /// Refuses table columns Stroom doesn't list for the index: a column on one is empty in every row. For example,
+    /// EventSource.User.Id, the Events path, chosen in place of user.name, the field the plan indexed it as, would let
+    /// the dashboard be saved and verification pass with that column empty. A path the pipeline's plan indexes is
+    /// answered with the field it became.
     ///
     /// @param ref          The index doc.
     /// @param columns      The columns.

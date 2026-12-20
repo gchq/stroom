@@ -31,8 +31,8 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Every kind of entry and condition fed no value, one, and several: from a field the record holds twice, an xpath
-/// selecting both, and an xpath splitting a delimited text (seen in testing: a `tokenize()` group list with
-/// `repeat` failed every record holding two groups, as its guard had no effective boolean value). An entry without
+/// selecting both, and an xpath splitting a delimited text (e.g. a `tokenize()` group list with `repeat` would fail
+/// every record holding two groups if its guard had no effective boolean value). An entry without
 /// `repeat` writes the first value with text; one with `repeat` writes each; a condition holds when any value
 /// passes. Each XSLT is run with Saxon and its Events validated.
 class TestXsltGeneratorMultiValues extends XsltRuns {

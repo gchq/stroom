@@ -276,10 +276,10 @@ public final class GanttCharts {
 
     /// @param text A row's label from the data, or null.
     /// @return Its whole name as a `%% name` comment holds it, where its task's name ([#taskName]) was cut short
-    /// (decided by the user 2026-11-29: the chat's pinned tooltip and its copy button show it): Mermaid's syntax
-    /// characters ([MermaidGanttParser#SYNTAX_CHARACTERS]) and line breaks taken out, its spaces collapsed (`:` and
-    /// `,` kept, which a comment may hold), and cut from the middle to [MermaidGanttParser#MAX_NAME_CHARS]; empty
-    /// where its name wasn't cut.
+    /// (the chat's pinned tooltip and its copy button show it): Mermaid's syntax characters
+    /// ([MermaidGanttParser#SYNTAX_CHARACTERS]) and line breaks taken out, its spaces collapsed (`:` and `,` kept,
+    /// which a comment may hold), and cut from the middle to [MermaidGanttParser#MAX_NAME_CHARS]; empty where its name
+    /// wasn't cut.
     static String fullName(final String text) {
         if (flat(text).length() <= MAX_LABEL_CHARS) {
             return "";
@@ -300,10 +300,9 @@ public final class GanttCharts {
                 : "t" + id;
     }
 
-    /// The ids the chart gives a table's rows, as the chat sends them back (e.g. a bar's events, found in the
-    /// invariants audit of 2026-11-30: a run's event `73369:9` is drawn as `t73369_9`, and its events dialog had
-    /// looked for that id in the table): each as [#taskId] writes it, a second row of one numbered after it
-    /// (`_2`), in the rows' order.
+    /// The ids the chart gives a table's rows, as the chat sends them back (e.g. a bar's events: a run's event
+    /// `73369:9` is drawn as `t73369_9`, and its events dialog looks for that id in the table): each as [#taskId]
+    /// writes it, a second row of one numbered after it (`_2`), in the rows' order.
     ///
     /// @param ids The rows' ids, in the table's order; null or blank for a row without one.
     /// @return The chart's id of each, in the same order; null for a row without one.
@@ -338,12 +337,12 @@ public final class GanttCharts {
     }
 
     // The rows as items, each label past the top ones as Other. Labels of bars are kept by the most time (bars'
-    // lengths), then the most rows, then by name, so the same rows always keep the same labels; labels only of
-    // markers (e.g. a file copied), which have no time, by the most rows, then by name, up to half the labels kept
-    // where there are bars too, so a chart of long sessions keeps its markers' labels. A label is kept, and
-    // coloured, by its series (MermaidGantt.withoutCount): labels differing only in their counts of events are one,
-    // each bar still shown with its own count; rows naming a series (a theme's pieces, each labelled by its own
-    // children) are kept, and coloured, by it instead, as one label (decided by the user 2026-11-29).
+    // lengths), then the most rows, then by name, so the same rows always keep the same labels; labels only of markers
+    // (e.g. a file copied), which have no time, by the most rows, then by name, up to half the labels kept where there
+    // are bars too, so a chart of long sessions keeps its markers' labels. A label is kept, and coloured, by its series
+    // (MermaidGantt.withoutCount): labels differing only in their counts of events are one, each bar still shown with
+    // its own count; rows naming a series (a theme's pieces, each labelled by its own children) are kept, and coloured,
+    // by it instead, as one label.
     private static List<Item> labelled(final List<Row> rows, final Options options, final List<String> folded) {
         final Map<String, long[]> totals = new HashMap<>();
         for (final Row row : rows.stream().filter(row -> row.level() <= 1).toList()) {
@@ -457,8 +456,8 @@ public final class GanttCharts {
                 lastMarker = item;
             } else if (lastBar >= 0 && kept.get(lastBar).label().equals(item.label()) && !OTHER.equals(item.label())
                        && item.start() - kept.get(lastBar).end() <= gap) {
-                // (Bars shown as Other are of different labels: each keeps its own time, so a lane's day isn't one
-                // grey bar; the headless checks of 2026-11-29.)
+                // (Bars shown as Other are of different labels: each keeps its own time, so a lane's day isn't one grey
+                // bar.)
                 final Item before = kept.get(lastBar);
                 // What either said of itself is no longer true of the two together.
                 kept.set(lastBar, (item.end() > before.end()
@@ -482,11 +481,11 @@ public final class GanttCharts {
         return result;
     }
 
-    // At most MAX_BARS. A chart with levels loses its deepest level first, bars and markers alike (its markers, of
-    // no length, and then its shortest bars), and a shallower level only once the deeper are gone, so it is never
-    // left with markers of a level whose parents were all left out (a 10-day chat lost all its tasks while 41
-    // activity markers stayed: the headless round of 2026-11-30); each level left out is said, by the name the
-    // chat's Detail drop-down gave it. A chart without levels loses its shortest bars first, then its latest markers.
+    // At most MAX_BARS. A chart with levels loses its deepest level first, bars and markers alike (its markers, of no
+    // length, and then its shortest bars), and a shallower level only once the deeper are gone, so it is never left
+    // with markers of a level whose parents were all left out (otherwise a 10-day chart can lose all its tasks while 41
+    // activity markers stay); each level left out is said, by the name the chat's Detail drop-down gave it. A chart
+    // without levels loses its shortest bars first, then its latest markers.
     private static void capped(final Map<String, List<Item>> bySection, final List<String> folded) {
         final List<Item> all = bySection.values().stream().flatMap(List::stream).toList();
         int over = all.size() - MAX_BARS;
@@ -662,7 +661,7 @@ public final class GanttCharts {
                 if (withOffsets) {
                     // A bar's two offsets order its times wherever its end reads earlier on the clock than its start,
                     // or the same (02:45 or 02:30 before the clocks go back to 02:30 after), so it reads back as the
-                    // bar it is (decided by the user 2026-11-30); a marker's time's alone.
+                    // bar it is; a marker's time's alone.
                     sb.append(INDENT).append("%% offset ").append(offsets(start, item.isMarker()
                             ? start
                             : end, options)).append('\n');
@@ -672,9 +671,9 @@ public final class GanttCharts {
         return sb.toString();
     }
 
-    // True where the chart's zone has more than one offset over it: a change of clocks in the range its title says,
-    // or among its tasks' times. Each task then carries its own offsets (`%% offset`, decided by the user
-    // 2026-11-30), as a wall-clock time alone doesn't say which; a chart of one offset says it once, in its title.
+    // True where the chart's zone has more than one offset over it: a change of clocks in the range its title says, or
+    // among its tasks' times. Each task then carries its own offsets (`%% offset`), as a wall-clock time alone doesn't
+    // say which; a chart of one offset says it once, in its title.
     private static boolean changesOffset(final Map<String, List<Item>> bySection, final Options options) {
         final ZoneId zone = options.zone().zone();
         if (zone.getRules().isFixedOffset()) {
@@ -761,8 +760,8 @@ public final class GanttCharts {
         return (text + " | " + events + " | " + start + " | " + end + active).strip();
     }
 
-    // The range of time the chart is of, and its zone as an offset (asked for by the user 2026-11-29, in place of
-    // "times in <zone>"), e.g. `2026-10-23 00:00 – 2026-10-31 00:00 (UTC)`: the options' range, else its rows'.
+    // The range of time the chart is of, and its zone as an offset (in place of "times in <zone>"), e.g. `2026-10-23
+    // 00:00 – 2026-10-31 00:00 (UTC)`: the options' range, else its rows'.
     private static String range(final Map<String, List<Item>> bySection, final Options options) {
         final long[] range = rangeOf(bySection, options);
         // Not cleaned: made here of digits, dashes, colons, brackets and the zone's offset, none Mermaid's syntax in a
@@ -858,8 +857,8 @@ public final class GanttCharts {
     /// @param id         Its id, for its children to name as their parent, or null.
     /// @param parent     The id of its parent, one level broader, or null.
     /// @param open       True for a row with no end at all (an empty end: a session still open), drawn to the end
-    ///                   of the data's time and tagged `active` (decided by the user 2026-11-27, as the dashboard's
-    ///                   chart draws it).
+    ///                   of the data's time and tagged `active` (as the dashboard's chart
+    ///                   draws it).
     /// @param about      What more the row says of itself (its description or how it was made, how many events it
     ///                   holds, what its start and end events were of), or null for nothing.
     /// @param kind       What kind of span a row of a level is (e.g. `theme`), written with its level for the chat

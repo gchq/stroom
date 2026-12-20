@@ -35,10 +35,9 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Every tool that outlines a result too large to give whole never cuts the parts its own instructions (hint, next,
-/// notes) tell the agent to act on (decided by the user 2026-12-17; seen in chat 236: a draft's note asked the agent
-/// to match each header of meta_headers, which the outline cut to 3 of 7, so 4 were never matched or asked). Checked
-/// for a client over /mcp ([LargeResults#WHOLE_RESULT_CHARS]) and for Stroom AI's chat
-/// ([LargeResults#CHAT_OUTLINE_CHARS]).
+/// notes) tell the agent to act on: a draft's note asking the agent to match each header of meta_headers, cut by the
+/// outline to 3 of 7, would leave 4 never matched or asked. Checked for a client over /mcp
+/// ([LargeResults#WHOLE_RESULT_CHARS]) and for Stroom AI's chat ([LargeResults#CHAT_OUTLINE_CHARS]).
 class TestOutlinesKeepWhatTheAgentActsOn {
 
     private static final ToolCaller CLIENT = new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "claude-code");
@@ -103,8 +102,8 @@ class TestOutlinesKeepWhatTheAgentActsOn {
         assertThat(result.get(ACT_ON)).as(tool.name()).isNotEqualTo(before.get(ACT_ON));
     }
 
-    // A result of the tool's shape past both limits by a filler list no instruction names, and the part to act on,
-    // 7 headers as in chat 236, named by the given instruction.
+    // A result of the tool's shape past both limits by a filler list no instruction names, and the part to act on, 7
+    // headers named by the given instruction.
     private static Map<String, Object> tooLarge(final Tool tool, final String instruction, final Object said) {
         final Map<String, Object> result = new LinkedHashMap<>();
         if (DraftTranslationMappingTool.NAME.equals(tool.name())) {

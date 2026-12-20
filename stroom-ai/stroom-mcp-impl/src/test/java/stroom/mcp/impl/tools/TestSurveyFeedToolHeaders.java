@@ -49,12 +49,12 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// survey_feed's source type field candidates read from the parts' headers (decided by the user 2026-12-18: a feed
-/// may take several kinds of log, each in its own format, told apart only by a part's header): a header is offered
-/// beside the records' own fields only where format-backed, each of its values' parts in one record format and the
-/// formats differing between values. A collector's header, each of whose values carries every format, is not; nor is
-/// one constant over the parts, or each a part's own. A `meta:` field the agent gives before the user was asked is
-/// only suggested in the form, never taken as theirs.
+/// survey_feed's source type field candidates read from the parts' headers (a feed may take several kinds of log, each
+/// in its own format, told apart only by a part's header): a header is offered beside the records' own fields only
+/// where format-backed, each of its values' parts in one record format and the formats differing between values. A
+/// collector's header, each of whose values carries every format, is not; nor is one constant over the parts, or each a
+/// part's own. A `meta:` field the agent gives before the user was asked is only suggested in the form, never taken as
+/// theirs.
 class TestSurveyFeedToolHeaders {
 
     private static final long STREAM = 9L;

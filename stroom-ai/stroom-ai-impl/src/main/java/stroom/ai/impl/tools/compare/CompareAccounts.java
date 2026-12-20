@@ -39,14 +39,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// A person's other accounts in `compare_activity` (item 11 of the framework, decided by the user 2026-11-27), where
-/// a source is read by logon id: from aggregates only, never the events, so the accounts looked for are those an
-/// `## Accounts` rule shapes from the person's own (`{user}` the account without its domain, in its written form),
-/// those a `linked:` line names, and those linked in the chat (the user's word, or a timeline's evidence:
-/// [stroom.ai.impl.tools.accounts.AccountLinksKept]). One aggregate a source counts each one's events; each is
-/// decided as a timeline decides it ([AccountLinking]), and each linked one is compared against its own baseline, its
-/// findings under the person naming the account. A name match alone is never looked for here: a timeline confirms one
-/// by its behaviour.
+/// A person's other accounts in `compare_activity`, where a source is read by logon id: from
+/// aggregates only, never the events, so the accounts looked for are those an `## Accounts` rule shapes from the
+/// person's own (`{user}` the account without its domain, in its written form), those a `linked:` line names, and those
+/// linked in the chat (the user's word, or a timeline's evidence: [stroom.ai.impl.tools.accounts.AccountLinksKept]).
+/// One aggregate a source counts each one's events; each is decided as a timeline decides it ([AccountLinking]), and
+/// each linked one is compared against its own baseline, its findings under the person naming the account. A name match
+/// alone is never looked for here: a timeline confirms one by its behaviour.
 final class CompareAccounts {
 
     /// The most linked accounts compared a source.

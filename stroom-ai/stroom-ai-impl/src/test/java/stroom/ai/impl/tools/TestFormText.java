@@ -20,8 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Forms' bullets in sentence case (the user, 2026-11-24): seen across chats, "- build: …", "- pipeline: …",
-/// "- event types: …" in lower case.
+/// Forms' bullets in sentence case, never "- build: …", "- pipeline: …", "- event types: …" in lower case.
 class TestFormText {
 
     @Test

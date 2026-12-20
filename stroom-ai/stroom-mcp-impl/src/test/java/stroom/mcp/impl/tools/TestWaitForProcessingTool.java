@@ -70,7 +70,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 
-/// wait_for_processing: each case was seen in testing, as its comment says.
+/// wait_for_processing: each case's comment says what goes wrong without the behaviour it tests.
 class TestWaitForProcessingTool {
 
     // The details shown first, over /mcp, before their forms ([#agreeing]).
@@ -124,8 +124,8 @@ class TestWaitForProcessingTool {
 
     @Test
     void theCodeThatMadeTheOutputIsNoted() {
-        // Seen (Azure onboarding): Events made without a processing call recording the code were dated by its latest
-        // save, so an identical re-save made them old. The newest output found is noted (EventsFreshness#noteMade).
+        // Events made without a processing call recording the code were dated by its latest save, so an identical
+        // re-save made them old. The newest output found is noted (EventsFreshness#noteMade).
         inBuildSteppedClean();
         filters = List.of(filter(9, true));
         filterTasks = List.of(task(TaskStatus.COMPLETE, null));
@@ -163,8 +163,8 @@ class TestWaitForProcessingTool {
 
     @Test
     void withNoEventsToShowTheWaitIsForTheStreamsOwnTask() {
-        // Seen in e2e: a promoted indexing pipeline's earlier tasks were all complete before its filter made one for
-        // the new stream, and the gate passed with nothing indexed.
+        // A promoted indexing pipeline's earlier tasks were all complete before its filter made one for the new stream,
+        // and the gate passed with nothing indexed.
         inBuildSteppedClean();
         filters = List.of(filter(9, true));
         filterTasks = List.of(task(TaskStatus.COMPLETE, 4L));
@@ -192,8 +192,8 @@ class TestWaitForProcessingTool {
     @ParameterizedTest
     @ValueSource(strings = {"StandardKafkaProducer", "ElasticIndexingFilter"})
     void aPipelineThatWritesNoStreamIsDoneWhenItsTaskEnds(final String type) {
-        // Seen in Stroom: an Events pipeline that writes only on error, and an indexing pipeline, each waited out
-        // two timeouts at "0 of 3 streams have output; tasks: 6 complete".
+        // An Events pipeline that writes only on error, and an indexing pipeline, each waited out two timeouts at "0 of
+        // 3 streams have output; tasks: 6 complete".
         inBuildSteppedClean();
         elements("xsltFilter", "XSLTFilter", "out", type);
         endedTask();
@@ -211,8 +211,8 @@ class TestWaitForProcessingTool {
 
     @Test
     void anOutputStillBeingWrittenIsWaitedFor() {
-        // Seen in Stroom: "finished" with a 100,000-event stream still being written, so it couldn't be read, and
-        // its Error stream not yet made.
+        // "finished" with a 100,000-event stream still being written, so it couldn't be read, and its Error stream not
+        // yet made.
         inBuildSteppedClean();
         filters = List.of(filter(9, true));
         selectable(5);
@@ -256,7 +256,7 @@ class TestWaitForProcessingTool {
 
     @Test
     void warningsBesideTheOutputAreGivenToLookInto() {
-        // Seen in Stroom: a warning that characters not valid in XML were removed went unread, the gate passing.
+        // A warning that characters not valid in XML were removed went unread, the gate passing.
         inBuildSteppedClean();
         endedTask();
         children.put(5L, List.of(output(20, "Events", 9), output(21, "Error", 9)));
@@ -278,8 +278,8 @@ class TestWaitForProcessingTool {
 
     @Test
     void aKindOfWarningIsGivenOnceForEveryStreamItWasWrittenFor() {
-        // Seen: a lookup miss of a site's decoration XSLT, about a thousand a stream, listed once for each stream; the
-        // XSLT inherited from the pipeline's template, not the build's, yet taken for the translation's.
+        // A lookup miss of a site's decoration XSLT, about a thousand a stream, listed once for each stream; the XSLT
+        // inherited from the pipeline's template, not the build's, yet taken for the translation's.
         world.inBuild(BUILD, PipelineDoc.TYPE, P1.getName(), P1.getUuid());
         world.inBuild(BUILD, XsltDoc.TYPE, "Acme-Translation", "x1");
         world.add(XsltDoc.TYPE, "Site-Decoration", world.folder("System/Shared").uuid, "x9");
@@ -335,7 +335,7 @@ class TestWaitForProcessingTool {
         assertThat(asked).hasSize(1);
         assertThat(asked.getFirst()).startsWith("Accept 1 kind(s) of warning or error as expected for build "
                                                 + "'acme-v1', so later reports leave them out");
-        // Its details shown first, over /mcp too (decided by the user 2026-12-17).
+        // Its details shown first, over /mcp too.
         assertThat(shownFirst).singleElement().asString()
                 .contains("decorationFilter: Lookup - Key not found (map 'Logins', key 'system') -- service "
                           + "accounts have no HR record");
@@ -421,8 +421,8 @@ class TestWaitForProcessingTool {
 
     @Test
     void waitFailsWhileTheCurrentCodeHasNotSteppedClean() {
-        // Seen: a filter made after a clean step went on processing once the XSLT was replaced by one that never
-        // stepped clean (Unknown nobody agreed to), and the agent documented and indexed its output.
+        // A filter made after a clean step went on processing once the XSLT was replaced by one that never stepped
+        // clean (Unknown nobody agreed to), and the agent documented and indexed its output.
         world.inBuild(BUILD, PipelineDoc.TYPE, P1.getName(), P1.getUuid());
         filters = List.of(filter(9, true));
         filterTasks = List.of(task(TaskStatus.COMPLETE, null));
@@ -441,7 +441,7 @@ class TestWaitForProcessingTool {
 
     @Test
     void aPromotedPipelineKeepsNoRecordOfItsStepsAndIsNotGated() {
-        // Seen in e2e: production v1 failed the gate on new data.
+        // Production v1 failed the gate on new data.
         world.add(PipelineDoc.TYPE, P1.getName(), world.folder("System/Feeds").uuid, P1.getUuid(),
                 WriteGuard.GENERATED);
         filters = List.of(filter(9, true));
@@ -457,8 +457,8 @@ class TestWaitForProcessingTool {
 
     @Test
     void withNoProcessorFilterThereIsNothingToWaitFor() {
-        // Seen in VS Code: create_processor_filter was refused, and the agent waited out 200 seconds of "tasks still
-        // running" for a pipeline with nothing set to process.
+        // create_processor_filter was refused, and the agent waited out 200 seconds of "tasks still running" for a
+        // pipeline with nothing set to process.
         inBuildSteppedClean();
 
         final Map<String, Object> result = call("{\"pipeline_uuid\": \"p1\", \"stream_ids\": [5], "
@@ -475,7 +475,7 @@ class TestWaitForProcessingTool {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void waitingEndsAtOnceWhenNoFilterWillProcessTheStream(final boolean tooEarly) {
-        // Seen (Gemma, VS Code): three timeouts of "tasks still running" for a filter whose tracker matched nothing.
+        // Three timeouts of "tasks still running" for a filter whose tracker matched nothing.
         waitingOn(tooEarly
                 ? feedFilter(true, "acme", FEED_MADE + 3_600_000)
                 : feedFilter(true, "OTHER", null));
@@ -508,7 +508,7 @@ class TestWaitForProcessingTool {
         assertThat(result.get("waiting_for")).isEqualTo("the user to enable filter(s) [775]");
         assertThat(String.valueOf(result.get("pipeline_link"))).contains("docUuid=p1");
         assertThat(String.valueOf(result.get("hint"))).contains("Processors tab");
-        // As a button too (asked for by the user: Stroom shows user_actions on the tool call's card).
+        // As a button too: Stroom shows user_actions on the tool call's card.
         final List<?> actions = (List<?>) result.get("user_actions");
         assertThat(actions).hasSize(1);
         final Map<?, ?> action = (Map<?, ?>) actions.getFirst();
@@ -523,8 +523,8 @@ class TestWaitForProcessingTool {
 
     @Test
     void waitingOnADisabledProcessorAsksForTheUserToEnableIt() {
-        // A disabled processor runs none of its filters, enabled or not (seen on the local stack: the filter
-        // enabled, the processor Stroom made with it still disabled, and nothing processed).
+        // A disabled processor runs none of its filters, enabled or not (e.g. the filter enabled, the processor Stroom
+        // made with it still disabled, and nothing processed).
         waitingOn(idFilter(true, false));
 
         final Map<String, Object> result = call("{\"pipeline_uuid\": \"p1\", \"stream_ids\": [6], "
@@ -549,7 +549,7 @@ class TestWaitForProcessingTool {
                                                 + "\"timeout_seconds\": 5}");
 
         assertThat(pauses.get()).isPositive();
-        // Nothing processed by the timeout: the reason is more use than another wait (asked for by the user).
+        // Nothing processed by the timeout: the reason is more use than another wait.
         assertThat(String.valueOf(result.get("hint"))).startsWith("Nothing was processed for these streams by the "
                                                                   + "timeout. Rather than waiting again, "
                                                                   + "explain_processing with this pipeline_uuid");
@@ -557,8 +557,8 @@ class TestWaitForProcessingTool {
 
     @Test
     void waitingStopsBeforeTheSessionsTimeLimitRunsOut() {
-        // Seen with Stroom's internal identity provider: a wait of three minutes failed part way as the caller's
-        // token ran out. It stops in time and says to call again.
+        // With Stroom's internal identity provider, a wait of three minutes failed part way as the caller's token ran
+        // out. It stops in time and says to call again.
         inBuildSteppedClean();
         waitingOn(feedFilter(true, "acme", FEED_MADE));
         final long started = clock.get();
@@ -577,8 +577,7 @@ class TestWaitForProcessingTool {
 
     @Test
     void aCallMayWaitFiveMinutesWhateverShorterLimitTheSessionSets() {
-        // Seen: with a two-minute limit for a call, the agent called again and again while a feed's streams were
-        // processed.
+        // With a two-minute limit for a call, the agent called again and again while a feed's streams were processed.
         inBuildSteppedClean();
         waitingOn(feedFilter(true, "acme", FEED_MADE));
         final long started = clock.get();
@@ -601,8 +600,7 @@ class TestWaitForProcessingTool {
 
     @Test
     void aWaitThatStopsBeforeEveryStreamIsDoneGivesCountsOnly() {
-        // Seen: a feed's streams, each with its outputs and warnings, listed again on every call while they were
-        // processed.
+        // A feed's streams, each with its outputs and warnings, listed again on every call while they were processed.
         inBuildSteppedClean();
         filters = List.of(filter(9, true));
         filterTasks = List.of(task(TaskStatus.COMPLETE, 5L), task(TaskStatus.PROCESSING, 6L));
@@ -627,7 +625,7 @@ class TestWaitForProcessingTool {
 
     @Test
     void waitingSaysWhereProcessingIsNowAndThen() {
-        // Seen: three minutes with nothing shown until the timeout.
+        // Three minutes with nothing shown until the timeout.
         inBuildSteppedClean();
         waitingOn(feedFilter(true, "acme", FEED_MADE));
 

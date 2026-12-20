@@ -39,7 +39,7 @@ class TestTurnSteps {
 
     @Test
     void responsesThatSayNothingAreEachAStepOfTheirOwn() {
-        // Seen: three responses that said nothing were given as one step, with three calls.
+        // Three responses that say nothing must not be given as one step, with three calls.
         call("a", null, "r1");
         result("a");
         call("b", null, "r2");
@@ -103,7 +103,7 @@ class TestTurnSteps {
 
     @Test
     void callsStoredBeforeTheirResponseWasRecordedAreGroupedByWhatWasSaid() {
-        // Rows stored before 2026-12-10, read back from JSON without a response id.
+        // Rows stored before the response id was kept, read back from JSON without one.
         turn.add(message(AiMessageType.TOOL_CALL,
                 "{\"callId\":\"a\",\"tool\":\"t\",\"arguments\":\"{}\",\"rationale\":\"Checking.\"}"));
         turn.add(message(AiMessageType.TOOL_CALL,

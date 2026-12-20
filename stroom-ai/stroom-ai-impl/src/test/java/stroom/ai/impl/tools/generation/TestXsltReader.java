@@ -40,9 +40,9 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// Reading a generated XSLT back into a mapping: the mapping lost, or out of step with an XSLT changed by hand.
-/// Asked for by the user, with test coverage of hand edits that add a field or stop writing one. Each XSLT is run
-/// with plain Saxon; the cases are in `rebuild_test_cases.json`.
+/// Reading a generated XSLT back into a mapping: the mapping lost, or out of step with an XSLT changed by hand,
+/// including hand edits that add a field or stop writing one. Each XSLT is run with plain Saxon; the cases are in
+/// `rebuild_test_cases.json`.
 class TestXsltReader extends XsltRuns {
 
     // Plain Saxon has no Stroom functions: format-date stubbed alike in both XSLTs, so they compare.
@@ -505,8 +505,8 @@ class TestXsltReader extends XsltRuns {
 
     @Test
     void aPairsEntryIsReadBackFromItsMapAndLookups() {
-        // Decided by the user 2026-12-08: a text's pairs read in one pass (mcp:pairs), each field a lookup of its
-        // key's time; read back (describe in place, rebuild_mapping) as the pairs entry it was.
+        // A text's pairs read in one pass (mcp:pairs), each field a lookup of its key's time; read back (describe in
+        // place, rebuild_mapping) as the pairs entry it was.
         final Map<String, Object> json = baseJson();
         json.put("pairs", json("""
                 [{"field": "body", "keys": ["user", "uid", "uid#2"]},
@@ -606,8 +606,7 @@ class TestXsltReader extends XsltRuns {
         final Map<String, UnaryOperator<String>> edits = new LinkedHashMap<>();
         // Written where it is.
         edits.put("in place", code -> code.replace("</Authenticate>", iterate + "</Authenticate>"));
-        // Built into a variable, then copied into an element (asked for by the user: how distinct users are often
-        // written by hand).
+        // Built into a variable, then copied into an element (how distinct users are often written by hand).
         edits.put("in a variable", code -> code.replace("</Authenticate>", "<xsl:variable name=\"users\">"
                                                                            + iterate + "</xsl:variable><Data "
                                                                            + "Name=\"users\"><xsl:copy-of "
@@ -635,7 +634,7 @@ class TestXsltReader extends XsltRuns {
 
     @Test
     void anIncludeIsReadAsTheStylesheetsOwnAsAnImportIs() {
-        // Regression (2026-12-01): an included XSLT's templates are the stylesheet's too, but only imports were read.
+        // An included XSLT's templates are the stylesheet's too, but only imports were read.
         final String code = closureSheet("<xsl:include href=\"Event Meta\"/><xsl:import href=\"Lib\"/>"
                                          + "<xsl:template match=\"/\"><Events/></xsl:template>");
 
@@ -644,8 +643,8 @@ class TestXsltReader extends XsltRuns {
 
     @Test
     void aSharedTemplateDefinedTwoLevelsDownIsReadBack() {
-        // Regression (2026-12-01): the XSLT imports Site lib, which imports Meta, whose event-meta it calls: read as
-        // "couldn't be read" since only the direct imports' texts were searched.
+        // The XSLT imports Site lib, which imports Meta, whose event-meta it calls: read as "couldn't be read" since
+        // only the direct imports' texts were searched.
         final String meta = closureSheet("<xsl:template name=\"event-meta\"><Meta/></xsl:template>");
         final String siteLib = closureSheet("<xsl:import href=\"Event Meta\"/><xsl:template name=\"site-wrapper\">"
                                             + "<xsl:call-template name=\"event-meta\"/></xsl:template>");

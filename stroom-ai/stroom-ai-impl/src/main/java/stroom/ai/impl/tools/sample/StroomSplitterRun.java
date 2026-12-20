@@ -56,11 +56,11 @@ import java.util.concurrent.TimeoutException;
 import javax.xml.parsers.SAXParserFactory;
 
 /// A Data Splitter run by Stroom's own parser (the DSParser element's [DS3Parser]) on sample text: the records it
-/// writes and the errors it reports. [SplitterDryRun] re-implements the subset of Data Splitter the generator
-/// writes, and differs from Stroom where it hasn't followed it (seen in testing: records over the read buffer lost
-/// in processing, and cells Stroom trims kept untrimmed); this is what processing will do. [#run(String, String)]
-/// reads the converter without the schema check the pipeline also makes; [#run(DataSplitterSchema, String, List)]
-/// makes it first, as the DSParser element does ([DataSplitterSchema]).
+/// writes and the errors it reports. [SplitterDryRun] re-implements the subset of Data Splitter the generator writes,
+/// and differs from Stroom where it hasn't followed it (records over the read buffer lost in processing, say, and cells
+/// Stroom trims kept untrimmed); this is what processing will do. [#run(String, String)] reads the converter without
+/// the schema check the pipeline also makes; [#run(DataSplitterSchema, String, List)] makes it first, as the DSParser
+/// element does ([DataSplitterSchema]).
 public final class StroomSplitterRun {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(StroomSplitterRun.class);

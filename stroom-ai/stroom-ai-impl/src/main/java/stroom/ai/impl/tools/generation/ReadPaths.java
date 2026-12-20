@@ -27,11 +27,10 @@ import java.util.TreeSet;
 
 /// The fields of a JSON record a translation mapping reads, each as the dotted path of its keys from the record
 /// (`event.Item.Subject`), a group's item keys under its array (`event.Folders.Id` for a group over `event.Folders`
-/// reading each item's `Id`), spelt as [JsonFieldNames] spells a field (`value['@odata.id']`), as the check spells
-/// the record's: what the translation's check of fields no rule reads compares a nested field with
-/// (chat 211: only the record's own keys were checked, against every key name any template read, so a folder's items
-/// and a member's role, in no Event, were never reported). A path reads everything below it (a list read whole, an
-/// item read whole).
+/// reading each item's `Id`), spelt as [JsonFieldNames] spells a field (`value['@odata.id']`), as the check spells the
+/// record's: what the translation's check of fields no rule reads compares a nested field with (otherwise only the
+/// record's own keys are checked, against every key name any template reads, so a folder's items and a member's role,
+/// in no Event, are never reported). A path reads everything below it (a list read whole, an item read whole).
 public final class ReadPaths {
 
     private ReadPaths() {

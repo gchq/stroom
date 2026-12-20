@@ -69,8 +69,8 @@ public final class IndexTemplates {
     }
 
     /// @param body A template as a GET returns it.
-    /// @return It kept to what a PUT of an index template takes. Asked for in testing: the user pasted GET output,
-    /// and the request to commit carried created_date_millis, which Elasticsearch refuses.
+    /// @return It kept to what a PUT of an index template takes: GET output pasted as it is would carry
+    /// created_date_millis into the request to commit, which Elasticsearch refuses.
     public static Object asPut(final Object body) {
         return asPut(body, INDEX_TEMPLATE_FIELDS);
     }
@@ -151,8 +151,8 @@ public final class IndexTemplates {
     public static NamedTemplate parseTemplate(final String given) {
         String text = ToolText.strip(given);
         String name = null;
-        // The request line, then the body on the next line or the same one (seen in Ask Stroom AI: an agent gave
-        // the tools' own Dev Tools request on one line, and it was refused as not JSON).
+        // The request line, then the body on the next line or the same one (an agent may give the tools' own Dev Tools
+        // request on one line, which would otherwise be refused as not JSON).
         final Matcher request = INDEX_REQUEST.matcher(text);
         if (request.lookingAt()) {
             name = request.group(2);
@@ -248,8 +248,8 @@ public final class IndexTemplates {
     /// Component templates as the user pastes them, by name: Dev Tools `PUT _component_template/name {...}`, or GET
     /// _component_template output; several in one text (Kibana's responses to several requests, each after its `#`
     /// line), Stroom's elastic_index_templates output, or already JSON. Each needs its name, to be matched to
-    /// composed_of. Seen in testing: re-sent by the agent, the bodies came back as a GET response inside a GET
-    /// response, and as an escaped JSON string.
+    /// composed_of. Re-sent by the agent, the bodies may come back as a GET response inside a GET response, or as an
+    /// escaped JSON string.
     ///
     /// @param texts The texts (or JSON values) given.
     /// @return Each component template's body (as a PUT takes it), by name.

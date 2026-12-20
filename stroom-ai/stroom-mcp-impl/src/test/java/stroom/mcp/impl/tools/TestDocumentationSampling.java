@@ -36,8 +36,7 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// Asking once for the build whether the documentation's sample goes on past its limits (decided by the user,
-/// 2026-12-07).
+/// Asking once for the build whether the documentation's sample goes on past its limits.
 class TestDocumentationSampling {
 
     private static final String BUILD = "acme-v1";

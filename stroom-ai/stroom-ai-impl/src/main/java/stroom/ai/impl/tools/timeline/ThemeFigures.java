@@ -30,11 +30,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// Each theme's own figures, as its rows of `themes.csv` and its events in `events.csv` give them: its active
-/// minutes (the sum of its rows'), its spans (those its rows were rolled up from), its events (those naming it in
-/// their `theme` column) and its first and last times. Made from the tables' rows, so the result's figures are the
-/// ones a table step over the same tables gives (chat 200, 2026-11-29: the answer paired the themes' names with the
-/// per-application minutes, and a later sum over `themes.csv` disagreed with them).
+/// Each theme's own figures, as its rows of `themes.csv` and its events in `events.csv` give them: its active minutes
+/// (the sum of its rows'), its spans (those its rows were rolled up from), its events (those naming it in their `theme`
+/// column) and its first and last times. Made from the tables' rows, so the result's figures are the ones a table step
+/// over the same tables gives (otherwise an answer can pair the themes' names with the per-application minutes, and a
+/// later sum over `themes.csv` disagree with them).
 final class ThemeFigures {
 
     /// The most themes a result lists, the most active first; the rest are counted.

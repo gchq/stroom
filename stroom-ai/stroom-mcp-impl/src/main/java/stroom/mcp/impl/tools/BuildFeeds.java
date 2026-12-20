@@ -73,10 +73,9 @@ class BuildFeeds {
         this.documentAccess = documentAccess;
     }
 
-    /// The feed of exactly this name, when this build already has it (an agent's retry: it carries on with it); a
-    /// feed of the name anywhere else is refused, before the user is asked or anything is made. Seen on the local
-    /// stack: Stroom refused the duplicate only after the user had confirmed it, as a bare 500, leaving the new
-    /// build's folder empty.
+    /// The feed of exactly this name, when this build already has it (an agent's retry: it carries on with it); a feed
+    /// of the name anywhere else is refused, before the user is asked or anything is made: otherwise Stroom refuses the
+    /// duplicate only after the user has confirmed it, as a bare 500, leaving the new build's folder empty.
     ///
     /// @param name  The feed's name.
     /// @param build The build.
@@ -109,9 +108,10 @@ class BuildFeeds {
                               + "the build); if not, propose another name, such as the next version.");
     }
 
-    /// Seen (Qwen, VS Code): DELINEA-SECRETSERVER-V1.0 made beside an earlier Delinea-SecretServer-V1.0; its sample
-    /// stream was filed under the earlier spelling, processing refused it as another build's feed, and the agent
-    /// spent the rest of the session looking for a second feed.
+    /// Refuses a feed name that differs from an existing feed's only in case. Otherwise, e.g. DELINEA-SECRETSERVER-V1.0
+    /// made beside an earlier Delinea-SecretServer-V1.0 has its sample stream filed under the earlier spelling,
+    /// processing refuses it as another build's feed, and the agent spends the rest of the session looking for a second
+    /// feed.
     ///
     /// @param name A feed's proposed name.
     /// @throws ToolRefusal if a feed differs from it only in case.
@@ -185,8 +185,8 @@ class BuildFeeds {
     /// @param sources The existing feeds the build works from.
     /// @return The test feed, written.
     FeedDoc makeTestFeed(final String build, final String name, final List<String> sources) {
-        // Each source feed's settings, not only the first's (the many-feeds audit, 2026-11-25): the first feed's
-        // where they differ, and which feed's is said.
+        // Each source feed's settings, not only the first's: the first feed's where they differ, and which feed's is
+        // said.
         final Map<String, FeedDoc> settingsByFeed = new LinkedHashMap<>();
         for (final String source : sources) {
             feedNames.exact(source)

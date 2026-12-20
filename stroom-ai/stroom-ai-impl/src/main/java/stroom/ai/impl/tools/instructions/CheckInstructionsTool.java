@@ -41,7 +41,7 @@ import java.util.Optional;
 /// `check_instructions` - reads the AGENTS docs that apply in a folder (most general first, as `get_instructions`
 /// gives them), or a draft of a folder's doc, and reports what the tools can't apply as written in the sections they
 /// apply themselves, and what would work better, each with a proposed fix ([InstructionChecks]), so the agent can
-/// help the user write them (asked for by the user: the tools read those sections exactly and never guess; free
+/// help the user write them (the tools read those sections exactly and never guess; free
 /// text only guides the agent and is never asked to change).
 public class CheckInstructionsTool extends AbstractBuiltInTool {
 

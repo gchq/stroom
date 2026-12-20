@@ -165,9 +165,9 @@ class PipelineTemplates {
                 shape = PipelineShapes.shape(merged, stages,
                         () -> cefSought && pipelineShapes.writesCef(merged, pipeline.uuid()));
             } catch (final PipelineUnreadableException e) {
-                // One pipeline Stroom can't build (seen: an element type this Stroom doesn't have, StateFilter)
-                // must not hide the others: the whole search failed, and the agent fell back to a template by its
-                // name.
+                // One pipeline Stroom can't build (e.g. an element type this Stroom doesn't have, StateFilter)
+                // must not hide the others: the whole search would fail, and the agent fall back to a template by
+                // its name.
                 unreadable.add(pipeline.path() + "/" + pipeline.name() + ": " + shorten(e.getMessage(), 160));
                 continue;
             }
@@ -204,8 +204,8 @@ class PipelineTemplates {
         } else if ("translation".equals(stage)
                    && candidates.stream().noneMatch(c -> "XMLFragmentParser".equals(c.get("parser"))
                                                          || "CombinedParser".equals(c.get("parser")))) {
-            // The XMLParser's templates first; with none, any whose parser can be swapped (seen: a Stroom with
-            // only JSON and text templates was told only to ask the user).
+            // The XMLParser's templates first; with none, any whose parser can be swapped (otherwise a Stroom
+            // with only JSON and text templates is told only to ask the user).
             List<String> xml = candidates.stream()
                     .filter(c -> "XMLParser".equals(c.get("parser")))
                     .map(c -> String.valueOf(c.get("name")))

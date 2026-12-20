@@ -54,8 +54,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 
-/// How a promotion's new filters take over feeds old filters select (decided by the user, 2026-11-25): the old
-/// filters found live, what moves and what stays, the switch-over in order, and the selection reported afterwards.
+/// How a promotion's new filters take over feeds old filters select: the old filters found live, what moves and what
+/// stays, the switch-over in order, and the selection reported afterwards.
 class TestPromotionSwitchOver {
 
     private static final DocRef V10 = new DocRef(PipelineDoc.TYPE, "v10", "ACME-V1.0-Events");
@@ -84,8 +84,7 @@ class TestPromotionSwitchOver {
 
     @Test
     void aPredecessorReadingMoreFeedsThanTheBuildMovesOnlyTheBuildsAndTheRestStay() {
-        // Seen in the audit (PromoteBuildTool 780-811): the next steps advised disabling V1.0's filter while it still
-        // translated ACME-B.
+        // The next steps must not advise disabling V1.0's filter while it still translates ACME-B.
         filter(12, V10, true, all(either(feed("ACME-A"), feed("ACME-B")), type(RAW)));
         Mockito.when(streamProcessing.openTasks(12, List.of("ACME-A"))).thenReturn(2);
 
@@ -142,10 +141,10 @@ class TestPromotionSwitchOver {
 
     @Test
     void anOldFilterSelectingOnlyTheMovingFeedsIsEndedJustBeforeTheNewFiltersStartRatherThanDisabled() {
-        // Decided by the user (2026-12-02; L-02a/b in a review): the switch-over stays the user's, and its steps
-        // spell out what disabling costs: streams arriving between promotion and the disabling are processed by both
-        // versions, and those the old filter had not taken when disabled by neither. Ending the old filter just
-        // before the new one's start T avoids both; Stroom includes both ends of a window, so T - 1 ms.
+        // The switch-over stays the user's, and its steps spell out what disabling costs: streams arriving between
+        // promotion and the disabling are processed by both versions, and those the old filter had not taken when
+        // disabled by neither. Ending the old filter just before the new one's start T avoids both; Stroom includes
+        // both ends of a window, so T - 1 ms.
         filter(12, V10, true, all(feed("ACME-A"), type(RAW)));
         final long start = Instant.parse("2026-12-02T03:00:00Z").toEpochMilli();
 

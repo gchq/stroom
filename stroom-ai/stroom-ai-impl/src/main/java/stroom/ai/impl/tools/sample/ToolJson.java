@@ -53,8 +53,8 @@ public final class ToolJson {
 
     /// Reads a JSON text as JSON itself has it, not as `json.loads` does: `NaN`, `Infinity` and `-Infinity` are no
     /// values, and each number is read as written ([NumberText]), as XPath's `json-to-xml()` keeps it. What a held
-    /// value is read with, so the tools and a source type group's XSLT read the same (found in review, 2026-11-18:
-    /// `2.10` read as `2.1`, and `NaN` JSON to the tools alone).
+    /// value is read with, so the tools and a source type group's XSLT read the same (otherwise `2.10` is read as
+    /// `2.1`, and `NaN` is JSON to the tools alone).
     ///
     /// @param text The text.
     /// @return Its value, its numbers [NumberText].
@@ -64,10 +64,10 @@ public final class ToolJson {
     }
 
     /// Reads a JSON text as Stroom's parsers present it to the XSLT: as [#loadsStrict(String)] does (no `NaN` or
-    /// `Infinity`, numbers as written), and a key given more than once kept each time, its values one [Repeated]
-    /// in the order written. Stroom's JSONParser and `json-to-xml()` write an element for each, so `*[@key='a']`
-    /// selects them all: a condition holds on any, and `$a[1]` writes the first (found in the audit of 2026-11-26: the
-    /// tools kept the last, as `json.loads` does). What a mapping's check reads records and held JSON with.
+    /// `Infinity`, numbers as written), and a key given more than once kept each time, its values one [Repeated] in the
+    /// order written. Stroom's JSONParser and `json-to-xml()` write an element for each, so `*[@key='a']` selects them
+    /// all: a condition holds on any, and `$a[1]` writes the first (`json.loads` keeps the last). What a mapping's
+    /// check reads records and held JSON with.
     ///
     /// @param text The text.
     /// @return Its value, its numbers [NumberText], a repeated key's values [Repeated].

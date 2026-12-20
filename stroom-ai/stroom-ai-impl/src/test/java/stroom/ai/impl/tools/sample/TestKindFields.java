@@ -27,15 +27,15 @@ import java.util.function.IntFunction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The fields that tell structured records' kinds of event apart, chosen by their values. Seen in testing: a CSV mail
-/// log whose kind column was `msg_act`, a name nothing knew, so the survey's kinds shifted from part to part and the
-/// draft made one 'other' rule.
+/// The fields that tell structured records' kinds of event apart, chosen by their values: e.g. a CSV mail log whose
+/// kind column is `msg_act`, a name nothing knows, would otherwise shift the survey's kinds from part to part and leave
+/// the draft one 'other' rule.
 class TestKindFields {
 
     @Test
     void aKindFieldInsideAHeldJsonStringIsChosenWhereNoneOfTheRecordsOwnIs() {
-        // Seen in user testing (2026-12-04): Splunk HEC records whose `event` is a JSON string, their kinds in its
-        // logger_name; the records' own fields named none.
+        // Splunk HEC records whose `event` is a JSON string, their kinds in its logger_name; the records' own fields
+        // name none.
         final List<Map<String, Object>> records = new ArrayList<>();
         for (int i = 0; i < 30; i++) {
             final Map<String, Object> record = new LinkedHashMap<>();
@@ -69,8 +69,8 @@ class TestKindFields {
 
     @Test
     void aKindKeyOfPairsTwoHeldLevelsDownIsChosenAndReadAsTheDraftSpellsIt() {
-        // A probe (2026-12-08): JSON whose message held JSON whose msg held a preamble then pairs, the kinds in
-        // pxEventType; candidates were taken one held level down only, so the kinds were never found.
+        // JSON whose message held JSON whose msg held a preamble then pairs, the kinds in pxEventType; with candidates
+        // taken one held level down only, the kinds would never be found.
         final List<Map<String, Object>> records = heldPairs("pxEventType", i -> "u" + i % 4);
 
         final KindFields.Choice choice = KindFields.choose(records);
@@ -121,8 +121,8 @@ class TestKindFields {
         assertThat(choice.fields()).doesNotContain("user", "message.thread", "case");
     }
 
-    // Records shaped as the probe's (2026-12-08): JSON whose message holds JSON whose msg holds a preamble then
-    // pairs, the kind in the key given; one record in four of another logger, with no pairs.
+    // Records shaped as JSON whose message holds JSON whose msg holds a preamble then pairs, the kind in the key given;
+    // one record in four of another logger, with no pairs.
     private static List<Map<String, Object>> heldPairs(final String kindKey,
                                                        final IntFunction<String> user) {
         final List<Map<String, Object>> records = new ArrayList<>();
@@ -195,7 +195,7 @@ class TestKindFields {
 
     @Test
     void aFieldWithAValueARecordNamesNoKindWhateverItsName() {
-        // Seen: a mail log's message id, one a message, taken as a kind each.
+        // A mail log's message id, one a message, must not be taken as a kind each.
         final List<Map<String, Object>> records = mailLog("msg_act", 30);
         for (int i = 0; i < records.size(); i++) {
             records.get(i).put("message_id", "id" + i);
@@ -246,8 +246,8 @@ class TestKindFields {
 
     @Test
     void aFieldOfMessagesOrAddressesTellsNoKindsApartWhyIsSaid() {
-        // Seen in testing (Synology DSM): kind_field "body", whole syslog messages, and an `event` field of sentences
-        // naming the user, taken as kinds.
+        // (Synology DSM) kind_field "body", whole syslog messages, and an `event` field of sentences naming the user,
+        // must not be taken as kinds.
         final List<Map<String, Object>> records = new ArrayList<>();
         for (int i = 0; i < 30; i++) {
             final Map<String, Object> one = new LinkedHashMap<>();
@@ -284,8 +284,8 @@ class TestKindFields {
 
     @Test
     void epochTimesAndTimeNamedFieldsAreNeverOfferedThoughTheyRepeatWithinABatch() {
-        // Seen in testing (2026-11-18): an aggregated feed's `time` (epoch milliseconds) and `fields.orig_rt` (epoch
-        // nanoseconds) put to the user as the kinds of event; records read at once share their times.
+        // An aggregated feed's `time` (epoch milliseconds) and `fields.orig_rt` (epoch nanoseconds) must not be put to
+        // the user as the kinds of event; records read at once share their times.
         final List<Map<String, Object>> records = new ArrayList<>();
         for (int i = 0; i < 30; i++) {
             final Map<String, Object> one = new LinkedHashMap<>();
@@ -336,8 +336,8 @@ class TestKindFields {
 
     @Test
     void aLoggersQualifiedClassNameIsAKindHoweverLong() {
-        // Seen in testing (2026-11-19, Pega via filebeat): event.logger_name, the Java class that logged each event,
-        // refused as "whole messages" for a name over 80 characters, though it is one word and repeats.
+        // event.logger_name (Pega via filebeat), the Java class that logged each event, must not be refused as "whole
+        // messages" for a name over 80 characters, as it is one word and repeats.
         final List<Map<String, Object>> records = pegaLog(60);
 
         assertThat(KindFields.whyNot("event.logger_name", records)).isEmpty();
@@ -346,9 +346,9 @@ class TestKindFields {
 
     @Test
     void aLoggersQualifiedClassNameIsOfferedAndHostsNodesAndLevelsAreNot() {
-        // Seen in testing (2026-11-19): with event.app held as the source type field, the kind fields offered were
-        // event.level, event.alertType, event.source_host and event.nodeId, and never event.logger_name, so the
-        // user could only say "all one kind" and the mapping had one real event.
+        // With event.app held as the source type field, the kind fields offered must include event.logger_name, not
+        // only event.level, event.alertType, event.source_host and event.nodeId, or the user can only say "all one
+        // kind" and the mapping has one real event.
         final KindFields.Choice choice = KindFields.candidates(pegaLog(60));
 
         assertThat(choice.candidates()).extracting(KindFields.Candidate::field)
@@ -427,8 +427,8 @@ class TestKindFields {
 
     @Test
     void aKindFieldOnAThirdOfTheRecordsIsACandidateNotTheChoice() {
-        // Seen in testing (2026-11-19): Pega's SOAP records' `operation`, on a third of the Integration log's
-        // records, settled the choice, no form was shown, and the draft ended in one kind.
+        // Pega's SOAP records' `operation`, on a third of the Integration log's records, must not settle the choice
+        // with no form shown, leaving the draft in one kind.
         final List<Map<String, Object>> withoutLogger = integrationLog(60);
         withoutLogger.forEach(record -> record.remove("event.logger_name"));
 

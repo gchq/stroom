@@ -219,8 +219,8 @@ class CreateIndexingPipelineTool extends AbstractBuiltInTool {
 
     private Map<String, Object> create(final ToolCall call, final ToolCallContext context) {
         final String build = required(call, BUILD_ARG);
-        // An aggregated feed's source type group: its indexing pipeline named `<feed> <group> Indexing V1.0`
-        // (decided by the user, 2026-12-05), whatever the agent passed; the user may still change it in the form.
+        // An aggregated feed's source type group: its indexing pipeline named `<feed> <group> Indexing V1.0`,
+        // whatever the agent passed; the user may still change it in the form.
         final String name = decisionsProvider == null
                 ? required(call, NAME_ARG)
                 : decisionsProvider.get().groupIndexingNames(build)
@@ -273,19 +273,19 @@ class CreateIndexingPipelineTool extends AbstractBuiltInTool {
                 throw new ToolRefusal("This template indexes into Lucene: give index_uuid (a Lucene index), or, for "
                                       + "Elasticsearch, " + ELASTIC_TEMPLATE_INSTEAD);
             }
-            // Seen in Ask Stroom AI: an Elasticsearch index given to the Lucene template was said not to exist, and
-            // the agent tried index_name and cluster_uuid before finding the template was the fault.
+            // Otherwise an Elasticsearch index given to the Lucene template is said not to exist, and the agent tries
+            // index_name and cluster_uuid before finding the template is the fault.
             elasticIndexOrEmpty(indexUuid).ifPresent(elastic -> {
                 throw new ToolRefusal("Index '" + elastic.getName() + "' is an Elasticsearch index, and this "
                                       + "template indexes into Lucene: " + ELASTIC_TEMPLATE_INSTEAD);
             });
             missing = missingIndexFields(indexUuid, xsltUuid);
             if (!missing.missing().isEmpty()) {
-                // The fields go only into the build's own index: refused before the pipeline is made. Seen in an
-                // eval (case 61): the pipeline was made, then the production index's fields were refused, and the
-                // agent's copy_pipeline of the production indexing pipeline under that name was refused in turn
-                // (already in the build). The build promoted a pipeline that was no new version of the production
-                // one, which gained a follow-on filter too: both indexed the new Events into the same index.
+                // The fields go only into the build's own index: refused before the pipeline is made. Otherwise
+                // the pipeline is made, then the production index's fields are refused, and the agent's copy_pipeline
+                // of the production indexing pipeline under that name is refused in turn (already in the build). The
+                // build then promotes a pipeline that is no new version of the production one, which gains a
+                // follow-on filter too: both index the new Events into the same index.
                 guard.checkInBuild(context.session(), documentAccess.read(new DocRef(LuceneIndexDoc.TYPE,
                                 indexUuid), LuceneIndexDoc.class)
                         .map(doc -> new DocRef(LuceneIndexDoc.TYPE, indexUuid, doc.getName()))
@@ -509,14 +509,14 @@ class CreateIndexingPipelineTool extends AbstractBuiltInTool {
         String indexName = stringArg(call, INDEX_NAME_ARG);
         String clusterUuid = stringArg(call, CLUSTER_UUID_ARG);
         if (indexUuid != null) {
-            // The Elastic Index doc names the index and its cluster (seen in VS Code: refused for want of
-            // index_name though the doc was given).
+            // The Elastic Index doc names the index and its cluster (so nothing is refused for want of index_name
+            // when the doc is given).
             final ElasticIndexDoc elastic = elasticIndex(indexUuid);
             final String named = elastic.getIndexName();
             if (indexName != null && NullSafe.isNonEmptyString(named)
                 && !IndexingHelpers.writesToIndex(indexName, named)) {
-                // Seen in testing: the index doc named as the user said, the pipeline the plan's name, and the
-                // index template made for the pipeline's, so for an index Stroom doesn't search.
+                // Otherwise the index doc is named as the user said, the pipeline the plan's name, and the index
+                // template made for the pipeline's, so for an index Stroom doesn't search.
                 throw new ToolRefusal("Elastic Index doc '" + elastic.getName() + "' names index '" + named
                                       + "', and index_name '" + indexName + "' doesn't write to it: leave "
                                       + "index_name out (the doc's is used). If the user wants '" + indexName
@@ -544,8 +544,8 @@ class CreateIndexingPipelineTool extends AbstractBuiltInTool {
             }
             properties.add(PropertyValue.document(element, "cluster", clusterUuid, ElasticClusterDoc.TYPE));
         } else if (clusterUuid != null && inherited != null && !inherited.equals(clusterUuid)) {
-            // Seen in Ask Stroom AI: the index doc on ES_DEV, the user's choice, and the pipeline left on the
-            // template's ES_PROD, so its index template was drafted for production.
+            // Otherwise, with the index doc on ES_DEV, the user's choice, the pipeline is left on the template's
+            // ES_PROD, so its index template is drafted for production.
             properties.add(PropertyValue.document(element, "cluster", clusterUuid, ElasticClusterDoc.TYPE));
         }
         return properties;

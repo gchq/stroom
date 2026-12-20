@@ -22,10 +22,10 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/// A stream of a build's sample a call's time cut short (decided by the user, 2026-12-04): still to read, and read
-/// again by a later call, only while calls make progress on it (read more of its parts, records or windows than the
-/// call before). After [#CALLS_WITHOUT_PROGRESS] calls in a row with none it is read as far as a call can: its depth
-/// is recorded and said, and it no longer holds the sample's gate (or the source type census) shut.
+/// A stream of a build's sample a call's time cut short: still to read, and read again by a later call, only while
+/// calls make progress on it (read more of its parts, records or windows than the call before). After
+/// [#CALLS_WITHOUT_PROGRESS] calls in a row with none it is read as far as a call can: its depth is recorded and said,
+/// and it no longer holds the sample's gate (or the source type census) shut.
 final class CutShort {
 
     /// The calls in a row that may read no further of a cut stream before it is read as far as a call can.

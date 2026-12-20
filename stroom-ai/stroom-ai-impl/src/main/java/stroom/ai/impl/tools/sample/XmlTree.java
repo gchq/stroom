@@ -67,8 +67,8 @@ public final class XmlTree {
 
     /// The text without its XML declaration (and what is before it), to be read, or wrapped, as it is; but an XML
     /// 1.1 declaration's version kept ([#XML_11_DECLARATION]), as Stroom writes its XML streams, so the text still
-    /// reads as XML 1.1. Found testing awkward values (2026-11-18): taking the declaration off read Stroom's XML 1.1
-    /// as XML 1.0, in which a control character's reference (a form feed as `&#xc;`) isn't allowed.
+    /// reads as XML 1.1. Taking the declaration off would read Stroom's XML 1.1 as XML 1.0, in which a control
+    /// character's reference (a form feed as `&#xc;`) isn't allowed.
     ///
     /// @param text A text, or null.
     /// @return It without its declaration but for an XML 1.1 one's version; "" for null.

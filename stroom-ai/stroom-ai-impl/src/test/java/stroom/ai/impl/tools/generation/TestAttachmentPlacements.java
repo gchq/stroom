@@ -25,12 +25,11 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// A sent mail's attachments, which event-logging's Email has no element for, written the two ways a site might
-/// choose in its standing instructions (asked by the user 2026-12-20, from chat 247's Exchange Send records): as Data
-/// inside the Email (an Attachment a file, each with its Name and Type), or as a File in the Payload beside the Email.
-/// Either way the mapping can say it and the Events are valid against event-logging 4.1.0. A Data written once around
-/// them (Attachments holding each Attachment) the mapping can't say: an entry needs an input of its own, and a group
-/// is written once per item.
+/// A sent mail's attachments, which event-logging's Email has no element for, written the two ways a site might choose
+/// in its standing instructions: as Data inside the Email (an Attachment a file, each with its Name and Type), or as a
+/// File in the Payload beside the Email. Either way the mapping can say it and the Events are valid against
+/// event-logging 4.1.0. A Data written once around them (Attachments holding each Attachment) the mapping can't say: an
+/// entry needs an input of its own, and a group is written once per item.
 class TestAttachmentPlacements extends XsltRuns {
 
     private static final String RECORD = """

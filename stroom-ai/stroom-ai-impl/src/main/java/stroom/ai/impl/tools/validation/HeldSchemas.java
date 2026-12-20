@@ -77,9 +77,9 @@ public class HeldSchemas {
     public static final String RECORDS_NS = "records:2";
     /// The system id of the records schema Stroom ships.
     public static final String RECORDS_SYSTEM_ID = "file://records-v2.0.xsd";
-    /// Why a schema location Stroom doesn't hold misleads. Seen on Stroom 7.13: output naming
-    /// file:///event-logging-v4.1.0.xsd (three slashes) or event-logging-v4.1.0.xsd (no file:) was not refused as
-    /// an unknown schema; the schema filter validated it against event-logging 3.2.3's instead, whose errors
+    /// Why a schema location Stroom doesn't hold misleads. On Stroom 7.13, output naming
+    /// file:///event-logging-v4.1.0.xsd (three slashes) or event-logging-v4.1.0.xsd (no file:) is not refused as
+    /// an unknown schema; the schema filter validates it against event-logging 3.2.3's instead, whose errors
     /// ("Value '4.1.0' is not facet-valid ... [3.0.0, ..., 3.2.3]") hide the cause.
     public static final String FALLBACK = "Stroom matches the system id exactly, and for one it doesn't hold its "
                                           + "schema filter validates against another schema of the namespace "
@@ -95,8 +95,8 @@ public class HeldSchemas {
     static final int MAX_EVENT_SCHEMAS = 8;
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(HeldSchemas.class);
-    // Each part ends at the attribute's quote (found testing awkward values, 2026-11-18: Events with no white space,
-    // a Description holding compact JSON, were read as declaring a system id up to a quote in the JSON).
+    // Each part ends at the attribute's quote (otherwise Events with no white space, a Description holding compact
+    // JSON, are read as declaring a system id up to a quote in the JSON).
     private static final Pattern SCHEMA_LOCATION = Pattern.compile(
             "schemaLocation=\"\\s*([^\"\\s]+)\\s+([^\"\\s]+)\\s*\"");
     private static final Pattern EVENT_LOGGING_VERSION = Pattern.compile("event-logging-v(\\d+(?:\\.\\d+)*)\\.xsd");
@@ -137,7 +137,7 @@ public class HeldSchemas {
     }
 
     /// @return Every XMLSchema document the user may view, by system id, in the order Stroom lists them: a system
-    /// id may be held by more than one (seen: event-logging 4.1.0 imported twice, with different UUIDs).
+    /// id may be held by more than one (e.g. event-logging 4.1.0 imported twice, with different UUIDs).
     public Map<String, List<XmlSchemaDoc>> all() {
         final Map<String, List<XmlSchemaDoc>> all = new TreeMap<>();
         final List<DocRef> refs;
@@ -401,7 +401,7 @@ public class HeldSchemas {
     }
 
     /// The forks of the event-logging schema this Stroom holds: XML schema documents in a schema group that holds
-    /// an event-logging schema (e.g. EVENTS), in a namespace other than `event-logging:3`. Seen: an environment
+    /// an event-logging schema (e.g. EVENTS), in a namespace other than `event-logging:3`. E.g. an environment
     /// whose Events are all in `file://xml/schema/accounting/events`, its schema in the EVENTS group beside
     /// event-logging's.
     ///

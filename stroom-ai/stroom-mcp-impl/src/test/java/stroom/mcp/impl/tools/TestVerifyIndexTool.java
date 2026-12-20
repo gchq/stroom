@@ -114,8 +114,8 @@ class TestVerifyIndexTool {
 
     @Test
     void eventsOlderThanTheirTranslationsCodeAreRefusedAndNothingRecorded() {
-        // Decided by the user (2026-12-01): a verification is recorded for the indexing pipeline, so never over
-        // Events the translation's code no longer writes.
+        // A verification is recorded for the indexing pipeline, so never over Events the translation's code no longer
+        // writes.
         index(true);
         final EventsFreshness freshness = Mockito.mock(EventsFreshness.class);
         Mockito.when(freshness.oldSaid(Mockito.eq(List.of(6L)), Mockito.anyString())).thenReturn(Optional.of(
@@ -132,7 +132,7 @@ class TestVerifyIndexTool {
 
     @Test
     void aFailedVerificationGivesItsFailedChecksWithoutTheirSamples() {
-        // Seen in chat 188: the failures of ten checks found by reading 130 lines of the saved result.
+        // The failures of ten checks must not have to be found by reading 130 lines of the saved result.
         final Map<String, Object> passing = Map.of("check", "events with EventId 1", "expected", 1, "returned", 1,
                 "pass", true, "sample", List.of(Map.of("id", "1")));
         final Map<String, Object> failing = Map.of("check", "events with source.ip 10.0.0.1", "expected", 4,
@@ -149,8 +149,8 @@ class TestVerifyIndexTool {
 
     @Test
     void theDashboardsWindowStartsAtTheSamplesEarliestEvent() {
-        // Seen in testing: the start was read from the dashboard's own table, newest first, so the earliest of the
-        // 100 newest events (2026-10-04) hid a third of a sample reaching back to 2026-08-08.
+        // Read from the dashboard's own table, newest first, the start would be the earliest of the 100 newest events
+        // (2026-10-04), hiding a third of a sample reaching back to 2026-08-08.
         index(true);
         Mockito.doAnswer(inv -> {
             final Probe probe = inv.getArgument(1);
@@ -194,7 +194,7 @@ class TestVerifyIndexTool {
         final Map<?, ?> dashboard = (Map<?, ?>) verified.get("dashboard");
         assertThat(dashboard.get("saved")).isEqualTo(true);
         assertThat((String) dashboard.get("link")).contains("docType=Dashboard");
-        // Among the user's steps (chat 232: made, but not offered to open).
+        // Among the user's steps (made, but not offered to open).
         assertThat((List<?>) verified.get("user_actions")).singleElement().satisfies(step -> {
             final Map<?, ?> open = (Map<?, ?>) step;
             assertThat(open.get("action")).isEqualTo("open_document");
@@ -213,8 +213,8 @@ class TestVerifyIndexTool {
 
     @Test
     void theBuildsVerificationDashboardOfTheIndexIsReusedWhateverItWasNamed() {
-        // Seen in chat 177: "<base> -VERIFY", named by the agent, then "<base> V1-VERIFY", by the index doc's name,
-        // and the first's columns changed four more times.
+        // Otherwise the dashboard may be named "<base> -VERIFY" by the agent, then "<base> V1-VERIFY" by the index
+        // doc's name, and the first's columns changed again and again.
         index(true);
         final DocRef made = world.world.inBuild(IndexingWorld.BUILD, DashboardDoc.TYPE, "ACME -VERIFY", "dash");
         world.world.docs.put(made.getUuid(), DashboardDoc.builder().uuid("dash").name("ACME -VERIFY").version("v0")
@@ -226,7 +226,7 @@ class TestVerifyIndexTool {
 
         assertThat(world.asked).singleElement().asString().startsWith("Change the columns of dashboard 'ACME -VERIFY'");
         assertThat(world.shownFirst).singleElement().asString()
-                // Every column, never cut, on one line separated by commas (decided by the user 2026-12-17).
+                // Every column, never cut, on one line separated by commas.
                 .contains("- **Columns (newest first):** @timestamp, user.name")
                 .doesNotContain("\n  - @timestamp");
         assertThat(world.world.created).isEmpty();
@@ -236,8 +236,8 @@ class TestVerifyIndexTool {
 
     @Test
     void anIndexNotOnItsClusterYetIsRefusedSayingNothingWasIndexedIntoIt() {
-        // Seen: verify_index called before anything was indexed, its search failing with Elasticsearch's own "no
-        // such index"; the indexing pipeline writing to another name is said too.
+        // Called before anything is indexed, verify_index's search would otherwise fail with Elasticsearch's
+        // own "no such index"; the indexing pipeline writing to another name is said too.
         onCluster();
         world.processing.elastic("p1");
         final List<String> lookedUp = new ArrayList<>();

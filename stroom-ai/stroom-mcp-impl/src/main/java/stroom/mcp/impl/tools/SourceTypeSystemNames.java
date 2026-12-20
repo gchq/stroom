@@ -34,11 +34,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/// EventSource/System/Name per source type, for a build whose scope is a source type group of several source types
-/// (seen in chat 182: the user answered "as per source type", and only one name could be given). `system_name` is
-/// then a JSON object keyed by the scope's source types; the draft writes the name from the source type field's
-/// value (an entry with `field` and `map`), so each record gets its source type's own. A JSON object keyed otherwise
-/// is each variant's ([SystemNames]).
+/// EventSource/System/Name per source type, for a build whose scope is a source type group of several source types (a
+/// user may answer "as per source type", where only one name could otherwise be given). `system_name` is then a JSON
+/// object keyed by the scope's source types; the draft writes the name from the source type field's value (an entry
+/// with `field` and `map`), so each record gets its source type's own. A JSON object keyed otherwise is each variant's
+/// ([SystemNames]).
 ///
 /// Only where each of the scope's source types is told by exact values of a record's own field (registry rows
 /// `= value`): a pattern, a list's item, no value, a combination, a held reading or a part's meta attribute can't
@@ -46,10 +46,10 @@ import java.util.stream.Collectors;
 final class SourceTypeSystemNames {
 
     private static final String SYSTEM_NAME = "EventSource/System/Name";
-    // The transform the entry reads the field's value with: control characters taken out, then white space
-    // stripped from around it (and runs within it made one space), so a value its source type's row matches with
-    // control characters or padding (the group's source-type function strips both) gets its name too, and a value
-    // written as it is carries no control character into the Event (user, 2026-11-22).
+    // The transform the entry reads the field's value with: control characters taken out, then white space stripped
+    // from around it (and runs within it made one space), so a value its source type's row matches with control
+    // characters or padding (the group's source-type function strips both) gets its name too, and a value written as it
+    // is carries no control character into the Event.
     private static final String CLEAN = "clean";
 
     private SourceTypeSystemNames() {
@@ -78,7 +78,7 @@ final class SourceTypeSystemNames {
         }
         final Map<String, String> out = new LinkedHashMap<>();
         map.forEach((type, name) -> {
-            // A name as it goes into the Event: no control characters (user, 2026-11-22).
+            // A name as it goes into the Event: no control characters.
             final String cleaned = name == null
                     ? null
                     : HeldText.clean(String.valueOf(name));

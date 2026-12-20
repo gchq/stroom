@@ -51,9 +51,9 @@ import java.util.regex.Pattern;
 /// back from the XSLT (rebuild_mapping) is written into the catalogue. Only the notes' catalogue keys (`event_types`,
 /// `catch_all`, `scope`) are written; the rest of the notes, and their storage, are record_source_notes'.
 ///
-/// An aggregated feed's notes hold one catalogue a source type group ([GroupCatalogues], decided by the user
-/// 2026-12-03): a build reads and writes only its own group's ([BuildCatalogueGroup]), a new group's starting empty,
-/// the source-wide notes shared, and the other groups' catalogues there to compare with ([#otherGroups]).
+/// An aggregated feed's notes hold one catalogue a source type group ([GroupCatalogues]): a build reads and writes only
+/// its own group's ([BuildCatalogueGroup]), a new group's starting empty, the source-wide notes shared, and the other
+/// groups' catalogues there to compare with ([#otherGroups]).
 class CatalogueNotes {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CatalogueNotes.class);
@@ -146,11 +146,10 @@ class CatalogueNotes {
         }
     }
 
-    /// A next version's build starts from the promoted catalogue whether or not copy_pipeline has run (seen in eval
-    /// case 70: the agent catalogued the next version before copying the pipeline, found no catalogue and started
-    /// over, the confirmed event types lost): the source notes beside a promoted feed the build works from carried
-    /// in as [#carryInto] carries them, unless the build has notes of its own already, so a later copy_pipeline
-    /// carries nothing more.
+    /// A next version's build starts from the promoted catalogue whether or not copy_pipeline has run (otherwise an
+    /// agent cataloguing the next version before copying the pipeline finds no catalogue and starts over, the confirmed
+    /// event types lost): the source notes beside a promoted feed the build works from carried in as [#carryInto]
+    /// carries them, unless the build has notes of its own already, so a later copy_pipeline carries nothing more.
     ///
     /// @param build The build.
     /// @param feeds The existing feeds it works from.
@@ -238,9 +237,9 @@ class CatalogueNotes {
     }
 
     /// Records in the build's catalogue the rules of its translation that keep records of their own as Unknown on
-    /// purpose ([Catalogue#keptUnknown()]), as the translation saved has them, so a later draft from the catalogue
-    /// (a next version's, from the promoted notes) keeps them (eval case 150, 2026-12-05: a heartbeat rule lost).
-    /// Nothing else of the catalogue or its confirmation changes.
+    /// purpose ([Catalogue#keptUnknown()]), as the translation saved has them, so a later draft from the catalogue (a
+    /// next version's, from the promoted notes) keeps them (otherwise a heartbeat rule, say, is lost). Nothing else of
+    /// the catalogue or its confirmation changes.
     ///
     /// @param session The session (the notes must be the build's).
     /// @param build   The build.
@@ -315,10 +314,10 @@ class CatalogueNotes {
         }
     }
 
-    /// Drops from the build's source notes every catalogue recorded under another source type field than the one
-    /// the build's survey keeps now (decided by the user, 2026-12-07; seen in external testing: the field switched,
-    /// the old group's catalogue was offered back as another group's): its event types and drop rules were told
-    /// apart by the old field's values. A catalogue recorded with no source type field is kept.
+    /// Drops from the build's source notes every catalogue recorded under another source type field than the one the
+    /// build's survey keeps now (otherwise, the field switched, the old group's catalogue is offered back as another
+    /// group's): its event types and drop rules were told apart by the old field's values. A catalogue recorded with no
+    /// source type field is kept.
     ///
     /// @param session The session (the notes must be the build's).
     /// @param build   The build.

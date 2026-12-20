@@ -38,11 +38,10 @@ import java.util.Optional;
 import java.util.TreeSet;
 
 /// survey_feed's source type field form, as the user is shown it: the candidates, their values and what tells their
-/// values apart in a table shown before the form, and a short form after it (decided by the user 2026-12-17, from
-/// chat 235: the form's message had grown to about 900 characters, every candidate's values, evidence and what was
-/// read). The table is shown as the catalogue's sets and the Data names' table are ([ShownAgain]): in Stroom AI's
-/// chat right above the form, in the same call; for a client over /mcp it comes back first (`needs_showing`), and
-/// the form follows on the call after.
+/// values apart in a table shown before the form, and a short form after it (in the form, every candidate's values,
+/// evidence and what was read made a message of about 900 characters). The table is shown as the catalogue's sets and
+/// the Data names' table are ([ShownAgain]): in Stroom AI's chat right above the form, in the same call; for a client
+/// over /mcp it comes back first (`needs_showing`), and the form follows on the call after.
 final class SourceFieldForm {
 
     /// The form's title.
@@ -86,9 +85,9 @@ final class SourceFieldForm {
         return table(candidates, counted, records, read, more, indication, Map.of());
     }
 
-    /// The table shown before the form ([#table(List, SourceValueCounts.Counted, List, String, boolean,
-    /// boolean)]), its candidates read from the parts' headers ([SourceTypeHeaders], decided by the user 2026-12-18)
-    /// each with the parts holding its values and what those parts hold.
+    /// The table shown before the form ([#table(List, SourceValueCounts.Counted, List, String, boolean, boolean)]), its
+    /// candidates read from the parts' headers ([SourceTypeHeaders]) each with the parts holding its values and what
+    /// those parts hold.
     ///
     /// @param candidates The candidates, counted ([SourceValueCounts#count]), the headers' among them.
     /// @param counted    What their values were counted over.
@@ -125,7 +124,7 @@ final class SourceFieldForm {
         }
         lines.add(said.toString());
         if (indication) {
-            // Decided by the user (2026-12-04): a quick look, labelled as one; every value is counted after.
+            // A quick look, labelled as one; every value is counted after.
             lines.add("An indication only: every value found is put to you before the source types are recorded.");
         } else if (more) {
             lines.add("You can ask for more streams or records to be read before answering.");

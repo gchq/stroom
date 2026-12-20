@@ -27,8 +27,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The documented search's matching (decided by the user 2026-12-05): which records each documented event type
-/// recognises, as the catalogue's check counts them, and the near misses of the conditions of those not found.
+/// The documented search's matching: which records each documented event type recognises, as the catalogue's check
+/// counts them, and the near misses of the conditions of those not found.
 class TestDocumentedMatches {
 
     private static final TranslationMapping JSON = CatalogueSample.reading("json", null, null, List.of(), null,

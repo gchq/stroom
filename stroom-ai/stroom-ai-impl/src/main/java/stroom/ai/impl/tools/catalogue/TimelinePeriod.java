@@ -25,8 +25,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// The kind of period a `period_start` or `period_end` role starts or ends, and the key its starts and ends are
-/// paired by (decided with the user 2026-11-26). A kind is a fixed identifier, so periods can be searched, counted
-/// and compared: one of the well-known kinds, or one named by the user or the agent.
+/// paired by. A kind is a fixed identifier, so periods can be searched, counted and compared: one of the well-known
+/// kinds, or one named by the user or the agent.
 ///
 /// | Kind | What | Default key |
 /// | --- | --- | --- |

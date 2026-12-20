@@ -49,9 +49,8 @@ interface BuildFacts {
         return Optional.empty();
     }
 
-    /// Documented event types (catalogued from the vendor's documentation) the build's sample has no record of,
-    /// that the user hasn't settled: searched for and found, kept as not seen yet, or left out (decided by the user,
-    /// 2026-12-05, [DocumentedTypes]).
+    /// Documented event types (catalogued from the vendor's documentation) the build's sample has no record of, that
+    /// the user hasn't settled: searched for and found, kept as not seen yet, or left out ([DocumentedTypes]).
     ///
     /// @param build A build's name.
     /// @param docs  Its documents.
@@ -84,8 +83,8 @@ interface BuildFacts {
     boolean catalogued(List<Map<String, Object>> docs);
 
     /// As [#catalogued(List)], a catalogue that keeps no event type (only drop rules, every record dropped) counting
-    /// only once the user confirmed in a form that dropping every record is intended, for that catalogue (decided by
-    /// the user 2026-12-03: [CatalogueEventTypesTool#droppedDigest]).
+    /// only once the user confirmed in a form that dropping every record is intended, for that catalogue
+    /// ([CatalogueEventTypesTool#droppedDigest]).
     ///
     /// @param build A build's name.
     /// @param docs  Its documents.
@@ -200,9 +199,9 @@ interface BuildFacts {
     Optional<String> docName(String type, String uuid);
 
     /// The Events streams of one of the build's feeds that show what its translation writes now: not made from a raw
-    /// stream since deleted, and, where the build's translation pipelines made any, theirs, made since the
-    /// pipeline's XSLT was last saved. Seen in testing: a build's documentation step named the Events of an earlier
-    /// run, whose raw stream had been deleted.
+    /// stream since deleted, and, where the build's translation pipelines made any, theirs, made since the pipeline's
+    /// XSLT was last saved. Otherwise a build's documentation step could name the Events of an earlier run, whose raw
+    /// stream had been deleted.
     ///
     /// @param feed         One of the build's feeds.
     /// @param translations The UUIDs of the build's translation pipelines.
@@ -211,7 +210,7 @@ interface BuildFacts {
 
     /// The fields processing reported as read by no rule of the build's translation (its Error streams' "No rule reads
     /// field" lines), less those its XSLT names now (mapped, or listed in ignored_fields): each for the user to have
-    /// mapped (then the streams holding it reprocessed) or left out. Asked for by the user: the build doesn't go on
+    /// mapped (then the streams holding it reprocessed) or left out. The build doesn't go on
     /// with fields silently unmapped.
     ///
     /// @param events       The build's current Events streams: their raw streams (its samples, or an existing feed's)
@@ -241,9 +240,9 @@ interface BuildFacts {
     List<String> sourceFeeds(String build, List<Map<String, Object>> docs);
 
     /// The feeds the build itself is for, among [#sourceFeeds]: those start_build or start_onboarding was given and
-    /// those it surveyed, not every feed the production pipelines it copies process (decided by the user,
-    /// 2026-11-25: a new version of a translation serving feeds A and B, built for A, moves only A; B stays with the
-    /// earlier version). Where the build names none, all of [#sourceFeeds], as before.
+    /// those it surveyed, not every feed the production pipelines it copies process (a new version of a translation
+    /// serving feeds A and B, built for A, moves only A; B stays with the earlier version). Where the build names none,
+    /// all of [#sourceFeeds].
     ///
     /// @param build A build's name.
     /// @param docs  Its documents.
@@ -278,8 +277,8 @@ interface BuildFacts {
     /// read.
     Optional<Map<String, Object>> surveyState(List<Map<String, Object>> surveys);
 
-    /// Whether the build's survey samples open its processing (decided by the user, 2026-12-04): each feed's sample
-    /// read as sampled, or stopped early by the user ([SampleGate]).
+    /// Whether the build's survey samples open its processing: each feed's sample read as sampled, or stopped early by
+    /// the user ([SampleGate]).
     ///
     /// @param build   A build.
     /// @param feeds   The existing feeds it works from.

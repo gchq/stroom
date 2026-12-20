@@ -52,9 +52,9 @@ class TestTaskPieces {
 
     @Test
     void aTaskOfSpansInSeveralThemesIsATaskATheirPieceEachWithinIt() {
-        // Chat 202's m43 (2026-11-30): spans grouped in code by the folder they share, of four themes, placed in the
-        // theme most were in (a5) and under that theme's piece covering the task's start; none did on its day, so it
-        // named the piece three days before.
+        // Spans grouped in code by the folder they share, of four themes, must not all be placed in the theme most were
+        // in (a5), under that theme's piece covering the task's start: none covers it on its day, so the piece three
+        // days before would be named.
         span("a5", "2026-10-09T03:35", "2026-10-09T04:27", "LedgerTest.java");
         final List<String> members = List.of(
                 span("a3", "2026-10-12T00:53", "2026-10-12T01:10", "Ledger redesign.docx"),
@@ -84,7 +84,7 @@ class TestTaskPieces {
 
     @Test
     void aTaskOverrunningItsThemesPieceIsCutWhereTheThemeIs() {
-        // Chat 202's m63: the theme's spans past the idle cap apart, the task joining them through another theme's.
+        // The theme's spans past the idle cap apart, the task joining them through another theme's.
         final List<String> members = List.of(
                 span("a5", "2026-10-15T10:00", "2026-10-15T10:20", "LedgerTest.java"),
                 span("a5", "2026-10-15T10:20", "2026-10-15T10:40", "LedgerTest.java"),

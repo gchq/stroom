@@ -428,7 +428,7 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
     private Written written(final DocRef ref, final String pipelineUuid, final String stage) {
         final List<MetaRow> written = coverageReads.newest(ref, StreamTypeNames.ERROR, COUNTED);
         // Error streams the pipeline's older code wrote (their raw streams not processed again since) show what that
-        // code met, not this one: left out of the summary, and said (a review, 2026-12-02).
+        // code met, not this one: left out of the summary, and said.
         final EventsFreshness.CodeChange changed = codeChange(pipelineUuid);
         final List<MetaRow> errors = new ArrayList<>();
         final List<MetaRow> older = new ArrayList<>();

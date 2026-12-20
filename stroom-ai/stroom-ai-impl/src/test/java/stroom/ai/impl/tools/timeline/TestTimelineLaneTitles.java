@@ -26,7 +26,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// What a timeline's lanes are, as its charts' lane axes are titled (chat 195: the generic "lane").
+/// What a timeline's lanes are, as its charts' lane axes are titled (in place of the generic "lane").
 class TestTimelineLaneTitles {
 
     @Test

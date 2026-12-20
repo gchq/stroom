@@ -34,9 +34,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// The plan for a build on data already in Stroom: an existing feed's records, a production pipeline's new version
-/// or working copy. Seen in VS Code: `next` said create_feed and upload_sample whatever the build was, so the agent
-/// uploaded a workspace file though the user chose production streams, and made a new feed to build an indexing
-/// pipeline's next version.
+/// or working copy. `next` must not say create_feed and upload_sample whatever the build is, or the agent uploads a
+/// workspace file though the user chose production streams, and makes a new feed to build an indexing pipeline's
+/// next version.
 class TestBuildPlanOnExistingData {
 
     private final FakeBuildFacts facts = new FakeBuildFacts();
@@ -62,8 +62,7 @@ class TestBuildPlanOnExistingData {
         facts.sources = List.of("ACME");
         final Map<String, Object> result = status();
         assertThat(next(result).get("step")).isEqualTo("translation");
-        // Processed where it is, into a test feed the server makes (asked for by the user); then indexed, as a new
-        // source is.
+        // Processed where it is, into a test feed the server makes; then indexed, as a new source is.
         assertThat(state(result, "processed")).isEqualTo("to do");
         assertThat(state(result, "index")).isEqualTo("to do");
     }
@@ -87,8 +86,8 @@ class TestBuildPlanOnExistingData {
         assertThat(state(done, "index_documented")).isEqualTo("not needed");
     }
 
-    // Eval case 152 (2026-12-05): the vendor documentation the user gave, which the new event types rest on, was
-    // never kept; promotion waits for it, and the plan's promotion step says so first.
+    // The vendor documentation the user gave, which the new event types rest on, may not have been kept; promotion
+    // waits for it, and the plan's promotion step says so first.
     @Test
     void thePromotionStepSaysWhatPromotionWaitsFor() {
         facts.docs = List.of(FakeBuildFacts.doc("Pipeline", "wc", "ACME-V1.0-Events copy", "working_copy_of",
@@ -160,8 +159,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void anOnboardedExistingFeedGoesOnToIndexingAfterItsDocumentation() {
-        // Seen in Ask Stroom AI: the user asked for an index, and after the events pipeline's documentation, and
-        // again after save_xslt index_plan=, next said "step 9 of 9, promoted": a build on an existing feed counted
+        // The user asked for an index: after the events pipeline's documentation, and again after save_xslt
+        // index_plan=, next mustn't say "step 9 of 9, promoted", as it would were a build on an existing feed to count
         // indexing only once it held an index doc or an indexing pipeline.
         final List<Map<String, Object>> docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"),
                 FakeBuildFacts.doc("Pipeline", "ev", "ACME-Events"), FakeBuildFacts.doc("XSLT", "x", "ACME-Events"),
@@ -200,8 +199,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void onceTheBackendAndNamingAreSettledTheIndexStepDrafts() {
-        // Seen in chat 211: the backend and naming recorded with the build, build_status still said
-        // get_field_conventions, which said both were settled; the model went between the two four times.
+        // With the backend and naming recorded with the build, build_status mustn't still say get_field_conventions,
+        // which says both are settled, or the model goes between the two.
         facts.docs = List.of(FakeBuildFacts.doc("XSLT", "ixx", "ACME - Indexing"));
         facts.sources = List.of("ACME-EVENTS");
         facts.mappings = Map.of("ixx", FakeBuildFacts.kept("index", Map.of()));
@@ -230,7 +229,7 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void aDraftedPlanIsConfirmedInItsFormBeforeTheIndexDocIsMade() {
-        // Decided by the user (2026-12-05): the plan's own form, and create_index_doc after it.
+        // The plan's own form, and create_index_doc after it.
         facts.docs = List.of(FakeBuildFacts.doc("XSLT", "ixx", "ACME - Indexing"));
         facts.sources = List.of("ACME-EVENTS");
         facts.mappings = Map.of("ixx", FakeBuildFacts.kept("index", Map.of()));
@@ -253,8 +252,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void aBuildJoiningAGroupsIndexCopiesTheIndexingPipelineWritingToItNotANewIndexDoc() {
-        // Seen in eval case 61 on Haiku (2026-12-05): the confirmed plan names the Messaging group's index an earlier
-        // build made; next said create_index_doc, which refuses it, and save_xslt's next said create_index_doc again.
+        // The confirmed plan names the Messaging group's index an earlier build made; next mustn't say
+        // create_index_doc, which refuses it, nor save_xslt's next say create_index_doc again.
         facts.sources = List.of("ACME-EVENTS");
         facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"));
         facts.indexingChoices = Map.of("backend", "lucene", "naming", Map.of("convention", "stroom-flat"));
@@ -285,7 +284,7 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void anIndexingXsltSavedFromThePlanIsFollowedByItsPipelineNotSavedAgain() {
-        // Seen in eval case 56 on Haiku (2026-12-05): save_xslt's next repeated save_xslt.
+        // save_xslt's next mustn't repeat save_xslt.
         facts.sources = List.of("ACME-EVENTS");
         facts.docs = List.of(FakeBuildFacts.doc("Index", "i", "ACME Messaging V1.0"),
                 FakeBuildFacts.doc("XSLT", "ixx", "ACME Messaging Indexing V1.0"));
@@ -301,8 +300,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void aTranslationSavedIntoAnExistingFeedsBuildBeforeItsEventsStageNeedsTheCatalogue() {
-        // Seen in an e2e run (2026-12-02): a next version written anew, saved before the build held a survey or
-        // translation, passed the catalogue gate, as the events stage (and its catalogue) starts only once it does.
+        // A next version written anew, saved before the build held a survey or translation, would pass the catalogue
+        // gate, as the events stage (and its catalogue) starts only once it does.
         facts.sources = List.of("ACME");
         facts.catalogued = false;
         assertThat(state(status(), BuildPlan.CATALOGUE)).isEqualTo("not needed");
@@ -315,8 +314,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void aConfirmedCatalogueKeepingNoEventTypeIsRefusedForTheUsersAnswerNotAsNoCatalogue() {
-        // A new version's build copied a confirmed catalogue of no event type: the refusal said it had none the user
-        // had confirmed (2026-12-03); the one thing missing is their answer to going on with it.
+        // A new version's build copied a confirmed catalogue of no event type: the refusal mustn't say it has none the
+        // user had confirmed; the one thing missing is their answer to going on with it.
         facts.sources = List.of("ACME");
         facts.catalogued = false;
         facts.awaitingGoOn = true;
@@ -330,8 +329,7 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void aStageTheUserSaidNotToDoIsSkipped() {
-        // Seen in testing (chat 144): told "no indexing at this stage", the plan's next still said to go straight on
-        // to indexing.
+        // Told "no indexing at this stage", the plan's next mustn't still say to go straight on to indexing.
         facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"));
         facts.sources = List.of("ACME");
         assertThat(state(status(), "index")).isEqualTo("to do");
@@ -345,8 +343,7 @@ class TestBuildPlanOnExistingData {
         assertThat(plan.skippedByUser("b")).containsExactly("indexing");
         assertThatThrownBy(() -> plan.skipStage("b", "events")).isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("'cef_output', 'indexing'");
-        // Kept in the build's record, not this node's memory: another node, or this one restarted, skips it too
-        // (decided by the user, 2026-12-01).
+        // Kept in the build's record, not this node's memory: another node, or this one restarted, skips it too.
         final BuildPlan elsewhere = new BuildPlan(facts, new BuildWorld().guard(),
                 new Consent(() -> Mockito.mock(AiAuditLog.class)), new BuildMemory());
         assertThat(elsewhere.skippedByUser("b")).containsExactly("indexing");
@@ -355,8 +352,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void aSurveyedFeedWithMoreLocationsThanNextCanGiveIsSteppedOverItsStreams() {
-        // Seen in Ask Stroom AI: 66 locations, and create_pipeline's next said step_records with a placeholder for
-        // them, while the plan's step says step_sample.
+        // With 66 locations, create_pipeline's next mustn't say step_records with a placeholder for them, while the
+        // plan's step says step_sample.
         surveyedFeed();
         facts.survey = survey(true, null, List.of(5L), null, null);
         assertThat(call(status())).isEqualTo(Map.of("tool", "step_sample", "arguments", Map.of("pipeline_uuid",
@@ -365,7 +362,7 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void theStreamsHoldingTheRecordsTheDocumentedSearchFoundAreSteppedWithTheSample() {
-        // Decided by the user (2026-12-05): records of documented event types found further back in the feed join
+        // Records of documented event types found further back in the feed join
         // the build's sample, so stepping steps them.
         surveyedFeed();
         facts.survey = survey(true, null, List.of(5L), null, null);
@@ -377,7 +374,7 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void aNewSourcesSurveyOfItsOwnFeedKeepsIndexingToDo() {
-        // Seen: onboarding surveyed its sample with the build, and the plan took it for an existing feed and skipped
+        // Onboarding surveys its sample with the build, and the plan must not take that for an existing feed and skip
         // indexing. sourceFeeds leaves the build's own feed out, so nothing makes this build one on existing data.
         facts.docs = List.of(FakeBuildFacts.doc("Feed", "f", "ACME"),
                 FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"),
@@ -449,8 +446,8 @@ class TestBuildPlanOnExistingData {
         assertThat(next(stepped).get("step")).isEqualTo("covered");
         assertThat(call(stepped)).isEqualTo(Map.of("tool", "survey_feed", "arguments", Map.of("feed", "ACME",
                 "build", "b")));
-        // Not processed until covered (asked for by the user: seen in chat 163, a feed processed and called
-        // complete while its survey said NOT COVERED): create_processor_filter refuses, saying why.
+        // Not processed until covered (otherwise a feed can be processed and called complete while its survey says NOT
+        // COVERED): create_processor_filter refuses, saying why.
         assertThat(plan.uncovered("b")).hasValueSatisfying(why -> assertThat(why).startsWith("The survey of the "
                                                                                             + "feed build 'b' works "
                                                                                             + "from isn't covered yet")
@@ -518,16 +515,16 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void aCopiedTranslationWhoseXsltKeepsNoMappingIsReadBackBeforeItIsStepped() {
-        // Seen in eval case 97 (2026-11-25, Haiku and Sonnet): a hand-written pipeline copied straight from
-        // start_build's advice, next said step_sample, and the agent rewrote the copy's XSLT by hand with save_xslt,
-        // as build_translation_xslt changes= has no mapping to change.
+        // A hand-written pipeline copied straight from start_build's advice: were next to say step_sample, the agent
+        // would rewrite the copy's XSLT by hand with save_xslt, as build_translation_xslt changes= has no mapping to
+        // change.
         facts.docs = List.of(FakeBuildFacts.doc("Pipeline", "ev", "ACME-Events-V1.1", "version_of", "prod-ev"),
                 FakeBuildFacts.doc("XSLT", "x", "ACME-Events-V1.1"));
         facts.sources = List.of("ACME");
         facts.stages = Map.of("ev", "translation");
         facts.catalogued = false;
-        // Copied without the start offer answered, it starts from the existing pipeline all the same (decided
-        // 2026-11-25: the catalogue is never skipped for a build on an existing translation): read back first, as
+        // Copied without the start offer answered, it starts from the existing pipeline all the same (the
+        // catalogue is never skipped for a build on an existing translation): read back first, as
         // the catalogue step.
         Map<String, Object> result = status();
         assertThat(next(result).get("step")).isEqualTo(BuildPlan.CATALOGUE);
@@ -544,8 +541,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void anExistingFeedsFormatIsReadFromItsSurvey() {
-        // Seen (e2e_existing_feed): with no raw stream of its own, the plan profiled the survey's examples and
-        // failed on a key the profile doesn't have.
+        // With no raw stream of its own, the plan profiles the survey's examples, and mustn't fail on a key the
+        // profile doesn't have.
         surveyedFeed();
         facts.survey = survey(false, null, List.of(5L), "time,user,action\n10:00,alice,login\n", null);
         facts.profiler = text -> FakeBuildFacts.profileOf("delimited");
@@ -555,8 +552,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void theNextVersionOfAFeedsTranslationNeedsNoConverterOfItsOwn() {
-        // Seen in an e2e run (2026-12-02): surveyed first, as the catalogue needs, a next version's plan asked for a
-        // Data Splitter, though the new version runs its predecessor's converter where it is (create_pipeline
+        // Surveyed first, as the catalogue needs, a next version's plan mustn't ask for a Data Splitter, as the new
+        // version runs its predecessor's converter where it is (create_pipeline
         // version_of leaves it in production).
         facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"));
         facts.sources = List.of("ACME");
@@ -573,8 +570,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void anExistingFeedsSampleFormatIsTheOneItsSurveyFound() {
-        // Seen in testing: survey_feed found XML fragments, but with no raw stream of its own the build had no
-        // sample format, so create_pipeline let an XMLParser template through.
+        // survey_feed finds XML fragments, but with no raw stream of its own the build would have no sample format, and
+        // create_pipeline would let an XMLParser template through.
         facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"));
         facts.sources = List.of("ACME");
         facts.survey = survey(false, null, List.of(5L), "<Event><System/></Event>\n<Event><System/></Event>\n",
@@ -607,7 +604,7 @@ class TestBuildPlanOnExistingData {
         facts.docs = List.of(FakeBuildFacts.doc("Feed", "f", "ACME"));
         assertThat(plan.nextBeforeEvents("b")).hasValueSatisfying(next ->
                 assertThat(BuildPlan.isBeforeEvents(next.get("step"))).isTrue());
-        // Seen in an e2e run: an XSLT written by hand left the translation to do, the build's Events processed.
+        // An XSLT written by hand mustn't leave the translation to do once the build's Events are processed.
         facts.events = List.of(9L);
         assertThat(plan.nextBeforeEvents("b")).isEmpty();
         assertThat(plan.nextBeforeEvents(null)).isEmpty();
@@ -615,7 +612,7 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void aReferenceBuildHasItsOwnStepsAndNoTranslation() {
-        // Asked for by the user: a table to look values up in was planned as an events onboarding.
+        // A table to look values up in isn't planned as an events onboarding.
         facts.kind = "reference";
         facts.docs = List.of(FakeBuildFacts.doc("Feed", "f", "REF"));
         Map<String, Object> result = status();
@@ -715,7 +712,7 @@ class TestBuildPlanOnExistingData {
     @Test
     void anEventsPipelineIsSteppedOnlyOnceTheTablesItLooksUpAreLoaded() {
         // Lookups made before their reference feed has a Reference stream find nothing, and Stroom remembers that
-        // for 10 minutes: the reference data is processed first (asked for by the user).
+        // for 10 minutes: the reference data is processed first.
         facts.docs = List.of(FakeBuildFacts.doc("Feed", "f", "ACME"), FakeBuildFacts.doc("Pipeline", "ev",
                 "ACME-Events"), FakeBuildFacts.doc("XSLT", "x", "ACME-Events"));
         facts.stages = Map.of("ev", "translation");
@@ -747,8 +744,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void aJsonFeedsLongRecordsCutInItsSurveyDocNeedNoConverter() {
-        // Seen in testing: JSON lines of 4,720 characters, kept cut at 4,000 in the survey doc, joined with the others
-        // read as text, and build_status asked for a Data Splitter (step 1 of 14) all through the build.
+        // JSON lines of 4,720 characters, kept cut at 4,000 in the survey doc, mustn't be read as text with the others
+        // and have build_status ask for a Data Splitter (step 1 of 14) all through the build.
         final String cut = jsonLine(2, 4720).substring(0, StroomBuildFacts.MAX_EXAMPLE_CHARS);
         final Map<String, Object> kept = new LinkedHashMap<>();
         kept.put("saturated", true);
@@ -800,10 +797,10 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void anExistingFeedsCurrentTranslationIsSurveyedBeforeAnyCopy() {
-        // Seen in eval case 97 (2026-11-25, Haiku and Sonnet): a feed translated by a hand-written pipeline, asked to
-        // add a field; this advice offered copy_pipeline, both models copied at once, and the survey and the
-        // catalogue's offer to start from that pipeline (and its confirmation) were skipped. Decided by the user:
-        // every existing translation, hand-written or built by Stroom AI, goes through the survey first.
+        // A feed translated by a hand-written pipeline, asked to add a field: were this advice to offer copy_pipeline,
+        // the agent would copy at once, and the survey and the catalogue's offer to start from that pipeline (and its
+        // confirmation) would be skipped. Every existing translation, hand-written or built by Stroom AI, goes through
+        // the survey first.
         facts.sources = List.of("FG");
         facts.translating = List.of(Map.of("name", "FG-V1.2-Events", "uuid", "prod-ev"));
         Map<String, Object> result = status();
@@ -836,9 +833,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void aTranslationXsltSavedFromItsMappingStartsTheEventsStageWithoutASurvey() {
-        // A translation XSLT saved from a mapping counts as starting the events stage, with no survey first. Seen in
-        // an end-to-end run: the XSLT saved, the plan still said to choose the work (stream_meta), and never reached
-        // its pipeline.
+        // A translation XSLT saved from a mapping counts as starting the events stage, with no survey first, so with
+        // the XSLT saved, the plan doesn't still say to choose the work (stream_meta) and never reach its pipeline.
         facts.docs = List.of(FakeBuildFacts.doc("XSLT", "x", "ACME-Events"));
         facts.sources = List.of("ACME");
         facts.mappings = Map.of("x", FakeBuildFacts.kept("translation", Map.of()));
@@ -854,8 +850,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void anExistingFeedsNextVersionIsMadeFromThePipelineTranslatingIt() {
-        // Seen in testing: V1.3 of a Fortigate feed, its XSLT saved, and the plan's pipeline step said to find the
-        // best template, so the agent offered copying V1.2 or a pipeline unlike it, and the user asked why.
+        // V1.3 of a Fortigate feed, its XSLT saved: the plan's pipeline step mustn't say to find the best template, or
+        // the agent offers copying V1.2 or a pipeline unlike it.
         facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "FG - Survey"),
                 FakeBuildFacts.doc("XSLT", "x13", "FG-Events-V1.3"));
         facts.sources = List.of("FG");
@@ -885,9 +881,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void theExistingDataAdviceSaysBothRoutesToANextVersionComeAfterTheSurvey() {
-        // Seen in testing: the copy for a change of parts, the next version written anew through create_pipeline
-        // version_of=, and the user asked which. Both are offered after the survey, by the catalogue (decided by the
-        // user, 2026-11-25).
+        // The copy for a change of parts, and the next version written anew through create_pipeline version_of=: both
+        // are offered after the survey, by the catalogue.
         facts.sources = List.of("FG");
         facts.translating = List.of(Map.of("name", "FG-V1.2-Events", "uuid", "prod-ev"));
         assertThat(String.valueOf(next(status()).get("then")))
@@ -901,8 +896,8 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void anExistingFeedWithoutItsSurveyRecordIsStillToSurvey() {
-        // Seen in testing: the agent deleted the build's survey record to get past the gate on processing, and the
-        // plan's covered step went with it.
+        // An agent deleting the build's survey record to get past the gate on processing mustn't take the plan's
+        // covered step with it.
         surveyedFeed();
         facts.docs = facts.docs.stream().filter(doc -> !"s".equals(doc.get("uuid"))).toList();
         facts.survey = null;
@@ -914,7 +909,7 @@ class TestBuildPlanOnExistingData {
 
     @Test
     void streamsTheSurveyReadWholeMayBeProcessedBeforeItIsCovered() {
-        // Asked for by the user: processing the streams the survey read was refused as much as the whole feed.
+        // Processing the streams the survey read whole isn't refused as the whole feed is.
         surveyedFeed();
         facts.stepped = true;
         facts.survey = survey(false, List.of(), List.of(5L), null, null);
@@ -926,9 +921,8 @@ class TestBuildPlanOnExistingData {
                 .contains("accept_as_is=true"));
     }
 
-    // Decided by the user (2026-12-04): processing waits for the build's sample read as sampled, not the survey's
-    // saturation (seen in user testing: accept_as_is opened the gate, then reading on, or a stream deleted, shut
-    // it again, and the refusal named no way on).
+    // Processing waits for the build's sample read as sampled, not the survey's saturation (otherwise accept_as_is
+    // opens the gate, then reading on, or a stream deleted, shuts it again, and the refusal names no way on).
     @Test
     void theBuildsSampleReadAsSampledOpensProcessingWhateverTheSurveysSaturation() {
         surveyedFeed();

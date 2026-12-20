@@ -116,7 +116,7 @@ public final class EventSchema {
     }
 
     /// @return The namespace its Events are in (the XSD's targetNamespace): `event-logging:3`, or an environment's
-    /// fork's own (seen: `file://xml/schema/accounting/events`).
+    /// fork's own (e.g. `file://xml/schema/accounting/events`).
     public String namespace() {
         return namespace;
     }
@@ -392,8 +392,8 @@ public final class EventSchema {
     }
 
     /// Whether the schema has an element at a path below Event: predicates are ignored, a wildcard step stands for
-    /// any child, and a trailing attribute step is not judged (attributes aren't modelled). Seen in testing: an
-    /// index plan written by hand named sources no Event has, and nothing said so.
+    /// any child, and a trailing attribute step is not judged (attributes aren't modelled). Otherwise an index
+    /// plan written by hand could name sources no Event has, and nothing would say so.
     ///
     /// @param path A plain path below Event, e.g. `EventDetail/Network/*/Data[@Name='App']/@Value`.
     /// @return False only for a plain path one of whose element steps the schema has no place for; an expression

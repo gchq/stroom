@@ -65,8 +65,8 @@ class TestPipelineFeeds {
 
     @Test
     void aPipelinesFeedsAreReadFromItsFiltersDictionariesAndUpstreamPipeline() {
-        // Seen in testing: asked which feeds a pipeline acts on, the agent found its filters unreadable (a
-        // dictionary of feeds), and fell back on a keyword search for documents.
+        // Asked which feeds a pipeline acts on, the agent would otherwise find its filters unreadable (a dictionary of
+        // feeds), and fall back on a keyword search for documents.
         filters.put("events", List.of(
                 filter(1, true, term("Feed", Condition.IN_DICTIONARY, null,
                                 new DocRef(DictionaryDoc.TYPE, "d1", "Firewall feeds")),
@@ -107,8 +107,7 @@ class TestPipelineFeeds {
 
     @Test
     void aFeedNamedByReferenceShowsItsName() {
-        // Asked for by the user: Feed IS_DOC_REF, not EQUALS a name, so Stroom keeps the filter as a dependency of
-        // the feed.
+        // Feed IS_DOC_REF, not EQUALS a name, so Stroom keeps the filter as a dependency of the feed.
         final ExpressionOperator expression = ExpressionOperator.builder().op(Op.AND)
                 .addTerm(term("Feed", Condition.IS_DOC_REF, null, new DocRef("Feed", "feed-uuid", "ACME")))
                 .build();
@@ -141,8 +140,8 @@ class TestPipelineFeeds {
 
     @Test
     void aFilterNamingNoFeedOrAFeedItLeavesOutReadsEveryFeed() {
-        // Found in review (2026-11-18): a filter of Type only read every feed, but only the other filter's Feed was
-        // taken as read; a NOT_EQUALS Feed was taken as a feed read.
+        // A filter of Type only reads every feed, so the other filter's Feed is not the only one taken as read; a
+        // NOT_EQUALS Feed is not taken as a feed read.
         filters.put("p", List.of(filter(1, true, term("Feed", Condition.EQUALS, "A", null)),
                 filter(2, true, term("Type", Condition.EQUALS, "Events", null))));
         assertThat(pipelineFeeds.enumeratedFeeds("p")).isEmpty();

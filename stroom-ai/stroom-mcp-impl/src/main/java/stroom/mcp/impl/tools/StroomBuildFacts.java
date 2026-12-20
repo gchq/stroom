@@ -107,8 +107,8 @@ class StroomBuildFacts implements BuildFacts {
             Pattern.DOTALL);
     private static final List<String> RAW_TYPES = List.of(StreamTypeNames.RAW_EVENTS,
             StreamTypeNames.RAW_REFERENCE);
-    // Event-logging paths whose index fields make the verification dashboard's columns, in this order (seen in VS
-    // Code: the user had to ask for the user column).
+    // Event-logging paths whose index fields make the verification dashboard's columns, in this order (so the user need
+    // not ask for the user column).
     private static final List<String> COLUMN_PATHS = List.of("EventTime/TimeCreated", "EventSource/User/Id",
             "EventSource/Device/HostName", "IPAddress", "TypeId", "Action", "Outcome/Success");
 
@@ -415,7 +415,7 @@ class StroomBuildFacts implements BuildFacts {
         streamReader.meta(streamId);
         // Cut at its last line end when cut short: profiled with a record cut part-way through, 50 XML fragments
         // (35 KB) read as key=value, their messages' "User: x" taken for pairs, and create_pipeline refused the
-        // XMLFragmentParser (Qwen, VS Code).
+        // XMLFragmentParser.
         try {
             return streamReader.cachedRawText(streamId, HEAD_CHARS).text();
         } catch (final StreamReader.StreamReadException e) {
@@ -577,9 +577,9 @@ class StroomBuildFacts implements BuildFacts {
                     .distinct()
                     .forEach(staleRaw::add);
         }
-        // Events of the old code past the newest read above, by their own query (found in a review, 2026-12-02: a
-        // feed filter wrote newer Events from arriving streams, and the old ones beyond the newest 50 were missed,
-        // so the plan's processing was done while Events of the old code were still in the feed).
+        // Events of the old code past the newest read above, by their own query (a feed filter may write newer Events
+        // from arriving streams, and the old ones beyond the newest 50 would be missed, so the plan's processing would
+        // be done while Events of the old code were still in the feed).
         final Set<Long> madeAnew = new HashSet<>();
         current.forEach(meta -> madeAnew.add(meta.getParentMetaId()));
         for (final String translation : translations) {
@@ -764,8 +764,8 @@ class StroomBuildFacts implements BuildFacts {
             }
         }
         for (final Map<String, Object> doc : docs) {
-            // Either may be missing, and most docs have neither (seen: every upload_sample failed on a build's
-            // feed, as requireNonNullElse refuses two nulls).
+            // Either may be missing, and most docs have neither (requireNonNullElse refuses two nulls, which would
+            // fail every upload_sample on a build's feed).
             final Object original = doc.get("working_copy_of") != null
                     ? doc.get("working_copy_of")
                     : doc.get("version_of");
@@ -910,7 +910,7 @@ class StroomBuildFacts implements BuildFacts {
 
     // Whether a confirmed catalogue keeps no event type (every entry a drop rule, or none) and the user hasn't agreed
     // to go on with it: in this build (its record), or in the build its notes were copied from (the notes carry the
-    // answer, for that catalogue only: decided by the user 2026-12-03).
+    // answer, for that catalogue only).
     private boolean awaitingGoOn(final String build, final Map<String, Object> notes) {
         final Catalogue catalogue = SourceNotes.catalogue(notes);
         if (!CatalogueEventTypesTool.keepsNoEventType(catalogue)) {
@@ -1084,9 +1084,9 @@ class StroomBuildFacts implements BuildFacts {
                 for (final Object shape : shapes.values()) {
                     if (shape instanceof final Map<?, ?> map && map.get("examples") instanceof final List<?> list
                         && scope.map(found -> found.shapeInScope(map)).orElse(true)) {
-                        // A shape of the scope's can hold another source type's records too (the same
-                        // fields): only the scope's examples are handed on (seen in chat 177: a value of a
-                        // SharePoint record used to check a messaging group's translation found nothing).
+                        // A shape of the scope's can hold another source type's records too (the same fields): only the
+                        // scope's examples are handed on (a value of a SharePoint record used to check a messaging
+                        // group's translation finds nothing).
                         list.stream()
                                 .filter(Map.class::isInstance)
                                 .map(Map.class::cast)
@@ -1108,9 +1108,8 @@ class StroomBuildFacts implements BuildFacts {
                 streams.add(Long.parseLong(String.valueOf(map.get("stream"))));
             }
         }
-        // Only whole examples make the sample: one the survey doc cut short isn't the format any more (seen in
-        // testing: JSON lines of 4,720 characters, kept cut at 4,000, read as text, and the plan asked for a Data
-        // Splitter).
+        // Only whole examples make the sample: one the survey doc cut short isn't the format any more (JSON lines of
+        // 4,720 characters, kept cut at 4,000, would be read as text, and the plan ask for a Data Splitter).
         final List<String> whole = examples.stream()
                 .map(example -> NullSafe.string(NullSafe.get(example.get("text"), String::valueOf)))
                 .filter(text -> text.length() < MAX_EXAMPLE_CHARS)
@@ -1132,8 +1131,8 @@ class StroomBuildFacts implements BuildFacts {
                     .forEach(readWhole::add);
         }
         survey.put(READ_WHOLE, new ArrayList<>(readWhole));
-        // An aggregated feed's source type census not done, or its group not read yet (decided by the user,
-        // 2026-12-04): the plan's surveyed step reads it (SourceTypeCensus.holdsSurveyBack).
+        // An aggregated feed's source type census not done, or its group not read yet: the plan's surveyed step reads
+        // it (SourceTypeCensus.holdsSurveyBack).
         if (states.stream().anyMatch(SourceTypeCensus::holdsSurveyBack)) {
             survey.put(SourceTypeCensus.HOLDS_SURVEY_BACK, true);
         }
@@ -1168,9 +1167,8 @@ class StroomBuildFacts implements BuildFacts {
         survey.put("locations", !locations.isEmpty() && locations.size() <= 60
                 ? locations
                 : null);
-        // The fewest of the survey's streams holding every kind of event it found (decided by the user, 2026-12-03:
-        // the newest 10 missed most of a 24-hour sample's kinds), within the catalogue's reading budget as the
-        // catalogue picks them with none given (2026-12-04: at most 20, whatever their size, before).
+        // The fewest of the survey's streams holding every kind of event it found (the newest 10 would miss most of a
+        // 24-hour sample's kinds), within the catalogue's reading budget as the catalogue picks them with none given.
         final List<Long> covering = SampleCover.within(states, null, costs).streams();
         survey.put("streams", covering.isEmpty()
                 ? streamList.subList(Math.max(0, streamList.size() - 10), streamList.size())
@@ -1307,8 +1305,8 @@ class StroomBuildFacts implements BuildFacts {
     @Override
     public List<Map<String, Object>> translating(final List<String> feeds) {
         final List<Map<String, Object>> found = new ArrayList<>();
-        // Every feed, not the first 3 (seen in the many-feeds audit: a build of five feeds checked only three for a
-        // translation already reading them).
+        // Every feed, not the first 3 (otherwise a build of five feeds checks only three for a translation already
+        // reading them).
         for (final String feed : feeds) {
             try {
                 for (final Map<String, Object> pipeline : processorFilters.pipelinesReading(feed)) {
@@ -1334,10 +1332,10 @@ class StroomBuildFacts implements BuildFacts {
                 LOGGER.debug("Unable to find the pipelines reading {}", feed, e);
             }
         }
-        // Of the pipelines reading the raw data, those that translate it, when any can be told to, not every one (seen
-        // in testing: TWITTER's raw data was read by an archiving pipeline, Twitter-RollingFileAppender, and by
-        // Twitter-Events; the archiver came first, so the plan offered it as the one a new version follows, and the
-        // drafts read its XSLTs, of which it has none).
+        // Of the pipelines reading the raw data, those that translate it, when any can be told to, not every one
+        // (e.g. a feed's raw data read by an archiving pipeline, Twitter-RollingFileAppender, and by Twitter-Events:
+        // were the archiver first, the plan would offer it as the one a new version follows, and the drafts would
+        // read its XSLTs, of which it has none).
         final List<Map<String, Object>> translations = found.stream()
                 .filter(pipeline -> TRANSLATION.equals(stage(String.valueOf(pipeline.get("uuid")))))
                 .toList();
@@ -1382,7 +1380,7 @@ class StroomBuildFacts implements BuildFacts {
     }
 
     // The feed's streams of a type, not deleted. Streams are filed by feed name, so those of a feed deleted and made
-    // again are the new feed's too, shown in its Data tab (seen in testing: a re-created feed's streams refused).
+    // again are the new feed's too, shown in its Data tab (otherwise a re-created feed's streams are refused).
     private List<Meta> ownStreams(final String feed, final String type, final int limit) {
         final ExpressionOperator expression = ExpressionOperator.builder().op(Op.AND)
                 .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)

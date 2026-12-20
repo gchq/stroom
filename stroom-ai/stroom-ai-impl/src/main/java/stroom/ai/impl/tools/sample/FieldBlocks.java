@@ -31,9 +31,9 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
-/// The fields a survey's records have, in blocks of identical presence (decided by the user, 2026-12-14): two fields
-/// are in one block when every record read so far had both or neither. So a wide record's fields are said a block at
-/// a time, and a kind of event says its blocks, not its hundreds of fields.
+/// The fields a survey's records have, in blocks of identical presence: two fields are in one block when every record
+/// read so far had both or neither. So a wide record's fields are said a block at a time, and a kind of event says its
+/// blocks, not its hundreds of fields.
 ///
 /// Blocks are found by refinement, a record at a time: the fields a record has that no record had before are a new
 /// block (they were absent alike from every record before), and a block the record has only some of splits in two,

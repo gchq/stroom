@@ -27,9 +27,8 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// The one reader of the paths the tools name XML fields by, for a record's own XML and XML held in a field alike
-/// (decided by the user 2026-12-01: one path evaluator for conditions and values, held or not), as the generated
-/// XPath selects them:
+/// The one reader of the paths the tools name XML fields by, for a record's own XML and XML held in a field alike (one
+/// path evaluator for conditions and values, held or not), as the generated XPath selects them:
 ///
 /// * steps by local name (`Data`, `*:Data`, `e:Data` alike) or `*`, separated by `/`, or `//` for any depth below;
 /// * predicates on an attribute's value (`Data[@Name='TargetUserName']`, either quote) or a position (`Data[2]`),

@@ -39,8 +39,8 @@ class TestXsltHistory {
 
     @Test
     void aChatsChangeNamesItsModel() {
-        // Asked for by the user: "Stroom AI chat" said nothing of what made the change; an external client is named
-        // by its own name.
+        // "Stroom AI chat" alone says nothing of what made the change, so the chat's model is named; an external client
+        // is named by its own name.
         Mockito.when(securityContext.getUserIdentityForAudit()).thenReturn("admin");
         Mockito.when(chatModelNames.of(7)).thenReturn(Optional.of("claude-opus-5-5"));
 

@@ -30,8 +30,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// An `## Accounts` section's `- identity:` line (decided by the user 2026-11-27): the index that ties a person id to
-/// the accounts the person holds, written as
+/// An `## Accounts` section's `- identity:` line: the index that ties a person id to the accounts the person holds,
+/// written as
 ///
 /// `- identity: <type> <name> {<uuid>}, person <field>, accounts <field>[, privileged <field>[ = <value>]]
 /// [, people <array>][, time <field>]`
@@ -50,8 +50,8 @@ import java.util.regex.Pattern;
 ///   dumps saying when a person or an account first and last appeared (facts a result states; no one is taken to
 ///   have left from them).
 ///
-/// The `status` option was removed (decided by the user 2026-11-27): the tools don't infer who has left, so a line
-/// still giving it is a problem, to be fixed rather than read without it.
+/// The `status` option was removed: the tools don't infer who has left, so a line still giving it is a problem, to be
+/// fixed rather than read without it.
 ///
 /// A skill's line overrides the AGENTS doc's for its runs, and a call's for itself. No field name is built in.
 ///

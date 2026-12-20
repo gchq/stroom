@@ -38,14 +38,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
-/// How large a population screen is, worked out before it reads anything (decided with the user 2026-11-27): each
-/// source's people (a count of the person field's distinct values over the period, one query a source), the pages
-/// of its aggregates by person to read (fewer where the pages kept hold the earlier days: a re-screen fetches only
-/// the new days), and an estimated time. A large screen is put to the user first: past the people setting
-/// (`screenAskPeople`) always, or estimated past the screen time limit (`screenTimeLimit`, so it would end early);
-/// in the chat a short plain form (screen them all, or
-/// narrow it: fewer sources, a shorter window, a filter); over MCP the call is refused with the estimate unless it
-/// gives `run_anyway`, as characterisation's model calls are.
+/// How large a population screen is, worked out before it reads anything: each source's people (a count of the person
+/// field's distinct values over the period, one query a source), the pages of its aggregates by person to read (fewer
+/// where the pages kept hold the earlier days: a re-screen fetches only the new days), and an estimated time. A large
+/// screen is put to the user first: past the people setting (`screenAskPeople`) always, or estimated past the screen
+/// time limit (`screenTimeLimit`, so it would end early); in the chat a short plain form (screen them all, or narrow
+/// it: fewer sources, a shorter window, a filter); over MCP the call is refused with the estimate unless it gives
+/// `run_anyway`, as characterisation's model calls are.
 final class ScreenEstimate {
 
     /// About how long a page of an aggregate takes to read, conservatively.

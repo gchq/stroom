@@ -19,12 +19,11 @@ package stroom.ai.impl.tools;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// The text a form shows the user, in sentence case: each bullet or numbered line starts with a capital, as the user
-/// asked (2026-11-24: forms' bullets, e.g. "- build: …", "- pipeline: …", were lower case). Only a plain word is
-/// capitalised (letters, then a space, a colon, a quote or the line's end), so names and code (`event.action`,
-/// `stream_ids`, "e.g.", a backticked name, a link) are left as written, as is anything in a fenced code block.
-/// Applied where every form is sent ([ChatUserQuestions], and the MCP server's own), so each tool's form, and the
-/// agent's own questions, read alike.
+/// The text a form shows the user, in sentence case: each bullet or numbered line starts with a capital (not lower
+/// case, as in "- build: …", "- pipeline: …"). Only a plain word is capitalised (letters, then a space, a colon, a
+/// quote or the line's end), so names and code (`event.action`, `stream_ids`, "e.g.", a backticked name, a link) are
+/// left as written, as is anything in a fenced code block. Applied where every form is sent ([ChatUserQuestions], and
+/// the MCP server's own), so each tool's form, and the agent's own questions, read alike.
 public final class FormText {
 
     // A bullet or numbered line's start, then its first word: letters only, followed by what ends a plain word.
@@ -72,8 +71,8 @@ public final class FormText {
     }
 
     /// A form's text as the chat shows it (Markdown): its list lines in sentence case ([#sentenceCase]), and the label
-    /// of each that is a label and its value in bold (the user, 2026-11-24: "- **Build:** azure-audit-v1.0", so the
-    /// labels stand out). Not for an MCP client, which may show a form's text as it is, asterisks and all.
+    /// of each that is a label and its value in bold ("- **Build:** azure-audit-v1.0", so the labels stand out). Not
+    /// for an MCP client, which may show a form's text as it is, asterisks and all.
     ///
     /// @param text The text, or null.
     /// @return The text, its list lines in sentence case and their labels bold; null for null.

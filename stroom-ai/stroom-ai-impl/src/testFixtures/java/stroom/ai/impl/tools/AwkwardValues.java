@@ -24,11 +24,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 
-/// Awkward values for the samples of the unit, parity and e2e tests (one copy, in stroom-ai-impl's test fixtures,
-/// since 2026-11-30: the unit and e2e copies had drifted apart), each with why it is there: characters and shapes
-/// real sources send that no other sample held, so a tool reading them wrongly shows up in a test, not a chat. Seen
-/// in chat 181: a form feed in a Teams message, which Stroom writes as `&#xc;` in its XML 1.1 Events, made
-/// check_events refuse a stream Stroom had passed.
+/// Awkward values for the samples of the unit, parity and e2e tests (one copy, in stroom-ai-impl's test fixtures, so
+/// the unit and e2e copies can't drift apart), each with why it is there: characters and shapes real sources send that
+/// no other sample held, so a tool reading them wrongly shows up in a test, not a chat. For example, a form feed in a
+/// Teams message, which Stroom writes as `&#xc;` in its XML 1.1 Events, would make check_events refuse a stream Stroom
+/// had passed.
 ///
 /// Each value is the text as the source meant it (decoded); [Value#json] is how a JSON source writes it, where that
 /// is not simply its escaped text. [#lineSafe] holds those a line-per-record text format can carry unquoted, and

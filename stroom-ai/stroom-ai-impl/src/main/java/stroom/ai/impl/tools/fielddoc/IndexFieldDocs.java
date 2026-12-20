@@ -198,7 +198,7 @@ public final class IndexFieldDocs {
     }
 
     /// `index_tables`: an index's field rows (each with the event-logging path it comes from), by event type (the
-    /// default, asked for by the user): the fields any kind of event has in one table, then a section per action
+    /// default): the fields any kind of event has in one table, then a section per action
     /// element with a table of the fields from it. Compact, or with no field from an action element: one table.
     ///
     /// @param rows       The rows, each with its event-logging path.
@@ -214,10 +214,10 @@ public final class IndexFieldDocs {
     }
 
     /// [#indexTables(List, List, String, Map)], with each field only some events have under each event type whose
-    /// events have it. Seen in testing, with every field not of an action element and every one read from
-    /// whichever action element the event has (EventDetail/*/User/Id, EventDetail//Data[@Name='x']) taken as
-    /// common, though only some kinds of event have them: source.ip, in 40% of the events, user.target.*, the
-    /// object's and folder's fields. Common fields are then only those every event of
+    /// events have it. Otherwise every field not of an action element and every one read from whichever action element
+    /// the event has (EventDetail/*/User/Id, EventDetail//Data[@Name='x']) is taken as common, though only some kinds
+    /// of event have them: source.ip, in 40% of the events, user.target.*, the object's and folder's fields. Common
+    /// fields are then only those every event of
     /// the sample has, without the In sample column; one no event of the sample has is under "Not in the
     /// sample".
     ///
@@ -242,8 +242,8 @@ public final class IndexFieldDocs {
         final List<List<String>> notInSample = new ArrayList<>();
         for (final IndexRow row : rows) {
             // A field read from several paths under action elements: common when they cover every action element
-            // the sample has, else under each of theirs with its own share (seen in chat 211: such fields under
-            // their first path's action alone, with every event's share, so the sections' shares came to 109%).
+            // the sample has, else under each of theirs with its own share (not under their first path's action alone,
+            // with every event's share, so the sections' shares come to over 100%).
             // One also read from outside them (the event type, EventSource) is placed by how many events have it,
             // as a field of EventSource is.
             final List<String> branches = FieldPlans.branches(NullSafe.string(row.source()));
@@ -355,8 +355,8 @@ public final class IndexFieldDocs {
             lines.removeLast();
         }
         if (!notInSample.isEmpty()) {
-            // Seen in testing: a field the Events held early in their stream, missed by the events read spread
-            // over it, read as one the index never gets.
+            // A field the Events held early in their stream, missed by the events read spread over it, must not be read
+            // as one the index never gets.
             lines.addAll(List.of("", "### Not seen in the sample", "", "No event read for this documentation has "
                                                                        + "these (only part of each stream is read, "
                                                                        + "so a rare one can be missed), so it "
@@ -400,8 +400,8 @@ public final class IndexFieldDocs {
     }
 
     /// `not_indexed`: what the sample's Events hold that no index field reads, by action element (the event
-    /// types that have it named), so a reader knows what a search of the index can't find (asked for after chat
-    /// 211, whose documentation said nothing of the fields left out).
+    /// types that have it named), so a reader knows what a search of the index can't find (otherwise the documentation
+    /// says nothing of the fields left out).
     ///
     /// @param plan       The index plan.
     /// @param population The share of events (%) each event path is populated in, or null.
@@ -471,8 +471,8 @@ public final class IndexFieldDocs {
                                                     || other.charAt(path.length()) == '['));
     }
 
-    // The TypeIds of a section's events, most first, each with its share of all events (seen in testing: nothing
-    // said which kinds of event, Secret-View say, a section's fields come from).
+    // The TypeIds of a section's events, most first, each with its share of all events (so it is said which kinds of
+    // event, Secret-View say, a section's fields come from).
     private static String typeIdsOf(final List<String> group, final ByAction byAction) {
         if (byAction == null) {
             return "";
@@ -643,7 +643,7 @@ public final class IndexFieldDocs {
 
     /// [#indexFieldMappingMarkdown(FieldPlan, Map, Map, List, EventSchema, String, Descriptions)], with example
     /// values the index holds for fields the sample's documents have none of, so a reader sees what kind of data
-    /// each holds (asked for by the user): shown as from the index, and given to the
+    /// each holds: shown as from the index, and given to the
     /// field's description.
     ///
     /// @param plan        The index plan.
@@ -783,8 +783,8 @@ public final class IndexFieldDocs {
         return String.join("\n", lines) + "\n";
     }
 
-    // A field's description, with how many of the sample's values are longer than its template indexes (seen in
-    // chat 211: mail bodies kept to 10,000 characters, indexed as keyword with ignore_above 8191, unsaid).
+    // A field's description, with how many of the sample's values are longer than its template indexes (e.g. mail
+    // bodies kept to 10,000 characters, indexed as keyword with ignore_above 8191, would otherwise go unsaid).
     private static String withLimit(final String description,
                                     final String field,
                                     final List<List<String>> perDocument,

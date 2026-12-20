@@ -30,17 +30,17 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// The indexes of an aggregated feed, as its source type registry keeps them in its machine block: each source type
-/// group has an index of its own by default (decided 2026-11-14), even where its Events go into the same feed as other
-/// groups' (its indexing pipeline's processor filter selects the Events its group's pipeline wrote); several groups
-/// share one only where the user asks for it. Also the indexing backend and field naming the feed's builds share.
+/// group has an index of its own by default, even where its Events go into the same feed as other groups' (its indexing
+/// pipeline's processor filter selects the Events its group's pipeline wrote); several groups share one only where the
+/// user asks for it. Also the indexing backend and field naming the feed's builds share.
 ///
 /// The registry's `indexing` holds the feed's shared decisions: `backend`, `naming` (`convention` or `like_index`, as
 /// get_field_conventions records them) and `decided` (`by`, `at`, `build`). Its `indexes` holds, by index name, `index`
 /// (the index's name), `backend`, `index_doc` (`type`, `uuid`, `name`, once known), `fields` (each as a plan keeps it,
 /// [PlannedField#toJson()]), `added_by` (the build that added each field, by name), `groups` (the source type groups
 /// whose Events it holds), `output_feeds` (the feeds those Events are in), `replaces` (the index a new version took
-/// over from) and `decided`. A registry recorded before 2026-11-14 keyed its indexes by output feed: they are read by
-/// their `index` and `groups` alike, whatever their key.
+/// over from) and `decided`. An older registry keyed its indexes by output feed: they are read by their `index` and
+/// `groups` alike, whatever their key.
 ///
 /// A field's meaning is its description where it has one, else what it reads (its source path in the Events): the
 /// Events schema gives a path its meaning, so two groups writing the same path agree, and a field read from another
@@ -283,7 +283,7 @@ public final class FeedIndexes {
             if (!Objects.equals(lower(ours.type()), lower(recorded.type()))) {
                 out.add(new Clash(TYPE_CLASH, ours, recorded, where));
             } else if (isConstant(ours)) {
-                // A constant is told by its value, never its description (decided by the user 2026-11-28): the
+                // A constant is told by its value, never its description: the
                 // same value is the same field; a new one is taken, from now on, except on Elasticsearch.
                 if (!Objects.equals(ours.constant(), recorded.constant())
                     && FieldPlan.ELASTICSEARCH.equals(where.backend())) {
@@ -476,7 +476,7 @@ public final class FeedIndexes {
             final Map<String, Object> each = JsonValues.mapOrEmpty(value);
             final String name = JsonValues.text(each.get(INDEX));
             if (name.equals(plan.indexName())) {
-                // Kept under its name below (a registry of before 2026-11-14 keyed it by output feed).
+                // Kept under its name below (an older registry keyed it by output feed).
                 return;
             }
             if (moved && name.equals(beforeIndex)) {
@@ -601,8 +601,7 @@ public final class FeedIndexes {
         /// @return Each answer as the user is offered it (plain text, short), by its label.
         public Map<String, String> options(final String suffix) {
             final Map<String, String> out = new LinkedHashMap<>();
-            // Short labels (decided by the user 2026-12-17: form wording short; the clash itself is said in the chat
-            // before the form).
+            // Short labels (form wording short; the clash itself is said in the chat before the form).
             final String rename = "rename it " + renamed(ours.name(), suffix);
             if (TYPE_CLASH.equals(kind)) {
                 out.put("Rename: " + rename, RENAME);
@@ -630,8 +629,8 @@ public final class FeedIndexes {
         }
 
         /// @return What a meaning clash's question is about, said under it (each side's meanings, too long for the
-        /// question's heading with them: decided by the user 2026-12-07, forms carry a short prompt); null for the
-        /// other clashes, whose question says it all.
+        /// question's heading with them: forms carry a short prompt); null for the other clashes, whose question says
+        /// it all.
         public String detail() {
             return MEANING_CLASH.equals(kind)
                     ? "Here it " + meaning(ours) + "; in index " + where.index() + " it " + meaning(theirs) + "."

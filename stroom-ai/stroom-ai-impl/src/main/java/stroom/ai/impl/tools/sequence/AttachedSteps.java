@@ -33,10 +33,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// sequence_query's steps given no index, defaulted from the table or dashboard attached to the chat (decided by the
-/// user 2026-11-28): a step with no index takes the attached table's data source, its query's conditions added to
-/// the step's own (all must hold), and the table's time range as the period where the call gives none; else the
-/// attached dashboard's data source, where it has one. A step naming its index is as given.
+/// sequence_query's steps given no index, defaulted from the table or dashboard attached to the chat: a step with no
+/// index takes the attached table's data source, its query's conditions added to the step's own (all must hold), and
+/// the table's time range as the period where the call gives none; else the attached dashboard's data source, where it
+/// has one. A step naming its index is as given.
 final class AttachedSteps {
 
     private AttachedSteps() {

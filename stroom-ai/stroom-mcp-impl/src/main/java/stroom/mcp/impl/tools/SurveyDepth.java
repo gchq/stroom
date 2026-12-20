@@ -32,11 +32,11 @@ import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// How far survey_feed reads into each part of a stream it is to read whole (a sample's streams, or a feed's last):
-/// a part bigger than a call's budget for it is read to the budget, then the user says whether to read deeper and
-/// how far (asked for by the user: seen in testing, a 25,000-record stream surveyed to its 10,000th record, its two
-/// rarest kinds of event, near its end, never seen nor classified). Reading deeper goes on from where the first read
-/// stopped, in order, skipping the records its windows read further in, so no record is counted twice.
+/// How far survey_feed reads into each part of a stream it is to read whole (a sample's streams, or a feed's last): a
+/// part bigger than a call's budget for it is read to the budget, then the user says whether to read deeper and how far
+/// (otherwise a 25,000-record stream may be surveyed only to its 10,000th record, its two rarest kinds of event, near
+/// its end, never seen nor classified). Reading deeper goes on from where the first read stopped, in order, skipping
+/// the records its windows read further in, so no record is counted twice.
 final class SurveyDepth {
 
     /// The survey state's key for each part's depth, by `stream:part`.
@@ -111,8 +111,8 @@ final class SurveyDepth {
 
     /// @param feed  The feed.
     /// @param parts The parts read in part.
-    /// @return The form's short message, each part shown before it ([#detail]; decided by the user 2026-12-17: form
-    /// wording short, supporting detail in the chat before the form).
+    /// @return The form's short message, each part shown before it ([#detail]: form wording short, supporting detail in
+    /// the chat before the form).
     static String shortIntro(final String feed, final List<Part> parts) {
         return "Survey of feed '" + feed + "': " + parts.size() + " part(s) read only in part (shown above). Kinds of "
                + "event further in are only found by reading deeper.";

@@ -60,13 +60,12 @@ class IndexPlans {
     private static final String NEEDS_SHOWING = "needs_showing";
     private static final String TABLE = "table";
     /// How long a plan shown stays in view for its confirmation form: past it, the whole table is shown again right
-    /// before the form, as catalogue_event_types does a set (seen there in chat 169: a form asking about a table far
-    /// up the chat).
+    /// before the form, as catalogue_event_types does a set (otherwise a form can ask about a table far up the chat).
     static final long SHOWN_FRESH_MS = ShownAgain.SHOWN_FRESH_MS;
-    /// What a drafted plan's result says for the agent to act on before the plan is put to the user (decided by the
-    /// user 2026-12-16): the plan's problems, fields no Events read have, a mixed or unknown convention, core fields
-    /// mostly empty, sources that miss the Events' Data, fields the schema has no place for, the old index's fields
-    /// the draft leaves out, a draft from Events their translation no longer writes, and warnings.
+    /// What a drafted plan's result says for the agent to act on before the plan is put to the user: the plan's
+    /// problems, fields no Events read have, a mixed or unknown convention, core fields mostly empty, sources that miss
+    /// the Events' Data, fields the schema has no place for, the old index's fields the draft leaves out, a draft from
+    /// Events their translation no longer writes, and warnings.
     static final List<String> AGENT_FIRST = List.of("problems", "fields_not_in_sample", "ecs_check",
             "core_fields_mostly_empty", "data_sources", "fields_not_in_schema", "replaced", "old_events", "warnings");
 
@@ -264,12 +263,12 @@ class IndexPlans {
         }
     }
 
-    /// The plan a draft under a new index name carries over (decided by the user 2026-12-07; seen in chat 212: the
-    /// plan amended and confirmed, then drafted under the index name the user chose, came back fresh without the
-    /// fields added). The same plan is one drafted or amended in this session from the same Events streams (as a
-    /// set), for the same backend and under the same convention (none given counts as the same); of several, the
-    /// one drafted or amended last. None where the index has a plan of its own (in the session or the build), nor
-    /// where the build's translation mapping changed under the plan (drafted again from it, as before).
+    /// The plan a draft under a new index name carries over (otherwise a plan amended and confirmed, then drafted under
+    /// the index name the user chose, would come back fresh without the fields added). The same plan is one drafted or
+    /// amended in this session from the same Events streams (as a set), for the same backend and under the same
+    /// convention (none given counts as the same); of several, the one drafted or amended last. None where the index
+    /// has a plan of its own (in the session or the build), nor where the build's translation mapping changed under the
+    /// plan (drafted again from it, as before).
     ///
     /// @param build      The build, or null.
     /// @param backend    The backend asked for.
@@ -536,9 +535,9 @@ class IndexPlans {
         return IndexingHelpers.withConvention(plan, kept);
     }
 
-    /// What a drafted or amended plan comes back as; the plan is kept for the session, for changes= and the tools
-    /// that take a plan. Seen in Ask Stroom AI: after the client's step cap the agent had lost its earlier
-    /// extra_fields and spent eight calls recovering them, and pasted the 50-field plan inline five times over.
+    /// What a drafted or amended plan comes back as; the plan is kept for the session, for changes= and the tools that
+    /// take a plan, so that an agent past the client's step cap need not recover its earlier extra_fields over many
+    /// calls, nor paste a large plan inline over and over.
     ///
     /// @param plan      The plan.
     /// @param populated How often the sample populates each event path (%), or null when no streams were read.
@@ -551,10 +550,10 @@ class IndexPlans {
         return reply(plan, populated, source -> false);
     }
 
-    /// As [#reply(FieldPlan, Map)], with what the translation writes: a field whose source no event of the sample
-    /// has, but the translation that wrote the Events writes, is `fields_rare` (kept: indexed whenever an event has
-    /// it), not `fields_not_in_sample`. Seen in testing: a byte count the Events held early in their stream, missed
-    /// by the events read spread over it, was said to be one the index would never get, and to leave out.
+    /// As [#reply(FieldPlan, Map)], with what the translation writes: a field whose source no event of the sample has,
+    /// but the translation that wrote the Events writes, is `fields_rare` (kept: indexed whenever an event has it), not
+    /// `fields_not_in_sample`. A byte count the Events hold early in their stream, missed by the events read spread
+    /// over it, would otherwise be said to be one the index would never get, and to leave out.
     ///
     /// @param plan      The plan.
     /// @param populated How often the sample populates each event path (%), or null when no streams were read.
@@ -563,7 +562,7 @@ class IndexPlans {
     Map<String, Object> reply(final FieldPlan plan,
                               final Map<String, Double> populated,
                               final Predicate<String> written) {
-        // Refused before it is kept: kept, every later change= failed to render it (seen in Ask Stroom AI).
+        // Refused before it is kept: kept, every later change= would fail to render it.
         final List<String> clashes = plan.valueAndObjectClashes();
         if (!clashes.isEmpty()) {
             throw new ToolRefusal(String.join("; ", clashes) + ". Nothing was kept: call again with one of each "
@@ -646,10 +645,10 @@ class IndexPlans {
         return reply;
     }
 
-    /// A drafted or amended plan's result as the user is to see it: `status: needs_showing` and a `table` of its
-    /// fields (name, type and source path), which Stroom AI's chat shows the user itself, before the agent asks
-    /// them to agree to anything built from it (seen in testing: the agent asked the user to approve an index of
-    /// fields it had never shown them).
+    /// A drafted or amended plan's result as the user is to see it: `status: needs_showing` and a `table` of its fields
+    /// (name, type and source path), which Stroom AI's chat shows the user itself, before the agent asks them to agree
+    /// to anything built from it (otherwise the agent can ask the user to approve an index of fields it has never shown
+    /// them).
     ///
     /// @param result      The result: one holding a `plan` and no `status` of its own (anything else is left as
     ///                    it is).
@@ -662,10 +661,10 @@ class IndexPlans {
                 : withTable(result, fieldTable(plan), shownByChat, true);
     }
 
-    /// As [#withShownPlan], the table shown once per plan (decided 2026-12-05; seen in chat 211: the whole table
-    /// shown eight times, for each draft and amendment): whole the first time, then only the rows a change added
-    /// or changed (and the fields it removed), and nothing when the plan is as the user was shown it. The whole
-    /// table is shown again before its confirmation form ([#inViewForForm]) where it was shown long ago.
+    /// As [#withShownPlan], the table shown once per plan (not the whole table for each draft and amendment): whole the
+    /// first time, then only the rows a change added or changed (and the fields it removed), and nothing when the plan
+    /// is as the user was shown it. The whole table is shown again before its confirmation form ([#inViewForForm])
+    /// where it was shown long ago.
     ///
     /// @param result      The result, as for [#withShownPlan].
     /// @param shownByChat Whether Stroom AI's chat shows the table itself.
@@ -867,9 +866,9 @@ class IndexPlans {
     }
 
     /// The core fields of the plan's convention (ECS's `level: core`), and its time field, that some events read
-    /// populate but most leave empty (seen in chat 177: event.action empty in 2,233 of 2,457 documents, and nothing
-    /// said so), and those the plan carries though no event read populates them (seen in chat 178: event.action
-    /// written by no event, so Elasticsearch never mapped it, and nothing said so until a search on it failed).
+    /// populate but most leave empty (e.g. event.action empty in 2,233 of 2,457 documents, which would otherwise go
+    /// unsaid), and those the plan carries though no event read populates them (e.g. event.action written by no event,
+    /// so Elasticsearch never maps it, and nothing would say so until a search on it failed).
     ///
     /// @param plan      A plan.
     /// @param populated How often the sample populates each event path (%).

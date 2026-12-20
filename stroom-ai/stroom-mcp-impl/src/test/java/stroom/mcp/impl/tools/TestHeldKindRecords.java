@@ -32,9 +32,9 @@ class TestHeldKindRecords {
 
     @Test
     void keysOfJsonAnExtractionReadsOutAreFields() {
-        // 2026-12-04: words then JSON in a message, read out through extract as event.message.json and its keys
-        // through json_fields; the held fields were read before the extractions, so the keys never reached the
-        // catalogue's evidence.
+        // Words then JSON in a message, read out through extract as event.message.json and its keys through
+        // json_fields; with the held fields read before the extractions, the keys would never reach the catalogue's
+        // evidence.
         final List<Object> lines = new ArrayList<>();
         for (int n = 0; n < 20; n++) {
             final Map<String, Object> event = new LinkedHashMap<>();

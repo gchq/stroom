@@ -30,12 +30,12 @@ import java.util.Map;
 import java.util.Optional;
 
 /// A build_translation_xslt result too large for a client outside Stroom to take whole: each rule's Data entries
-/// (`<action element>/Data[<field>]`) counted in its `events` summary rather than listed. Seen in eval cases 35 and 36
-/// over Claude Code: results of about 50 KB saved to files by the client, most of them the rules' Data (in the Pega
-/// sample, 19,000 of 32,000 characters for 13 rules). The mapping, kept by the server, still lists them; each rule
-/// names its first few, so that the agent can see what it might type further without reading the saved result (seen
-/// in chats 184-186: 13 reads of it for which fields each rule kept as Data). The sample check's warnings, which the
-/// result's warnings repeat, are said once.
+/// (`<action element>/Data[<field>]`) counted in its `events` summary rather than listed. Such results can run to about
+/// 50 KB, saved to files by a client such as Claude Code, most of them the rules' Data (19,000 of 32,000 characters for
+/// 13 rules in one sample). The mapping, kept by the server, still lists them; each rule names its first few, so that
+/// the agent can see what it might type further without reading the saved result (otherwise it reads it again and again
+/// for which fields each rule kept as Data). The sample check's warnings, which the result's warnings repeat, are said
+/// once.
 final class BuiltRulesTrim {
 
     private static final String EVENTS = "events";
@@ -100,13 +100,13 @@ final class BuiltRulesTrim {
     }
 
     /// Gives a build_translation_xslt result in outline when it is still too large for the caller once trimmed
-    /// ([LargeResults#apply]): seen in eval case 68 (300 rules), 110,000 characters, the rules' summaries 98,000 even
-    /// with their Data counted; and in cases 35 and 36, 48,000 and 66,000, the sample check's warnings for
-    /// extractions that leave fields empty (some 430 characters each, most of it an example). Outlined: each rule in
-    /// a line (its conditions, how many fields and Data it writes, and the first Data names, as many as the room
-    /// allows); each warning without its example; the changes applied counted. The warnings are outlined first, so
-    /// that the room their examples took is left for the rules' Data names. The problems, the saved XSLT, the XSLT
-    /// itself when not saved, and what comes next kept whole.
+    /// ([LargeResults#apply]): 300 rules, for example, come to 110,000 characters, the rules' summaries 98,000 even
+    /// with their Data counted; and a result of 48,000 to 66,000 characters may be mostly the sample check's warnings
+    /// for extractions that leave fields empty (some 430 characters each, most of it an example). Outlined: each rule
+    /// in a line (its conditions, how many fields and Data it writes, and the first Data names, as many as the room
+    /// allows); each warning without its example; the changes applied counted. The warnings are outlined first, so that
+    /// the room their examples took is left for the rules' Data names. The problems, the saved XSLT, the XSLT itself
+    /// when not saved, and what comes next kept whole.
     ///
     /// @param caller    Who called the tool.
     /// @param workspace The session's workspace, if it has one.
@@ -203,9 +203,9 @@ final class BuiltRulesTrim {
         return capped;
     }
 
-    /// Each warning without its example (from " E.g. "), and the rules it names, when many, counted past the first:
-    /// the gist kept. Seen in eval cases 35 and 36, the sample check's warnings for an extraction that leaves fields
-    /// empty, most of each an example of the text; in case 68, a warning naming all 300 rules.
+    /// Each warning without its example (from " E.g. "), and the rules it names, when many, counted past the first: the
+    /// gist kept. The sample check's warnings for an extraction that leaves fields empty are mostly an example of the
+    /// text, and one warning may name all 300 rules of a large set.
     ///
     /// @param value A list of warnings.
     /// @return Them in brief.
@@ -235,8 +235,8 @@ final class BuiltRulesTrim {
                + (rules.size() - RULES_NAMED) + " more rules]" + warning.substring(end + 1);
     }
 
-    // The sample check's warnings are the result's own warnings that start "sample: ": seen in eval cases 35 and 36,
-    // a third of results of 69,000 and 100,000 characters, said twice.
+    // The sample check's warnings are the result's own warnings that start "sample: ": said twice, they can be a third
+    // of a result of 69,000 to 100,000 characters.
     private static void sampleWarningsOnce(final Map<String, Object> result) {
         if (result.get(SAMPLE_CHECK) instanceof final Map<?, ?> check && check.containsKey(WARNINGS)) {
             final Map<String, Object> kept = new LinkedHashMap<>();

@@ -46,11 +46,10 @@ import javax.xml.transform.stream.StreamSource;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Edits made by hand in Stroom's editor survive the agent's next change (the tools' cases; the pure ones are
-/// `TestHandEdits`'). Asked for by the user: an indexing XSLT generated from its plan, edited by hand to write another
-/// ECS field
-/// (http.request.body.bytes), was regenerated from the plan at the agent's next change, and the edit was gone. Now a
-/// save whose code undoes an edit made since the server saved the XSLT is refused, saying what the edit changed,
-/// until it is carried into the plan (or the user says to drop it).
+/// `TestHandEdits`'). Without this, an indexing XSLT generated from its plan, edited by hand to write another ECS
+/// field (http.request.body.bytes), would be regenerated from the plan at the agent's next change, and the edit
+/// lost. So a save whose code undoes an edit made since the server saved the XSLT is refused, saying what the edit
+/// changed, until it is carried into the plan (or the user says to drop it).
 class TestHandEditGate {
 
     private static final List<Map<String, Object>> FIELDS = List.of(
@@ -203,8 +202,8 @@ class TestHandEditGate {
 
     @Test
     void anEditNoMappingCanHoldIsSaidToBeTheUsersToKeepOrDrop() {
-        // Seen: users made distinct by login name with xsl:iterate, which no mapping can hold: "carry it into the
-        // mapping" sent the agent round in circles.
+        // Users made distinct by login name with xsl:iterate, which no mapping can hold: "carry it into the
+        // mapping" would send the agent round in circles.
         final TranslationMapping mapping = TranslationWorld.parsed();
         final String generated = generate(mapping);
         assertSaved(update(generated, mapping, false, null));
@@ -314,8 +313,8 @@ class TestHandEditGate {
 
     @Test
     void aKeyRenamedByHandIsLinkedToItsField() {
-        // Asked for by the user: a key renamed by hand (method -> verb) is still the field it was: where the agent's
-        // change is to that field, the user is asked about it, not just refused.
+        // A key renamed by hand (method -> verb) is still the field it was: where the agent's change is to that
+        // field, the user is asked about it, not just refused.
         save(plan());
         editByHand("<string key=\"method\">", "<string key=\"verb\">");
         final List<Map<String, Object>> upper = withSource(FIELDS, "http.request.method",
@@ -348,7 +347,7 @@ class TestHandEditGate {
 
     @Test
     void theUserOverwritesTheXsltInOneStep() {
-        // Asked for by the user: one choice up front to overwrite the XSLT, rather than one a field. Every hand edit
+        // One choice up front to overwrite the XSLT, rather than one a field. Every hand edit
         // goes, the fields the change changes and the rest alike.
         save(plan());
         editByHand("\"EventSource/User/Id\"", "\"EventSource/User/Name\"");
@@ -358,7 +357,7 @@ class TestHandEditGate {
         world.answers.put("XSLT '" + NAME + "' was edited by hand", "Overwrite the XSLT with the change");
         assertSaved(save(plan(email())));
         assertThat(choicesAsked()).hasSize(1);
-        // What else the edit changed is in the detail shown first (decided by the user 2026-12-17).
+        // What else the edit changed is in the detail shown first.
         assertThat(world.shownFirst).anySatisfy(table -> assertThat(table)
                 .contains("The edit changed 3 other things as well."));
         assertThat(code()).contains("EventSource/User/Email").doesNotContain("User/Name").doesNotContain("bytes");
@@ -366,8 +365,8 @@ class TestHandEditGate {
 
     @Test
     void inTheChatTheHandEditsAreShownAboveShortForms() {
-        // Decided by the user 2026-12-17: form wording short, the edits and the values proposed in the chat before the
-        // forms (the 2026-12-17 audit: the edits and proposed values quoted in the forms, about 900 characters).
+        // Form wording short, the edits and the values proposed in the chat before the forms (quoted in the forms,
+        // they run to about 900 characters).
         save(plan());
         editByHand("\"EventSource/User/Id\"", "\"EventSource/User/Name\"");
         editByHand("\"EventSource/User/Id\"", "\"EventSource/User/Name\"");
@@ -396,7 +395,7 @@ class TestHandEditGate {
 
     @Test
     void theQuestionsNameAFewFieldsAndQuoteEditsShort() {
-        // Seen: a question naming every field of a wide mapping, too long for a form.
+        // A question naming every field of a wide mapping would be too long for a form.
         final List<String> labels = IntStream.rangeClosed(1, 50).mapToObj(i -> "attr_" + i).toList();
 
         assertThat(HandEditGate.named(labels)).isEqualTo("attr_1, attr_2, attr_3, attr_4, attr_5 and 45 others");
@@ -420,7 +419,7 @@ class TestHandEditGate {
 
     @Test
     void anIndexingXsltsHandWrittenEmbeddingsCallIsNeverDroppedByAPlan() {
-        // Asked for by the user: a site's indexing XSLT, edited by hand in Stroom (no save of the tools before it),
+        // A site's indexing XSLT, edited by hand in Stroom (no save of the tools before it),
         // writes a dense vector field from an embeddings API. The tools don't build vector fields, and can't save a
         // call of stroom:http-call() again once it is gone: a plan saved over it would drop it for good.
         final String handWritten = """

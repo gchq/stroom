@@ -31,9 +31,8 @@ import java.util.Objects;
 /// worked out once and shared by every part of the check: the values the mapping's extractions give it
 /// ([LocalCheck#extractedValues(TranslationMapping, Object)]), the rule that takes it
 /// ([LocalCheck#ruleOf(TranslationMapping, Object, Map)]), and whether a list of conditions (an event type's way of
-/// recognising it) all hold for it. Seen in eval case 36 on Haiku: 60 extract entries run over the same 1,000 records
-/// some 55 times in one check, and once more for each way of each confirmed event type, a minute of a two-minute
-/// build.
+/// recognising it) all hold for it. Otherwise 60 extract entries may run over the same 1,000 records some 55 times
+/// in one check, and once more for each way of each confirmed event type, a minute of a two-minute build.
 ///
 /// Everything here is of the one mapping it was made for: [#forMapping] makes another mapping's, sharing only what
 /// that mapping reads and tests alike, so a changed mapping never reads a value worked out for another.

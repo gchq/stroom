@@ -36,8 +36,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/// Whether another account is a person's own, where the person's accounts don't carry their person id (designed with
-/// the user 2026-11-27). Applied in this order, the first that decides it winning:
+/// Whether another account is a person's own, where the person's accounts don't carry their person id. Applied in
+/// this order, the first that decides it winning:
 ///
 /// 1. a link the user confirmed (or rejected) in the chat ([AccountLinksKept]);
 /// 2. the `## Accounts` exceptions (`not linked:`, then `linked: a to b`);
@@ -197,9 +197,8 @@ public final class AccountLinking {
     }
 
     /// The logon ids given in a call that an `## Accounts` line or the identity source links to the first given (the
-    /// person): each is still one of their other accounts, reported and labelled as linked, not one of their own
-    /// (decided by the user 2026-11-29). Ids nothing would link stay their own, as does one the user said in the chat
-    /// isn't theirs.
+    /// person): each is still one of their other accounts, reported and labelled as linked, not one of their own. Ids
+    /// nothing would link stay their own, as does one the user said in the chat isn't theirs.
     ///
     /// @param given    The logon ids given, the person's first.
     /// @param lines    The `## Accounts` lines that apply.

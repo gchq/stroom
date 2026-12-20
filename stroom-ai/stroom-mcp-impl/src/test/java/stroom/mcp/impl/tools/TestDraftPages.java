@@ -28,7 +28,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// A draft's rules a page at a time, by event type (decided by the user, 2026-12-15).
+/// A draft's rules a page at a time, by event type.
 class TestDraftPages {
 
     @Test

@@ -281,8 +281,8 @@ public class ChatCompactor {
         }
     }
 
-    // Why a summary couldn't be written, for the user. Seen in testing: a compaction's warning said only "(null)",
-    // from an exception with no message.
+    // Why a summary couldn't be written, for the user. An exception with no message would otherwise leave a
+    // compaction's warning saying only "(null)".
     static String reason(final RuntimeException e) {
         return NullSafe.isBlankString(e.getMessage())
                 ? e.getClass().getSimpleName()

@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.Optional;
 
 /// The zone the times of a bar's events are shown in, in the chat's table of them ([SpanEventsView]): the chart's own
-/// (asked for by the user 2026-11-29: the table's times as the chart's, else UTC, saying so). A chart's title says its
+/// (the table's times as the chart's, else UTC, saying so). A chart's title says its
 /// zone as an offset (`UTC`, `GMT +11:00`, or `GMT +10:00 / +11:00` across a change of clocks), or, in an older
 /// Stroom's, as a zone id (`times in Australia/Canberra`). Where it gives offsets, the user's own zone (their Stroom
 /// time zone preference) is used if it has those offsets at the events' times, as the chart was most likely drawn in

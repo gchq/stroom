@@ -33,12 +33,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
-/// One index for a build's several feeds, or one per feed (decided by the user, 2026-11-25: check permissions,
-/// then ask). Before the build makes its index, who may read each feed's data is compared ([FeedReadAccess]):
-/// where it differs (or can't be told), one index per feed is proposed, and merging them needs the user's explicit
-/// choice, told that a shared index gives everyone who can use it every feed's events; where it matches, the user
-/// is asked. The choice is kept in the build ([BuildRecords#FEED_COMPARISON]), and each index made after a choice of
-/// one per feed is named for its feed.
+/// One index for a build's several feeds, or one per feed (check permissions, then ask). Before the build makes its
+/// index, who may read each feed's data is compared ([FeedReadAccess]): where it differs (or can't be told), one index
+/// per feed is proposed, and merging them needs the user's explicit choice, told that a shared index gives everyone who
+/// can use it every feed's events; where it matches, the user is asked. The choice is kept in the build
+/// ([BuildRecords#FEED_COMPARISON]), and each index made after a choice of one per feed is named for its feed.
 class FeedIndexSplit {
 
     /// The create_index_doc argument giving the user's answer: [BuildRecords#INDEX_PER_FEED] or
@@ -99,8 +98,8 @@ class FeedIndexSplit {
         final Map<String, Object> out = new LinkedHashMap<>();
         String choice = NullSafe.string(String.valueOf(records.feedComparison(build).getOrDefault(CHOICE, "")));
         final Object given = ToolArgs.raw(call, INDEX_SPLIT_ARG);
-        // Asked again where index_split names another choice than the one kept: the user changed their mind (seen
-        // in eval case 105, 2026-11-25: every later call kept the first choice).
+        // Asked again where index_split names another choice than the one kept: the user changed their mind (otherwise
+        // every later call keeps the first choice).
         if (choice.isEmpty() || (given != null && !String.valueOf(given).strip().equals(choice))) {
             final FeedReadAccess.Access access = readAccess.access(feeds);
             choice = chosen(call, context, build, feeds, access);
@@ -158,8 +157,8 @@ class FeedIndexSplit {
                           final List<String> feeds,
                           final FeedReadAccess.Access access) {
         final Object given = ToolArgs.raw(call, INDEX_SPLIT_ARG);
-        // Only where no form can be shown: the form is the user's, never the agent's to answer (seen in eval case
-        // 105, 2026-11-25: index_split=shared passed with forms available, and the user was never asked).
+        // Only where no form can be shown: the form is the user's, never the agent's to answer (otherwise
+        // index_split=shared passed with forms available means the user is never asked).
         if (given != null && !context.userQuestions().canAsk()) {
             final String answer = String.valueOf(given).strip();
             if (!BuildRecords.INDEX_PER_FEED.equals(answer) && !BuildRecords.INDEX_SHARED.equals(answer)) {
@@ -175,8 +174,7 @@ class FeedIndexSplit {
         final List<String> options = access.same()
                 ? List.of(SHARED, PER_FEED)
                 : List.of(PER_FEED + " (recommended)", SHARED);
-        // Each feed's readers shown in Stroom AI's chat above the form, its message short (decided by the user
-        // 2026-12-17: form wording short, supporting detail in the chat before the form).
+        // Each feed's readers shown in Stroom AI's chat above the form, its message short.
         final String asked = ShownAgain.message(call, context, consent, access.table(), "a short form asks the user "
                                                                                        + "whether the feeds share one "
                                                                                        + "index or have one each.",

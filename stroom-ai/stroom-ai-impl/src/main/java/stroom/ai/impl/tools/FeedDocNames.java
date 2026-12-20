@@ -22,8 +22,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
-/// The one place the names of a feed's shared documents are made: `<feed> - <What>` (decided by the user,
-/// 2026-12-01), e.g. `ACME - Common`, `ACME - Source notes`, `ACME - Reference - Audit codes`. A blank feed gives the
+/// The one place the names of a feed's shared documents are made: `<feed> - <What>`, e.g. `ACME - Common`, `ACME -
+/// Source notes`, `ACME - Reference - Audit codes`. A blank feed gives the
 /// bare `<What>`, never a name starting with a space or a dash. Pipelines, their XSLTs and documentation, indexes
 /// and dashboards keep names of their own.
 public final class FeedDocNames {

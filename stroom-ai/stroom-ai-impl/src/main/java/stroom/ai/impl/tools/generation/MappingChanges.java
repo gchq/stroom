@@ -35,19 +35,19 @@ import java.util.Set;
 /// Changes to a translation mapping (or an index field plan), merged into the whole one: a fix sends only what it
 /// changes.
 ///
-/// Seen (Gemma 4 31B in VS Code, about 22 tokens a second): each fix resent the whole mapping, some 800 tokens and
-/// 40 seconds of writing, five times over. A rule is changed by name: the keys given replace its own, except its
+/// Each fix would otherwise resend the whole mapping: with a model writing about 22 tokens a second, some 800 tokens
+/// and 40 seconds of writing, five times over. A rule is changed by name: the keys given replace its own, except its
 /// `fields`, which are changed entry by entry, as common entries are, by path (and Data name); `"replace": true`
 /// replaces the rule whole. Extract entries are changed one by one, by the fields they extract. Any other key is
-/// replaced whole; `{"remove": true}` removes a rule, a rule's entry, a common entry or an extract entry. Seen: with a
-/// rule replaced whole, changing one entry of a rule of about 140 meant resending them
-/// all, so the agent edited the mapping file by hand instead, a dozen calls, and lost an entry it left out.
+/// replaced whole; `{"remove": true}` removes a rule, a rule's entry, a common entry or an extract entry. With a rule
+/// replaced whole, changing one entry of a rule of about 140 meant resending them all, so the agent edited the mapping
+/// file by hand instead, a dozen calls, and lost an entry it left out.
 public final class MappingChanges {
 
     // A rule or extract entry removed that the mapping from before had but the base doesn't: an earlier call removed
     // it, so it is said rather than refused. The changes build on the mapping last sent, even by a call that was
-    // refused, so a removal is sent again after one is already made (seen in testing: four calls refused for rules
-    // an earlier, refused call had removed). One the mapping never had is still refused: a wrong name.
+    // refused, so a removal is sent again after one is already made (e.g. four calls refused for rules an earlier,
+    // refused call had removed). One the mapping never had is still refused: a wrong name.
     private static final String ALREADY_GONE = " was already removed, by an earlier call (changes build on the "
                                                + "mapping last sent, a refused call's changes too): nothing removed";
 
@@ -109,7 +109,8 @@ public final class MappingChanges {
                 }
             }
         }
-        // A field these changes place takes its Data copies with it (chat 194: four more builds to remove them).
+        // A field these changes place takes its Data copies with it (otherwise it takes four more builds to remove
+        // them).
         done.addAll(PlacedCopies.afterChanges(merged, given));
         if (given.containsKey(DataNaming.WRAPPER_FIELDS) || given.containsKey(DataNameJoin.KEY)) {
             done.addAll(renamedForNaming(base, merged));
@@ -118,8 +119,8 @@ public final class MappingChanges {
     }
 
     // The Data the mapping named as its naming then named them (a key of JSON's Name, or its whole-path Name) named
-    // again as its changed wrapper_fields or data_name_join name them (decided by the user 2026-12-07: the agent sends
-    // wrapper_fields with changes= where the user said an object only wraps); a Name given otherwise is kept.
+    // again as its changed wrapper_fields or data_name_join name them (the agent sends wrapper_fields with changes=
+    // where the user said an object only wraps); a Name given otherwise is kept.
     private static List<String> renamedForNaming(final Map<String, Object> base, final Map<String, Object> merged) {
         final DataNaming before = DataNaming.of(base);
         final DataNaming after = DataNaming.of(merged);
@@ -160,8 +161,8 @@ public final class MappingChanges {
                           + DataNameJoin.KEY + " names them");
     }
 
-    /// Seen in Ask Stroom AI: a 50-field plan pasted inline to five tools, and drafted again whole to add a field,
-    /// its earlier extra_fields lost.
+    /// Merges changes into an index field plan, so a plan isn't pasted inline whole to each tool or drafted again whole
+    /// to add a field (losing its earlier extra_fields).
     ///
     /// @param base    An index field plan, as JSON-like values (left as it is).
     /// @param changes What changes: `fields` (each replacing the field of its name whole, or added;
@@ -208,9 +209,9 @@ public final class MappingChanges {
         return new Applied(merged, done);
     }
 
-    // Extract entries by the fields they extract. Seen in testing: changes.extract replaced the whole list, so an
-    // agent sending its few new entries wiped the rest (26 entries cut to 2), and every record fell to the rule for
-    // the rest.
+    // Extract entries by the fields they extract. Were changes.extract to replace the whole list, an agent sending its
+    // few new entries would wipe the rest (e.g. 26 entries cut to 2), and every record would fall to the rule for the
+    // rest.
     private static void changeExtracts(final List<Object> extracts,
                                        final Object value,
                                        final List<String> done,
@@ -341,10 +342,10 @@ public final class MappingChanges {
                     done.add("rule '" + str(name) + "' removed");
                 }
             } else if (at < 0) {
-                // A change to a rule the mapping lacks is a new rule only when it is one (decided by the user
-                // 2026-12-20; seen in chat 246: the agent named a rule by its catalogue TypeId, Send-TeamsMessage,
-                // where the rule is send_teams_message, so its one entry removal was added as a ninth rule and
-                // refused as "events[8].fields[0]: ... (none given)", which the agent read as a wrong path).
+                // A change to a rule the mapping lacks is a new rule only when it is one. Otherwise, when the agent
+                // names a rule by its catalogue TypeId, Send-TeamsMessage, where the rule is send_teams_message, its
+                // one entry removal is added as a ninth rule and refused as "events[8].fields[0]: ... (none given)",
+                // which the agent reads as a wrong path.
                 notANewRule(named).ifPresent(why -> {
                     throw new ToolRefusal("changes.events has no rule '" + str(name) + "'"
                                           + ruleOfTypeId(rules, str(name)) + ", and " + why + ": change a rule "
@@ -356,8 +357,8 @@ public final class MappingChanges {
                         : rules.getLast();
                 if (takesTheRest(last) && !takesTheRest(named)) {
                     // Added after it, the rule would never be reached (the XSLT writes no rule after one with no
-                    // conditions), and a catch_all not last is refused: seen in testing, the agent removed the
-                    // catch-all, added the rule, then added the catch-all back.
+                    // conditions), and a catch_all not last is refused: otherwise the agent removes the catch-all, adds
+                    // the rule, then adds the catch-all back.
                     rules.add(rules.size() - 1, withoutReplace(named));
                     done.add("rule '" + str(name) + "' added before the catch-all '"
                              + str(((Map<?, ?>) last).get("name")) + "'");
@@ -376,9 +377,9 @@ public final class MappingChanges {
         }
     }
 
-    // What a replacement removed, for the change's report (seen in a SAP onboarding test, 2026-12-11: a rule replaced
-    // whole with one entry dropped its other 76, said only as "replaced whole"): how many of those before are gone
-    // and the first few; nothing where none is.
+    // What a replacement removed, for the change's report (otherwise a rule replaced whole with one entry drops its
+    // other 76, said only as "replaced whole"): how many of those before are gone and the first few; nothing where none
+    // is.
     private static String removed(final List<String> before, final List<String> after, final String what) {
         final Set<String> kept = new HashSet<>(after);
         final List<String> gone = before.stream().filter(entry -> !kept.contains(entry)).distinct().toList();
@@ -480,11 +481,10 @@ public final class MappingChanges {
         return changed;
     }
 
-    // A rule's data list made the Data entries validating the rule makes of it ([EventRule]), so each can be changed
-    // or removed by its path and data_name. Seen in eval case 56 (Haiku): a drafted rule's data list was Data entries
-    // in the saved mapping the agent read, but not in the mapping the changes merged into, so removing one was refused
-    // as one the mapping does not have, twice. A rule with no action element keeps its list, for validation to refuse
-    // saying why.
+    // A rule's data list made the Data entries validating the rule makes of it ([EventRule]), so each can be changed or
+    // removed by its path and data_name. Otherwise a drafted rule's data list is Data entries in the saved mapping the
+    // agent reads, but not in the mapping the changes merge into, so removing one is refused as one the mapping does
+    // not have. A rule with no action element keeps its list, for validation to refuse saying why.
     private static void dataAsEntries(final Map<String, Object> rule, final DataNaming naming) {
         final List<String> data = JsonValues.strings(rule.get("data"));
         if (data.isEmpty()) {
@@ -565,8 +565,8 @@ public final class MappingChanges {
         }
         if (JsonValues.truthy(given.get("remove"))) {
             if (at < 0) {
-                // A Data entry needs its data_name too: the entries the path has are named (seen in testing: a
-                // removal without it refused with no hint of why).
+                // A Data entry needs its data_name too: the entries the path has are named (otherwise a removal without
+                // it is refused with no hint of why).
                 final List<String> samePath = entries.stream()
                         .filter(other -> other instanceof final Map<?, ?> map && found.getFirst().equals(
                                 commonKey(map).getFirst()))
@@ -606,9 +606,9 @@ public final class MappingChanges {
                 : " (Data '" + key.get(1) + "')");
     }
 
-    // An entry as a refusal lists it, told apart from the others of its path (seen in eval case 56: several entries
-    // 'EventDetail/View/Data', one with no name, listed by path alone, and the agent sent the same call again): its
-    // Data name, or that it has none, and what it reads, e.g. `entry 'EventDetail/View/Data' (no data_name; pair
+    // An entry as a refusal lists it, told apart from the others of its path (otherwise several entries
+    // 'EventDetail/View/Data', one with no name, are listed by path alone, and the agent sends the same call again):
+    // its Data name, or that it has none, and what it reads, e.g. `entry 'EventDetail/View/Data' (no data_name; pair
     // 'props')`.
     private static String told(final Map<?, ?> entry, final String in) {
         final List<String> key = commonKey(entry);

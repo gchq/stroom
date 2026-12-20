@@ -60,8 +60,8 @@ import java.util.function.Supplier;
 /// scan ([ElasticKeyStreams#openScan], through [KeyGroupSource]: one key, its events in time order), as the user,
 /// within a [JoinBudget] (the events cap, the time limit and the user's stop); each event read takes every role whose
 /// conditions (a Stroom expression, [StreamFilters]) it holds, in memory ([RoleConditions]), so a source of several
-/// roles is one scan, not one per role (decided with the user 2026-11-25). Nothing is read in Stroom's own search: the
-/// events come straight from Elasticsearch.
+/// roles is one scan, not one per role. Nothing is read in Stroom's own search: the events come straight from
+/// Elasticsearch.
 final class TimelineReader {
 
     /// The events a page reads.
@@ -167,7 +167,7 @@ final class TimelineReader {
     }
 
     /// More fields of one source's events for the user, read again (a period's key the classification of their codes
-    /// gave after the first read, decided by the user 2026-11-27): the same scan as [#read], fetching only these.
+    /// gave after the first read): the same scan as [#read], fetching only these.
     ///
     /// @param streams   The key streams.
     /// @param source    The source, with the values its user (or person) field is filtered on.
@@ -370,8 +370,8 @@ final class TimelineReader {
     }
 
     // Whether a document holds a role's conditions; a role whose pattern backtracks too much is refused, naming the
-    // role, so the model rewrites that role's pattern (seen 2026-12-08: a regex over event values ran deaf to the
-    // chat's Stop).
+    // role, so the model rewrites that role's pattern (otherwise a regex over event values can run deaf to the chat's
+    // Stop).
     private static boolean holds(final Source source, final RoleRead role, final Row row) {
         try {
             return RoleConditions.holds(role.filter(), row.fields());
@@ -420,10 +420,10 @@ final class TimelineReader {
     /// @param varied       The things whose field the pipelines feeding the index differ on (by `## Fields` key,
     ///                     e.g. `host`), each with its field per pipeline: every one is fetched (in `extraFields`) and
     ///                     each event takes its own pipeline's ([StreamFields]).
-    /// @param accountField The field holding the logon account where `userField` holds the person id (read by
-    ///                     person id, decided by the user 2026-11-28): fetched (in `extraFields`), so lanes by account
-    ///                     show each event's account, not the person id; null where none is known, or read by logon
-    ///                     id (`userField` holds the account then).
+    /// @param accountField The field holding the logon account where `userField` holds the person id (read by person
+    ///                     id): fetched (in `extraFields`), so lanes by account show each event's account, not the
+    ///                     person id; null where none is known, or read by logon id (`userField` holds the account
+    ///                     then).
     /// @param alsoObjectFields Other fields holding what an event touched, where its index holds it at several paths
     ///                     (a sent mail's subject, a moved mail's): fetched, each event taking the first it has a
     ///                     value in, `objectField` first.

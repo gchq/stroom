@@ -30,10 +30,9 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
-/// Nested Data (a structured old/new value written as a Data holding Data, Lane 11) planned by its shape in the
-/// sample (decided by the user, 2026-12-02): fixed names as named fields, varying names as one object Elasticsearch
-/// maps dynamically, each name typed as it first arrives (replacing a flattened field, 2026-12-02), or left out
-/// (Lucene, or an index of subobjects: false), bounded.
+/// Nested Data (a structured old/new value written as a Data holding Data) planned by its shape in the sample: fixed
+/// names as named fields, varying names as one object Elasticsearch maps dynamically, each name typed as it first
+/// arrives (replacing a flattened field), or left out (Lucene, or an index of subobjects: false), bounded.
 class TestNestedData {
 
     private static final String AFTER = "EventDetail/Update/After/User/";
@@ -128,8 +127,8 @@ class TestNestedData {
 
     @Test
     void nestedDataThreeLevelsDeepIsNamedByEveryNameOnTheWay() {
-        // An object holding a list of objects, at Lane 11's cap of three levels of Data; below it a value is the
-        // JSON text, one value like any other.
+        // An object holding a list of objects, at the cap of three levels of Data; below it a value is the JSON text,
+        // one value like any other.
         final String policy = "<Data Name=\"Policy\"><Data Name=\"Rules\">"
                               + "<Data Name=\"1\"><Data Name=\"Action\" Value=\"allow\"/>"
                               + "<Data Name=\"Match\" Value=\"{&quot;ip&quot;:[&quot;10.0.0.1&quot;]}\"/></Data>"
@@ -236,9 +235,9 @@ class TestNestedData {
     }
 
     // The fields written for an Elasticsearch index: a nested Data's fixed names as fields of several values, its
-    // varying names as one object, each name a key (positions left out), a name held twice an array, a value in
-    // JSON's number form a number (so Elasticsearch types it long or float as it first arrives), any other a
-    // string. Checked against Elasticsearch 9.5.3 (2026-12-02).
+    // varying names as one object, each name a key (positions left out), a name held twice an array, a value in JSON's
+    // number form a number (so Elasticsearch types it long or float as it first arrives), any other a string. Checked
+    // against Elasticsearch 9.5.3.
     @Test
     void theIndexingXsltWritesFixedNamesAsFieldsAndVaryingNamesAsOneObjectTypedByValue() {
         final String events = "<Events xmlns=\"event-logging:3\">"
@@ -274,11 +273,11 @@ class TestNestedData {
         assertThat(json.substring(json.lastIndexOf("\"EventId\""))).doesNotContain("after");
     }
 
-    // The template maps the object dynamically, its strings keywords (as the plan's are), with the two guards the
-    // user chose: a value its name's type can't take is dropped (ignore_malformed) rather than the document, and a
-    // name past the field limit is left unindexed (ignore_dynamic_beyond_limit) rather than the document refused.
-    // Checked against Elasticsearch 9.5.3 (2026-12-02): numeric_detection is refused on an object, and on the root
-    // it retypes ECS fields left to ecs@mappings (event.code "4624" mapped long), so the XSLT types numbers instead.
+    // The template maps the object dynamically, its strings keywords (as the plan's are), with the two guards the user
+    // chose: a value its name's type can't take is dropped (ignore_malformed) rather than the document, and a name past
+    // the field limit is left unindexed (ignore_dynamic_beyond_limit) rather than the document refused. Checked against
+    // Elasticsearch 9.5.3: numeric_detection is refused on an object, and on the root it retypes ECS fields left to
+    // ecs@mappings (event.code "4624" mapped long), so the XSLT types numbers instead.
     @Test
     void theTemplateMapsTheObjectDynamicallyWithTheTwoGuards() {
         final FieldPlan plan = FieldPlan.of(FieldPlan.ELASTICSEARCH, "x", "@timestamp", List.of(
@@ -361,7 +360,8 @@ class TestNestedData {
                + "</User></After></Update></EventDetail></Event>";
     }
 
-    // StrongAuthenticationMethod as Lane 11 writes it: a Data per item, by position, each a MethodType and a Default.
+    // StrongAuthenticationMethod as nested Data writes it: a Data per item, by position, each a MethodType and a
+    // Default.
     private static String sam(final String... typesAndDefaults) {
         final StringBuilder sb = new StringBuilder("<Data Name=\"StrongAuthenticationMethod\">");
         for (int i = 0; i < typesAndDefaults.length; i += 2) {

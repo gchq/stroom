@@ -46,7 +46,7 @@ import java.util.Set;
 /// before a filter is enabled or an index is written to again, as text and as buttons.
 class ProcessingApprovals {
 
-    /// The pipelines whose processing in a build runs on the user's approval (asked for by the user): events (or
+    /// The pipelines whose processing in a build runs on the user's approval: events (or
     /// records) and indexing. Every other filter is created disabled, for the user to enable.
     static final Set<String> REPROCESS_STAGES = Set.of("translation", "records", "indexing", "discovery");
     /// The details key for the index template committed to the cluster.
@@ -97,8 +97,8 @@ class ProcessingApprovals {
     /// by propose_index_template or check_index_template) is asked about, and the user confirms it is committed to the
     /// cluster in the approval: the approval's detail, as text. With ownTemplate, the user says one of their own is
     /// committed: they confirm going on without agreeing one here, in a form before it goes on, and it is kept with the
-    /// pipeline in place of an agreed one. Seen in testing: the user had committed their template, and the agreement
-    /// still stopped indexing, however they said so.
+    /// pipeline in place of an agreed one, so that a user who has committed their template isn't stopped from
+    /// indexing by the agreement, however they say so.
     ///
     /// @param call           The call, whose id tells its forms apart.
     /// @param context        The call's context.

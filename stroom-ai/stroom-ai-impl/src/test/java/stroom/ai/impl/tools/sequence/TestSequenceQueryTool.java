@@ -363,7 +363,7 @@ class TestSequenceQueryTool {
 
     @Test
     void aTargetStepMatchesTheLogonIdsOtherWrittenFormsOnlyAsLogonFormsAsk() {
-        // Decided by the user (2026-11-25): logonForms apply to role=target steps on the actor scope's terms.
+        // logonForms apply to role=target steps on the actor scope's terms.
         Mockito.when(agentInstructions.fieldsRuled(Mockito.any(), Mockito.eq(SYSMON))).thenReturn(Map.of(
                 InstructionRules.TARGET_USER_FIELD, new FieldRule(List.of("TargetUserName"), "/")));
         final Map<String, Object> args = args("2m");
@@ -514,7 +514,7 @@ class TestSequenceQueryTool {
 
     @Test
     void aMessageSentInsteadOfChoosingAWindowRunsNothingAndIsReplied() {
-        // Seen in chat 197: a tool took a form put aside by the user's message as their answer.
+        // A tool must not take a form put aside by the user's message as their answer.
         assertThat(run(chat(FormAnswers.sendingInstead("Within an hour")), args(null)))
                 .contains("The user sent a message instead of answering", "\"Within an hour\"", "Nothing was done.");
         Mockito.verify(elasticEql, Mockito.never()).search(Mockito.any());
@@ -655,7 +655,7 @@ class TestSequenceQueryTool {
         Mockito.doThrow(new Refusal(Reason.TIMEOUT, "The search took longer than 120 seconds, so it was stopped"))
                 .when(elasticEql).search(Mockito.any());
 
-        // Seen in the benchmark: with 63,000 distinct join values EQL timed out where far fewer ran in seconds.
+        // With 63,000 distinct join values EQL times out where far fewer run in seconds.
         assertThat(run(chat(UserQuestions.NONE), args("2m"))).isEqualTo("Error: The search took longer than 120 "
                                                                           + "seconds, so it was stopped: narrow the "
                                                                           + "window or the first step. "
@@ -666,8 +666,8 @@ class TestSequenceQueryTool {
 
     @Test
     void aLimitTheEventsFetchCantHoldIsCappedSayingSo() {
-        // Seen in the benchmark: 10,000 two-step sequences made Elasticsearch fetch 20,000 events by id, and it
-        // refused the search ("Too many ids specified, allowed max result window is [10000]").
+        // 10,000 two-step sequences make Elasticsearch fetch 20,000 events by id, and it refuses the search ("Too many
+        // ids specified, allowed max result window is [10000]").
         final Map<String, Object> many = new LinkedHashMap<>(args("2m"));
         many.put("limit", 10_000);
 
@@ -1039,9 +1039,8 @@ class TestSequenceQueryTool {
 
     @Test
     void theDescriptionLeadsWithTheOrderedQuestionsItAnswers() {
-        // Seen in acceptance runs on a small model: ordered questions answered by joining esql_query results; and
-        // in eval case 82 on Haiku and Sonnet, "did anyone archive files and then upload ... within an hour" (no
-        // "by the same user" said) paired by hand.
+        // Otherwise ordered questions are answered by joining esql_query results, and "did anyone archive files and
+        // then upload ... within an hour" (no "by the same user" said) paired by hand.
         final String lead = "Use for any 'X, then Y, within N' question ('did anyone X and then Y within an hour?': "
                             + "the same person, user or host doing both), in one data source or across several, "
                             + "rather than joining the results of separate queries";

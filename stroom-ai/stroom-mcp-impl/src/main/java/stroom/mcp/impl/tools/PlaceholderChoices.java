@@ -38,8 +38,8 @@ import java.util.stream.Collectors;
 ///   ([#JSON_OPTIONS]);
 /// - draft_index_mapping for an index of Events: as missing, null, or as written ([#EVENTS_OPTIONS]).
 ///
-/// Asked for by the user (seen: W3C logs' `-` for a missing address went on into an Elasticsearch ip field, which
-/// refused the documents).
+/// Otherwise, e.g., W3C logs' `-` for a missing address would go on into an Elasticsearch ip field, which refuses
+/// the documents.
 final class PlaceholderChoices {
 
     /// The option that leaves the value out.
@@ -56,7 +56,7 @@ final class PlaceholderChoices {
     /// The options for event-logging XML, the recommended one first.
     static final List<String> OPTIONS = List.of(LEAVE_OUT, KEEP);
     /// The options for a value in the only fields EventSource/Device is written from: left out alone, those events
-    /// would have no Device, which the schema requires (asked for by the user).
+    /// would have no Device, which the schema requires.
     static final List<String> DEVICE_OPTIONS = List.of(KEEP, DEVICE_FALLBACK);
     /// The options for JSON (a discovery index's documents), the recommended one first, each with what it is kept
     /// as (Discovery#STAND_IN_TREATMENTS).
@@ -80,8 +80,8 @@ final class PlaceholderChoices {
     static final String OTHERS = "";
     // The most fields named in a question.
     private static final int MAX_FIELDS_NAMED = 4;
-    // The most questions in a form: Stroom shows no form of more fields (seen: a sample of ~150 fields held dozens of
-    // stand-ins, and their form was declined as too large, so the XSLT could never be saved).
+    // The most questions in a form: Stroom shows no form of more fields (e.g. a sample of ~150 fields holding dozens of
+    // stand-ins would have their form declined as too large, so the XSLT could never be saved).
     private static final int MAX_QUESTIONS = ElicitationSchema.MAX_FIELDS;
     // The most of the other values named in the question that covers them.
     private static final int MAX_OTHERS_NAMED = 3;

@@ -164,8 +164,8 @@ class TestBuiltInToolDescriptions {
 
     @Test
     void everyStroomQlExampleHasItsClausesInAnOrderStroomAccepts() {
-        // run_stroomql's example had group by after select, which Stroom refuses, and Haiku copied it (eval cases
-        // 71 and 72): each keyword of a quoted example must only follow keywords Stroom allows before it.
+        // run_stroomql's example had group by after select, which Stroom refuses, and models copy
+        // it: each keyword of a quoted example must only follow keywords Stroom allows before it.
         final Pattern example = Pattern.compile("'(from [^']+)'");
         final List<String> problems = new ArrayList<>();
         int examples = 0;

@@ -32,9 +32,9 @@ final class DataRuns {
     private DataRuns() {
     }
 
-    /// The runs to write once each, in the order chosen, found from a suffix array of the lists in memory linear in
-    /// the Data they hold (the same runs, in the same order, as the enumeration of every run of every list it
-    /// replaced, 2026-12-09, which took memory cubic in the Data a list holds).
+    /// The runs to write once each, in the order chosen, found from a suffix array of the lists in memory linear in the
+    /// Data they hold (the same runs, in the same order, as an enumeration of every run of every list, which takes
+    /// memory cubic in the Data a list holds).
     ///
     /// @param lists   Each distinct list of Data tokens.
     /// @param writers The number of rules writing each list.

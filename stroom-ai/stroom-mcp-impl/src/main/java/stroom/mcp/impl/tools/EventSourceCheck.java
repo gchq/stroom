@@ -43,25 +43,23 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
-/// build_translation_xslt's EventSource check (decided by the user 2026-12-12): every EventSource element the build's
-/// schema requires a value at that the mapping leaves without one (nothing in the mapping, the record fields, the
-/// headers or the answers kept with the build gives it one) or writes a placeholder at, is asked in the draft's own
-/// EventSource form ([EventSourceForm], [EventSourceAnswers]), only those rows. The answers are kept with the build as
-/// the draft keeps them and written into the mapping; the save then goes on (no redraft, which can lose `changes=`
-/// edits). A placeholder is never saved. It replaces the save's refusal of a System/Name or Environment placeholder
-/// and the Generator notes of an aggregated feed's common module.
+/// build_translation_xslt's EventSource check: every EventSource element the build's schema requires a value at that
+/// the mapping leaves without one (nothing in the mapping, the record fields, the headers or the answers kept with the
+/// build gives it one) or writes a placeholder at, is asked in the draft's own EventSource form ([EventSourceForm],
+/// [EventSourceAnswers]), only those rows. The answers are kept with the build as the draft keeps them and written into
+/// the mapping; the save then goes on (no redraft, which can lose `changes=` edits). A placeholder is never saved. It
+/// replaces the save's refusal of a System/Name or Environment placeholder and the Generator notes of an aggregated
+/// feed's common module.
 ///
-/// No fallback is asked here (decided by the user 2026-12-13): the draft asks a required element's fallback beside its
-/// source, and the save writes the fallbacks kept with the build ([EventSourceAnswers#FALLBACKS]) where the mapping's
-/// entries lost them; nothing depends on what stepping found. A source with a fallback given in the chat
-/// (`field:host|unknown`) is taken; a record field or header given as a plain-value fallback is refused
-/// ([#sourcesAsFallbacks]).
+/// No fallback is asked here: the draft asks a required element's fallback beside its source, and the save writes the
+/// fallbacks kept with the build ([EventSourceAnswers#FALLBACKS]) where the mapping's entries lost them; nothing
+/// depends on what stepping found. A source with a fallback given in the chat (`field:host|unknown`) is taken; a record
+/// field or header given as a plain-value fallback is refused ([#sourcesAsFallbacks]).
 ///
 /// Where no draft of the build finished its EventSource step ([EventSourceAnswers#STEP]), the save asks the draft's
-/// form first ([#finishDraftStep]). An answer that can't take effect is said, a line each, never dropped silently
-/// (decided by the user 2026-12-12): one for an element already written otherwise, one for an element the site's
-/// shared template writes (on the call that gives it; neither form asks such an element), and a fallback for entries
-/// that keep their own default.
+/// form first ([#finishDraftStep]). An answer that can't take effect is said, a line each, never dropped silently:
+/// one for an element already written otherwise, one for an element the site's shared template writes (on the call
+/// that gives it; neither form asks such an element), and a fallback for entries that keep their own default.
 final class EventSourceCheck {
 
     private final EventSourceAnswers answers;
@@ -72,11 +70,11 @@ final class EventSourceCheck {
         this.answers = new EventSourceAnswers(consent, buildRecords);
     }
 
-    /// The agent's [EventSourceForm#CHOICES_ARG] the save doesn't settle (decided by the user 2026-12-16, as the
-    /// draft doesn't, [EventSourceAnswers#unasked]): where forms can be shown, those for a required element whose
-    /// group's form the user hasn't been shown for the build. They are pre-selected in the save's forms instead. Worked
-    /// out once a save, before any of its forms, so an answer the user gives in the draft step's form is not then
-    /// overwritten by the same call's choice in the save's own check.
+    /// The agent's [EventSourceForm#CHOICES_ARG] the save doesn't settle (as the draft doesn't,
+    /// [EventSourceAnswers#unasked]): where forms can be shown, those for a required element whose group's form the
+    /// user hasn't been shown for the build. They are pre-selected in the save's forms instead. Worked out once a save,
+    /// before any of its forms, so an answer the user gives in the draft step's form is not then overwritten by the
+    /// same call's choice in the save's own check.
     ///
     /// @param call    The save's call.
     /// @param context Its context.
@@ -97,21 +95,19 @@ final class EventSourceCheck {
                 EventSourceForm.CHOICES_ARG)), candidates), EventSourceForm.proposable(required, candidates));
     }
 
-    /// The draft's EventSource step, where a draft of the build left it unfinished (decided by the user 2026-12-12;
-    /// seen in Haiku evals 01 and 56: the draft listed the stream meta headers for the agent to match, the agent
-    /// never drafted again with its proposal, so no form was shown, and it asked the user Environment and the Device
-    /// itself): the draft's own form, its rows worked out as the draft's ([EventSourceForm#plan]), any header not
-    /// matched to an element offered on each row (no proposal of the agent's is asked for here). The optional values
-    /// are asked as the draft asks them (decided by the user 2026-12-15): their table shown first (the save stopping
-    /// there, `needs_showing`, to be called again; in Stroom AI's chat shown there right above the last form, in this
-    /// call, since 2026-12-16), then a last form after the required ones; those
-    /// decided before, or declined, are not asked again; without forms the table goes in a warning for the chat.
-    /// Elements a site's shared template writes are not asked, as the draft doesn't ask them. The answers are kept
-    /// with the build as the draft keeps them and written into the mapping; the save goes on (no redraft). The
-    /// draft's loop guards hold: a declined form is kept, and not asked again until the user says something new.
-    /// Where the parts carry headers and no draft of the build has the agent's answer to which element each fills,
-    /// nothing is asked and nothing saved until a draft has it (decided by the user 2026-12-15,
-    /// [#refuseUnmatchedHeaders]).
+    /// The draft's EventSource step, where a draft of the build left it unfinished (otherwise, where the draft lists
+    /// the stream meta headers for the agent to match and the agent never drafts again with its proposal, no form is
+    /// shown, and the agent asks the user Environment and the Device itself): the draft's own form, its rows worked
+    /// out as the draft's ([EventSourceForm#plan]), any header not matched to an element offered on each row (no
+    /// proposal of the agent's is asked for here). The optional values are asked as the draft asks them: their table
+    /// shown first (the save stopping there, `needs_showing`, to be called again; in Stroom AI's chat shown there
+    /// right above the last form, in this call), then a last form after the required ones; those decided before, or
+    /// declined, are not asked again; without forms the table goes in a warning for the chat. Elements a site's
+    /// shared template writes are not asked, as the draft doesn't ask them. The answers are kept with the build as
+    /// the draft keeps them and written into the mapping; the save goes on (no redraft). The draft's loop guards
+    /// hold: a declined form is kept, and not asked again until the user says something new. Where the parts carry
+    /// headers and no draft of the build has the agent's answer to which element each fills, nothing is asked and
+    /// nothing saved until a draft has it ([#refuseUnmatchedHeaders]).
     ///
     /// @param call      The save's call.
     /// @param context   Its context.
@@ -128,7 +124,7 @@ final class EventSourceCheck {
     ///                  as the draft reads its own ([EventSourceForm.SampleFill#NONE] where they can't be read).
     /// @param said      What the result says of answers not used, or of rows left to ask in the chat; added to.
     /// @param typeField The stream meta header the build's source types are read from, or null: never offered, nor
-    ///                  held for (decided by the user 2026-12-15).
+    ///                  held for.
     /// @param held      The agent's choices pre-selected in the form rather than settled ([#held]).
     /// @return The given mapping with the answers written in, to plan and generate again (none where nothing
     /// changed); or the result showing the optional values' table, the save stopping there.
@@ -202,7 +198,7 @@ final class EventSourceCheck {
                 eachNamed), preselected, eachNamed);
         final Set<String> forced = forced(preselected, kept, written);
         // The fallbacks asked with their sources: a header's, and a record field's where the save's sample shows it
-        // empty in some records (decided by the user 2026-12-13), as the draft asks them.
+        // empty in some records, as the draft asks them.
         final EventSourceForm.Plan plan = EventSourceForm.plan(written, candidates, headers, matched, givenValues,
                 kept, namedEach
                         ? Set.of(EventSourceForm.SYSTEM_NAME)
@@ -239,9 +235,9 @@ final class EventSourceCheck {
                 .flatMap(one -> Stream.of(one.row(), one.element()))
                 .toList();
         final Map<String, EventSourceForm.Answer> answered = new LinkedHashMap<>(chosen);
-        // The optional values, as the draft asks them (decided by the user 2026-12-15; Haiku eval 154: a header the
-        // agent matched to System/Classification/Text was lost where the save finished the step): those decided
-        // before not asked again, their table shown in the chat first, then the last form asks of them all.
+        // The optional values, as the draft asks them (otherwise a header the agent matched to
+        // System/Classification/Text is lost where the save finishes the step): those decided before not asked again,
+        // their table shown in the chat first, then the last form asks of them all.
         final Map<String, String> decided = new LinkedHashMap<>(answers.optionalDecided(build));
         final List<EventSourceForm.Extra> optional = new ArrayList<>(plan.optional());
         // A value pre-selected in a form is not in the optional values' table too.
@@ -254,8 +250,8 @@ final class EventSourceCheck {
         final String table = askOptional
                 ? EventSourceForm.table(optional, headers, fill)
                 : null;
-        // For a client over /mcp, what a standardised option writes is shown with it (decided by the user
-        // 2026-12-17: the mapping in a table before the form, not its label).
+        // For a client over /mcp, what a standardised option writes is shown with it (the mapping in a table before the
+        // form, not its label).
         final String shownFirst = EventSourceForm.shownFirst(rows, table);
         if (shownFirst != null && asksAgent) {
             final Optional<Map<String, Object>> showing = answers.showing(call, context, build, shownFirst, startedMs,
@@ -432,10 +428,9 @@ final class EventSourceCheck {
                 EventSourceForm.candidates(schema), headers, fill, eachNamed, false);
     }
 
-    // Holds the save while the parts carry headers no draft of the build has the agent's answer to (decided by the
-    // user 2026-12-15; Haiku eval 154: the agent saved after the draft listed them, the save's form went on without a
-    // header's element, and the header was never written). Nothing is asked: the draft takes the answer, and its forms
-    // follow.
+    // Holds the save while the parts carry headers no draft of the build has the agent's answer to (otherwise, where
+    // the agent saves after the draft lists them, the save's form goes on without a header's element, and the header
+    // is never written). Nothing is asked: the draft takes the answer, and its forms follow.
     private void refuseUnmatchedHeaders(final String build, final EventSourceHeaders.Headers headers) {
         if (headers.headers().isEmpty() || answers.headersAnswered(build)) {
             return;
@@ -466,10 +461,10 @@ final class EventSourceCheck {
                                + "goes in " + EventSourceForm.CHOICES_ARG + ".");
     }
 
-    /// The check kept from the save's fallback refusals (decided by the user 2026-12-13): a record field or header
-    /// doesn't fill the records where it is empty, so it is no plain-value fallback. A source with a fallback
-    /// (`field:host|unknown`) is taken; one whose fallback names a record field the mapping reads, or a header the
-    /// sample's parts carry, is refused, saying how to fall back to it.
+    /// The check kept from the save's fallback refusals: a record field or header doesn't fill the records where it is
+    /// empty, so it is no plain-value fallback. A source with a fallback (`field:host|unknown`) is taken; one whose
+    /// fallback names a record field the mapping reads, or a header the sample's parts carry, is refused, saying how to
+    /// fall back to it.
     ///
     /// @param mapping A mapping, as JSON (the record fields its entries read).
     /// @param headers The headers the sample's parts carry, as they spell them.
@@ -630,7 +625,7 @@ final class EventSourceCheck {
             answers.keepNamesEach(build, namesEach);
         }
         notUsed(written, allChosen, unfilled, recordOnly, said);
-        // Said on the call that gives them only, not at every save after (decided by the user 2026-12-12).
+        // Said on the call that gives them only, not at every save after.
         said.addAll(byTemplate(written, givenNow));
         final Map<String, EventSourceForm.Answer> kept = kept(build);
         reasons.keySet().forEach(kept::remove);
@@ -761,10 +756,10 @@ final class EventSourceCheck {
         return Optional.of(TranslationMapping.parse(json));
     }
 
-    // The answers given in the chat now that write nothing: for an element written otherwise already (not unfilled,
-    // no placeholder), or one nothing writes (one the site's shared template writes is said by byTemplate). Kept with
-    // the build, as given, and said, a line each (decided by the user 2026-12-12: say so, don't write). A fallback
-    // given with the source the mapping reads is written where the entries have none, else said not used.
+    // The answers given in the chat now that write nothing: for an element written otherwise already (not unfilled, no
+    // placeholder), or one nothing writes (one the site's shared template writes is said by byTemplate). Kept with the
+    // build, as given, and said, a line each (say so, don't write). A fallback given with the source the mapping reads
+    // is written where the entries have none, else said not used.
     private static void notUsed(final Map<String, Object> written,
                                 final Map<String, EventSourceForm.Answer> chosen,
                                 final List<EventSourceForm.Required> unfilled,

@@ -63,9 +63,8 @@ class TestSourceTypeFields {
 
     @Test
     void aSourceTypeHeldInsideAStringFieldIsOfferedReadInEachOfItsFormats() {
-        // Seen in external testing (2026-11-17): `event` held escaped JSON naming its logger in some records,
-        // key=value pairs in others, XML in others, plain text in the rest; only the records' own fields were
-        // offered, and none of them tells the sources apart.
+        // `event` holds escaped JSON naming its logger in some records, key=value pairs in others, XML in others, plain
+        // text in the rest; offering only the records' own fields would offer none that tells the sources apart.
         final List<Map<String, Object>> records = HeldFixtures.wrapped(72);
 
         final List<SourceTypeFields.Candidate> found = SourceTypeFields.candidates(records, false);
@@ -158,8 +157,8 @@ class TestSourceTypeFields {
 
     @Test
     void freeTextInsideAnObjectTheRecordHoldsIsAPayloadNotItsMessage() {
-        // Seen in chat 211: audit records' mail and chat bodies (event.Item.Body.Content) profiled as their
-        // messages ("xml html", parse failures, heartbeat words).
+        // Audit records' mail and chat bodies (event.Item.Body.Content) must not be profiled as their messages ("xml
+        // html", parse failures, heartbeat words).
         final Map<String, Object> audit = new LinkedHashMap<>();
         audit.put("Operation", "Send");
         audit.put("UserId", "alice@example.org");

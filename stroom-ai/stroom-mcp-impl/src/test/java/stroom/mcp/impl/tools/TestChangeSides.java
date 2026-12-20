@@ -54,8 +54,7 @@ class TestChangeSides {
 
     @Test
     void inTheChatTheExampleItemIsShownAboveAShortQuestion() {
-        // Decided by the user 2026-12-17: form wording short, the detail in the chat before the form (the 2026-12-17
-        // audit: an item's JSON in the form's message).
+        // Form wording short, the detail in the chat before the form (not an item's JSON in the form's message).
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", ANSWER)).showingTables();
 
         final Map<String, String> answered = ChangeSides.ask(BuildToolCalls.call("draft_translation_mapping", "{}"),

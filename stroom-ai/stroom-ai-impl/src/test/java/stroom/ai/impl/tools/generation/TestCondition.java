@@ -42,8 +42,8 @@ class TestCondition {
                 "contains", "fault"));
     }
 
-    // Seen in a SAP onboarding test (2026-12-11): one rule's two conditions on a field with different values, meant
-    // as either, took no record. Conditions are ANDed; only plain pairs on one input are told.
+    // One rule's two conditions on a field with different values, meant as either, take no record. Conditions are
+    // ANDed; only plain pairs on one input are told.
     @Test
     void conditionsOnOneInputThatCanNeverHoldTogetherAreTold() {
         assertThat(Condition.neverTogether(List.of(equalsTo("col1", "A"), equalsTo("col1", "B"))))
@@ -90,7 +90,7 @@ class TestCondition {
         return Condition.fromJson(Map.of("field", field, test, value));
     }
 
-    // Agent eval case 39 (2026-12-06): a W3C extended log's cs(User-Agent) was refused as an expression.
+    // A W3C extended log's cs(User-Agent) must not be refused as an expression.
     @Test
     void aW3cFieldNamedLikeACallIsAFieldButACallOfAnXPathFunctionIsNot() {
         final Condition w3c = Condition.fromJson(Map.of("field", "cs(User-Agent)", "contains", "curl"));
@@ -104,8 +104,8 @@ class TestCondition {
         }
     }
 
-    // Chat 194: all 11 catalogue proposals had their conditions written as "evt=logon" and were refused with only
-    // "Input should be a valid dictionary or instance of Condition"; the agent had to read the mapping guide.
+    // Conditions written as "evt=logon" would otherwise be refused with only "Input should be a valid dictionary or
+    // instance of Condition", leaving the agent to read the mapping guide.
     @Test
     void aConditionWrittenAsTextIsRefusedShowingTheConditionItWouldBe() {
         final ModelReader reader = new ModelReader();

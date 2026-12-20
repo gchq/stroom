@@ -66,10 +66,9 @@ class TestStartBuildTool {
     @Test
     @SuppressWarnings("unchecked")
     void startBuildOnATranslatedFeedAdvisesTheSurveyNotACopy() {
-        // Seen in eval case 97 (2026-11-25, Haiku and Sonnet): a feed translated by a hand-written pipeline, asked to
-        // add a field; start_build's advice offered copy_pipeline, so both copied it at once and the survey and the
-        // catalogue's offer to start from that pipeline (and its confirmation) were skipped. Decided by the user:
-        // every existing translation goes through the survey first.
+        // A feed translated by a hand-written pipeline, asked to add a field: start_build's advice must not offer
+        // copy_pipeline, or it is copied at once and the survey and the catalogue's offer to start from that pipeline
+        // (and its confirmation) are skipped. Every existing translation goes through the survey first.
         Mockito.when(agentInstructions.applicableInstructions(any(), anyString(), any()))
                 .thenReturn(Map.of("instructions", List.of()));
         feeds.feedAt("System/Feeds/ACME", "ACME", "prod");
@@ -90,8 +89,8 @@ class TestStartBuildTool {
 
     @Test
     void theBuildStartedIsTheOneLaterCallsNamingNoneWorkOn() {
-        // Found reviewing the tools: start_onboarding remembered its build, start_build didn't, so a later call
-        // naming no build was refused rather than taking it.
+        // start_build remembers its build as start_onboarding does, so a later call naming no build takes it rather
+        // than being refused.
         Mockito.when(agentInstructions.applicableInstructions(any(), anyString(), any()))
                 .thenReturn(Map.of("instructions", List.of()));
         final ToolCallContext context = BuildToolCalls.context();
@@ -115,7 +114,7 @@ class TestStartBuildTool {
     @Test
     @SuppressWarnings("unchecked")
     void theKindOfWorkIsRecordedAndThePlanFollowsIt() {
-        // Asked for by the user: a table to look values up in, or raw data to explore, named at the start.
+        // A table to look values up in, or raw data to explore, named at the start.
         Mockito.when(agentInstructions.applicableInstructions(any(), anyString(), any()))
                 .thenReturn(Map.of("instructions", List.of()));
         // The plan reads the build's kind from Stroom (here, the fake facts) as the record keeps it.
@@ -136,7 +135,7 @@ class TestStartBuildTool {
 
     @Test
     void aBuildWithWorkDoneIsPutToTheUserBeforeCarryingOn() {
-        // Seen in chat 164: an earlier chat's build left in place, and the agent went straight on to indexing.
+        // An earlier chat's build left in place must not let the agent go straight on to indexing.
         Mockito.when(agentInstructions.applicableInstructions(any(), anyString(), any()))
                 .thenReturn(Map.of("instructions", List.of()));
         existingBuildWithAFeed();
@@ -155,8 +154,7 @@ class TestStartBuildTool {
 
     @Test
     void theExistingBuildsMessageCountsItsStepsDoneAndNamesTheLast() {
-        // Decided by the user 2026-12-17: short form wording, not every step done listed (the 2026-12-17 audit: all
-        // 16).
+        // Short form wording, not every step done listed.
         final List<String> sixteen = new ArrayList<>();
         for (int i = 1; i <= 15; i++) {
             sixteen.add("step" + i);

@@ -61,9 +61,8 @@ final class TitledUserQuestions implements UserQuestions {
         return questions.canShow();
     }
 
-    /// Shows the content as the other does, headed by the form's title where it has no heading of its own (decided by
-    /// the user 2026-12-20: in chat 246 a table and two confirmations shown above their forms said nothing of what
-    /// they were about).
+    /// Shows the content as the other does, headed by the form's title where it has no heading of its own (otherwise a
+    /// table or a confirmation shown above its form says nothing of what it is about).
     @Override
     public boolean show(final String toolName, final String callId, final String key, final String markdown) {
         return questions.show(toolName, callId, key, headed(title, markdown));

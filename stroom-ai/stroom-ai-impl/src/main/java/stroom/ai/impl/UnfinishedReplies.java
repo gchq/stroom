@@ -23,9 +23,9 @@ import java.util.regex.Pattern;
 
 /// Tells a reply that only says what the model will do next from an answer.
 ///
-/// Some models end a step with "Let me use the pipeline tool to look at their structures." and no tool call. With
-/// no call to make, the run took that as the answer and ended, with nothing done (seen in testing: twice in one
-/// session, once right after the model had worked out the fix it was about to make).
+/// Some models end a step with "Let me use the pipeline tool to look at their structures." and no tool call. With no
+/// call to make, the run would take that as the answer and end, with nothing done, even right after the model had
+/// worked out the fix it was about to make.
 final class UnfinishedReplies {
 
     // How much of the end of a reply is read for its last sentence.
@@ -42,9 +42,8 @@ final class UnfinishedReplies {
     // Words ending in "ing" that aren't something being done.
     private static final String NOT_DOING = "(?!(?:no|some|any|every)?thing\\b|during\\b|string\\b|morning\\b"
                                             + "|evening\\b)";
-    // A sentence that says what the model is doing next, with no "I": "Now validating the Events" (seen in
-    // testing, after which the run ended), "Moving on to the index", "Checking the fields next". Not one saying
-    // how something is ("Now processing is complete").
+    // A sentence that says what the model is doing next, with no "I": "Now validating the Events", "Moving on to the
+    // index", "Checking the fields next". Not one saying how something is ("Now processing is complete").
     private static final Pattern ANNOUNCES_DOING = Pattern.compile(
             "^(?:(?:ok|okay|so|right|good|great)[,:]?\\s+)*"
             + "(?:(?:now|next)[,:]?\\s+" + NOT_DOING + "[a-z]+ing\\b(?!.*\\b(?:is|are|was|were|has|have|had)\\b).*"

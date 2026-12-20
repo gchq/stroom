@@ -33,9 +33,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/// What a check covered of each feed of a build of several (decided by the user, 2026-11-25: coverage is reported
-/// per feed, so a feed missing from it is seen): each Events stream's source feed (its raw parent's feed; the
-/// build's Events are on its test feed), the streams and records of each, and the build's feeds with none.
+/// What a check covered of each feed of a build of several (coverage is reported per feed, so a feed missing from it is
+/// seen): each Events stream's source feed (its raw parent's feed; the build's Events are on its test feed), the
+/// streams and records of each, and the build's feeds with none.
 class FeedCoverage {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FeedCoverage.class);

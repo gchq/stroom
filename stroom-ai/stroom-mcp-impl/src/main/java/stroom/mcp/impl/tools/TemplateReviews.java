@@ -124,22 +124,21 @@ class TemplateReviews {
         final String digest = agreements.indexingXsltDigest(pipelineUuid);
         final Map<String, Object> kept = KeptMapping.readAgreedTemplate(doc.getDescription()).orElse(Map.of());
         if (sameAsAgreed(kept, name, body, destination, components, digest)) {
-            // Already agreed, as it is: seen in Ask Stroom AI, the template the user had agreed was checked again
-            // once committed, and they were asked to review and confirm it a second time.
+            // Already agreed, as it is: otherwise the template the user had agreed is checked again once committed, and
+            // they are asked to review and confirm it a second time.
             return Optional.empty();
         }
         memory.showTemplate(devTools);
         if (!Consent.wasReviewed(reviewed, devTools)) {
-            // Passed on only with this template's id, as promote_build's layout (seen there: reviewed=true from the
-            // start).
+            // Passed on only with this template's id, as promote_build's layout is (so reviewed=true from the start
+            // doesn't pass it).
             final String reviewId = Consent.reviewId(devTools);
             final Map<String, Object> round = new LinkedHashMap<>();
             round.put("status", "needs_review");
             round.put("dev_tools", devTools);
             round.put("review_id", reviewId);
-            // Stroom AI's chat shows dev_tools itself, with the notes (seen in testing: told to print it, then call
-            // again without waiting, the agent called again, and the form asked the user to confirm a template
-            // never shown).
+            // Stroom AI's chat shows dev_tools itself, with the notes (otherwise, told to print it, then call again
+            // without waiting, the agent calls again, and the form asks the user to confirm a template never shown).
             final String show = context.session() != null && context.session().isChat()
                     ? "The index template (dev_tools), with the notes on what came from where, is shown to the user "
                       + "in the chat, as it is: don't repeat, restyle or describe it. Now"
@@ -168,8 +167,7 @@ class TemplateReviews {
         agreed.put("index", destination.get("index name"));
         agreed.put("cluster", destination.get("cluster"));
         agreed.put("component_templates", new ArrayList<>(new TreeSet<>(components.keySet())));
-        // Those it composes, as given: a later session checks it without asking the user for them again
-        // (decided by the user 2026-12-06).
+        // Those it composes, as given: a later session checks it without asking the user for them again.
         agreed.put(COMPONENT_REQUESTS, IndexExamples.asRequests(composedComponents(body, components)));
         agreed.put("agreed", clock.get().truncatedTo(ChronoUnit.SECONDS).toString());
         agreed.put("dev_tools", devTools);
@@ -180,9 +178,9 @@ class TemplateReviews {
     }
 
     /// The index template already agreed for the pipeline's index, which answers whether the user has an example
-    /// (decided by the user 2026-12-06: seen in an eval run, propose_index_template called again after the template
-    /// was agreed asked for the example once more). Its request is kept for the session under its review id, so
-    /// check_index_template can be given that id rather than the template.
+    /// (otherwise propose_index_template called again after the template was agreed asks for the example once more).
+    /// Its request is kept for the session under its review id, so check_index_template can be given that id rather
+    /// than the template.
     ///
     /// @param pipelineUuid The indexing pipeline.
     /// @param destination  Where it writes (`index name`, `cluster`).
@@ -219,8 +217,7 @@ class TemplateReviews {
     }
 
     /// The template agreed for the pipeline, when the review id given is its own: check_index_template's reviewed=
-    /// stands for it in a session that was never shown it (decided by the user 2026-12-06). It is kept for the
-    /// session under that id.
+    /// stands for it in a session that was never shown it. It is kept for the session under that id.
     ///
     /// @param pipelineUuid The indexing pipeline.
     /// @param reviewed     The review id given, or null.
@@ -243,10 +240,10 @@ class TemplateReviews {
     }
 
     /// The template in a few short lines, for the confirmation form: the user reviews the whole request, with its
-    /// notes, in the chat first (seen in VS Code: the form showed it as one long unformatted line, and an invalid
-    /// template was agreed). Seen in testing: with every field, note and component template in it, the form ran to
-    /// 2,000 characters and the client declined it as too long. The answer is bound to exactly what was shown by its
-    /// review id, which the form doesn't show ([Consent.Request#boundTo]).
+    /// notes, in the chat first (a form can show it as one long unformatted line, and an invalid template be agreed).
+    /// With every field, note and component template in it, the form would run to 2,000 characters and the client
+    /// decline it as too long. The answer is bound to exactly what was shown by its review id, which the form doesn't
+    /// show ([Consent.Request#boundTo]).
     ///
     /// @param name The template's name.
     /// @param body Its body.
@@ -290,9 +287,9 @@ class TemplateReviews {
         return details;
     }
 
-    /// The review to return, with what the agent shows alongside it: what to do first, the template after.
-    /// Seen in testing: the review reply ran to 10,000 characters, the client showed it cut short, and the template
-    /// was never put to the user. The fields written are in the template.
+    /// The review to return, with what the agent shows alongside it: what to do first, the template after. A review
+    /// reply of 10,000 characters can be shown cut short by the client, and the template never put to the user. The
+    /// fields written are in the template.
     ///
     /// @param gate   The round to return.
     /// @param result The tool's result so far.
@@ -327,9 +324,8 @@ class TemplateReviews {
         return out;
     }
 
-    /// Refuses a template name that is the example's own (or one of its components'): committed, it would replace
-    /// the sibling source's template. Seen in testing: a template made under another index's name and for its
-    /// indices.
+    /// Refuses a template name that is the example's own (or one of its components'): committed, it would replace the
+    /// sibling source's template, e.g. a template made under another index's name and for its indices.
     ///
     /// @param name       The template's name.
     /// @param given      The template_name given, or null.
@@ -355,9 +351,9 @@ class TemplateReviews {
     }
 
     /// Once the user has agreed the template: whether it is on the cluster yet (read through the index's Elastic Index
-    /// doc), and when it isn't known to be, its request shown for the cluster admin to copy, and a hint to end the
-    /// turn asking the user, in a form, whether it is committed (decided by the user, 2026-12-01: seen, the agent
-    /// went on as though it were, and the approval that asked was accepted before it was).
+    /// doc), and when it isn't known to be, its request shown for the cluster admin to copy, and a hint to end the turn
+    /// asking the user, in a form, whether it is committed (otherwise the agent goes on as though it were, and the
+    /// approval that asked is accepted before it is).
     ///
     /// @param context      The call's context.
     /// @param result       The tool's result, with `dev_tools`.
@@ -416,7 +412,7 @@ class TemplateReviews {
         return result;
     }
 
-    /// The agreed template's request, shown for the cluster admin to copy (asked for by the user).
+    /// The agreed template's request, shown for the cluster admin to copy.
     ///
     /// @param result      The tool's result, with `dev_tools`.
     /// @param pipeline    The indexing pipeline the template is for.

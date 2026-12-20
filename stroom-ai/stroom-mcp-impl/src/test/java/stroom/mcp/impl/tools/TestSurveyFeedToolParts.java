@@ -47,10 +47,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// survey_feed on a stream of more parts than a call reads. Seen in user testing: an OpenWebUI audit stream of 787
-/// parts was surveyed through its first 20 only, and the survey said it "read only the start of stream N, too big to
-/// read whole in one go, and can't read further into it": the kinds of event only in its later parts could never be
-/// seen.
+/// survey_feed on a stream of more parts than a call reads: an audit stream of 787 parts must not be surveyed through
+/// its first 20 only, with the survey saying it "read only the start of stream N, too big to read whole in one go, and
+/// can't read further into it", as the kinds of event only in its later parts could then never be seen.
 class TestSurveyFeedToolParts {
 
     private static final long STREAM = 9L;
@@ -114,8 +113,8 @@ class TestSurveyFeedToolParts {
 
     @Test
     void everyChosenPartOfATwentyPartStreamIsReadToItsOwnDepth() {
-        // The survey's budget is each part's own (decided 2026-11-08: different parts can carry different
-        // sources): a small max_chars_per_stream reads each part to it, never sharing it across the parts.
+        // The survey's budget is each part's own (different parts can carry different sources): a small
+        // max_chars_per_stream reads each part to it, never sharing it across the parts.
         Mockito.when(streamReader.partCount(STREAM)).thenReturn(20);
         Mockito.when(streamReader.readHead(eq(STREAM), anyInt(), anyInt())).thenAnswer(invocation ->
                 new StreamReader.RawHead(events(invocation.getArgument(1)), true, 20));
@@ -133,9 +132,9 @@ class TestSurveyFeedToolParts {
 
     @Test
     void aSurveyOfTwoLinePartsFollowedByOneLinePartsReadsEveryPart() {
-        // Seen in eval case 142 (2026-12-03): a first part of two lines, each with " - " as often, read as
-        // delimited; every later part of one line read as unknown text, "not delimited; skipped", so the rarer kinds
-        // of event in them were never seen. The survey's format is decided over its lines together.
+        // Otherwise a first part of two lines, each with " - " as often, is read as delimited, and every later part of
+        // one line read as unknown text, "not delimited; skipped", so the rarer kinds of event in them are never seen.
+        // The survey's format is decided over its lines together.
         final List<String> parts = List.of(
                 netScaler("SSLVPN LOGIN", "Context a@192.0.2.1 - User a - Client_ip 192.0.2.1 - Nat_ip 10.0.0.1")
                 + netScaler("SSLVPN LOGIN", "Context b@192.0.2.2 - User b - Client_ip 192.0.2.2 - Nat_ip 10.0.0.2"),
@@ -168,8 +167,8 @@ class TestSurveyFeedToolParts {
     // A part's records: key=value logins, one a line; each part from LATE_FROM on of its own kind.
     @Test
     void aStreamWhoseFirstPartHoldsOneRecordIsReadWhole() {
-        // 2026-12-04: NUL-separated lines, a stream's first part of one record (or two): the survey counted 800 of
-        // 801, the lone line read as a header, and alone its NULs couldn't be told to separate fields.
+        // NUL-separated lines, a stream's first part of one record (or two): otherwise the survey counts 800 of 801,
+        // the lone line read as a header, and alone its NULs can't be told to separate fields.
         final Map<Long, List<Integer>> counts = Map.of(11L, List.of(1, 200, 200, 200, 200), 12L,
                 List.of(200, 200, 200, 200, 200), 13L, List.of(2, 200, 200, 200, 200));
         counts.forEach((id, parts) -> {

@@ -39,8 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// The Elastic Common Schema as the tools know it ([EcsSchema], the bundled `ecs_fields.json` and
-/// `ecs_component.json`): asked for by the user, as the tools had known ECS only through the few names the
-/// convention profile mapped.
+/// `ecs_component.json`): otherwise the tools would know ECS only through the few names the convention profile mapped.
 class TestEcsSchema {
 
     private static final EcsSchema ECS = IndexingFixtures.ECS;
@@ -148,8 +147,8 @@ class TestEcsSchema {
 
     @Test
     void everyTopLevelNameNeitherEcsNorADeclaredNamespaceIsReported() {
-        // Seen: an ECS plan drafted authenticate.*, authorise.*, copy.* and create.*, the check passed them as
-        // custom fields, and the agent told the user only its own secret.* and secretserver.* fields weren't ECS.
+        // E.g. an ECS plan drafting authenticate.*, authorise.*, copy.* and create.*: a check passing them as custom
+        // fields would leave the agent telling the user only its own secret.* and secretserver.* fields weren't ECS.
         final List<PlannedField> fields = new ArrayList<>();
         fields.add(PlannedField.of("message", "text", "EventDetail/Description"));
         for (final String name : List.of("StreamId", "EventId", "tags", "labels.team", "user.name",
@@ -217,7 +216,7 @@ class TestEcsSchema {
     @Test
     @SuppressWarnings("unchecked")
     void anEcsPlansIndexTemplateLeavesEcsFieldsToElasticsEcsMappings() {
-        // Asked by the user: composed of ecs@mappings (the recommended way), and relying on it for the standard ECS
+        // Composed of ecs@mappings (the recommended way), and relying on it for the standard ECS
         // fields, mapping only those it doesn't. It maps as documents bring fields, so dynamic mapping is on.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "ecs-acme-v1", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
@@ -328,8 +327,8 @@ class TestEcsSchema {
 
     @Test
     void anEcsPlanComposesEcsMappingsWhateverTheExampleComposes() {
-        // A regression seen in testing: built from a sibling's index mapping (which never shows composed_of, and had
-        // dynamic false), an ECS plan's template mapped every field explicitly, dynamic false, without ecs@mappings.
+        // Built from a sibling's index mapping (which never shows composed_of, and had dynamic false), an ECS plan's
+        // template would map every field explicitly, dynamic false, without ecs@mappings.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "ecs-acme-v2", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("source.ip", "ip", "EventSource/Client/IPAddress"),
@@ -371,7 +370,7 @@ class TestEcsSchema {
 
     @Test
     void anEcsComponentTemplateElasticsearchLacksIsRefused() {
-        // Seen in testing: a proposed template composed ecs@settings, which Elasticsearch doesn't have.
+        // A proposed template may compose ecs@settings, which Elasticsearch doesn't have.
         assertThatThrownBy(() -> IndexingHelpers.componentsWanted(
                 Map.of("composed_of", List.of("ecs@mappings", "ecs@settings")), Map.of(), List.of("ecs@settings")))
                 .isInstanceOf(ToolRefusal.class)
@@ -429,9 +428,8 @@ class TestEcsSchema {
 
     @Test
     void anEarlierTemplatesEcsFieldsMappedAsTheComponentDoesAreLeftToIt() {
-        // Asked for by the user: an amended indexing pipeline's template, built from v1's, mapped the ECS base
-        // fields again, explicitly. Mapped just as ecs@mappings does, they are left to it; mapped otherwise, they
-        // are kept.
+        // An amended indexing pipeline's template, built from v1's, may map the ECS base fields again, explicitly.
+        // Mapped just as ecs@mappings does, they are left to it; mapped otherwise, they are kept.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "ecs-acme-v2", "@timestamp", List.of(
                 PlannedField.of("source.ip", "ip", "EventSource/Client/IPAddress"),
                 PlannedField.of("host.name", "keyword", "EventSource/Device/HostName"),
@@ -452,9 +450,8 @@ class TestEcsSchema {
 
     @Test
     void ecsMappingsNominatedLeavesTheEcsFieldsToIt() {
-        // A regression seen in testing: an ECS index template didn't compose ecs@mappings; asked to, the agent's
-        // next one composed it but still mapped every ECS field explicitly, with dynamic false, so the component
-        // mapped nothing.
+        // An ECS index template may not compose ecs@mappings; asked to, the agent's next one may compose it but still
+        // map every ECS field explicitly, with dynamic false, so the component mapped nothing.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "ecs-acme-v2", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("source.ip", "ip", "EventSource/Client/IPAddress"),

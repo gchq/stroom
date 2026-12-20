@@ -73,8 +73,8 @@ class TestAgentInstructions {
 
     @Test
     void theFieldsTheUserChoseForADataSourceWinOverTheDocs() {
-        // Decided by the user (2026-11-25): where a build's feeds' folders' AGENTS docs differ on a field, the user's
-        // answer is used for the build's own data sources.
+        // Where a build's feeds' folders' AGENTS docs differ on a field, the user's answer is used for the build's own
+        // data sources.
         final DocRef index = new DocRef("ElasticIndex", "ix", "Acme-Index");
         final DocFinder finder = Mockito.mock(DocFinder.class);
         final DocumentAccess access = Mockito.mock(DocumentAccess.class);

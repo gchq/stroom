@@ -49,10 +49,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/// The Events XML facts of the events a timeline has read ([EventXmlFacts]: each event's classification and its
-/// values at the paths asked), kept in the chat's workspace beside the characterisation's cache, by StreamId and
-/// EventId, so a rerun or a longer period reads the XML of events not seen before alone (decided by the user
-/// 2026-11-28).
+/// The Events XML facts of the events a timeline has read ([EventXmlFacts]: each event's classification and its values
+/// at the paths asked), kept in the chat's workspace beside the characterisation's cache, by StreamId and EventId, so a
+/// rerun or a longer period reads the XML of events not seen before alone.
 ///
 /// - A stream's events never change (reprocessing writes a new stream, with a new id), so an event's facts stay
 ///   true for as long as the code working them out is the same: the file's first line names that code

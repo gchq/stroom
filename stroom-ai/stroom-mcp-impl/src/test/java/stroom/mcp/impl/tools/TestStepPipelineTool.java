@@ -114,8 +114,7 @@ class TestStepPipelineTool {
 
     @Test
     void aPartWithNoRecordStepsThatPartsFirstRecord() {
-        // Seen 2026-12-03 (SAP SM20 records deep in a large multi-part stream): part 29 asked for, part 0 record 0
-        // stepped.
+        // SAP SM20 records deep in a large multi-part stream: part 29 asked for must not step part 0 record 0.
         world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(), AN_EVENT);
 
         final Map<String, Object> result = step("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"part\": 29}");
@@ -154,9 +153,9 @@ class TestStepPipelineTool {
 
     @Test
     void aStepCutByTheCallsTimeSaysTheSessionIsKeptToCarryOn() {
-        // Seen 2026-12-03: "step a smaller stream, or call again" - but every call made again captured the stream
-        // from its first part and was cut at the same place. The walk now keeps its stepping session for the call's
-        // MCP session, and a call made again carries on in it.
+        // "step a smaller stream, or call again" - but every call made again would capture the stream from its first
+        // part and be cut at the same place. The walk keeps its stepping session for the call's MCP session, and a call
+        // made again carries on in it.
         world.stepper = (stream, at) -> {
             throw new ToolTimeoutException();
         };
@@ -202,14 +201,14 @@ class TestStepPipelineTool {
 
     @Test
     void aDraftCallingADnsLookupIsSteppedOnceTheUserAgreesAndNotAskedAgain() {
-        // Asked for by the user: stepping runs the draft on Stroom, so its DNS lookups are made then too, and the
-        // user agrees to them as to saving them.
+        // Stepping runs the draft on Stroom, so its DNS lookups are made then too, and the user agrees to them as to
+        // saving them.
         draftsPassCheckXslt();
         world.records(1, "<Events/>");
         final ToolCallContext context = forms(true);
 
         assertThat(step(LOOKUP_STEP, context).get("draft_code_used")).isEqualTo(List.of("translationFilter"));
-        // Its details shown first (decided by the user 2026-12-17), the form's one line cut short.
+        // Its details shown first, the form's one line cut short.
         assertThat(asked).singleElement().asString()
                 .startsWith("Step draft XSLT for element 'translationFilter', which calls stroom:host-name(): it ")
                 .endsWith("\n" + Consent.DETAILS_ABOVE);

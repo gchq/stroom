@@ -48,7 +48,7 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 
-/// reprocess_streams, and the wrong move refused: each case was seen in testing, as its comment says.
+/// reprocess_streams, and the wrong move refused.
 class TestReprocessStreamsTool {
 
     private static final DocRef P1 = ProcessingWorld.P1;
@@ -73,8 +73,7 @@ class TestReprocessStreamsTool {
         final Gated gated = reprocessed(Map.of("stream_ids", List.of(5, 6)));
 
         assertThat(gated.statuses()).containsExactly("needs_approval");
-        // The action, naming the pipeline, on one line: the form's message in Stroom AI's chat (decided by the user
-        // 2026-12-17).
+        // The action, naming the pipeline, on one line: the form's message in Stroom AI's chat.
         assertThat(String.valueOf(gated.gates().getFirst().get("summary")))
                 .matches("Create processor filter and reprocess 2 stream\\(s\\) with '[^'\n]+'");
         assertThat(String.valueOf(TestCreateProcessorFilterTool.details(gated.gates().getFirst())
@@ -93,8 +92,8 @@ class TestReprocessStreamsTool {
 
     @Test
     void reprocessingTheEventsOfAVerifiedIndexOffersToIndexThemAgain() {
-        // Seen in testing: after an Events reprocess the index held the Events it replaced, and the plan said
-        // indexed. The hint offers indexing the new Events once processing finishes.
+        // After an Events reprocess the index holds the Events it replaced, though the plan says indexed. The hint
+        // offers indexing the new Events once processing finishes.
         translationInBuild();
         w.idFilter("p1", 3, 5);
         final DocRef indexing = new DocRef(PipelineDoc.TYPE, "ixp", "ACME-Indexing");
@@ -108,7 +107,7 @@ class TestReprocessStreamsTool {
         assertThat(String.valueOf(gated.result().get("hint"))).contains("filter_id=9")
                 .contains("The build's index (verified through ACME-Indexing) holds the Events this replaces")
                 .contains("create_processor_filter on the indexing pipeline with the new Events stream ids")
-                // Seen in testing: the agent didn't know a search of the index finds none of the replaced Events.
+                // Otherwise the agent doesn't know a search of the index finds none of the replaced Events.
                 .contains("searches won't show them from now on: a search looks up each hit's stream");
         // The user is told too, before approving.
         assertThat(String.valueOf(gated.gates().getLast().get("summary")).lines().toList()).hasSize(2).last()
@@ -117,10 +116,9 @@ class TestReprocessStreamsTool {
 
     @Test
     void reprocessingEventsAnIndexingFilterReadsByTheirPipelineSaysItIndexesTheNewOnes() {
-        // L-06 in a review (2026-12-02): an indexing filter reading the events pipeline's Events by their pipeline
-        // (made before a build's indexing took stream ids only) indexes the new Events as they are written; the
-        // hint said to index them with create_processor_filter, dropping the index first, which would have dropped
-        // what that filter indexed too.
+        // An indexing filter reading the events pipeline's Events by their pipeline (rather than by stream ids)
+        // indexes the new Events as they are written; a hint to index them with create_processor_filter, dropping
+        // the index first, would drop what that filter indexed too.
         w.pipeline(EV, true, null);
         w.translation("ev");
         w.buildFeed("ACME");
@@ -204,8 +202,8 @@ class TestReprocessStreamsTool {
 
     @Test
     void reprocessingCodeNeverSteppedCleanIsRefused() {
-        // Found reviewing the tools: create_processor_filter refused code not stepped clean, reprocess_streams
-        // didn't, so streams were processed again through code never proved (the user asked for the same gate).
+        // As create_processor_filter, reprocess_streams refuses code not stepped clean, so streams aren't processed
+        // again through code never proved.
         w.pipeline(P1, true, null);
         w.translation("p1");
         w.buildFeed("ACME");
@@ -261,8 +259,8 @@ class TestReprocessStreamsTool {
 
     @Test
     void reprocessingStillDropsTheIndexAndRecordsItsCodeForFurtherRuns() {
-        // Reprocessing indexes streams already in the index: it starts fresh whatever the code (decided by the user,
-        // 2026-12-02). The index is then written by the current code, so a further run of new Events adds to it.
+        // Reprocessing indexes streams already in the index: it starts fresh whatever the code. The index is then
+        // written by the current code, so a further run of new Events adds to it.
         elasticReprocess();
         w.indexingCode.record(w.pipelineDoc("p1"));
 
@@ -278,8 +276,8 @@ class TestReprocessStreamsTool {
 
     @Test
     void reprocessingIntoElasticsearchIsRefusedWhileNoMatchingTemplateIsOnTheCluster() {
-        // As create_processor_filter (decision 13, 2026-12-01): indexing before the template is committed makes the
-        // index with a dynamic mapping the template can't change later.
+        // As create_processor_filter: indexing before the template is committed makes the index with a dynamic mapping
+        // the template can't change later.
         elasticReprocess();
         w.elasticIndexDoc("ecs-acme-v2", null);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
@@ -363,7 +361,7 @@ class TestReprocessStreamsTool {
     void reprocessingIntoTheBuildsOwnLuceneIndexEmptiesItFirst(final boolean inBuild,
                                                                 final boolean otherWriter,
                                                                 final boolean emptied) {
-        // Seen (eval, Haiku): an indexing XSLT fixed and its stream reprocessed left each event in the index twice.
+        // An indexing XSLT fixed and its stream reprocessed mustn't leave each event in the index twice.
         w.pipeline(P1, true, null);
         w.lucene("p1", LUCENE);
         w.buildFeed("ACME");

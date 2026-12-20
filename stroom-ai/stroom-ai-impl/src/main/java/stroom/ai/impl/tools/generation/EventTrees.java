@@ -182,8 +182,8 @@ final class EventTrees {
         // rule maps, then the element itself.
         final List<String> candidates = new ArrayList<>();
         // A path through a Data element (Network/Data/Source/...: Network's action may be Data itself) carries the
-        // value as that Data, not a Data inside it. Seen in testing: Network/Data/Data suggested, then refused for a
-        // data list.
+        // value as that Data, not a Data inside it (otherwise Network/Data/Data is suggested, then refused for a data
+        // list).
         for (int k = 3; k < steps.size(); k++) {
             if ("Data".equals(steps.get(k - 1))) {
                 candidates.add(String.join("/", steps.subList(0, k)));
@@ -228,9 +228,9 @@ final class EventTrees {
     }
 
     // TypeId is required by the schema. Read from an input with no default, it is left out of the events whose
-    // records lack that input, and they fail validation: seen in production, Unknown events from the rule for the
-    // rest, whose records didn't have the field the kinds were named by. Unless the rule's own conditions say the
-    // input is there, its name is the fallback (a default of the user's choosing replaces it).
+    // records lack that input, and they fail validation (e.g. Unknown events from the rule for the rest, whose records
+    // don't have the field the kinds are named by). Unless the rule's own conditions say the input is there, its name
+    // is the fallback (a default of the user's choosing replaces it).
     private void typeIdFallback(final EventRule rule, final Map<List<String>, FieldMapping> byKey) {
         final List<String> key = Arrays.asList("EventDetail/TypeId", null);
         final FieldMapping entry = byKey.get(key);
@@ -532,7 +532,7 @@ final class EventTrees {
     private void checkActions(final EventRule rule, final EventNode tree) {
         final EventNode detail = tree.kids.get("EventDetail");
         if (detail != null && isSet(rule.allowUnknown()) && !detail.kids.containsKey("Unknown")) {
-            // Seen: a rule moved from Unknown to Alert kept its allow_unknown, and the user was asked to keep it
+            // Otherwise a rule moved from Unknown to Alert keeps its allow_unknown, and the user is asked to keep it
             // Unknown.
             note(warnings, "[" + rule.name() + "] allow_unknown is ignored: the rule writes "
                            + detail.kids.keySet().stream()
@@ -600,12 +600,12 @@ final class EventTrees {
     }
 
     // A field a rule writes as it is to an element and as Data as well: the Data copy says it again. A warning, not a
-    // problem, as a copy may be kept on purpose, alike across event types whose structures differ. Seen in
-    // testing: 'item_id' as View/Object/Id and as Data in 13 SecretServer rules, the drafted Data kept
-    // beside the elements the agent mapped. The common entries are written in every rule's events, so a common Data
-    // copy of a field the rule writes to an element is one too (and a rule's Data of a field a common entry writes);
-    // a common element and a common Data, alike in every rule, are not said once per rule. TypeId is left out: a
-    // TypeId joining a field doesn't hold it alone.
+    // problem, as a copy may be kept on purpose, alike across event types whose structures differ (e.g. 'item_id' as
+    // View/Object/Id and as Data in 13 SecretServer rules, the drafted Data kept beside the elements the agent mapped).
+    // The common entries are written in every rule's events, so a common Data copy of a field the rule writes to an
+    // element is one too (and a rule's Data of a field a common entry writes); a common element and a common Data,
+    // alike in every rule, are not said once per rule. TypeId is left out: a TypeId joining a field doesn't hold it
+    // alone.
     private void writtenTwice(final EventRule rule) {
         final List<FieldMapping> common = m.common();
         final List<FieldMapping> entries = new ArrayList<>(common);
@@ -648,9 +648,8 @@ final class EventTrees {
 
     /// Notes the inputs the rules' trees ([#tree]) found written twice: one warning an input field, naming every
     /// rule writing it so, and one a warning of the same input alike in several rules (a common entry's), each
-    /// where the first rule's would have been. Seen in
-    /// a SAP onboarding test (2026-12-11): a field written as an element and as a common Data was warned of once
-    /// per rule, 77 times alike. Called once every rule's tree is made.
+    /// where the first rule's would have been (otherwise a field written as an element and as a common Data is warned
+    /// of once per rule, e.g. 77 times alike). Called once every rule's tree is made.
     void writtenTwiceWarnings() {
         writtenTwiceByField.forEach((read, written) -> {
             final List<String> rules = new ArrayList<>();
@@ -693,7 +692,7 @@ final class EventTrees {
     }
 
     // The field an entry reads as it is: its field, or the one its xpath gives as it is (a key of the JSON a field
-    // holds, read through json-to-xml(): seen in testing, such a placement kept as Data as well); else null.
+    // holds, read through json-to-xml(), so such a placement isn't kept as Data as well); else null.
     private static String plainRead(final FieldMapping entry) {
         if (isSet(entry.field())) {
             return entry.field();
@@ -840,7 +839,7 @@ final class EventTrees {
         }
         for (final Child c : allowed) {
             if (c.required() && !present.contains(c.name())) {
-                // Seen: Haiku left Environment out when the user didn't know it, then stopped for good on this
+                // Otherwise a model may leave Environment out when the user doesn't know it, then stop for good on this
                 // problem.
                 final String unknown = "Event/EventSource/System".equals(node.path)
                         ? " (a value only the user knows: if they don't, a placeholder they agree to, such as "
@@ -889,7 +888,7 @@ final class EventTrees {
             if (refused != null) {
                 note(problems, "xpath " + ToolText.repr(x) + ": " + refused);
             }
-            // Seen: fold-left with an inline function checked as valid XPath, then refused by Stroom's Saxon.
+            // fold-left with an inline function can check as valid XPath, then be refused by Stroom's Saxon.
             StroomXPath.unsupported(x).ifPresent(why -> note(problems, "xpath " + ToolText.repr(x) + ": " + why));
             final List<String> read = MappingFacts.variableReads(x, derivedNames);
             if (!read.isEmpty()) {
@@ -902,8 +901,8 @@ final class EventTrees {
             }
             final String rooted = MappingFacts.rootedPath(x);
             if (rooted != null) {
-                // Seen: .//*:EventData/*:Data written //*:EventData/*:Data, clean at stepping, then processing
-                // stopped: "A sequence of more than one item is not allowed as the first argument of fn:replace()".
+                // .//*:EventData/*:Data written //*:EventData/*:Data is clean at stepping, then processing stops: "A
+                // sequence of more than one item is not allowed as the first argument of fn:replace()".
                 final List<String> steps = ToolText.split(ToolText.rstrip(rooted, "/"), "/");
                 final String relative = rooted.startsWith("//")
                         ? "." + rooted
@@ -928,9 +927,9 @@ final class EventTrees {
 
     /// Each event rule can take a record: none whose conditions an earlier rule's take every record of, as the first
     /// rule a record matches is the one that writes it. Told from the conditions alone, so a sample with none of a kind
-    /// doesn't hide it. Seen in testing: a draft's user_logon (action Login or Login Failed) kept above the agent's own
-    /// user_login and user_login_failed, which never wrote an event, and the documentation said of them "none in the
-    /// sample".
+    /// doesn't hide it. For example, a draft's user_logon (action Login or Login Failed) kept above the agent's own
+    /// user_login and user_login_failed means they never write an event, and the documentation says of them "none in
+    /// the sample".
     void checkReachable() {
         final List<EventRule> rules = m.events();
         for (int later = 1; later < rules.size(); later++) {
@@ -1065,8 +1064,8 @@ final class EventTrees {
         if (ex.flags().chars().anyMatch(ch -> "imsxq".indexOf(ch) < 0)) {
             note(problems, where + ": flags are any of i, m, s, x, q; not " + ToolText.repr(ex.flags()));
         } else if (XPathRegex.matchesEmpty(ex.regex(), ex.flags())) {
-            // Seen in TestE2eMixedLines: a regex whose every part was optional stopped each record read through it
-            // with a fatal error in Stroom, and the schema validator failed every record after.
+            // A regex whose every part is optional stops each record read through it with a fatal error in Stroom, and
+            // the schema validator fails every record after.
             note(problems, where + ": the regex matches an empty text, which the XSLT's analyze-string() refuses "
                            + "for every record it reads: make it match at least one character");
         }
@@ -1092,9 +1091,9 @@ final class EventTrees {
     }
 
     /// Data entries whose name says the schema has an element for them (the draft's own field-name homes: a client
-    /// address, a user, a host, a session id), where the event doesn't map that element. Seen: a source IP and a
-    /// session id carried as Data on every SecretServer event, where EventSource/Client/IPAddress and
-    /// EventSource/SessionId were there to hold them.
+    /// address, a user, a host, a session id), where the event doesn't map that element, e.g. a source IP and a session
+    /// id carried as Data on every SecretServer event, where EventSource/Client/IPAddress and EventSource/SessionId are
+    /// there to hold them.
     ///
     /// @param rules The rules, drop rules first.
     void dataWithAHome(final List<EventRule> rules) {

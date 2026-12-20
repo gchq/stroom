@@ -30,11 +30,11 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The source's code kept as Data where a map sends values to its default (decided by the user 2026-12-02), beside
-/// the element it was mapped to outside EventDetail (decided by the user 2026-12-03).
+/// The source's code kept as Data where a map sends values to its default, beside the element it was mapped to outside
+/// EventDetail.
 class TestMappedCodes extends XsltRuns {
 
-    // A logon's type mapped with a default, as in eval case 137 (Windows' LogonType 5 written as Other).
+    // A logon's type mapped with a default (e.g. Windows' LogonType 5 written as Other).
     private static final List<Map<String, Object>> TYPED = plus(LOGON, json("""
             {"path": "EventDetail/Authenticate/LogonType", "field": "LogonType",
              "map": {"2": "Interactive", "10": "RemoteInteractive"}, "default": "Other"}"""));
@@ -117,7 +117,7 @@ class TestMappedCodes extends XsltRuns {
 
     @Test
     void theCodeOfACommonEventSourceElementIsKeptOnceBesideIt() {
-        // Testing note 4 (2026-12-03): kept as EventDetail/Authenticate/Data, in the logon rule only.
+        // Kept as EventDetail/Authenticate/Data, in the logon rule only.
         final MappedCodes.Kept kept = MappedCodes.keep(environmentMapped(), SCHEMA);
 
         assertThat(kept.mapping().common())
@@ -177,8 +177,8 @@ class TestMappedCodes extends XsltRuns {
 
     @Test
     void aCodeOutsideEventDetailWithNoAncestorTakingADataIsNotKept() {
-        // Decided by the user (2026-12-03): no fall back to the rule's action element. 3.5.2's EventTime takes no
-        // Data (Event's own Data is no ancestor's: the paths are below Event).
+        // No fall back to the rule's action element. 3.5.2's EventTime takes no Data (Event's own Data is no
+        // ancestor's: the paths are below Event).
         assertThat(SCHEMA_352.hasPath("EventTime/Data")).isFalse();
         final TranslationMapping mapping = typed(plus(LOGON, json("""
                 {"path": "EventTime/TimeSource", "field": "clock",
@@ -229,8 +229,8 @@ class TestMappedCodes extends XsltRuns {
 
     @Test
     void theDocumentationSaysTheKeptCodeComesFromTheMapping() {
-        // Testing note 4 (2026-12-03): the documentation read the mapping without the kept codes, so the Data's From
-        // said "not in the mapping (added by hand, or by a later step)".
+        // The documentation reads the mapping with the kept codes, or the Data's From would say "not in the mapping
+        // (added by hand, or by a later step)".
         final TranslationMapping mapping = environmentMapped();
         final XsltGenerator.Generated generated = XsltGenerator.generate(mapping, SCHEMA, "4.1.0", true);
         assertThat(generated.problems()).isEmpty();

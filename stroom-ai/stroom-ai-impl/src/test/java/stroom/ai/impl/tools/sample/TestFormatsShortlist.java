@@ -27,8 +27,8 @@ import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The formats shortlist (formats-shortlist-generator.py), each read as its source writes it. Asked for by the user,
-/// each fix in the general case: what is learned from one format is a rule for any.
+/// The formats shortlist (formats-shortlist-generator.py), each read as its source writes it. Each fix is in the
+/// general case: what is learned from one format is a rule for any.
 class TestFormatsShortlist {
 
     @Test

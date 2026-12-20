@@ -31,11 +31,11 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /// The stream meta headers a sender set on the sample streams' parts (what `stroom:meta('Key')` reads), as candidates
-/// for EventSource's values (decided by the user 2026-12-11): each header with its values and how many parts carry
-/// each. Stroom's own receipt headers are skipped, named from Stroom's own constants ([StandardHeaderArguments]),
-/// never a hand list of a source's names; the sender's own descriptive headers Stroom also names (System, Environment,
-/// Classification, Component) are kept, as their values are the sender's. RemoteHost and RemoteAddress name the
-/// sender or a relay, not the device where the events happened, so they are skipped too.
+/// for EventSource's values: each header with its values and how many parts carry each. Stroom's own receipt headers
+/// are skipped, named from Stroom's own constants ([StandardHeaderArguments]), never a hand list of a source's names;
+/// the sender's own descriptive headers Stroom also names (System, Environment, Classification, Component) are kept, as
+/// their values are the sender's. RemoteHost and RemoteAddress name the sender or a relay, not the device where the
+/// events happened, so they are skipped too.
 final class EventSourceHeaders {
 
     /// The headers Stroom (or its proxies) sets itself on receipt or upload, lower case: never a candidate.
@@ -75,8 +75,8 @@ final class EventSourceHeaders {
                     StandardHeaderArguments.ENCODING,
                     StandardHeaderArguments.CONTEXT_ENCODING,
                     StandardHeaderArguments.X_FORWARDED_FOR,
-                    // Set by Stroom on upload, spelt as a literal there with no constant (seen in a Haiku eval,
-                    // 2026-12-12: offered as the Environment's and the Generator's value).
+                    // Set by Stroom on upload, spelt as a literal there with no constant (otherwise offered as the
+                    // Environment's and the Generator's value).
                     FeedUploads.UPLOADED_BY),
                     StandardHeaderArguments.HEADER_CLONE_EXCLUDE_SET.stream())
             .map(name -> name.toLowerCase(Locale.ROOT))
@@ -142,8 +142,8 @@ final class EventSourceHeaders {
         }
 
         /// @param name A header's name, in any case, or null.
-        /// @return These headers without it (e.g. the build's source type field, never an EventSource value:
-        /// decided by the user 2026-12-15); these where it is null or no part carries it.
+        /// @return These headers without it (e.g. the build's source type field, never an EventSource value); these
+        /// where it is null or no part carries it.
         Headers without(final String name) {
             if (NullSafe.isBlankString(name) || named(name).isEmpty()) {
                 return this;

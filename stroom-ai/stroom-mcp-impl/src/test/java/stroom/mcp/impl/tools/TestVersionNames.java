@@ -58,7 +58,7 @@ class TestVersionNames {
             "EVAL-102-Events       | EVAL-102-Events-V1.1   | true",
             "EVAL-102-Events       | EVAL-102-Events-v2     | true",
             "Acme-{feed}-Indexing  | Acme-V1.1-{feed}-Indexing | true",
-            // Seen in eval cases 97 and 102-104 on Haiku: the version placed elsewhere.
+            // The version placed elsewhere.
             "EVAL-102-Events       | EVAL-102-V1.1-Events   | false",
             "EVAL-97-Events        | EVAL-97-Events V1.1    | false",
             "EVAL-97-Events        | EVAL-97-Events_V1.1    | false",
@@ -165,7 +165,7 @@ class TestVersionNames {
             "ACME-V2 helpers      | V1.0",
             "ACME-V2 helpers v1.3 | v1.3"})
     void aSharedModulesVersionFolderIsTheVersionAfterItsNameOrV10(final String name, final String version) {
-        // Decided by the user (2026-11-17): a module filed under <feed>/Common/<version>, the first one V1.0.
+        // A module filed under <feed>/Common/<version>, the first one V1.0.
         assertThat(VersionNames.moduleVersion(name)).isEqualTo(version);
     }
 
@@ -175,7 +175,7 @@ class TestVersionNames {
             "Acme-v1.20261117093000123456",
             "Acme-v1234567890"})
     void aTokenWhoseNumbersAreTooLongIsNoVersion(final String name) {
-        // Seen in review: a timestamp-like run of digits overflowed a long and failed copy_pipeline.
+        // A timestamp-like run of digits must not overflow a long and fail copy_pipeline.
         assertThat(VersionNames.token(name)).isEmpty();
         assertThat(VersionNames.next(name)).isEqualTo(name + "-V1.1");
         assertThat(VersionNames.nextIndexName(name)).isEqualTo(name + "-v2");
@@ -198,8 +198,8 @@ class TestVersionNames {
                                                           final String feed,
                                                           final String token,
                                                           final String next) {
-        // Found in review (2026-11-18): CISCO-ASA-V9-EVENTS of feed CISCO-ASA-V9 was taken as V9, its next version
-        // V10, renaming the feed's part.
+        // CISCO-ASA-V9-EVENTS of feed CISCO-ASA-V9 must not be taken as V9, its next version V10, renaming the feed's
+        // part.
         assertThat(VersionNames.token(name, List.of(feed))).isEqualTo(Optional.ofNullable(token));
         assertThat(VersionNames.next(name, List.of(feed))).isEqualTo(next);
     }

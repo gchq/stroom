@@ -96,8 +96,8 @@ class TestBuildRecords {
 
     @Test
     void stagesSkippedAndIndexPlansAreKeptInTheRecordForAnyNode() {
-        // Decided by the user (2026-12-01): kept in one node's memory, skip_stage and an amended index plan were lost
-        // to another node or a restart.
+        // Not kept in one node's memory, where skip_stage and an amended index plan would be lost to another node or a
+        // restart.
         assertThat(records.skippedStages(BUILD)).isEmpty();
         records.rememberSkippedStage(BUILD, "2 indexing");
         records.rememberSkippedStage(BUILD, "2 indexing");
@@ -119,8 +119,8 @@ class TestBuildRecords {
 
     @Test
     void recordsAreKeptInTheBuildRecordNotAsTags() {
-        // Asked for by the user: tags are what people filter the explorer by, and per-build and per-digest tags grew
-        // the list with every build. Only mcp-managed and mcp-generated are on the build's documents.
+        // Tags are what people filter the explorer by, and per-build and per-digest tags grew the list with every
+        // build. Only mcp-managed and mcp-generated are on the build's documents.
         records.recordPassed(P, BuildRecords.STEPPED, null, null);
         records.recordPassed(P, BuildRecords.VERIFIED, null, null);
         records.recordPassed(P, BuildRecords.VALIDATED, null, null);
@@ -197,7 +197,7 @@ class TestBuildRecords {
 
     @Test
     void aVerificationKeepsTheStreamsItSearched() {
-        // Seen in testing: after an Events reprocess the plan still said indexed, the index holding the Events the
+        // After an Events reprocess the plan would otherwise still say indexed, the index holding the Events the
         // reprocess replaced. The streams verified tell the plan which Events the index holds.
         assertThat(records.indexedStreams(P)).isEmpty();
         records.recordPassed(P, BuildRecords.VERIFIED, null, Map.of(BuildRecords.INDEXED_STREAMS, List.of(9L, 10L)));
@@ -215,7 +215,7 @@ class TestBuildRecords {
 
     @Test
     void tagsOfEarlierVersionsAreFoldedIntoTheRecordAndRemoved() {
-        // Seen in production: a build in progress when the server was upgraded, its records still tags.
+        // A build in progress when the server was upgraded, its records still tags.
         final String digest = BuildRecords.fingerprintDigest(records.codeFingerprint("p", null));
         world.tags("p").addAll(List.of("mcp-build-" + BUILD, "mcp-stepped-20261010005129-" + digest,
                 "mcp-validated-" + digest));
@@ -380,7 +380,7 @@ class TestBuildRecords {
 
     @Test
     void aSeparatorsSentinelIsTheFirstRecordedForItWhicheverFeed() {
-        // One sentinel per build (2026-12-02): kept by feed and separator, read by separator.
+        // One sentinel per build: kept by feed and separator, read by separator.
         records.rememberSeparatorSentinels(BUILD, "ACME-ERP", Map.of(0x00, 0x2401));
         records.rememberSeparatorSentinels(BUILD, "ACME-ERP", Map.of(0x00, 0x2400, 0x1f, 0x241F));
         records.rememberSeparatorSentinels(BUILD, "ACME-HR", Map.of(0x00, 0x2402));
@@ -391,7 +391,7 @@ class TestBuildRecords {
                 "\"U+0000\": \"U+2401\"");
         assertThat(records.separatorSentinels(null)).isEmpty();
         assertThat(records.separatorSentinels("another-build")).isEmpty();
-        // By feed, for the readers of a pipeline of one feed's input (2026-12-11).
+        // By feed, for the readers of a pipeline of one feed's input.
         assertThat(records.separatorSentinelsByFeed(BUILD)).containsExactly(
                 Map.entry("ACME-ERP", Map.of(0x00, 0x2401, 0x1f, 0x241F)), Map.entry("ACME-HR", Map.of(0x00, 0x2402)));
         assertThat(records.separatorSentinelsByFeed(null)).isEmpty();

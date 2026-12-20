@@ -32,11 +32,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// Whether a field holding XML holds structured data, whose elements the draft maps (xml_fields), or a document (a
-/// message's HTML body, a mail, text whose elements differ from record to record), kept as one Data value. Seen in
-/// chat 183: a Teams message body (`event.Body.Content`, its sibling `event.Body.ContentType` `html`) read through
+/// message's HTML body, a mail, text whose elements differ from record to record), kept as one Data value. Otherwise
+/// a Teams message body (`event.Body.Content`, its sibling `event.Body.ContentType` `html`) is read through
 /// xml_fields, each part of the HTML mapped as Data, and the records whose HTML wasn't well-formed warned of.
 ///
-/// Read in turn (decided by the user, 2026-11-22):
+/// Read in turn:
 /// 1. a sibling field (the same parent in the record) whose values name a format: an XML or JSON type
 ///    ([#STRUCTURED_FORMATS], any `+xml` or `+json` type) is structured data, any other format a document;
 /// 2. else HTML: the root in the XHTML namespace, or the root and most of the element names HTML's

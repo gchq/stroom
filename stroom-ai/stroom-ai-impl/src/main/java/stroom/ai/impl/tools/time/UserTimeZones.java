@@ -29,13 +29,12 @@ import java.util.Locale;
 import java.util.Optional;
 
 /// Resolves the time zone of a tool call that has times in it (run_stroomql, sequence_query, esql_query,
-/// get_current_datetime and the other tools taking `time_zone`): the zone the call gives (`time_zone`), else the
-/// user's Stroom time zone preference exactly as set (decided by the user, 2026-11-28), which is their own
-/// preferences' or, if they have none, the site's default preferences' ([PreferredTimeZones]): `UTC`; an id or an
-/// offset; or `Local`, the user's device's zone, which the Stroom AI chat's browser sends with each question and
-/// which is saved with the chat ([ChatBrowserZones]). Where the device's zone isn't known (over MCP, whose clients
-/// send no zone, or a chat whose browser has never sent one), or the preference can't be read or names no zone, the
-/// zone is UTC, with a note saying so.
+/// get_current_datetime and the other tools taking `time_zone`): the zone the call gives (`time_zone`), else the user's
+/// Stroom time zone preference exactly as set, which is their own preferences' or, if they have none, the site's
+/// default preferences' ([PreferredTimeZones]): `UTC`; an id or an offset; or `Local`, the user's device's zone, which
+/// the Stroom AI chat's browser sends with each question and which is saved with the chat ([ChatBrowserZones]). Where
+/// the device's zone isn't known (over MCP, whose clients send no zone, or a chat whose browser has never sent one), or
+/// the preference can't be read or names no zone, the zone is UTC, with a note saying so.
 ///
 /// A zone is given as `local` (the device's), `UTC` or `GMT`, a zone id (e.g. `Australia/Canberra`) or an offset
 /// (e.g. `+11:00`).

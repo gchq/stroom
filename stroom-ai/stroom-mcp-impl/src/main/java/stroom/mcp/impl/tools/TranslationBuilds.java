@@ -83,13 +83,13 @@ class TranslationBuilds {
     static final String CONFIRMED_CHANGED = "confirmed event types changed";
     /// What changes_applied_to says when changes went onto the session's draft.
     static final String ON_THE_DRAFT = "the draft draft_translation_mapping made";
-    /// What a review's hint says of the changes given with the call reviewed: the mapping holds them already, so
-    /// giving them again is refused (seen in chat 181: told "the same arguments plus reviewed=", the agent resent its
-    /// removals and was refused, as the mapping no longer had those entries).
+    /// What a review's hint says of the changes given with the call reviewed: the mapping holds them already, so giving
+    /// them again is refused (told "the same arguments plus reviewed=", an agent would otherwise resend its removals
+    /// and be refused, as the mapping no longer has those entries).
     static final String CHANGES_APPLIED = " but no changes= (the mapping holds them already: given again, they are "
                                           + "refused)";
-    /// How a review's hint starts in Stroom AI's chat, which shows the user show_user itself (seen in chat 220:
-    /// told to show it, the agent didn't, and the form after it spoke of what was shown in the chat).
+    /// How a review's hint starts in Stroom AI's chat, which shows the user show_user itself (told to show it, an agent
+    /// may not, and the form after it then speaks of what was shown in the chat).
     static final String SHOW_USER_SHOWN = "The chat shows the user show_user itself, as it is: don't repeat, "
                                           + "restyle or describe it. Now, in the same turn, without waiting for a "
                                           + "reply,";
@@ -126,9 +126,8 @@ class TranslationBuilds {
     /// The mapping changes= apply to: the one last sent for the XSLT, else the one kept with it (uuid, or the
     /// build's XSLT of that name, a source type group's named for its pipeline), else the latest draft
     /// draft_translation_mapping made for the build, in this session or an earlier one of the user's (with or without
-    /// a name; see [SentMappings]). Seen
-    /// in testing: a first save from a 50 KB draft had to send it whole, which the agent couldn't write out in one
-    /// call.
+    /// a name; see [SentMappings]). Otherwise a first save from a 50 KB draft has to send it whole, which an agent
+    /// can't write out in one call.
     ///
     /// @param context The call's context.
     /// @param target  The XSLT's uuid or `build/name`, or "".
@@ -162,8 +161,8 @@ class TranslationBuilds {
                     ? xsltNamed(build, name).orElse(null)
                     : null;
             if (found == null) {
-                // Also for a source type group's first save naming only its feeds (seen in TestE2ePegaEventTypes,
-                // a draft too large for a client outside Stroom: changes= alone was refused).
+                // Also for a source type group's first save naming only its feeds (a draft too large for a client
+                // outside Stroom, where changes= alone would be refused).
                 final Optional<Map<String, Object>> buildDraft = SentMappings.sent(context,
                         SentMappings.DRAFT + build);
                 final String draftedEarlier = fromAnEarlierSession(context, SentMappings.DRAFT + build, build);
@@ -176,9 +175,9 @@ class TranslationBuilds {
                 }
             }
         } else if (found == null && NullSafe.isBlankString(target)) {
-            // Neither uuid nor build: the session's latest draft (seen in eval case 36 on Haiku: changes= right
-            // after draft_translation_mapping build=, given no build, was refused, and the draft, outlined for a
-            // client outside Stroom, couldn't be sent whole instead).
+            // Neither uuid nor build: the session's latest draft (otherwise changes= right after
+            // draft_translation_mapping build=, given no build, is refused, and the draft, outlined for a client
+            // outside Stroom, can't be sent whole instead).
             final Optional<Map<String, Object>> draft = SentMappings.sent(context, SentMappings.DRAFT);
             if (draft.isPresent()) {
                 return new Base(draft.get(), ON_THE_DRAFT, null, null);
@@ -211,11 +210,11 @@ class TranslationBuilds {
                 : null;
     }
 
-    // What a call says of the mapping it builds on when the XSLT was saved since the mapping was sent (by another
-    // user, a hand edit kept by rebuild_mapping, or another of the user's sessions), its kept mapping another: the
-    // XSLT's then, not the older one sent (seen in a review: A's Monday mapping, kept in A's own workspace, taken
-    // on Wednesday over B's Tuesday save, so B's work was lost). Empty when the mapping sent is the latest, or when
-    // it can't be told (no time kept for it, or the XSLT's update time unknown).
+    // What a call says of the mapping it builds on when the XSLT was saved since the mapping was sent (by another user,
+    // a hand edit kept by rebuild_mapping, or another of the user's sessions), its kept mapping another: the XSLT's
+    // then, not the older one sent (otherwise A's Monday mapping, kept in A's own workspace, taken on Wednesday over
+    // B's Tuesday save, loses B's work). Empty when the mapping sent is the latest, or when it can't be told (no time
+    // kept for it, or the XSLT's update time unknown).
     private Optional<String> savedSince(final ToolCallContext context,
                                         final String target,
                                         final String xslt,
@@ -256,8 +255,8 @@ class TranslationBuilds {
         }
     }
 
-    // What a call building on a mapping kept with the build from an earlier session of the user's says of it (seen
-    // in eval case 36: the client started a new session after giving up on a call); null when it is this session's.
+    // What a call building on a mapping kept with the build from an earlier session of the user's says of it (a client
+    // may start a new session after giving up on a call); null when it is this session's.
     private static String fromAnEarlierSession(final ToolCallContext context,
                                                final String target,
                                                final String build) {
@@ -329,9 +328,9 @@ class TranslationBuilds {
 
     /// The mapping to regenerate from, and the schema version it was saved for: the one last sent for the XSLT this
     /// session by a call that saved nothing (its changes refused), else the one kept with the XSLT (uuid), else the
-    /// session's draft for the build and name. Seen in eval case 61: a call giving only source_types after changes
-    /// that were refused took the saved XSLT's mapping, so the rules those changes added were lost, and every later
-    /// save refused the kinds they took as "taken by no rule".
+    /// session's draft for the build and name. Otherwise a call giving only source_types after changes that were
+    /// refused takes the saved XSLT's mapping, so the rules those changes added are lost, and every later save refuses
+    /// the kinds they took as "taken by no rule".
     ///
     /// @param context The call's context.
     /// @param target  The XSLT's uuid or `build/name`.
@@ -452,7 +451,7 @@ class TranslationBuilds {
     }
 
     /// Times read with no zone or offset and no timezone: Stroom reads them as UTC, which the source may not write.
-    /// Asked for by the user: never assumed, so said until the user has given the zone.
+    /// A zone is never assumed, so this is said until the user has given the zone.
     ///
     /// @param mapping The mapping.
     /// @return A warning for each.
@@ -470,7 +469,7 @@ class TranslationBuilds {
     }
 
     /// A time read in a named zone (timezone 'Australia/Sydney') with that zone nowhere in the event: the schema has
-    /// a place for it (asked for by the user). From the mapping's own setting, not field names.
+    /// a place for it. From the mapping's own setting, not field names.
     ///
     /// @param mapping The mapping.
     /// @return The warning, or none.
@@ -517,8 +516,8 @@ class TranslationBuilds {
 
     /// The form's details for the records rules keep as Unknown: a line per rule, in plain text, saying how many of
     /// the sample it takes and what they hold, so the user knows from the form alone which records they agree to.
-    /// Asked for by the user: the form said only "rule 'SEGOther': 1651 of 21503 sample records" and "as shown in
-    /// the chat: e998d10dadc5", and it was unclear which events it meant.
+    /// A form saying only "rule 'SEGOther': 1651 of 21503 sample records" and "as shown in the chat: e998d10dadc5"
+    /// leaves it unclear which events it means.
     ///
     /// @param kept    The rules.
     /// @param sampled What the sample check says each holds (`kept_unknown`), by rule.
@@ -587,8 +586,8 @@ class TranslationBuilds {
                         ? " (kept as Unknown though, as asked)"
                         : ""));
             }
-            // What the user confirmed of them, so a rule isn't agreed to as Unknown by its reason alone (seen in the
-            // chat 163 review: logoffs the user had confirmed went to Unknown as "kinds not seen before").
+            // What the user confirmed of them, so a rule isn't agreed to as Unknown by its reason alone (otherwise
+            // logoffs the user had confirmed go to Unknown as "kinds not seen before").
             final List<String> confirmed = ConfirmedEventTypes.takenBy(lost, rule.name());
             if (!confirmed.isEmpty()) {
                 lines.add("- Among them, event types you confirmed:");
@@ -965,13 +964,13 @@ class TranslationBuilds {
 
 
     /// The build's saved Data Splitter, when it has exactly one: the sample check reads the sample with it, through
-    /// Stroom's own parser, where no spec is given. Seen in testing: without one, the check guessed a spec from the
-    /// sample's first format, so a stream of two formats read only one, its records had none of the mapping's fields,
-    /// and the Unknown gate had no records to show.
+    /// Stroom's own parser, where no spec is given. Without one, the check would guess a spec from the sample's first
+    /// format, so a stream of two formats would read only one, its records would have none of the mapping's fields, and
+    /// the Unknown gate would have no records to show.
     ///
     /// @param given The build the call names, or null.
-    /// @param uuid  The XSLT the call names, or null: its build where the call names none (seen in testing: a call
-    ///              naming only the XSLT's uuid fell back to guessing the spec).
+    /// @param uuid  The XSLT the call names, or null: its build where the call names none (otherwise a call naming only
+    ///              the XSLT's uuid falls back to guessing the spec).
     /// @return The converter's name and XML; empty without a build, or with none or several Data Splitters.
     public Optional<Map.Entry<String, String>> dataSplitter(final String given, final String uuid) {
         final String build = NullSafe.isNonBlankString(given) || NullSafe.isBlankString(uuid)

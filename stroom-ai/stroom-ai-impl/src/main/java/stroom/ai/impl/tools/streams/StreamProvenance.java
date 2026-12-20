@@ -52,12 +52,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-/// Where streams came from (decided with the user, 2026-11-25: provenance by stream, never by feed name or index
-/// alone): for each stream, its feed, the pipeline that produced it (its meta's pipeline, and the processor), and
-/// its parent stream; and for each producing pipeline, read as Stroom runs it, its XSLTs by stage ([XsltStages]),
-/// the mapping kept with its translation XSLT, the source notes doc that XSLT links to ([KeptMapping#SOURCE_NOTES]),
-/// and the index plan kept with its indexing XSLT, if it has one. An indexed event's provenance is that of its
-/// `StreamId`'s stream.
+/// Where streams came from (provenance by stream, never by feed name or index alone): for each stream, its feed, the
+/// pipeline that produced it (its meta's pipeline, and the processor), and its parent stream; and for each producing
+/// pipeline, read as Stroom runs it, its XSLTs by stage ([XsltStages]), the mapping kept with its translation XSLT, the
+/// source notes doc that XSLT links to ([KeptMapping#SOURCE_NOTES]), and the index plan kept with its indexing XSLT, if
+/// it has one. An indexed event's provenance is that of its `StreamId`'s stream.
 ///
 /// The streams are looked up in batches, as the user: a stream of a feed the user may not view (or one that doesn't
 /// exist) is counted, never read or named; a producing pipeline the user can't read (or whose template they
@@ -165,10 +164,10 @@ public class StreamProvenance {
                 : pipeline.getName()), true, staged, mapping, notes, plan);
     }
 
-    /// The timeline roles of the event types a producing pipeline's translation writes (decided with the user
-    /// 2026-11-25), read from the catalogue in the source notes doc its translation XSLT links to: each role given,
-    /// else filled in from the schema's table ([TimelineRoles#byTypeId]). The timeline reads a stream's roles so,
-    /// before an AGENTS doc's or its own classification.
+    /// The timeline roles of the event types a producing pipeline's translation writes, read from the catalogue in the
+    /// source notes doc its translation XSLT links to: each role given, else filled in from the schema's table
+    /// ([TimelineRoles#byTypeId]). The timeline reads a stream's roles so, before an AGENTS doc's or its own
+    /// classification.
     ///
     /// @param facts A producing pipeline's facts ([#facts]), or null.
     /// @return Each event type's role by TypeId; empty where the pipeline has no linked notes, the user can't read

@@ -68,8 +68,8 @@ class HandEditGate {
             "cef", "carry it into the CEF plan (overrides), as the edit made it");
     /// The most answers remembered: the least recently used are forgotten first.
     static final int MAX_REMEMBERED = 10_000;
-    /// The most clashing fields the first question names; the rest are counted (seen: a wide mapping, every field
-    /// named, made a question too long for a form).
+    /// The most clashing fields the first question names; the rest are counted (otherwise a wide mapping, every
+    /// field named, makes a question too long for a form).
     static final int MAX_NAMED = 5;
     /// The most characters of a hand edit, or a field's definition, a question quotes.
     static final int MAX_QUOTED = 150;
@@ -144,8 +144,8 @@ class HandEditGate {
                 decided.put(label, choice);
             }
         });
-        // One question first (asked for by the user): overwrite the XSLT with the change, every hand edit dropped,
-        // or decide field by field. Answered per field already, it isn't asked.
+        // One question first: overwrite the XSLT with the change, every hand edit dropped, or decide field by field.
+        // Answered per field already, it isn't asked.
         String upfront = null;
         if (!clashes.isEmpty() && !decided.containsKey("*")
             && !copied(decided).keySet().containsAll(clashes.keySet())) {
@@ -228,8 +228,8 @@ class HandEditGate {
                + ". Overwrite the XSLT with the change, dropping your hand edits, or decide field by field?";
     }
 
-    // A form's one short message, its detail (the edits and the values) shown before it (decided by the user
-    // 2026-12-17: one short form text everywhere, its detail always shown first).
+    // A form's one short message, its detail (the edits and the values) shown before it (one short form text
+    // everywhere, its detail always shown first).
     private String shownFirst(final ToolCall call,
                               final ToolCallContext context,
                               final String detail,
@@ -377,7 +377,7 @@ class HandEditGate {
         final List<String> unexpressible = kept != null && KeptMapping.TRANSLATION.equals(kept.kind())
                 ? unexpressible(current)
                 : List.of();
-        // An edit no mapping can hold (seen: an xsl:iterate making users distinct by login name): carrying it into
+        // An edit no mapping can hold (e.g. an xsl:iterate making users distinct by login name): carrying it into
         // the mapping, as asked otherwise, can't be done, so the choices left are said instead.
         final String carry = unexpressible.isEmpty()
                 ? carry(kept == null

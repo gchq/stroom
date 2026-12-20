@@ -30,12 +30,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-/// A skill's (or an AGENTS doc's) `## Characterise` section (decided by the user 2026-11-28): how a site's fields
-/// are used when `activity_timeline` characterises what a person was working on. The tool knows nothing of what a
-/// field means: a site says which fields the model is given and how their values are shown, and the tool applies
-/// that generically, to what the model sees and to the text signature that asks alike items once, never to the
-/// timeline's tables or evidence; a `transform` also changes the timeline's event and span labels (decided by the
-/// user 2026-11-29: a site fixes its own words). Each line is one of:
+/// A skill's (or an AGENTS doc's) `## Characterise` section: how a site's fields are used when `activity_timeline`
+/// characterises what a person was working on. The tool knows nothing of what a field means: a site says which fields
+/// the model is given and how their values are shown, and the tool applies that generically, to what the model sees
+/// and to the text signature that asks alike items once, never to the timeline's tables or evidence; a `transform`
+/// also changes the timeline's event and span labels (a site fixes its own words). Each line is one of:
 ///
 /// - `- use: <field>, <field>`: the only fields of an event given to the characterisation (a value from no field,
 ///   e.g. one read from the Events XML, isn't given either);

@@ -50,8 +50,8 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 
-/// What of a build promotion leaves in it because nothing uses it (decided by the user, 2026-11-18: seen in a user
-/// test, an older Data Splitter the build had replaced was promoted with the rest).
+/// What of a build promotion leaves in it because nothing uses it (e.g. an older Data Splitter the build had replaced,
+/// which would otherwise be promoted with the rest).
 class TestPromotionUses {
 
     private final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);
@@ -97,9 +97,9 @@ class TestPromotionUses {
 
     @Test
     void anIndexTheAgentMadeToTestWithThatNothingPromotedWritesToStaysWithItsDashboard() {
-        // Seen in an eval (case 61): the agent made test indexes of its own (ACME-INDEX-TEST, ACME-INDEX-TEST2),
-        // pointed the new version's indexing pipeline at each in turn and back at the production index, and the
-        // promotion moved them and their verification dashboards to production beside the pipeline.
+        // The agent may make test indexes of its own (ACME-INDEX-TEST, ACME-INDEX-TEST2),
+        // point the new version's indexing pipeline at each in turn and back at the production index, and the promotion
+        // must not move them and their verification dashboards to production beside the pipeline.
         listed(PipelineDoc.TYPE, "ip", "ACME - Indexing V1.1");
         listed(LuceneIndexDoc.TYPE, "t1", "ACME-INDEX-TEST");
         listed(LuceneIndexDoc.TYPE, "t2", "ACME-INDEX-TEST2");
@@ -179,7 +179,7 @@ class TestPromotionUses {
 
     @Test
     void anIndexingXsltHoldingItsPlanIsUsedWithNoPipelineReadingItYet() {
-        // Seen in e2e: an indexing XSLT saved from its plan before any indexing pipeline, its index decided through
+        // An indexing XSLT saved from its plan before any indexing pipeline, its index decided through
         // the feed's registry.
         listed(PipelineDoc.TYPE, "ev", "ACME-V1.0-Events");
         listed(XsltDoc.TYPE, "ix-x", "acme-index-XSLT");

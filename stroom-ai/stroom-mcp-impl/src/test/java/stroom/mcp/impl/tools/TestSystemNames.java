@@ -28,8 +28,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// System/Name for a stream of several products. Seen in testing (chat 144): one name for five products, the user
-/// having asked for each product's from the vendor's documentation.
+/// System/Name for a stream of several products: never one name for five products where the user asks for each
+/// product's from the vendor's documentation.
 class TestSystemNames {
 
     @Test
@@ -72,7 +72,7 @@ class TestSystemNames {
         assertThat(String.valueOf(oneFormat.get("common"))).contains("System/Name");
         assertThat(SystemNames.single("Server Telemetry")).isEqualTo("Server Telemetry");
         assertThat(SystemNames.single("{\"cef\": \"A\"}")).isNull();
-        // As it goes into the Event: no control characters (user, 2026-11-22).
+        // As it goes into the Event: no control characters.
         assertThat(SystemNames.single(" Server\u0007 Telemetry\t")).isEqualTo("Server Telemetry");
         assertThat(SystemNames.single("\u0007")).isNull();
     }

@@ -100,8 +100,8 @@ class TestListPair extends XsltRuns {
 
     @Test
     void aDataPerPairSharedByRulesIsGenerated() {
-        // Eval case 134 (2026-12-02): a run of Data several rules write, a Data per pair among them, is written once in
-        // a template of its own; the loop's items variable at its top was taken for a field's variable (an NPE).
+        // A run of Data several rules write, a Data per pair among them, is written once in a template of its own; the
+        // loop's items variable at its top must not be taken for a field's variable (an NPE).
         final List<Object> data = List.of(entry("""
                 {"path": "EventDetail/Create/Data", "data_name": "Operation", "field": "Operation"}"""), entry("""
                 {"path": "EventDetail/Create/Data", "data_name": "Category", "field": "Category"}"""), entry("""
@@ -133,8 +133,8 @@ class TestListPair extends XsltRuns {
 
     @Test
     void twoListsDataPerPairInOneRuleEachWriteTheirOwnPairs() {
-        // Chat 211: the catch-all's rule wrote a Data per pair of two lists; their items' variables had one name, the
-        // second shadowing the first, so an Unknown event lost one list's pairs and wrote the other's twice.
+        // The catch-all's rule writes a Data per pair of two lists; their items' variables must not share a name, or
+        // the second shadows the first, so an Unknown event loses one list's pairs and writes the other's twice.
         final TranslationMapping mapping = mapping(with("input", "json", "common", BASE.subList(0, 5), "events",
                 List.of(rule("uncatalogued", List.of(), List.of(entry("""
                         {"path": "EventDetail/TypeId", "value": "Unknown"}"""), entry("""

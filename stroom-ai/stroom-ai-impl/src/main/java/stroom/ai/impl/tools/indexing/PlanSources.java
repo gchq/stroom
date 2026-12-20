@@ -54,7 +54,7 @@ public final class PlanSources {
     /// A Data entry read under several action elements (`EventDetail/Authorise/Data[@Name='Org']/@Value |
     /// EventDetail/Send/Data[@Name='Org']/@Value`), as read under any (`EventDetail/*/Data[@Name='Org']/@Value`): an
     /// event has one action element, and an action type the sample didn't hold would otherwise leave the field empty
-    /// (seen in chat 211: organization.id a union of five actions' Data). Only Data: an action's own elements mean
+    /// (e.g. organization.id a union of five actions' Data). Only Data: an action's own elements mean
     /// different things under different actions (a User of Authorise is the target, of View a participant).
     ///
     /// @param source A plan field's source, or null.
@@ -106,9 +106,9 @@ public final class PlanSources {
 
     /// A field's type from what the Events hold, for the fields a plan names of its own accord (an action's own
     /// elements, nested Data): free text (an Email's or a Chat's Content, or any value longer than
-    /// [#FREE_TEXT_FROM] read) as `text`, searchable by word and indexed whatever its length (seen in chat 211: mail
-    /// and chat bodies planned keyword, unsearchable by word and unindexed past 8,191 characters); whole numbers only,
-    /// at least [#MEASURE_VALUES] different ones read, as `long` (seen: attachment sizes as keywords). An object's
+    /// [#FREE_TEXT_FROM] read) as `text`, searchable by word and indexed whatever its length (as keyword, mail and chat
+    /// bodies would be unsearchable by word and unindexed past 8,191 characters); whole numbers only, at least
+    /// [#MEASURE_VALUES] different ones read, as `long` (not e.g. attachment sizes as keywords). An object's
     /// items each by their own values.
     ///
     /// @param fields       The plan's fields.
@@ -153,8 +153,8 @@ public final class PlanSources {
     }
 
     /// The fields of the user who acted (ECS's `user.*`: user.name, user.domain, user.id...) that read the users a
-    /// Send is to, its recipients (decided by the user, 2026-12-05; seen in chat 211: user.name and user.domain fed
-    /// from the Send's Destination users, so a search for what a user did found the mail sent to them). A Send's
+    /// Send is to, its recipients (otherwise user.name and user.domain fed from the Send's Destination users would make
+    /// a search for what a user did find the mail sent to them). A Send's
     /// Source users, the same as the Event's, are only redundant.
     ///
     /// @param plan A plan.

@@ -33,9 +33,8 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A survey_feed result too large for a client outside Stroom: seen in eval cases 36, 56, 61, 65 and 66 on Haiku,
-/// results of 52,000 to 109,000 characters, nearly all shapes and locations, that Claude Code saved to files of its
-/// own.
+/// A survey_feed result too large for a client outside Stroom: results of 52,000 to 109,000 characters, nearly all
+/// shapes and locations, that a client such as Claude Code saves to files of its own.
 class TestSurveyOutline {
 
     private static final int LIMIT = LargeResults.WHOLE_RESULT_CHARS;

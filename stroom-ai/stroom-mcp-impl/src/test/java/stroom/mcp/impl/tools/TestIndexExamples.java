@@ -46,8 +46,8 @@ class TestIndexExamples {
 
     @Test
     void theUsersExamplesAreKeptInOneDocNamedForTheBuildsFeedEachByItsIndex() {
-        // External test note 2 (2026-12-01): the example was kept as '<index> example index template', not named
-        // for the feed as the build's other shared docs are.
+        // Otherwise the example is kept as '<index> example index template', not named for the feed as the build's
+        // other shared docs are.
         world.processing.feeds.facts.sources = List.of("ACME");
         world.world.inBuild("acme-b", PipelineDoc.TYPE, "ACME indexing", "p1");
 
@@ -71,8 +71,7 @@ class TestIndexExamples {
 
     @Test
     void anExampleIsCarriedToTheNewNameOfItsIndexWithoutReplacingOneKeptThere() {
-        // Decided by the user 2026-12-07: a plan carried over to a new index name keeps the example it was drafted
-        // from (chat 212).
+        // A plan carried over to a new index name keeps the example it was drafted from.
         world.processing.feeds.facts.sources = List.of("ACME");
         world.world.inBuild("acme-b", PipelineDoc.TYPE, "ACME indexing", "p1");
         world.examples.keepExample("acme-b", "acme-v1", "{\"a\": 1}", List.of("{\"c\": 3}"), IndexExamples.PASTED);
@@ -96,8 +95,8 @@ class TestIndexExamples {
 
     @Test
     void anExampleIsNotKeptForABuildWithNoFeedYet() {
-        // Decided by the user 2026-12-06, as for record_source_notes: the doc is named for the build's feed, so a
-        // build with none is refused, nothing made (never a bare 'Example index template').
+        // As for record_source_notes: the doc is named for the build's feed, so a build with none is refused, nothing
+        // made (never a bare 'Example index template').
         world.world.inBuild("acme-b", PipelineDoc.TYPE, "ACME indexing", "p1");
 
         assertThatThrownBy(() -> world.examples.keepExample("acme-b", "acme-v1", "{\"a\": 1}", List.of(),

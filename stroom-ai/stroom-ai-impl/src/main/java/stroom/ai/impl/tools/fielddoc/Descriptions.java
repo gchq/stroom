@@ -34,24 +34,22 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /// What each field means for this source, written by the agent from the field's name, where it comes from and its
-/// sample values (asked for by the user: the schema's generic words, or 'the x value recorded in a Data element of
-/// Send', add nothing a reader can't see). With `ask`, the fields not yet described are collected, to ask for
-/// ([#wanted()]).
+/// sample values (the schema's generic words, or 'the x value recorded in a Data element of Send', add nothing a reader
+/// can't see). With `ask`, the fields not yet described are collected, to ask for ([#wanted()]).
 ///
 /// A Data name read from the same source under several elements is asked once, by its name
-/// ([FieldDocs#dataKey(String)]): seen, 224 fields asked of the agent for one feed, most of them its 18 Data names
-/// once per action element. A description given by full path still wins for that row.
+/// ([FieldDocs#dataKey(String)]): otherwise 224 fields are asked of the agent for one feed, most of them its 18 Data
+/// names once per action element. A description given by full path still wins for that row.
 ///
-/// So is an element read from the same source under several action elements, by its path with the action element
-/// as `*` ([#anyActionKey(String)]): seen, 334 fields asked of the agent for a web proxy whose allow, block and alert
-/// rules each wrote the same 130 columns, under Network/Permit, Network/Deny and Alert/Network.
+/// So is an element read from the same source under several action elements, by its path with the action element as `*`
+/// ([#anyActionKey(String)]): otherwise 334 fields are asked of the agent for a web proxy whose allow, block and alert
+/// rules each write the same 130 columns, under Network/Permit, Network/Deny and Alert/Network.
 ///
-/// Each description is kept with where its field came from when it was given ([#sources()]), and asked for again
-/// when that changes. Seen in testing, without that: a description outlived its field's source (TWITTER's
-/// Description, "the tweet's text, including mentions and links", kept once both were taken out of it). A field
-/// shown in several rows (TypeId, in each event type's section) is kept with every row's source, and asked for again
-/// only for a row whose source is none of them (eval case 140, 2026-12-03: only the last row's was kept, so each
-/// rewrite asked again for 27 fields whose sources were unchanged).
+/// Each description is kept with where its field came from when it was given ([#sources()]), and asked for again when
+/// that changes. Without that, a description outlives its field's source (a Description of "the tweet's text, including
+/// mentions and links", kept once both were taken out of it). A field shown in several rows (TypeId, in each event
+/// type's section) is kept with every row's source, and asked for again only for a row whose source is none of them
+/// (keeping only the last row's, each rewrite would ask again for fields whose sources were unchanged).
 public final class Descriptions {
 
     /// What a field description's fallback is said to come from first: the vendor's documentation.
@@ -288,11 +286,10 @@ public final class Descriptions {
                 .collect(Collectors.joining(" "));
     }
 
-    /// `of`: the field's description: the agent's, else (the fallback) the first that says anything of it: the
-    /// vendor's documentation of the source fields it is read from (names) or of its element (path), then the
-    /// schemas. The agent is shown them all, to build on (asked for by the user). A row of several event types is
-    /// asked by its own path (`EventDetail/(Authenticate|Process)/Action`) and takes a description given by any of
-    /// theirs (paths).
+    /// `of`: the field's description: the agent's, else (the fallback) the first that says anything of it: the vendor's
+    /// documentation of the source fields it is read from (names) or of its element (path), then the schemas. The agent
+    /// is shown them all, to build on. A row of several event types is asked by its own path
+    /// (`EventDetail/(Authenticate|Process)/Action`) and takes a description given by any of theirs (paths).
     ///
     /// @param field  The field (its index name, or its path).
     /// @param source Where it comes from, for a reader.
@@ -395,8 +392,8 @@ public final class Descriptions {
     }
 
     // Whether two sources of a field differ. "Written by the XSLT" (documented from an XSLT edited by hand, as it runs)
-    // says nothing of where a field comes from, so it differs from none (seen in testing: a translation rebuilt
-    // from its mapping and edited by hand by turns, every one of ~150 descriptions asked for again at each turn).
+    // says nothing of where a field comes from, so it differs from none (otherwise, for a translation rebuilt from its
+    // mapping and edited by hand by turns, every description is asked for again at each turn).
     private static boolean differ(final String source, final String other) {
         return !source.equals(other) && !WrittenEventDocs.WRITTEN.equals(source)
                && !WrittenEventDocs.WRITTEN.equals(other);
@@ -439,7 +436,7 @@ public final class Descriptions {
 
     // One note's words: its meaning, and up to eight of its codes.
     private static String said(final Map<String, Object> note) {
-        // A note from the agent's own knowledge says so, not passed off as the vendor's (work package E7).
+        // A note from the agent's own knowledge says so, not passed off as the vendor's.
         final String meaning = ToolText.rstrip(text(note.get("meaning")), ".") + ("agent_knowledge".equals(
                 note.get("basis"))
                 ? " (the agent's knowledge, " + text(note.get("confidence")) + " confidence)."

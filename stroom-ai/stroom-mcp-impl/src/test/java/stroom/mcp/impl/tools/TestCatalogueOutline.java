@@ -38,8 +38,8 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A catalogue_event_types result too large for a client outside Stroom: seen in eval case 68 (300 event types) on
-/// Haiku, results of 61,000 to 93,000 characters that Claude Code saved to files of its own.
+/// A catalogue_event_types result too large for a client outside Stroom: with 300 event types, results run to 61,000 to
+/// 93,000 characters, which a client such as Claude Code saves to files of its own.
 class TestCatalogueOutline {
 
     private static final int LIMIT = LargeResults.WHOLE_RESULT_CHARS;
@@ -81,9 +81,9 @@ class TestCatalogueOutline {
 
     @Test
     void aCheckWhoseKeptPartsAlonePassTheLimitIsShortenedToFitKeepingWhatBlocks() {
-        // Seen in eval case 170 on Haiku (2026-12-18): 33 event types, the kept parts alone 51,000 to 60,000
-        // characters (unplaced 17,000, several 10,500, refused 10,800), given whole past the limit, which Claude Code
-        // showed the agent as a preview of the first 2,000 characters.
+        // 33 event types, the kept parts alone 51,000 to 60,000 characters (unplaced 17,000, several 10,500, refused
+        // 10,800): given whole past the limit, a client such as Claude Code would show the agent only a preview of the
+        // first 2,000 characters.
         final ChatWorkspace chats = TestLargeResults.writable();
         final Map<String, Object> result = checked(33, 0);
         final Map<String, Object> check = asMap(result.get("check"));
@@ -192,8 +192,8 @@ class TestCatalogueOutline {
 
     @Test
     void aSummaryTooLargeToGiveWholeIsCutByLinesSayingWhereTheRestIs() {
-        // From a review: the cut took the set's table for a Markdown table (a header of two lines, "rows"), though
-        // the set is shown as a summary, prose first.
+        // The cut must not take the set's table for a Markdown table (a header of two lines, "rows"), though the set is
+        // shown as a summary, prose first.
         final ChatWorkspace chats = TestLargeResults.writable();
         final List<EventType> set = new ArrayList<>();
         for (int k = 0; k < 1_400; k++) {
@@ -260,7 +260,7 @@ class TestCatalogueOutline {
 
     @Test
     void theChatsStubOfACheckCarriesItsProblemsUnplacedAndItsDataToAccountFor() {
-        // Seen in chat 183: a check's problems, unplaced fields and typing read with jq, in four rounds.
+        // Otherwise a check's problems, unplaced fields and typing are read with jq, over several rounds.
         final ChatWorkspace chats = TestLargeResults.writable();
         final Map<String, Object> result = checked(120, 10);
         result.put("status", "checked");

@@ -22,10 +22,10 @@ import stroom.util.shared.NullSafe;
 import java.util.ArrayList;
 import java.util.List;
 
-/// `table`'s split step (decided by the user 2026-11-27): a row a value of a column holding several values
-/// ([JoinedValues], as the activity timeline writes a multi-valued field), each value unescaped, the row's other
-/// cells kept; a row whose cell is empty makes none. Where the table has the column's `<column>_count` (as the
-/// timeline's `events.csv` does), a row whose values don't number its count is said.
+/// `table`'s split step: a row a value of a column holding several values ([JoinedValues], as the activity timeline
+/// writes a multi-valued field), each value unescaped, the row's other cells kept; a row whose cell is empty makes
+/// none. Where the table has the column's `<column>_count` (as the timeline's `events.csv` does), a row whose values
+/// don't number its count is said.
 final class TableSplit {
 
     /// The suffix of a column counting another's values.

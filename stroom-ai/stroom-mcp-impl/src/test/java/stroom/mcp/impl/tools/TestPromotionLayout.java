@@ -31,9 +31,8 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Promotion's layout (role then version folders, a new version beside its predecessor, the roots sibling feeds use,
-/// and the tree shown), from testing in production: where an amended pipeline's documents would go wasn't plain (a
-/// list in a form), and a new version went beside the old one with nothing to tell them apart (asked for by the
-/// user); role first, then version, decided by the user 2026-11-17.
+/// and the tree shown): where an amended pipeline's documents would go isn't otherwise plain (a list in a form), and a
+/// new version would go beside the old one with nothing to tell them apart; role first, then version.
 class TestPromotionLayout {
 
     private final BuildWorld world = new BuildWorld();
@@ -42,7 +41,7 @@ class TestPromotionLayout {
 
     @Test
     void aRolesDocumentsGoInItsRoleThenVersionFolderUnderTheFeedsOwnRoot() {
-        // Decided by the user (2026-11-17): role first, then version, always a role folder (even with one role).
+        // Role first, then version, always a role folder (even with one role).
         assertThat(PromotionLayout.rolePath("/Parent/App-Logs", null, null, "Events", "V1.0"))
                 .isEqualTo("System/Parent/App-Logs/Events/V1.0");
         assertThat(PromotionLayout.rolePath("System/Parent/App-Logs", "System/Parent", null, "Indexing", "V1.0"))
@@ -54,8 +53,8 @@ class TestPromotionLayout {
 
     @Test
     void aDocumentNamedForAnotherVersionThanItsPipelinesIsPromotedUnderTheNameForItsVersion() {
-        // Seen in chat 192: the Messaging group's XSLT, named for V1.0 (production's XSLT's name too), went with the
-        // group's V1.1 pipeline into its V1.1 folder still named V1.0.
+        // Otherwise the Messaging group's XSLT, named for V1.0 (production's XSLT's name too), goes with the group's
+        // V1.1 pipeline into its V1.1 folder still named V1.0.
         final String feed = "System/MCP Testing/Azure/Azure-Audit-V1.0-EVENTS";
         world.add(PipelineDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.0",
                 world.folder(feed + "/Messaging/Events/V1.0").uuid, "before");
@@ -82,8 +81,8 @@ class TestPromotionLayout {
 
     @Test
     void aRootThatIsTheFeedsOwnFolderIsTheFeedsOwnRoot() {
-        // Seen in a user test (2026-11-18): the feed in a folder named after it, its own folder given as the role's
-        // root, gave <feed>/<feed>/V1.0, Events and Indexing together with no role folders.
+        // The feed in a folder named after it, its own folder given as the role's root, would otherwise give
+        // <feed>/<feed>/V1.0, Events and Indexing together with no role folders.
         final String feed = "System/Feeds and Translations/ABC/ABC-FEED";
         assertThat(PromotionLayout.rolePath(feed, feed, null, "Events", "V1.0")).isEqualTo(feed + "/Events/V1.0");
         assertThat(PromotionLayout.rolePath(feed, "/Feeds and Translations/ABC/abc-feed", null, "Indexing", "V1.0"))
@@ -108,8 +107,7 @@ class TestPromotionLayout {
 
     @Test
     void aRoleWhoseRootIsElsewhereHasNoRoleFolder() {
-        // Decided by the user (2026-11-17): Indexing under /System/Elastic Indices gives
-        // /System/Elastic Indices/App-Logs/V1.0.
+        // Indexing under /System/Elastic Indices gives /System/Elastic Indices/App-Logs/V1.0.
         assertThat(PromotionLayout.rolePath("System/Parent/App-Logs", "/System/Elastic Indices", null, "Indexing",
                 "V1.0")).isEqualTo("System/Elastic Indices/App-Logs/V1.0");
         assertThat(PromotionLayout.rolePath("System/Parent/App-Logs", "Elastic Indices", "Messaging", "Indexing",
@@ -121,8 +119,8 @@ class TestPromotionLayout {
 
     @Test
     void aNewVersionGoesInASiblingVersionFolderWhateverShapeItsPredecessorHas() {
-        // Decided by the user (2026-11-17): the predecessor's version folder off, then its role folder; older
-        // layouts tolerated (lower-case version folders exist in e2e), never moved.
+        // The predecessor's version folder off, then its role folder; older layouts tolerated (lower-case version
+        // folders exist in e2e), never moved.
         final String feed = "System/Parent/App-Logs";
         assertThat(next("System/Parent/App-Logs/Events/V1.0", feed)).isEqualTo(feed + "/Events/V1.1");
         assertThat(next("System/Parent/App-Logs/Events", feed)).isEqualTo(feed + "/Events/V1.1");
@@ -155,9 +153,8 @@ class TestPromotionLayout {
 
     @Test
     void theSiblingFeedsPipelinesOfARoleTellWhereItGoes() {
-        // Decided by the user (2026-11-17): proposed where sibling feeds' pipelines of that role already live, the
-        // common parent above their <feed>/<Role>/V.. or <feed>/V.. folders; a pipeline in a folder named for none of
-        // them tells nothing.
+        // Proposed where sibling feeds' pipelines of that role already live, the common parent above their
+        // <feed>/<Role>/V.. or <feed>/V.. folders; a pipeline in a folder named for none of them tells nothing.
         final List<PipelineIndex.Entry> pipelines = List.of(
                 entry("a-ev", "System/Parent/Alpha/Events/V1.0"),
                 entry("a-ix", "System/Elastic Indices/Alpha/V1.0"),
@@ -217,7 +214,7 @@ class TestPromotionLayout {
 
     @Test
     void aTranslationIsFiledUnderWhatItWrites() {
-        // Asked for by the user: Events, or Records for a pipeline writing Records streams. Live:
+        // Events, or Records for a pipeline writing Records streams. For example,
         // STROOM_PROXY-RECEIVE-EVENTS (its own stream type Raw Events) is made Records by 'Stroom Proxy Receive
         // Events', read as the records stage: so the feed's stream type can't say, and the pipeline's stage does.
         assertThat(WriteGuard.STAGE_ROLES).containsEntry("translation", "Events").containsEntry("records",

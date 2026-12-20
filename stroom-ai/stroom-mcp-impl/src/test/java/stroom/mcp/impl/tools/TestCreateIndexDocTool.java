@@ -61,8 +61,8 @@ class TestCreateIndexDocTool {
 
     @Test
     void theIndexDocReplyNamesTheIndexAsTheUserCorrectedIt() {
-        // Seen in Ask Stroom AI: the user renamed the index in the form, the doc took it, and the reply kept the old
-        // name, which the agent then offered back to the user as what the doc held.
+        // The user renames the index in the form and the doc takes it; the reply must not keep the old name, which
+        // the agent would then offer back to the user as what the doc held.
         final Map<String, Object> made = call(elastic("stroom-twitter-onboard-test"), world.forms(question ->
                 Map.of("name", "TWITTER-ECS", "index_name", "stroom-ecs-twitter-v1")));
         assertThat(made.get("index name")).isEqualTo("stroom-ecs-twitter-v1");
@@ -74,8 +74,8 @@ class TestCreateIndexDocTool {
 
     @Test
     void anIndexDocGivenAsTheClusterIsNamedWithItsCluster() {
-        // Seen: the uuid of the FortiOS-V1 Elastic Index (offered as an index to follow) given as cluster_uuid, and
-        // Stroom's 500 "Document not found" passed on.
+        // The uuid of the FortiOS-V1 Elastic Index (offered as an index to follow) given as cluster_uuid must not
+        // pass on Stroom's 500 "Document not found".
         world.elasticIndex("a96e", "FortiOS-V1", "ecs-fortios-v1", new DocRef("ElasticCluster", "c1", "ES_PROD"),
                 false);
         final Map<String, Object> arguments = elastic("fw-v1");
@@ -106,7 +106,7 @@ class TestCreateIndexDocTool {
         final Map<String, Object> arguments = elastic("acme-v1");
         arguments.remove("cluster_uuid");
         call(arguments, world.forms(question -> null));
-        // Shown first, over /mcp too (decided by the user 2026-12-17).
+        // Shown first, over /mcp too.
         assertThat(world.shownFirst).singleElement().asString()
                 .contains("\n- **Cluster:** ES_DEV (the cluster the existing Elastic Index docs use)");
     }
@@ -122,7 +122,7 @@ class TestCreateIndexDocTool {
         arguments.put("name", "ACME-INDEX");
         arguments.put("time_field", "EventTime");
         arguments.put("plan", plan.toJson());
-        // The plan is made into an index once the user confirms it (decided by the user, 2026-12-05).
+        // The plan is made into an index once the user confirms it.
         assertThat(refused(arguments)).startsWith("Not created: the user hasn't confirmed the index plan for "
                                                   + "'ACME-INDEX'")
                 .contains("\"tool\": \"draft_index_mapping\"", "\"confirm\": true");
@@ -135,8 +135,8 @@ class TestCreateIndexDocTool {
         final ArgumentCaptor<AddField> added = ArgumentCaptor.forClass(AddField.class);
         Mockito.verify(world.indexResource, Mockito.times(2)).addField(added.capture());
         assertThat(added.getAllValues().getLast().getIndexField().getAnalyzerType().name()).isEqualTo("KEYWORD");
-        // The form refers to the plan's table draft_index_mapping showed, rather than listing it (seen in testing:
-        // the user was asked to approve an index of fields never shown to them).
+        // The form refers to the plan's table draft_index_mapping showed, rather than listing it (otherwise the user
+        // can be asked to approve an index of fields never shown to them).
         assertThat(world.shownFirst).first().asString().contains("- **Fields:** 2 field(s), as the index field "
                                                                  + "plan ");
     }
@@ -156,8 +156,8 @@ class TestCreateIndexDocTool {
 
     @Test
     void theBuildsLuceneIndexDocGetsAPlansNewFieldsWhenNamedAgain() {
-        // Seen in eval cases 02 and 13: a field wanted after indexing couldn't be added to the build's index, and the
-        // agent asked the user to add it in Stroom, or made a second index.
+        // A field wanted after indexing must be addable to the build's index; otherwise the agent asks the user to add
+        // it in Stroom, or makes a second index.
         final FieldPlan firstPlan = FieldPlan.of("lucene", "ACME-INDEX", "EventTime", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId")));
         world.plans.confirm(IndexingWorld.BUILD, firstPlan);
@@ -189,8 +189,8 @@ class TestCreateIndexDocTool {
 
     @Test
     void aClusterWhoseConnectionTestFailsIsRefusedNamingThoseThatPass() {
-        // Seen in chat 177: the doc was made on ES_PROD, then its connection test failed ("missing authentication
-        // credentials"), and the doc was stuck there.
+        // A doc made on ES_PROD whose connection test then fails ("missing authentication credentials") must not be
+        // stuck there.
         world.cluster("prod", "ES_PROD");
         Mockito.when(world.clusterTests.test(any())).thenAnswer(invocation ->
                 "prod".equals(invocation.<ElasticClusterDoc>getArgument(0).getUuid())
@@ -208,8 +208,8 @@ class TestCreateIndexDocTool {
 
     @Test
     void theBuildsOwnElasticIndexDocNamedAgainMovesToAnotherCluster() {
-        // Seen in chat 177: made again on ES_DEV, it was refused as a name the build already had, and the user edited
-        // the doc's cluster by hand.
+        // Made again on ES_DEV, it must not be refused as a name the build already has, leaving the user to edit the
+        // doc's cluster by hand.
         final DocRef prod = world.cluster("prod", "ES_PROD");
         world.elasticIndex("ix-doc", "ACME-ES", "acme-v1", prod, true);
         world.processing.pipeline(new DocRef(PipelineDoc.TYPE, "ix", "ACME-Indexing"), true, "");

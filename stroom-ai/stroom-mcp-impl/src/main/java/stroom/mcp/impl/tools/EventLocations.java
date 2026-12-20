@@ -121,8 +121,8 @@ class EventLocations {
     }
 
     /// Each event's raw record, found by stepping its raw stream with the pipeline that produced it and counting
-    /// the events each record gives. Events of one raw stream are found in one pass. Asked for by the user: proving
-    /// a fix on the events a search found, across many streams, not on whole streams.
+    /// the events each record gives. Events of one raw stream are found in one pass. This proves a fix on the events
+    /// a search found, across many streams, not on whole streams.
     ///
     /// @param events The events, each its Events stream (the StreamId an index holds) and its EventId (from 1).
     /// @return Each event's `stream_id`, `event_id`, `raw`, `part` and `record`.

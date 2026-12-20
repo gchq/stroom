@@ -43,9 +43,8 @@ import javax.xml.parsers.SAXParserFactory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Found in the audit of 2026-11-26: the tools' verdicts on data_splitter records (the dry run's, as LocalCheck reads
-/// them) against the generated XSLT run over the records Stroom's own Data Splitter (DS3Parser) writes from the
-/// converter the tools write.
+/// The tools' verdicts on data_splitter records (the dry run's, as LocalCheck reads them) against the generated XSLT
+/// run over the records Stroom's own Data Splitter (DS3Parser) writes from the converter the tools write.
 class TestLocalCheckSplitterParity extends XsltRuns {
 
     private static final SplitterSpec CSV = SplitterSpec.builder("delimited").delimiter(",").header(true)
@@ -62,7 +61,7 @@ class TestLocalCheckSplitterParity extends XsltRuns {
     @Test
     @SuppressWarnings("unchecked")
     void positionalColumnsAreReadByTheNamesTheMappingGivesThem() {
-        // Decided by the user 2026-12-02: cells written unnamed (over 100 columns), named by position in the mapping.
+        // Cells written unnamed (over 100 columns), named by position in the mapping.
         final SplitterSpec positional = SplitterSpec.builder("delimited").delimiter("|").quote("\"").positional(true)
                 .build();
         final String wide = IntStream.rangeClosed(1, 150).mapToObj(n -> "v" + n).collect(Collectors.joining("|"));

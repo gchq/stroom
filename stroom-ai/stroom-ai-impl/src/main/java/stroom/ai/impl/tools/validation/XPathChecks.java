@@ -152,10 +152,10 @@ public final class XPathChecks {
         return xml11(sb.append("</record>").toString());
     }
 
-    /// A record document as Stroom writes records, XML 1.1: control characters (an ANSI colour code's ESC, seen in
-    /// eval case 51) as character references, which XML 1.0 can't hold at all and the check's parser refused. A NUL
-    /// is dropped, as Stroom drops it from the records it writes: no XML version can hold one, even as a reference
-    /// (seen in chat 208, where `&#x0;` left the record out of the mapping's checks).
+    /// A record document as Stroom writes records, XML 1.1: control characters (an ANSI colour code's ESC, say) as
+    /// character references, which XML 1.0 can't hold at all and the check's parser refuses. A NUL is dropped, as
+    /// Stroom drops it from the records it writes: no XML version can hold one, even as a reference (`&#x0;` would
+    /// leave the record out of the mapping's checks).
     ///
     /// @param document A record document.
     /// @return It without NULs, as XML 1.1 if it holds other control characters.
@@ -176,7 +176,7 @@ public final class XPathChecks {
     }
 
     /// Whether an xpath reads a variable ($name), outside its string literals: a regex replacement's $1 is not
-    /// one (seen: every reformatting replace(..., '$1:$2') went unchecked, one selecting nothing among them).
+    /// one (otherwise every reformatting replace(..., '$1:$2') goes unchecked, one selecting nothing among them).
     ///
     /// @param xpath An xpath.
     /// @return True if it reads a variable, which only the XSLT binds.
@@ -210,8 +210,8 @@ public final class XPathChecks {
 
     /// An xpath as the check evaluates it: a call of the generated XSLT's own helper for XML a field holds
     /// (`mcp:parse-xml`, which only the XSLT declares) read as XPath's parse-xml, which reads a whole document as the
-    /// helper does. Seen in eval case 133 (Haiku, 2026-12-17): every held EventData pair list was said to select
-    /// nothing, "Namespace prefix 'mcp' has not been declared", though Stroom wrote every pair.
+    /// helper does. Otherwise every held EventData pair list is said to select nothing, "Namespace prefix 'mcp' has
+    /// not been declared", though Stroom writes every pair.
     ///
     /// @param xpath An xpath a mapping reads.
     /// @return It as the check can evaluate it.
@@ -287,9 +287,9 @@ public final class XPathChecks {
     }
 
     /// Warnings for the xpaths of entries without `repeat` that give several values in a sample record: the
-    /// element is written once, with them joined. Seen in testing: an agent dropped `repeat: true`
-    /// from a mentions entry, the mentions came out joined in one Data ("pataz1 Lancegooden"), and it took that
-    /// for something the generator can't do and wrote the XSLT by hand.
+    /// element is written once, with them joined. An agent that drops `repeat: true` from a mentions entry gets the
+    /// mentions joined in one Data ("pataz1 Lancegooden"), and may take that for something the generator can't do
+    /// and write the XSLT by hand.
     ///
     /// @param inputs    Each xpath to check (as [#evaluable(String, Collection)] allows, or reading only variables
     ///                  it binds itself: [#readsUnboundVariable(String)]), with what it is used for.
@@ -338,10 +338,10 @@ public final class XPathChecks {
 
     /// Each extraction's regex run (with XPath's own regex rules) on the text it reads in the sample: one that
     /// matches none is a problem, as its fields would be empty in every event; one that matches some, a warning.
-    /// Seen: a regex written with '-' where the text has an en dash matched nothing, nothing said so, and the
-    /// agent changed the escaping a hundred times. Every text the sample has is tried: the first 200 alone missed
-    /// a VPN rule's keys, whose records began at the 557th of 3,933, and a sound mapping was refused (seen in
-    /// production). Past the deadline, the entries left are named, not checked.
+    /// A regex written with '-' where the text has an en dash matches nothing; unless that is said, the agent may
+    /// change the escaping a hundred times. Every text the sample has is tried: the first 200 alone can miss a VPN
+    /// rule's keys whose records begin at the 557th of 3,933, refusing a sound mapping. Past the deadline, the
+    /// entries left are named, not checked.
     ///
     /// @param extractions The mapping's extractions, in order.
     /// @param fieldTexts  Whether a field's texts are read from the records (a Data Splitter's or JSON input),
@@ -414,8 +414,8 @@ public final class XPathChecks {
             final List<String> said = new ArrayList<>();
             final boolean matchedNone = texts.isEmpty() || checkExtraction(where, ex, texts, found, said);
             if (matchedNone && fromDocuments && sourceDocuments.hasMore()) {
-                // Seen in the agent eval (case 36): a SecretServer export's folder and permission keys, drafted from
-                // all 1,000 records, first held after the 200th, each refused as matching none of the first 200.
+                // A SecretServer export's folder and permission keys, drafted from all 1,000 records, may first be
+                // held after the 200th, and would each be refused as matching none of the first 200.
                 if (deadline != null && clock.instant().isAfter(deadline)) {
                     warnings.add(where + ": the regex matches none of the first " + sourceDocuments.firstCount()
                                  + " of the sample's " + sourceDocuments.count() + " records, and the check's time "
@@ -629,8 +629,8 @@ public final class XPathChecks {
     }
 
     // For a regex that looks for a key anywhere in a line ((?:^|\s)logdesc="([^"]*)"): whether the texts have its
-    // key at all. Seen: such a regex was said to match "as far as ``", true at the text's start and no help; the
-    // 200 texts read simply had no logdesc=.
+    // key at all. Otherwise such a regex is said to match "as far as ``", true at the text's start and no help,
+    // when the texts read simply have no logdesc=.
     private static String searched(final String regex, final int javaFlags, final List<String> texts) {
         final Matcher lead = LEAD.matcher(regex);
         final int leadEnd = lead.lookingAt()

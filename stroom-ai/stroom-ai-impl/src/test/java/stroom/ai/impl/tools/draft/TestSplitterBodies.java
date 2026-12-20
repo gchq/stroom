@@ -48,7 +48,7 @@ class TestSplitterBodies extends DraftFixtures {
 
     @Test
     void aSavedDataSplittersGroupIsReadWithTheNamesItGives() {
-        // Eval case 07 on Haiku (2026-12-06): build_data_splitter's converter for a syslog body regex.
+        // build_data_splitter's converter for a syslog body regex.
         assertThat(SplitterBodies.of(SplitterSpec.ofConverter(resource("sudo-body-splitter.xml"))))
                 .isEqualTo(Map.of("message", List.of("user", "tty", "pwd", "run_as", "command")));
     }

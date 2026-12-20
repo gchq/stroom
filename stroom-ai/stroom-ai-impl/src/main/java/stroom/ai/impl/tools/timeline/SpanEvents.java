@@ -47,15 +47,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// The events a bar of a timeline's chart is made of, for the chat to list in a table when its count of events is
-/// clicked (asked for by the user 2026-11-29, chat 197): read from the timeline's `events.csv`, beside the chart's
-/// table, by its membership columns ([TimelineTables#MEMBERSHIP_COLUMNS]). A finest span's events name it in `span`,
-/// a task's (a thematic span's or run's) in `task` (`merged` in an older Stroom's tables), a theme's in `theme`
-/// (`activity` in an older Stroom's tables), a period's in `periods`, and an event of a run is itself
-/// (`StreamId:EventId`). A theme or period drawn in pieces (a piece a day, `a1_2`) is made of its events in its
-/// piece's time, as the chart's table gives it, as is a task in no theme drawn in parts (`t5`, `t5_2`). In time
-/// order, all of them: the chat's table of them pages, sorts and filters them ([SpanEventsView]). Each event has a
-/// value in each column of the table ([#columns]): the default ones ([AiSpanEventColumn]), then every other
-/// column of the events table (decided by the user 2026-11-30).
+/// clicked: read from the timeline's `events.csv`, beside the chart's table, by its membership columns
+/// ([TimelineTables#MEMBERSHIP_COLUMNS]). A finest span's events name it in `span`, a task's (a thematic span's or
+/// run's) in `task` (`merged` in an older Stroom's tables), a theme's in `theme` (`activity` in an older Stroom's
+/// tables), a period's in `periods`, and an event of a run is itself (`StreamId:EventId`). A theme or period drawn in
+/// pieces (a piece a day, `a1_2`) is made of its events in its piece's time, as the chart's table gives it, as is a
+/// task in no theme drawn in parts (`t5`, `t5_2`). In time order, all of them: the chat's table of them pages, sorts
+/// and filters them ([SpanEventsView]). Each event has a value in each column of the table ([#columns]): the default
+/// ones ([AiSpanEventColumn]), then every other column of the events table.
 public final class SpanEvents {
 
     /// The events table beside a chart's table.
@@ -393,11 +392,11 @@ public final class SpanEvents {
     /// @param defaultHeadings The default columns' headings, by their lower case.
     /// @param taken           The headings given so far, by their lower case.
     /// @return The heading where none given reads the same, ignoring case. Else, written in the case of the one
-    /// before it (asked for by the user 2026-12-01: normalised): where it is a default column's, so the two would
-    /// read as one (seen 2026-12-01: the events table's `object` beside the default Object, its title else its
-    /// object), with [#RAW] after it, e.g. `Object (raw)` for `object` and `Time (raw)` for `TIME`: the value as the
-    /// events table holds it, not as a default column shows it; where it is another column's (`source` and
-    /// `SOURCE`), numbered, e.g. `Source 2`; numbered too where that is taken, e.g. `Object (raw 2)`.
+    /// before it (normalised): where it is a default column's, so the two would read as one (e.g. the events table's
+    /// `object` beside the default Object, its title else its object), with [#RAW] after it, e.g. `Object (raw)` for
+    /// `object` and `Time (raw)` for `TIME`: the value as the events table holds it, not as a default column shows it;
+    /// where it is another column's (`source` and `SOURCE`), numbered, e.g. `Source 2`; numbered too where that is
+    /// taken, e.g. `Object (raw 2)`.
     static String distinctHeading(final String heading,
                                   final Map<String, String> defaultHeadings,
                                   final Map<String, String> taken) {

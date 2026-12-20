@@ -45,7 +45,7 @@ class TestXPathChecks {
                                            + "\\\"2026-10-01T10:00:00Z\\\", \\\"user\\\": \\\"alice\\\"}\"},"
                                            + " {\"host\": \"app02\", \"event\": \"{\\\"timestamp\\\": "
                                            + "\\\"2026-10-01T10:05:00Z\\\"}\"}]";
-    // As seen in a test environment: an en dash between the parts, a domain user with a backslash, [[AppServer]].
+    // As real records hold them: an en dash between the parts, a domain user with a backslash, [[AppServer]].
     private static final String MESSAGE = "Sep 27 2026 23:48:10 – User: domain.com\\Bloggs, Joe – "
                                           + "[[AppServer]] Event: [User] Action: [Login] By User: "
                                           + "domain.com\\joe.bloggs (Item Id: 219)";
@@ -93,8 +93,8 @@ class TestXPathChecks {
 
     @Test
     void testSeveralValuesWithoutRepeatAreWarnedOf() {
-        // Seen: mentions without repeat came out joined in one Data ("pataz1 Lancegooden"), and the agent took
-        // that for something the generator can't do.
+        // Mentions without repeat come out joined in one Data ("pataz1 Lancegooden"), which an agent can take for
+        // something the generator can't do.
         final Map<String, String> record = new LinkedHashMap<>();
         record.put("text", "@pataz1 @Lancegooden Facts much");
         record.put("id", "1");
@@ -135,9 +135,8 @@ class TestXPathChecks {
 
     @Test
     void testARegexReplacementIsCheckedThoughItHasDollars() {
-        // Seen: replace(..., '$1:$2') skipped as if $1 were a variable, so an xpath selecting nothing (a JSON
-        // field named as if it were an element) passed: the MAC address it should have written was empty in every
-        // event.
+        // replace(..., '$1:$2') skipped as if $1 were a variable would let an xpath selecting nothing (a JSON
+        // field named as if it were an element) pass: the MAC address it should write empty in every event.
         final String mac = "replace(upper-case(replace(%s, '[.:-]', '')), '^(..)(..)(..)(..)(..)(..)$', "
                            + "'$1:$2:$3:$4:$5:$6')";
         final List<String> documents = XPathChecks.jsonRecordDocuments(
@@ -171,9 +170,9 @@ class TestXPathChecks {
 
     @Test
     void testARegexMatchingOnlyRecordsPastTheFirstDocumentsReadIsNotAProblem() {
-        // Seen in the agent eval (case 36): a SecretServer export's folder keys, drafted from all 1,000 records, first
-        // held after the 200th, each refused as matching none of the first 200; the agent then saved with an empty
-        // sample to get past it, and nothing was checked.
+        // A SecretServer export's folder keys, drafted from all 1,000 records, first held after the 200th, would
+        // otherwise each be refused as matching none of the first 200, leaving the agent to save with an empty sample
+        // to get past it, and nothing checked.
         final List<String> documents = new ArrayList<>();
         for (int i = 0; i < XPathChecks.MAX_SOURCE_DOCUMENTS + 50; i++) {
             final String data = i < XPathChecks.MAX_SOURCE_DOCUMENTS + 10
@@ -258,8 +257,8 @@ class TestXPathChecks {
 
     @Test
     void testEverySampleTextIsTriedNotTheFirst200() {
-        // Seen in production: a VPN rule's keys first appeared at the 557th of 3,933 records; reading only the
-        // first 200, the check said they matched nothing, and a sound mapping was refused.
+        // A VPN rule's keys may first appear at the 557th of 3,933 records; reading only the first 200, the check would
+        // say they matched nothing and refuse a sound mapping.
         final List<Map<String, ?>> records = new ArrayList<>();
         for (int n = 0; n < 600; n++) {
             records.add(Map.of("host", "fw1", "body", "type=\"traffic\" action=\"deny\" n=\"" + n + "\""));
@@ -327,8 +326,8 @@ class TestXPathChecks {
 
     @Test
     void testANulInARecordIsDroppedAsStroomDropsIt() throws SaxonApiException {
-        // Seen in chat 208: a JSON body holding \u0000 became &#x0;, which no XML version allows, so the record
-        // was left out of the mapping's checks (Saxon SXXP0003). Stroom's own Events hold the text without it.
+        // A JSON body holding \u0000 becomes &#x0;, which no XML version allows, so the record would be left out of the
+        // mapping's checks (Saxon SXXP0003). Stroom's own Events hold the text without it.
         final List<String> documents = XPathChecks.jsonRecordDocuments(
                 "{\"body\": \"before\\u0000after\"}", JSON_NS);
 
@@ -337,8 +336,8 @@ class TestXPathChecks {
         assertThat(parsed.getStringValue()).isEqualTo("beforeafter");
         assertThat(XPathChecks.xml11("<a>x\u0000y\u001b</a>")).isEqualTo("<?xml version=\"1.1\"?><a>xy&#x1B;</a>");
         assertThat(XPathChecks.xml11("<a>x\u0000y</a>")).isEqualTo("<a>xy</a>");
-        // A NUL field separator is read as the build's sentinel before any record is made (StroomInput, decided
-        // 2026-12-02): that sentinel is left as it is.
+        // A NUL field separator is read as the build's sentinel before any record is made (StroomInput): that sentinel
+        // is left as it is.
         assertThat(XPathChecks.xml11("<a>x\u2400y</a>")).isEqualTo("<a>x\u2400y</a>");
     }
 

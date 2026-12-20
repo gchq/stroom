@@ -459,10 +459,10 @@ class StroomMcpServer {
 
     // The transport (MCP SDK 2.0.1) drops a whole session when a send on one of its requests fails: the call's
     // answer, given on this thread, or a form the call asks (see McpForms). A session still open here is put back, so
-    // its next request isn't answered 404 and its client doesn't start a new session with an empty workspace. Seen
-    // in eval case 36 on Haiku over Claude Code: a build_translation_xslt call ran past the client's time limit, the
-    // client gave up on that request, the answer (and then a form) couldn't be sent, and the next changes= was
-    // refused, the session's draft lost with its workspace. Returns true if the session had been dropped.
+    // its next request isn't answered 404 and its client doesn't start a new session with an empty workspace. E.g. a
+    // build_translation_xslt call runs past the client's time limit, the client gives up on that request, the answer
+    // (and then a form) can't be sent, and without this the next changes= is refused, the session's draft lost with
+    // its workspace. Returns true if the session had been dropped.
     private boolean keepInTransport(final String sessionId) {
         final OpenSession open = sessions.get(sessionId);
         if (open != null && !transportSessions.has(sessionId)) {

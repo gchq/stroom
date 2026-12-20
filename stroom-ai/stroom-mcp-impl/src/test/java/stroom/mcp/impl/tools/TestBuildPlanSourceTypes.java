@@ -61,9 +61,9 @@ class TestBuildPlanSourceTypes {
                 .isGreaterThan(steps.indexOf("converter"));
     }
 
-    // Decided by the user (2026-12-04): the source type census reads the whole sample before the source types step,
-    // and the survey then reads the sample for the chosen group (before, the survey counted done after its first call
-    // and the source types followed it, listing what that call had read).
+    // The source type census reads the whole sample before the source types step, and the survey then reads the sample
+    // for the chosen group (not the survey counted done after its first call and the source types following it, listing
+    // what that call had read).
     @Test
     void theCensusComesBeforeTheSourceTypesAndTheGroupsSurveyAfterThem() {
         surveyed(Map.of("field", "sourcetype"));
@@ -90,8 +90,8 @@ class TestBuildPlanSourceTypes {
         assertThat(state(status(), "surveyed")).isEqualTo("done");
     }
 
-    // Decided by the user (2026-12-04): a feed the user chooses to translate whole has no source types step, and is
-    // surveyed once the census is done and the whole sample read.
+    // A feed the user chooses to translate whole has no source types step, and is surveyed once the census is done and
+    // the whole sample read.
     @Test
     void aFeedChosenWholeHasNoSourceTypesStepAndIsSurveyedOnceRead() {
         surveyed(Map.of("field", "sourcetype", "whole_feed", Map.of("by", "user")));
@@ -117,8 +117,8 @@ class TestBuildPlanSourceTypes {
 
     @Test
     void theScopeRecordedBeforeTheBuildsSurveyCountsTheStepDone() {
-        // record_source_types before survey_feed: the registry and its scope are in the build, no survey state yet,
-        // the group's translation saved (as in the eval: next offered record_source_types after each step).
+        // record_source_types before survey_feed: the registry and its scope are in the build, no survey state yet, the
+        // group's translation saved (otherwise record_source_types is offered next after each step).
         facts.sources = List.of("ACME");
         facts.docs.add(FakeBuildFacts.doc("Documentation", "r", "ACME - Source types"));
         facts.docs.add(FakeBuildFacts.doc("XSLT", "x", "ACME Identity"));

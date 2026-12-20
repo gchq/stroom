@@ -25,8 +25,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// A translation mapping's wrapper_fields (decided by the user 2026-12-07): JSON objects wrapping the source's own
-/// fields, read and kept for naming their keys' Data.
+/// A translation mapping's wrapper_fields: JSON objects wrapping the source's own fields, read and kept for naming
+/// their keys' Data.
 class TestTranslationMapping {
 
     @Test
@@ -40,7 +40,7 @@ class TestTranslationMapping {
         assertThat(read.toJson(DumpMode.COMPACT)).containsEntry("wrapper_fields", List.of("event"));
         assertThat(TranslationMapping.fromJson(read.toJson(DumpMode.COMPACT)).wrapperFields())
                 .containsExactly("event");
-        // A mapping without them (every one kept before 2026-12-07) is written as it was.
+        // A mapping without them (as every older one is) is written as it was.
         final TranslationMapping plain = TranslationMapping.fromJson(mapping("json"));
         assertThat(plain.wrapperFields()).isEmpty();
         for (final DumpMode mode : DumpMode.values()) {

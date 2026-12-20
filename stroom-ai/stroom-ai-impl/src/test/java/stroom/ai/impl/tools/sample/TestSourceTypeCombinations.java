@@ -25,10 +25,10 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Pairs of readings inferred only where the records' shapes justify them (decided 2026-11-17): offered first, with
-/// the evidence and the rows proposed, where no single reading separates the shapes and each part splits the other's
-/// values into families; never where a single reading does, where the second part's values share their shapes
-/// (they collapse to `*`), or where the second part is kind-like.
+/// Pairs of readings inferred only where the records' shapes justify them: offered first, with the evidence and the
+/// rows proposed, where no single reading separates the shapes and each part splits the other's values into families;
+/// never where a single reading does, where the second part's values share their shapes (they collapse to `*`), or
+/// where the second part is kind-like.
 class TestSourceTypeCombinations {
 
     private static final String PAIR = "system + event>logger_name";

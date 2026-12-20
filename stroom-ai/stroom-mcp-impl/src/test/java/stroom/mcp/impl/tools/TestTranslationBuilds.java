@@ -25,9 +25,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The form that asks the user to keep records as Unknown events says which records in plain words. Seen in
-/// testing: "rule 'SEGOther': 1651 of 21503 sample records" and "as shown in the chat: e998d10dadc5" left the user
-/// unsure which events it meant.
+/// The form that asks the user to keep records as Unknown events says which records in plain words: "rule
+/// 'SEGOther': 1651 of 21503 sample records" and "as shown in the chat: e998d10dadc5" leave the user unsure which
+/// events it means.
 class TestTranslationBuilds {
 
     @Test
@@ -57,8 +57,8 @@ class TestTranslationBuilds {
 
     @Test
     void theFixHintSaysARefusedCallsEntriesStayUntilRemoved() {
-        // Seen in chat 181: a call's problems named an entry from the call before, which the agent thought gone, so
-        // it gave the right entry beside it and was refused again.
+        // A call's problems naming an entry from the call before, which the agent thought gone, led it to give the
+        // right entry beside it and be refused again.
         final String hint = TranslationBuilds.fixHint(null, "build", "name");
 
         assertThat(hint).contains("the same build and name", "stays until you change it or remove it",

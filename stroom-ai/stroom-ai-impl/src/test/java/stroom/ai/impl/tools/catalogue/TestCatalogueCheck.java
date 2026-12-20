@@ -47,10 +47,10 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// The catalogue's check against the scope's records, read as processing reads them. The records are shaped as the
-/// Pega Platform loggers' (seen in user testing, 2026-11-19): JSON lines whose `event` is a JSON string, the logger
-/// in `event.logger_name`; SecurityEventLogger writes several event types told apart by `eventType`, SOAPService
-/// requests, responses and faults told apart only by their message.
+/// The catalogue's check against the scope's records, read as processing reads them. The records are shaped as the Pega
+/// Platform loggers': JSON lines whose `event` is a JSON string, the logger in `event.logger_name`; SecurityEventLogger
+/// writes several event types told apart by `eventType`, SOAPService requests, responses and faults told apart only by
+/// their message.
 class TestCatalogueCheck {
 
     // A JSON input read as it is, its strings cut as processing cuts them.
@@ -91,8 +91,8 @@ class TestCatalogueCheck {
 
     @Test
     void waysOnColumnsReadByPositionAreCheckedByTheNamesTheReadingGivesThem() {
-        // Decided by the user 2026-12-02: cells a Data Splitter writes unnamed (over 100 columns), named by the
-        // mapping's columns. Read here through the build's saved converter, by Stroom's own parser.
+        // Cells a Data Splitter writes unnamed (over 100 columns), named by the mapping's columns. Read here through
+        // the build's saved converter, by Stroom's own parser.
         final SplitterSpec converter = SplitterSpec.ofConverter(SplitterXml.converter(SplitterSpec
                 .builder("delimited").delimiter("|").positional(true).build()));
         final String wide = IntStream.rangeClosed(3, 150).mapToObj(n -> "v" + n).collect(Collectors.joining("|"));
@@ -115,9 +115,8 @@ class TestCatalogueCheck {
         assertThat(check.problems()).isEmpty();
     }
 
-    // Seen in a SAP onboarding test (2026-12-11): a way's two conditions on one field with different values, meant
-    // as either, recognised no record. Said, never refused: a field holding several values (a repeated element, an
-    // array, a duplicated key) can meet both.
+    // A way's two conditions on one field with different values, meant as either, recognise no record. Said, never
+    // refused: a field holding several values (a repeated element, an array, a duplicated key) can meet both.
     @Test
     void aWayWhoseConditionsCanNeverHoldTogetherIsWorthALookNotAProblem() {
         final SplitterSpec converter = SplitterSpec.ofConverter(SplitterXml.converter(SplitterSpec
@@ -139,8 +138,8 @@ class TestCatalogueCheck {
                            + "way, or one condition (one_of for several values)");
     }
 
-    // Seen in testing: the catch-all said every uncatalogued record would become Unknown, whatever drops the build's
-    // mapping held.
+    // The catch-all must not say every uncatalogued record would become Unknown, whatever drops the build's mapping
+    // held.
     @Test
     void theUncataloguedRecordsTheBuildsMappingDropsAreCountedApart() {
         final Catalogue catalogue = catalogue(securityTypes(EventType.AGENT_KNOWLEDGE).toArray(EventType[]::new));
@@ -172,8 +171,8 @@ class TestCatalogueCheck {
 
     @Test
     void aDescriptionNamingItsRecordCountOrTheScopesIsAProblem() {
-        // Seen in chat 192: the agent's descriptions ended "...; 214 in-scope records", a note about the build that
-        // the translation wrote into every event's EventDetail/Description.
+        // E.g. descriptions ending "...; 214 in-scope records", a note about the build that the translation would write
+        // into every event's EventDetail/Description.
         final List<String> lines = new ArrayList<>();
         for (int i = 0; i < 12; i++) {
             lines.add(line(event("Exchange", "Workload", "ExchangeOnline", "Operation", "Send")));
@@ -295,7 +294,7 @@ class TestCatalogueCheck {
         @SuppressWarnings("unchecked") final Map<String, Object> first =
                 ((List<Map<String, Object>>) check.toJson().get("overlaps")).getFirst();
         assertThat(first).containsOnlyKeys("record", "text", "type_ids", "telling_fields", "fix");
-        // The condition that tells them apart, negated, for the broader type (2026-12-04).
+        // The condition that tells them apart, negated, for the broader type.
         assertThat(first.get("fix")).isEqualTo(Map.of("type_id", "Process-SOAPResponse", "add_condition",
                 Map.of("field", "event.status", "equals", "Failure", "not", true)));
         assertThat(first.get("telling_fields")).asList().first().isEqualTo(Map.of("field", "event.status",
@@ -317,7 +316,7 @@ class TestCatalogueCheck {
             assertThat(shape.records()).isEqualTo(1);
             assertThat(shape.examples()).singleElement().asString().contains(EXECUTABLE);
         });
-        // By their logger, the kind field the catalogue's event types are recognised by (2026-12-14).
+        // By their logger, the kind field the catalogue's event types are recognised by.
         assertThat(check.uncatalogued().shapes()).extracting(CatalogueCheckResult.Shape::signature)
                 .containsExactly("event.logger_name=" + SOAP, "event.logger_name=" + REST,
                         "event.logger_name=" + EXECUTABLE);
@@ -367,8 +366,8 @@ class TestCatalogueCheck {
 
         assertThat(check.unparsed().records()).isEqualTo(1);
         assertThat(check.unparsed().why()).singleElement().asString().startsWith("event: ");
-        // Among the uncatalogued records, as processing writes them to the catch-all (found in review, 2026-11-27:
-        // left out of them, the catch-all's form never counted them).
+        // Among the uncatalogued records, as processing writes them to the catch-all (left out of them, the catch-all's
+        // form would never count them).
         assertThat(check.uncatalogued().records()).isEqualTo(29);
         assertThat(check.uncatalogued().unparsed()).isEqualTo(1);
         assertThat(check.toJson().get("unparsed")).isEqualTo(Map.of("records", 1, "why", check.unparsed().why()));
@@ -388,8 +387,8 @@ class TestCatalogueCheck {
 
     @Test
     void aFieldBelowAFieldHoldingJsonInSomeRecordsIsRefusedNamingJsonFields() {
-        // 2026-12-04: a message held JSON in a few security records only; a placement into it was refused as "no
-        // record has the field", which pointed the agent away from json_fields.
+        // A message holds JSON in a few security records only; a placement into it refused as "no record has the field"
+        // would point the agent away from json_fields.
         final List<String> lines = heldMessageLines(m -> ToolJson.dumps(m));
         final EventType view = type("View-Case", "View case", EventType.AGENT_KNOWLEDGE,
                 way(equalsTo("event.message.actionName", "View case")));
@@ -440,8 +439,8 @@ class TestCatalogueCheck {
 
     @Test
     void anOverlapNamesTheNegatedConditionThatTellsTheBroaderTypeApart() {
-        // 2026-12-04: a broad type (any record with a message) overlapped a logger's; the refusal named no fix, and
-        // the agent never found not: true.
+        // A broad type (any record with a message) overlaps a logger's; a refusal naming no fix would leave the agent
+        // never finding not: true.
         final EventType security = type("Authenticate-Security", "Security event", EventType.AGENT_KNOWLEDGE,
                 way(equalsTo("event.logger_name", SECURITY)));
         final EventType application = type("Process-Message", "Application message", EventType.AGENT_KNOWLEDGE,
@@ -507,8 +506,8 @@ class TestCatalogueCheck {
 
     @Test
     void aConditionTheCheckCantEvaluateIsListedAsNotCheckedWithoutRefusing() {
-        // Settled with the check and the translation lanes (2026-11-19): an xpath, a dictionary, a record-scope test
-        // or a field an extraction gives is said, not blocking, never silently skipped.
+        // An xpath, a dictionary, a record-scope test or a field an extraction gives is said, not blocking, never
+        // silently skipped.
         final EventType byXpath = type("Update-Password", "Password change", EventType.AGENT_KNOWLEDGE,
                 way(equalsTo("event.logger_name", SECURITY), Condition.fromJson(Map.of("xpath",
                         "string(event)", "contains", "Password"))));
@@ -571,8 +570,8 @@ class TestCatalogueCheck {
 
     @Test
     void aRegexOverAValueProcessingCutsIsStillOverALongValue() {
-        // Seen in the e2e regex guard: a top-level body past 10,000 characters, cut by processing's JSONParser to
-        // exactly 10,000, was taken for a short value and its regex let through.
+        // A top-level body past 10,000 characters, cut by processing's JSONParser to exactly 10,000, must not be taken
+        // for a short value and its regex let through.
         final TranslationMapping reading = CatalogueSample.reading("json", null, null, null, null, null, null);
         final List<String> lines = new ArrayList<>();
         for (int n = 0; n < 4; n++) {
@@ -592,8 +591,8 @@ class TestCatalogueCheck {
 
     @Test
     void aReadingOfRepeatedGroupsChecksEachItemAsARecord() {
-        // Seen in the reference eval (cases 16, 40 and 69): one object wrapping the records (for_each), whose item
-        // fields were refused as "no record has the field": the rules take the items.
+        // One object wrapping the records (for_each), whose item fields must not be refused as "no record has the
+        // field": the rules take the items.
         final TranslationMapping reading = TranslationMapping.parse(Map.of("input", "json", "json_layout", "lines",
                 "for_each", "events", "events", List.of(Map.of("name", "r", "fields", List.of()))));
         final String batches = "{\"source\": \"a\", \"events\": [{\"action\": \"login\"}, {\"action\": "
@@ -620,9 +619,9 @@ class TestCatalogueCheck {
 
     @Test
     void aConditionInsideAHeldFieldTheCutLeavesUnreadableIsWorthALookNotRefused() {
-        // Decided by the user 2026-12-03 (seen in a PEGA chat: a drop rule on event.logger_name refused six times over
-        // for the records whose event was cut, the refusal naming an argument only draft_translation_mapping takes):
-        // recorded, worth a look, the user's choice for long values deciding those records.
+        // Recorded, worth a look, the user's choice for long values deciding those records (otherwise a drop rule on
+        // event.logger_name is refused over and over for the records whose event was cut, the refusal naming an
+        // argument only draft_translation_mapping takes).
         final Map<String, Object> held = new LinkedHashMap<>();
         held.put("padding", "p".repeat(10_050));
         held.put("logger_name", SECURITY);
@@ -650,7 +649,7 @@ class TestCatalogueCheck {
 
     @Test
     void aConditionOnAValueTheCutShortensIsWorthALookNotRefused() {
-        // Decided by the user 2026-12-03: outside a held field too, the user's choice for long values decides.
+        // Outside a held field too, the user's choice for long values decides.
         final Map<String, Object> record = new LinkedHashMap<>();
         record.put("body", "p".repeat(10_050) + "TAIL");
         final Map<String, Object> contains = new LinkedHashMap<>();
@@ -679,7 +678,7 @@ class TestCatalogueCheck {
 
     @Test
     void aConditionThatCanReadPastTheCutOnAFieldNearItMayDependOnTheCut() {
-        // Decided by the user 2026-12-03: the sample may hold no record whose verdict goes otherwise.
+        // The sample may hold no record whose verdict goes otherwise.
         final String lines = ToolJson.dumps(Map.of("action", "x", "body", "p".repeat(9_500))) + "\n"
                              + ToolJson.dumps(Map.of("action", "y", "body", "short TAIL")) + "\n";
         final EventType tail = type("Process-Tail", "Tail", EventType.AGENT_KNOWLEDGE, way(contains("body",
@@ -767,9 +766,9 @@ class TestCatalogueCheck {
 
     @Test
     void anEventTypeOfRecordsWhoseSourceTypeTheCutHidesIsRefused() {
-        // Seen in eval case 112 on Haiku (2026-11-26): logons with long stack traces, recognised by a contains on
-        // the held text (which the cut keeps), their source type field read inside it: in processing the group's
-        // pipeline passed them over as of no source type, while the check counted them as logons.
+        // Logons with long stack traces, recognised by a contains on the held text (which the cut keeps), their source
+        // type field read inside it: in processing the group's pipeline passes them over as of no source type, so the
+        // check must not count them as logons.
         final List<String> lines = new ArrayList<>();
         lines.add(line(securityEvent("")));
         lines.add(line(securityEvent("p".repeat(10_050))));
@@ -860,9 +859,9 @@ class TestCatalogueCheck {
 
     @Test
     void aConditionOnTheSourceTypeFieldIsStrippedWhereTheOtherConditionsRecogniseTheSameRecords() {
-        // Decided by the user 2026-12-05 (eval cases 56 and 61 on Haiku: every event type Workload = X and
-        // Operation = Y, where Operation alone identified it): stripped when its way's other conditions alone
-        // recognise the same records of the group; kept where needed to tell event types apart.
+        // Stripped when its way's other conditions alone recognise the same records of the group (e.g. every event type
+        // Workload = X and Operation = Y, where Operation alone identifies it); kept where needed to tell event types
+        // apart.
         final EventType integration = type("Process-Integration", "Integration", EventType.AGENT_KNOWLEDGE,
                 way(equalsTo("event.log_type", "Integration"), equalsTo("event.logger_name", REST)));
         final EventType securityInfo = type("Process-SecurityInfo", "Security information",
@@ -1028,8 +1027,8 @@ class TestCatalogueCheck {
 
     @Test
     void codesEachSeenOnceAreNotRefused() {
-        // Seen in the full e2e run (eval cases 32 and 35): a sample of one record an event type, each its own code,
-        // numeric (a Windows event's EventID) or a word (an action). Their values have no part that varies.
+        // A sample of one record an event type, each its own code, numeric (a Windows event's EventID) or a word (an
+        // action). Their values have no part that varies.
         final List<String> lines = new ArrayList<>();
         final List<String> words = List.of("Login", "Logout", "Create", "Delete", "View", "Export", "Import",
                 "Share", "Unshare", "Lock", "Unlock", "Approve", "Reject", "Restore", "Archive", "Rename", "Move",
@@ -1080,8 +1079,8 @@ class TestCatalogueCheck {
         }
         final long started = System.nanoTime();
 
-        // The regex budget is the check's guard against a slow pattern, not what this test measures: a generous
-        // one, so a loaded machine (seen: load average 20 with an eval run alongside) can't trip it.
+        // The regex budget is the check's guard against a slow pattern, not what this test measures: a generous one, so
+        // a loaded machine (a load average of 20, say) can't trip it.
         final CatalogueCheckResult check = CatalogueCheck.check(catalogue(catalogued.toArray(EventType[]::new)),
                 CatalogueSample.read(READING, String.join("\n", lines), null, LocalCheck.JSON_PARSER_CUT, null)
                         .withRegexBudget(Duration.ofSeconds(5)), null);
@@ -1210,8 +1209,8 @@ class TestCatalogueCheck {
         return ToolJson.dumps(outer);
     }
 
-    // Seen in eval case 138: log4j's XMLLayout fragments use the log4j: prefix and never declare it (the reader's
-    // wrapper does), so the catalogue read no record, and said of every field "no record has the field".
+    // log4j's XMLLayout fragments use the log4j: prefix and never declare it (the reader's wrapper does); otherwise the
+    // catalogue reads no record, and says of every field "no record has the field".
     @Test
     void fragmentsUsingAPrefixTheyNeverDeclareAreReadAsTheirRecords() {
         final TranslationMapping reading = CatalogueSample.reading("xml_fragments", "event", null, null, null, null,
@@ -1249,8 +1248,7 @@ class TestCatalogueCheck {
 
     @Test
     void aCancelledCallStopsTheCheck() {
-        // Seen in a timed reproduction (2026-12-07): an MCP cancel interrupts the call's thread, which the check's
-        // loops never looked at.
+        // An MCP cancel interrupts the call's thread, which the check's loops must look at.
         final CatalogueSample sample = CatalogueSample.read(READING, line(event(SOAP, "message", "Request: x")),
                 null, 0, null);
         final Catalogue catalogue = catalogue(soapTypes());

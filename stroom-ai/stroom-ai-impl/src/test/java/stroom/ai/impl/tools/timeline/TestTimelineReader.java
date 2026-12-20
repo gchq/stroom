@@ -66,7 +66,7 @@ class TestTimelineReader {
 
     @Test
     void anEventsObjectIsTheFirstOfItsFieldsItHasAValueIn() {
-        // As chat 204's index held them: a sent mail's subject, a moved mail's, a viewed folder's path.
+        // As an index may hold them: a sent mail's subject, a moved mail's, a viewed folder's path.
         final TimelineReader.Source source = source("send.subject", List.of("move.subject", "folder.path"));
 
         assertThat(source.objectFields()).containsExactly("send.subject", "move.subject", "folder.path");
@@ -82,7 +82,7 @@ class TestTimelineReader {
 
     @Test
     void theXmlIsReadForContentPathsOnlyWhereTheSourceHasNoFieldForThem() {
-        // Seen in chat 205: every content path named as unmapped, though the index held the subject.
+        // Otherwise every content path is named as unmapped, though the index holds the subject.
         assertThat(ActivityTimelineTool.unmappedContentPaths(source(null, List.of())))
                 .isEqualTo(ActivityTimelineTool.CONTENT_PATHS);
         assertThat(ActivityTimelineTool.unmappedContentPaths(source(null, List.of("move.subject"))))

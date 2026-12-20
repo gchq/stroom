@@ -48,8 +48,8 @@ class TestIndexPlans {
 
     @Test
     void aPlanAmendedSinceTheIndexingXsltWasSavedIsTheOneTakenAndTheXsltIsSaidToBeBehind() {
-        // External test note 7(b) (2026-12-01): the namespace changed by draft_index_mapping changes= after the
-        // indexing XSLT was saved, and propose_index_template took the plan kept with the XSLT, the amendment lost.
+        // The namespace changed by draft_index_mapping changes= after the indexing XSLT was saved must reach
+        // propose_index_template, not the plan kept with the XSLT with the amendment lost.
         final BuildWorld world = new BuildWorld();
         final FieldPlan saved = plan("acme.door.id");
         final FieldPlan amended = plan("acmedoor.door.id");
@@ -139,7 +139,7 @@ class TestIndexPlans {
 
     @Test
     void coreFieldsMostEventsLeaveEmptyAreNamedWithTheirPaths() {
-        // Seen in chat 177: event.action empty in 2,233 of 2,457 documents, and nothing said so.
+        // event.action empty in most documents (e.g. 2,233 of 2,457) must be said.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "acme", "@timestamp", List.of(
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
                 PlannedField.of("event.action", "keyword", "EventDetail/Send/Action"),
@@ -157,8 +157,8 @@ class TestIndexPlans {
 
     @Test
     void aCoreFieldNoEventReadPopulatesIsNamedToo() {
-        // Seen in chat 178: event.action in the plan, written by no event, and nothing said so until a search on it
-        // failed (Elasticsearch never mapped it).
+        // event.action in the plan, written by no event, must be said, not left until a search on it fails
+        // (Elasticsearch never mapped it).
         final FieldPlan plan = FieldPlan.of("elasticsearch", "acme", "@timestamp", List.of(
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
                 PlannedField.of("event.action", "keyword", "EventDetail/*/Action"),
@@ -178,7 +178,7 @@ class TestIndexPlans {
 
     @Test
     void aDraftedPlansFieldsAreShownToTheUserAsATable() {
-        // Seen in testing: the agent asked the user to approve an index of fields it had never shown them.
+        // The agent must not ask the user to approve an index of fields it has never shown them.
         final Map<String, Object> drafted = drafted();
 
         final Map<String, Object> shown = IndexPlans.withShownPlan(drafted, true);
@@ -217,7 +217,7 @@ class TestIndexPlans {
 
     @Test
     void aPlanIsShownWholeOnceThenOnlyWhatAChangeDid() {
-        // Seen in chat 211: the whole table shown eight times, for every draft and amendment.
+        // The whole table is not shown again for every draft and amendment.
         final AtomicLong now = new AtomicLong(1_000_000);
         final IndexPlans plans = new IndexPlans(new IndexingMemory(Mockito.mock(SecurityContext.class), now::get),
                 null, null, null);

@@ -117,9 +117,9 @@ public final class SafeXPath {
     /// @throws WorkspaceException if it is not well-formed XML, or has a DOCTYPE.
     public static XdmNode parse(final Path file) {
         try {
-            // White space before the XML declaration is left out (seen: a step's output written to a file with a
-            // new line first was refused, "The processing instruction target matching [xX][mM][lL] is not
-            // allowed").
+            // White space before the XML declaration is left out (e.g. a step's output written to a file with a
+            // new line first would otherwise be refused, "The processing instruction target matching
+            // [xX][mM][lL] is not allowed").
             final String text = leadingSpaceRemoved(Files.readString(file, StandardCharsets.UTF_8));
             final DocumentBuilder builder = PROCESSOR.newDocumentBuilder();
             builder.setDTDValidation(false);

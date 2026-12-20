@@ -40,12 +40,11 @@ import java.util.function.IntPredicate;
 
 /// The event types the user confirmed (the catalogue's, `status: confirmed`) that a mapping no longer translates as
 /// confirmed: every sampled record a confirmed event type recognises (its ways, by the one evaluator) must be
-/// translated by that type's rules, with its action element, its fixed Action and its TypeId; records taken by no
-/// rule, dropped, or taken by a rule writing another action element (Unknown among them), Action or TypeId are lost.
-/// Event types the user dropped must have their records dropped. Rules are compared with event types by the records
-/// they take ([CatalogueKept]), never by condition text. Seen in the chat 163 review: 200 "Session N logged out"
-/// records confirmed as Logoff went to Unknown, and a type confirmed as Action Other became Logon, without the user
-/// being told.
+/// translated by that type's rules, with its action element, its fixed Action and its TypeId; records taken by no rule,
+/// dropped, or taken by a rule writing another action element (Unknown among them), Action or TypeId are lost. Event
+/// types the user dropped must have their records dropped. Rules are compared with event types by the records they take
+/// ([CatalogueKept]), never by condition text. Otherwise, e.g., "Session N logged out" records confirmed as Logoff can
+/// go to Unknown, or a type confirmed as Action Other become Logon, without the user being told.
 final class ConfirmedEventTypes {
 
     private ConfirmedEventTypes() {
@@ -63,12 +62,11 @@ final class ConfirmedEventTypes {
         return lost(mapping, records, catalogue, null, null);
     }
 
-    /// As [#lost(TranslationMapping, List, Catalogue)], within a source type scope (the records of source types
-    /// outside it are not this build's to compare; seen in eval 58, a group build asked to keep the event types
-    /// of source types parked for later builds), each confirmed Action read against the schema: one the schema
-    /// doesn't allow under its action element can't be written, so a rule writing an allowed Action there instead
-    /// is not translating the type otherwise (seen in eval 60: "Add member to role" confirmed as an Authorise
-    /// Action, which takes only Request or Modify).
+    /// As [#lost(TranslationMapping, List, Catalogue)], within a source type scope (the records of source types outside
+    /// it are not this build's to compare, e.g. a group build asked to keep the event types of source types parked for
+    /// later builds), each confirmed Action read against the schema: one the schema doesn't allow under its action
+    /// element can't be written, so a rule writing an allowed Action there instead is not translating the type
+    /// otherwise (e.g. "Add member to role" confirmed as an Authorise Action, which takes only Request or Modify).
     ///
     /// @param mapping   The mapping.
     /// @param records   The sample's records.
@@ -258,8 +256,8 @@ final class ConfirmedEventTypes {
                 .isPresent();
     }
 
-    // Whether the rule leaves its records untranslated: one of drop_when (named 'drop: ...'), or an events rule
-    // with drop: true (seen in testing: records an events rule dropped were said to be translated by it).
+    // Whether the rule leaves its records untranslated: one of drop_when (named 'drop: ...'), or an events rule with
+    // drop: true (otherwise records an events rule dropped are said to be translated by it).
     private static boolean drops(final TranslationMapping mapping, final String ruleName) {
         if (ruleName.startsWith(CatalogueKept.DROP)) {
             return true;

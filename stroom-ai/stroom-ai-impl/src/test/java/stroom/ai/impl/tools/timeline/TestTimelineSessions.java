@@ -146,8 +146,8 @@ class TestTimelineSessions {
                         "file copy@0/null", "web access@0/null");
         assertThat(timeline.unattached()).extracting(action -> action.event().object())
                 .containsExactly("notes.txt", "https://example.org/news");
-        // An action on an application with no session running starts none: only a focus does (eval case 78, the
-        // process field holding a source's name, 'proxy'). It is left to the activity periods.
+        // An action on an application with no session running starts none: only a focus does (e.g. the process field
+        // holding a source's name, 'proxy'). It is left to the activity periods.
         assertThat(timeline.sessions()).extracting(Session::process).containsExactly("WINWORD.EXE");
         assertThat(timeline.sessions().getFirst().actionsByKind()).containsEntry("clipboard copy", 1)
                 .containsEntry("file copy", 1).containsEntry("web access", 1);

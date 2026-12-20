@@ -380,8 +380,8 @@ class TestRenderedValues extends XsltRuns {
     @Test
     @SuppressWarnings("unchecked")
     void aDraftedArrayOfValuesIsWrittenADataPerValue() {
-        // Decided by the user (2026-11-20, from eval case 69): Stroom's JSON as XML runs an array's values together
-        // as its text; the draft writes a Data per value (repeat), so the Events hold each one.
+        // Stroom's JSON as XML runs an array's values together as its text; the draft writes a Data per value (repeat),
+        // so the Events hold each one.
         final String sample = """
                 [{"time": "2026-10-01T08:00:00Z", "host": "mx01", "action": "login", "user": "jo", \
                   "tags": ["vpn", "office"]},

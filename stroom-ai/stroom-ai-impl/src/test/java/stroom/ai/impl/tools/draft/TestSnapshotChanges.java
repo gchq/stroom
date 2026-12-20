@@ -31,7 +31,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Old/new lists written as a Data per property of each Update snapshot whatever the mapping says of them, with the
-/// shapes the models wrote in eval case 76.
+/// shapes the models write.
 class TestSnapshotChanges {
 
     private static final EventSchema SCHEMA = EventSchema.parse(HeldSchemasWorld.XSD_4_1_0);
@@ -67,8 +67,8 @@ class TestSnapshotChanges {
 
     @Test
     void eachTargetsListWrittenAsAGroupOfNameAndValueDataIsADataPerPropertyOfItsSide() {
-        // Seen in eval case 76 (Haiku, build_translation_xslt): each snapshot's targets with a for_each group over
-        // their modifiedProperties, a name and a value Data each, the values JSON text.
+        // build_translation_xslt given each snapshot's targets with a for_each group over their modifiedProperties, a
+        // name and a value Data each, the values JSON text.
         final Map<String, Object> mapping = mapping("""
                 {"path": "EventDetail/Update/Before/User", "for_each": {"array": "targetResources"},
                  "fields": [{"path": "Id", "field": "id"}, {"path": "Name", "field": "userPrincipalName"},

@@ -36,8 +36,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
-/// The event-logging version a translation writes: the user's choice from those Stroom holds, the newest
-/// recommended. Seen in testing: a default of 3.5.2 on a Stroom that didn't hold it.
+/// The event-logging version a translation writes: the user's choice from those Stroom holds, the newest recommended,
+/// never a default of 3.5.2 on a Stroom that doesn't hold it.
 class TestEventVersions {
 
     private static final String CSV = "time,user,action\n2026-10-01T10:00:00Z,alice,logon\n"
@@ -77,8 +77,7 @@ class TestEventVersions {
 
         assertThat(drafted).containsEntry("schema_version", "4.1.0");
         assertThat((String) drafted.get("hint")).contains("schema_version=this schema_version");
-        // Seen in Ask Stroom AI: told only schema_version 4.1.0, the agent asked the user again, 4.1.0 the one
-        // option.
+        // Told only schema_version 4.1.0, the agent would ask the user again, 4.1.0 the one option.
         assertThat(drafted).containsEntry("schema_version_settled", "The user chose event-logging 4.1.0 in the "
                                                                     + "server's form: don't ask them for the version "
                                                                     + "again. On later calls give "
@@ -104,7 +103,7 @@ class TestEventVersions {
 
     @Test
     void a4xVersionIsOfferedAsMuchAs3xOne() {
-        // Seen: refused 3.5.2, an agent took 3.4.2, the nearest 3.x, where 4.1.0 was installed: namespace
+        // Refused 3.5.2, an agent may take 3.4.2, the nearest 3.x, where 4.1.0 is installed: namespace
         // event-logging:3 read as a 3.x schema.
         holding("4.1.0", "3.4.2");
 
@@ -155,8 +154,8 @@ class TestEventVersions {
 
     @Test
     void aSavedTranslationRecordsTheVersionItWasGeneratedFor() {
-        // Seen before: the kept mapping said the configured 3.5.2 for an XSLT generated for 4.1.0, so the save
-        // warned of a hand edit, and regenerating from it would have changed the version back.
+        // The kept mapping must not say the configured 3.5.2 for an XSLT generated for 4.1.0, or the save warns of a
+        // hand edit, and regenerating from it would change the version back.
         holding("4.1.0", "4.0.2");
         final String code = XsltGenerator.generate(TranslationWorld.parsed(), TranslationWorld.SCHEMA, "4.0.2")
                 .xslt();
@@ -233,8 +232,8 @@ class TestEventVersions {
 
     @Test
     void aVersionHeldInTwoDocumentsIsAskedAboutEvenAsTheOnlyVersion() {
-        // Seen in testing: event-logging 4.1.0 imported twice, with different UUIDs; the agent was told there was
-        // nothing to ask, and Stroom validated with whichever it listed first.
+        // event-logging 4.1.0 imported twice, with different UUIDs: the agent must not be told there is nothing to ask,
+        // as Stroom validates with whichever it lists first.
         holding("4.1.0");
         twoDocuments("EVENTS", "ACME", "<xs:schema/>", "<xs:schema><!-- edited --></xs:schema>");
 
@@ -367,8 +366,8 @@ class TestEventVersions {
 
     @Test
     void aForkTheEnvironmentsTranslationsWriteIsTakenWithoutAsking() {
-        // Seen in testing: an environment whose Events are all in its own fork; the agent asked the user which
-        // namespace to write, then dropped the import that writes the fork.
+        // An environment whose Events are all in its own fork: the agent must not ask the user which namespace to
+        // write, then drop the import that writes the fork.
         holdingFork();
         world.world.folder("System/" + BuildWorld.WORKSPACE + "/b1");
         Mockito.when(world.inference.infer(Mockito.any(), Mockito.any())).thenReturn(Optional.of(
@@ -432,8 +431,8 @@ class TestEventVersions {
 
     @Test
     void eventLoggingsNamespaceGivenAgainAfterTheVersionWasPickedAsksNothing() {
-        // Seen in testing: the agent gave schema_version= the namespace on every call, as the variant question's
-        // hint told it, and the user was asked for the version on every turn.
+        // The agent giving schema_version= the namespace on every call, as the variant question's hint told it, must
+        // not leave the user asked for the version on every turn.
         holding("4.1.0", "3.5.2");
         holdingFork();
         world.forms = true;
@@ -554,8 +553,7 @@ class TestEventVersions {
 
     @Test
     void inTheChatTheSchemasAreShownAboveAFormOfShortOptions() {
-        // Decided by the user 2026-12-17: form wording short, the detail in the chat before the form (the 2026-12-17
-        // audit: options naming every version, UUID and path).
+        // Form wording short, the detail in the chat before the form (no options naming every version, UUID and path).
         holding("4.1.0", "3.5.2");
         holdingFork();
         world.forms = true;
@@ -656,8 +654,8 @@ class TestEventVersions {
 
     @Test
     void aForksVersionsAreOfferedNewestFirst() {
-        // Seen in testing: the store lists a fork's documents by system id, as text, so its versions were offered
-        // oldest first and the form selected the oldest.
+        // The store lists a fork's documents by system id, as text, so its versions would otherwise be offered oldest
+        // first and the form select the oldest.
         final XmlSchemaDoc older = forkDoc("fork-0", "Test fork v1", FORK_XSD.replace("version=\"4.1.0\"",
                 "version=\"1.0.0\""));
         final XmlSchemaDoc newer = forkDoc("fork-1", "Test fork", FORK_XSD);

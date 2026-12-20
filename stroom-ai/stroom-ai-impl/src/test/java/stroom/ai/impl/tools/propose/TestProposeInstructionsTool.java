@@ -177,7 +177,7 @@ class TestProposeInstructionsTool {
 
     @Test
     void aMessageSentInsteadOfAnsweringDraftsNothingAndIsReplied() {
-        // Seen in chat 197: a tool took a form put aside by the user's message as their answer and carried on.
+        // A tool must not take a form put aside by the user's message as their answer and carry on.
         withFacts(new Facts(List.of(), List.of(
                 new IndexFacts("Proxy", "/Feeds/Acme/Proxy", Set.of("UserId", "user.name"), Map.of(
                         InstructionRules.USER_FIELD, new PlanField("UserId", "Proxy indexing")), Map.of(

@@ -27,11 +27,11 @@ import java.util.function.Supplier;
 import java.util.function.ToLongFunction;
 
 /// The scope's records as `catalogue_event_types` derives them from the sample streams ([CatalogueReading]), kept a
-/// while for the calls after (decided by the user 2026-12-03; seen in a PEGA chat: each re-send of the same proposals
-/// over five 1 MB streams took some 9 seconds, nearly all of it reading the same records again). A reading is kept
-/// by everything it is derived from: the build, the texts read (their names and characters, so a stream read again
-/// with other limits, or a changed one, is read afresh), the Data Splitter, the source, the column names, the cut
-/// length and the reading; a call that reads the same texts so pays only for its check.
+/// while for the calls after (otherwise each re-send of the same proposals over five 1 MB streams takes some 9 seconds,
+/// nearly all of it reading the same records again). A reading is kept by everything it is derived from: the build, the
+/// texts read (their names and characters, so a stream read again with other limits, or a changed one, is read afresh),
+/// the Data Splitter, the source, the column names, the cut length and the reading; a call that reads the same texts so
+/// pays only for its check.
 ///
 /// What is kept is bounded by the characters of the texts the readings were derived from ([#MOST_CHARACTERS]), the
 /// least recently used dropped first, and each is dropped [#KEPT_MS] after it was last used. A reading whose texts

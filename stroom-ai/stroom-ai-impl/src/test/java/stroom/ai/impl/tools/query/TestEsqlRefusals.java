@@ -38,7 +38,7 @@ class TestEsqlRefusals {
 
     @Test
     void anIndexIsQuotedAndExplained() {
-        // As chat 205's refusal of 'BY dest[2]'.
+        // The refusal of 'BY dest[2]'.
         final String message = "Elasticsearch refused the query: line 4:64: mismatched input '[' expecting {<EOF>, "
                                + "'|', 'and', '::', ',', '.', 'or', '+', '-', '*', '/', '%'}";
 
@@ -50,7 +50,7 @@ class TestEsqlRefusals {
 
     @Test
     void aSingleQuotedStringIsToldItTakesDoubleQuotes() {
-        // As chat 205's refusal of a 'sam.taylor' string in single quotes.
+        // The refusal of a 'sam.taylor' string in single quotes.
         final String query = FIRST_LINE + "\n| WHERE user.name == 'sam.taylor'\n| LIMIT 10000";
         final String message = "Elasticsearch refused the query: line 2:22: token recognition error at: '''";
 

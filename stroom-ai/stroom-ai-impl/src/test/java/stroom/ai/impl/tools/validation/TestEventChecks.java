@@ -124,8 +124,8 @@ class TestEventChecks {
     @Test
     @SuppressWarnings("unchecked")
     void testEventsInAForkedNamespaceAreValidatedAgainstTheirOwnSchema() {
-        // Seen in testing: check_events refused Events in an environment's fork of the schema as "not an Events
-        // document", so the agent couldn't validate them.
+        // check_events must not refuse Events in an environment's fork of the schema as "not an Events document", or
+        // the agent can't validate them.
         final EventChecks forkChecks = new EventChecks(new HeldSchemasWorld()
                 .hold("file://event-logging-v9.9.9.xsd", "event-logging:3", XSD)
                 .hold("file://accounting-events-v1.0.xsd", FORK, XSD.replace("event-logging:3", FORK))
@@ -225,7 +225,7 @@ class TestEventChecks {
     @Test
     @SuppressWarnings("unchecked")
     void testAnIdentifierWithStrayPunctuationIsFlagged() {
-        // From the chat 163 review: every New-session user had a trailing full stop.
+        // A New-session user with a trailing full stop, as a feed can give every one.
         final String frank = EVENT.replace("<Authenticate><Action>Logon</Action></Authenticate>",
                 "<Authenticate><Action>Logon</Action><User><Id>frank.</Id></User></Authenticate>");
         final Map<String, Object> rules = (Map<String, Object>) EventChecks.checkEventQuality(frank).get("rules");
@@ -241,7 +241,7 @@ class TestEventChecks {
     @Test
     @SuppressWarnings("unchecked")
     void testAValueThatRunsOnIntoTheNextFieldIsFlagged() {
-        // From the chat 163 review: the logout method took the group with it, in all 1,191 logoffs.
+        // A logout method that took the group with it, as in all 1,191 logoffs of a feed.
         final String runOn = EVENT.replace("<Authenticate><Action>Logon</Action></Authenticate>",
                 "<Authenticate><Action>Logoff</Action><Data Name=\"Method\" "
                 + "Value=\"&quot;IdleTimeout&quot; - Group(s) &quot;Staff&quot;\"/></Authenticate>");
@@ -258,8 +258,8 @@ class TestEventChecks {
     @Test
     @SuppressWarnings("unchecked")
     void testAValueWholeAsItsRecordHeldItIsNotOverCaptured() {
-        // 2026-12-04: an audit message read whole from its own field (NUL-separated), holding " - " and quotes, was
-        // said to run on into the next field, and indexing was held.
+        // An audit message read whole from its own field (NUL-separated), holding " - " and quotes, must not be said to
+        // run on into the next field, which would hold indexing up.
         final String message = "User USER9, logged on - terminal WS-9, a, b, c - \"quoted, text\" - end";
         final String whole = EVENT.replace("<Authenticate><Action>Logon</Action></Authenticate>",
                 "<Description>" + message.replace("\"", "&quot;") + "</Description><Unknown><Data Name=\"col2\" "
@@ -295,8 +295,8 @@ class TestEventChecks {
     @Test
     @SuppressWarnings("unchecked")
     void testAMissingDeviceIsRequiredAndPointsToTheGuidesCloudServiceFact() {
-        // From a colleague's LAW test (2026-12-04): a cloud service's events (Graph calls, sign-ins) have no
-        // originating device, and the 4.1.0 schema requires EventSource/Device.
+        // A cloud service's events (Graph calls, sign-ins) have no originating device, and the 4.1.0 schema requires
+        // EventSource/Device.
         final EventChecks real = new EventChecks(new HeldSchemasWorld()
                 .hold("file://event-logging-v4.1.0.xsd", "event-logging:3", HeldSchemasWorld.XSD_4_1_0)
                 .heldSchemas());

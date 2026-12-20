@@ -46,9 +46,9 @@ import java.util.Objects;
 /// @param matches              The call's regex matches, each extraction's first in a text found once for every
 ///                             check of these records and the call's other parts that read the same texts; null for
 ///                             matches of the sample's own.
-/// @param unread               Why no record could be read from the sample (not XML a parser could read, say), or
-///                             null: the check says so rather than that no record has a condition's field (seen in
-///                             eval case 138, every field "no record has" of fragments that failed to parse).
+/// @param unread               Why no record could be read from the sample (not XML a parser could read, say), or null:
+///                             the check says so rather than that no record has a condition's field (otherwise every
+///                             field of fragments that failed to parse is said to be one "no record has").
 public record CatalogueSample(TranslationMapping reading,
                               List<Object> records,
                               List<Object> whole,
@@ -59,10 +59,10 @@ public record CatalogueSample(TranslationMapping reading,
                               PairMatches matches,
                               String unread) {
 
-    /// The longest one condition's regex may take over the sample's records, by default: a way of recognising an
-    /// event type tells records by a short pattern, which runs over a sample in a few milliseconds; one that takes
-    /// longer backtracks, and in processing would take that again for every stream (lessons: no regex over whole long
-    /// values, 2026-11-12; a key=value regex's StackOverflow, 2026-11-06).
+    /// The longest one condition's regex may take over the sample's records, by default: a way of recognising an event
+    /// type tells records by a short pattern, which runs over a sample in a few milliseconds; one that takes longer
+    /// backtracks, and in processing would take that again for every stream (so no regex over whole long values, and no
+    /// key=value regex that overflows the stack).
     public static final Duration REGEX_BUDGET = Duration.ofMillis(200);
 
     /// Checks the parts given and fills in the defaults.

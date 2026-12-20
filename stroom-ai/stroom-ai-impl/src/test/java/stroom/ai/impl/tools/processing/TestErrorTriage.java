@@ -62,8 +62,8 @@ class TestErrorTriage {
 
     @Test
     void aDataSplittersLostRecordsSayHowToKeepThem() {
-        // Seen in testing: CSV lines of about 20,000 characters lost, and the agent, told the DSParser had no
-        // buffer property, couldn't go on. The parser is inherited from the template: still blocking.
+        // CSV lines of about 20,000 characters lost, and the agent, told the DSParser had no buffer property, can't
+        // go on. The parser is inherited from the template: still blocking.
         final ErrorTriage.Classified buffer = RULES.classify("ERROR", "dsParser", false,
                 "Top level expression 'split[1] : <split delimiter=\"\\n\">' matched too much content and "
                 + "exhausted the buffer. Attempting recovery...");
@@ -94,22 +94,21 @@ class TestErrorTriage {
 
     @Test
     void aJsonStringCutByTheParserIsForReviewWithTheProperty() {
-        // Found testing awkward values (2026-11-18; seen as a warning in chat 181): the JSON parser cut a value past
-        // its 10,000 characters, and the inherited element's warning was benign, so step_sample said "clean" and the
-        // events held the cut value.
+        // An awkward value: the JSON parser cuts a value past its 10,000 characters, and with the inherited element's
+        // warning taken as benign, step_sample would say "clean" and the events hold the cut value.
         final ErrorTriage.Classified cut = RULES.classify("WARNING", "jsonParser", false,
                 "String value truncated to length 10000, original length: 10050");
         assertThat(cut.classification()).isEqualTo(ErrorTriage.REVIEW);
         assertThat(cut.reason()).contains("stringTruncateLength").contains("10,000").contains("set_properties")
-                // With no choice of the user's recorded for the build, how to record it (seen in user test chat 182:
-                // "Cut them", said in the chat, kept nowhere).
+                // With no choice of the user's recorded for the build, how to record it (otherwise "Cut them", said
+                // in the chat, is kept nowhere).
                 .contains("draft_translation_mapping build=", "long_values=whole or long_values=cut");
     }
 
     @Test
     void unmatchedRecordsWithEveryTestedValueEmptyMayBePiecesOfARecord() {
-        // Seen in testing: CSV values holding line breaks split each record into pieces, logged with every tested
-        // value empty, and the agent nearly added a rule for them.
+        // CSV values holding line breaks split each record into pieces, logged with every tested value empty, and
+        // the agent could add a rule for them.
         for (final String message : List.of("Log - No event mapping matched record 12 (x-action=)",
                 "No event mapping matched record 5 (action= | type=)",
                 "Log - No event mapping matched record  (x-action=)")) {
@@ -127,7 +126,7 @@ class TestErrorTriage {
 
     @Test
     void aKindACatchAllRuleTookIsTheTranslationsOwnBenignLine() {
-        // Seen in the e2e suite: triaged as "info from an inherited element" though its own element wrote it.
+        // Not to be triaged as "info from an inherited element" when its own element wrote it.
         final String message = "Log - " + XsltGenerator.CAUGHT.replace("{rule}", "logon") + "1 (result=ok)";
         final ErrorTriage.Classified classified = RULES.classify("INFO", "translationFilter", true, message);
 
@@ -139,7 +138,7 @@ class TestErrorTriage {
     @Test
     void severalValuesForAnEntryWithoutRepeatAreForReviewWithTheFix() {
         // The generated XSLT's warning (XsltGenerator.SEVERAL_VALUES) where an xpath entry without repeat reads
-        // several values: seen in testing, a split group list written as one.
+        // several values, e.g. a split group list written as one.
         final String message = "Log - Several values (3) for EventSource/User/Groups/Group/Name, "
                                + XsltGenerator.SEVERAL_VALUES + "12";
         final ErrorTriage.Classified classified = RULES.classify("WARNING", "translationFilter", true, message);
@@ -280,7 +279,7 @@ class TestErrorTriage {
 
     @Test
     void aCallToAFunctionNobodyHasPointsBackToTheMapping() {
-        // Seen (Gemma 4 31B): a mapping's fields given as extract(...) calls; each step said only "Fatal error".
+        // A mapping's fields given as extract(...) calls; each step says only "Fatal error".
         final StoredError stored = new StoredError(Severity.FATAL_ERROR, null, new ElementId("translationFilter"),
                 "XsltPool - Cannot find a 2-argument function named "
                 + "Q{http://www.w3.org/2005/xpath-functions}extract()");
@@ -295,8 +294,8 @@ class TestErrorTriage {
 
     @Test
     void aRequiredElementLeftOutIsSaidSoNotTheElementTheSchemaNames() {
-        // Seen: "starting with element '{Data}'. One of '{Command}' is expected" read as Data put in the wrong
-        // place, two rounds of stepping before Command was given a default.
+        // "starting with element '{Data}'. One of '{Command}' is expected" can be read as Data put in the wrong
+        // place, costing rounds of stepping before Command is given a default.
         final ErrorTriage.Classified classified = RULES.classify("ERROR", "schemaFilter", false,
                 "Invalid content was found starting with element '{Data}'. One of '{Command}' is expected.");
 
@@ -437,8 +436,8 @@ class TestErrorTriage {
 
     @Test
     void aLostRecordComesBeforeTheSchemaErrorsItCausesAndTheySaySo() {
-        // Seen: a Data Splitter losing records longer than half its buffer read on from part-way through a record,
-        // and the 58 schema errors that followed came first, so the agent chased them as a quoting fault.
+        // A Data Splitter losing records longer than half its buffer reads on from part-way through a record, and
+        // the many schema errors that follow come first, so the agent could chase them as a quoting fault.
         final List<Marker> markers = new ArrayList<>();
         for (int n = 0; n < 58; n++) {
             markers.add(ErrorTriage.marker("ERROR", "schemaFilter", "Value 'DC=org\",-,SAML' is not a valid value "
@@ -557,7 +556,7 @@ class TestErrorTriage {
     @MethodSource("refusals")
     void elasticsearchRefusingTheAccountNamesThePrivilegesAndTheIndexNameFirst(final Map<String, Object> error,
                                                                                final String says) {
-        // Seen in testing: a 403 (the index name was wrong), called "rejected documents", and the next run refused
+        // A 403 (the index name is wrong) must not be called "rejected documents", or the next run is refused
         // alike.
         final Map<String, Object> response = Map.of("errors", true, "items", List.of(Map.of("create", Map.of(
                 "_index", "ecs-acme-v1", "status", 403, "error", error))));

@@ -39,11 +39,10 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Typed placements checked in the catalogue's check (decided by the user 2026-11-21): the path the schema's below
-/// the action element, the field one the records hold, repetition that fits, values the element takes once
-/// converted; the elements the schema requires that nothing is placed at refuse confirmation; a high share of Data is
-/// only worth a look. The records are shaped as Microsoft 365's audit log's (seen in chat 182): JSON whose `event`
-/// holds the audit record.
+/// Typed placements checked in the catalogue's check: the path the schema's below the action element, the field one the
+/// records hold, repetition that fits, values the element takes once converted; the elements the schema requires that
+/// nothing is placed at refuse confirmation; a high share of Data is only worth a look. The records are shaped as
+/// Microsoft 365's audit log's: JSON whose `event` holds the audit record.
 class TestPlacementCheck {
 
     private static final EventSchema SCHEMA = EventSchema.parse(HeldSchemasWorld.XSD_4_1_0);
@@ -66,7 +65,7 @@ class TestPlacementCheck {
         assertThat(check.typing().get("Send-Mail").fill()).containsEntry("event.UserId", "3 of 3")
                 .containsEntry("event.Subject", "3 of 3");
         assertThat(check.typing().get("Send-Mail").typed()).isEqualTo(3);
-        // Each field's distinct values, placed and Data, for a value map to cover (2026-12-20); never in the JSON.
+        // Each field's distinct values, placed and Data, for a value map to cover; never in the JSON.
         assertThat(check.typing().get("Send-Mail").values())
                 .containsEntry("event.Subject", List.of("Report 0", "Report 1", "Report 2"))
                 .containsEntry("event.ResultStatus", List.of("Succeeded"));
@@ -75,7 +74,7 @@ class TestPlacementCheck {
 
     @Test
     void aPlacementWhoseFieldNoneOfItsRecordsFillIsRefused() {
-        // Lane 4 (2026-12-02): a field other event types' records hold, empty in all of this one's, writes nothing.
+        // A field other event types' records hold, empty in all of this one's, writes nothing.
         final EventType send = type("Send-Mail", "Send", "Send", List.of(
                 placement("Source/User/EmailAddress", "event.UserId"),
                 placement("Payload/Email/Subject", "event.Subject")));
@@ -94,8 +93,8 @@ class TestPlacementCheck {
 
     @Test
     void aPlacementWhoseFieldItsRecordsHoldEmptyOrAnUnseenWayMayHoldIsNotRefused() {
-        // Eval case 76: a reason only failures give, empty in every sampled record of the type. Eval case 70: a type
-        // recognised two ways, one no sampled record takes, whose records hold the field the other's don't.
+        // A reason only failures give, empty in every sampled record of the type. And a type recognised two ways, one
+        // no sampled record takes, whose records hold the field the other's don't.
         final List<String> lines = new ArrayList<>();
         for (int n = 0; n < 3; n++) {
             lines.add(line("Disable", "UserId", "jo@acme.com", "Reason", ""));
@@ -117,8 +116,7 @@ class TestPlacementCheck {
     @Test
     void aSearchsQueryWhoseAdvancedTermsHoldThemselvesIsCheckedWithoutEndlessExamples() {
         // A search's advanced query holds And, Or and Not, which hold themselves and need nothing more: the example
-        // of where a value goes below Query recursed without end (a StackOverflowError in the Pega e2e,
-        // 2026-11-24).
+        // of where a value goes below Query mustn't recurse without end (a StackOverflowError).
         // A search event type with Data fields to account for is told the elements its action element has, Query's
         // children among them.
         final EventType search = type("Search-Mail", "Search", "MailItemsAccessed", List.of(
@@ -151,7 +149,7 @@ class TestPlacementCheck {
 
     @Test
     void aFieldTheRecordsHaventIsRefusedNamingTheNearestRecordField() {
-        // Chat 182: affected given as MailboxOwnerUPN, the records' field event.MailboxOwnerUPN.
+        // Affected given as MailboxOwnerUPN, the records' field event.MailboxOwnerUPN.
         final EventType view = EventType.builder()
                 .typeId("View-MailItems")
                 .title("View mail")
@@ -174,9 +172,9 @@ class TestPlacementCheck {
 
     @Test
     void anActorTheRecordsHaventIsRefusedNamingTheFieldsItMayHaveMeant() {
-        // Eval case 76 (Haiku, 2026-12-06): actor given as initiatedBy.user, an object of the records, not a field;
-        // recorded unchecked, the draft then wrote the common user in its place and only noted why (decided
-        // 2026-11-07: an actor must be a field of the records, as classify_kinds refused others).
+        // An actor given as initiatedBy.user, an object of the records rather than a field; recorded unchecked, the
+        // draft would then write the common user in its place and only note why (an actor must be a field of the
+        // records, as classify_kinds refuses others).
         final List<String> lines = new ArrayList<>();
         for (int n = 0; n < 3; n++) {
             lines.add(ToolJson.dumps(Map.of("event", Map.of("Operation", "Update user.", "Initiator",
@@ -280,8 +278,8 @@ class TestPlacementCheck {
 
     @Test
     void addressesWithPortsPlacedAtAnIpAddressAreGivenTheExtractThatSplitsThem() {
-        // Eval case 136 (Haiku, 2026-12-01): '203.0.113.10:443' refused at Destination/Device/IPAddress with no
-        // word of splitting it into the address and the port.
+        // '203.0.113.10:443' refused at Destination/Device/IPAddress needs a word of splitting it into the address
+        // and the port.
         final List<String> lines = List.of(
                 line("Connect", "UserId", "jo@acme.com", "Vserver", "203.0.113.10:443"),
                 line("Connect", "UserId", "jo@acme.com", "Vserver", "203.0.113.11:8443"));
@@ -339,7 +337,7 @@ class TestPlacementCheck {
                         "EventDetail/Update/After is required by the schema", "give a placement"),
                 problem -> assertThat(problem).contains("event type Send-Mail",
                         "EventDetail/Send/Destination is required by the schema",
-                        // What it takes, every one: no example to copy (eval case 133, 2026-12-01).
+                        // What it takes, every one: no example to copy.
                         "Destination: User/Id, Device/Id", "{path: 'Destination/<that element>'"),
                 problem -> assertThat(problem).contains("event type View-MailItems",
                         "EventDetail/View needs one of", "Email"));
@@ -389,8 +387,8 @@ class TestPlacementCheck {
 
     @Test
     void anElementRequiredBelowAChoiceTheCatalogueTookNamesTheOtherChoicesThere() {
-        // Seen in chat 185 (Haiku): a Move's folder placed through Association, whose required Objects was said to
-        // be empty one level deeper each round, for 4 rounds, when Move/Source offers Folder itself.
+        // A Move's folder placed through Association, whose required Objects would otherwise be said to be empty one
+        // level deeper each round, round after round, when Move/Source offers Folder itself.
         final EventType move = type("Move-Folder", "Move", "FolderBind", List.of(
                 placement("Source/Association/Objects/Association/Name", "event.Subject"),
                 placement("Destination/Folder/Path", "event.Subject")));
@@ -469,8 +467,8 @@ class TestPlacementCheck {
 
     @Test
     void aNestedElementsLeavesAreAllListedNotOnlyItsFirst() {
-        // Eval case 133 (Haiku, 2026-12-01): `Source/Device/Id` alone in the schema's elements hid Device's
-        // IPAddress, and the addresses were placed in Device/Id.
+        // `Source/Device/Id` alone in the schema's elements would hide Device's IPAddress, and the addresses be
+        // placed in Device/Id.
         final EventType permit = type("Permit-Traffic", "Network/Permit", "Send", List.of());
 
         final List<String> elements = check(permit).typing().get("Permit-Traffic").toAccount().elements();
@@ -488,8 +486,7 @@ class TestPlacementCheck {
 
     @Test
     void aRequiredElementHoldingOthersIsExampledByWhatItTakesNotItsFirstLeaf() {
-        // Eval cases 133 and 136 (Haiku, 2026-12-01): the example {path: 'Source/Device/Id', ...} was copied, and
-        // the addresses placed in Device/Id.
+        // An example such as {path: 'Source/Device/Id', ...} gets copied, and the addresses placed in Device/Id.
         final EventType permit = type("Permit-Traffic", "Network/Permit", "Send", List.of());
 
         final List<String> unplaced = said(check(permit).unplaced());
@@ -515,7 +512,7 @@ class TestPlacementCheck {
 
     @Test
     void anElementTheDraftsCommonEntriesWriteBelowTheActionElementCounts() {
-        // Eval case 01: the user authenticating written in common, for every Authenticate event.
+        // The user authenticating written in common, for every Authenticate event.
         final EventType logon = EventType.builder()
                 .typeId("Authenticate-Logon")
                 .title("Logon")
@@ -537,7 +534,7 @@ class TestPlacementCheck {
 
     @Test
     void dataFieldsToAccountForRefuseNothing() {
-        // Decision 6 (2026-12-01): listed for the agent to account for, never refused, nothing said to the user.
+        // Listed for the agent to account for, never refused, nothing said to the user.
         final EventType view = type("View-MailItems", "View", "MailItemsAccessed", List.of(
                 placement("Email/Subject", "event.Subject")));
 
@@ -554,13 +551,13 @@ class TestPlacementCheck {
 
     @Test
     void anEventTypesDataFieldsAreListedWithTheSchemasElements() {
-        // Eval case 56: only what the schema requires placed, the rest kept as Data, and nothing told the agent which
+        // Otherwise only what the schema requires is placed, the rest kept as Data, as nothing tells the agent which
         // elements the schema has.
         final EventType view = type("View-MailItems", "View", "MailItemsAccessed", List.of(
                 placement("Email/Subject", "event.Subject")));
 
         final Map<String, Object> toAccount = toAccount(check(view), "View-MailItems");
-        // Small: it goes to the model with every check (EventSource's elements among them since 2026-11-22).
+        // Small: it goes to the model with every check (EventSource's elements among them).
         assertThat(ToolJson.dumps(toAccount).length()).as(ToolJson.dumps(toAccount)).isLessThan(1_200);
 
         assertThat(strings(toAccount.get("data")))
@@ -568,16 +565,16 @@ class TestPlacementCheck {
                 // The vendor code recognising it, the field placed and who acted aren't listed.
                 .noneMatch(field -> field.startsWith("event.Operation ") || field.startsWith("event.Subject ")
                                     || field.startsWith("event.UserId "));
-        // The event type's own fields first, those most records hold alike last (seen in eval case 56: the list began
-        // with the fields every audit record carries, and the ones the schema has homes for were cut off).
+        // The event type's own fields first, those most records hold alike last (otherwise the list begins with the
+        // fields every audit record carries, and the ones the schema has homes for are cut off).
         final List<String> named = strings(toAccount.get("data")).stream()
                 .map(field -> field.substring(0, field.indexOf(' ')))
                 .toList();
         assertThat(named.getFirst()).isEqualTo("event.MailboxOwnerUPN");
         assertThat(named.indexOf("event.LogonType")).isLessThan(named.indexOf("event.ClientIP"))
                 .isLessThan(named.indexOf("event.OrganizationId"));
-        // Its action element's children, one line each, said once for the check (placement eval 2026-12-18): the
-        // objects named, each one's own leaves said once too, and a boolean leaf with the values it takes.
+        // Its action element's children, one line each, said once for the check: the objects named, each one's own
+        // leaves said once too, and a boolean leaf with the values it takes.
         assertThat(String.valueOf(toAccount.get("event_detail")))
                 .isEqualTo("View (its elements: check.elements_by_detail.View)");
         final CatalogueCheckResult.DataToAccount account = check(view).typing().get("View-MailItems").toAccount();
@@ -610,14 +607,14 @@ class TestPlacementCheck {
         assertThat(data.getLast()).startsWith("… 18 more: the saved listing");
         assertThat(data.getFirst()).endsWith("…')");
         assertThat(ToolJson.dumps(toAccount).length()).isLessThan(1_700);
-        // The listing saved whole lists every one (chat 211).
+        // The listing saved whole lists every one.
         assertThat(check.typing().get("View-Folder").toAccount().data()).hasSize(30);
     }
 
     @Test
     void dataFieldsKeptWithWhyAreAccountedForWhateverTheirShare() {
-        // External test note 6 (2026-12-01): a share-of-fields note was a false alarm, and one under the share said
-        // nothing. Every Data field is listed until accounted for: placed, or kept as Data with why (decision 6).
+        // A share-of-fields note would be a false alarm, and one under the share would say nothing. Every Data field
+        // is listed until accounted for: placed, or kept as Data with why.
         final List<Map<String, Object>> placements = List.of(
                 placement("Source/User/EmailAddress", "event.UserId"),
                 Map.of("path", "Destination/User", "for_each", Map.of("array", "event.Recipients"),
@@ -702,7 +699,7 @@ class TestPlacementCheck {
 
     @Test
     void aRequiredElementReadByAnXpathIsPlacedWithItsValuesSaidAsNotChecked() {
-        // Eval case 56: the inbox rule's Name read by an xpath out of the Parameters array.
+        // The inbox rule's Name read by an xpath out of the Parameters array.
         final Map<String, Object> byXpath = new LinkedHashMap<>();
         byXpath.put("path", "After/Object/Name");
         byXpath.put("xpath", "*[@key='event']/*[@key='Subject']");
@@ -806,8 +803,8 @@ class TestPlacementCheck {
 
     @Test
     void aPlacementInEventSourceIsCheckedAsTheOthersAre() {
-        // Chat 183: event.ClientInfoString ("Client=OWA") names the client application, kept as Data while the
-        // user expected EventSource/Client.
+        // event.ClientInfoString ("Client=OWA") names the client application, which belongs at EventSource/Client
+        // rather than kept as Data.
         final EventType logon = type("Authenticate-Logon", "Authenticate", "UserLoggedIn", List.of(
                 placement("User/Id", "event.UserId"),
                 placement("EventSource/Client/Name", "event.ClientInfoString")));
@@ -822,8 +819,8 @@ class TestPlacementCheck {
                 "1 of 1");
     }
 
-    // Decided by the user 2026-12-06: a code naming the component that wrote the record goes to a Data of
-    // EventSource's System (a logger's class) or Device (an appliance's module), placed by the agent.
+    // A code naming the component that wrote the record goes to a Data of EventSource's System (a logger's class) or
+    // Device (an appliance's module), placed by the agent.
     @Test
     void aFieldPlacedAtADataOfEventSourceIsAcceptedWhereTheSchemaHasIt() {
         final EventType logon = type("Authenticate-Logon", "Authenticate", "UserLoggedIn", List.of(
@@ -917,8 +914,8 @@ class TestPlacementCheck {
 
     @Test
     void anArrayOfObjectsPlacedInALeafIsRefusedWithAGroupOrAnXpathSuggested() {
-        // Chat 183: event.Parameters, an array of {Name, Value}, placed at Configuration/Name with repeat: each event
-        // got <Name>NameFW to personal</Name>, an item's key and value run together.
+        // event.Parameters, an array of {Name, Value}, placed at Configuration/Name with repeat: each event would
+        // get <Name>NameFW to personal</Name>, an item's key and value run together.
         final EventType rule = type("Update-InboxRule", "Update", "UpdateInboxRules", List.of(
                 withKeys(placement("After/Configuration/Name", "event.Parameters"), "repeat", true)));
 
@@ -932,8 +929,8 @@ class TestPlacementCheck {
 
     @Test
     void aGroupWritingItsItemsWholeWhereTheyHaveFieldsOfTheirOwnIsRefusedWithAKeySuggested() {
-        // Chat 184: after the leaf placement was refused, the agent read each {Name, Value} item whole with
-        // item: true, and Configuration/Name got "NameFW to personal" again.
+        // After the leaf placement is refused, the agent may read each {Name, Value} item whole with item: true, and
+        // Configuration/Name would get "NameFW to personal" again.
         final EventType rule = type("Update-InboxRule", "Update", "UpdateInboxRules", List.of(
                 Map.of("path", "After/Configuration", "for_each", Map.of("array", "event.Parameters"),
                         "fields", List.of(Map.of("path", "Name", "item", true)))));
@@ -959,8 +956,8 @@ class TestPlacementCheck {
 
     @Test
     void whatCouldBeTypedListsTheArraysOfObjectsKeptAsDataWithTheirKeys() {
-        // Chat 184: TeamMemberAdded's members, each with UPN and DisplayName, stayed Data: nothing said a for_each
-        // group could type them.
+        // TeamMemberAdded's members, each with UPN and DisplayName, would stay Data if nothing said a for_each group
+        // could type them.
         final EventType added = type("Update-TeamMember", "Update", "MemberAdded", List.of());
         final List<String> lines = new ArrayList<>();
         for (int n = 0; n < 2; n++) {
@@ -993,8 +990,8 @@ class TestPlacementCheck {
 
     @Test
     void whatCouldBeTypedListsANameValueListApartWithItsPairsNames() {
-        // Chat 187: each {Name, Value} pair of event.Parameters typed as an object, its value in a Description, as
-        // the group suggestion said each item could be typed.
+        // Each {Name, Value} pair of event.Parameters would be typed as an object, its value in a Description, if the
+        // group suggestion said each item could be typed.
         final EventType rule = type("Create-InboxRule", "Create", "New-InboxRule", List.of());
 
         final Map<String, Object> toAccount = toAccount(CatalogueCheck.check(catalogue(rule), ruleSample(), SCHEMA),
@@ -1023,7 +1020,7 @@ class TestPlacementCheck {
 
     @Test
     void aPairIsReadByItsNameWhereTheSampleIsTooSmallToTellTheListByShape() {
-        // One inbox rule in the sample (as eval case 61's shown lines): its list read as the pair's name says.
+        // One inbox rule in the sample: its list read as the pair's name says.
         final EventType rule = type("Update-InboxRule", "Update", "UpdateInboxRules", List.of(Map.of(
                 "path", "After/Configuration/Name", "pair", Map.of("list", "event.Parameters", "name", "Name"))));
         final EventType missing = type("Update-InboxRule", "Update", "UpdateInboxRules", List.of(Map.of(
@@ -1036,7 +1033,7 @@ class TestPlacementCheck {
 
     @Test
     void aPairOfAnEventTypeWithNoSampledRecordHasOnlyItsFormChecked() {
-        // Eval case 60: a later build's scope holding no inbox rule, its catalogue's pair placement kept from case 56.
+        // A later build's scope holding no inbox rule, its catalogue's pair placement kept from an earlier build.
         final EventType rule = type("Create-InboxRule", "Create", "New-InboxRule", List.of(Map.of(
                 "path", "Configuration/Name", "pair", Map.of("list", "event.Parameters", "name", "Name"))));
         final EventType badPath = type("Create-InboxRule", "Create", "New-InboxRule", List.of(Map.of(
@@ -1067,8 +1064,8 @@ class TestPlacementCheck {
 
     @Test
     void aFieldBelowANameValueListIsRefusedWithThePairFormNotForEach() {
-        // Chat 239 (2026-12-18): 'event.Parameters.ForwardTo' was refused with "holds a list ... place it with
-        // for_each", against the pairs decision (2026-11-23): a pair is Data named by its name, or placed by name.
+        // 'event.Parameters.ForwardTo' mustn't be refused with "holds a list ... place it with for_each": a pair is
+        // Data named by its name, or placed by name.
         final EventType rule = type("Create-InboxRule", "Create", "New-InboxRule", List.of(
                 placement("Configuration/Name", "event.Parameters.Name")));
         final EventType member = type("Create-InboxRule", "Create", "New-InboxRule", List.of(
@@ -1087,8 +1084,8 @@ class TestPlacementCheck {
 
     @Test
     void aPairKeptAsDataByItsNameIsAcceptedAndTheListAccountedForOnceEveryPairIs() {
-        // Chat 239: each pair of event.Parameters kept as Data by its name ('event.Parameters.ForwardTo'), one placed
-        // by the pair form: the same as the list kept, its pairs Data named by their names.
+        // Each pair of event.Parameters kept as Data by its name ('event.Parameters.ForwardTo'), one placed by the pair
+        // form: the same as the list kept, its pairs Data named by their names.
         final EventType rule = type("Create-InboxRule", "Create", "New-InboxRule", List.of(Map.of(
                 "path", "Configuration/Name", "pair", Map.of("list", "event.Parameters", "name", "Name"))));
         final EventType some = rule.copy().keptAsData(Map.of("event.Parameters.From", "who the rule is for")).build();
@@ -1117,8 +1114,8 @@ class TestPlacementCheck {
 
     @Test
     void aGroupOverANameValueListIsRefusedWithThePairFormSuggested() {
-        // Chat 187: {path: 'Object', for_each: {array: OperationProperties}, fields: [Name <- Name, Description <-
-        // Value]}: a setting's value written as an object's description.
+        // {path: 'Object', for_each: {array: OperationProperties}, fields: [Name <- Name, Description <- Value]}: a
+        // setting's value written as an object's description.
         final EventType rule = type("Create-InboxRule", "Create", "New-InboxRule", List.of(
                 Map.of("path", "Object", "for_each", Map.of("array", "event.Parameters"),
                         "fields", List.of(Map.of("path", "Name", "field", "Name"),
@@ -1143,8 +1140,8 @@ class TestPlacementCheck {
 
     @Test
     void whatCouldBeTypedListsAnOldNewListApartWithItsPropertiesAndTheChangeForm() {
-        // Decided by the user 2026-11-23: an Update's old/new list is written as Before and After snapshots, each
-        // property Data of the object, a property whose name means an element placed by name for both.
+        // An Update's old/new list is written as Before and After snapshots, each property Data of the object, a
+        // property whose name means an element placed by name for both.
         final EventType update = type("Update-User", "Update", "Update user.", List.of());
 
         final Map<String, Object> toAccount = toAccount(CatalogueCheck.check(catalogue(update), userSample(), SCHEMA),
@@ -1161,7 +1158,7 @@ class TestPlacementCheck {
 
     @Test
     void theUsersAnswerOfWhichKeyHoldsTheOldValueIsFollowedOverTheItemsOrder() {
-        // Decided by the user 2026-11-23: the build's answer (kept by the draft's tool) wins over the key order.
+        // The build's answer (kept by the draft's tool) wins over the key order.
         final EventType update = type("Update-User", "Update", "Update user.", List.of());
         final CatalogueCheck.Drafted answered = CatalogueCheck.Drafted.NONE.withChangeSides(Map.of(
                 "event.ModifiedProperties", "NewValue"));
@@ -1273,8 +1270,8 @@ class TestPlacementCheck {
 
     @Test
     void aGroupsFieldWritingEachTargetsOldNewListWholeAtATypedElementIsRefusedWithTheChangeForm() {
-        // Eval case 76: each target's list is written as a Data per property of its object in both snapshots
-        // (2026-11-23); written whole at a typed element its properties' names and values would run together.
+        // Each target's list is written as a Data per property of its object in both snapshots; written whole at a
+        // typed element its properties' names and values would run together.
         final EventType leaf = type("Update-User", "Update", "Update user.", List.of(
                 Map.of("path", "After/User", "for_each", Map.of("array", "event.Targets"),
                         "fields", List.of(Map.of("path", "Id", "field", "id"),
@@ -1289,8 +1286,8 @@ class TestPlacementCheck {
     }
 
     // The list a pair placement reads, inside JSON a field holds, is read as the generator reads it
-    // ([stroom.ai.impl.tools.generation.ListItems], lane 1b), whatever the list's key holds (a dot:
-    // `msg['rule.params']`). Before (eval case 134): refused as not a list of a JSON input's records.
+    // ([stroom.ai.impl.tools.generation.ListItems]), whatever the list's key holds (a dot: `msg['rule.params']`),
+    // not refused as not a list of a JSON input's records.
     @Test
     void aPairOfAListInHeldJsonIsReadWhateverTheListsKeyHolds() {
         final CatalogueSample sample = heldListSample();
@@ -1324,9 +1321,9 @@ class TestPlacementCheck {
         assertThat(said(CatalogueCheck.check(catalogue(dotted), sample, SCHEMA).problems())).isEmpty();
     }
 
-    // Eval case 134 (Entra audit logs in Log Analytics): TargetResources is a column holding a JSON array as text
-    // (json_fields), each target with its properties changed (an old/new list). A group over the targets reading
-    // each one's list by the change form is read as the generator reads it; a field through the array's items
+    // Entra audit logs in Log Analytics: TargetResources is a column holding a JSON array as text (json_fields), each
+    // target with its properties changed (an old/new list). A group over the targets reading each one's list by the
+    // change form is read as the generator reads it; a field through the array's items
     // (TargetResources.userPrincipalName) is no field of the records, as the generator reads nothing there.
     @Test
     void aGroupOverAHeldArrayOfTargetsReadsEachTargetsOldNewList() {
@@ -1468,8 +1465,8 @@ class TestPlacementCheck {
 
     @Test
     void aTypeIdWhoseVerbIsAnotherActionElementIsWorthALookNeverRefused() {
-        // Chat 182: Move-MailToDeletedItems written as Update. Update-InboxRule for a rule created is the source's
-        // word, written as its verb says, so it is left alone.
+        // Move-MailToDeletedItems written as Update is worth a look. Update-InboxRule for a rule created is the
+        // source's word, written as its verb says, so it is left alone.
         final EventType moved = type("Move-MailToDeletedItems", "Update", "MoveToDeletedItems", List.of());
         final EventType rule = type("Update-InboxRule", "Update", "New-InboxRule", List.of());
         final EventType moveAsMove = type("Move-Mail", "Move", "Move", List.of());
@@ -1497,8 +1494,8 @@ class TestPlacementCheck {
 
     @Test
     void aTypeIdNamingAnotherActionElementInAnyWordIsWorthALook() {
-        // Eval cases 133 and 135 (Haiku, 2026-12-01): object-first TypeIds (Account-Create, Service-Install) were
-        // read by their first word only, so an account created written as Authorise went unremarked.
+        // Object-first TypeIds (Account-Create, Service-Install) aren't read by their first word only, or an account
+        // created written as Authorise would go unremarked.
         final EventType account = type("Account-Create", "Authorise", "Create", List.of());
         final EventType service = type("Service-Install", "Process", "Install", List.of());
         // A word naming the element it is written as is fine, whatever else it names.

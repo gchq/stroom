@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
 /// The Field mapping section of an events pipeline whose translation XSLT keeps no mapping (written by hand), from
 /// the Events it writes over the sample: a table of the fields every event type has, then a section per event type
 /// (types with roughly the same fields together) with a table of its own fields and the values the sample's events
-/// got, as [EventFieldDocs] lays out a mapping's. Seen in testing: an XSLT written by hand documented by the agent
+/// got, as [EventFieldDocs] lays out a mapping's. Without it, an XSLT written by hand is documented by the agent
 /// itself, its common fields there and every event type's own fields missing.
 ///
 /// An event's type is its `EventDetail/TypeId`, else its action element (`Authenticate`, say). With no mapping, where

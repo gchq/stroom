@@ -169,7 +169,7 @@ class TestActivityTimelineAnySource {
     private String eventHost = "ws-09";
     private int callIds;
 
-    // Every run's tables hold of each other what they must (the invariants audit, 2026-11-30).
+    // Every run's tables hold of each other what they must.
     @AfterEach
     void tablesHoldTheirInvariants() {
         LevelsInvariants.checkAll(files);
@@ -264,8 +264,7 @@ class TestActivityTimelineAnySource {
         final String spans = files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow();
         assertThat(spans.lines().findFirst().orElseThrow()).isEqualTo(String.join(",",
                 TimelineTables.SPAN_COLUMNS));
-        // No focus session, but spans of other kinds on the host: counted, as chat 195's "0 session(s) on 0
-        // host(s)" didn't.
+        // No focus session, but spans of other kinds on the host: counted, not said as "0 session(s) on 0 host(s)".
         assertThat(result).containsEntry("span_count", spans.lines().count() - 1)
                 .containsEntry("span_hosts", List.of("ws-09"));
         assertThat(spans).doesNotContain("2001")
@@ -278,7 +277,7 @@ class TestActivityTimelineAnySource {
                 // The schema's pairs: the lock to the unlock, the process from its start to its end.
                 .contains("2026-11-10T09:40:00Z,2026-11-10T10:00:00Z,locked,Authenticate ScreenLock to ScreenUnlock,"
                           + "ws-09,pair")
-                // What happened leads the label (chat 195: a span's label was only its object): its events' actions.
+                // What happened leads the label (not only the span's object): its events' actions.
                 .contains("2026-11-10T10:10:00Z,2026-11-10T10:30:00Z,Execute/Terminate notepad.exe (2 events),"
                           + "Process Execute to Terminate,ws-09,pair");
         assertThat(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE).orElseThrow())
@@ -293,8 +292,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void afterTheEventsXmlIsReadEachStepThatFollowsSaysWhatItIsDoing() {
-        // Chat 197: "Read the Events XML of 40616 of 40616 event(s)" stayed on screen for seconds while the steps
-        // after it ran, as none of them said anything.
+        // Otherwise "Read the Events XML of 40616 of 40616 event(s)" stays on screen for seconds while the steps after
+        // it run, as none of them says anything.
         week();
         Mockito.doAnswer(invocation -> {
             final Map<Long, List<Long>> ids = invocation.getArgument(1);
@@ -328,8 +327,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void aRerunReadsTheEventsXmlOfTheEventsNotSeenBeforeOnly() {
-        // Chat 197: every rerun read every event's Events XML again (321 events for a 30-day rerun after a year of
-        // 40,616). Each event's classification is kept with the chat, by StreamId and EventId.
+        // Otherwise every rerun reads every event's Events XML again (e.g. 321 events for a 30-day rerun after a year
+        // of 40,616). Each event's classification is kept with the chat, by StreamId and EventId.
         Mockito.when(eventXml.canViewData()).thenReturn(true);
         week();
         final List<Map<Long, List<Long>>> reads = recordReads();
@@ -399,8 +398,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void withNoPeriodAndNoneOfTheirEventsInTheLastSevenDaysTheWeekToTheirLatestIsRead() {
-        // Chat 197: qquigley's events stopped on 30 Oct, so the default last 7 days came back empty and the agent had
-        // to ask for a period.
+        // A person whose events stopped before the default last 7 days would otherwise come back empty, and the agent
+        // would have to ask for a period.
         week();
         final List<ElasticEsql.Request> asked = rangeAnswered();
         final Map<String, Object> arguments = arguments(Map.of("time_zone", "UTC"));
@@ -522,8 +521,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void typeRolesReplacingTheSchemasPeriodRolesRunAsGivenAndTheResultSaysSoInOneLine() {
-        // Eval case 113 (2026-11-30): the call gave the schema's Connect and Disconnect open and close, so no remote
-        // session periods were made, and nothing said so.
+        // A call giving the schema's Connect and Disconnect as open and close would otherwise make no remote session
+        // periods, and nothing would say so.
         week();
         event("11:00", "Authenticate", "Connect", null, Map.of(), null);
         event("12:30", "Authenticate", "Disconnect", null, Map.of(), null);
@@ -540,8 +539,7 @@ class TestActivityTimelineAnySource {
         assertThat(result).doesNotContainKey("periods").containsEntry("period_roles_replaced", said);
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments, false)), chat(new Questions(Map.of()), model(new ArrayList<>(), "[]"))).text();
-        // Apart from the Sources list, so it isn't read as part of its last bullet (the headless round of
-        // 2026-11-30).
+        // Apart from the Sources list, so it isn't read as part of its last bullet.
         assertThat(text).contains("\n\n" + said + "\n");
         assertThat(text.substring(text.indexOf("\nSources: "), text.indexOf(said)))
                 .endsWith("\n\n").contains("\n- Events: ");
@@ -593,8 +591,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void periodsOfAFlatIndexPairedByKindAloneSayWhichFieldsWouldKeyThemAndKeyedOnesSayNothing() {
-        // Eval case 113 (2026-12-06): typeRoles copied from the refusal with no key, the on-site kind's default key
-        // naming no field of the flat index, so its periods are paired by kind alone.
+        // typeRoles copied from the refusal with no key, the on-site kind's default key naming no field of the flat
+        // index, so its periods are paired by kind alone.
         badge("08:00", "badge.enter", "HQ", "L2", "north");
         badge("09:00", "badge.leave", "HQ", "L2", "south");
         badge("10:00", "badge.enter", "Depot", "Yard", "gate-1");
@@ -640,8 +638,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void aPeriodKeyTheCodesClassificationGivesHasItsFieldsReadAgainSoTheRunsPeriodsAreKeyed() {
-        // Eval case 119 (2026-11-27): no typeRoles, the codes classified by the model as on-site periods; the key it
-        // gives (Site, Zone) names fields the first read didn't fetch, so they are read again for those codes.
+        // No typeRoles, the codes classified by the model as on-site periods; the key it gives (Site, Zone) names
+        // fields the first read didn't fetch, so they are read again for those codes.
         badge("08:00", "badge.enter", "HQ", "L2", "north");
         badge("09:00", "badge.enter", "Depot", "Yard", "gate-1");
         badge("10:00", "badge.leave", "HQ", "L2", "south");
@@ -662,8 +660,8 @@ class TestActivityTimelineAnySource {
                 .extracting(period -> period.get("key"))
                 .containsExactly("HQ, L2", "Depot, Yard");
 
-        // In the chat, the user confirming the classification in its form: the key kept with it (seen in eval case
-        // 119 on Haiku: dropped on confirming, the periods unkeyed).
+        // In the chat, the user confirming the classification in its form: the key kept with it (otherwise it is
+        // dropped on confirming, the periods unkeyed).
         final Questions questions = new Questions(Map.of("use", ActivityTimelineTool.USE_CODES));
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(Map.of("sources", List.of(Map.of("index", "Codes", "user", "user", "event_type_field",
@@ -680,8 +678,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void aFlatIndexsCategoryFieldIsFetchedSoItsSitesVisitsMergeByCategoryInCode() {
-        // Eval case 114: three listing sites visited by turns, each request of the proxy's category, in an index not
-        // built from Events.
+        // Three listing sites visited by turns, each request of the proxy's category, in an index not built from
+        // Events.
         final List<String> sites = List.of("https://homes.example.com.au/l/", "https://finder.example.net/b/",
                 "https://rentals.example.org/p/");
         for (int i = 0; i < 9; i++) {
@@ -695,7 +693,7 @@ class TestActivityTimelineAnySource {
 
         // The three sites' visits merged in code by their category; each site a theme of its own here (code alone
         // characterising), so the task is cut where its spans' themes are, a task a theme holding its site's visits
-        // (chat 202, 2026-11-30: a task over several themes ran outside the one it was placed in).
+        // (otherwise a task over several themes runs outside the one it is placed in).
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
                 .orElseThrow());
         assertThat(levels).filteredOn(row -> "2".equals(row.get("level")))
@@ -708,9 +706,9 @@ class TestActivityTimelineAnySource {
 
     @Test
     void aTaskOfSeveralThemesIsCutIntoATaskATheirPieceEachWithinIt() {
-        // Chat 202 (2026-11-30): a task grouped in code by what its spans share (here the sites' category) held
-        // spans of several themes, was placed in the theme most were in and under that theme's piece covering its
-        // start: it overran the piece, or (where none covered its start) named one days before.
+        // Otherwise a task grouped in code by what its spans share (here the sites' category) holds spans of several
+        // themes, is placed in the theme most are in and under that theme's piece covering its start: it overruns the
+        // piece, or (where none covers its start) names one days before.
         final String finder = "https://finder.example.net/";
         final String homes = "https://homes.example.com.au/";
         final String[][] visits = {
@@ -762,10 +760,9 @@ class TestActivityTimelineAnySource {
 
     @Test
     void aSpanCrossingMidnightIsCutAtItInDayRowsItsPiecesListingItsEvents() {
-        // Decided by the user 2026-11-30: with a row a day, a span crossing midnight ran past its day's bar; it is
-        // cut at midnight, as its theme is, a piece each day (its events one span in the tables). The invariants
-        // audit (2026-11-30): each piece of the theme counted the whole span's events, which its events dialog
-        // didn't list, and an event at midnight was listed in both pieces.
+        // With a row a day, a span crossing midnight would run past its day's bar; it is cut at midnight, as its theme
+        // is, a piece each day (its events one span in the tables). Otherwise each piece of the theme counts the whole
+        // span's events, which its events dialog doesn't list, and an event at midnight is listed in both pieces.
         final String finder = "https://finder.example.net/";
         final String homes = "https://homes.example.com.au/";
         final String[][] visits = {
@@ -841,8 +838,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void commandsOfAnOpenRoleAreCharacterisedSoTheirRunHasAnActivity() {
-        // Eval case 115 on Sonnet (2026-11-27): process.start classified 'open', as a process's start is, so the
-        // commands weren't actions, never sent to be characterised, and their run had no activity.
+        // Otherwise process.start is classified 'open', as a process's start is, so the commands aren't actions, are
+        // never sent to be characterised, and their run has no activity.
         final List<String> commands = List.of("Get-ADUser -Filter *", "Export-Csv C:\\Temp\\users.csv",
                 "Compress-Archive -Path C:\\Temp\\users.csv", "Copy-Item C:\\Temp\\users.zip");
         for (int i = 0; i < commands.size(); i++) {
@@ -895,8 +892,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void eachPieceOfAnActivityHasAnIdOfItsOwnAndEachChildNamesThePieceCoveringIt() {
-        // Chat 197 (2026-11-28): an activity split into pieces (at midnight, and by the idle cap) gave each piece the
-        // activity's id, so each child named the first piece and the chat's links ran across the chart.
+        // Otherwise an activity split into pieces (at midnight, and by the idle cap) gives each piece the activity's
+        // id, so each child names the first piece and the chat's links run across the chart.
         final List<String> commands = List.of("Get-ADUser -Filter *", "Export-Csv C:\\Temp\\users.csv",
                 "Compress-Archive -Path C:\\Temp\\users.csv");
         // Three before midnight, three the next day after more than the idle cap.
@@ -959,8 +956,8 @@ class TestActivityTimelineAnySource {
             assertThat(Instant.parse(piece.get("end"))).isAfterOrEqualTo(Instant.parse(run.get("start")));
         }
         assertThat(runs).extracting(row -> row.get("parent")).doesNotHaveDuplicates();
-        // Each piece and run names the labels of the events it starts and ends at, and each run's event its own,
-        // for their tooltips (the headless checks of 2026-11-29: they named only the events' kinds).
+        // Each piece and run names the labels of the events it starts and ends at, and each run's event its own, for
+        // their tooltips (not only the events' kinds).
         final List<String> labels = csv(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE).orElseThrow())
                 .stream().map(TestActivityTimelineAnySource::detail).toList();
         assertThat(Stream.concat(pieces.stream(), runs.stream()).toList()).allSatisfy(row -> {
@@ -975,7 +972,7 @@ class TestActivityTimelineAnySource {
 
     @Test
     void aFlatIndexsCommandLineFieldIsFetchedAsItsEventsTextSoTheyRunAsCommands() {
-        // Eval case 115: a shell session's commands, their command lines in a field of their own, no text field.
+        // A shell session's commands, their command lines in a field of their own, no text field.
         final List<String> commands = List.of("Get-ADUser -Filter *", "Export-Csv C:\\Temp\\users.csv",
                 "Compress-Archive -Path C:\\Temp\\users.csv", "Copy-Item C:\\Temp\\users.zip");
         for (int i = 0; i < commands.size(); i++) {
@@ -1406,8 +1403,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void anUnmappedEventTypeSaysHowManyEventsAreUnclassifiedWithoutIt() {
-        // Eval case 113 on Sonnet (2026-11-27): the user, host and object given as the hint said, the event type
-        // passed over, and most events unclassified with no periods.
+        // Otherwise, with the user, host and object given as the hint says and the event type passed over, most events
+        // are unclassified with no periods and nothing says why.
         for (int i = 0; i < 4; i++) {
             final Map<String, Object> doc = new LinkedHashMap<>();
             doc.put("EventTime", at("09:0" + i));
@@ -1429,8 +1426,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void aSourceWithNoObjectOrTitleFieldSaysSoWithItsLikelyFieldsWhenCharacterising() {
-        // Eval case 114 on Haiku (2026-11-28): only the user's field given, so no thematic span or theme formed of
-        // the sites visited, and the result didn't say why.
+        // Otherwise, with only the user's field given, no thematic span or theme is formed of the sites visited, and
+        // the result doesn't say why.
         for (int i = 0; i < 4; i++) {
             final Map<String, Object> doc = new LinkedHashMap<>();
             doc.put("EventTime", at("09:0" + i));
@@ -1485,16 +1482,16 @@ class TestActivityTimelineAnySource {
                 arguments(Map.of("view", "levels")), false)), chat(questions, model(new ArrayList<>(), "[]")))
                 .text();
 
-        // As in eval case 116, the model told the noise is still in has the way to leave it out.
+        // The model told the noise is still in has the way to leave it out.
         assertThat(text).contains("Looks like noise, not left out (" + TimelineResult.DECLINED_NOISE + "):")
                 .doesNotContain("Left out as noise");
         assertThat(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE).orElseThrow())
                 .contains("telemetry.example.net");
     }
 
-    /// The headless round of 2026-11-30 (tzutc, t5 22:37Z-06:46Z): a task in no theme crossing midnight in day rows
-    /// stayed one row and held both days' pieces of its activities. It is cut there as a theme's piece is, each
-    /// part holding its events in its time and the activities' pieces of its day; one continuous lane cuts nowhere.
+    /// A task in no theme crossing midnight in day rows would otherwise stay one row and hold both days' pieces of its
+    /// activities. It is cut there as a theme's piece is, each part holding its events in its time and the activities'
+    /// pieces of its day; one continuous lane cuts nowhere.
     @Test
     void aTaskInNoThemeOverMidnightInDayRowsIsAPartADayEachHoldingItsDaysActivities() {
         final long midnight = Instant.parse("2026-11-11T00:00:00Z").toEpochMilli();
@@ -1554,8 +1551,7 @@ class TestActivityTimelineAnySource {
         final List<Map<String, String>> merged = levels.stream()
                 .filter(row -> "2".equals(row.get("level")))
                 .toList();
-        // Labelled by what was done and what they share, as a span is (chat 197, 2026-11-29: not the shared value
-        // alone).
+        // Labelled by what was done and what they share, as a span is (not the shared value alone).
         assertThat(merged).extracting(row -> row.get("bar_label")).contains("View example.com (2 events)",
                 "View example.org (2 events)");
         // Their activity, which the model didn't name, labelled by them: the most events first.
@@ -1565,7 +1561,7 @@ class TestActivityTimelineAnySource {
                 .allSatisfy(label -> assertThat(label).contains("View example.com").doesNotContain("https://"));
         assertThat(merged).allSatisfy(row -> assertThat(row.get("how")).startsWith("code: sharing "));
         // What was done in each row of every level, as its events' labels lead with it, for the chart's "By action"
-        // colours (decided by the user 2026-11-29).
+        // colours.
         assertThat(merged).extracting(row -> row.get(TimelineTables.ACTION)).containsOnly("View");
         assertThat(levels).extracting(row -> row.get(TimelineTables.ACTION)).contains("View", "Send", "Execute")
                 .doesNotContainNull().allSatisfy(action -> assertThat(action).isNotBlank());
@@ -1611,9 +1607,8 @@ class TestActivityTimelineAnySource {
                     .orElseThrow();
             final String last = members.stream().map(event -> event.get("time")).max(String::compareTo)
                     .orElseThrow();
-            // The event each starts and ends at, its ref's (an activity span ends at the event after its own, e.g.
-            // a lock: the headless checks of 2026-11-29 found its end named by its own last event), else its own
-            // first and last.
+            // The event each starts and ends at, its ref's (an activity span ends at the event after its own, e.g. a
+            // lock, not at its own last event), else its own first and last.
             assertThat(row.get("start_detail")).isIn(edgeLabels(events, members, row.get("start_ref"), first));
             assertThat(row.get("end_detail")).isIn(edgeLabels(events, members, row.get("end_ref"), last));
         }
@@ -1623,8 +1618,8 @@ class TestActivityTimelineAnySource {
         // The site visits' are their addresses.
         assertThat(finest).extracting(row -> row.get("start_detail")).anySatisfy(detail -> assertThat(detail)
                 .contains("example."));
-        // A merged span's are its first and last events' labels too, and an activity's those of the events it
-        // starts and ends at (the headless checks of 2026-11-29: their bars' ends named only the events' kinds).
+        // A merged span's are its first and last events' labels too, and an activity's those of the events it starts
+        // and ends at (not only the events' kinds).
         for (final Map<String, String> row : merged) {
             final List<Map<String, String>> members = events.stream()
                     .filter(event -> row.get("id").equals(event.get("task")))
@@ -2096,7 +2091,7 @@ class TestActivityTimelineAnySource {
         assertThat(source).containsEntry("user_field", "UserId")
                 .containsEntry("user_field_from", "the AGENTS doc's ## Fields (/Indexes)")
                 .containsEntry("classified_by", Map.of("index fields", 11L));
-        // The index holds each event's type, so no XML is read for it (decided 2026-11-25: XML only where unmapped).
+        // The index holds each event's type, so no XML is read for it (XML only where unmapped).
         assertThat((Map<String, Object>) result.get("events_xml")).containsEntry("with_ids", 0L)
                 .containsEntry("read", 0L).doesNotContainKey("paths_read");
         Mockito.verifyNoInteractions(eventXml);
@@ -2138,8 +2133,8 @@ class TestActivityTimelineAnySource {
         final Map<String, Object> arguments = arguments(Map.of("sources", List.of(Map.of("index", "Codes", "user",
                 "user"))));
 
-        // A message sent instead of confirming the codes ends the call, nothing kept (seen in chat 197 for the
-        // timeline's classify form).
+        // A message sent instead of confirming the codes ends the call, nothing kept (as for the timeline's classify
+        // form).
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments,
                 false)), chat(FormAnswers.sendingInstead("A-102 is a logoff"), model)).text())
                 .contains("The user sent a message instead of answering 'Use this classification of the event "
@@ -2173,8 +2168,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void aCodeClassifiedAsAFocusMakesFocusSessionsAndIsNeverPartOfAnInferredPair() {
-        // Eval case 77 with no roles: a window's focus and its loss alternate by the window, but the focus is the
-        // focus sessions', so no pair is inferred from it and the sessions are by the application.
+        // With no roles: a window's focus and its loss alternate by the window, but the focus is the focus sessions',
+        // so no pair is inferred from it and the sessions are by the application.
         final String[][] windows = {{"09:00", "09:20", "WINWORD.EXE"}, {"09:30", "09:50", "chrome.exe"},
                 {"10:00", "10:20", "WINWORD.EXE"}, {"10:30", "10:50", "EXCEL.EXE"}};
         for (final String[] window : windows) {
@@ -2312,8 +2307,7 @@ class TestActivityTimelineAnySource {
                                   + "domain or as an email in 'Codes', and the user says so, give logon_forms "
                                   + "[strip_domain]");
         assertThat(scripted()).isEmpty();
-        // Saved as left out, so a redraw naming the call's two sources is of this run (the headless round of
-        // 2026-11-30).
+        // Saved as left out, so a redraw naming the call's two sources is of this run.
         final TimelineSnapshot saved = JsonUtil.readValue(files.content(FOLDER + TimelineSnapshot.FILE)
                 .orElseThrow(), TimelineSnapshot.class);
         assertThat(saved.sources()).containsExactly("Events");
@@ -2407,8 +2401,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void pastAWeekTheLevelsChartHasARowAWeekNamedByItsMonday() {
-        // Chat 199: 30 days drew no chart, a row a day past the most rows a chart has (decided by the user
-        // 2026-11-29: a row a day up to 7 days, past that a row a week).
+        // A row a day up to 7 days, past that a row a week: otherwise 30 days draws no chart, a row a day past the most
+        // rows a chart has.
         week();
 
         final Map<String, Object> result = json(mcp(), arguments(Map.of("view", "both", "time_from", "2026-11-01",
@@ -2503,9 +2497,9 @@ class TestActivityTimelineAnySource {
 
     @Test
     void theOldViewAndLanesNamesGiveWhatTheNewOnesDo() {
-        // Renamed by the user 2026-11-29 (the tiers are themes, tasks, activities and events): a skill or chat still
-        // naming the old values gets the same timeline, and no value changed what it names (activities is still the
-        // levels view; actions and detail the spans view).
+        // Renamed (the tiers are themes, tasks, activities and events): a skill or chat still naming the old values
+        // gets the same timeline, and no value changed what it names (activities is still the levels view; actions and
+        // detail the spans view).
         week();
 
         final Map<String, Object> renamed = json(mcp(), arguments(Map.of("view", "levels", "lanes", "theme")));
@@ -2552,8 +2546,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void lanesCombinedDrawTheActivitiesInOneContinuousLaneToo() {
-        // Chat 197 (2026-11-29): "a continuous timeline with a single lane" gave lanes combined, which the
-        // activities' chart ignored, drawing it by day still.
+        // Otherwise "a continuous timeline with a single lane" gives lanes combined, which the activities' chart
+        // ignores, drawing it by day still.
         week();
 
         final Map<String, Object> json = json(mcp(), arguments(Map.of("view", "both", "lanes", "combined")));
@@ -2570,8 +2564,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void aThemeCrossingMidnightIsOneBarWhereTheLanesAreOneContinuousLane() {
-        // Cut at midnight in day lanes, a theme crossing it was two bars side by side in one continuous lane
-        // (decided by the user 2026-11-29: lanes combined are uncut; week rows are cut at Monday's midnight only).
+        // Cut at midnight in day lanes, a theme crossing it would be two bars side by side in one continuous lane
+        // (lanes combined are uncut; week rows are cut at Monday's midnight only).
         final List<String> commands = List.of("Get-ADUser -Filter *", "Export-Csv C:\\Temp\\users.csv",
                 "Compress-Archive -Path C:\\Temp\\users.csv", "Copy-Item C:\\Temp\\users.zip");
         // Two before midnight (UTC, a Tuesday's), two after it.
@@ -2702,8 +2696,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void theUsersSourcesAnswerIsReusedForTheSamePersonsLaterCallInTheChatWithNoFormAsked() {
-        // Chat 202: the first call (nothing of qquigley's in its period) asked which sources, the user chose all;
-        // the second, with a period, asked the same form again.
+        // Otherwise the first call (nothing of the person's in its period) asks which sources, the user chooses all,
+        // and the second, with a period, asks the same form again.
         week();
         final Questions questions = new Questions(Map.of("sources", TimelineSourceChoice.ALL));
         final ToolCallContext chat = chat(questions, ModelSideCalls.NONE);
@@ -2741,8 +2735,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void theCallThatAskedMadeAgainOnceItsFormsAreAnsweredSaysTheUserChoseThemNotEarlier() {
-        // A chat makes the call again after each of its forms is answered (case 117: its effort form after the
-        // sources forms), giving it its own answers: its result says how they were chosen as before.
+        // A chat makes the call again after each of its forms is answered (e.g. its effort form after the sources
+        // forms), giving it its own answers: its result says how they were chosen as before.
         week();
         final Questions questions = new Questions(Map.of("sources", TimelineSourceChoice.ALL));
         final ToolCallContext chat = chat(questions, ModelSideCalls.NONE);
@@ -2830,8 +2824,8 @@ class TestActivityTimelineAnySource {
 
     @Test
     void withNoPeriodGivenTheSupportedIndexesAreCheckedForDocumentsAtAnyTime() {
-        // Chat 197: with the default 7 days, the indexes holding the person's older events were left out as
-        // empty before any period was chosen (the user, 2026-11-28).
+        // Otherwise, with the default 7 days, the indexes holding the person's older events are left out as empty
+        // before any period is chosen.
         week();
         final Map<String, Object> arguments = arguments(Map.of());
         arguments.remove("sources");
@@ -2845,8 +2839,7 @@ class TestActivityTimelineAnySource {
 
     @Test
     void aSupportedIndexWhoseIndicesAreAllWithinAnothersIsReadOnceInTheWiderOne() {
-        // e.g. an Exchange Online doc and a combined Email doc whose pattern covers Exchange's index (the user,
-        // 2026-11-28).
+        // e.g. an Exchange Online doc and a combined Email doc whose pattern covers Exchange's index.
         week();
         final ElasticIndexResolver resolver = Mockito.mock(ElasticIndexResolver.class);
         Mockito.when(resolver.resolve(EVENTS)).thenReturn(ElasticIndexResolver.Resolved.of("c1",
@@ -2885,7 +2878,7 @@ class TestActivityTimelineAnySource {
 
     @Test
     void aSourceThatCantBeReadIsLeftOutWithItsReasonAndTheOthersAreRead() {
-        // Chat 195: one cluster without its credentials failed the whole timeline.
+        // One cluster without its credentials must not fail the whole timeline.
         week();
         streams.refuse(CODES, "missing authentication credentials for REST request [/]");
         final Map<String, Object> arguments = arguments(Map.of());
@@ -3176,12 +3169,12 @@ class TestActivityTimelineAnySource {
                 assertThat(range).containsEntry("source", "Events").containsEntry("events", 11L)
                         .containsEntry("first", "2026-11-10T08:55:00.000Z")
                         .containsEntry("last", "2026-11-10T10:30:00.000Z"));
-        // The windows of their activity up to their last event (chat 201), in the call's zone, each exactly its days.
+        // The windows of their activity up to their last event, in the call's zone, each exactly its days.
         assertThat((List<Map<String, Object>>) result.get("up_to_last_event")).containsExactly(
                 Map.of("days", 7L, "time_from", "2026-11-04", "time_to", "2026-11-10"),
                 Map.of("days", 30L, "time_from", "2026-10-12", "time_to", "2026-11-10"),
                 Map.of("days", 90L, "time_from", "2026-08-13", "time_to", "2026-11-10"));
-        // The period's events counted first (decided 2026-11-25), then one aggregate on the user's events at any time.
+        // The period's events counted first, then one aggregate on the user's events at any time.
         assertThat(asked).hasSize(2);
         assertThat(asked.getFirst().timeRange()).isNotNull();
         assertThat(asked.getLast()).satisfies(request -> {
@@ -3211,7 +3204,7 @@ class TestActivityTimelineAnySource {
     // A morning: a logon, web views, a mail sent, a lock and an unlock, a process run; the XML holds the user as
     // the source wrote it and its own (wrong) times.
     // ------------------------------------------------------------------------------------------------
-    // Reading (decided 2026-11-25): roles by type, each event's own pipeline's fields, XML only where unmapped
+    // Reading: roles by type, each event's own pipeline's fields, XML only where unmapped
 
     @Test
     void aTypeTheCatalogueOfItsStreamsTranslationGivesARoleNeedsNoClassifyingAndNoXml() {
@@ -3275,7 +3268,7 @@ class TestActivityTimelineAnySource {
         assertThat((Map<String, Object>) source.get("roles_from")).containsOnlyKeys(TypeRoleLookup.FROM_SCHEMA);
         assertThat((List<Map<String, Object>>) ((Map<String, Object>) result.get("events_xml")).get("paths_read"))
                 .singleElement().satisfies(paths -> assertThat(paths).containsEntry("paths",
-                        // Not TypeId: the AGENTS doc's TypeId field holds it (chat 197: named though indexed).
+                        // Not TypeId: the AGENTS doc's TypeId field holds it (named though indexed).
                         List.of("EventDetail/* (the element)", "EventDetail/*/Action")).containsEntry("events", 2L));
         assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE).orElseThrow())
                 .contains(",Execute/Terminate notepad.exe (2 events),proc-start to proc-end,");
@@ -3370,7 +3363,7 @@ class TestActivityTimelineAnySource {
                 .containsEntry("past_the_cap", 0L).doesNotContainKey("narrow_the_period");
         // Each event its own type, from its own XML: the code's two event types both seen.
         assertThat(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE).orElseThrow())
-                // Each with its account (chat 197, 2026-11-29: for the table of a bar's events).
+                // Each with its account (for the table of a bar's events).
                 .contains(",action,process execute,ws-09,pat,notepad.exe,,,Execute notepad.exe,9,1,audit,Events XML")
                 .contains(",action,view,ws-09,pat,,,doc1.txt,View doc1.txt,9,2,audit,Events XML");
     }

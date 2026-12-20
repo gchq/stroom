@@ -159,9 +159,9 @@ public final class IpAddresses {
         return true;
     }
 
-    /// An address with a port, as a field may hold one where an element takes the address alone (eval case 136,
-    /// 2026-12-01: `203.0.113.10:443` refused by the schema's IP pattern): an IPv4 address, an IPv6 address in
-    /// brackets, or a host name, then `:` and a port of 0 to 65535.
+    /// An address with a port, as a field may hold one where an element takes the address alone (e.g.
+    /// `203.0.113.10:443`, refused by the schema's IP pattern): an IPv4 address, an IPv6 address in brackets, or a host
+    /// name, then `:` and a port of 0 to 65535.
     ///
     /// @param text A text.
     /// @return Its address and port, or null if it is not one.

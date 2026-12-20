@@ -197,10 +197,10 @@ final class TimelineSessions {
     // ------------------------------------------------------------------------------------------------
     // Data quality across sources
 
-    // A source with no events on a host for far longer than it usually goes there (ten of its own usual gaps: the
-    // 90th percentile of its gaps on the host, and at least the cap) while other sources show the user active there
-    // (outside the host's idle periods): likely dropped events, not idleness (decided by the user 2026-11-27: any
-    // source that usually reports from the host, not only one recording focus).
+    // A source with no events on a host for far longer than it usually goes there (ten of its own usual gaps: the 90th
+    // percentile of its gaps on the host, and at least the cap) while other sources show the user active there (outside
+    // the host's idle periods): likely dropped events, not idleness (any source that usually reports from the host, not
+    // only one recording focus).
     private static List<Silence> sourceSilence(final Map<String, List<Event>> byHost,
                                                final Options options,
                                                final Flags flags) {
@@ -282,10 +282,10 @@ final class TimelineSessions {
                 during.stream().map(Event::ref).limit(Silence.EVIDENCE).toList(), usualGap);
     }
 
-    /// The 90th percentile of a source's gaps between its events on a host, each less the host's idle time within
-    /// it: how long it usually goes there without reporting, its ordinary pauses (a break between browsing blocks)
-    /// included, so only a silence well past them is one (decided by the user 2026-11-27, not the middle gap, which
-    /// flagged a bursty source's every pause).
+    /// The 90th percentile of a source's gaps between its events on a host, each less the host's idle time within it:
+    /// how long it usually goes there without reporting, its ordinary pauses (a break between browsing blocks)
+    /// included, so only a silence well past them is one (not the middle gap, which flags a bursty source's every
+    /// pause).
     ///
     /// @param times Its activity events' times on the host, in order.
     /// @param idle  The host's idle periods.
@@ -501,8 +501,8 @@ final class TimelineSessions {
             return name().toLowerCase(Locale.ROOT);
         }
 
-        /// @return True if it implies the user is active (decided with the user 2026-11-26): a focus, an action, an
-        /// open or a close; an idle start or end is attention's, a period's start or end implies nothing.
+        /// @return True if it implies the user is active: a focus, an action, an open or a close; an idle start or end
+        /// is attention's, a period's start or end implies nothing.
         boolean impliesActivity() {
             return this == FOCUS || this == ACTION || this == OPEN || this == CLOSE;
         }
@@ -1103,9 +1103,9 @@ final class TimelineSessions {
         private void action(final Event event) {
             leaveIdle(event);
             active = true;
-            // Only a focus starts a session: an action's application (a call's process field, which may hold a
-            // source's name) isn't the window in front, so an action outside a session is left to the activity
-            // periods (eval case 78: a user seen only in web proxy events got sessions of 'proxy').
+            // Only a focus starts a session: an action's application (a call's process field, which may hold a source's
+            // name) isn't the window in front, so an action outside a session is left to the activity periods
+            // (otherwise a user seen only in web proxy events gets sessions of 'proxy').
             if (current != null) {
                 final By by = event.process() != null && event.process().equalsIgnoreCase(current.process)
                         ? By.PROCESS

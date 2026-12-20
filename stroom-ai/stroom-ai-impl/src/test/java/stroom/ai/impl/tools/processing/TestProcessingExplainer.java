@@ -211,7 +211,7 @@ class TestProcessingExplainer {
 
     @Test
     void whatTheUserMayNotSeeIsSaidNotLeftOut() {
-        // Asked for by the user: check what can be seen, mark the rest.
+        // Check what can be seen, mark the rest.
         facts.lacking.add("Manage Jobs");
         facts.lacking.add("Manage Nodes");
         facts.pipelineFilters.put("p1", List.of(filter(1, 10).build()));

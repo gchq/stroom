@@ -210,7 +210,7 @@ public class ExtractionActions {
                     .build());
             final DocRef pipeline = new DocRef(PipelineDoc.TYPE, pipelineNode.getUuid(), name);
             // Tagged as an extraction pipeline, as the dashboard, view and index pipeline pickers list only those
-            // (seen in testing: a column's new extraction pipeline didn't show in the table's settings).
+            // (otherwise a column's new extraction pipeline doesn't show in the table's settings).
             explorerService.addTags(List.of(pipeline), StandardExplorerTags.asTagNameSet(
                     StandardExplorerTags.EXTRACTION));
             return new Written(pipeline, xsltRef, tableChanges(plan, pipeline));

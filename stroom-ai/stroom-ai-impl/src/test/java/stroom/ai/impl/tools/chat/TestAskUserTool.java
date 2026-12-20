@@ -70,9 +70,8 @@ class TestAskUserTool {
                 Mockito.eq("A few decisions before I save the translation"), form.capture());
         @SuppressWarnings("unchecked") final Map<String, Map<String, Object>> properties =
                 (Map<String, Map<String, Object>>) form.getValue().get("properties");
-        // Options the user may add to end in another answer, which shows a box for it (decided by the user
-        // 2026-12-18, from chat 243: never a box standing alone under the options); ones they can't are the only
-        // answers allowed.
+        // Options the user may add to end in another answer, which shows a box for it (never a box standing alone under
+        // the options); ones they can't are the only answers allowed.
         assertThat(properties.get("q1"))
                 .containsEntry("title", "Tweet action")
                 .containsEntry("oneOf", List.of(
@@ -259,7 +258,7 @@ class TestAskUserTool {
 
     @Test
     void eachQuestionsLabelIsItsTabAndTheQuestionIsAskedUnderIt() {
-        // Chat 232: the ECS index plan's questions, up to 200 characters, were their own tabs' labels, cut short.
+        // Questions of up to 200 characters (an ECS index plan's) must not be their own tabs' labels, cut short.
         final List<AskUserTool.Question> questions = AskUserTool.questions(ARGUMENTS);
 
         @SuppressWarnings("unchecked") final Map<String, Map<String, Object>> properties =
@@ -274,7 +273,7 @@ class TestAskUserTool {
 
     @Test
     void aBoxForTheUsersOwnWordsHasAPlaceholder() {
-        // Decided by the user 2026-12-18: a placeholder on every text box, what it is for where there is no example.
+        // A placeholder on every text box, what it is for where there is no example.
         final List<AskUserTool.Question> questions = AskUserTool.questions("""
                 {"questions": [{"label": "Free", "question": "Anything else?"},
                   {"label": "Own", "question": "Which?", "options": ["a", "b"]},
@@ -283,7 +282,7 @@ class TestAskUserTool {
         @SuppressWarnings("unchecked") final Map<String, Map<String, Object>> properties =
                 (Map<String, Map<String, Object>>) AskUserTool.form(questions).get("properties");
         assertThat(properties.get("q1")).containsEntry("x-stroom-placeholder", "Your answer");
-        // Never "Your own answer", which says nothing of what the answer is for (chat 243).
+        // Never "Your own answer", which says nothing of what the answer is for.
         assertThat(properties.get("q2")).doesNotContainKey("x-stroom-placeholder");
         assertThat(properties.get("q2_typed")).containsEntry("x-stroom-placeholder", "Another own");
         assertThat(properties.get("q3")).doesNotContainKey("x-stroom-placeholder");
@@ -297,8 +296,8 @@ class TestAskUserTool {
 
     @Test
     void aQuestionsOwnPlaceholderIsItsBoxsExampleBeforeWhatItIsFor() {
-        // Agreed with the user 2026-12-18, from chat 243: ask_user is where the model writes the form, so its
-        // question may give the box's example, e.g. a valid index name, never "Your own answer".
+        // ask_user is where the model writes the form, so its question may give the box's example, e.g. a valid index
+        // name, never "Your own answer".
         final List<AskUserTool.Question> questions = AskUserTool.questions("""
                 {"questions": [{"label": "Index name", "question": "Which index name?",
                   "options": ["azure-audit-v1.0 (as drafted)", "stroom-ecs-azure-audit-v1"],
@@ -380,9 +379,9 @@ class TestAskUserTool {
 
     @Test
     void whileATablesReviewedCallIsStillToMakeNothingIsAskedAndTheCallIsNamed() {
-        // Seen in chat 238: record_source_types gave its table to review (needs_review), whose reviewed call's form
-        // asks the user which source types go in the group; the agent asked them itself first, with buttons, and
-        // the form asked again. Decided by the user 2026-12-17: refused, no form shown.
+        // record_source_types gives its table to review (needs_review), whose reviewed call's form asks the user which
+        // source types go in the group; the agent asking them itself first, with buttons, would have the form ask
+        // again, so that is refused, no form shown.
         Mockito.when(elicitations.reviewedCallPending(CHAT_ID)).thenReturn(Optional.of(
                 new McpElicitations.ReviewedCall("record_source_types", "5f2c9a1b7d3e")));
 

@@ -444,7 +444,7 @@ class TestAskStroomAIService {
         service().editMessage(new EditAiMessageRequest(chat, null, 1, null, null));
 
         // Asked again, the question is deleted and stored afresh, with a new id, as an edited one is: the chat must
-        // replace its element rather than keep it (seen: kept, it showed twice, and its Edit named a deleted id).
+        // replace its element rather than keep it (kept, it would show twice, and its Edit name a deleted id).
         Mockito.verify(aiService).deleteMessage(1);
         Mockito.verify(aiService).storeMessage(1, AiMessageType.USER_MESSAGE, null, "q1");
     }
@@ -545,7 +545,7 @@ class TestAskStroomAIService {
 
     @Test
     void testAskStroomAi_aMessageWhileAToolWaitsForAFormPutsTheFormAside() {
-        // Seen: a message sent while a form waited did nothing until the form was answered or expired.
+        // A message sent while a form waits must not wait for the form to be answered or expire.
         final AiChatRun waitingForForm = new AiChatRun(5, 1, AiChatRunStatus.WAITING_FOR_USER,
                 AiChatRunStopReason.NEEDS_INPUT, 0L, null, false, null);
         Mockito.when(runDao.getActive(1)).thenReturn(Optional.of(waitingForForm));
@@ -871,7 +871,7 @@ class TestAskStroomAIService {
         service().editMessage(new EditAiMessageRequest(chat, null, 1, null, null));
 
         // Asked again, the question is deleted and stored afresh, with a new id, as an edited one is: the chat must
-        // replace its element rather than keep it (seen: kept, it showed twice, and its Edit named a deleted id).
+        // replace its element rather than keep it (kept, it would show twice, and its Edit name a deleted id).
         Mockito.verify(aiService).deleteMessage(1);
         Mockito.verify(aiService).storeMessage(1, AiMessageType.USER_MESSAGE, null, "q1");
     }
@@ -1226,9 +1226,9 @@ class TestAskStroomAIService {
 
     @Test
     void testAMessageSentAsTheRunStopsForQuestionsIsTheirAnswer() {
-        // Seen in testing: typed just after a form was shown, while the run that showed it was still stopping, the
-        // message was queued for a run that would never read it, the form was left unanswered, and the chat waited
-        // for ever. Running when the message arrived; stopped for the questions once it had been stored.
+        // Typed just after a form was shown, while the run that showed it was still stopping, the message was queued
+        // for a run that would never read it, the form was left unanswered, and the chat waited for ever. Running when
+        // the message arrived; stopped for the questions once it had been stored.
         final AiChatRun running = new AiChatRun(5, 1, AiChatRunStatus.RUNNING, null, 0L, null, false, null);
         final AiChatRun waiting = new AiChatRun(5, 1, AiChatRunStatus.WAITING_FOR_USER,
                 AiChatRunStopReason.NEEDS_ANSWERS, 0L, null, false, null);
@@ -1420,9 +1420,9 @@ class TestAskStroomAIService {
 
     @Test
     void testPollMessages_aRunSeenWaitingForTheUserComesWithWhatItAsked() {
-        // Seen: a form asked while a poll was being answered was never shown. The poll read the messages before
-        // the form was stored, and the run once it was waiting for the user, so the client stopped polling.
-        // Here the run asks between the poll's two reads, whichever comes first.
+        // A form asked while a poll was being answered was never shown. The poll read the messages before the form was
+        // stored, and the run once it was waiting for the user, so the client stopped polling. Here the run asks
+        // between the poll's two reads, whichever comes first.
         final AiChatMessage form = message(8, AiMessageType.ELICITATION, "{\"status\":\"PENDING\"}");
         final AiChatRun running = new AiChatRun(5, 1, AiChatRunStatus.RUNNING, null, 0L, null, false, null);
         final AiChatRun waiting = new AiChatRun(5, 1, AiChatRunStatus.WAITING_FOR_USER,
@@ -1463,7 +1463,7 @@ class TestAskStroomAIService {
 
     @Test
     void testPollMessages_aFailureToMarkTheChatReadDoesNotFailThePoll() {
-        // Seen: a poll's update of the chat rolled back in a deadlock, and the poll failed. The chat is marked read
+        // A poll's update of the chat can roll back in a deadlock; the poll must not fail. The chat is marked read
         // again on the next poll.
         Mockito.when(runDao.getLatestShown(1)).thenReturn(Optional.empty());
         Mockito.when(aiService.getAttachmentsByChatId(1)).thenReturn(List.of());
@@ -1589,7 +1589,8 @@ class TestAskStroomAIService {
 
     @Test
     void testAskStroomAi_oneStopWhileAQuestionWaitsForAnIdleCompactionStopsBothAndTheQuestionIsNotSent() {
-        // Seen: the Stop stopped only the compaction, and the question then started at once, needing a second Stop.
+        // The Stop must stop the question too, not only the compaction, or the question starts at once and needs a
+        // second Stop.
         final AiChatRun idle = new AiChatRun(7, 1, AiChatRunStatus.RUNNING, null, 0L, null, false, null);
         // The Stop is recorded (on whichever node it was pressed) while the compaction winds down.
         final AiChatRun stopping = new AiChatRun(7, 1, AiChatRunStatus.STOPPING, AiChatRunStopReason.USER, 0L, null,
@@ -1706,8 +1707,7 @@ class TestAskStroomAIService {
 
     @Test
     void testAskStroomAi_anIdleCompactionStartingBetweenTheWaitAndTheSteerIsWaitedFor() {
-        // Seen in review: the question was stored as a steer of the idle compaction, which never reads steers, so
-        // it was lost.
+        // The question was stored as a steer of the idle compaction, which never reads steers, so it was lost.
         final AiChatRun idle = new AiChatRun(7, 1, AiChatRunStatus.RUNNING, null, 0L, null, false, null);
         final AiChatRun done = new AiChatRun(7, 1, AiChatRunStatus.DONE, null, 0L, 1L, false, null);
         // None when first waited for; there when the steer looks, and when waited for again; then gone.
@@ -1747,8 +1747,7 @@ class TestAskStroomAIService {
 
     @Test
     void testAskStroomAi_anIdleCompactionStartingBetweenTheSteerAndTheStartIsWaitedFor() {
-        // Seen in review: the steer found no run, then the job's idle compaction started, so the question's start
-        // failed as busy.
+        // The steer found no run, then the job's idle compaction started, so the question's start failed as busy.
         final AiChatRun idle = new AiChatRun(7, 1, AiChatRunStatus.RUNNING, null, 0L, null, false, null);
         final AiChatRun done = new AiChatRun(7, 1, AiChatRunStatus.DONE, null, 0L, 1L, false, null);
         Mockito.when(runDao.getActive(1)).thenReturn(Optional.empty());

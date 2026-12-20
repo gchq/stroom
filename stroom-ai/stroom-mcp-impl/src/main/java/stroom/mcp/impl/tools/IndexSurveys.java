@@ -125,13 +125,13 @@ class IndexSurveys {
     /// StreamId and EventId; past [#SURVEY_FIELDS] fields, the rest are listed as not surveyed.
     ///
     /// The sample is not sorted: Stroom sorts a table itself, so a sorted search reads every document in the index,
-    /// while an unsorted one stops at maxDocuments (seen: the newest 100 documents of a large Elasticsearch index,
-    /// sorted on its time field, took searches of a minute each, and the survey three minutes). It is read from the
+    /// while an unsorted one stops at maxDocuments (e.g. the newest 100 documents of a large Elasticsearch index,
+    /// sorted on its time field, can take searches of a minute each, and the survey three minutes). It is read from the
     /// last [#RECENT_DAYS] days when there are documents that recent, so it shows what the index is written with now.
     ///
     /// An unsorted search stops early only once it has its rows, and Stroom drops every hit whose StreamId isn't a
     /// stream the user may read: an index holding fewer readable documents than asked for is read to its end
-    /// (seen: 38 s for any 100 documents of an Elasticsearch index written mostly from outside Stroom). The
+    /// (e.g. 38 s for any 100 documents of an Elasticsearch index written mostly from outside Stroom). The
     /// sample's searches wait [#SAMPLE_WAIT] in all, and the sample is then what they had found, said to be
     /// partial.
     ///
@@ -325,7 +325,7 @@ class IndexSurveys {
                 recent = (boolean) attempt[0];
             }
             // Any documents found, or Stroom still looking for some when the wait ran out: a term would find none
-            // it hasn't (seen: a dev Stroom whose streams were deleted in a migration, its indices kept).
+            // it hasn't (e.g. a dev Stroom whose streams were deleted in a migration, its indices kept).
             if (first.rows().size() >= maxDocuments
                 || (!(boolean) attempt[0] && (!first.rows().isEmpty() || !found.complete()))) {
                 break;
@@ -374,7 +374,7 @@ class IndexSurveys {
     }
 
     // Stroom checks every hit's stream, Lucene's as Elasticsearch's (ExtractionDecorator, shared by both): a
-    // document whose stream is gone (seen: a dev Stroom whose streams were deleted in a migration) or unreadable
+    // document whose stream is gone (e.g. a dev Stroom whose streams were deleted in a migration) or unreadable
     // never comes back.
     private static String note(final String type, final int total, final boolean cutShort, final int maxDocuments) {
         if (total == 0) {

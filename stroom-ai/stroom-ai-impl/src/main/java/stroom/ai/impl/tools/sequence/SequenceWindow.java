@@ -58,7 +58,7 @@ final class SequenceWindow {
 
     /// @param options The choices.
     /// @return The form: a choice of the windows, the first its default, the last another interval, which shows a box
-    /// for the user's own (decided by the user 2026-12-18: never a box standing alone under the options).
+    /// for the user's own (never a box standing alone under the options).
     static Map<String, Object> maxspanForm(final Map<String, Duration> options) {
         final Map<String, Object> field = new LinkedHashMap<>();
         field.put("type", "string");

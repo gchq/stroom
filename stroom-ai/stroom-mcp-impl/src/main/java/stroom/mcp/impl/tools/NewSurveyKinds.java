@@ -45,8 +45,8 @@ import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicLong;
 
 /// The kinds of event a survey found since its build's catalogue was confirmed that nothing in the catalogue
-/// recognises (decided by the user 2026-12-07): a confirmed catalogue reopens for those alone. A new kind that an event
-/// type or a drop rule takes, or that the catch-all was confirmed for, leaves it confirmed.
+/// recognises: a confirmed catalogue reopens for those alone. A new kind that an event type or a drop rule takes, or
+/// that the catch-all was confirmed for, leaves it confirmed.
 ///
 /// Judged with no stream read: each new kind's records are the survey's own examples of it (kept with its shape, as
 /// whole as the survey keeps them), read as the catalogue reads its records (the reading its calls were given, else the
@@ -184,7 +184,7 @@ final class NewSurveyKinds {
 
     // Whether the catalogue recognises a kind's examples: read, each is taken by an event type or a drop rule, or is
     // of a kind the catch-all was confirmed for (by kind value: another combination of a confirmed kind's fields is
-    // that kind, decided by the user 2026-12-14).
+    // that kind).
     private static boolean recognised(final Catalogue catalogue,
                                       final List<String> texts,
                                       final Read read,
@@ -211,7 +211,7 @@ final class NewSurveyKinds {
 
     /// The texts the draft reads the records' form from: the first example of each shape, known kinds' too (a few
     /// lines of one kind may not show it), of at most [#MOST_DRAFT_SHAPES] shapes, the most recorded first (then by
-    /// signature), so the draft's cost is bounded however many shapes the survey found (seen: some 15,500).
+    /// signature), so the draft's cost is bounded however many shapes the survey found (some 15,500, say).
     ///
     /// @param states The build's survey states.
     /// @return The texts, in that order.

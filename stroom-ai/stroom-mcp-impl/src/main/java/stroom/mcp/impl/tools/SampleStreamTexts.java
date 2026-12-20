@@ -96,14 +96,13 @@ class SampleStreamTexts {
         this.aiConfigProvider = aiConfigProvider;
     }
 
-    /// Each stream's parts are read, each as its own text: a stream of several files received at once has a part
-    /// each, and a pipeline processes them all. Seen in testing: a feed's five latest streams uploaded again as one
-    /// stream of five parts; only the first part was read, so the checks saw almost none of its kinds of event and
-    /// their extracts "matched nothing", while processing read all five. A stream of more parts than are read has
-    /// them chosen spread through it, from its first to its last (seen in user testing: an OpenWebUI audit stream
-    /// of 787 parts was read through its first 20 only). Each part is read as a stream of whole events
-    /// ([StreamReader#samplePart]), up to its share of the stream's characters (ai.sampling): an event too long to
-    /// sample is left out and said, never cut.
+    /// Each stream's parts are read, each as its own text: a stream of several files received at once has a part each,
+    /// and a pipeline processes them all. Were only the first part read, a feed's five latest streams uploaded again as
+    /// one stream of five parts would leave the checks seeing almost none of its kinds of event and their extracts
+    /// "matching nothing", while processing read all five. A stream of more parts than are read has them chosen spread
+    /// through it, from its first to its last (not, e.g., an audit stream of 787 parts read through its first 20 only).
+    /// Each part is read as a stream of whole events ([StreamReader#samplePart]), up to its share of the stream's
+    /// characters (ai.sampling): an event too long to sample is left out and said, never cut.
     ///
     /// @param streamIds Sample streams.
     /// @return Their text by name (`stream <id>`, or `stream <id> part <n>` for a stream of several, `n` the part's
@@ -194,9 +193,8 @@ class SampleStreamTexts {
                 continue;
             }
             if (ToolText.isBlank(sample.text())) {
-                // Stream text skips the checks a model's sample has (it is read as it is), so a blank part would
-                // reach the draft as a text of no records (stream-paths audit, 2026-11-30). A part whose events
-                // were all too long is said already.
+                // Stream text skips the checks a model's sample has (it is read as it is), so a blank part would reach
+                // the draft as a text of no records. A part whose events were all too long is said already.
                 if (sample.skipped().count() == 0) {
                     read.notes().add(name + ": no text (blank), left out of the sample");
                 }
@@ -384,9 +382,9 @@ class SampleStreamTexts {
         said.put("build", scope.build());
         said.put(SourceTypeScope.SOURCE_TYPES, scope.signature());
         said.put("field", scope.field());
-        // Counts of what was read, not of the streams (seen in chat 211: records_in_scope, read as the streams'
-        // records, was told the user as "1,444 records across the two streams"); a stream's records are known only
-        // where it was read whole, which a sample seldom is.
+        // Counts of what was read, not of the streams (records_in_scope, read as the streams' records, could be told
+        // the user as "1,444 records across the two streams"); a stream's records are known only where it was read
+        // whole, which a sample seldom is.
         said.put(RECORDS_READ_IN_SCOPE, records);
         said.put("records_left_out", leftOut);
         said.put("records_read", records + leftOut.values().stream().mapToInt(Integer::intValue).sum());
@@ -452,9 +450,9 @@ class SampleStreamTexts {
     /// Records read where a survey found them (its shapes' examples), each as the stream holds it: a text a stream's
     /// part of its records a line each, after the part's header line where it has one (delimited text's); or, for a
     /// part holding its records in a container (a JSON array, the array an object wraps them in, an XML document's
-    /// root), its records written back in that container, so they read as the stream's other texts do (2026-12-04:
-    /// a JSON array's examples read back as bare JSON lines, and the draft over both read them as neither). A record
-    /// that isn't one line, outside a container, can't be read alone, and is said, not read.
+    /// root), its records written back in that container, so they read as the stream's other texts do (a JSON array's
+    /// examples read back as bare JSON lines would leave the draft over both reading them as neither). A record that
+    /// isn't one line, outside a container, can't be read alone, and is said, not read.
     ///
     /// @param records The records, by stream, part and index in the part (as a survey's locations give them).
     /// @return Their texts by name, as [#read] names them, and notes on those not read.
@@ -464,13 +462,13 @@ class SampleStreamTexts {
         }).texts();
     }
 
-    /// As [#readRecords(Map)], each part split once for all its records (seen in a timed reproduction, 2026-12-07:
-    /// each record split its part again, 49 s of a call against 0.7 s split once), and the records read no more
-    /// than a budget's characters in all, taken in the order given (decided by the user 2026-12-07: breadth-first,
-    /// so a rare kind of event keeps its example, [SampleCover.Read#examplesInOrder()]): a record whose text doesn't
-    /// fit what is left is left out and counted, and once the budget is spent the rest are left out unread, their
-    /// parts not split. A part is split the first time one of its records is reached, for all of its records given,
-    /// so it is split once whatever the order; the texts are put together by stream and part as given.
+    /// As [#readRecords(Map)], each part split once for all its records (splitting its part again for each record took
+    /// 49 s of a call against 0.7 s split once), and the records read no more than a budget's characters in all, taken
+    /// in the order given (breadth-first, so a rare kind of event keeps its example,
+    /// [SampleCover.Read#examplesInOrder()]): a record whose text doesn't fit what is left is left out and counted, and
+    /// once the budget is spent the rest are left out unread, their parts not split. A part is split the first time one
+    /// of its records is reached, for all of its records given, so it is split once whatever the order; the texts are
+    /// put together by stream and part as given.
     ///
     /// @param records  The records, by stream, part and index in the part (as a survey's locations give them).
     /// @param order    The records (stream, part, record) in the order they are taken from the budget; those given

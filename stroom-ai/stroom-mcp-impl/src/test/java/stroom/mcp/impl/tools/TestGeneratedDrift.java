@@ -52,8 +52,8 @@ class TestGeneratedDrift {
 
     @Test
     void driftTellsAGeneratorUpgradeFromAnEditMadeByHand() {
-        // Seen in production: build_status called a generated XSLT "edited by hand", because the generator's defaults
-        // had changed, and the agent went looking for the edit.
+        // build_status mustn't call a generated XSLT "edited by hand" because the generator's defaults have changed,
+        // or the agent goes looking for the edit.
         final TranslationMapping mapping = TranslationWorld.parsed();
         final Map<String, Object> styled = TranslationWorld.mapping();
         styled.put("style", Map.of("variables", "top", "data_values", "attribute"));
@@ -74,7 +74,7 @@ class TestGeneratedDrift {
 
     @Test
     void aMappingReadFromItsOwnHandWrittenXsltInPlaceIsNoDriftButACopysIs() {
-        // Described in place (decided 2026-11-25): the mapping is read from the hand-written XSLT, which stays the
+        // Described in place: the mapping is read from the hand-written XSLT, which stays the
         // authority and never is what the mapping generates; a new version's copy carries the block, and is checked.
         final TranslationMapping mapping = TranslationWorld.parsed();
         final String handWritten = generate(mapping).replaceFirst("<Generator>vpnd</Generator>", "");
@@ -92,8 +92,8 @@ class TestGeneratedDrift {
 
     @Test
     void aHandEditIsShownSoItCanBeCarriedIntoTheMapping() {
-        // Asked for by the user: an XSLT changed by hand to write a new field, or to stop writing one. build_status
-        // says which lines differ from what the mapping generates, so the agent can carry them into the mapping.
+        // An XSLT changed by hand to write a new field, or to stop writing one. build_status says which lines differ
+        // from what the mapping generates, so the agent can carry them into the mapping.
         final TranslationMapping mapping = TranslationWorld.parsed();
         final String code = generate(mapping);
         final String savedBy = XsltVersionHistory.withPending("", null, "pk", "Created", world.history.madeBy(),
@@ -115,9 +115,9 @@ class TestGeneratedDrift {
 
     @Test
     void anXsltSavedAsWrittenByHandIsAnEditNotAnEarlierGenerator() {
-        // Seen: TWITTER's mentions and links saved with save_xslt over a generated XSLT were taken for an earlier
-        // generator's code, regenerating it from the mapping (undoing them) was offered, and the documentation was
-        // generated from the mapping without them.
+        // Mentions and links (e.g. TWITTER's) saved with save_xslt over a generated XSLT mustn't be taken for an
+        // earlier generator's code, or regenerating it from the mapping (undoing them) is offered, and the
+        // documentation is generated from the mapping without them.
         final TranslationMapping mapping = TranslationWorld.parsed();
         final String edited = generate(mapping).replaceFirst("<Generator>vpnd</Generator>", "");
         final String handSaved = XsltVersionHistory.withPending("", null, "pk", "Created", world.history.madeBy(),
@@ -160,8 +160,8 @@ class TestGeneratedDrift {
 
     @Test
     void buildStatusSaysAnIndexXsltWasEditedByHand() {
-        // Before, only a translation's hand edit was reported: an index or CEF plan's said nothing until it was
-        // undone.
+        // Not only a translation's hand edit is reported: an index or CEF plan's would otherwise say nothing until it
+        // was undone.
         final FieldPlan plan = indexPlan();
         final String code = plan.xslt();
         final String description = XsltVersionHistory.withPending(KeptMapping.withMapping("", "index",

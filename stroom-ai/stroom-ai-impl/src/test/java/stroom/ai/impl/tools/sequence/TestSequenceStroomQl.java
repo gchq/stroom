@@ -142,7 +142,7 @@ class TestSequenceStroomQl {
 
     @Test
     void isoTimesAreQuotedAndDateExpressionsAreNot() {
-        // Seen in eval case 73: an ISO time without milliseconds, unquoted, failed in Stroom with "Unexpected token".
+        // An ISO time without milliseconds, unquoted, fails in Stroom with "Unexpected token".
         final List<String> isoTimes = List.of("2026-01-05T00:00:00Z", "2026-01-05T00:00:00.000Z",
                 "2026-01-05T00:00:00+11:00", "2026-01-05T00:00:00.123+11:00", "2026-01-05T00:00Z", "2026-01-05");
         for (final String isoTime : isoTimes) {
@@ -221,7 +221,7 @@ class TestSequenceStroomQl {
                 select Sequence, count() as Anchors, countUnique(UserId) as Keys""");
         final SearchRequest parsed = parse(one);
         assertThat(columnNames(parsed)).contains(SequenceStroomQl.ANCHORS, SequenceStroomQl.KEYS);
-        // Seen in Stroom: unless the group's column is selected, nothing is grouped and each event is a row of 1.
+        // In Stroom, unless the group's column is selected, nothing is grouped and each event is a row of 1.
         assertThat(parsed.getResultRequests().getFirst().getMappings().getFirst().getColumns())
                 .anySatisfy(column -> assertThat(column.getGroup()).isEqualTo(0));
 

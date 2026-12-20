@@ -18,8 +18,8 @@ package stroom.ai.impl.tools.sample;
 
 /// Whether JSON that doesn't parse was only cut short (a read stopped at its limit) rather than being invalid: read
 /// through tracking nesting, strings and escapes, it is cut if it ends with a string or container still open, no
-/// escape before the end is wrong, and the parse failed in its last record. Seen in user testing: a one-line JSON
-/// array read to 100,000 characters, cut inside a `\\u` escape, refused as "isn't valid JSON: Invalid \\uXXXX
+/// escape before the end is wrong, and the parse failed in its last record. E.g. a one-line JSON array read to
+/// 100,000 characters, cut inside a `\\u` escape, would otherwise be refused as "isn't valid JSON: Invalid \\uXXXX
 /// escape".
 final class JsonCut {
 

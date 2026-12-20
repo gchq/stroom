@@ -50,7 +50,7 @@ class DocumentAnalysesImpl implements DocumentAnalyses {
     @Override
     public Map<String, Object> surveyIndex(final ToolCallContext context, final DocRef index) {
         // Without the index's totals: counting them reads every document through Stroom, minutes on a large index
-        // (seen: three minutes before the agent could go on). write_documentation counts them.
+        // (e.g. three minutes before the agent could go on). write_documentation counts them.
         final Map<String, Object> survey = new LinkedHashMap<>(indexSurveys.get()
                 .surveyIndex(context, index, SURVEY_DOCUMENTS, false));
         survey.remove("documents");

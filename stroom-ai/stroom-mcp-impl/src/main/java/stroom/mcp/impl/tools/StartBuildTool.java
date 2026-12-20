@@ -168,10 +168,10 @@ class StartBuildTool extends AbstractBuiltInTool {
         }
     }
 
-    // A build that already has work done, started by name in a session not yet working on it, is put to the user:
-    // carry on from it, or start afresh (seen in chat 164: the user meant to onboard the feed anew, an earlier chat's
-    // build was left in place, and the agent went straight on to indexing from its steps). Nothing is deleted:
-    // starting afresh is a new build name, or the user deleting the folder. Without forms, the agent is told to ask.
+    // A build that already has work done, started by name in a session not yet working on it, is put to the user: carry
+    // on from it, or start afresh (the user may mean to onboard the feed anew, with an earlier chat's build left in
+    // place, and the agent would otherwise go straight on to indexing from its steps). Nothing is deleted: starting
+    // afresh is a new build name, or the user deleting the folder. Without forms, the agent is told to ask.
     private Optional<Map<String, Object>> carryOn(final ToolCall call,
                                                   final ToolCallContext context,
                                                   final String build) {
@@ -217,8 +217,8 @@ class StartBuildTool extends AbstractBuiltInTool {
         return Optional.of(result);
     }
 
-    /// The existing build's form message: how many steps are done, and the last, not the whole list (decided by
-    /// the user 2026-12-17: form wording short, seen in the 2026-12-17 audit listing all 16 steps done).
+    /// The existing build's form message: how many steps are done, and the last, not the whole list (form wording
+    /// short, not all 16 steps done listed).
     ///
     /// @param build The build's name.
     /// @param done  Its steps done, in the plan's order, at least one.
@@ -235,7 +235,7 @@ class StartBuildTool extends AbstractBuiltInTool {
                                       final List<String> folders,
                                       final String kind) {
         if (registriesProvider != null) {
-            // One open build per aggregated feed (decided 2026-11-12).
+            // One open build per aggregated feed.
             feeds.forEach(feed -> registriesProvider.get().refuseOpenBuild(feed, build, false));
         }
         final WriteGuard.Folder folder = guard.buildFolder(build);
@@ -244,10 +244,10 @@ class StartBuildTool extends AbstractBuiltInTool {
         if (kind != null) {
             buildRecords.rememberKind(build, kind);
         }
-        // Feeds that exist outside the build are what it works from (an existing feed's data, a production
-        // pipeline's feed): recorded, so the plan doesn't send it to create a feed and upload samples (seen in VS
-        // Code: a test feed made and a workspace file uploaded though the user chose production streams), and
-        // promotion's filters name them.
+        // Feeds that exist outside the build are what it works from (an existing feed's data, a production pipeline's
+        // feed): recorded, so the plan doesn't send it to create a feed and upload samples (otherwise a test feed is
+        // made and a workspace file uploaded though the user chose production streams), and promotion's filters name
+        // them.
         final List<String> existing = new ArrayList<>();
         final List<String> missing = new ArrayList<>();
         for (final String name : feeds) {

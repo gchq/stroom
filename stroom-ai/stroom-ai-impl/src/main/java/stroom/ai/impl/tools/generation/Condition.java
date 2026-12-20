@@ -89,7 +89,7 @@ public record Condition(String field,
     /// @return It, or null (with the errors noted) if it doesn't validate.
     public static Condition read(final ModelReader reader, final Object input, final List<Object> loc) {
         if (input instanceof final String text) {
-            // Chat 194: all 11 proposals' conditions written as "evt=logon"; the refusal now shows the form.
+            // Conditions written as "evt=logon": the refusal shows the form.
             reader.error(loc, "model_type", "Input should be a valid dictionary or instance of Condition: "
                                             + textHint(text), input);
             return null;
@@ -137,9 +137,8 @@ public record Condition(String field,
     /// rule's `when` (or one catalogue way's) must (a field holding several values can meet two equals at once, so
     /// callers warn, never refuse): two different equals, two starts_with neither of which starts with the other, an
     /// equals (or one_of) whose values another test on the input rules out, a test with a value beside `present:
-    /// false`. Only these plain pairs are told; a matches or in_dictionary test is never judged. Seen in a SAP
-    /// onboarding test (2026-12-11): a rule's two conditions on one field with different values, meant as either,
-    /// took no record.
+    /// false`. Only these plain pairs are told; a matches or in_dictionary test is never judged. E.g. a rule's two
+    /// conditions on one field with different values, meant as either, take no record.
     ///
     /// @param when Conditions that must all hold.
     /// @return E.g. `col1 can't both be 'A' and be 'B'`; empty when no two are told to contradict.
@@ -298,7 +297,7 @@ public record Condition(String field,
         return Optional.of(condition);
     }
 
-    // Seen: "matches": {"value": "Event: \\[User\\]", "xpath": "/Event/EventData/Data"}. The test's value and its
+    // E.g. "matches": {"value": "Event: \\[User\\]", "xpath": "/Event/EventData/Data"}. The test's value and its
     // input given together: the same condition, spread out.
     @SuppressWarnings("unchecked")
     private static Object spread(final Object input) {

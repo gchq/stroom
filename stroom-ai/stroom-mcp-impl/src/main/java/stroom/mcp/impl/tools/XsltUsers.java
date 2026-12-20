@@ -39,12 +39,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/// Every pipeline that runs an XSLT, and every feed those pipelines' processor filters read (decided with the user
-/// 2026-11-25: a translation inducted in place is surveyed over every feed of every pipeline using it, the count
-/// and an estimate stated first). Found live, as Stroom runs the pipelines: those whose own layer names the XSLT,
-/// and their children that inherit it, each confirmed by its effective properties (a child that sets another XSLT
-/// in its place is not one); never a build's own. Read as the user: pipelines they can view, filters as they may
-/// manage processors.
+/// Every pipeline that runs an XSLT, and every feed those pipelines' processor filters read (a translation inducted in
+/// place is surveyed over every feed of every pipeline using it, the count and an estimate stated first). Found live,
+/// as Stroom runs the pipelines: those whose own layer names the XSLT, and their children that inherit it, each
+/// confirmed by its effective properties (a child that sets another XSLT in its place is not one); never a build's own.
+/// Read as the user: pipelines they can view, filters as they may manage processors.
 class XsltUsers {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(XsltUsers.class);

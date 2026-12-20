@@ -28,8 +28,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/// Translations written by hand, laid out as the reader reads the generator's (asked for by the user, 2026-11-24: a
-/// build may start from an existing pipeline, hand-written or a content pack's, its XSLT read back into a mapping).
+/// Translations written by hand, laid out as the reader reads the generator's (a build may start from an existing
+/// pipeline, hand-written or a content pack's, its XSLT read back into a mapping).
 ///
 /// The reader ([XsltReader]) reads a start template applying a mode to the records, and a record template choosing
 /// a rule per record, each writing one Event. Hand-written translations are laid out in other ways, which this turns

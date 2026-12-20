@@ -38,7 +38,7 @@ import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
-/// A population screen's peers, from an indexed group field only (decided with the user 2026-11-27): each person's
+/// A population screen's peers, from an indexed group field only: each person's
 /// group is the value of the field on most of their events; a group's peers are a sample of its members (at most
 /// [#SAMPLE], chosen by a hash of their ids, so the same each run), whose events a day are read once for everyone,
 /// so the memory held is a sample a group, never everyone's days. Each person is compared with their group's sample,

@@ -274,7 +274,7 @@ class TestChartCheck {
 
     @Test
     void aDateTimeColumnOfFormattedTextIsAProblemSayingToUseTheDateItself() {
-        // The chat's case: the format is Date Time, but formatDate() makes text, which a chart gets as no value.
+        // The format is Date Time, but formatDate() makes text, which a chart gets as no value.
         final Sample sample = new Sample(List.of("Hour", "Count"),
                 List.of(List.of("2026-09-28 13:00", "37"), List.of("2026-09-28 14:00", "12")));
         final Result result = ChartCheck.check(ChartKind.LINE, Map.of("x", "Hour", "y", "Count"), Map.of(),
@@ -360,7 +360,7 @@ class TestChartCheck {
 
     @Test
     void textDatesFromFormatDateAreAdvisedToUseTheDateNotJustTheFormat() {
-        // Setting the format to Date Time alone leaves formatDate()'s text as text, as the chat found.
+        // Setting the format to Date Time alone leaves formatDate()'s text as text.
         final Sample sample = new Sample(List.of("Hour", "Count"),
                 List.of(List.of("2026-09-28 13:00", "37"), List.of("2026-09-28 14:00", "12")));
         final List<TableColumn> columns = List.of(
@@ -394,7 +394,7 @@ class TestChartCheck {
 
     @Test
     void aColumnGroupedBelowTheTopLevelIsAProblem() {
-        // The chat's case: pairs grouped at two levels give a chart one row per User A, with User B blank.
+        // Pairs grouped at two levels give a chart one row per User A, with User B blank.
         final List<TableColumn> columns = List.of(
                 new TableColumn("User A", "TEXT", "${user.name}", 0),
                 new TableColumn("User B", "TEXT", "${user.target.id}", 1),

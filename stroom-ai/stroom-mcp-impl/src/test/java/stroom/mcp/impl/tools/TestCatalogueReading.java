@@ -35,7 +35,7 @@ class TestCatalogueReading {
 
     @Test
     void aLocationIsWithinTheReadOnlyWhereItsPartWasReadToIt() {
-        // Review #12 (2026-12-04): stream 3 read only to its share, three records of it; stream 4 whole; stream 5's
+        // Stream 3 read only to its share, three records of it; stream 4 whole; stream 5's
         // part 2 not read at all.
         final Map<String, String> texts = new LinkedHashMap<>();
         texts.put("stream 3", "[{\"a\": 1}, {\"a\": 2}, {\"a\": 3}]");
@@ -59,8 +59,8 @@ class TestCatalogueReading {
 
     @Test
     void recordsFurtherInThanAPartReadInPartAreKeptBesideItAndTheReadStillEndsWhereThePartWas() {
-        // Found in review (2026-12-09): survey examples further in than a part read only to its share were dropped
-        // for the part's own text, of a stream of one part and of several.
+        // Survey examples further in than a part read only to its share must not be dropped for the part's own text,
+        // of a stream of one part and of several.
         final Map<String, String> head = new LinkedHashMap<>();
         head.put("stream 3", "{\"a\": 1}\n{\"a\": 2}\n");
         head.put("stream 5 part 2", "{\"b\": 1}\n");
@@ -106,8 +106,7 @@ class TestCatalogueReading {
 
     @Test
     void aPartReadInPartIsSplitOnceHoweverManyLocationsAreTestedAgainstIt() {
-        // Seen in a timed reproduction (2026-12-07): each location past those the tests before had counted split the
-        // whole part again, 2,690 splits of a 1 MB part in one call.
+        // Each location must not split the whole part again (that was 2,690 splits of a 1 MB part in one call).
         final String part = IntStream.range(0, 50)
                 .mapToObj(n -> "{\"n\": " + n + "}")
                 .collect(Collectors.joining("\n", "", "\n"));

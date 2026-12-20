@@ -106,8 +106,8 @@ final class FromExample {
                 .filter(n -> !components.containsKey(n) && !EcsSchema.COMPONENT.equals(n))
                 .toList();
         final Map<String, Map<String, Object>> inExample = TemplateMappings.readMapping(own).fields();
-        // The plan's values: not its object nodes (with subobjects: false, time and time.min are both values), but
-        // its objects mapped dynamically (a nested Data's varying names, 2026-12-02), each a field of the plan's.
+        // The plan's values: not its object nodes (with subobjects: false, time and time.min are both values), but its
+        // objects mapped dynamically (a nested Data's varying names), each a field of the plan's.
         final Map<String, Map<String, Object>> leaves = new LinkedHashMap<>();
         TemplateMappings.readMappingFields(planned).forEach((path, spec) -> {
             if (spec.get("type") != null && (!"object".equals(spec.get("type")) || dynamicObject(spec))) {
@@ -131,11 +131,11 @@ final class FromExample {
         final boolean typed = !objects.isEmpty()
                               && objects.values().stream().filter(o -> o.containsKey("type")).count() * 2
                                  > objects.size();
-        // The example composes Elastic's ECS component, mapping as documents bring them: the ECS fields it maps as
-        // ECS says are left to it, as an ECS plan's own template leaves them (asked for by the user).
+        // The example composes Elastic's ECS component, mapping as documents bring them: the ECS fields it maps as ECS
+        // says are left to it, as an ECS plan's own template leaves them.
         final boolean dynamicOn = "true".equals(ToolText.lower(ToolText.str(own.getOrDefault("dynamic", true))));
-        // Nominated too (seen in testing: asked to use ecs@mappings, the template composed it, kept the example's
-        // dynamic false and mapped every field explicitly, so the component mapped nothing).
+        // Nominated too (asked to use ecs@mappings, a template that composed it but kept the example's dynamic false
+        // and mapped every field explicitly would leave the component mapping nothing).
         final boolean byComponent = composedOf.contains(EcsSchema.COMPONENT)
                                     && (dynamicOn || ecsBase || include.contains(EcsSchema.COMPONENT));
         leaves.forEach((path, spec) -> place(path, spec, fromComponents, inExample, styles, byComponent));
@@ -225,10 +225,9 @@ final class FromExample {
             fields.put(path, given);
             vectorsTaken.add(path);
         } else if (given != null && "alias".equals(given.get("type"))) {
-            // Seen in VS Code: the example's User.Id was an alias of User.Name. Copied, the new index had an alias
-            // of a field it lacks (Elasticsearch refused the template), and documents can't write to an alias
-            // anyway: the pipeline writes this field, so it is a field here, typed as the example types the
-            // alias's target.
+            // An example's field may be an alias (e.g. User.Id of User.Name). Copied, the new index would have an alias
+            // of a field it lacks (Elasticsearch refuses the template), and documents can't write to an alias anyway:
+            // the pipeline writes this field, so it is a field here, typed as the example types the alias's target.
             final Object targetPath = given.get("path");
             final Map<String, Object> target = JsonValues.mapOrEmpty(inExample.get(JsonValues.truthy(targetPath)
                     ? ToolText.str(targetPath)
@@ -264,7 +263,7 @@ final class FromExample {
     }
 
     // The example's constant_keyword fields with a value, though the pipeline doesn't write them: Elasticsearch gives
-    // every document the value from the mapping (asked for by the user: an example's organisation field, dropped
+    // every document the value from the mapping (e.g. an example's organisation field, which would otherwise be dropped
     // as not written by the pipeline). One without a value takes the first document's, and none writes it.
     private void keepConstants(final Map<String, Map<String, Object>> inExample,
                                final Map<String, Map<String, Object>> leaves) {

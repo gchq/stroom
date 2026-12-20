@@ -90,7 +90,7 @@ class TestSurveyDoc {
 
     @Test
     void streamsGoneSinceTheSurveyAreDroppedWithTheShapesSeenOnlyInThem() {
-        // Seen in testing: a feed's streams deleted part-way through a build; the survey kept pointing at them.
+        // A feed's streams deleted part-way through a build: the survey must not keep pointing at them.
         final Map<String, Object> state = new LinkedHashMap<>();
         state.put("streams_read", List.of(1L, 2L));
         state.put("saturated", true);
@@ -116,7 +116,7 @@ class TestSurveyDoc {
         assertThat(state.get("streams_read")).isEqualTo(List.of(1L, 2L));
     }
 
-    // Seen in user testing (2026-12-04): a stream a part of which was skipped was taken as read.
+    // A stream a part of which was skipped must not be taken as read.
     @Test
     void aStreamReadShortOfTheSampleStaysSoUntilReadAgainInFull() {
         final Map<String, Object> first = new LinkedHashMap<>();
@@ -142,8 +142,8 @@ class TestSurveyDoc {
         assertThat(state).doesNotContainKey(SurveyDoc.SHORT_OF_SAMPLE);
     }
 
-    // Decided by the user (2026-12-04): a sample stream a call's time cut short is kept as such until a later call
-    // reads it again; the call's judgement (still to read, or read as far as a call can) takes the kept one's place.
+    // A sample stream a call's time cut short is kept as such until a later call reads it again; the call's judgement
+    // (still to read, or read as far as a call can) takes the kept one's place.
     @Test
     void streamsCutShortAreKeptUntilReadAgainAndReplacedByTheCallsJudgement() {
         final Map<String, Object> first = new LinkedHashMap<>();
@@ -405,8 +405,8 @@ class TestSurveyDoc {
 
     @Test
     void theUsersGoAheadStandsWhenReadingOnFindsNothingNew() {
-        // Decided by the user (2026-12-01): the go-ahead stands unless reading on finds new shapes. Seen (lane 5a):
-        // any read-on dropped it, and the plan sent the agent back to the survey at indexing time.
+        // The go-ahead stands unless reading on finds new shapes, rather than any read-on dropping it and the plan
+        // sending the agent back to the survey at indexing time.
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
         shapes.put("fields:action | action=login", shape(5, 1, "{\"action\": \"login\"}", 0));
         final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L), 5, false), shapes, 2, "now");
@@ -538,7 +538,7 @@ class TestSurveyDoc {
 
     @Test
     void eachExampleIsKeptOnceInTheSurveyState() {
-        // Seen in chat 211 (2026-12-05): every example written in the Examples section and again in the state.
+        // Otherwise every example is written in the Examples section and again in the state.
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
         shapes.put("fields:Operation,Workload | Operation=Send", shape(3, 7, "{\"Operation\": \"Send\", "
                                                                              + "\"Workload\": \"unique-marker\"}", 4));
@@ -609,7 +609,7 @@ class TestSurveyDoc {
     @Test
     @SuppressWarnings("unchecked")
     void kindsKeptByAFieldWhoseValuesAreEachARecordsOwnAreMergedIntoOne() {
-        // A survey kept before 2026-12-05: a per-message id signed with the operation, a kind a message.
+        // A survey kept by an earlier version: a per-message id signed with the operation, a kind a message.
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
         shapes.put("fields:Operation,event.MessageId | Operation=Send", shape(20, 1, "{\"Operation\": \"Send\"}",
                 0));
@@ -654,7 +654,7 @@ class TestSurveyDoc {
 
     @Test
     void theShapeColumnShowsWhatTellsTheKindsApartFirst() {
-        // Seen in chat 211 (2026-12-05): every Shape cell the same first 90 characters of the keys.
+        // Otherwise every Shape cell is the same first 90 characters of the keys.
         final String keys = "fields:ClientIP,CreationTime,Id,Operation,OrganizationId,RecordType,UserId,UserKey,"
                             + "UserType,Version,Workload";
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
@@ -672,8 +672,8 @@ class TestSurveyDoc {
 
     @Test
     void aSurveyWithinABuildsSourceTypesSaysItsKindsAreThoseSourceTypesOnly() {
-        // Seen in chat 211 (2026-12-05): "Kinds of event found in feed ... the feed looks covered", over the kinds of
-        // the build's group, 41% of the records read.
+        // Otherwise "Kinds of event found in feed ... the feed looks covered" is said over the kinds of the build's
+        // group, 41% of the records read.
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
         shapes.put("fields:Operation,Workload | Operation=Send", shape(40, 1, "{}", 0));
         final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L), 100, true), shapes, 2, "now");
@@ -727,8 +727,8 @@ class TestSurveyDoc {
 
     @Test
     void aSurveyDocOfWideRecordsStaysSmallHoweverManyRecordsAreRead() {
-        // Measured 2026-12-15: every wide record its own shape, the doc 2-16 KB a record, out of memory at about
-        // 3,000 records. Grouped by kind, the doc is bounded by kinds and fields, not records.
+        // With every wide record its own shape, the doc is 2-16 KB a record, out of memory at about 3,000 records.
+        // Grouped by kind, the doc is bounded by kinds and fields, not records.
         Map<String, Object> state = null;
         for (int call = 0; call < 5; call++) {
             state = wideCall(state, call + 1, 1_000, call);

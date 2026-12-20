@@ -67,12 +67,11 @@ import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 
-/// A population screen's staging chain counts (DESIGN item 8, decided by the user 2026-11-27): opt-in, only from the
-/// `## Event chains` chain lines of the skill the screen runs under ([Chain]), none otherwise. Each person's
-/// completed chains (the steps' event types one after another, all within the chain's window after the first, as
-/// `sequence_query` counts a sequence: [StreamSequences]) counted a day (the day of the chain's first event, in the
-/// screen's zone), a daily feature `chain:<steps> within <window>` scored as any other volume feature, against the
-/// person's own baseline.
+/// A population screen's staging chain counts: opt-in, only from the `## Event chains` chain lines of
+/// the skill the screen runs under ([Chain]), none otherwise. Each person's completed chains (the steps' event types
+/// one after another, all within the chain's window after the first, as `sequence_query` counts a sequence:
+/// [StreamSequences]) counted a day (the day of the chain's first event, in the screen's zone), a daily feature
+/// `chain:<steps> within <window>` scored as any other volume feature, against the person's own baseline.
 ///
 /// Order needs each event (a day's counts and first and last times by type can rule a chain out, never prove one),
 /// so the counts are read in two passes, each bounded:
@@ -410,12 +409,11 @@ final class ScreenChains {
                 : List.copyOf(reached).getLast(), ended);
     }
 
-    /// Counts a chain whose steps are of several indexes (`<index>:<type>`; decided by the user 2026-11-27): each
-    /// index's steps pre-filtered by day from that index's own aggregate, and the candidates' events of its steps
-    /// scanned from it, as a chain of one index is (the same pre-filter, and the same caps an index), the events
-    /// merged by person ([PersonKeys]: the person id where an index holds one, else the person of a linked account)
-    /// before the chain is matched in time order. An Elastic Index only, each index typed, and each one the screen
-    /// reads; otherwise not counted, said.
+    /// Counts a chain whose steps are of several indexes (`<index>:<type>`): each index's steps pre-filtered by day
+    /// from that index's own aggregate, and the candidates' events of its steps scanned from it, as a chain of one
+    /// index is (the same pre-filter, and the same caps an index), the events merged by person ([PersonKeys]: the
+    /// person id where an index holds one, else the person of a linked account) before the chain is matched in time
+    /// order. An Elastic Index only, each index typed, and each one the screen reads; otherwise not counted, said.
     ///
     /// @param chain  The chain.
     /// @param reads  How each index the screen reads is read, by its name in lower case.

@@ -95,8 +95,8 @@ class TestEventsTargetInference {
 
     @Test
     void aTemplateThatWritesNoEventsIsPassedOverForTheNextCandidate() {
-        // Seen in testing: the configured standard template (no XSLT of its own) ranked first, ahead of the
-        // environment's template, inherited by its pipelines, whose XSLT writes the fork; only the first was read.
+        // The configured standard template (no XSLT of its own) may rank first, ahead of the environment's template,
+        // inherited by its pipelines, whose XSLT writes the fork; reading only the first would miss it.
         holdingFork();
         Mockito.when(pipelineTemplates.find(InstructionRules.TRANSLATION)).thenReturn(Map.of("candidates",
                 List.of(Map.of("uuid", "standard"), Map.of("uuid", "environment"))));

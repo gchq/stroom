@@ -91,7 +91,7 @@ public final class SafeJq {
         // jq's own definitions look them up by name, they use these.
         builtins.addFunction("_match_impl/3", SafeJqRegex::match);
         builtins.addFunction("_sub_impl/3", SafeJqRegex::sub);
-        // jq's own functions this jq lacks, which the agent reached for (seen: IN and todate, a failed call each).
+        // jq's own functions this jq lacks, which agents reach for (e.g. IN and todate, a failed call each).
         builtins.addFunction("todate/0", builtins.getFunction("todateiso8601", 0));
         builtins.addFunction("fromdate/0", builtins.getFunction("fromdateiso8601", 0));
         builtins.addFunction("IN/1", SafeJq::in);
@@ -131,8 +131,8 @@ public final class SafeJq {
 
     /// @param message What jq said of a failed query.
     /// @return For a query whose path doesn't fit the data (a key read from text, an array iterated that isn't
-    /// there), what it means and how to look before trying again; else empty. Seen: 29 of 77 failed jq calls were
-    /// such guesses at the data's shape, often several in a row.
+    /// there), what it means and how to look before trying again; else empty. Many failed jq calls (e.g. 29 of 77)
+    /// are such guesses at the data's shape, often several in a row.
     public static String pathAdvice(final String message) {
         final Matcher index = INDEXED.matcher(NullSafe.string(message));
         if (index.find()) {

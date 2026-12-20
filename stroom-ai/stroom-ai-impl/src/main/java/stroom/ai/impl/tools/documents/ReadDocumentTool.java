@@ -257,7 +257,7 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
     @Override
     protected ToolResult run(final ToolCall request, final ToolCallContext context) {
         final String uuid = stringArg(request, UUID_ARG);
-        // elements, as the result names them, read as element (seen in chats 182 and 183: element alone, refused).
+        // elements, as the result names them, read as element (element alone would otherwise be refused).
         final List<String> elements = new ArrayList<>(stringListArg(request, ELEMENT_ARG));
         elements.addAll(stringListArg(request, ELEMENTS_ARG));
         final List<String> element = elements.isEmpty()
@@ -312,8 +312,8 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
                                + savedVersionNote(context, docRef));
     }
 
-    // What an event-logging element takes, from the XMLSchema document given: the whole XSD is over 100 KB (seen in
-    // testing: an agent's client put it in a file, and the agent spent twelve minutes reading it with PowerShell).
+    // What an event-logging element takes, from the XMLSchema document given: the whole XSD is over 100 KB (an
+    // agent's client may put it in a file, and the agent spend twelve minutes reading it with PowerShell).
     private ToolResult readElement(final DocRef docRef, final List<String> element) {
         if (!XmlSchemaDoc.TYPE.equals(docRef.getType())) {
             return ToolResult.text("Error: " + ELEMENT_ARG + " is for the event-logging XMLSchema only; "
@@ -376,7 +376,7 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
     }
 
     // What event-logging elements take, in the version given, or the newest this Stroom holds: one as before, or
-    // several each under its path. Seen: the schema read one element a call, 22 calls over about 12 turns.
+    // several each under its path, rather than the schema read one element a call, 22 calls over about 12 turns.
     private ToolResult describeElement(final Map<String, Object> fields,
                                        final List<String> elements,
                                        final String version) {
@@ -459,7 +459,7 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
     }
 
     // What an index holds, without the index's totals: counting them reads every document through Stroom, minutes
-    // on a large index (seen: three minutes before the agent could go on). write_documentation counts them.
+    // on a large index (three minutes, say, before the agent could go on). write_documentation counts them.
     private String survey(final ToolCallContext context, final DocRef docRef) {
         if (analyses.isEmpty()) {
             return "";
@@ -514,8 +514,8 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
         return ToolResult.text(JsonUtil.writeValueAsString(json, false)).withStructuredContent(json);
     }
 
-    // What a pipeline processes: its processor filters, as its Processors tab lists them. Asked of a pipeline, an
-    // agent found its filters unreadable and searched by keyword (seen in testing).
+    // What a pipeline processes: its processor filters, as its Processors tab lists them. Otherwise, asked of a
+    // pipeline, an agent finds its filters unreadable and searches by keyword.
     private String processing(final DocRef pipeline, final ToolTimeZone zone) {
         final StringBuilder sb = new StringBuilder("\n\n## Processing\n");
         if (!processorFilterAccess.canManageProcessors()) {
@@ -674,8 +674,8 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
     }
 
     // An XSLT's kept mapping and pending changes, taken out of its description (where they are kept hidden) and
-    // given as a summary, or whole if asked for. Seen in testing: the whole mapping (1,400 lines) was spilled by
-    // the client to a file, which the agent read in parts and then sent back whole to regenerate the XSLT.
+    // given as a summary, or whole if asked for. Otherwise the whole mapping (1,400 lines, say) is spilled by the
+    // client to a file, which the agent reads in parts and then sends back whole to regenerate the XSLT.
     private String keptMapping(final DocRef docRef,
                                final Map<String, String> parts,
                                final boolean whole,
@@ -707,10 +707,10 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
                 sb.append(json);
                 return;
             }
-            // As a large part is: saved, not put in the reply (seen: a CEF plan's 15 KB, its not-sent list mostly,
-            // shown whole on top of the XSLT's parts saved to the workspace). Its layout is said, as the mapping is
-            // under .mapping here, not at the top level as in a draft's file (seen in chats 184-186: some 15 jq
-            // queries of .events[] and .common[], eight failing or empty).
+            // As a large part is: saved, not put in the reply (a CEF plan's 15 KB, its not-sent list mostly, would
+            // otherwise be shown whole on top of the XSLT's parts saved to the workspace). Its layout is said, as the
+            // mapping is under .mapping here, not at the top level as in a draft's file (otherwise jq queries of
+            // .events[] and .common[] fail or come back empty).
             final WorkspacePath path = documentPath(docRef, "mapping.json");
             workspace.writeDocument(path, json, docRef.getUuid());
             sb.append("It is too large to show (").append(size(json.length())).append("), so it has been saved to ")

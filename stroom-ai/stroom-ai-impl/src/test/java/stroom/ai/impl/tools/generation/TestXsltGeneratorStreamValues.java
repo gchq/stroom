@@ -36,8 +36,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// A header record's date, written by the splitter on the records after it, joined with each time of day and rolled
-/// over midnight (stroom:put and stroom:get, in processing). Seen: logs whose lines hold only a time, their date in a
-/// header; Stroom's own completion of a dateless time moves it back a month.
+/// over midnight (stroom:put and stroom:get, in processing). For logs whose lines hold only a time, their date in a
+/// header, Stroom's own completion of a dateless time moves it back a month.
 class TestXsltGeneratorStreamValues extends XsltRuns {
 
     private static final Map<String, Object> HEADER = Map.of("when", List.of(GenerationFixtures.equalsCondition(
@@ -79,7 +79,7 @@ class TestXsltGeneratorStreamValues extends XsltRuns {
 
     @Test
     void aTimeThatWontParseTakesTheFallbackTheUserAgreedWithAWarning() {
-        // Seen: an empty TimeCreated, which the schema refuses, for each record of a second time layout.
+        // Otherwise an empty TimeCreated, which the schema refuses, for each record of a second time layout.
         final List<Object> common = commonWith(Map.of("path", "EventTime/TimeCreated", "field", "time",
                 "time_format", "yyyy-MM-dd HH:mm:ss", "time_fallback", "ReceivedTime"));
         final XsltGenerator.Generated generated = generate(common);
@@ -94,8 +94,8 @@ class TestXsltGeneratorStreamValues extends XsltRuns {
 
     @Test
     void aDeviceLeftOutAsAStandInTakesTheSendersAddress() {
-        // Seen in testing: '-' for the host, the only source of EventSource/Device, was to be left out, and those
-        // events would have had no Device, which the schema requires.
+        // '-' for the host, the only source of EventSource/Device, must not be left out, or those events would have no
+        // Device, which the schema requires.
         final List<Object> common = commonWith(TIME);
         common.set(4, Map.of("path", "EventSource/Device/IPAddress", "field", "host", "meta_fallback",
                 List.of("RemoteAddress")));

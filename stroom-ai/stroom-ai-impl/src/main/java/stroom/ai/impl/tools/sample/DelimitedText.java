@@ -29,14 +29,14 @@ import java.util.regex.Pattern;
 /// Delimited text read for the profile of a sample: its records split into cells as the Data Splitter the tools
 /// generate splits them, and the sniffer, which guesses the delimiter and whether the first row is a header.
 ///
-/// Cells are read as Stroom reads them, so the profile shows the values a mapping will see (asked for by the user:
-/// they were read by other CSV rules, which turned a doubled quote into one and took a quote for a quote only at a
-/// value's start). A quote opens or closes a quoted stretch wherever it is, and a doubled quote inside one stays
-/// doubled, for the mapping's `unescape_quotes` to make one ([SplitterDryRun#splitQuoted(String, String, String)]).
+/// Cells are read as Stroom reads them, so the profile shows the values a mapping will see (other CSV rules turn a
+/// doubled quote into one and take a quote for a quote only at a value's start). A quote opens or closes a quoted
+/// stretch wherever it is, and a doubled quote inside one stays doubled, for the mapping's `unescape_quotes` to make
+/// one ([SplitterDryRun#splitQuoted(String, String, String)]).
 ///
-/// A field may be of any length: there is no field size limit. The text read is already cut to the caller's
-/// budget, and Stroom's Data Splitter reads longer fields, so a limit only lost records (seen in testing: one
-/// 250,000-character URL query stopped a whole stream part being surveyed).
+/// A field may be of any length: there is no field size limit. The text read is already cut to the caller's budget, and
+/// Stroom's Data Splitter reads longer fields, so a limit only loses records (one 250,000-character URL query would
+/// stop a whole stream part being surveyed).
 final class DelimitedText {
 
     /// The quote the generated Data Splitter takes as a cell's container.

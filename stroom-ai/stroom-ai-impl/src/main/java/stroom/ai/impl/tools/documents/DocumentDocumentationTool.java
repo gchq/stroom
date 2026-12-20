@@ -117,8 +117,8 @@ public class DocumentDocumentationTool extends AbstractWorkspaceTool {
         }
         // What the build tools keep hidden in it (an XSLT's mapping, a build's pending changes) is theirs, not the
         // documentation: left out, as read_document leaves it out.
-        // A Documentation document's documentation is its own text (seen in eval case 150 on Haiku, 2026-12-05:
-        // a vendor reference kept beside the feed read as "none", the agent then reading it with read_document).
+        // A Documentation document's documentation is its own text (otherwise a vendor reference kept beside the feed
+        // reads as "none", the agent then reading it with read_document).
         final String documentation = description(doc.get())
                 .filter(text -> !text.isBlank())
                 .or(() -> DOCUMENTATION_TYPE.equals(docRef.getType())
@@ -146,9 +146,9 @@ public class DocumentDocumentationTool extends AbstractWorkspaceTool {
     }
 
     // A Documentation document of the same name in the same folder is the document's documentation, as the tools
-    // write a pipeline's: said, so its own tab (which may hold only what the server keeps) isn't taken for all of
-    // it. Seen in testing: an agent read an indexing pipeline's tab, holding only the agreed index template, as its
-    // documentation lost, and rewrote the Documentation document three times over.
+    // write a pipeline's: said, so its own tab (which may hold only what the server keeps) isn't taken for all of it.
+    // Otherwise an agent reads an indexing pipeline's tab, holding only the agreed index template, as its documentation
+    // lost, and rewrites the Documentation document over and over.
     private String documentedBeside(final DocRef docRef) {
         if (DOCUMENTATION_TYPE.equals(docRef.getType()) || docRef.getName() == null) {
             return "";

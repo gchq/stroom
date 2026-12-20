@@ -57,8 +57,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// The default sources the chat's attachments give a person tool (activity_timeline, compare_activity,
-/// sequence_query) where the call names none (decided by the user 2026-11-28):
+/// The default sources the chat's attachments give a person tool (activity_timeline, compare_activity, sequence_query)
+/// where the call names none:
 ///
 /// - **An attached table** (the latest dashboard table or query table attached with the chat's latest question, see
 ///   [#withLatestQuestion(List)]; one attached with an earlier question isn't used): its query only: its data
@@ -169,9 +169,9 @@ public class AttachedSources {
         return null;
     }
 
-    /// The attachments made with the chat's latest question: those attached after the question before it and
-    /// before it (decided by the user 2026-11-28). One attached while a run works is given to the model with the
-    /// user's next question, so it is that question's; one attached since the latest question isn't yet sent.
+    /// The attachments made with the chat's latest question: those attached after the question before it and before it.
+    /// One attached while a run works is given to the model with the user's next question, so it is that question's;
+    /// one attached since the latest question isn't yet sent.
     ///
     /// @param messages The chat's messages, in order.
     /// @return The ids of the attachments, empty where the chat has no question.

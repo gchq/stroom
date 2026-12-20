@@ -33,9 +33,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
-/// A source type group's catalogue beside the other groups' of its feed ([GroupCatalogues]): consistency across
-/// the groups matters for search (the same event typed alike, a field in the same element), so it is offered and
-/// said, never refused or asked in a form (decided by the user 2026-12-03):
+/// A source type group's catalogue beside the other groups' of its feed ([GroupCatalogues]): consistency across the
+/// groups matters for search (the same event typed alike, a field in the same element), so it is offered and said,
+/// never refused or asked in a form:
 ///
 /// - the other groups' event types are candidates ([#candidates]), and `op: adopt` takes one ([#adopted]): its
 ///   TypeId, description, action element and placements, with this group's own `recognised_by`;

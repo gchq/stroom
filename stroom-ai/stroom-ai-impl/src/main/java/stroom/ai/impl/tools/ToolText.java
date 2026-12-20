@@ -198,9 +198,9 @@ public final class ToolText {
     /// `<split delimiter="\n">`, the JSON parser's lines): at `\n` only, a `\r` before it (CRLF) or at the text's
     /// end dropped, as Stroom trims it from the record. Not at the other line boundaries Python's `str.splitlines()`
     /// knows (a lone `\r`, `\x0b`, `\x0c`, `\x1c` to `\x1e`, `\x85`, `\u2028`, `\u2029`): Stroom reads those as
-    /// part of a line (seen: Azure audit JSON lines whose string values held `\u2028` were profiled, surveyed and
-    /// dry run as two records each, where Stroom read one; auditd's ENRICHED format separates its translated fields
-    /// with `\x1d`, and each line was profiled as two).
+    /// part of a line (otherwise Azure audit JSON lines whose string values hold `\u2028` are profiled, surveyed
+    /// and dry run as two records each, where Stroom reads one; auditd's ENRICHED format separates its translated
+    /// fields with `\x1d`, and each line would be profiled as two).
     public static List<String> splitlines(final String text) {
         final List<String> lines = new ArrayList<>();
         int start = 0;
@@ -556,8 +556,8 @@ public final class ToolText {
 
     /// A run of text up to an unescaped `stop` (a quote, or CEF's `|`), where a backslash escapes the character after
     /// it: runs of other characters, each taken whole (possessive), joined by escapes. Written as `(?:\\.|[^"\\])*`,
-    /// Java's regex recursed once a character, and a long value overflowed the stack (seen in testing: a mail
-    /// gateway's quoted list of 168 recipients, in the tools' checks and in Stroom's Data Splitter alike).
+    /// Java's regex recursed once a character, and a long value overflowed the stack (e.g. a mail gateway's quoted
+    /// list of 168 recipients, in the tools' checks and in Stroom's Data Splitter alike).
     ///
     /// @param stop The character the run stops at, unescaped.
     /// @return The regex, with no group of its own.

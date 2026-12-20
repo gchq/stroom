@@ -43,11 +43,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-/// The Events namespace a new translation should write, inferred from what the environment already writes: the
-/// imports its standing instructions require of translations, then the XSLTs its translation template (and the
-/// templates that template inherits from) sets. Seen in testing: an environment whose Events are all in a fork of the
-/// event-logging schema (`file://xml/schema/accounting/events`), whose common import writes the fork; the agent asked
-/// the user which namespace to write, and then dropped the import to write event-logging:3.
+/// The Events namespace a new translation should write, inferred from what the environment already writes: the imports
+/// its standing instructions require of translations, then the XSLTs its translation template (and the templates that
+/// template inherits from) sets. In an environment whose Events are all in a fork of the event-logging schema
+/// (`file://xml/schema/accounting/events`), whose common import writes the fork, the agent would otherwise ask the user
+/// which namespace to write, and then drop the import to write event-logging:3.
 ///
 /// Only namespaces this Stroom holds Events schemas for count: `event-logging:3`, and the forks
 /// ([HeldSchemas#forks()]).
@@ -118,9 +118,9 @@ class EventsTargetInference {
     }
 
     // The namespace the XSLTs set on the best translation template that writes Events (or on one it inherits from)
-    // write in. Candidates are taken in rank order, passing over those that write none: seen in testing, the
-    // configured standard template (no XSLT of its own) outranked the environment's template, inherited by its
-    // pipelines, whose XSLT writes the fork.
+    // write in. Candidates are taken in rank order, passing over those that write none: the configured standard
+    // template (no XSLT of its own) can outrank the environment's template, inherited by its pipelines, whose XSLT
+    // writes the fork.
     private Optional<Inferred> fromTemplate(final Set<String> namespaces, final Set<String> eventElements) {
         try {
             final Map<String, Object> found = pipelineTemplatesProvider.get().find(InstructionRules.TRANSLATION);

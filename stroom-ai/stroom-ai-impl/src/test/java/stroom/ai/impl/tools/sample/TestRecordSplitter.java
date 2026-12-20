@@ -63,8 +63,8 @@ class TestRecordSplitter {
 
     @Test
     void aSingleJsonLineIsJsonLinesNotDelimited() {
-        // Seen in the many-feeds e2e (2026-11-25): a dormant feed's only stream, one JSON object on one line, was
-        // surveyed as delimited text (its commas and colons read as columns).
+        // A dormant feed's only stream, one JSON object on one line, must not be surveyed as delimited text (its
+        // commas and colons read as columns).
         final String line = "{\"time\": \"2026-05-09 08:00:01\", \"user\": \"u0\", \"action\": \"login\", "
                             + "\"host\": \"vpn-0\"}\n";
 
@@ -80,8 +80,8 @@ class TestRecordSplitter {
 
     @Test
     void timestampedTextLinesAndJsonObjectLinesAreMixedLinesARecordALine() {
-        // Seen in the evals (2026-12-04, a PEGA-like stream of log4j text lines and JSON lines only): read as
-        // multi-line text, each JSON line folded into the text record before it, and only the text heads signed.
+        // A PEGA-like stream of log4j text lines and JSON lines only must not be read as multi-line text, each JSON
+        // line folded into the text record before it, and only the text heads signed.
         final String text = """
                 2026-12-02 02:00:54,113 INFO  [exec-13] com.example.workflow.engine.Scheduler - Tick in 14 ms
                 {"@timestamp":"2026-12-02T02:01:03.139Z","level":"DEBUG","logger_name":"Rule.Heartbeat","message":"ok"}
@@ -140,8 +140,8 @@ class TestRecordSplitter {
 
     @Test
     void controlCharactersXmlDoesNotAllowAreTakenOutAsStroomsParserTakesThemOut() {
-        // Seen: JSON lines holding a raw (unescaped) form feed and NUL inside a string didn't parse, and the survey
-        // called the feed unreadable; Stroom's parser takes them out first, and processed every record.
+        // JSON lines holding a raw (unescaped) form feed and NUL inside a string must parse, not have the survey
+        // call the feed unreadable: Stroom's parser takes them out first, and processes every record.
         final String text = "{\"a\": \"x\fy\", \"b\": 1}\n{\"a\": \"p\0q\", \"b\": 2}\n"
                             + "{\"a\": \"z\", \"b\": 3}\n";
 
@@ -156,7 +156,7 @@ class TestRecordSplitter {
 
     @Test
     void jsonLinesWhoseValuesHoldLineSeparatorsAreARecordALine() {
-        // Seen in chat 176: Azure audit JSON lines split at a \u2028 in a value, each piece failing to parse.
+        // Azure audit JSON lines must not be split at a \u2028 in a value, each piece failing to parse.
         final String text = "{\"a\": \"x\u2028y\"}\n{\"a\": \"p\u2029q\u0085r\"}\r\n{\"a\": \"z\"}\n";
 
         final RecordSplitter.Chunk chunk = RecordSplitter.split(text, 1000, false);
@@ -210,9 +210,9 @@ class TestRecordSplitter {
         assertThat(chunk.parsed().getFirst()).isEqualTo(Map.of("e", 1L));
     }
 
-    // A JSON record's text as the stream holds it, not written again (stream-paths audit, 2026-11-30: written with
-    // ToolJson.dumps, non-ASCII was escaped, numbers re-spelt and a repeated key dropped, in fetch_events' records,
-    // scoped texts and survey examples).
+    // A JSON record's text as the stream holds it, not written again (written with ToolJson.dumps, non-ASCII would be
+    // escaped, numbers re-spelt and a repeated key dropped, in fetch_events' records, scoped texts and survey
+    // examples).
     private static final String AS_WRITTEN = "{\"user\":\"José\",\"n\":1.50,\"tag\":\"a\",\"tag\":\"b\"}";
 
     @Test
@@ -240,7 +240,7 @@ class TestRecordSplitter {
 
     @Test
     void aDelimitedStreamsHeaderIsGivenApartFromItsRecords() {
-        // Seen in e2e (evaluate_and_fix): the header line was dropped from the records and given nowhere.
+        // The header line must not be dropped from the records and given nowhere.
         final RecordSplitter.Chunk chunk = RecordSplitter.split(
                 "time,user,host\n2026-09-28T10:00:00,alice,ws01\n2026-09-28T10:05:00,bob,ws02\n", 1000, false);
 
@@ -254,8 +254,8 @@ class TestRecordSplitter {
     @Test
     @Timeout(30)
     void aDelimitedRecordWithAVeryLongFieldIsSplit() {
-        // Seen in testing: a 250,000-character URL query stopped the whole stream part being split, so the survey
-        // read none of it ("could not split records: field larger than field limit (131072)").
+        // A 250,000-character URL query must not stop the whole stream part being split, leaving the survey to read
+        // none of it ("could not split records: field larger than field limit (131072)").
         final String url = "https://api.example.com/export?ids=" + "0123456789abcdef".repeat(15_625);
         final RecordSplitter.Chunk chunk = RecordSplitter.split(
                 "time,user,url\n2026-09-28T10:00:00,alice,/a\n2026-09-28T10:05:00,bob," + url
@@ -310,8 +310,8 @@ class TestRecordSplitter {
 
     @Test
     void xmlFragmentsKeepTheirNamespaceInTheExamples() {
-        // Seen in Ask Stroom AI: Windows events shown as <Event> without their xmlns, which the XSLT must match;
-        // the agent read the stream again to find it.
+        // Windows events shown as <Event> without their xmlns, which the XSLT must match, leave the agent reading the
+        // stream again to find it.
         final RecordSplitter.Chunk chunk = RecordSplitter.split("<Event xmlns=\"" + WINDOWS + "\"><EventID>1000"
                                                                 + "</EventID></Event>\n<Event xmlns=\"" + WINDOWS
                                                                 + "\"><EventID>1001</EventID></Event>\n");
@@ -394,9 +394,9 @@ class TestRecordSplitter {
 
     @Test
     void anXmlDocumentsRecordsAreTheStreamsOwnText() {
-        // As a JSON array's items are (stream-paths audit, 2026-11-30): written again, a character reference came
-        // back as the character (a form feed XML 1.0 can't hold, a NEL that XML 1.1 reads as a line end) and an
-        // attribute's &quot; as a quote, so a record copied from a fetch might not parse.
+        // As a JSON array's items are: written again, a character reference would come back as the character (a form
+        // feed XML 1.0 can't hold, a NEL that XML 1.1 reads as a line end) and an attribute's &quot; as a quote, so a
+        // record copied from a fetch might not parse.
         final List<String> records = List.of(
                 "<r a=\"&quot;q&quot; &amp; 1\"><v>form&#xc;feed&#x85;nel&#x2028;ls&#13;cr</v></r>",
                 "<r><!-- a > comment --><v><![CDATA[<b> & ]]>c</v><e x='>'/></r>",
@@ -439,8 +439,8 @@ class TestRecordSplitter {
 
     @Test
     void aJsonArrayCutAtTheReadLimitSaysSoRatherThanStoppingSilently() {
-        // Seen in user testing: a one-line array cut inside a \\u escape stopped the split, its part said to hold no
-        // records and nothing said why.
+        // A one-line array cut inside a \\u escape must not stop the split, its part said to hold no records and
+        // nothing said why.
         final String part = OpenWebUiParts.part(150_000, OpenWebUiParts.ESCAPE_AT);
 
         final RecordSplitter.Chunk chunk = RecordSplitter.split(part.substring(0, OpenWebUiParts.PART_READ), 100,
@@ -500,8 +500,8 @@ class TestRecordSplitter {
 
     @Test
     void aHeadOfOneRecordLongerThanTheReadSaysSoAndIsNotCef() {
-        // Seen in testing (2026-12-03): a JSON line holding a multi-megabyte image, cut by the read with no line
-        // end, split into no record and called CEF.
+        // A JSON line holding a multi-megabyte image, cut by the read with no line end, must not be split into no
+        // record and called CEF.
         final String head = "{\"user\": \"u1\", \"image\": \"data:image/png;base64," + "QUJD".repeat(5_000);
 
         final RecordSplitter.Chunk chunk = RecordSplitter.split(head, 100, true);
@@ -577,8 +577,8 @@ class TestRecordSplitter {
 
     @Test
     void aPartTooShortToProfileIsReadAsAnEarlierPartsHeaderlessCells() {
-        // 2026-12-04: a NUL-separated part of two records, its separators read, profiled as ',' (its messages'
-        // commas) and not as the earlier parts' format: the census counted its records as of no source type.
+        // A NUL-separated part of two records, its separators read, must not be profiled as ',' (its messages'
+        // commas) rather than as the earlier parts' format, or the census counts its records as of no source type.
         final String two = NulDelimitedFixtures.part(0, 2, true);
         final String earlier = NulDelimitedFixtures.part(1, 200, false);
 

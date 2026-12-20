@@ -81,8 +81,8 @@ class TestDraftedEvents extends XsltRuns {
 
     @Test
     void keysHoldingCharactersANameMayNotHoldAreReadByTheirOwnSpelling() {
-        // Decided by the user 2026-12-09: each Data named with the key's refused characters underscores, its value
-        // still read by the key as spelt (*[normalize-space(@key)='@odata.id']).
+        // Each Data named with the key's refused characters underscores, its value still read by the key as spelt
+        // (*[normalize-space(@key)='@odata.id']).
         final Map<String, Object> mapping = decided(DraftMapping.draft(Map.of("law.jsonl", ODATA_JSON),
                 "Log Analytics", "LAW", "Prod", null, null, null));
         final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
@@ -221,7 +221,7 @@ class TestDraftedEvents extends XsltRuns {
         // Id: ...).
         // By User acted: the event's user; the user named (acted on) is Data.
         assertThat(text(all.get(3), "EventSource/User/Id")).isEqualTo("domain.com\\riley.chen");
-        // Each Data named by its key as the text spells it (decision 11, 2026-12-01).
+        // Each Data named by its key as the text spells it.
         assertThat(values).containsEntry("Secret", "Firewall - Edge Admin")
                 .containsEntry("User", "domain.com\\Chen, Riley")
                 .containsEntry("Item Id", "224")
@@ -231,7 +231,7 @@ class TestDraftedEvents extends XsltRuns {
     @Test
     @SuppressWarnings("unchecked")
     void aKeyGivenTwiceInOneTextComesOutBothTimes() {
-        // Decided by the user 2026-12-02 (eval case 136): uid, then uid_2, the XSLT reading them as the draft did.
+        // uid, then uid_2, the XSLT reading them as the draft did.
         final StringBuilder lines = new StringBuilder();
         for (int n = 0; n < 4; n++) {
             lines.append("{\"time\": \"2026-11-20T10:0").append(n)
@@ -263,8 +263,8 @@ class TestDraftedEvents extends XsltRuns {
     @Test
     @SuppressWarnings("unchecked")
     void keysWithAnApostropheOrLettersNotAsciiComeOutAsTheirFields() {
-        // A key's word may hold an apostrophe inside it and letters not ASCII (decided by the user 2026-12-09): the
-        // XSLT's string literals quote the key, and its one pass reads the value the draft read.
+        // A key's word may hold an apostrophe inside it and letters not ASCII: the XSLT's string literals quote the
+        // key, and its one pass reads the value the draft read.
         final StringBuilder lines = new StringBuilder();
         for (int n = 0; n < 4; n++) {
             lines.append("{\"time\": \"2026-11-20T10:0").append(n).append(":00.000Z\", \"msg\": \"ViewedBy: u")
@@ -294,9 +294,9 @@ class TestDraftedEvents extends XsltRuns {
 
     @Test
     void aSyslogLinesPairsHeldTwoLevelsDownComeOutFromItsMessage() {
-        // A probe's records (2026-12-08): JSON whose message holds JSON whose msg is mostly a syslog line with pairs,
-        // a quarter plain text. The XSLT reads the pairs from the line's message, as the draft did, not the header's
-        // `CaseAudit: ` as a pair swallowing user; a plain value is read as it was, its words the description.
+        // Records of JSON whose message holds JSON whose msg is mostly a syslog line with pairs, a quarter plain text.
+        // The XSLT reads the pairs from the line's message, as the draft did, not the header's `CaseAudit: ` as a pair
+        // swallowing user; a plain value is read as it was, its words the description.
         final List<XmlElement> all = heldSyslogLineEvents(4);
 
         assertThat(all).hasSize(12);
@@ -319,8 +319,7 @@ class TestDraftedEvents extends XsltRuns {
     @Test
     void aFieldMostlyOfSyslogLinesKeepsItsPlainValuesWhole() {
         // Five in six values syslog lines (at least four in five, so read as a syslog line's field): the header is
-        // optional all the same, so a plain value is its message whole and its words are in the event, not lost
-        // (lane H's probe, 2026-12-08).
+        // optional all the same, so a plain value is its message whole and its words are in the event, not lost.
         final List<XmlElement> all = heldSyslogLineEvents(6);
 
         assertThat(all).hasSize(12);

@@ -55,10 +55,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
-/// The levels view's middle level (decided with the user 2026-11-26): thematic spans over the finest spans and
-/// runs of point events under them, each naming its parent, so the view has three levels: 1, the themes; 2, the
-/// tasks (thematic spans and runs); 3, the activities (the finest spans and sessions), with the events under
-/// them. Generic: statistical and structural only, no list of sites, processes or vendors.
+/// The levels view's middle level: thematic spans over the finest spans and runs of point events under them, each
+/// naming its parent, so the view has three levels: 1, the themes; 2, the tasks (thematic spans and runs); 3, the
+/// activities (the finest spans and sessions), with the events under them. Generic: statistical and structural only, no
+/// list of sites, processes or vendors.
 ///
 /// - **Merged in code** where spans on one lane, each within the idle cap of its group so far (others between them
 ///   allowed), share a fact: the same category (a key named so), the same registrable domain, the same document
@@ -168,9 +168,9 @@ final class ThematicSpans {
         return build(spans, titles, events, classified, names, capMs, sideCalls, cache, ToolProgress.NONE);
     }
 
-    /// Works out the middle level, saying what it is doing: its start, and how many of the model calls are done as
-    /// each ends (seen in chat 197: its calls ran for minutes with "Characterising 3301 session(s)" still shown).
-    /// Every question not cached is asked, a call at a time.
+    /// Works out the middle level, saying what it is doing: its start, and how many of the model calls are done as each
+    /// ends (otherwise its calls can run for minutes with "Characterising 3301 session(s)" still shown). Every question
+    /// not cached is asked, a call at a time.
     ///
     /// @param spans      The finest spans (the detail view's).
     /// @param titles     Each focus session's window titles, by span id.
@@ -195,8 +195,8 @@ final class ThematicSpans {
         return finish(plan, null, sideCalls, cache, 1, progress);
     }
 
-    /// Works out what code can of the middle level, and the questions for the model (decided by the user,
-    /// 2026-11-28): before the model is asked anything, so their calls are counted in the one form asking the user
+    /// Works out what code can of the middle level, and the questions for the model: before the model is asked
+    /// anything, so their calls are counted in the one form asking the user
     /// ([ActivityCharacterisation.Settings#themes()]) and spent from the same budget.
     ///
     /// @param spans      The finest spans (the detail view's).
@@ -250,8 +250,7 @@ final class ThematicSpans {
     }
 
     /// The middle level from a plan: the questions allowed and not cached asked in batches, in parallel up to the
-    /// workers (decided by the user, 2026-11-28: with characterising's workers), each answer cached by its
-    /// question's content; the rest code's.
+    /// workers (characterising's workers), each answer cached by its question's content; the rest code's.
     ///
     /// @param plan      The plan ([#plan]).
     /// @param allowed   The keys of the questions the model may be asked ([Pending#key()]); null for all.
@@ -322,10 +321,10 @@ final class ThematicSpans {
                || (span.kind() == Kind.PAIR && !span.sessionLevel());
     }
 
-    /// The themes grouped in code, for the activities' naming call to name as activity phrases with the activities
-    /// (decided by the user 2026-11-29): the spans merged in code, the runs of one text, and the spans bounded by a
-    /// key, each with what it shares and what was done in it as the themes' own questions give them (its spans'
-    /// labels and types), the most events first, at most [ActivityCharacterisation#MAX_THEMES_NAMED].
+    /// The themes grouped in code, for the activities' naming call to name as activity phrases with the activities: the
+    /// spans merged in code, the runs of one text, and the spans bounded by a key, each with what it shares and what
+    /// was done in it as the themes' own questions give them (its spans' labels and types), the most events first, at
+    /// most [ActivityCharacterisation#MAX_THEMES_NAMED].
     ///
     /// @param plan  The middle level's plan ([#plan]).
     /// @param spans The finest spans (the detail view's).
@@ -335,8 +334,8 @@ final class ThematicSpans {
     }
 
     /// The themes grouped in code to name, as [#toName(Plan, List)] gives them, each spans' merge and run with its
-    /// events' actions for the naming call to pick its action from (decided by the user 2026-11-30); a span bounded
-    /// by a key none (its rows are labelled in code).
+    /// events' actions for the naming call to pick its action from; a span bounded by a key none (its rows are labelled
+    /// in code).
     ///
     /// @param plan    The middle level's plan ([#plan]).
     /// @param spans   The finest spans (the detail view's).
@@ -1075,9 +1074,8 @@ final class ThematicSpans {
     /// @param activityLabel Its activity's label, once placed.
     /// @param reason   The model's one-line reason for its description, or empty where code made it (its how says
     ///                 code's rule) or the model gave none.
-    /// @param action   The action the model picked for it with its name (decided by the user 2026-11-30: what its
-    ///                 rows are coloured by "By action", each part of it alike), or null where it picked none (its
-    ///                 rows keep their commonest action).
+    /// @param action   The action the model picked for it with its name (what its rows are coloured by "By action",
+    ///                 each part of it alike), or null where it picked none (its rows keep their commonest action).
     record Unit(String id,
                 String kind,
                 String lane,

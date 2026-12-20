@@ -629,9 +629,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     @Override
     protected ToolResult run(final ToolCall call, final ToolCallContext context) {
         // Where the call names no sources, the table or dashboard attached to the chat gives them: a table its time
-        // range too, as the window where the call gives none, only where its query is what is read (decided by the
-        // user 2026-11-28). A table's data source holding no documents in its time range is passed over, and the
-        // comparison made again with the usual sources and window.
+        // range too, as the window where the call gives none, only where its query is what is read. A table's data
+        // source holding no documents in its time range is passed over, and the comparison made again with the usual
+        // sources and window.
         final Attached attached = attached(call, context);
         try {
             return compare(call, context, attached);
@@ -2088,11 +2088,10 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         return planned;
     }
 
-    // The indexes given, else those the table or dashboard attached to the chat gives (a table's under its query),
-    // else every Elastic and Lucene index the user can use; of the defaults, those holding no documents in the period
-    // left out, with why, and those that couldn't be checked (a cluster that can't be reached or refuses) left out
-    // unnamed (decided by the user 2026-11-28); of Elastic Indexes over the same indices, only the widest read, the
-    // others left out saying so.
+    // The indexes given, else those the table or dashboard attached to the chat gives (a table's under its query), else
+    // every Elastic and Lucene index the user can use; of the defaults, those holding no documents in the period left
+    // out, with why, and those that couldn't be checked (a cluster that can't be reached or refuses) left out unnamed;
+    // of Elastic Indexes over the same indices, only the widest read, the others left out saying so.
     private Defaults sourceDocs(final ToolCall request, final ToolCallContext context, final Sources period) {
         final List<String> given = NullSafe.list(stringListArg(request, SOURCES_ARG));
         final List<DocRef> docs = new ArrayList<>();
@@ -2198,9 +2197,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                 : ".");
     }
 
-    // Whether an attached table's time range is the window, where the call gives none: only where its query is what
-    // is read, i.e. a table is attached and a screen's where doesn't replace its conditions (decided by the user
-    // 2026-11-28).
+    // Whether an attached table's time range is the window, where the call gives none: only where its query is what is
+    // read, i.e. a table is attached and a screen's where doesn't replace its conditions.
     private boolean readsTablePeriod(final ToolCall call, final Attached attached) {
         return attached.table() && !(population(call) && argsMap(call).get(WHERE_ARG) != null);
     }

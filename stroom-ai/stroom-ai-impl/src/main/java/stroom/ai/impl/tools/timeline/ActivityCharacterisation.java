@@ -175,8 +175,8 @@ final class ActivityCharacterisation {
             something of the work, the name may end with it, e.g. "Prepare finance proposal during a remote \
             session on host01". A period is never an activity of its own.""";
 
-    /// What a naming call is told of the themes grouped in code it names too, where there are any (decided by the
-    /// user 2026-11-29: in the one naming call, as activity phrases).
+    /// What a naming call is told of the themes grouped in code it names too, where there are any (in the one naming
+    /// call, as activity phrases).
     static final String NAMING_THEMES = """
 
             An entry with a theme is no activity: spans or events grouped in code by what they share (its theme: a \
@@ -330,10 +330,10 @@ final class ActivityCharacterisation {
             }
         }
 
-        // Pass 2: the model, in batches, once the user agrees (decided by the user, 2026-11-26: asked before the
-        // model is called at all, for the loose items and the activities' names; seen in chat 197, characterised
-        // unasked over a year, 8,361 items, about 168 model calls), at the thoroughness chosen and within the
-        // budget of model calls (decided by the user, 2026-11-28), the themes' questions counted with its own.
+        // Pass 2: the model, in batches, once the user agrees (asked before the model is called at all, for the loose
+        // items and the activities' names, as characterising a year unasked can run to 8,361 items, about 168 model
+        // calls), at the thoroughness chosen and within the budget of model calls, the themes' questions counted with
+        // its own.
         final List<String> notes = new ArrayList<>();
         final List<TextQuestion> questions = questions(loose, activities, byActivity, settings.zone());
         // Each theme with the activity it is in (as code placed its members), so the naming call names a parent
@@ -496,9 +496,9 @@ final class ActivityCharacterisation {
         return best;
     }
 
-    // An anchor's profile, labelled by code from its top artifact (else its key terms): an inference.
-    // An activity's profile from its sessions, weighted by their active time (seen in chat 197: a 6-second
-    // archive's rare terms outranked seven hours of build work, and the model named the activity after the archive).
+    // An anchor's profile, labelled by code from its top artifact (else its key terms): an inference. An activity's
+    // profile from its sessions, weighted by their active time (otherwise a 6-second archive's rare terms outrank seven
+    // hours of build work, and the model names the activity after the archive).
     private static Activity profile(final String id,
                                     final List<String> members,
                                     final Map<String, SessionWords> words,
@@ -594,8 +594,8 @@ final class ActivityCharacterisation {
                     event.time()), TextSignature.of(event.text()), sessionSource(session, events, sourceNames)));
         }
         // What the user started with words of its own (a command line), as runs take it (ThematicSpans#isPoint): an
-        // item too, though not an action (seen in eval case 115 on Sonnet, 2026-11-27: process starts classified
-        // 'open', never characterised, their run with no activity).
+        // item too, though not an action (otherwise process starts are classified 'open', never characterised, their
+        // run with no activity).
         final Set<String> asItems = new LinkedHashSet<>();
         items.forEach(item -> asItems.add(item.id()));
         for (final Event event : events.values()) {
@@ -683,9 +683,9 @@ final class ActivityCharacterisation {
     // ------------------------------------------------------------------------------------------------
     // Pass 2
 
-    // The questions for the model (decided by the user, 2026-11-28; seen in chat 197: 9,374 loose items over a year,
-    // each asked with every activity's profile): the loose items by their text's signature and the activities
-    // active near them, each asked once, in time order.
+    // The questions for the model (rather than every loose item, e.g. 9,374 over a year, each asked with every
+    // activity's profile): the loose items by their text's signature and the activities active near them, each asked
+    // once, in time order.
     private static List<TextQuestion> questions(final List<Item> loose,
                                             final List<Activity> activities,
                                             final Map<String, List<Session>> byActivity,
@@ -715,8 +715,8 @@ final class ActivityCharacterisation {
         return questions;
     }
 
-    /// The activities offered for an item (decided by the user, 2026-11-28): those with a session within
-    /// [#NEARBY_DAYS] days of its day, the nearest first (by id where as near), at most [#NEARBY_MAX].
+    /// The activities offered for an item: those with a session within [#NEARBY_DAYS] days of its day, the nearest
+    /// first (by id where as near), at most [#NEARBY_MAX].
     ///
     /// @param byActivity Each activity's sessions, by its id.
     /// @param time       The item's time.
@@ -1002,8 +1002,8 @@ final class ActivityCharacterisation {
         final int workers = Math.clamp(settings.workers(), 1, batches.size());
         final List<Map<String, Map<String, Object>>> results = new ArrayList<>();
         final List<String> problems = Collections.synchronizedList(new ArrayList<>());
-        // Each batch's end said, in whatever order the workers end them (seen in chat 197: 3,301 sessions, about
-        // 189 model calls, with nothing said while they ran).
+        // Each batch's end said, in whatever order the workers end them (e.g. 3,301 sessions take about 189 model
+        // calls, which would otherwise run with nothing said).
         final AtomicInteger done = new AtomicInteger();
         final int items = batches.stream().flatMap(List::stream).mapToInt(question -> question.items().size()).sum();
         final int questions = batches.stream().mapToInt(List::size).sum();
@@ -1073,9 +1073,8 @@ final class ActivityCharacterisation {
                                                           final Settings settings,
                                                           final ModelSideCalls sideCalls,
                                                           final List<String> problems) {
-        // Every whole entry of an answer is kept, a cut-off one's too; the questions still unread are asked again
-        // once, then in halves (decided by the user, 2026-11-26; seen in chat 197: one unreadable answer left all
-        // 50 of a batch's items unclear).
+        // Every whole entry of an answer is kept, a cut-off one's too; the questions still unread are asked again once,
+        // then in halves (otherwise one unreadable answer leaves all 50 of a batch's items unclear).
         final Map<String, Map<String, Object>> answers = new LinkedHashMap<>();
         String problem = ask(batch, batch.ids(), settings, sideCalls, answers);
         List<String> unread = unread(batch.ids(), answers);
@@ -1271,9 +1270,9 @@ final class ActivityCharacterisation {
                 : whole;
     }
 
-    /// A model's activity phrase checked lightly (decided by the user 2026-11-28: spans read as activities): on one
-    /// line, its first letter a capital and a full stop at its end dropped. Its grammar is the model's: a phrase
-    /// with a tense ("Reviewed...", "Reviewing...") is kept as it is, not refused.
+    /// A model's activity phrase checked lightly (spans read as activities): on one line, its first letter a capital
+    /// and a full stop at its end dropped. Its grammar is the model's: a phrase with a tense ("Reviewed...",
+    /// "Reviewing...") is kept as it is, not refused.
     ///
     /// @param text The model's phrase, or null.
     /// @return It checked; empty for none.
@@ -1299,11 +1298,10 @@ final class ActivityCharacterisation {
                 : text;
     }
 
-    // A call's text (decided by the user, 2026-11-28: smaller payloads): each session its questions fell in, once;
-    // the activities offered to any of its questions; each question's representative text with how many items
-    // have its signature, its time to the minute, its host and source only where they aren't its session's, the
-    // session before only where its application differs, and the activities offered only where they aren't all of
-    // the call's.
+    // A call's text (smaller payloads): each session its questions fell in, once; the activities offered to any of its
+    // questions; each question's representative text with how many items have its signature, its time to the minute,
+    // its host and source only where they aren't its session's, the session before only where its application differs,
+    // and the activities offered only where they aren't all of the call's.
     private static String userText(final Asking batch, final ZoneId zone, final List<TimelinePeriods.Period> periods) {
         final Set<String> union = new TreeSet<>(Comparator.comparingInt(ActivityCharacterisation::number));
         batch.offered().values().forEach(union::addAll);
@@ -1381,7 +1379,7 @@ final class ActivityCharacterisation {
             final Map<String, Object> map = new LinkedHashMap<>();
             map.put("id", activity.id());
             map.put("label", activity.label());
-            // Its main artifacts with their share of its time, so the name follows where the time went (chat 197).
+            // Its main artifacts with their share of its time, so the name follows where the time went.
             final List<Map<String, Object>> artifacts = new ArrayList<>();
             activity.majorParts().stream().limit(PROFILE_SIZE).forEach(part -> artifacts.add(Map.of("artifact",
                     part.artifact(), "share_of_time", activity.percent(part) + "%")));
@@ -1441,9 +1439,9 @@ final class ActivityCharacterisation {
 
     // The activities' names from the model, and the themes' grouped in code (their ids THEME_ID_PREFIX and theirs),
     // cached with the answers, and its one-line reason for each (into reasons) and the action it picked from those
-    // offered (into picked; decided by the user 2026-11-30); none (the names from the evidence kept) without a
-    // model, or if its answer can't be read. The actions offered aren't in the cache key, so an answer cached
-    // before they were offered is still found (its rows keep their commonest action).
+    // offered (into picked); none (the names from the evidence kept) without a model, or if its answer can't be read.
+    // The actions offered aren't in the cache key, so an answer cached before they were offered is still found (its
+    // rows keep their commonest action).
     private static Map<String, String> labels(final List<Activity> activities,
                                               final Map<String, List<String>> during,
                                               final List<Theme> themes,
@@ -1559,10 +1557,10 @@ final class ActivityCharacterisation {
                 .orElse(null);
     }
 
-    // The actions each entry of the naming call is offered to pick its row's action from (decided by the user
-    // 2026-11-30), by its id as the call gives it: an activity's its sessions' and items' events' as placed so far,
-    // a task's (THEME_ID_PREFIX and its id) as it was given them ([Theme#actions()]); a key's span none (its rows
-    // are labelled in code); an entry with no events known none. At most MAX_ACTIONS_OFFERED, the most first.
+    // The actions each entry of the naming call is offered to pick its row's action from, by its id as the call gives
+    // it: an activity's its sessions' and items' events' as placed so far, a task's (THEME_ID_PREFIX and its id) as it
+    // was given them ([Theme#actions()]); a key's span none (its rows are labelled in code); an entry with no events
+    // known none. At most MAX_ACTIONS_OFFERED, the most first.
     private static Map<String, Map<String, Integer>> offeredActions(final List<Activity> activities,
                                                                     final List<Theme> themes,
                                                                     final Map<String, Placement> placed,
@@ -2089,9 +2087,9 @@ final class ActivityCharacterisation {
     /// @param fromModel    True if the model found it (a new theme), not the graph.
     /// @param parts        Each artifact of its sessions with their active time, the most first.
     /// @param reason       The model's one-line reason for its name, or null where it gave none.
-    /// @param action       The action the model picked for it with its name, one of its events' (decided by the user
-    ///                     2026-11-30: what its rows are coloured by "By action"), or null where it picked none
-    ///                     offered (its rows keep their commonest action).
+    /// @param action       The action the model picked for it with its name, one of its events' (what its rows are
+    ///                     coloured by "By action"), or null where it picked none offered (its rows keep
+    ///                     their commonest action).
     record Activity(String id,
                     String label,
                     List<String> artifacts,
@@ -2443,8 +2441,8 @@ final class ActivityCharacterisation {
     // --------------------------------------------------------------------------------
 
 
-    /// A theme grouped in code by what its members share, for the naming call to name as an activity phrase (decided
-    /// by the user 2026-11-29): spans merged in code, a run of one text, or a span bounded by a key.
+    /// A theme grouped in code by what its members share, for the naming call to name as an activity phrase: spans
+    /// merged in code, a run of one text, or a span bounded by a key.
     ///
     /// @param id     Its id: its thematic span's or run's ([ThematicSpans.Unit#id()]), or its span's
     ///               ([TimelineSpans.Span#id()]).
@@ -2455,7 +2453,7 @@ final class ActivityCharacterisation {
     /// @param members Its members' ids: its spans', or a run's events'.
     /// @param parent  The activity it is in, as code placed most of its members, or null.
     /// @param actions Its events' actions with how many events each, the most first ([EventLabels#actionCounts]),
-    ///                for the naming call to pick its action from (decided by the user 2026-11-30); empty for none
+    ///                for the naming call to pick its action from; empty for none
     ///                offered.
     record Theme(String id,
                  String shared,
@@ -2520,7 +2518,7 @@ final class ActivityCharacterisation {
     ///
     /// @param name   Its name, an activity phrase, e.g. `Edit finance spreadsheets`.
     /// @param reason The model's one-line reason for it, or null where it gave none.
-    /// @param action The action the model picked for it from its events' (decided by the user 2026-11-30), or null
+    /// @param action The action the model picked for it from its events', or null
     ///               where it picked none offered (its rows keep their commonest action).
     record Named(String name, String reason, String action) {
 
@@ -2773,7 +2771,7 @@ final class ActivityCharacterisation {
     // --------------------------------------------------------------------------------
 
 
-    /// The model effort: how much the model is asked (decided by the user, 2026-11-28).
+    /// The model effort: how much the model is asked.
     enum Level {
         /// Code only: anchors, themes merged in code; no model calls.
         QUICK,
@@ -2955,10 +2953,10 @@ final class ActivityCharacterisation {
     // --------------------------------------------------------------------------------
 
 
-    /// An item linked strongly to an anchor in code: it names one of its artifacts (normalised, of four characters
-    /// or more, as whole words), or two of its key terms (significant ones). The first anchor so linked is taken.
-    /// Found from the anchors' words, so placing every item doesn't go through every anchor (found 2026-11-28: the
-    /// loose sessions are items too, and the anchors grow with the sessions).
+    /// An item linked strongly to an anchor in code: it names one of its artifacts (normalised, of four characters or
+    /// more, as whole words), or two of its key terms (significant ones). The first anchor so linked is taken. Found
+    /// from the anchors' words, so placing every item doesn't go through every anchor (the loose sessions are items
+    /// too, and the anchors grow with the sessions).
     static final class StrongLinks {
 
         private final List<Activity> anchors;
@@ -3042,10 +3040,10 @@ final class ActivityCharacterisation {
     // --------------------------------------------------------------------------------
 
 
-    /// The session before the one an item fell in (or before its time, if it fell in none): the latest to end by
-    /// then, the first in the sessions' order where several end alike. Found from the sessions by end, so placing
-    /// every item doesn't go through every session (found 2026-11-28: the loose sessions are items too, so that was
-    /// the square of the sessions).
+    /// The session before the one an item fell in (or before its time, if it fell in none): the latest to end by then,
+    /// the first in the sessions' order where several end alike. Found from the sessions by end, so placing every item
+    /// doesn't go through every session (the loose sessions are items too, so that would be the square of the
+    /// sessions).
     static final class Preceding {
 
         private final Session[] byEnd;

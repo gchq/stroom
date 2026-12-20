@@ -26,8 +26,8 @@ import java.util.regex.Pattern;
 /// Where XML text is not well-formed, said so it can be found: the line and column, the event it is in, the text
 /// around it (control characters made visible), and why, where the cause is a character reference XML 1.0 forbids.
 ///
-/// Seen in testing (chat 181): check_events refused a stream with "Character reference "&#xc" is an invalid XML
-/// character. (line 1)" of a one-line merged document, and the agent spent about 30 calls looking for it.
+/// Without it, check_events refuses a stream with "Character reference "&#xc" is an invalid XML
+/// character. (line 1)" of a one-line merged document, and the agent can spend some 30 calls looking for it.
 public final class WellFormedFaults {
 
     /// The characters of text shown before the fault.

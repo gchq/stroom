@@ -30,9 +30,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// A text's key/value pairs read in one pass, left to right, into a map of each key to its values in text order:
-/// what a mapping's `pairs` entry reads, and a source type's held key=value reading (decided by the user
-/// 2026-12-08). The XSLT reads them with the same regular expressions, run by Java's regex engine in both (Saxon's
-/// `;j` flag), so what the tools read is what processing reads.
+/// what a mapping's `pairs` entry reads, and a source type's held key=value reading. The XSLT reads them with the
+/// same regular expressions, run by Java's regex engine in both (Saxon's `;j` flag), so what the tools read is what
+/// processing reads.
 ///
 /// Each style's regex finds a pair (group 1 its key, group 2 the rest: its separator, value and closing quote or
 /// bracket) where [PairScanner] would read it: its value as that style's [Pairs] regex reads it, the value's end

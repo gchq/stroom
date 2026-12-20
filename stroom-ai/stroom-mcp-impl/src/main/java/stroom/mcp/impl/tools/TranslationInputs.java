@@ -34,13 +34,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/// The records a build reads at its translation's input (decided with the user 2026-11-25): a hand-written
-/// translation described in place (or copied as a new version) whose pipeline runs a pre-processor before it is
-/// surveyed, and its catalogue's conditions checked, against what the pre-processor writes, not what the parser
-/// does. Each stream is stepped
-/// through the pipeline (as the user, which needs the Stepping permission) and the translation element's input
-/// captured a record at a time ([TranslationInputText]). A build without a pre-processor reads its raw streams as
-/// before: the parser's output is the translation's input.
+/// The records a build reads at its translation's input: a hand-written translation described in place (or copied as a
+/// new version) whose pipeline runs a pre-processor before it is surveyed, and its catalogue's conditions checked,
+/// against what the pre-processor writes, not what the parser does. Each stream is stepped through the pipeline (as the
+/// user, which needs the Stepping permission) and the translation element's input captured a record at a time
+/// ([TranslationInputText]). A build without a pre-processor reads its raw streams as before: the parser's output is
+/// the translation's input.
 class TranslationInputs {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TranslationInputs.class);

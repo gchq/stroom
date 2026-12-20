@@ -32,10 +32,10 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The key=value regexes for a delimiter with white space round it (`, `), rewritten on 2026-12-08 (the regex
-/// audit): their runs of white space and delimiters taken whole (possessive), where a run written as a repeat of
-/// "white space or the delimiter" was split in every possible way, exponential in its length (an aligned
-/// `Name      = x`: 24 spaces took 1.2 s, the alternatives guard 5.9 s, in Data Splitter, which has no time limit).
+/// The key=value regexes for a delimiter with white space round it (`, `): their runs of white space and delimiters
+/// taken whole (possessive), where a run written as a repeat of "white space or the delimiter" is split in every
+/// possible way, exponential in its length (an aligned `Name      = x`: 24 spaces took 1.2 s, the alternatives guard
+/// 5.9 s, in Data Splitter, which has no time limit).
 class TestSplitterDryRunSpacedRuns {
 
     private static final String ALIGNED = "Name" + " ".repeat(64) + "= x";
@@ -46,8 +46,8 @@ class TestSplitterDryRunSpacedRuns {
         final SplitterSpec spec = kv(", ", "=", "\"", true, false);
         final Pattern words = Pattern.compile("^" + SplitterDryRun.wordsPattern(spec));
 
-        // A line's first key is one word, with any spaces before the separator (2026-12-08): `Name` is a key, not
-        // words; `a` words before the key `b`.
+        // A line's first key is one word, with any spaces before the separator: `Name` is a key, not words; `a` words
+        // before the key `b`.
         assertThat(words.matcher(ALIGNED).find()).isFalse();
         final Matcher before = words.matcher("a b" + " ".repeat(64) + "=");
         assertThat(before.find()).isTrue();
@@ -61,7 +61,7 @@ class TestSplitterDryRunSpacedRuns {
         // As SplitterXml writes an alternatives part's guard.
         final Pattern guard = Pattern.compile("^((?=" + spec.guard() + ")(?s:.*))$");
 
-        // Read since 2026-12-08: a first key, or a key after words, may have spaces before the separator.
+        // A first key, or a key after words, may have spaces before the separator.
         assertThat(guard.matcher(ALIGNED).find()).isTrue();
         assertThat(guard.matcher("Logon Type" + " ".repeat(64) + "= 3, user=a").find()).isTrue();
     }
@@ -87,8 +87,7 @@ class TestSplitterDryRunSpacedRuns {
 
         final StroomSplitterRun.Result stroom = StroomSplitterRun.run(SplitterXml.converter(spec), text);
 
-        // Before: over the parser's 20 s limit. The second line's first key, a word then spaces, is a key since
-        // 2026-12-08.
+        // Otherwise over the parser's 20 s limit. The second line's first key, a word then spaces, is a key.
         assertThat(stroom.errors()).isEmpty();
         assertThat(stroom.records().getFirst()).containsEntry("User", "alice").containsEntry("Result", "ok");
         assertThat(stroom.records().getLast()).containsEntry("Name", "alice");
@@ -124,7 +123,7 @@ class TestSplitterDryRunSpacedRuns {
                         fields(SplitterSpec.WORDS, "just some words, and more words")));
     }
 
-    // Keys and values trimmed, as Stroom writes them (decided by the user 2026-12-08, TestSplitterDryRunKeyValueTrim).
+    // Keys and values trimmed, as Stroom writes them (see TestSplitterDryRunKeyValueTrim).
     @ParameterizedTest
     @MethodSource
     void edgeCasesAreReadAsTheyShouldBe(final String line, final Map<String, String> expected) {
@@ -143,7 +142,7 @@ class TestSplitterDryRunSpacedRuns {
 
     @Test
     void aDelimiterHoldingAWordCharacterKeepsTheOldForm() {
-        // Kept as it was (decided by the user 2026-12-08), as a run may have to give a key's first letter back.
+        // Kept as it was, as a run may have to give a key's first letter back.
         final SplitterSpec spec = kv(" and ", "=", null, true, false);
 
         assertThat(SplitterDryRun.wordsPattern(spec)).contains("(?:(?:\\s*and\\s*)|\\s+)+");

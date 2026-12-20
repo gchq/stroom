@@ -25,8 +25,8 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The planned fields an indexing pipeline's documents leave empty, as step_sample says them: seen in an eval, it
-/// said "clean" while every document left each Data field empty.
+/// The planned fields an indexing pipeline's documents leave empty, as step_sample says them: otherwise it can say
+/// "clean" while every document leaves each Data field empty.
 class TestEmptyFields {
 
     private static final FieldPlan PLAN = FieldPlan.of("elasticsearch", "ecs-acme-v1", "@timestamp", List.of(
@@ -70,7 +70,7 @@ class TestEmptyFields {
         assertThat(empty.alwaysEmpty()).isEmpty();
     }
 
-    // Nested Data with varying names (2026-12-02): a dynamic field holds an object of its keys.
+    // Nested Data with varying names: a dynamic field holds an object of its keys.
     @Test
     void aDynamicFieldIsFilledByAnyKeyBelowIt() {
         final EmptyFields empty = EmptyFields.of(FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(

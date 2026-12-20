@@ -426,8 +426,8 @@ class TestEventTools {
 
     @Test
     void fetchEventsWritesAStreamsRecordsToOutInsteadOfReturningThem() {
-        // Seen: an agent asked five times for 100 records of a stream in a file, to count keys with grep; each time
-        // they came back in the result, which the chat moved out of its context, and no file was written.
+        // An agent asking for 100 records of a stream in a file, to count keys with grep, gets a file, not the records
+        // in the result, which the chat would move out of its context.
         final StreamReader streamReader = Mockito.mock(StreamReader.class);
         Mockito.when(streamReader.readRecords(73145L, 0, 2, null, FetchEventsTool.MAX_CHARS_TO_FILE))
                 .thenReturn(new StreamReader.Records(List.of("<Event>1</Event>", "<Event>2</Event>"),

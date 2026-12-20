@@ -38,7 +38,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 
-/// How much a feed holds, said before a promotion's filter can run (decided by the user, 2026-11-25).
+/// How much a feed holds, said before a promotion's filter can run.
 class TestFeedVolumes {
 
     private static final long FIRST = Instant.parse("2026-01-02T03:04:05Z").toEpochMilli();

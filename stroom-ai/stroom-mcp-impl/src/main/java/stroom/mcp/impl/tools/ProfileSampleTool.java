@@ -145,7 +145,7 @@ class ProfileSampleTool extends AbstractBuiltInTool {
             throw new ToolRefusal("Give sample (the file's text), samples (several files' texts), or stream_ids");
         }
         // XML fragments with the environment's own wrapper. Within the session's build, one sentinel per field
-        // separator, chosen across all the samples the first time (2026-12-02).
+        // separator, chosen across all the samples the first time.
         final String build = memory.current(context == null
                 ? null
                 : context.session()).orElse(null);

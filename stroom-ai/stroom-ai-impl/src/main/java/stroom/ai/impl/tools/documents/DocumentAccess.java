@@ -112,8 +112,7 @@ public class DocumentAccess {
             return Optional.of(ExplorerConstants.SYSTEM_DOC_REF);
         }
         if (!value.startsWith("/")) {
-            // A UUID, else a path without its leading slash (the headless round of 2026-11-30: folder "Timelines"
-            // was refused, "/Timelines" taken).
+            // A UUID, else a path without its leading slash (folder "Timelines" taken as "/Timelines").
             final Optional<DocRef> byUuid = findDocRef(value).filter(ExplorerConstants::isFolder);
             return byUuid.isPresent()
                     ? byUuid
@@ -189,8 +188,8 @@ public class DocumentAccess {
     /// @param path An Explorer path or UUID as a caller gave it, e.g. `System / Feeds / Events`, `System/Feeds` or
     ///             `/Feeds`.
     /// @return It stripped, with the System root written as `/`, as the tools take paths, e.g. `/Feeds/Events`:
-    /// Stroom's explorer search gives paths from `System`, and an agent passes them on (seen: a folder tool refused
-    /// `System / Feeds / Events` and took `/Feeds/Events`). Anything else (a UUID, a path from `/`) as it was.
+    /// Stroom's explorer search gives paths from `System`, and an agent passes them on (e.g. a folder tool refuses
+    /// `System / Feeds / Events` and takes `/Feeds/Events`). Anything else (a UUID, a path from `/`) as it was.
     public static String withoutSystemRoot(final String path) {
         final String value = NullSafe.string(path).strip();
         if ("system".equalsIgnoreCase(value)) {

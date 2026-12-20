@@ -111,8 +111,8 @@ class TestCatalogueFromMapping {
                 .endsWith("not read");
     }
 
-    // Eval case 150 (2026-12-05): a heartbeat rule the user kept as Unknown had no place in the catalogue, so a new
-    // version drafted from it lost the rule.
+    // A heartbeat rule the user kept as Unknown must have a place in the catalogue, or a new version drafted from it
+    // loses the rule.
     @Test
     void aRuleKeepingItsRecordsAsUnknownIsRecordedAsSuchNotAsAnEventType() {
         final Catalogue before = new Catalogue(List.of(

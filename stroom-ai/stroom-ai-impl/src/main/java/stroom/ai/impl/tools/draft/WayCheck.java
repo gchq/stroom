@@ -51,9 +51,9 @@ final class WayCheck {
     private final boolean json;
     // The fields the extractions read from the record (not those an earlier one produces), in order.
     private final List<String> sources;
-    // The extracted values by the texts they are read from: each record's worked out once however many ways test
-    // it (seen in eval case 36 on Haiku: 60 extract entries run again for each of 33 ways over 1,000 records, 30 s
-    // of a draft), and never another text's.
+    // The extracted values by the texts they are read from: each record's worked out once however many ways test it
+    // (otherwise 60 extract entries run again for each of 33 ways over 1,000 records take 30 s of a draft), and never
+    // another text's.
     private final Map<List<String>, Optional<Map<String, String>>> extracted = new HashMap<>();
 
     private WayCheck(final TranslationMapping mapping, final PairMatches matches) {

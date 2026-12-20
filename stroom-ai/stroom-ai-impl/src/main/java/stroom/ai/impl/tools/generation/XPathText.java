@@ -30,7 +30,7 @@ import java.util.stream.Collectors;
 
 /// How the translation generator writes each kind of XPath expression, one method each. The XSLT reader ([XsltReader])
 /// reads an XSLT back with patterns made by calling these same functions with slots, so the reader follows whatever the
-/// generator writes (asked for by the user: one definition, not two that drift apart).
+/// generator writes (one definition, not two that drift apart).
 public final class XPathText {
 
     /// Epoch values other than milliseconds, to milliseconds: seconds (a fraction kept), microseconds and
@@ -57,8 +57,8 @@ public final class XPathText {
 
     /// @param text Text.
     /// @return It as an XPath string literal, a quote in it doubled: `'o''neil'`; without the control characters
-    /// XML 1.0 can't hold (all but tab, new line and CR), which the XSLT can't hold either (found testing awkward
-    /// values, 2026-11-18: a source type's value holding a form feed made its group's XSLT not well-formed).
+    /// XML 1.0 can't hold (all but tab, new line and CR), which the XSLT can't hold either (otherwise a source type's
+    /// value holding a form feed makes its group's XSLT not well-formed).
     public static String literal(final String text) {
         return "'" + literalText(text).replace("'", "''") + "'";
     }
@@ -72,7 +72,7 @@ public final class XPathText {
 
     /// @param key A JSON key, its white space normalised ([FieldNames]).
     /// @return The step to it among a JSON object's members, its key read normalised (`*[normalize-space(@key)='x']`):
-    /// a key padded or spaced in the records (` x `) is read by its normalised name (decided by the user 2026-12-13).
+    /// a key padded or spaced in the records (` x `) is read by its normalised name.
     public static String jsonKeyStep(final String key) {
         return "*[normalize-space(@key)=" + literal(key) + "]";
     }
@@ -108,10 +108,10 @@ public final class XPathText {
             if (names.size() == 1) {
                 return nestedDataText(names) + "/@value";
             }
-            // A name holding a slash: one data element so named (a CSV heading `src/ip`), or data nested in data
-            // (a keyed line's `SYSCALL/exe`, a hand-written converter's groups). The mapping doesn't say which, so
-            // both are read: only one is in a record (found in the audit of 2026-11-26: a heading's slash was read
-            // as nesting, and its value as nothing).
+            // A name holding a slash: one data element so named (a CSV heading `src/ip`), or data nested in data (a
+            // keyed line's `SYSCALL/exe`, a hand-written converter's groups). The mapping doesn't say which, so both
+            // are read: only one is in a record (otherwise a heading's slash is read as nesting, and its value as
+            // nothing).
             return "(" + dataStep(fieldName) + " | " + nestedDataText(names) + ")/@value";
         }
         if ("json".equals(kind)) {
@@ -209,8 +209,8 @@ public final class XPathText {
     /// @param sources Inputs.
     /// @param nil     The predicate leaving out the mapping's nil values (`[not(normalize-space(.) = ('-'))]`), or
     ///                empty.
-    /// @return The first of them with a value that isn't a nil value. Seen in Ask Stroom AI: with the nil values
-    /// left out after the first was picked, a '-' in the first column hid a real value in the next.
+    /// @return The first of them with a value that isn't a nil value. With the nil values left out only after the first
+    /// was picked, a '-' in the first column would hide a real value in the next.
     public static String anyOfText(final List<String> sources, final String nil) {
         return "(" + String.join(", ", sources) + ")[normalize-space(.)]" + nil + "[1]";
     }
@@ -298,11 +298,11 @@ public final class XPathText {
                 : "") + ")//fn:group[@nr=1])[1] return string($g)";
     }
 
-    /// The step reading a JSON field's values one by one: an array's items (Stroom's JSON as XML gives an array's
-    /// items run together as its text), any other value itself. Items that are objects or arrays are one item each,
-    /// their own text run together. The body of the values function ([#VALUES_FUNCTION]); written inline in a
-    /// condition's test by the generator before 2026-12-09, so XSLTs promoted then still hold it (the reader takes it
-    /// off as it does the call).
+    /// The step reading a JSON field's values one by one: an array's items (Stroom's JSON as XML gives an array's items
+    /// run together as its text), any other value itself. Items that are objects or arrays are one item each, their own
+    /// text run together. The body of the values function ([#VALUES_FUNCTION]); written inline in a condition's test by
+    /// earlier versions of the generator, so XSLTs promoted then still hold it (the reader takes it off as it does the
+    /// call).
     public static final String ITEMS_STEP = "/(if (self::*:array) then * else .)";
     /// The generator's function giving a JSON field's values one by one ([#ITEMS_STEP]), blanks left out:
     /// `mcp:values($field)`, declared in the XSLT that calls it; a source type group's named with its mode first
@@ -371,9 +371,8 @@ public final class XPathText {
     /// @param timezone The time zone, or null.
     /// @param one      The value's expression.
     /// @return The value as Stroom's ISO 8601 time, to the millisecond: finer digits cut, not rounded, as an event's
-    /// time is never moved on (rounded half up, 23:59:59.9996 became the next day; seen in eval case 31, an epoch_ns
-    /// time a millisecond late). Stroom's format-date cuts a pattern's
-    /// digits below the millisecond itself.
+    /// time is never moved on (rounded half up, 23:59:59.9996 would become the next day, and an epoch_ns time a
+    /// millisecond late). Stroom's format-date cuts a pattern's digits below the millisecond itself.
     public static String timeExpression(final String format, final String timezone, final String one) {
         return timeOfTrimmed(format, timezone, trimmedText(one));
     }
@@ -397,17 +396,16 @@ public final class XPathText {
 
     /// @param one A value's expression.
     /// @return The value without the white space round it (space, tab, new line, CR), as a time is read: Stroom's
-    /// format-date reads ` 2026-11-26` as nothing, and its epoch reading a number with a space before it as none
-    /// (found in the audit of 2026-11-26: the check stripped such values, and passed them).
+    /// format-date reads ` 2026-11-26` as nothing, and its epoch reading a number with a space before it as none (a
+    /// check that strips such values would pass them).
     public static String trimmedText(final String one) {
         return trimmedText(one, null, null);
     }
 
-    /// The value without the characters given round it, as `replace(value, '^[lead]+|[trail]+$', '')` takes them
-    /// off, but read once: from the first character not in `lead` to the last not in `trail`, a value of `lead`
-    /// characters alone being ''. Written as that replace, the end's run was tried from every place in a run inside
-    /// the value, quadratic (the regex audit of 2026-12-08: in Saxon, 16 KB of spaces inside a value took 1.1 s,
-    /// 51 KB 10.4 s, for every value trimmed).
+    /// The value without the characters given round it, as `replace(value, '^[lead]+|[trail]+$', '')` takes them off,
+    /// but read once: from the first character not in `lead` to the last not in `trail`, a value of `lead` characters
+    /// alone being ''. Written as that replace, the end's run was tried from every place in a run inside the value,
+    /// quadratic (in Saxon, 16 KB of spaces inside a value took 1.1 s, 51 KB 10.4 s, for every value trimmed).
     ///
     /// @param one   A value's expression.
     /// @param lead  The characters taken off its start, as a regex character class's content (`trail`'s among
@@ -467,8 +465,7 @@ public final class XPathText {
             case "domain" -> "replace(" + one + ", '^(?:([^\\\\]*)\\\\.*|[^@]*@(.*))$', '$1$2')";
             case "digits" -> "replace(" + one + ", '[^0-9]', '')";
             // An ANSI escape (ESC [ ... letter), then any other control character. Matched by class: Stroom's XPath
-            // can't make an ESC to match with (codepoints-to-string(27): "invalid XML character", seen in eval case
-            // 51).
+            // can't make an ESC to match with (codepoints-to-string(27): "invalid XML character").
             case "strip_control" -> "replace(" + one + ", '\\p{Cc}\\[[0-9;]*[A-Za-z]|[\\p{Cc}-[\\t\\n\\r]]', '')";
             // The tools' reading of a value (a source type's, HeldText.normalised): its control characters (but
             // tab, new line and CR, which normalize-space makes spaces) taken out, then trimmed.

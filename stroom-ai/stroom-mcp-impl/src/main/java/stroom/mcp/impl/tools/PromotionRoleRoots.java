@@ -108,8 +108,8 @@ class PromotionRoleRoots {
         return null;
     }
 
-    /// An aggregated feed's module's role: a shared module's own (Common, Helpers: decided by the user, 2026-11-17),
-    /// a group's XSLT its pipeline's; null for anything else.
+    /// An aggregated feed's module's role: a shared module's own (Common, Helpers), a group's XSLT its pipeline's; null
+    /// for anything else.
     ///
     /// @param doc    The module, as the build lists it.
     /// @param marker Its mark, or null.
@@ -130,12 +130,12 @@ class PromotionRoleRoots {
         return null;
     }
 
-    /// Each role's root, for a build whose source's folder is known (decided by the user, 2026-11-17): a destination
-    /// keyed by the role, else the feed's own folder given for the feed (seen in chat 194: the user's correction,
-    /// passed as `{'Feed': <the feed's folder>}`, left their earlier choice in place), else what the user chose in a
-    /// form before (kept in the build's record, so the approval's layout is the one reviewed), else asked now in one
-    /// form on the review's call, else the proposal: a new version's predecessor's root, else where the sibling
-    /// feeds' pipelines of the role are, else the feed's own. A destination given replaces the choice recorded.
+    /// Each role's root, for a build whose source's folder is known: a destination keyed by the role, else the feed's
+    /// own folder given for the feed (so the user's correction, passed as `{'Feed': <the feed's folder>}`, doesn't
+    /// leave their earlier choice in place), else what the user chose in a form before (kept in the build's record, so
+    /// the approval's layout is the one reviewed), else asked now in one form on the review's call, else the proposal:
+    /// a new version's predecessor's root, else where the sibling feeds' pipelines of the role are, else the feed's
+    /// own. A destination given replaces the choice recorded.
     ///
     /// @param call         The call.
     /// @param context      The call's context.
@@ -191,8 +191,8 @@ class PromotionRoleRoots {
             whys.put(role, why);
             feedsOwn.put(role, feedRoot);
         }
-        // Each option shown as the folder it gives (seen in chat 194: "System/Feeds", the folder holding the feed's,
-        // read as the wrong place), as the layout puts the role's pipeline.
+        // Each option shown as the folder it gives (otherwise "System/Feeds", the folder holding the feed's, is read as
+        // the wrong place), as the layout puts the role's pipeline.
         final Map<String, String> proposedFolders = trialFolders(plan, proposals, placed, markers);
         final Map<String, String> ownFolders = trialFolders(plan, feedsOwn, placed, markers);
         final boolean feedsOwnGiven = feedsOwnFolderGiven(docs, destinations, placed.source());
@@ -215,8 +215,8 @@ class PromotionRoleRoots {
                 labels.put(optionLabel(ownFolders.get(role), feedRoot, feedRoot, null), feedRoot);
                 options.add(ownFolders.get(role));
             }
-            // The feed's own folder given (or chosen) as a role's root is the feed's own location (seen in a user test,
-            // 2026-11-18: read as a root elsewhere, it gave <feed>/<feed>/V1.0 with no role folders).
+            // The feed's own folder given (or chosen) as a role's root is the feed's own location (read as a root
+            // elsewhere, it would give <feed>/<feed>/V1.0 with no role folders).
             final String given = roleKeyed(destinations, role);
             Object chosen = recorded.get(role);
             final String recordedProblem = chosen instanceof final String root && !root.isBlank()
@@ -224,8 +224,8 @@ class PromotionRoleRoots {
                     ? recordedFolderProblem(root)
                     : null;
             if (recordedProblem != null) {
-                // Recorded before typed answers were checked (seen in chat 195: "System/feed's location"): never
-                // laid out as the user's choice, but dropped and asked again.
+                // Recorded before typed answers were checked (e.g. "System/feed's location"): never laid out as the
+                // user's choice, but dropped and asked again.
                 LOGGER.debug(() -> LogUtil.message("Role location {} for build {} dropped: {}", role, build,
                         recordedProblem));
                 buildRecords.forgetPromotionRoot(build, role);
@@ -265,8 +265,8 @@ class PromotionRoleRoots {
     }
 
     // Each role's root the user chose in a form, recorded; none where the form can't be shown. An answer that is no
-    // folder (seen in chat 194: "feed's location" typed, taken for a folder) is never recorded nor used: the form is
-    // asked again, saying why, and after MAX_ROLE_ASKS the call is refused.
+    // folder (e.g. "feed's location" typed, taken for a folder) is never recorded nor used: the form is asked again,
+    // saying why, and after MAX_ROLE_ASKS the call is refused.
     private Map<String, String> askRoleRoots(final ToolCall call,
                                              final ToolCallContext context,
                                              final String build,
@@ -364,8 +364,8 @@ class PromotionRoleRoots {
         }
     }
 
-    /// An option of where a role goes: the folder its pipeline goes in, with a short tag saying what it is (decided
-    /// by the user 2026-12-17: option labels short, why it is proposed said under it, [#optionWhy]).
+    /// An option of where a role goes: the folder its pipeline goes in, with a short tag saying what it is (option
+    /// labels short, why it is proposed said under it, [#optionWhy]).
     ///
     /// @param folder   The folder the role's pipeline goes in.
     /// @param root     The role's root it stands for.
@@ -444,9 +444,9 @@ class PromotionRoleRoots {
                 .toList();
     }
 
-    // Whether the feed's own folder is given for a feed already in production: under its type, Feed, its name or
-    // its document's uuid. Such a destination moves nothing, so it can only say where the roles go (seen in chat
-    // 194). A feed the build makes is placed by it, so there it says nothing of the roles: a role key does.
+    // Whether the feed's own folder is given for a feed already in production: under its type, Feed, its name or its
+    // document's uuid. Such a destination moves nothing, so it can only say where the roles go. A feed the build makes
+    // is placed by it, so there it says nothing of the roles: a role key does.
     private boolean feedsOwnFolderGiven(final List<Map<String, Object>> docs,
                                         final Map<String, String> destinations,
                                         final PromoteBuildTool.Source source) {
@@ -571,7 +571,7 @@ class PromotionRoleRoots {
                         final Map<String, String> rootByRole,
                         final PromoteBuildTool.Placed placed,
                         final Map<String, ModuleChecks.Marker> markers) {
-        // The names a pipeline's name may hold whose version tokens are theirs (found in review, 2026-11-18).
+        // The names a pipeline's name may hold whose version tokens are theirs.
         final List<String> held = Stream.concat(placed.sources().stream(), Stream.ofNullable(placed.source())
                 .map(PromoteBuildTool.Source::name)).toList();
         return layout.layOut(plan, rootByRole, placed.source() == null

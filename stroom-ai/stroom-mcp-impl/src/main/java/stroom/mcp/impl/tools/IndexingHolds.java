@@ -39,9 +39,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
-/// Indexing held while check_events reports `ok: false` for the Events it would index (decided by the user,
-/// 2026-12-01; seen in eval 140: the agent went on to index after two failed checks). What a check failed for is
-/// kept in the build's record ([BuildRecords#CHECK_FAILED]), for the code saved when it ran.
+/// Indexing held while check_events reports `ok: false` for the Events it would index (otherwise the agent can go on to
+/// index after failed checks). What a check failed for is kept in the build's record ([BuildRecords#CHECK_FAILED]), for
+/// the code saved when it ran.
 class IndexingHolds {
 
     private final BuildRecords buildRecords;
@@ -79,7 +79,7 @@ class IndexingHolds {
     /// The enabled filters of the build's indexing pipelines that read an events pipeline's Events by what they are
     /// (its Pipeline condition, not stream ids): each indexes the Events the pipeline writes as they are written,
     /// whatever check_events said of them. A hold ([#held]) refuses new filters and reprocessing only; these are
-    /// named, never disabled (decided by the user, 2026-12-02).
+    /// named, never disabled.
     ///
     /// @param eventsPipeline An events pipeline of a build.
     /// @return Each such filter, e.g. `filter 31 of 'Acme-Index'`; none outside a build, or when they can't be read.

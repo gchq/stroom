@@ -39,9 +39,8 @@ import java.util.Set;
 
 /// Joins two tables in the workspace on the columns they share a value in, optionally only where their times are
 /// close, or where one's time falls within the other's start and end (an interval join), for the table tool to query
-/// as one. Seen: a chat matched mail items accessed then deleted by the same user
-/// (by message id) across two flattened files, which took some 15 calls of grep and jq, the jq join failing, as no
-/// tool joined two files.
+/// as one. Without it, matching mail items accessed then deleted by the same user (by message id) across two
+/// flattened files takes some 15 calls of grep and jq, the jq join failing.
 public final class TableJoin {
 
     /// The prefix given to a column of the right table whose name the left table has too.
@@ -200,8 +199,8 @@ public final class TableJoin {
         final int endColumn = index(during.rightEnd(), rightTable.columns(), "join.path");
 
         // An empty end is open to the data's end, the latest time in either table, that time included (as the charts
-        // draw an open row to the data's end, decided by the user 2026-11-26): e.g. a period still open at the end of
-        // periods.csv holds the events after its start.
+        // draw an open row to the data's end): e.g. a period still open at the end of periods.csv holds the events
+        // after its start.
         long latest = Long.MIN_VALUE;
         for (final List<String> row : rightTable.rows()) {
             for (final int column : List.of(startColumn, endColumn)) {

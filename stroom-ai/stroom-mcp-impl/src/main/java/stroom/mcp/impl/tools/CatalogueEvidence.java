@@ -35,11 +35,11 @@ import java.util.Set;
 /// tools').
 ///
 /// * **Fields that would tell records apart** ([KindFields]' value checks, with their exclusions: hosts, nodes,
-///   severities, shippers, times), each with its values and their counts, the commonest first, then the rarest
-///   (decided by the user, 2026-12-04: a rare logger's records were cut from the top ten and never proposed); never
-///   the build's source type field, whose value is one source type's in every record of it. A kind field's values
-///   far commoner in the survey than here ([SurveyKindCounts]) are always shown, each with the survey's count
-///   (`survey_counts`), and a record of each is among the examples (decided by the user, 2026-12-09).
+///   severities, shippers, times), each with its values and their counts, the commonest first, then the rarest (so that
+///   a rare logger's records, cut from the top ten, are still proposed); never the build's source type field, whose
+///   value is one source type's in every record of it. A kind field's values far commoner in the survey than here
+///   ([SurveyKindCounts]) are always shown, each with the survey's count (`survey_counts`), and a record of each is
+///   among the examples.
 /// * **Record shapes**: the records by kind value (the check's kinds, over a catalogue with no event types:
 ///   [stroom.ai.impl.tools.catalogue.KindGroups]), each with its records and the fields it always and sometimes has
 ///   beyond those every record has (`in_every_record`); records with no kind value by their set of fields.
@@ -198,8 +198,7 @@ final class CatalogueEvidence {
                     ? ""
                     : ": the survey doc '" + surveyDoc + "' has the kinds of event the survey found") + ".");
         }
-        // A text field listing items written word:value, no space after the colon: read by no pairs reading, so
-        // said (decided by the user 2026-12-09).
+        // A text field listing items written word:value, no space after the colon: read by no pairs reading, so said.
         final List<String> unreadItems = UnreadItems.notes(records);
         if (!unreadItems.isEmpty()) {
             out.put(UNREAD_ITEMS, unreadItems);

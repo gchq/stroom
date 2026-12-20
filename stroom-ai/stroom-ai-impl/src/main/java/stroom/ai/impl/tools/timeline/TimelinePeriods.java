@@ -33,10 +33,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// A timeline's periods (decided with the user 2026-11-26), worked out in code beside the sessions: a state the
-/// person was in (a remote session, on site, elevated, a device attached, on a call) from a `period_start` event to a
-/// `period_end` event of the same kind and key ([TimelinePeriod]), across hosts and sources (a door entered by A-1
-/// and left by A-4 pair at the site). A period implies no activity.
+/// A timeline's periods, worked out in code beside the sessions: a state the person was in (a remote session, on site,
+/// elevated, a device attached, on a call) from a `period_start` event to a `period_end` event of the same kind and key
+/// ([TimelinePeriod]), across hosts and sources (a door entered by A-1 and left by A-4 pair at the site). A period
+/// implies no activity.
 ///
 /// - An end closes the open start of its kind and key.
 /// - A start with no end closes at the next start of the same kind and key, else at the timeline's period end,

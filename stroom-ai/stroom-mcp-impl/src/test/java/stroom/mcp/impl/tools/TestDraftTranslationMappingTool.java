@@ -86,8 +86,7 @@ class TestDraftTranslationMappingTool {
             """;
     // The wrapper form's message's start, and the table shown before it.
     private static final String WRAPPER_MESSAGE = "The field 'event' contains";
-    // A group's System/Name option naming each source type, and the form asking each one's name (decided by the
-    // user 2026-12-16).
+    // A group's System/Name option naming each source type, and the form asking each one's name.
     private static final String EACH_SOURCE_TYPE = "A name for each source type";
     private static final String NAMES_EACH_FORM = "EventSource System/Name for each source type";
     private static final String WRAPPER_TABLE = """
@@ -106,7 +105,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void testFirstSentenceKeepsAProblemWhoseRuleListIsLong() {
-        // Chat 212: eight rules' names filled the cut, and the problem itself was lost.
+        // Otherwise eight rules' names fill the cut, and the problem itself is lost.
         final String problem = "[view_mail_items_accessed, send_message, create_inbox_rule, move_to_deleted_items, "
                                + "send_teams_message, update_team_member_added, view_meeting_participant_detail, "
                                + "uncatalogued] Event/EventSource/Device is required by the schema; map it. "
@@ -137,7 +136,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void theDataPlacementNoteHoldsKeepingAsDataAsGoodAsPlacing() {
-        // Decision 6 (2026-12-01): the agent accounts for each Data field, placed or kept with why, neither better.
+        // The agent accounts for each Data field, placed or kept with why, neither better.
         assertThat(DraftTranslationMappingTool.DATA_PLACEMENT_NOTE)
                 .contains("the element that means it", "keep it as Data, saying why", "either is an answer")
                 .doesNotContain("only for those", "a home");
@@ -157,8 +156,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void theDraftSaysEachRulesFillOfItsPositionalColumns() {
-        // Seen in a colleague's onboarding test of a positional feed (2026-12-11): the draft gave no per-rule fill or
-        // example values, so a rule's empty columns were found only after processing.
+        // Otherwise, for a positional feed, the draft gives no per-rule fill or example values, so a rule's empty
+        // columns are found only after processing.
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", "2026-10-01T10:00:00Z|alice|login|T1\n2026-10-01T10:05:00Z|bob|logout|\n"
                                    + "2026-10-01T10:06:00Z|carol|login|\n"), List.of()));
@@ -173,8 +172,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void theNoHostAskIsTheEventSourceValuesDeviceRow() {
-        // Eval cases 41 and 69 on Haiku: a host put in Device/Name. Decided by the user 2026-12-11: no note of its
-        // own, the Device row of the EventSource values (here, without forms, the note saying what to ask).
+        // A host put in Device/Name: no note of its own, the Device row of the EventSource values (here, without forms,
+        // the note saying what to ask).
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", CSV), List.of()));
 
@@ -192,8 +191,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aDraftCallsTheTemplateOfAnImportStandingInstructionsRequire() {
-        // Regression (2026-12-01, eval case 143): only the calls sibling pipelines make were drafted, so a required
-        // import's template went uncalled until the save warned of it.
+        // Not only the calls sibling pipelines make are drafted, or a required import's template goes uncalled until
+        // the save warns of it.
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", CSV), List.of()));
         final DocRef device = world.inBuild("shared", XsltDoc.TYPE, "Event-Source-Meta");
@@ -219,8 +218,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aBuildStartedFromACopyOfAnExistingPipelineIsNeverDraftedAnew() {
-        // Seen in eval cases 103 and 105 on Haiku: drafted after the copy was read back, its mapping replaced and
-        // the records it didn't cover written as Unknown events.
+        // Otherwise, drafted after the copy was read back, its mapping is replaced and the records it didn't cover
+        // written as Unknown events.
         world.world.records().rememberStartFrom("vpn", Map.of("choice", ExistingTranslations.EXISTING, "pipeline",
                 Map.of("name", "VPN-Events", "uuid", "p")));
 
@@ -233,7 +232,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aBuildWhoseCopysXsltCouldntBeReadBackIsDraftedAnew() {
-        // Decided by the user (2026-11-25): rebuild_mapping refusing lifts the gate, the translation drafted anew.
+        // rebuild_mapping refusing lifts the gate, the translation drafted anew.
         world.world.records().rememberStartFrom("vpn", Map.of("choice", ExistingTranslations.EXISTING, "pipeline",
                 Map.of("name", "VPN-Events", "uuid", "p")));
         world.world.records().rememberReadBackFailed("vpn", Map.of("xslt", Map.of("uuid", "x", "name",
@@ -284,9 +283,9 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aBuildStartedFromACopyRecordsTheLongValuesChoiceWithoutDrafting() {
-        // Seen in eval case 61 on Haiku (2026-12-10): stepping's review of the JSON parser's cut said to record the
-        // user's choice with draft_translation_mapping long_values=, which refused every call for a build started
-        // from a copy, so no step could be clean.
+        // Otherwise stepping's review of the JSON parser's cut says to record the user's choice with
+        // draft_translation_mapping long_values=, which refuses every call for a build started from a copy, so no step
+        // can be clean.
         world.world.records().rememberStartFrom("vpn", Map.of("choice", ExistingTranslations.EXISTING, "pipeline",
                 Map.of("name", "VPN-Events", "uuid", "p")));
         longValues(21L, 25_000);
@@ -368,13 +367,13 @@ class TestDraftTranslationMappingTool {
         final Map<String, Object> draft = world.call(tool, Map.of("build", "vpn", "stream_ids", List.of(7)));
 
         assertThat(draft).containsKey("mapping").doesNotContainKey("error");
-        // The plan's next step, as every write tool's result has it (seen in testing: a chat stopped after the
-        // draft's long values form, with no cue to build the XSLT).
+        // The plan's next step, as every write tool's result has it (otherwise a chat stops after the draft's long
+        // values form, with no cue to build the XSLT).
         assertThat(draft).containsKey("next").containsEntry("done", false);
     }
 
-    // The one-line shapes stream text reaches the draft in (stream-paths audit, 2026-11-30): each holds literal \n
-    // escapes of its own, which a model's text taken as escaped twice would have turned into line breaks.
+    // The one-line shapes stream text reaches the draft in: each holds literal \n escapes of its own, which a model's
+    // text taken as escaped twice would have turned into line breaks.
 
     @Test
     void aStreamsCompactJsonArrayPartHoldingEscapedNewlinesIsDraftedAsItIs() {
@@ -432,10 +431,9 @@ class TestDraftTranslationMappingTool {
         return world.call(tool, arguments);
     }
 
-    // Chat 212 (2026-12-07): whether an object only wraps the source's own fields is the user's to say, in the
-    // draft's form (decided by the user 2026-12-07): a table of its keys named both ways is shown in the chat first,
-    // the draft stopping there, and the next call asks the form. The answer is kept with the build, so a redraft
-    // doesn't ask again, not even one with user_changed.
+    // Whether an object only wraps the source's own fields is the user's to say, in the draft's form: a table of its
+    // keys named both ways is shown in the chat first, the draft stopping there, and the next call asks the form. The
+    // answer is kept with the build, so a redraft doesn't ask again, not even one with user_changed.
     @Test
     void theTableIsShownFirstThenTheFormAsksAndTheBuildKeepsTheAnswer() {
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
@@ -460,7 +458,7 @@ class TestDraftTranslationMappingTool {
         assertThat(world.asked).filteredOn(question -> question.startsWith(WRAPPER_MESSAGE)).singleElement()
                 .isEqualTo("The field 'event' contains 9 of the records' 14 fields. The names each answer gives are "
                            + "shown above.");
-        // Decided by the user 2026-12-07: the answer's heading is a short prompt, not the message cut off.
+        // The answer's heading is a short prompt, not the message cut off.
         final Map<?, ?> choice = wrapperChoice();
         assertThat(choice.get("title")).isEqualTo("Does the field 'event' only wrap the source's own fields?");
         assertThat(String.valueOf(choice.get("title"))).doesNotEndWith("…");
@@ -482,8 +480,8 @@ class TestDraftTranslationMappingTool {
         assertThat(String.valueOf(again.get("mapping"))).contains("wrapper_fields=[event]",
                 "data_name=ItemAttachments");
 
-        // Chat 214 (2026-12-07): a redraft with user_changed for the System Name asked the wrapper form again. The
-        // answer stands: user_changed is for system_name, environment and long_values.
+        // A redraft with user_changed for the System Name must not ask the wrapper form again. The answer stands:
+        // user_changed is for system_name, environment and long_values.
         world.asked.clear();
         world.labelled.clear();
         world.askedFor.clear();
@@ -495,8 +493,8 @@ class TestDraftTranslationMappingTool {
                 "data_name=ItemAttachments");
     }
 
-    // A call starting more than 90 s after the table was shown shows it again, saying why, before the form; no
-    // fallback (as catalogue_event_types' sets are, decided with the user 2026-12-07).
+    // A call starting more than 90 s after the table was shown shows it again, saying why, before the form; no fallback
+    // (as catalogue_event_types' sets are).
     @Test
     void aLateCallShowsTheTableAgainSayingWhy() {
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
@@ -526,9 +524,9 @@ class TestDraftTranslationMappingTool {
         assertThat(String.valueOf(marked.get("mapping"))).contains("wrapper_fields=[event]");
     }
 
-    // In Stroom AI's chat the table is shown in the chat right above the form, in the same call (decided by the user
-    // 2026-12-16: seen in chats 220 and 223, the agent given a table to show ended its turn before its form), and
-    // not shown again when the chat makes the call again with the answer.
+    // In Stroom AI's chat the table is shown in the chat right above the form, in the same call (otherwise an agent
+    // given a table to show ends its turn before its form), and not shown again when the chat makes the call again with
+    // the answer.
     @Test
     void inStroomsChatTheTableIsShownAboveItsFormInTheSameCall() {
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
@@ -560,8 +558,8 @@ class TestDraftTranslationMappingTool {
                 .contains("eventItemAttachments");
     }
 
-    // Decided by the user 2026-12-07: a chain of wrappers is one proposal, one table (a column per choice) and one
-    // form, its choices from the whole chain down to neither; the answer is kept with the build.
+    // A chain of wrappers is one proposal, one table (a column per choice) and one form, its choices from the whole
+    // chain down to neither; the answer is kept with the build.
     @Test
     void aChainOfWrappersIsOneTableAndOneForm() {
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
@@ -665,7 +663,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void theUserChoosesHowMuchOfEachStackTraceIsKept() {
-        // Asked for by the user: asked, the whole trace by default.
+        // Asked, the whole trace by default.
         final String traced = "2026-10-11 22:14:01.000 INFO [w1] Request 1 served\n"
                               + "user=bob action=logout session=s1\n"
                               + "2026-10-11 22:14:03.123 ERROR [w3] Request 3 failed\n"
@@ -773,7 +771,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void theUserSaysWhichZoneTimesWithNoneAreIn() {
-        // Asked for by the user: a time with no zone or offset is never assumed to be UTC.
+        // A time with no zone or offset is never assumed to be UTC.
         final String local = "time,user,action\n2026-10-01 10:00:00,bob,login\n2026-10-01 10:04:00,carol,logout\n";
         Mockito.when(world.sampleStreamTexts.read(List.of(11L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 11", local), List.of()));
@@ -793,8 +791,8 @@ class TestDraftTranslationMappingTool {
         assertThat(String.valueOf(chosen.get("mapping"))).contains("timezone=+10:00");
         assertThat(String.valueOf(lastFormBeforeEventSource())).contains("UTC", "+10:00 (a guess",
                 TimeSources.OTHER_ZONE);
-        // Answered in the form: nothing says the zone is still the user's to say (seen in chat 182: the note did,
-        // and the agent asked the user again in the chat).
+        // Answered in the form: nothing says the zone is still the user's to say (otherwise the agent asks the user
+        // again in the chat).
         assertThat(String.valueOf(chosen.get("notes"))).contains("as the user chose")
                 .doesNotContain("the user's to say", "has no time zone or offset.");
         assertThat(String.valueOf(chosen.get("hint"))).doesNotContain("the time zone");
@@ -813,8 +811,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aZoneTypedInTheFormIsUsedAndKeptForTheBuild() {
-        // Decided by the user 2026-12-15 (seen in chat 222): "Another zone" chose nothing and the agent asked the
-        // user again in a form of its own; now it shows a box, and the zone typed there is the build's.
+        // "Another zone" shows a box, and the zone typed there is the build's, rather than choosing nothing and leaving
+        // the agent to ask the user again in a form of its own.
         localTimes(15L);
         world.forms = true;
         world.answers.put(TimeSources.ZONE_QUESTION, TimeSources.OTHER_ZONE);
@@ -873,8 +871,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aBuildOfFeedsInDifferentZonesReadsEachFeedsTimesInItsOwnZone() {
-        // Decided by the user (2026-11-25): per-feed zones allowed, kept in the build (compare_feeds), and the
-        // translation's time handling honours them: each record's zone from its stream's Feed meta.
+        // Per-feed zones allowed, kept in the build (compare_feeds), and the translation's time handling honours them:
+        // each record's zone from its stream's Feed meta.
         final String local = "time,user,action\n2026-10-01 10:00:00,bob,login\n2026-10-01 10:04:00,carol,logout\n";
         Mockito.when(world.sampleStreamTexts.read(List.of(14L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 14", local), List.of()));
@@ -903,8 +901,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aRedraftInTheSameBuildUsesTheZoneTheUserChoseAndAnotherBuildAsksAgain() {
-        // Seen in chats 185 and 186: drafted, then drafted again in the same build (with the System/Name the user
-        // gave), and the user was asked the zone again, answering UTC both times.
+        // Drafted, then drafted again in the same build (with the System/Name the user gave): the user must not be
+        // asked the zone again.
         final String local = "time,user,action\n2026-10-01 10:00:00,bob,login\n2026-10-01 10:04:00,carol,logout\n";
         Mockito.when(world.sampleStreamTexts.read(List.of(13L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 13", local), List.of()));
@@ -942,8 +940,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aRedraftInTheSameBuildUsesTheTimeSourceAndTraceLinesTheUserChose() {
-        // As the zone (seen in chats 185 and 186): the other answers a draft asks are the build's too, so a redraft
-        // doesn't ask them again.
+        // As the zone: the other answers a draft asks are the build's too, so a redraft doesn't ask them again.
         final String traced = "2026-10-11 22:14:01.000 INFO [w1] Request 1 served\n"
                               + "user=bob action=logout session=s1\n"
                               + "2026-10-11 22:14:03.123 ERROR [w3] Request 3 failed\n"
@@ -982,7 +979,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void eachRecordsZoneMayBeReadFromAField() {
-        // Asked for by the user: a field naming each record's zone, read record by record rather than one zone.
+        // A field naming each record's zone, read record by record rather than one zone.
         final String zoned = "time,tz,user,action\n2026-10-01 10:00:00,Australia/Sydney,bob,login\n"
                              + "2026-10-01 10:04:00,Europe/London,carol,logout\n";
         Mockito.when(world.sampleStreamTexts.read(List.of(12L))).thenReturn(new SampleStreamTexts.Texts(
@@ -1009,8 +1006,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void theDraftIsCheckedAgainstTheSchemaAndKeptForTheSession() {
-        // Kept for this session, so the first save sends only what changes (seen in testing: a 50 KB draft,
-        // written out whole in one call, never reached the server).
+        // Kept for this session, so the first save sends only what changes (a 50 KB draft, written out whole in one
+        // call, may never reach the server).
         final Map<String, Object> draft = world.call(tool, Map.of("samples", Map.of("acme.csv", CSV),
                 "build", "acme-v1"));
 
@@ -1032,8 +1029,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aNextVersionsDraftNamesWhatTheCurrentTranslationLooksUp() {
-        // Seen in testing: V1.3 drafted for a feed V1.2 translates, and its IP lookups were gone, though the user
-        // meant to keep them.
+        // Otherwise V1.3 drafted for a feed V1.2 translates loses its IP lookups, though the user means to keep them.
         Mockito.when(world.currentTranslations.current("acme-v1")).thenReturn(Optional.of(currentTranslation()));
 
         final Map<String, Object> draft = world.call(tool, Map.of("samples", Map.of("acme.csv", CSV),
@@ -1121,7 +1117,7 @@ class TestDraftTranslationMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void aGroupOfSourceTypesIsNamedPerSourceTypeFromTheSourceTypeField() {
-        // Seen in chat 182: the user answered "as per source type", which only one name could be given for.
+        // The user may answer "as per source type", which only one name could be given for.
         scopedOverDbAndWeb(List.of(
                 new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web"),
@@ -1165,8 +1161,8 @@ class TestDraftTranslationMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void aGroupsSystemFormOffersANameForEachSourceTypeAndNoTabOfEach() {
-        // Decided by the user 2026-12-16 (chat 225): the System form asks System/Name alone, offering a name for each
-        // source type (not the default, the agent suggesting none); no tab per source type beside it.
+        // The System form asks System/Name alone, offering a name for each source type (not the default, the agent
+        // suggesting none); no tab per source type beside it.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1178,8 +1174,7 @@ class TestDraftTranslationMappingTool {
         final String system = formShown("EventSource System: ");
         assertThat(system).contains("title=System/Name", EACH_SOURCE_TYPE)
                 .doesNotContain("title=db,", "title=web,", "Same as System/Name", "default=" + EACH_SOURCE_TYPE);
-        // No name suggested: the option's note says which source types the next form names (decided by the user
-        // 2026-12-16).
+        // No name suggested: the option's note says which source types the next form names.
         assertThat(system).contains("title=" + EACH_SOURCE_TYPE + ", description=Name each of db and web in the next "
                                     + "form");
         // Not chosen: no form of each source type's name, the one name written for all.
@@ -1191,9 +1186,8 @@ class TestDraftTranslationMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void aNameForEachSourceTypeChosenAsksEachInAFormOfItsOwnRightAfterTheSystemForm() {
-        // Decided by the user 2026-12-16: a tab each source type, in the group's order, its suggestion (none here),
-        // its value as the records write it (the default with none suggested), then another value; no 'Same as
-        // System/Name'.
+        // A tab each source type, in the group's order, its suggestion (none here), its value as the records write it
+        // (the default with none suggested), then another value; no 'Same as System/Name'.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1228,9 +1222,9 @@ class TestDraftTranslationMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void inStroomsChatTheNamesGivenForEachSourceTypeAreNotFollowedBySystemNameAskedAgain() {
-        // Seen in chat 230 (decided by the user 2026-12-16): each form stops the call, the chat making it again with
-        // the answer; after the form of each source type's name, the System form asked System/Name again, and each
-        // form's "n of m" changed from one call to the next.
+        // Each form stops the call, the chat making it again with the answer; after the form of each source type's
+        // name, the System form must not ask System/Name again, nor each form's "n of m" change from one call to the
+        // next.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1257,7 +1251,7 @@ class TestDraftTranslationMappingTool {
                 .filter(EventSourceForms.ANY)
                 .map(label -> label.substring(0, label.indexOf(": ")))
                 .toList();
-        // Each form shown once, titled with no "n of m" (decided by the user 2026-12-17, seen in chat 234).
+        // Each form shown once, titled with no "n of m".
         assertThat(forms).as("the forms in %s", forms).filteredOn("EventSource System"::equals).hasSize(1);
         assertThat(forms).doesNotHaveDuplicates().noneMatch(form -> form.contains(" of "));
         assertThat(indexOf(forms, NAMES_EACH_FORM)).isPositive();
@@ -1268,7 +1262,7 @@ class TestDraftTranslationMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void aNameForEachSourceTypeIsTheDefaultWhereTheAgentSuggestedEachOnesName() {
-        // Decided by the user 2026-12-16: pre-selected only where the agent suggested a name for each source type.
+        // Pre-selected only where the agent suggested a name for each source type.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1279,7 +1273,7 @@ class TestDraftTranslationMappingTool {
 
         assertThat(formShown("EventSource System: ")).contains("default=" + EACH_SOURCE_TYPE)
                 .doesNotContain("title=db,");
-        // The option's note lists the names suggested, in the group's order (decided by the user 2026-12-16).
+        // The option's note lists the names suggested, in the group's order.
         assertThat(formShown("EventSource System: ")).contains("title=" + EACH_SOURCE_TYPE + ", description=db "
                                                                    + "→ 'Acme DB', web → 'Acme Web'");
         assertThat(formShown(NAMES_EACH_FORM)).contains("default='Acme DB' (suggested)",
@@ -1290,8 +1284,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void eachSourceTypesProductNameIsSuggestedByASideCallWhereTheAgentGaveNone() {
-        // Decided by the user 2026-12-20; seen in chat 246: the agent named neither ExchangeOnline nor MicrosoftTeams,
-        // so the user typed "Exchange Online" and "Microsoft Teams".
+        // Where the agent names no product (neither ExchangeOnline nor MicrosoftTeams), a side call suggests each
+        // source type's, rather than leaving the user to type "Exchange Online" and "Microsoft Teams".
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1413,9 +1407,9 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aGroupsSystemNameSuggestedAsJsonIsRefusedWithTheTypeNameFormAndNothingKept() {
-        // Seen in Haiku eval 156 (2026-12-16): each source type's name suggested as a string holding JSON was offered
-        // as one System/Name and chosen, so the JSON text would be every event's System/Name and the form of each
-        // source type's name was never reached (decided by the user 2026-12-16: refused with a hint).
+        // Each source type's name suggested as a string holding JSON is refused with a hint: offered as one System/Name
+        // and chosen, the JSON text would be every event's System/Name and the form of each source type's name never
+        // reached.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1446,8 +1440,8 @@ class TestDraftTranslationMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void eachSourceTypesTabOffersItsValueAsTheRecordsWriteItAndChosenItIsWritten() {
-        // Seen in chat 229, decided by the user 2026-12-16: with nothing suggested, each tab offered only another
-        // value; each now offers the source type's value as the records write it, before another value.
+        // With nothing suggested, each tab offers the source type's value as the records write it, before another
+        // value, not only another value.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1474,8 +1468,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void whileAGroupsSuggestionsAreWantedNextAsksEachSourceTypesNameByItsName() {
-        // Seen in chat 229, decided by the user 2026-12-16: the draft's result was stubbed as too large, and next,
-        // which survives a stub, didn't ask for each source type's System/Name, so the agent suggested none.
+        // The draft's result may be stubbed as too large; next, which survives a stub, asks for each source type's
+        // System/Name, or the agent suggests none.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1498,8 +1492,8 @@ class TestDraftTranslationMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void aGroupsSystemNameTheAgentPassesIsSuggestedANameForEachSourceTypeAfterIt() {
-        // Decided by the user 2026-12-14: the agent's system_name settles nothing unasked; the group's row proposes
-        // it, a name for each source type offered after it (decided by the user 2026-12-16).
+        // The agent's system_name settles nothing unasked; the group's row proposes it, a name for each source type
+        // offered after it.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1518,7 +1512,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aSourceTypesNameWithAnotherValueChosenAndNoneTypedIsAskedAgainAtOnceThenSystemNameDeclined() {
-        // Decided by the user 2026-12-16: refused with the reason in the same call, not dropped unsaid.
+        // Refused with the reason in the same call, not dropped unsaid.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1567,8 +1561,7 @@ class TestDraftTranslationMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void theFormOfEachSourceTypesNamePutAsideIsTheOnlyOneShownAgainWithTheFormsAfterIt() {
-        // Decided by the user 2026-12-16: the forms left include each source type's name where a name for each was
-        // chosen and the names weren't given.
+        // The forms left include each source type's name where a name for each was chosen and the names weren't given.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1653,8 +1646,8 @@ class TestDraftTranslationMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void aGroupsSystemNameArgumentGivenAsJsonTextIsRefusedWithTheTypeNameFormAndAnObjectIsNot() {
-        // Decided by the user 2026-12-16, as an EventSource suggestion or choice given as JSON: the draft's own
-        // system_name given as JSON text is refused with the same hint; an object still names each source type.
+        // As with an EventSource suggestion or choice given as JSON, the draft's own system_name given as JSON text is
+        // refused with the same hint; an object still names each source type.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         final String hint = "System/Name for each source type is one source \"db=<name>, web=<name>\", not JSON; one "
@@ -1804,7 +1797,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void theSystemTheUserGaveIsKeptForTheBuildAndAnotherIsRefused() {
-        // From the chat 163 review: the user answered Test, and a later draft was given Prod.
+        // The user answered Test: a later draft must not be given Prod.
         world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes");
         final Map<String, Object> first = world.call(tool, Map.of("samples", Map.of("acme.csv", CSV),
                 "build", "acme-v1", "system_name", "Acme Gateway", "environment", "Test"));
@@ -1839,7 +1832,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aCatalogueStillToConfirmIsConfirmedBeforeTheDraft() {
-        // Seen in chat 169: the agent drafted with eight kinds still to confirm, then searched its own history.
+        // Otherwise the agent drafts with eight kinds still to confirm, then searches its own history.
         notes("proposed", "proposed");
 
         final Map<String, Object> refused = world.call(tool, Map.of("samples", Map.of("acme.csv", CSV),
@@ -1852,8 +1845,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aCatchAllAloneStillToConfirmIsSaidAsOne() {
-        // Seen in eval case 66 (2026-11-20): "The catalogue's the catch-all for uncatalogued records are still to
-        // confirm".
+        // Not the garbled "The catalogue's the catch-all for uncatalogued records are still to confirm".
         notes("confirmed", "proposed");
 
         final Map<String, Object> refused = world.call(tool, Map.of("samples", Map.of("acme.csv", CSV),
@@ -1865,9 +1857,9 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aCatalogueWithNoEventTypesYetDoesntHoldTheDraft() {
-        // Seen in eval case 112 (2026-11-27): the proposals refused for the JSON cut said to draft with
-        // long_values=whole; the draft was refused for the empty catalogue's catch-all, and the user was asked to
-        // keep every record as Unknown before any event type was catalogued.
+        // The proposals refused for the JSON cut say to draft with long_values=whole; the draft must not then be
+        // refused for the empty catalogue's catch-all, nor the user asked to keep every record as Unknown before any
+        // event type is catalogued.
         final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
         world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", \"fields\": [], "
@@ -1905,8 +1897,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aCatalogueReadingTheItemsInsideRecordsIsDraftedPerItem() {
-        // Seen in eval case 69: the catalogue read each alert of a batch as its record (reading for_each, given to
-        // catalogue_event_types and kept in the notes); the draft read whole batches, and its rules matched nothing.
+        // The catalogue reads each alert of a batch as its record (reading for_each, given to catalogue_event_types and
+        // kept in the notes); the draft must too, or its rules match nothing.
         final String batches = """
                 [{"gateway": "gw1", "alerts": [{"time": "2026-11-19T09:00:00Z", "kind": "malware", "to": "alice"}, \
                 {"time": "2026-11-19T09:00:05Z", "kind": "phishing", "to": "bob"}]},
@@ -1937,9 +1929,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void anOldNewListsOldKeyIsAskedOnceForTheBuildAndTheDraftFollowsTheAnswer() {
-        // Decided by the user 2026-11-23: not by key order alone (Microsoft 365 writes NewValue before OldValue). In a
-        // build with forms, asked with the proposal first (the keys' names, else their order); kept for the build, so
-        // a redraft isn't asked again.
+        // Not by key order alone (Microsoft 365 writes NewValue before OldValue). In a build with forms, asked with the
+        // proposal first (the keys' names, else their order); kept for the build, so a redraft isn't asked again.
         final String users = """
                 {"CreationTime": "2026-11-01T10:00:00Z", "Operation": "Update user.", "UserId": "jo", \
                 "ClientIP": "10.0.0.1", "Workload": "Directory", "event": {"Target": "sam", "ResultStatus": \
@@ -1974,7 +1965,7 @@ class TestDraftTranslationMappingTool {
 
         assertThat(world.asked).anySatisfy(question -> assertThat(question).startsWith(ChangeSides.QUESTION)
                 .contains("event.ModifiedProperties", "OldValue or NewValue"));
-        // Its item shown first, over /mcp too (decided by the user 2026-12-17).
+        // Its item shown first, over /mcp too.
         assertThat(world.shownFirst).anySatisfy(table -> assertThat(table).contains("\"OldValue\": \"Sam T\""));
         // The keys' names propose OldValue, though NewValue comes first in the items: listed first.
         final int asked = world.asked.indexOf(world.asked.stream()
@@ -2021,9 +2012,9 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aPlacedGroupsOtherItemKeysAreDataInsideEachItemsElement() {
-        // Decided by the user 2026-12-05: an item's keys no rule reads are Data inside its own element where the
-        // schema lets it hold Data. The schema's check wasn't made for a catalogue's notes (seen in eval case 76,
-        // 2026-12-06: a group of the targets' keys at the action element), so they were never put inside.
+        // An item's keys no rule reads are Data inside its own element where the schema lets it hold Data. The schema's
+        // check is made for a catalogue's notes too, or they are never put inside (a group of the targets' keys at the
+        // action element instead).
         final String folders = """
                 {"time": "2026-11-01T10:00:00Z", "op": "MailItemsAccessed", "usr": "jo", "event": {"Folders": \
                 [{"Id": "AAMk1", "Owner": "jo"}, {"Id": "AAMk2", "Owner": "al"}]}}
@@ -2101,8 +2092,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void theUserIsAskedOnceWhetherToKeepLongValuesWholeOrCutThemAndTheChoiceIsRecorded() {
-        // Seen in user test chat 182: the user said "Cut them" in the chat, nothing kept it, and every clean step
-        // was refused for the JSON parser's Warning, so the build could not be processed.
+        // The user may say "Cut them" in the chat; otherwise nothing keeps it, and every clean step is refused for the
+        // JSON parser's Warning, so the build cannot be processed.
         longValues(21L, 25_000);
         world.forms = true;
         world.showsTables = true;
@@ -2111,7 +2102,7 @@ class TestDraftTranslationMappingTool {
         final Map<String, Object> cut = world.call(tool, Map.of("stream_ids", List.of(21), "build", "acme-v1"));
 
         assertThat(cut).doesNotContainKey("error");
-        // The form short, the long fields shown in the chat right above it (decided by the user 2026-12-17).
+        // The form short, the long fields shown in the chat right above it.
         assertThat(world.asked).filteredOn(asked -> asked.startsWith(LONG_VALUES_QUESTION)).singleElement()
                 .isEqualTo("Some values are longer than Stroom's JSON parser keeps (10,000 characters; the longest "
                            + "25,000). Keep them whole or cut them? The fields are listed above.");
@@ -2152,8 +2143,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void theLongValuesFormSaysWhatCuttingAHeldFieldLosesAndRecommendsKeepingItWhole() {
-        // Decided by the user 2026-12-03 (a PEGA chat: 'event' held JSON, cut on some records, so the fields read
-        // inside it couldn't be read there, which the form never said).
+        // 'event' holding JSON, cut on some records: the fields read inside it can't be read there, which the form
+        // must say.
         final String lines = heldEvent("alice", "login", "ok") + "\n" + heldEvent("bob", "logout", "ok") + "\n"
                              + heldEvent("carol", "login", "p".repeat(12_000)) + "\n";
         Mockito.when(world.sampleStreamTexts.read(List.of(24L))).thenReturn(new SampleStreamTexts.Texts(
@@ -2186,8 +2177,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void binaryDataIsRecommendedLeftOutAndLeftOutItsEntriesWritingItsMediaTypeAndLength() {
-        // Decided by the user 2026-12-03: a long value of binary data (an image's data URI) may be left out, each
-        // written as its media type and length; recommended where a long field's values are binary.
+        // A long value of binary data (an image's data URI) may be left out, each written as its media type and length;
+        // recommended where a long field's values are binary.
         final byte[] bytes = new byte[30_000];
         new Random(1203).nextBytes(bytes);
         final String image = "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes);
@@ -2267,8 +2258,8 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void eventTypesGivesOnlyThoseEventTypesRulesFromTheDraftHeldWithoutDraftingAgain() {
-        // Seen in a colleague's onboarding (2026-12-15): a draft of 4,845,008 characters, saved and outlined, and
-        // most of the agent's helper calls spent digging single event types' rules out of the saved file.
+        // A draft of 4,845,008 characters, saved and outlined, would otherwise have most of the agent's helper calls
+        // spent digging single event types' rules out of the saved file.
         twoEventTypesNoted();
         final Map<String, Object> draft = world.call(tool, Map.of("samples", Map.of("acme.csv", CSV),
                 "build", "acme-v1"));

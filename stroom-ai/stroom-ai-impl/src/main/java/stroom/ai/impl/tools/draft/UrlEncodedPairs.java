@@ -26,10 +26,10 @@ import java.util.List;
 import java.util.Map;
 
 /// Key/value pairs joined by `&` (a form body or a query string, `name=Alice+Smith&email=alice%40example.org`) are
-/// URL-encoded by the format's own rules, so the draft reads each such pair's value decoded (decided by the user
-/// 2026-12-03): every pairs entry reading them (style `ampersands`) is given `transform: url_decode` (Stroom's
-/// `decode-url`: `%XX` as its byte, `+` as a space), unless it has a transform (`none` keeps the values as written).
-/// Format-level knowledge only: the pairs' style, as the draft reads them.
+/// URL-encoded by the format's own rules, so the draft reads each such pair's value decoded: every pairs entry reading
+/// them (style `ampersands`) is given `transform: url_decode` (Stroom's `decode-url`: `%XX` as its byte, `+` as a
+/// space), unless it has a transform (`none` keeps the values as written). Format-level knowledge only: the pairs'
+/// style, as the draft reads them.
 final class UrlEncodedPairs {
 
     private UrlEncodedPairs() {

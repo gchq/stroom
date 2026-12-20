@@ -53,42 +53,41 @@ import java.util.stream.Collectors;
 /// What every call of one of Stroom's tools goes through, in the chat and over MCP alike: the arguments are read
 /// leniently, and calls that keep failing are stopped.
 ///
-/// Lenient arguments. An argument named as the tool names one but for case, underscores or hyphens (streamId,
-/// STREAM_ID for stream_id) is read as that one, and the result says so; failing that, a singular named for a list
-/// argument or a plural for a singular one (stream_id for stream_ids), the singular's value read as a list of one and
-/// a list of one as its item (seen in the Azure onboarding notes: step_sample given stream_id, refused for no
-/// stream_ids). Only an argument the tool doesn't take is read so, only as the one argument it plainly is (named alike
-/// to two, it is left), and only when that one wasn't given too. Only the top-level arguments are read so, not keys
-/// inside an object argument. Other unknown arguments are dropped, not fatal: a small model that invents a flag
-/// ("save_text_converter": "true") would otherwise be stuck, so the tool is called without it and the result says
-/// which were ignored. But an unknown argument named like a filter or scope ([#NARROWING_WORDS]) refuses the call
-/// instead: run without it, the call would cover more than asked, and its result would read as an answer to what was
-/// asked (seen in the Azure onboarding notes: search_events given {index, streamId} searched the whole index). A
-/// choice given with stray punctuation or in another case (",XML_FRAGMENT", "xml_fragment") is
-/// read as the choice it plainly is, and the result says so: seen, an agent sending ",XML_FRAGMENT" again and again,
+/// Lenient arguments. An argument named as the tool names one but for case, underscores or hyphens (streamId, STREAM_ID
+/// for stream_id) is read as that one, and the result says so; failing that, a singular named for a list argument or a
+/// plural for a singular one (stream_id for stream_ids), the singular's value read as a list of one and a list of one
+/// as its item (step_sample given stream_id would otherwise be refused for no stream_ids). Only an argument the tool
+/// doesn't take is read so, only as the one argument it plainly is (named alike to two, it is left), and only when that
+/// one wasn't given too. Only the top-level arguments are read so, not keys inside an object argument. Other unknown
+/// arguments are dropped, not fatal: a small model that invents a flag ("save_text_converter": "true") would otherwise
+/// be stuck, so the tool is called without it and the result says which were ignored. But an unknown argument named
+/// like a filter or scope ([#NARROWING_WORDS]) refuses the call instead: run without it, the call would cover more than
+/// asked, and its result would read as an answer to what was asked (search_events given {index, streamId} would search
+/// the whole index). A choice given with stray punctuation or in another case (",XML_FRAGMENT", "xml_fragment") is read
+/// as the choice it plainly is, and the result says so: otherwise an agent may send ",XML_FRAGMENT" again and again,
 /// refused each time. Text mangled by a Windows code page round trip ('â€”' for '—') is put back in every string
-/// argument, and the result says so (see [MojibakeRepair]): seen in VS Code, an agent stalled a terminal trying to
-/// fix a doc body itself.
+/// argument, and the result says so (see [MojibakeRepair]): otherwise an agent in VS Code may stall a terminal trying
+/// to fix a doc body itself.
 ///
-/// Repeated failures. Seen in a test environment: an agent called build_translation_xslt over a hundred times with
-/// near-identical mappings, each a minute and more, adding backslashes to a regex that failed for another reason.
-/// Per session, a tool's failures in a row are counted: from the fifth (and every fifth after) the reply says to
-/// step back, with what to do instead for that tool, when a problem has come back in the run; when each was a new
-/// one, the agent is getting on, so only from the tenth. Seen: five build_translation_xslt failures in a row, each
-/// a different problem fixed in turn (when not a list, a bare Purpose, mapping and changes together, one TypeId for
-/// two kinds, no name to save under), told to start again from a clean mapping. The same call (tool and arguments)
-/// failing three times is answered from that failure after, without running it again, for a tool whose answer to
-/// the same arguments can't change. A success resets both.
+/// Repeated failures. An agent may call build_translation_xslt over a hundred times with near-identical mappings, each
+/// a minute and more, adding backslashes to a regex that failed for another reason. Per session, a tool's failures in a
+/// row are counted: from the fifth (and every fifth after) the reply says to step back, with what to do instead for
+/// that tool, when a problem has come back in the run; when each was a new one, the agent is getting on, so only from
+/// the tenth. So five build_translation_xslt failures in a row, each a different problem fixed in turn (when not a
+/// list, a bare Purpose, mapping and changes together, one TypeId for two kinds, no name to save under), are not told
+/// to start again from a clean mapping. The same call (tool and arguments) failing three times is answered from that
+/// failure after, without running it again, for a tool whose answer to the same arguments can't change. A success
+/// resets both.
 ///
-/// Repeated reads. Seen in a UniFi OS onboarding chat: the same read_file calls on three /outputs files about 14
-/// times in 70 seconds, and about 15 jq calls on the same file. A read of the workspace or of a data source's fields
-/// gives the same answer until something is written, so from the third identical successful call (tool and
-/// arguments, as failures are compared) in one agent run (or, outside one, the session), with nothing written in
-/// between, the result says so. The call still runs and returns its result: reading again after the context is
-/// compacted is legitimate. Any call that writes to the workspace, or of a tool that may change something, starts
-/// the count again, as does a gap of more than [#SAME_READ_WINDOW] since the same call was last made: over a long
-/// MCP session or chat run, the same read asked for each of several questions is reasonable, and what it reads (e.g.
-/// an index's fields) may have been changed outside the tools meanwhile.
+/// Repeated reads. An agent may make the same read_file calls on three /outputs files about 14 times in 70 seconds, and
+/// about 15 jq calls on the same file. A read of the workspace or of a data source's fields gives the same answer until
+/// something is written, so from the third identical successful call (tool and arguments, as failures are compared) in
+/// one agent run (or, outside one, the session), with nothing written in between, the result says so. The call still
+/// runs and returns its result: reading again after the context is compacted is legitimate. Any call that writes to the
+/// workspace, or of a tool that may change something, starts the count again, as does a gap of more than
+/// [#SAME_READ_WINDOW] since the same call was last made: over a long MCP session or chat run, the same read asked for
+/// each of several questions is reasonable, and what it reads (e.g. an index's fields) may have been changed outside
+/// the tools meanwhile.
 @Singleton
 public class ToolCallGuard {
 
@@ -127,9 +126,9 @@ public class ToolCallGuard {
             "call again|timed? ?out|temporar|unavailable|could not connect|connection|\\b50[234]\\b|try again"
             + "|overloaded|short of memory|too many requests|\\b(?:HTTP|status):? ?429\\b",
             Pattern.CASE_INSENSITIVE);
-    // The user's answer, not a failure: a form declined, unanswered or superseded (seen in testing, chat 145: told
-    // "no indexing for now" as the backend form showed, get_field_conventions was answered "The same arguments as a
-    // call that already failed (2 times): change them. Step back...").
+    // The user's answer, not a failure: a form declined, unanswered or superseded (otherwise, told "no indexing for
+    // now" as the backend form showed, get_field_conventions would be answered "The same arguments as a call that
+    // already failed (2 times): change them. Step back...").
     private static final Pattern USERS_ANSWER = Pattern.compile(
             "^(The user made no choice|The user did not agree|The user chose not to answer|The user answered)");
     private static final Map<String, String> ADVICE = Map.of(
@@ -322,8 +321,8 @@ public class ToolCallGuard {
     }
 
     // A call run, a stack overflow inside it (a regular expression recursing over a long value, say) answered as the
-    // call's error rather than ending the chat's run. Seen in testing: a mail gateway's 168 recipients overflowed the
-    // splitter's regex, and the whole run failed.
+    // call's error rather than ending the chat's run. A mail gateway's 168 recipients can overflow the splitter's
+    // regex, and the whole run would otherwise fail.
     private static ToolResult runOnce(final String name,
                                       final ToolCall call,
                                       final ToolCallContext context,
@@ -331,7 +330,7 @@ public class ToolCallGuard {
         try {
             return runner.apply(call, context);
         } catch (final NeedsShowing showing) {
-            // A form's detail shown first: the call's result, not a failure (decided by the user 2026-12-17).
+            // A form's detail shown first: the call's result, not a failure.
             return ToolResult.text(JsonUtil.writeValueAsString(showing.result(), false));
         } catch (final StackOverflowError e) {
             LOGGER.warn(() -> LogUtil.message("Tool '{}' overflowed the stack", name), e);
@@ -527,9 +526,9 @@ public class ToolCallGuard {
                 .anyMatch(ToolCallGuard::structured));
     }
 
-    /// Unfolds arguments a model wrote inside another's text. Seen (a small model, the table tool): eval given as
-    /// the text `[{"as": "t", ...}], "limit": 5, "path": "/outputs/topics.md"}`, the rest of the call after the
-    /// list, so the tool was refused for no path, again and again. Only a list or object argument is unfolded, and
+    /// Unfolds arguments a model wrote inside another's text. A small model may give the table tool's eval as the text
+    /// `[{"as": "t", ...}], "limit": 5, "path": "/outputs/topics.md"}`, the rest of the call after the list, so the
+    /// tool would be refused for no path, again and again. Only a list or object argument is unfolded, and
     /// only when its text, read as `{"<name>": <text>`, is a JSON object: its value is then the argument, and the
     /// other arguments it held are added, unless given already. Plain JSON text is left to the tool.
     ///
@@ -659,8 +658,8 @@ public class ToolCallGuard {
     }
 
     // The notes on how the arguments were read: inside the result when it is one JSON object (as argument_notes,
-    // first), else as text after it. A note after the JSON made the reply unreadable as JSON to a client that joins
-    // its texts (seen in Stroom's assistant: a survey result saved to a file, then jq refused it).
+    // first), else as text after it. A note after the JSON makes the reply unreadable as JSON to a client that joins
+    // its texts (a survey result saved to a file, then refused by jq).
     private static ToolResult withNotes(final ToolResult result, final List<String> notes) {
         if (notes.isEmpty()) {
             return result;

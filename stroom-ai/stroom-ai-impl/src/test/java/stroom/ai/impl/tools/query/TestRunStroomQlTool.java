@@ -134,7 +134,7 @@ class TestRunStroomQlTool {
 
     @Test
     void aSemanticSearchOfAFieldWithARerankModelRunsSortedByTheRerankScore() {
-        // The user, 2026-11-27: Stroom writes each hit's rerank score, so the query's limit keeps the highest.
+        // Stroom writes each hit's rerank score, so the query's limit keeps the highest.
         final ChatWorkspace workspace = Mockito.mock(ChatWorkspace.class);
         Mockito.when(workspace.limits()).thenReturn(new AiWorkspaceConfig());
         Mockito.when(workspace.withTimeLimit(Mockito.any(Duration.class), Mockito.any()))

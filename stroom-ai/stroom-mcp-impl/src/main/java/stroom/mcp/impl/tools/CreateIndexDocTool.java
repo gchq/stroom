@@ -205,8 +205,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         if (!FieldPlans.BACKENDS.contains(backend)) {
             throw new ToolRefusal("backend is 'lucene' or 'elasticsearch', not '" + backend + "'");
         }
-        // An aggregated feed's source type group: its index doc named `<feed> <group> V1.0` (decided by the user,
-        // 2026-12-05), whatever the agent passed; the user may still change it in the form.
+        // An aggregated feed's source type group: its index doc named `<feed> <group> V1.0`, whatever the agent
+        // passed; the user may still change it in the form.
         final String proposedName = FieldPlan.ELASTICSEARCH.equals(backend) && feedIndexes != null
                 ? feedIndexes.get().groupIndexingNames(build).map(FeedIndexDecisions.GroupIndexingNames::indexDoc)
                         .orElse(required(call, NAME_ARG))
@@ -217,7 +217,7 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         String indexName = stringArg(call, INDEX_NAME_ARG);
         FieldPlan fieldPlan = IndexingArgs.plan(call, PLAN_ARG);
         if (fieldPlan == null) {
-            // The plan drafted for this index in the session: not pasted again (seen: a 50-field plan, five times).
+            // The plan drafted for this index in the session: not pasted again (a 50-field plan would be, five times).
             final List<String> names = new ArrayList<>();
             names.add(indexName);
             names.add(proposedName);
@@ -246,8 +246,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         final Map<String, Object> target = new LinkedHashMap<>();
         ElasticClusterDoc cluster = null;
         if (elastic) {
-            // Seen in VS Code: refused for want of both, though the plan names the index and every Elastic Index
-            // doc in the environment used the same cluster. Both are shown in the user's form.
+            // Not refused for want of either where it can be told: the plan names the index, and every Elastic Index
+            // doc in the environment may use the same cluster. Both are shown in the user's form.
             if (indexName == null && fieldPlan != null) {
                 indexName = fieldPlan.indexName();
             }
@@ -271,8 +271,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
             final ElasticIndexDoc ownDoc = own.flatMap(doc -> documentAccess.read(doc.docRef(),
                     ElasticIndexDoc.class)).orElse(null);
             if (ownDoc != null && !cluster.getUuid().equals(NullSafe.get(ownDoc.getClusterRef(), DocRef::getUuid))) {
-                // Seen in chat 177: the doc made on ES_PROD, whose test then failed, and nothing could move it to
-                // ES_DEV (made again, it was refused as a name the build has), so the user edited it by hand.
+                // A doc made on a cluster whose test then fails is moved to another here: made again, it would be
+                // refused as a name the build has, and the user would have to edit it by hand.
                 return changeCluster(call, context, build, ownDoc, cluster);
             }
             refuseUntested(cluster);
@@ -283,8 +283,7 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
             target.put("volume group", volumeGroup);
         }
         requireConfirmed(build, fieldPlan);
-        // A build of several feeds: one index for them all, or one per feed (decided by the user, 2026-11-25:
-        // their readers compared first).
+        // A build of several feeds: one index for them all, or one per feed (their readers compared first).
         final Optional<Map<String, Object>> split = splitProvider == null
                 ? Optional.empty()
                 : splitProvider.get().settle(call, context, build, proposedName, indexName);
@@ -296,7 +295,7 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         details.put("time field", timeField);
         details.putAll(target);
         if (fieldPlan != null) {
-            // Seen in testing: the user was asked to approve an index of fields the agent had never shown them.
+            // Otherwise the user is asked to approve an index of fields the agent has never shown them.
             details.put("fields", planShown(fieldPlan, context));
         }
         Consent.Request request = Consent.Request.confirmation(NAME, "Create " + backend + " index doc '"
@@ -313,7 +312,7 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
             indexName = consent.edited(context, INDEX_NAME_ARG, indexName);
         }
         // The user gave another name in the form: the build's indexing pipelines writing to the one proposed take
-        // it too (asked for by the user: a name the user changes is changed everywhere it is used).
+        // it too (a name the user changes is changed everywhere it is used).
         final List<Destination> follow = elastic && !indexName.equals(proposed)
                 ? buildIndexes.destinations(build).stream()
                         .filter(p -> IndexingHelpers.writesToIndex(p.indexName(), proposed))
@@ -321,8 +320,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
                 : List.of();
         BuildIndexes.refuseBuiltNames(follow);
         if (elastic) {
-            // The reply says what was made: seen in Ask Stroom AI, it kept the index name from before the user's
-            // edit, and the agent offered that back to them as what the doc held.
+            // The reply says what was made: otherwise it keeps the index name from before the user's edit, and the
+            // agent offers that back to them as what the doc holds.
             target.put("index name", indexName);
         }
         final String docType = IndexingHelpers.INDEX_TYPE.get(backend);
@@ -371,9 +370,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         return plan.withNext(context, build, result);
     }
 
-    // The index is made from a plan the user confirmed as it is, in draft_index_mapping's form (decided by the user,
-    // 2026-12-05: in chat 211 the agent asked its own questions about the plan instead). A discovery index has no
-    // plan of fields to confirm.
+    // The index is made from a plan the user confirmed as it is, in draft_index_mapping's form (not the agent's own
+    // questions about the plan). A discovery index has no plan of fields to confirm.
     private void requireConfirmed(final String build, final FieldPlan fieldPlan) {
         if (fieldPlan == null || fieldPlan.discovery() != null || plans.confirmed(build, fieldPlan)) {
             return;
@@ -403,8 +401,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
     }
 
     // The build's Lucene index has the name already: the plan's fields it lacks are added, once the user confirms, on
-    // any call, not only the first (seen in testing, eval cases 02 and 13: a field wanted after indexing couldn't be
-    // added, and the agent asked the user to add it in Stroom, or made a second index).
+    // any call, not only the first (otherwise a field wanted after indexing can't be added, and the agent asks the
+    // user to add it in Stroom, or makes a second index).
     private Map<String, Object> addFields(final ToolCall call,
                                           final ToolCallContext context,
                                           final String build,
@@ -484,9 +482,9 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         return plan.withNext(context, build, result);
     }
 
-    // The cluster's connection is tested before an index doc is made on it (seen in chat 177: made on ES_PROD, whose
-    // test then failed with "missing authentication credentials"): one that fails is refused, naming the clusters
-    // whose test passes, for the agent to ask the user.
+    // The cluster's connection is tested before an index doc is made on it (e.g. one whose test fails with "missing
+    // authentication credentials"): one that fails is refused, naming the clusters whose test passes, for the agent
+    // to ask the user.
     private void refuseUntested(final ElasticClusterDoc cluster) {
         final TestResult tested = tested(cluster);
         if (tested.ok()) {
@@ -524,7 +522,7 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
     }
 
     // Refused for a name none of the build's indexing pipelines writes to while one writes to no doc yet: that
-    // pipeline's doc is the one meant (seen in testing: the doc named one way, the pipeline another).
+    // pipeline's doc is the one meant (otherwise the doc is named one way, the pipeline another).
     private void refuseUnnamedPipeline(final String build, final String indexName) {
         final List<Destination> writing = buildIndexes.destinations(build);
         final List<String> docs = writing.isEmpty()
@@ -548,8 +546,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         if (cluster.isPresent()) {
             return cluster.get();
         }
-        // Seen: an Elastic Index doc's uuid (the index the user had been offered to follow) given as the cluster,
-        // and Stroom's 500 "Document not found" passed on as it was.
+        // An Elastic Index doc's uuid (the index the user had been offered to follow) may be given as the cluster,
+        // and Stroom's 500 "Document not found" must not be passed on as it is.
         final Optional<ElasticIndexDoc> index = documentAccess.read(new DocRef(ElasticIndexDoc.TYPE, clusterUuid),
                 ElasticIndexDoc.class);
         if (index.isPresent()) {

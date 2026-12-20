@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TestCatalogueCheckResult {
 
-    // The schema's homes in EventSource every event type had open in chats 184 to 186, and the Outcome's.
+    // The schema's homes in EventSource every event type has open, and the Outcome's.
     private static final List<String> SHARED_HOMES = List.of(
             "Outcome: Success, Permitted, Description, AuthService/Id",
             "EventSource/Client: Id, Name, HostName, MACAddress, Port",
@@ -83,8 +83,8 @@ class TestCatalogueCheckResult {
 
     @Test
     void theChatsStubOfACheckCarriesTheTypingOfSevenEventTypesWhole() {
-        // Seen in chats 184 to 186: each of 7 event types' typing some 2,000 characters, so only the first two fit
-        // the 4,000 a part had, and check.typing was read back with jq 29 times.
+        // Each of 7 event types' typing can be some 2,000 characters, so with 4,000 a part only the first two would fit
+        // and check.typing would be read back with jq many times.
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", "checked");
         result.put("recorded", false);
@@ -148,8 +148,7 @@ class TestCatalogueCheckResult {
         return new Typing(0, data.size(), Map.of(), 0, new DataToAccount(data, List.of(), List.of()));
     }
 
-    // A check of 7 event types, each with Data fields to account for, with the problems and unplaced elements
-    // the check of chat 185 found.
+    // A check of 7 event types, each with Data fields to account for, with problems and unplaced elements.
     private static CatalogueCheckResult sevenEventTypes() {
         final Map<String, Typing> typing = new LinkedHashMap<>();
         final List<Problem> problems = new ArrayList<>();
@@ -179,8 +178,8 @@ class TestCatalogueCheckResult {
         return ACTIONS.get(i) + "-MailItems" + i;
     }
 
-    // An event type's typing as chat 185's were: 12 Data fields listed with examples, its own homes, the shared
-    // ones, and its arrays of objects.
+    // An event type's typing: 12 Data fields listed with examples, its own homes, the shared ones, and its arrays
+    // of objects.
     private static Typing typing(final int i) {
         final List<String> data = new ArrayList<>();
         for (int f = 0; f < 12; f++) {
@@ -188,7 +187,7 @@ class TestCatalogueCheckResult {
         }
         data.add("… 14 more");
         final List<String> homes = new ArrayList<>();
-        // Each event type's own: what its action element holds (as chat 185's View and Send types' did).
+        // Each event type's own: what its action element holds (as a View or Send type's does).
         if ("View".equals(ACTIONS.get(i))) {
             homes.add("other objects: Association, Banner, Chat, Configuration, Criteria, Document, Email, File, "
                       + "Folder, Group, GroupChat, Object, SearchResults, Shortcut, … 4 more");

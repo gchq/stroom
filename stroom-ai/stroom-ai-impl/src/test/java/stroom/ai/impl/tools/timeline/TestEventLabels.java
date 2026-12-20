@@ -35,7 +35,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Events labelled in the imperative and spans by their events, in code (decided by the user 2026-11-28).
+/// Events labelled in the imperative and spans by their events, in code.
 class TestEventLabels {
 
     private final Map<String, Event> events = new LinkedHashMap<>();
@@ -200,7 +200,7 @@ class TestEventLabels {
 
     @Test
     void aSpansLeadActionIsItsCommonestIgnoringCaseATieGoingToTheFirstSeen() {
-        // Decided by the user 2026-11-29: the chart's "By action" colours, the word the span's label leads with.
+        // The chart's "By action" colours, the word the span's label leads with.
         final Event download = event("d1", "download", "chrome.exe", "Finance portal", null, null);
         final Event view = event("v1", "view", "chrome.exe", "Finance portal", null, null);
         final Event viewAgain = event("v2", "VIEW", "chrome.exe", "Finance portal", null, null);
@@ -225,7 +225,7 @@ class TestEventLabels {
 
     @Test
     void someEventsActionCountsAreTheirsTheMostFirstCountedAsTheLeadActionIs() {
-        // Decided by the user 2026-11-30: what the naming call offers a named theme or task to pick its action from.
+        // What the naming call offers a named theme or task to pick its action from.
         final Event view = event("v1", "view", "chrome.exe", "Finance portal", null, null);
         final Event viewAgain = event("v2", "VIEW", "chrome.exe", "Finance portal", null, null);
         final Event download = event("d1", "download", "chrome.exe", "Finance portal", null, null);
@@ -245,8 +245,8 @@ class TestEventLabels {
 
     @Test
     void aSpanWithNothingToDescribeIsNamedForItsTier() {
-        // The four tiers (decided by the user 2026-11-29: themes, tasks, activities and events): a span of the
-        // finest level, an activity, with nothing to describe is labelled as one.
+        // The four tiers (themes, tasks, activities and events): a span of the finest level, an activity, with nothing
+        // to describe is labelled as one.
         final Event bare = bare("b1");
         final Event other = bare("b2");
 
@@ -259,7 +259,7 @@ class TestEventLabels {
 
     @Test
     void aThemeIsLabelledByWhatWasDoneAndWhatItsEventsShare() {
-        // Chat 197 (2026-11-29): a theme code grouped was titled by its shared value alone ("ledger redesign").
+        // A theme code grouped must not be titled by its shared value alone ("ledger redesign").
         final Event view = event("t1", "view", "winword.exe", "Ledger redesign.docx - Word", null, null);
         final Event edit = event("t2", "edit", "winword.exe", "Ledger redesign.docx - Word", null, null);
         final Event again = event("t3", "view", "winword.exe", "Ledger redesign.docx - Word", null, null);

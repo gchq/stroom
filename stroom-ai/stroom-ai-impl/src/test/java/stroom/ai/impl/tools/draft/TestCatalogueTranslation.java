@@ -60,7 +60,7 @@ class TestCatalogueTranslation extends DraftFixtures {
             2026-10-01T08:12:00Z,dc01,9999,carol,10.0.0.3,0x0
             2026-10-01T08:13:00Z,dc01,1102,carol,10.0.0.3,0x0
             """;
-    // Each record a batch of alerts, each alert told by an item of its tags (eval case 69).
+    // Each record a batch of alerts, each alert told by an item of its tags.
     private static final String BATCHES = """
             [{"gateway": "mx-gw1", "batch": 101, "alerts": [{"time": "2026-11-19T09:00:00Z", "tags": ["inbound", \
             "malware", "high"], "sender": "billing@evil.example", "recipient": "alice@corp.example", "subject": \
@@ -80,7 +80,7 @@ class TestCatalogueTranslation extends DraftFixtures {
             "You won"}]}]
             """;
 
-    // Microsoft 365 audit records, as JSON lines (chat 182): AppAccessContext.IssuedAtTime empty in every one.
+    // Microsoft 365 audit records, as JSON lines: AppAccessContext.IssuedAtTime empty in every one.
     private static final String M365 = """
             {"CreationTime": "2026-11-01T10:00:00Z", "Operation": "Send", "UserId": "jo@acme.example", \
             "Recipients": "al@acme.example;bo@acme.example", "Subject": "Report", "Workload": "Exchange", \
@@ -295,8 +295,8 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void aFreeTextFieldSomeOfTheWaysRecordsLackIsTheDescriptionWithTheTypesOwnTextAsItsDefault() {
-        // Eval case 42 (cause verified 2026-11-27): the free-text field moved to EventDetail/Description with no
-        // default, so the records with it empty were written with no Description (70 of 300 events).
+        // The free-text field moved to EventDetail/Description with no default would leave the records with it empty
+        // with no Description (70 of 300 events).
         final String tickets = """
                 time,host,op,user,comment
                 2026-10-01T08:00:00Z,a,close,alice,fixed the printer
@@ -316,8 +316,8 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void anEventTypeWhoseRecordsHoldNoMessageIsDescribedByItsOwnText() {
-        // Seen in eval case 47 (FortiGate, 2026-11-20): the message (msg) in common, which only some records hold, so
-        // the traffic records, none of which hold it, had no Description at all.
+        // A FortiGate message (msg) in common, which only some records hold, would leave the traffic records, none of
+        // which hold it, with no Description at all.
         final String mixed = """
                 {"time":"2026-10-01T08:00:00Z","host":"a","op":"login","user":"alice","msg":"alice logged in"}
                 {"time":"2026-10-01T08:01:00Z","host":"a","op":"traffic","user":"alice"}
@@ -361,8 +361,8 @@ class TestCatalogueTranslation extends DraftFixtures {
         assertThat(generate(mappingOf(draft)).problems()).isEmpty();
     }
 
-    // Eval case 150 (2026-12-05): a new version drafted from the promoted catalogue lost the heartbeat rule the
-    // user had agreed to keep as Unknown, as the catalogue had no entry for it.
+    // A new version drafted from the promoted catalogue keeps the heartbeat rule the user agreed to keep as Unknown;
+    // with no catalogue entry for it, the rule would be lost.
     @Test
     void aRuleTheCatalogueKeepsAsUnknownIsDraftedAsItWasBeforeTheCatchAll() {
         final Map<String, Object> notes = notes(List.of(type("Authenticate-Logon", "Logon", "Authenticate", "Logon",
@@ -470,10 +470,10 @@ class TestCatalogueTranslation extends DraftFixtures {
         final DataNaming held = new DataNaming(true, List.of("event"), List.of());
         final DataNaming plainJson = new DataNaming(true, List.of(), List.of());
         assertThat(CatalogueTranslation.vendorCodeName("System/EventID", DataNaming.NONE)).isEqualTo("EventID");
-        // A key of held JSON by its path below the field holding it, underscored (decided by the user 2026-12-06).
+        // A key of held JSON by its path below the field holding it, underscored.
         assertThat(CatalogueTranslation.vendorCodeName("event.logger_name", held)).isEqualTo("logger_name");
         assertThat(CatalogueTranslation.vendorCodeName("event.user.type", held)).isEqualTo("user_type");
-        // A key holding '@' is a key of JSON, not an attribute (eval case 66: event.@timestamp).
+        // A key holding '@' is a key of JSON, not an attribute (event.@timestamp).
         assertThat(CatalogueTranslation.vendorCodeName("event.@timestamp", held)).isEqualTo("timestamp");
         assertThat(CatalogueTranslation.vendorCodeName("@metadata.beat", plainJson)).isEqualTo("metadata_beat");
         // The JSON input's own key by its whole path.
@@ -488,9 +488,9 @@ class TestCatalogueTranslation extends DraftFixtures {
         assertThat(CatalogueTranslation.vendorCodeName("evt", DataNaming.NONE)).isEqualTo("evt");
     }
 
-    // Eval case 66 (Haiku, 2026-12-06): a key of held JSON kept as Data was named by its whole path
-    // (event.elapsedMs) beside the vendor's code named by its last key (logger_name). Every route names a key of JSON
-    // by its path below the field holding the JSON, underscored (decided by the user 2026-12-06).
+    // Otherwise a key of held JSON kept as Data is named by its whole path (event.elapsedMs) beside the vendor's code
+    // named by its last key (logger_name). Every route names a key of JSON by its path below the field holding the
+    // JSON, underscored.
     @Test
     void theVendorCodeAndAFieldKeptAsDataAreNamedAlikeBelowTheFieldHoldingTheJson() {
         final List<Map<String, Object>> records = List.of(
@@ -572,9 +572,8 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void aCatalogueReadingItemsInsideRecordsIsDraftedPerItem() {
-        // Seen in eval case 69 (Haiku): each record a batch of alerts, the catalogue reading each alert as its own
-        // record (for_each); the draft drafted whole batches, said every event type was not in the sample, and its
-        // rules matched nothing.
+        // Each record a batch of alerts, the catalogue reading each alert as its own record (for_each); otherwise the
+        // draft drafts whole batches, says every event type is not in the sample, and its rules match nothing.
         final Map<String, Object> malware = type("Alert-Malware", "Malware found", "Alert", null, null,
                 way(eq("tags", "malware")));
         final Map<String, Object> phishing = type("Alert-Phishing", "Phishing found", "Alert", null, null,
@@ -639,8 +638,8 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void aFieldOnlyARecordOrTwoOfAnEventTypeHoldIsWrittenAsItsDataHoweverLongTheSample() {
-        // As in the planted features e2e, with a catalogue: Data from the event type's own records, every one of
-        // them, not only those a dry run spreads over a long sample.
+        // With a catalogue: Data from the event type's own records, every one of them, not only those a dry run spreads
+        // over a long sample.
         final Map<String, Object> deliver = type("Send-Deliver", "Mail delivered", "Send", null, null,
                 way(eq("action", "deliver")));
         deliver.put("actor", "sender");
@@ -659,7 +658,7 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void placementsAreTypedEntriesOfTheRuleAndTheFieldsLeftOverAreDataOnce() {
-        // Decided by the user 2026-11-21 (chat 182: almost every field of the M365 audit events kept as Data).
+        // Placements type the fields; otherwise almost every field of the M365 audit events is kept as Data.
         final Map<String, Object> send = type("Send-Mail", "Send mail", "Send", null, null,
                 way(eq("Operation", "Send")));
         send.put("placements", List.of(
@@ -699,9 +698,9 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void theKeysOfAPlacedGroupsItemsItDoesntReadAreDataOfEachItemsElement() {
-        // Chat 211: a folder's items, a moved item's message id and parent folder were in no Event, not even as Data,
-        // as the array counted as placed whole once a for_each group typed some keys of its items. Decided by the
-        // user 2026-12-05: inside each item's own element, where its schema type takes Data (a Folder, an Object).
+        // Otherwise a folder's items, a moved item's message id and parent folder are in no Event, not even as Data, as
+        // the array counts as placed whole once a for_each group types some keys of its items. They go inside each
+        // item's own element, where its schema type takes Data (a Folder, an Object).
         final Map<String, Object> draft = draft(NESTED, notes(List.of(viewFolders(), moveItems()), true));
 
         final Map<String, Map<String, Object>> rules = rules(draft);
@@ -718,8 +717,7 @@ class TestCatalogueTranslation extends DraftFixtures {
                 .filter(field -> "Data".equals(field.get("path")))
                 .map(field -> field.get("data_name") + "=" + field.get("field"))
                 .toList())
-                // A nested key named by its path below the item, joined in the records' key style (decided by the user
-                // 2026-12-06 and 2026-12-07; the item's keys through that route since 2026-12-09).
+                // A nested key named by its path below the item, joined in the records' key style.
                 .containsExactly("InternetMessageId=InternetMessageId", "ParentFolderId=ParentFolder.Id",
                         "ParentFolderPath=ParentFolder.Path");
         // No Data group beside the items' elements, matched to them only by position.
@@ -733,7 +731,7 @@ class TestCatalogueTranslation extends DraftFixtures {
     @Test
     void anItemsElementTakingNoDataLeavesItsOtherKeysToADataGroupOfTheActionElement() {
         // A Search's Query/Advanced/Term holds no Data (event-logging 4.1.0): the terms' other keys go to a Data group
-        // over the terms at the Search, as before the user's decision of 2026-12-05.
+        // over the terms at the Search instead.
         final Map<String, Map<String, Object>> rules = rules(draft(TERMS, notes(List.of(searchTerms()), true)));
 
         final Map<String, Object> term = groupAt(rules.get("search_mail"), "EventDetail/Search/Query/Advanced/Term");
@@ -802,8 +800,8 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void aPairPlacedByItsNameIsATypedEntryAndTheListsOtherPairsAreDataPerPair() {
-        // Decided by the user 2026-11-23 (chat 187): the rule's name pair typed, the rest of its settings Data named
-        // by their pairs' names; a pair kept as Data too (also_data) written as its own named Data.
+        // The rule's name pair typed, the rest of its settings Data named by their pairs' names; a pair kept as Data
+        // too (also_data) written as its own named Data.
         final Map<String, Object> create = type("Create-InboxRule", "Create inbox rule", "Create", null, null,
                 way(eq("Operation", "New-InboxRule")));
         create.put("placements", List.of(
@@ -828,8 +826,8 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void pairsKeptAsDataByTheirNamesDraftAsTheListKept() {
-        // Chat 239 (2026-12-18): kept_as_data '<list>.<pair name>' keeps that pair as the list kept does, Data named
-        // by its pair's name, beside a pair placed by name.
+        // kept_as_data '<list>.<pair name>' keeps that pair as the list kept does, Data named by its pair's name,
+        // beside a pair placed by name.
         final Map<String, Object> create = type("Create-InboxRule", "Create inbox rule", "Create", null, null,
                 way(eq("Operation", "New-InboxRule")));
         create.put("placements", List.of(
@@ -852,8 +850,8 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void aChangePlacedByNameIsTypedInBothSnapshotsAndTheListsOtherPropertiesAreDataOfTheAffectedObject() {
-        // Decided by the user 2026-11-23: {path: User/Name, change: {list, name}} writes Before/User/Name (old) and
-        // After/User/Name (new); the list's other properties Data of the object the event type acts on (affected_as).
+        // {path: User/Name, change: {list, name}} writes Before/User/Name (old) and After/User/Name (new); the list's
+        // other properties Data of the object the event type acts on (affected_as).
         final Map<String, Object> update = type("Update-User", "Update user", "Update", null, null,
                 way(eq("Operation", "Update user.")));
         update.put("affected", "event.Target");
@@ -880,8 +878,7 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void theUsersAnswerOfWhichKeyHoldsTheOldValueSetsTheSnapshotsAndAKeyGivenInAPlacementWins() {
-        // Decided by the user 2026-11-23: the build's answer (put in the notes by the draft's tool) over key order;
-        // keys a placement gives over both.
+        // The build's answer (put in the notes by the draft's tool) over key order; keys a placement gives over both.
         final Map<String, Object> update = type("Update-User", "Update user", "Update", null, null,
                 way(eq("Operation", "Update user.")));
         update.put("affected", "event.Target");
@@ -931,8 +928,8 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void targetsPlacedAsAGroupInAfterAloneGetAnObjectInBothSnapshotsWithADataPerProperty() {
-        // Seen in eval case 76 (Haiku): the targets placed as a group in After alone, its one field the id, never the
-        // change form; no property's old or new value was written.
+        // Otherwise the targets are placed as a group in After alone, its one field the id, never the change form; no
+        // property's old or new value is written.
         final Map<String, Object> update = type("Update-User", "Update user", "Update", null, null,
                 way(eq("activityDisplayName", "Update user")));
         update.put("placements", List.of(Map.of("path", "After/Object", "for_each",
@@ -943,8 +940,7 @@ class TestCatalogueTranslation extends DraftFixtures {
         final List<Map<String, Object>> fields = JsonValues.maps(rules(draft).get("update_user").get("fields"));
         final Map<String, Object> perProperty = Map.of("path", "Data", "change", Map.of("list",
                 "modifiedProperties", "name_key", "displayName", "old_key", "oldValue", "new_key", "newValue"));
-        // The targets' type, no placement's, is Data of the object placed (decided by the user 2026-12-05), which
-        // each snapshot's object is.
+        // The targets' type, no placement's, is Data of the object placed, which each snapshot's object is.
         final Map<String, Object> type = Map.of("path", "Data", "data_name", "type", "field", "type");
         for (final String side : List.of("Before", "After")) {
             assertThat(fields).filteredOn(field -> ("EventDetail/Update/" + side + "/Object").equals(field.get("path")))
@@ -958,8 +954,7 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void eachSnapshotsOwnPlacementOfTheTargetsKeepsItsOwnFields() {
-        // Seen in eval case 76: each snapshot's targets placed apart; the one reading a change was written in both,
-        // over the other's.
+        // Each snapshot's targets placed apart; the one reading a change must not be written in both, over the other's.
         final Map<String, Object> update = type("Update-User", "Update user", "Update", null, null,
                 way(eq("activityDisplayName", "Update user")));
         update.put("placements", List.of(
@@ -988,7 +983,7 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void aPlacementInEventSourceIsWrittenInTheEventTypesRule() {
-        // 2026-11-22 (chat 183: the client application's name kept as Data, the user expecting EventSource/Client).
+        // Otherwise the client application's name is kept as Data, where EventSource/Client is expected.
         final Map<String, Object> view = type("View-Folder", "View folder", "View", null, null,
                 way(eq("Operation", "FolderBind")));
         view.put("placements", List.of(
@@ -1010,8 +1005,8 @@ class TestCatalogueTranslation extends DraftFixtures {
 
     @Test
     void aFieldEmptyInEverySampledRecordIsLeftOutOfTheRulesAndSaid() {
-        // Chat 182: AppAccessContext.IssuedAtTime, empty in all 1,547 sampled records, drafted into several rules
-        // as Data, each then warned of.
+        // AppAccessContext.IssuedAtTime, empty in all 1,547 sampled records, must not be drafted into several rules as
+        // Data, each then warned of.
         final Map<String, Object> draft = draft(M365, notes(List.of(
                 type("Send-Mail", "Send mail", "Send", null, null, way(eq("Operation", "Send"))),
                 type("View-Folder", "View folder", "View", null, null, way(eq("Operation", "FolderBind")))),
@@ -1026,7 +1021,7 @@ class TestCatalogueTranslation extends DraftFixtures {
                                                   && note.contains("AppAccessContext.IssuedAtTime"));
     }
 
-    // Seen in testing: every uncatalogued record said to become Unknown, whatever the mapping's own drops.
+    // Otherwise every uncatalogued record is said to become Unknown, whatever the mapping's own drops.
     @Test
     void theUncataloguedRecordsTheMappingsOwnDropRulesDropAreCountedApart() {
         final Map<String, Object> mapping = new LinkedHashMap<>();
@@ -1050,8 +1045,8 @@ class TestCatalogueTranslation extends DraftFixtures {
         assertThat(applied).containsEntry("uncatalogued", 1).containsEntry("uncatalogued_dropped", 3);
     }
 
-    // Seen in review: the draft's events rule with drop: true was discarded as the events list was replaced, yet
-    // its records were counted as dropped by the mapping; the applied draft wrote them as Unknown.
+    // The draft's events rule with drop: true must not be discarded as the events list is replaced while its records
+    // are counted as dropped by the mapping; the applied draft would write them as Unknown.
     @Test
     void aDraftsEventsRuleThatDropsIsKeptAheadOfTheCatchAllAndItsRecordsCountedAsDropped() {
         final Map<String, Object> mapping = new LinkedHashMap<>();
@@ -1080,8 +1075,8 @@ class TestCatalogueTranslation extends DraftFixtures {
         assertThat(CatalogueCheck.Drafted.dropsOf(mapping)).hasSize(1);
     }
 
-    // Found in review (2026-11-26): drafted again from the catalogue, the latest mapping's own drops were lost (only
-    // its rules' names were passed on), while the catalogue check counted them: processing changed between drafts.
+    // Drafted again from the catalogue, the latest mapping's own drops must not be lost (only its rules' names passed
+    // on) while the catalogue check counts them: processing would change between drafts.
     @Test
     void aReDraftFromTheCatalogueKeepsTheLatestMappingsOwnDrops() {
         final Map<String, Object> handDrop = Map.of("reason", "noise", "when", List.of(eq("evt", "9999")));
@@ -1112,8 +1107,8 @@ class TestCatalogueTranslation extends DraftFixtures {
                                                   && note.contains("rule 'heartbeats' (drop: true)"));
     }
 
-    // Seen in testing: a single-source JSON feed, event.original an escaped JSON string whose details is JSON text
-    // again; details' query_text, placed as Query/Raw by an xpath, was kept as Data too.
+    // A single-source JSON feed, event.original an escaped JSON string whose details is JSON text again; details'
+    // query_text, placed as Query/Raw by an xpath, must not be kept as Data too.
     @Test
     void aKeyOfJsonHeldInAKeyOfHeldJsonIsAFieldOfItsOwn() {
         final Map<String, Object> draft = draft(searches(), notes(List.of(searchType(null)), true));
@@ -1136,9 +1131,8 @@ class TestCatalogueTranslation extends DraftFixtures {
         assertThat(fields(rule).get("EventDetail/Search/Query/Raw")).containsEntry("xpath", xpath);
         assertThat(JsonValues.maps(rule.get("fields")))
                 .noneMatch(field -> "event.original.details.query_text".equals(field.get("field")));
-        // The held JSON's other keys are Data, each named by its path below the field holding its JSON, the
-        // innermost (decided by the user 2026-12-06); the texts holding them aren't, as the plain draft leaves them
-        // out.
+        // The held JSON's other keys are Data, each named by its path below the field holding its JSON, the innermost;
+        // the texts holding them aren't, as the plain draft leaves them out.
         assertThat(dataNames(rule)).contains("scope", "client")
                 .doesNotContain("event.original", "event.original.details", "original", "details", "original_details",
                         "event.original.details.scope", "event.original.client");
@@ -1160,8 +1154,8 @@ class TestCatalogueTranslation extends DraftFixtures {
                 .containsOnlyOnce("evt");
     }
 
-    // Decided by the user 2026-12-06: a code naming the component that wrote the record (a logger's class) placed
-    // at EventSource/System/Data is kept there, named after its field, with no Data copy at the action element.
+    // A code naming the component that wrote the record (a logger's class) placed at EventSource/System/Data is kept
+    // there, named after its field, with no Data copy at the action element.
     @Test
     void aVendorCodePlacedAtADataOfEventSourceIsKeptThereAlone() {
         final Map<String, Object> placed = type("Authenticate-Logon", "Logon", "Authenticate", "Logon", null,
@@ -1206,7 +1200,7 @@ class TestCatalogueTranslation extends DraftFixtures {
         assertThat(CatalogueTranslation.slug("search_query")).isEqualTo("search_query");
     }
 
-    // Decided by the user (2026-11-26): an existing build drafted again keeps its rules' names, old style too.
+    // An existing build drafted again keeps its rules' names, old style too.
     @Test
     void aBuildDraftedAgainKeepsTheNamesItsExistingMappingGivesItsRules() {
         final Map<String, Object> notes = withExisting(notes(List.of(searchWays(eq("env", "QA"))), true),
@@ -1288,9 +1282,9 @@ class TestCatalogueTranslation extends DraftFixtures {
     }
 
     // SearchQuery recognised three ways: prod, the second way's env (QA, say), and dev.
-    // Found in review (2026-11-27): an event type recognised by a condition the check can't evaluate (a
-    // dictionary). The check counted none of its records, and the catch-all form said they became Unknown; the
-    // translation took the condition as holding. Both now count them apart, as may be.
+    // An event type recognised by a condition the check can't evaluate (a dictionary). The check would otherwise count
+    // none of its records, and the catch-all form say they become Unknown, while the translation takes the condition as
+    // holding. Both count them apart, as may be.
     @Test
     void aConditionNotCheckedCountsTheSameUncataloguedRecordsInTheCheckAndTheTranslation() {
         final List<Map<String, Object>> records = countedRecords("4624", "4624", "4624", "7777");
@@ -1313,9 +1307,9 @@ class TestCatalogueTranslation extends DraftFixtures {
                         .isEqualTo("3 may be Authenticate-Logon (a condition on usr can't be checked here)"));
     }
 
-    // Found in review (2026-11-27): a draft drop rule with a condition the check can't evaluate dropped nothing in
-    // the check (so the catch-all form said its records became Unknown), and every record it tests in the
-    // translation's count. Both now count them apart, as may be dropped.
+    // A draft drop rule with a condition the check can't evaluate would otherwise drop nothing in the check (so the
+    // catch-all form says its records become Unknown), and every record it tests in the translation's count. Both count
+    // them apart, as may be dropped.
     @Test
     void aDropRuleNotCheckedCountsTheSameDroppedRecordsInTheCheckAndTheTranslation() {
         final List<Map<String, Object>> records = countedRecords("4624", "1102", "1102", "1102", "7777");
@@ -1342,9 +1336,9 @@ class TestCatalogueTranslation extends DraftFixtures {
                 .isEqualTo(applied.get("uncatalogued"));
     }
 
-    // Found in review (2026-11-27): a draft drop rule testing past processing's string cut (a body over 10,000
-    // characters, its marker after the cut). The check reads the records cut, as processing does, and drops
-    // nothing; the translation read them whole and counted it as dropped.
+    // A draft drop rule testing past processing's string cut (a body over 10,000 characters, its marker after the cut).
+    // The check reads the records cut, as processing does, and drops nothing; the translation would otherwise read them
+    // whole and count it as dropped.
     @Test
     void aDropRulePastTheCutCountsTheSameDroppedRecordsInTheCheckAndTheTranslation() {
         final List<Map<String, Object>> records = countedRecords("4624", "7777", "7777");
@@ -1366,9 +1360,9 @@ class TestCatalogueTranslation extends DraftFixtures {
                 .isEqualTo(applied.getOrDefault("uncatalogued_dropped", 0));
     }
 
-    // Found in review (2026-11-27): a record whose held JSON doesn't parse (its 'event' text is broken) was left
-    // out of the check's uncatalogued records, so the catch-all form never counted it; no rule recognises it, so
-    // processing (and the translation's count) writes it as Unknown.
+    // A record whose held JSON doesn't parse (its 'event' text is broken) must not be left out of the check's
+    // uncatalogued records, or the catch-all form never counts it; no rule recognises it, so processing (and the
+    // translation's count) writes it as Unknown.
     @Test
     void aRecordWhoseHeldJsonDoesntParseIsCountedAsUnknownInTheCheckAsInTheTranslation() {
         final List<Map<String, Object>> records = new ArrayList<>();
@@ -1395,8 +1389,8 @@ class TestCatalogueTranslation extends DraftFixtures {
                 .isEqualTo(2);
     }
 
-    // S1 (found in review, 2026-11-27): the mapping's own drop_when runs before the event rules in the generated
-    // XSLT, so the records it drops are never an event type's; the check counted them as the type's.
+    // The mapping's own drop_when runs before the event rules in the generated XSLT, so the records it drops are never
+    // an event type's; the check must not count them as the type's.
     @Test
     void theRecordsTheMappingsDropWhenDropsFirstAreNotAnEventTypesCount() {
         final List<Map<String, Object>> records = countedRecords("4624", "4624", "4624", "7777");
@@ -1499,9 +1493,9 @@ class TestCatalogueTranslation extends DraftFixtures {
         assertThat(readsDataFields(rule)).as(String.valueOf(rule)).contains("usr", "name");
     }
 
-    // Seen in eval cases 133, 135 to 137: rules drafted from the catalogue wrote held XML, JSON and pairs texts
-    // whole as Data, and the '//' aliases of held XML nodes as Data of their own, which the plain draft leaves out
-    // (its note: "The text itself isn't mapped").
+    // Rules drafted from the catalogue must not write held XML, JSON and pairs texts whole as Data, nor the '//'
+    // aliases of held XML nodes as Data of their own, which the plain draft leaves out (its note: "The text itself
+    // isn't mapped").
     @Test
     void rulesFromTheCatalogueLeaveOutWhatThePlainDraftDoes() {
         final String sample = """

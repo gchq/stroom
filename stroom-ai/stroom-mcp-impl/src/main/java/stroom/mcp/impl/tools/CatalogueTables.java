@@ -47,9 +47,9 @@ final class CatalogueTables {
     private static final String NOTES_SEPARATOR = "| --- | --- | --- | --- | --- | --- | --- |";
     /// The catch-all's row's TypeId (the uncatalogued records' events).
     static final String UNKNOWN = "Unknown";
-    /// The key the uncatalogued records the catch-all writes are kept under in the notes' records ([#recordsOf]):
-    /// none a TypeId or a drop rule's label can be (found in review, 2026-11-27: kept under [#UNKNOWN], a drop rule
-    /// labelled so had its count overwritten).
+    /// The key the uncatalogued records the catch-all writes are kept under in the notes' records ([#recordsOf]): none
+    /// a TypeId or a drop rule's label can be (kept under [#UNKNOWN], a drop rule labelled so would have its count
+    /// overwritten).
     static final String UNCATALOGUED_KEY = "#uncatalogued";
     /// The key the uncatalogued records the build's mapping's own drop rules drop are kept under.
     static final String UNCATALOGUED_DROPPED_KEY = "#uncatalogued_dropped";
@@ -77,14 +77,12 @@ final class CatalogueTables {
         return String.join("\n", lines);
     }
 
-    /// The source notes' "Event types" part, for people (decided by the user 2026-11-20): a section per action
-    /// element (the drop rules one of their own, "Drop rules (not translated)"), as the chat's summaries group them
-    /// and in their order, each a table of its event types (TypeId and title, what happened, how a record is
-    /// recognised in words, records, what it is translated as (decided by the
-    /// user 2026-11-20), the status in short words, and the timeline role in plain words, marked where proposed
-    /// (decided by the user 2026-12-08)), then the
-    /// uncatalogued records in a section of their own. It holds every event type, so the chat need show only a
-    /// summary of a large set. Descriptions are never cut.
+    /// The source notes' "Event types" part, for people: a section per action element (the drop rules one of their own,
+    /// "Drop rules (not translated)"), as the chat's summaries group them and in their order, each a table of its event
+    /// types (TypeId and title, what happened, how a record is recognised in words, records, what it is translated as,
+    /// the status in short words, and the timeline role in plain words, marked where proposed), then the uncatalogued
+    /// records in a section of their own. It holds every event type, so the chat need show only a summary of a large
+    /// set. Descriptions are never cut.
     ///
     /// @param catalogue A catalogue.
     /// @param records   The records of the sample each event type recognises, by TypeId, as last checked (empty
@@ -163,9 +161,8 @@ final class CatalogueTables {
                 : cell(own.typeId() + " events (" + own.eventDetail() + ")");
     }
 
-    // An event type's timeline role in the plain words the set's roles table says it, marked where it is the
-    // agent's proposal (decided by the user 2026-12-08: that table names at most three event types a role); "-" for
-    // none, as for a drop rule.
+    // An event type's timeline role in the plain words the set's roles table says it, marked where it is the agent's
+    // proposal (that table names at most three event types a role); "-" for none, as for a drop rule.
     private static String timelineRole(final EventType type) {
         final EventType settled = TimelineRoles.settled(type);
         if (settled.drop() || settled.timelineRole() == null) {
@@ -315,8 +312,8 @@ final class CatalogueTables {
                         : records(count));
             }
         }
-        // The records the catch-all writes, as its form says (found in review, 2026-11-27: every uncatalogued
-        // record was kept, those the mapping drops among them).
+        // The records the catch-all writes, as its form says (not every uncatalogued record, those the mapping drops
+        // among them).
         out.put(UNCATALOGUED_KEY, check.uncatalogued().unknown());
         if (check.uncatalogued().dropped() > 0) {
             out.put(UNCATALOGUED_DROPPED_KEY, check.uncatalogued().dropped());
@@ -404,9 +401,9 @@ final class CatalogueTables {
     }
 
     /// @param check A check.
-    /// @return The uncatalogued records' kinds, said for the catch-all's form, short (decided by the user,
-    /// 2026-12-14): `4 with Operation=Set-Mailbox; always MailboxGuid; sometimes ClientIP (3)` each
-    /// ([CatalogueCheckResult.Shape#said]), at most [#KINDS_SHOWN], the rest counted in a last line.
+    /// @return The uncatalogued records' kinds, said for the catch-all's form, short: `4 with Operation=Set-Mailbox;
+    /// always MailboxGuid; sometimes ClientIP (3)` each ([CatalogueCheckResult.Shape#said]), at most [#KINDS_SHOWN],
+    /// the rest counted in a last line.
     static List<String> uncataloguedShapes(final CatalogueCheckResult check) {
         final List<CatalogueCheckResult.Shape> shapes = check.uncatalogued().shapes();
         final List<String> out = new ArrayList<>();

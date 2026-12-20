@@ -25,9 +25,9 @@ import java.util.Collection;
 import java.util.Set;
 import java.util.TreeSet;
 
-/// Streams a build remembers (a survey's) that are gone: deleted, or no longer there for the user. Seen in testing:
-/// a feed's streams deleted part-way through a build and uploaded again; the survey kept pointing at the deleted
-/// ones.
+/// Streams a build remembers (a survey's) that are gone: deleted, or no longer there for the user. E.g. a feed's
+/// streams deleted part-way through a build and uploaded again would otherwise leave the survey pointing at the
+/// deleted ones.
 final class GoneStreams {
 
     private GoneStreams() {

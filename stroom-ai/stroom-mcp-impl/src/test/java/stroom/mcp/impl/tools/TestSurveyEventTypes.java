@@ -27,8 +27,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Which of the survey's examples each event type of the build's catalogue recognises (decided by the user,
-/// 2026-12-07), so the documentation steps one record of each before it steps by shape.
+/// Which of the survey's examples each event type of the build's catalogue recognises, so the documentation steps one
+/// record of each before it steps by shape.
 class TestSurveyEventTypes {
 
     @Test
@@ -74,7 +74,7 @@ class TestSurveyEventTypes {
 
     @Test
     void theExamplesJudgedAreBoundedAndTakenFromBothEndsOfTheShapesRecordCounts() {
-        // Seen from an external tester: some 15,500 shapes.
+        // Some 15,500 shapes.
         final Map<String, Object> shapes = new LinkedHashMap<>();
         for (int n = 0; n < 1_500; n++) {
             shapes.put("json:n" + n, shape(n, example("n" + n, n), example("n" + n + "-2", 10_000 + n)));

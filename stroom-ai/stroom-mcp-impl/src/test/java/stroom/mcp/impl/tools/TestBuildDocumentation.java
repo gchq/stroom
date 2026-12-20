@@ -36,7 +36,7 @@ class TestBuildDocumentation {
 
     @Test
     void theLayoutTheUserChoseWhereTheFeedsAgentsDocsDifferIsUsed() {
-        // Decided by the user (2026-11-25): asked per conflict (compare_feeds), kept in the build and used.
+        // Asked per conflict (compare_feeds), kept in the build and used.
         final DocumentationWorld docs = new DocumentationWorld();
         final BuildWorld.Node folder = docs.world.folder("System/" + BuildWorld.WORKSPACE + "/acme");
         final BuildWorld.Node pipeline = docs.world.add(PipelineDoc.TYPE, "ACME-Events", folder.uuid, null);
@@ -57,8 +57,8 @@ class TestBuildDocumentation {
 
     @Test
     void fieldsAreAskedToBeDescribedARoundAtATime() {
-        // Seen in testing: 75 fields asked for at once, and the agent tried again and again to send every
-        // description, with the markdown, in one call, which its context couldn't hold.
+        // Otherwise 75 fields are asked for at once, and the agent tries again and again to send every description,
+        // with the markdown, in one call, which its context can't hold.
         final Descriptions described = Descriptions.asking(true);
         for (int i = 0; i < 60; i++) {
             described.of("field" + i, "EventDetail/Data[@Name='field" + i + "']/@Value", List.of("a", "b"), "");
@@ -82,8 +82,8 @@ class TestBuildDocumentation {
 
     @Test
     void aLaterRoundSaysTheDescriptionsGivenAreKept() {
-        // Chat 212: Haiku read "NOT WRITTEN. Nothing is written yet" as its 24 descriptions refused, though they were
-        // kept. Said as progress, with the not-done signal (chat 144: documentation called done with nothing written).
+        // "NOT WRITTEN. Nothing is written yet" would be read as the descriptions refused, though they were kept. Said
+        // as progress, with the not-done signal (otherwise documentation is called done with nothing written).
         final Map<String, String> given = new LinkedHashMap<>();
         for (int i = 0; i < 49; i++) {
             given.put("field" + i, "Described " + i + ".");
@@ -112,8 +112,8 @@ class TestBuildDocumentation {
 
     @Test
     void aRoundOfLongFieldsHasNoMoreThanTheChatGivesInFull() {
-        // Seen in chats 184 to 186: 25 fields of 7,000 to 8,000 characters, cut at 4,000 in the chat's stub 11
-        // times, and the rest read back from the saved result 30 times.
+        // Otherwise 25 fields of 7,000 to 8,000 characters are cut at 4,000 in the chat's stub, and the rest read back
+        // from the saved result again and again.
         final Descriptions described = Descriptions.asking(true);
         for (int i = 0; i < 40; i++) {
             described.of("EventDetail/View/Folder/Path" + i, "the item; for each item (each item of `event.Folders`) "
@@ -153,8 +153,8 @@ class TestBuildDocumentation {
 
     @Test
     void aFromListingEveryRuleIsCutToItsFirstLines() {
-        // Seen in eval case 68 (300 event types): a TypeId's and a Description's from each listing 300 rules, each
-        // then a round of its own, and the round after the sixth still asking.
+        // With 300 event types, a TypeId's and a Description's from each listing 300 rules would each be a round of its
+        // own, and the round after the sixth still asking.
         final Descriptions described = Descriptions.asking(true);
         final StringBuilder from = new StringBuilder();
         for (int i = 0; i < 300; i++) {
@@ -178,8 +178,8 @@ class TestBuildDocumentation {
 
     @Test
     void descriptionsAreAskedNotToGuessCodesOrWhoseAnIdIs() {
-        // Seen in chat 182: RecordType "15 for Exchange, 25 for Teams", not borne out by the sample, and the audit
-        // record's Id described as the item the action was taken on.
+        // Otherwise RecordType is described as "15 for Exchange, 25 for Teams", not borne out by the sample, and the
+        // audit record's Id as the item the action was taken on.
         final Descriptions few = Descriptions.asking(true);
         few.of("RecordType", "EventDetail/Data[@Name='RecordType']/@Value", List.of("15", "25"), "");
         assertThat(String.valueOf(BuildDocumentation.needsDescriptions(few, List.of()).get("hint")))
@@ -189,8 +189,8 @@ class TestBuildDocumentation {
 
     @Test
     void errorsOfTheSameKindInSeveralStreamsAreOneRow() {
-        // Seen in chat 182: "String value truncated to length 10000" and "did not parse as XML" each listed once
-        // per stream, with a different example.
+        // Otherwise "String value truncated to length 10000" and "did not parse as XML" are each listed once per
+        // stream, with a different example.
         final List<Map<String, Object>> groups = List.of(
                 group("review", "jsonParser", "WARNING", 6, "String value truncated to length 10000, original "
                                                             + "length: 25486"),

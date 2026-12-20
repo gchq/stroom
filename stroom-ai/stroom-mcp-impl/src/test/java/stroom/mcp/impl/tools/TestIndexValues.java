@@ -66,8 +66,8 @@ class TestIndexValues {
 
     @Test
     void theFieldsAskedOfTheIndexAreThoseNoDocumentSteppedHasAValueOf() {
-        // Seen: a field in 2.5% of the events, in none of the documents stepped, was never looked up, as only fields
-        // in no event were. Now any field the documents lack is, whatever its share; the ids never are.
+        // A field in 2.5% of the events, in none of the documents stepped, is looked up too, not only fields in no
+        // event: any field the documents lack is, whatever its share; the ids never are.
         final List<Map<String, List<String>>> documents = List.of(
                 Map.of("StreamId", List.of("7"), "UserName", List.of("alice"), "Message", List.of("")),
                 Map.of("StreamId", List.of("7"), "UserName", List.of("bob")));
@@ -78,7 +78,7 @@ class TestIndexValues {
 
     @Test
     void aLuceneIndexIsSearchedOnceForTheWildcardedFieldsAndOnceForTheRest() {
-        // Asked for by the user: what kind of data a field the sample has none of holds, on either backend.
+        // What kind of data a field the sample has none of holds, on either backend.
         Mockito.when(indexDocs.written(merged)).thenReturn(List.of(new IndexDocs.Index(
                 new DocRef(LuceneIndexDoc.TYPE, "i1", "ACME"), null, null)));
         Mockito.when(searches.search(any(), any(), anyInt(), anyString(), any(Duration.class)))

@@ -35,7 +35,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// A skill's `## Scoring` section (decided by the user 2026-11-27): what `compare_activity` scores and how it ranks,
+/// A skill's `## Scoring` section: what `compare_activity` scores and how it ranks,
 /// for one person and for the population screen. The methodology (robust z-scores, change points, drifts, rhythm)
 /// and the guards (leave, data gaps, quiet runs, source-wide and population-wide change, coverage, excluded patterns
 /// watched) stay in code: a skill chooses only what is scored and how it ranks, and can never turn a guard off. Each

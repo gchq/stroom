@@ -30,14 +30,14 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Supplier;
 
-/// Text as the build's pipeline reads it: the characters XML 1.0 doesn't allow (control characters other than tab,
-/// new line and carriage return) are taken out by Stroom's parser (`CombinedParser`, `InvalidXmlCharFilter`), whatever
-/// the source, so a value next to one runs into the next. Where one SEPARATES the fields of a line (in most lines, a
-/// steady count per line, fields on either side; seen: an ERP feed's NUL-delimited fields), it is read as a sentinel
-/// no value holds, as the FindReplaceFilter the tools advise before the parser (create_pipeline `readers`) writes it,
-/// and the rest of the tools read the text so. Elsewhere (noise, or a separator in only some lines: auditd's ENRICHED
-/// format puts a group separator, `\x1d`, before its translated fields in some of its lines) they are taken out, as
-/// Stroom does; where one stands between fields, a space in its place reads them.
+/// Text as the build's pipeline reads it: the characters XML 1.0 doesn't allow (control characters other than tab, new
+/// line and carriage return) are taken out by Stroom's parser (`CombinedParser`, `InvalidXmlCharFilter`), whatever the
+/// source, so a value next to one runs into the next. Where one SEPARATES the fields of a line (in most lines, a steady
+/// count per line, fields on either side; e.g. an ERP feed's NUL-delimited fields), it is read as a sentinel no value
+/// holds, as the FindReplaceFilter the tools advise before the parser (create_pipeline `readers`) writes it, and the
+/// rest of the tools read the text so. Elsewhere (noise, or a separator in only some lines: auditd's ENRICHED format
+/// puts a group separator, `\x1d`, before its translated fields in some of its lines) they are taken out, as Stroom
+/// does; where one stands between fields, a space in its place reads them.
 ///
 /// Within a build, one sentinel serves every text ([#within]): the one the build recorded for the separator, else
 /// the first chosen in the work in hand, as the pipeline's one reader writes it for every stream; and it is read so in
@@ -46,7 +46,7 @@ import java.util.function.Supplier;
 public final class StroomInput {
 
     /// The Unicode block a sentinel is taken from: Control Pictures, printable, XML 1.0-valid, in the BMP and no
-    /// Private Use Area character (U+E001 was blanked on its way through Stroom, seen 2026-12-02).
+    /// Private Use Area character (U+E001 is blanked on its way through Stroom).
     static final int PICTURES_START = 0x2400;
     static final int PICTURES_END = 0x243F;
     /// The share of lines that "most lines" means, and of those lines that must agree.
@@ -100,8 +100,8 @@ public final class StroomInput {
 
     /// @param text Text.
     /// @return The text as a Data Splitter reads it: as [#asParsed] reads it, without any carriage return either,
-    /// which the Data Splitter's reader (`DS3Reader`) takes out too, wherever it is (seen: a `\r` inside a value,
-    /// which Stroom's records didn't hold).
+    /// which the Data Splitter's reader (`DS3Reader`) takes out too, wherever it is (e.g. a `\r` inside a value,
+    /// which Stroom's records don't hold).
     public static String asSplit(final String text) {
         final String parsed = asParsed(text);
         return parsed == null || parsed.indexOf('\r') < 0
@@ -231,8 +231,8 @@ public final class StroomInput {
             final Integer inForce = pinned.get(c);
             if (inForce != null) {
                 // The pipeline's reader writes the sentinel for every one, whatever this text's shape: a part of a
-                // record or two can't show a separator on its own (seen 2026-12-04: its fields ran together). Kept
-                // even where the values hold it: said, not changed.
+                // record or two can't show a separator on its own (otherwise its fields run together). Kept even where
+                // the values hold it: said, not changed.
                 final Shape shape = shape(lines, c);
                 found.add(new Separator(c, entry.getValue(), shape.lines(), shape.perLine(), inForce,
                         holds(texts, inForce)));
@@ -244,9 +244,9 @@ public final class StroomInput {
             // character inside values (a backspace in a key=value message, an ANSI colour code) leaves the lines'
             // own structure as it was.
             if (!shape.separates() || !delimits(texts, c, sentinel.orElseGet(() -> absent(texts)))) {
-                // Else a separator of the parts that hold it, each of them alone, the rest holding none: a feed's
-                // parts in different envelopes (decided 2026-12-04: a format per source type), its NUL-separated
-                // lines in under the most of all the lines read beside its JSON lines.
+                // Else a separator of the parts that hold it, each of them alone, the rest holding none: a feed's parts
+                // in different envelopes (a format per source type), its NUL-separated lines in under the most of all
+                // the lines read beside its JSON lines.
                 final Optional<Shape> ofParts = separatesItsParts(texts, c, sentinel.orElseGet(() -> absent(texts)));
                 if (ofParts.isEmpty()) {
                     noise.put(c, entry.getValue());

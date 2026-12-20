@@ -23,10 +23,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// What the side calls' compact answers share ([ModelSideCalls]): an entry given as an array of its values in a
-/// set order rather than an object repeating its keys (decided by the user, 2026-11-28: fewer output tokens), read
-/// back into the keyed form the tools check (an object, as a model may still answer, kept as it is); and a reason
-/// cut to a few words; and an answer whose JSON was given escaped, read as the JSON it holds.
+/// What the side calls' compact answers share ([ModelSideCalls]): an entry given as an array of its values in a set
+/// order rather than an object repeating its keys (fewer output tokens), read back into the keyed form the tools check
+/// (an object, as a model may still answer, kept as it is); and a reason cut to a few words; and an answer whose JSON
+/// was given escaped, read as the JSON it holds.
 public final class SideCallAnswers {
 
     /// The most words a reason keeps (the instructions ask for at most this many, and code cuts the rest).

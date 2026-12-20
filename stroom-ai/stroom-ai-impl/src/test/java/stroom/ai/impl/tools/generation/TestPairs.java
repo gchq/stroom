@@ -27,10 +27,9 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// A mapping's pairs entry: a text's key/value pairs, each key a field, read in one pass (decided by the user
-/// 2026-12-08: a regex a key, a key's later times by a chained regex, hung a catalogue call for hours). Seen in
-/// testing: a Fortigate draft carried its body's 60 keys as 60 extract entries, a regex each, in a mapping of 50 KB
-/// the agent had to send whole.
+/// A mapping's pairs entry: a text's key/value pairs, each key a field, read in one pass (a regex a key, a key's
+/// later times by a chained regex, can hang a catalogue call for hours). Otherwise a Fortigate draft carries its
+/// body's 60 keys as 60 extract entries, a regex each, in a mapping of 50 KB the agent has to send whole.
 class TestPairs extends XsltRuns {
 
     private static final Map<String, Object> DRAFTS = json(resource("drafts.json"));
@@ -60,7 +59,7 @@ class TestPairs extends XsltRuns {
 
     @Test
     void keysAreNamedAsTheTextSpellsThem() {
-        // Decided by the user 2026-12-01 (decision 11): never lower-cased.
+        // Never lower-cased.
         assertThat(Pairs.keyName("SHA256")).isEqualTo("SHA256");
         assertThat(Pairs.keyName("Browser_type")).isEqualTo("Browser_type");
         assertThat(Pairs.keyName("Source IP")).isEqualTo("Source_IP");
@@ -70,7 +69,7 @@ class TestPairs extends XsltRuns {
 
     @Test
     void noKeyATextWritesHoldsAHash() {
-        // So `key#n` is never a key (decided by the user 2026-12-08).
+        // So `key#n` is never a key.
         assertThat(Pairs.KEY.matcher("a#b").matches()).isFalse();
         assertThat(Pairs.KEY.matcher("#").find()).isFalse();
         assertThat(Pairs.KEY.matcher("Group(s)").matches()).isTrue();
@@ -191,7 +190,7 @@ class TestPairs extends XsltRuns {
 
     @Test
     void anOldPairRegexExtractStaysARegexExtraction() {
-        // No compatibility (decided by the user 2026-12-08): an extract entry is read by its own regex.
+        // No compatibility: an extract entry is read by its own regex.
         final TranslationMapping m = TranslationMapping.fromJson(mapping("extract", List.of(Map.of(
                 "field", "body", "regex", "(?:^|[\\s,])user=([^\\s,;\"]*)", "names", List.of("user")))));
         assertThat(m.extract()).noneMatch(Extraction::isPairs);

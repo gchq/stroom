@@ -28,8 +28,8 @@ import java.util.Map;
 import java.util.Set;
 
 /// A drafted rule's conditions on a JSON array field written over the array's items, as the generated XPath compares
-/// them (any item), not the array's JSON text the draft reads its records with. Seen in eval case 46 (2026-11-19):
-/// `event.category equals '["authentication"]'`, which no record's items ever are.
+/// them (any item), not the array's JSON text the draft reads its records with, such as `event.category equals
+/// '["authentication"]'`, which no record's items ever are.
 ///
 /// * `equals` an array's text: one `equals` per distinct item (each must be among the record's items).
 /// * `one_of` texts that are all one-item arrays: `one_of` their items.

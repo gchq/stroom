@@ -22,7 +22,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
-/// A cell holding several values (decided by the user 2026-11-27): each value's backslashes written `\\` and its
+/// A cell holding several values: each value's backslashes written `\\` and its
 /// commas `\,`, then the values joined with `, `, so a value holding a comma is told apart from two values and
 /// [#split] gives them back. The activity timeline writes a multi-valued field's cells so; `table`'s split step
 /// reads them.

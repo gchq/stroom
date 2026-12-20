@@ -71,17 +71,16 @@ import java.util.stream.Stream;
 /// What the user settled on in the call's forms ([#edited], [#changes]) is kept for the call, for the tool and for
 /// [BuildPlan#withNext] to read.
 ///
-/// Tools build forms that fit what a form may hold ([ElicitationSchema]); one that still can't be shown (too large,
-/// or the client couldn't show it) is asked in the chat, and the user's answer said there is taken on the next call,
-/// never asked again in a form that can't be shown (decided by the user, 2026-11-18): [#takesChatAnswer] says when a
-/// tool takes it. A form not shown is kept for the session, by the tool and its question, so the next call, whatever
-/// its other arguments, knows it.
+/// Tools build forms that fit what a form may hold ([ElicitationSchema]); one that still can't be shown (too large, or
+/// the client couldn't show it) is asked in the chat, and the user's answer said there is taken on the next call, never
+/// asked again in a form that can't be shown: [#takesChatAnswer] says when a tool takes it. A form not shown is kept
+/// for the session, by the tool and its question, so the next call, whatever its other arguments, knows it.
 ///
-/// A form the user put aside by sending a message in the chat instead of answering it, or answered with words that
-/// are none of its answers (a question, say: [#wroteInstead]), is the same from then on for a question or choice:
-/// its answer is said in the chat, and the form isn't shown again (decided by the user, 2026-11-19). The call that
-/// finds it put aside tells the agent to reply to the message first ([McpElicitations#sentInsteadText]). A
-/// confirmation or approval is never taken from the chat: put aside, it is asked in its form again on a later call.
+/// A form the user put aside by sending a message in the chat instead of answering it, or answered with words that are
+/// none of its answers (a question, say: [#wroteInstead]), is the same from then on for a question or choice: its
+/// answer is said in the chat, and the form isn't shown again. The call that finds it put aside tells the agent to
+/// reply to the message first ([McpElicitations#sentInsteadText]). A confirmation or approval is never taken from the
+/// chat: put aside, it is asked in its form again on a later call.
 @Singleton
 public class Consent {
 
@@ -107,8 +106,8 @@ public class Consent {
     public static final String REVIEW_TEXT = "_text";
     /// What [#chooseOrTypeEach] adds to a question's field's key for its text field's, e.g. `a1_typed`.
     public static final String TYPED_SUFFIX = "_typed";
-    /// The key on an open question's typed field naming its choice field and the options that show it (decided by the
-    /// user 2026-12-14): `{"field": "a1", "options": [...]}`. Clients other than Stroom's ignore it.
+    /// The key on an open question's typed field naming its choice field and the options that show it: `{"field": "a1",
+    /// "options": [...]}`. Clients other than Stroom's ignore it.
     public static final String TYPED_FOR = "x-stroom-typed-for";
     /// What [#chooseAndTypeEach] adds to a question's field's key for the choice of what its typed value is for (its
     /// [OpenQuestion#targets]), e.g. `a1_element`: a choice of one, shown with the text field for the question's
@@ -119,13 +118,13 @@ public class Consent {
     /// On a text box: what it shows while empty, an example then what it is for ([FormPlaceholders]).
     public static final String PLACEHOLDER = FormPlaceholders.KEY;
     // The placeholder of a box for the user's own answer beside answers suggested.
-    /// The last option of a question offering answers to choose, showing the box for the user's own (decided by the
-    /// user 2026-12-18: never a text box standing alone under the options).
+    /// The last option of a question offering answers to choose, showing the box for the user's own (never a text box
+    /// standing alone under the options).
     public static final String ANOTHER_ANSWER = "Another answer";
     /// The key on an open question's option holding its bare value, to show as a chip.
     public static final String VALUE = "x-stroom-value";
-    /// The key on an open question's choice field naming the set it belongs to, at least one of whose questions must
-    /// be answered other than by [#LEAVE_OUT] (decided by the user 2026-12-14).
+    /// The key on an open question's choice field naming the set it belongs to, at least one of whose questions must be
+    /// answered other than by [#LEAVE_OUT].
     public static final String AT_LEAST_ONE = "x-stroom-at-least-one";
     /// The key on such a field holding its [#LEAVE_OUT] option's value, so the client can tell it.
     public static final String LEAVE_OUT_KEY = "x-stroom-leave-out";
@@ -203,8 +202,7 @@ public class Consent {
             throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), call.name(), request.summary()));
         }
         // A request bound to what was shown (a layout, a template, a table) shows its details first too, its binding
-        // kept (decided by the user 2026-12-17: seen, a promotion's warnings, folders and follow-on filters were
-        // shown nowhere).
+        // kept (otherwise a promotion's warnings, folders and follow-on filters are shown nowhere).
         final Map<String, Object> schema = schema(request);
         final String problem = ElicitationSchema.check(message(request), schema);
         if (problem == null) {
@@ -216,8 +214,8 @@ public class Consent {
         }
     }
 
-    // The form's one message, for every client (decided by the user 2026-12-17): the one-line action, then, where
-    // it has details, that they are in the chat above it, shown there first ([#shown]).
+    // The form's one message, for every client: the one-line action, then, where it has details, that they are in the
+    // chat above it, shown there first ([#shown]).
     private static String message(final Request request) {
         final String headline = linked(heading(request.summary()), request.documents());
         return chatDetails(request).isEmpty()
@@ -225,10 +223,10 @@ public class Consent {
                 : headline + "\n" + DETAILS_ABOVE;
     }
 
-    // The form's message ([#message]), its details shown first (decided by the user 2026-12-17: forms short, their
-    // details always shown before them). In Stroom AI's chat they are shown there, once for the call, and the form
-    // is asked in the same call; for a client over /mcp the call stops there with a needs_showing result
-    // ([ShownAgain#showFirst], the mark kept in the session), and the form is asked on the call made again.
+    // The form's message ([#message]), its details shown first (forms short, their details always shown before them).
+    // In Stroom AI's chat they are shown there, once for the call, and the form is asked in the same call; for a client
+    // over /mcp the call stops there with a needs_showing result ([ShownAgain#showFirst], the mark kept in the
+    // session), and the form is asked on the call made again.
     private String shown(final ToolCall call,
                          final ToolCallContext context,
                          final Request request,
@@ -257,11 +255,10 @@ public class Consent {
         return message;
     }
 
-    /// A table a call stops to show over /mcp, with the details of the confirmation or approval the same call asks
-    /// next joined under it, marked as shown: the call made again asks the form at once, the call stopping once, not
-    /// once for the table and again for the details (decided by the user 2026-12-17: one stop; seen in eval case
-    /// 154, the catalogue's set stopping twice). In Stroom AI's chat, which shows the details right above the form
-    /// itself, or with no details, the table as it is.
+    /// A table a call stops to show over /mcp, with the details of the confirmation or approval the same call asks next
+    /// joined under it, marked as shown: the call made again asks the form at once, the call stopping once, not once
+    /// for the table and again for the details (as the catalogue's set would otherwise stop twice). In Stroom AI's
+    /// chat, which shows the details right above the form itself, or with no details, the table as it is.
     ///
     /// @param call    The call stopping to show the table.
     /// @param context Its context.
@@ -277,8 +274,8 @@ public class Consent {
             return table;
         }
         if (context.userQuestions().canShow()) {
-            // One message in the chat, not the table then the details in another (decided by the user 2026-12-17):
-            // the form asked under it shows nothing more, in this call or the chat making it again.
+            // One message in the chat, not the table then the details in another: the form asked under it shows nothing
+            // more, in this call or the chat making it again.
             final String key = detailsKey(request);
             state(context).joined.add(key);
             shownMarks(context.session(), JOINED_IN_CHAT + call.id() + "\n" + key).keep(Map.of(ShownAgain.DIGEST, key,
@@ -436,9 +433,9 @@ public class Consent {
         }
     }
 
-    /// The answer the user wrote in a form, as one of the answers it takes: matched whole, ignoring case and the
-    /// spaces around it, never by a word it holds (seen in testing: a question in the form's own-words box taken
-    /// for "use these patterns" as it said "pattern").
+    /// The answer the user wrote in a form, as one of the answers it takes: matched whole, ignoring case and the spaces
+    /// around it, never by a word it holds (otherwise a question in the form's own-words box saying "pattern" is taken
+    /// for "use these patterns").
     ///
     /// @param said     What the user wrote, or null.
     /// @param accepted The answers taken: the form's options, and any other words that say one of them in full.
@@ -465,11 +462,10 @@ public class Consent {
         return text.equals("true") || YES_STARTS.stream().anyMatch(text::startsWith);
     }
 
-    /// Whether what the user wrote accepts what the form put to them as it is: it says yes ([#saysYes]) and asks for
-    /// no change and no question (no `but`, `except`, `change`, `rename`, `remove`, `drop`, `split`, `merge`,
-    /// `instead`, `however`, `rather`, `not`, `don't`, `should`, `?`). Seen in eval case 150 (2026-12-05): "Accept all
-    /// 2 event types as they are. Timeline roles ... are left for the timeline to judge" was taken for amendments,
-    /// and the set was put to the user twice.
+    /// Whether what the user wrote accepts what the form put to them as it is: it says yes ([#saysYes]) and asks for no
+    /// change and no question (no `but`, `except`, `change`, `rename`, `remove`, `drop`, `split`, `merge`, `instead`,
+    /// `however`, `rather`, `not`, `don't`, `should`, `?`). E.g. "Accept all 2 event types as they are. Timeline roles
+    /// ... are left for the timeline to judge" must not be taken for amendments, or the set is put to the user twice.
     ///
     /// @param said What the user wrote, or null.
     /// @return True if it accepts with nothing asked of the agent.
@@ -480,9 +476,9 @@ public class Consent {
     /// Whether what the user wrote accepts a proposal as it stands: it accepts as it is ([#acceptsAsIs]), or it starts
     /// with `as proposed`, or with a word taking something (`use`, `keep`, `take`, `go with`) and, with only words
     /// naming it between (`the`, `them`, `timeline roles`, ...), `proposed`, `suggested`, `as is` or `as they are`;
-    /// either asking for no change and no question. Seen in eval case 109 on Haiku (2026-12-09): a
-    /// client showing the timeline roles form's answers as no buttons, the user typed "As proposed in the table
-    /// above.", taken for role changes, and the roles were asked again and again.
+    /// either asking for no change and no question. E.g. with a client showing the timeline roles form's answers as no
+    /// buttons, a user typing "As proposed in the table above." must not be taken for role changes, or the roles are
+    /// asked again and again.
     ///
     /// @param said What the user wrote, or null.
     /// @return True if it accepts the proposal with nothing asked of the agent.
@@ -550,8 +546,8 @@ public class Consent {
                 : answered;
     }
 
-    /// The option the user picks in a form. Seen: an agent given the choices asked in the chat, on Gemma and on
-    /// Claude alike, with no picker. Cancelling the form stops the call, as declining a confirmation does.
+    /// The option the user picks in a form: otherwise an agent asks the choices in the chat, with no picker. Cancelling
+    /// the form stops the call, as declining a confirmation does.
     ///
     /// @param call     The call asking.
     /// @param context  The call's context.
@@ -573,9 +569,9 @@ public class Consent {
             return Optional.empty();
         }
         // Keyed on its options too, as every other form is: the same question asked again with other options in the
-        // call (a time zone asked of another field, say) is another form, not given the first's answer, which isn't
-        // one of its options (found in review, 2026-11-27). A form waiting under the key it had before is found by
-        // its question (McpElicitations' same-question lookup) and asked afresh.
+        // call (a time zone asked of another field, say) is another form, not given the first's answer, which isn't one
+        // of its options. A form waiting under the key it had before is found by its question (McpElicitations'
+        // same-question lookup) and asked afresh.
         final String key = "choice-" + formDigest(action, question, options);
         final Map<String, Object> field = new LinkedHashMap<>();
         field.put("type", "string");
@@ -678,7 +674,7 @@ public class Consent {
 
     /// Several questions put to the user in one form, each a choice of options (the proposal first) ending in one to
     /// answer another way, with a text field under it for that answer: where each role's documents go at promotion,
-    /// say. Seen in chat 194: suggested answers with a free box under them took "feed's location" for a folder.
+    /// say. Suggested answers with a free box under them may otherwise take "feed's location" for a folder.
     ///
     /// @param call      The call asking.
     /// @param context   The call's context.
@@ -804,8 +800,8 @@ public class Consent {
                     choice.put(LEAVE_OUT_KEY, LEAVE_OUT);
                 }
             }
-            // Each option a titled choice (decided by the user 2026-12-14): its label as both value and title, so the
-            // answer is read as before, with a one-line reason, where it comes from and the bare value where given.
+            // Each option a titled choice: its label as both value and title, so the answer is read as before, with a
+            // one-line reason, where it comes from and the bare value where given.
             choice.put("oneOf", options.stream().map(option -> openChoice(option, question.notes().get(option)))
                     .toList());
             properties.put(fieldKey, choice);
@@ -821,7 +817,7 @@ public class Consent {
             typedFor.put("field", fieldKey);
             typedFor.put("options", List.copyOf(revealing));
             // Where others beside it show the box (a fallback, optional unless needed), those that need text, listed
-            // even where every one does (decided by the user 2026-12-16).
+            // even where every one does.
             final List<String> needing = revealing.stream()
                     .filter(option -> option.equals(question.other())
                                       || question.notes().get(option) != null
@@ -848,7 +844,7 @@ public class Consent {
         final Optional<ElicitResult> asked;
         if (reAskable) {
             // Put aside by a message in the chat: shown again when the tool is called again, not answered in the chat
-            // from then on (decided by the user 2026-12-14, for the EventSource forms).
+            // from then on (as for the EventSource forms).
             final ElicitResult shown = askShownAgain(call, context, action, intro, inRound("answers-" + digest,
                     round), schema);
             asked = Optional.ofNullable(shown);
@@ -1054,11 +1050,11 @@ public class Consent {
         return Optional.of(answers);
     }
 
-    /// Options put to the user in one form as one list to tick any number of (none ticked to start: the user
-    /// chooses), each with what it is shown under it, and one free-text field filled with a suggested answer: e.g.
-    /// which source types go in a build's group, and the group's name. One field however many options, so the form
-    /// fits where a yes/no an option wouldn't (seen: a scope form of a field for each of 65 source types couldn't be
-    /// shown, and the run never completed).
+    /// Options put to the user in one form as one list to tick any number of (none ticked to start: the user chooses),
+    /// each with what it is shown under it, and one free-text field filled with a suggested answer: e.g. which source
+    /// types go in a build's group, and the group's name. One field however many options, so the form fits where a
+    /// yes/no an option wouldn't (a scope form of a field for each of 65 source types can't be shown, and the run never
+    /// completes).
     ///
     /// @param call      The call asking.
     /// @param context   The call's context.
@@ -1189,9 +1185,9 @@ public class Consent {
         return schema;
     }
 
-    /// One question the user answers with the answer suggested (a button) or in their own words, one or the other:
-    /// e.g. accept the classifications shown, or say what to change. Asked for by the user: a yes/no box with a text
-    /// box beside it let them both accept and amend.
+    /// One question the user answers with the answer suggested (a button) or in their own words, one or the other: e.g.
+    /// accept the classifications shown, or say what to change. A yes/no box with a text box beside it would let them
+    /// both accept and amend.
     ///
     /// @param call      The call asking.
     /// @param context   The call's context.
@@ -1256,11 +1252,11 @@ public class Consent {
         return answer(call, context, action, intro, question, suggested, instead, suggested);
     }
 
-    /// As [#answer(ToolCall, ToolCallContext, String, String, String, List, String)], the form keyed by what it
-    /// asks about rather than by the answers it suggests, where those say what was read (a field's values, say): read
-    /// again with another value seen, the call made again once the user has answered finds their answer under the
-    /// same key, not a new form (seen in user testing, 2026-11-30: survey_feed's source type field asked three
-    /// times, its options listing two values of a field, then three).
+    /// As [#answer(ToolCall, ToolCallContext, String, String, String, List, String)], the form keyed by what it asks
+    /// about rather than by the answers it suggests, where those say what was read (a field's values, say): read again
+    /// with another value seen, the call made again once the user has answered finds their answer under the same key,
+    /// not a new form (otherwise survey_feed's source type field is asked again each time, its options listing two
+    /// values of a field, then three).
     ///
     /// @param call      The call asking.
     /// @param context   The call's context.
@@ -1337,8 +1333,8 @@ public class Consent {
             return Optional.empty();
         }
         final Map<String, Object> properties = new LinkedHashMap<>();
-        // The answers suggested as options, the last showing a box for the user's own (decided by the user
-        // 2026-12-18, from chat 243: never a box standing alone under the options).
+        // The answers suggested as options, the last showing a box for the user's own (never a box standing alone under
+        // the options).
         ownAnswerChoice(properties, "answer", heading(question), suggested, another, true);
         final Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
@@ -1359,8 +1355,8 @@ public class Consent {
                         ? "declined"
                         : "answered: " + given, NullSafe.isNonBlankString(given));
         if (answer.action() == ElicitResult.Action.CANCEL) {
-            // Closed or run out unanswered: not a refusal (seen in testing: taken for one, and the same set of
-            // classifications put to the user again).
+            // Closed or run out unanswered: not a refusal (taken for one, the same set of classifications would be put
+            // to the user again).
             throw new ToolRefusal(notAgreed(heading(question), action, true));
         }
         if (NullSafe.isBlankString(given)) {
@@ -1369,9 +1365,9 @@ public class Consent {
         return Optional.of(given);
     }
 
-    // A form's key within its call, from what the form asks and offers (its questions, fields and choices), never
-    // its message: the message may say live counts (seen: a survey's "N values over M records" changed as a new
-    // stream came in between the ask and the call made again, so the form put aside was missed and asked anew).
+    // A form's key within its call, from what the form asks and offers (its questions, fields and choices), never its
+    // message: the message may say live counts (e.g. a survey's "N values over M records" changes as a new stream comes
+    // in between the ask and the call made again, so the form put aside would be missed and asked anew).
     private static String formDigest(final String action, final Object... asked) {
         final List<String> parts = new ArrayList<>();
         parts.add(action);
@@ -1382,8 +1378,8 @@ public class Consent {
     }
 
     // A part of a form's key: a list (or map) as JSON when an item holds the ", " its plain form joins items with
-    // (["Stop, then read more"] and ["Stop", "then read more"] were one key, found in the audit of 2026-11-26), else
-    // as before (String.valueOf), so a form asked and answered before the change is still found under its key.
+    // (otherwise ["Stop, then read more"] and ["Stop", "then read more"] are one key), else as before (String.valueOf),
+    // so a form asked and answered before the change is still found under its key.
     private static String listed(final Object part) {
         final Collection<?> items = part instanceof final Map<?, ?> map
                 ? map.entrySet().stream().flatMap(entry -> Stream.of(entry.getKey(), entry.getValue())).toList()
@@ -1410,12 +1406,12 @@ public class Consent {
                 : key + ".round" + round;
     }
 
-    // The form asked, or empty where it can't be shown: too large (seen: a stand-ins form of a question for each of
-    // ~150 values, a hand-edit question naming every field of a wide mapping, a scope form of a field for each of 65
-    // source types), or the client couldn't show it. Shown, a form too large would be refused, stopping the call
-    // where the user can never answer it; so it is asked in the chat instead, as when the session can't show forms,
-    // and kept as not shown, so the next call takes the user's answer said there ([#takesChatAnswer]). A form shown
-    // for the question since forgets it.
+    // The form asked, or empty where it can't be shown: too large (e.g. a stand-ins form of a question for each of ~150
+    // values, a hand-edit question naming every field of a wide mapping, a scope form of a field for each of 65 source
+    // types), or the client couldn't show it. Shown, a form too large would be refused, stopping the call where the
+    // user can never answer it; so it is asked in the chat instead, as when the session can't show forms, and kept as
+    // not shown, so the next call takes the user's answer said there ([#takesChatAnswer]). A form shown for the
+    // question since forgets it.
     private Optional<ElicitResult> askShown(final ToolCall call,
                                             final ToolCallContext context,
                                             final String action,
@@ -1560,9 +1556,9 @@ public class Consent {
                 : cutAtWord(first, limit) + "…";
     }
 
-    /// The id of what a `needs_review` reply shows the user in the chat (a promotion's layout, an index template,
-    /// the records kept as Unknown), which the call after the review passes back as reviewed. Seen: promote_build
-    /// called with reviewed=true from the start, its layout never shown before the approval form. What it shows
+    /// The id of what a `needs_review` reply shows the user in the chat (a promotion's layout, an index template, the
+    /// records kept as Unknown), which the call after the review passes back as reviewed. Otherwise promote_build can
+    /// be called with reviewed=true from the start, its layout never shown before the approval form. What it shows
     /// changing since gives another id, so it is reviewed again.
     ///
     /// @param shown What the reply shows.
@@ -1652,7 +1648,7 @@ public class Consent {
             } else if (!question.unchosen()) {
                 state.chosen.put(name, question.options().getFirst());
             } else {
-                // No option chosen for the user (decided by the user 2026-12-07): unanswered stays unanswered.
+                // No option chosen for the user: unanswered stays unanswered.
                 state.chosen.remove(name);
             }
         });
@@ -1660,12 +1656,11 @@ public class Consent {
                 new Change(request.editable().get(name).proposed(), theirs)));
     }
 
-    // The values to edit are too many for one form (a field each): they are shown first, with the request's details
-    // (in Stroom AI's chat right above the form; for a client over /mcp in a needs_showing result, the form asked on
-    // the call made again with the same arguments: [#shown]), and the user confirms them in a short form, bound to
-    // what was shown. To change one, the user says so in the chat and the call is made with it changed (which shows
-    // them again). Asked for by the user, 2026-11-18: forms fit, and what they can't hold is shown in the chat;
-    // shown first as every form's detail is (decided by the user 2026-12-17).
+    // The values to edit are too many for one form (a field each): they are shown first, with the request's details (in
+    // Stroom AI's chat right above the form; for a client over /mcp in a needs_showing result, the form asked on the
+    // call made again with the same arguments: [#shown]), and the user confirms them in a short form, bound to what was
+    // shown. To change one, the user says so in the chat and the call is made with it changed (which shows them again).
+    // Forms fit, and what they can't hold is shown in the chat, shown first as every form's detail is.
     private void confirmShown(final ToolCall call,
                               final ToolCallContext context,
                               final Request request,
@@ -1691,7 +1686,7 @@ public class Consent {
 
     // A form asked of the user. Over /mcp, a form already answered in this call when a later form's detail stopped it
     // ([#keepAnswers]) isn't asked again on the same call made again within ShownAgain.SHOWN_FRESH_MS: its answer is
-    // taken, once (decided by the user 2026-12-17). Each answer is kept with the call, for a stop to keep.
+    // taken, once. Each answer is kept with the call, for a stop to keep.
     private ElicitResult elicit(final ToolCall call,
                                 final ToolCallContext context,
                                 final String key,
@@ -1714,9 +1709,9 @@ public class Consent {
     }
 
     /// Keeps the answers of the forms asked so far in a call that stops to show a later form's detail first
-    /// ([ShownAgain#showFirst]), so the same call made again (the same tool and arguments, in the same session)
-    /// within ShownAgain.SHOWN_FRESH_MS takes them, each once, rather than asking them again (decided by the user
-    /// 2026-12-17). Only a stopped call's answers are kept: a call that finishes keeps none.
+    /// ([ShownAgain#showFirst]), so the same call made again (the same tool and arguments, in the same session) within
+    /// ShownAgain.SHOWN_FRESH_MS takes them, each once, rather than asking them again. Only a stopped call's answers
+    /// are kept: a call that finishes keeps none.
     ///
     /// @param call    The call stopping.
     /// @param context Its context.
@@ -1736,9 +1731,8 @@ public class Consent {
     }
 
     // A confirmation whose form can't be shown (too large however it is cut, or the client couldn't show it) is
-    // refused: a confirmation is only ever given in a form, never said in the chat, so the agent can't approve for
-    // the user (decided by the user, 2026-11-18). The refusal says why the form wasn't shown, not that no form can
-    // be shown here.
+    // refused: a confirmation is only ever given in a form, never said in the chat, so the agent can't approve for the
+    // user. The refusal says why the form wasn't shown, not that no form can be shown here.
     private void refuseUnshown(final ToolCallContext context, final Request request, final String problem) {
         audit(context.session(), request.kind().word(), request, "refused: the form couldn't be shown, as "
                                                                  + problem, false);
@@ -1813,8 +1807,8 @@ public class Consent {
     }
 
     /// Where the mark of a form's detail shown first ([ShownAgain#showFirst]) is kept when the call has no build to
-    /// keep it in: the session's own state, with the forms not shown, so it never crosses into another session
-    /// (decided by the user 2026-12-17: every form shows its detail first, over /mcp too).
+    /// keep it in: the session's own state, with the forms not shown, so it never crosses into another session (every
+    /// form shows its detail first, over /mcp too).
     ///
     /// @param session The session.
     /// @param key     What tells the mark apart, e.g. the tool, a digest of its arguments and one of the detail.
@@ -1858,9 +1852,8 @@ public class Consent {
         if (request.editable().isEmpty() && request.questions().isEmpty()) {
             final Map<String, Object> field = new LinkedHashMap<>();
             field.put("type", "boolean");
-            // A short title and no description: the form's message says what is agreed, never repeated here
-            // (decided by the user 2026-12-17: seen in chats 220-235, the summary was the field's title and its
-            // description too).
+            // A short title and no description: the form's message says what is agreed, never repeated here (otherwise
+            // the summary is the field's title and its description too).
             field.put("title", request.kind() == Kind.APPROVAL
                     ? APPROVE
                     : CONFIRM);
@@ -1877,8 +1870,7 @@ public class Consent {
             request.editable().forEach((name, editable) -> {
                 if (editable.isSuggested()) {
                     // The answers as options (buttons in Stroom AI's chat), the last showing a box for the user's own
-                    // words (decided by the user 2026-12-18, from chat 243: never a box standing alone under them;
-                    // before, 2026-12-08 and 2026-11-21, the answers were buttons over a box). One the user must give.
+                    // words (never a box standing alone under them). One the user must give.
                     ownAnswerChoice(properties, name, editable.title(), editable.suggested(),
                             new Another(ANOTHER_ANSWER, editable.placeholderShown()), !editable.proposed().isEmpty());
                     required.add(name);
@@ -1930,10 +1922,9 @@ public class Consent {
         return settled;
     }
 
-    // A question offering answers to choose, put in a form's properties (decided by the user 2026-12-18): a choice of
-    // the answers and, last, [#ANOTHER_ANSWER], which shows the box for the user's own words under it
-    // ([#TYPED_FOR]), as the EventSource forms' "Another value" does; the first answer chosen to start, unless none
-    // is chosen for the user.
+    // A question offering answers to choose, put in a form's properties: a choice of the answers and, last,
+    // [#ANOTHER_ANSWER], which shows the box for the user's own words under it ([#TYPED_FOR]), as the EventSource
+    // forms' "Another value" does; the first answer chosen to start, unless none is chosen for the user.
     private static void ownAnswerChoice(final Map<String, Object> properties,
                                         final String key,
                                         final String title,
@@ -1976,9 +1967,9 @@ public class Consent {
         return chosen;
     }
 
-    /// What the agent is told when a form wasn't accepted. A form closed or run out without an answer (cancel) is
-    /// not the user declining (asked for by the user: Stroom answers cancel when its form expires, and an agent
-    /// took 'did not agree' for a refusal).
+    /// What the agent is told when a form wasn't accepted. A form closed or run out without an answer (cancel) is not
+    /// the user declining: Stroom answers cancel when its form expires, and an agent may take 'did not agree' for a
+    /// refusal.
     ///
     /// @param summary    What the user was asked to agree to.
     /// @param action     The tool.
@@ -2170,8 +2161,8 @@ public class Consent {
 
     }
 
-    /// The last option of a question offering answers to choose, showing the box for the user's own answer (decided
-    /// by the user 2026-12-18, from chat 243: never a text box standing alone under the options).
+    /// The last option of a question offering answers to choose, showing the box for the user's own answer (never a
+    /// text box standing alone under the options).
     ///
     /// @param option      The option, saying what the user's own answer is, e.g. `Another date`.
     /// @param placeholder Its box's placeholder ([FormPlaceholders]), e.g. `yyyy-MM-dd (another date)`.
@@ -2215,8 +2206,8 @@ public class Consent {
             this(text, options, detail, false);
         }
 
-        /// A question with no option chosen for the user: they must pick one (decided by the user 2026-12-07 for
-        /// the timeline roles, as for the wrapper question).
+        /// A question with no option chosen for the user: they must pick one (the timeline roles, say, as for the
+        /// wrapper question).
         ///
         /// @param text    The question.
         /// @param options Its options, in the order shown.
@@ -2236,8 +2227,8 @@ public class Consent {
     /// @param notes      What the form says of an option beside its label, by its label; none for most.
     /// @param revealing   The options beside [#other] whose typed text adds to them (e.g. a header's fallback), so
     ///                    the text field is shown for them too.
-    /// @param description The fuller question shown on the form's page for it, 1 to 3 short plain sentences (decided
-    ///                    by the user 2026-12-14: forms are paged, the [#text] a short tab label); null for none.
+    /// @param description The fuller question shown on the form's page for it, 1 to 3 short plain sentences (forms are
+    ///                    paged, the [#text] a short tab label); null for none.
     /// @param atLeastOne  The set of questions it belongs to, at least one of which must be answered other than by
     ///                    [Consent#LEAVE_OUT] (e.g. `Device`); null for none.
     /// @param targets     What a value typed for [#other] may be (e.g. which of Device's values), chosen beside the
@@ -2335,8 +2326,8 @@ public class Consent {
     }
 
 
-    /// What a value typed for an open question's [OpenQuestion#other] may be, chosen beside its text field (decided by
-    /// the user 2026-12-14, for Device's values: one "Another value" in place of an option for each).
+    /// What a value typed for an open question's [OpenQuestion#other] may be, chosen beside its text field (for
+    /// Device's values, say: one "Another value" in place of an option for each).
     ///
     /// @param title  The choice's title.
     /// @param labels Each target's label, by its value, the proposal first.
@@ -2350,7 +2341,7 @@ public class Consent {
     }
 
 
-    /// What an open question's form says of an option beside its label (decided by the user 2026-12-14).
+    /// What an open question's form says of an option beside its label.
     ///
     /// @param description A one-line reason, or null.
     /// @param source      Where it comes from: `records`, `header` or `suggested`; or null.
@@ -2462,9 +2453,9 @@ public class Consent {
 
         /// @param keys The keys of the details that only point at what the tool's own table shows, e.g. the set
         ///             "in the chat" or the document the table's first line links.
-        /// @return This request, those details left out where they are joined under that table (decided by the
-        /// user 2026-12-17: seen in chat 238, "Event types: the 6 event types in the chat, as they are" and "Every
-        /// row: <source notes>" under the catalogue's table, whose first line links the source notes).
+        /// @return This request, those details left out where they are joined under that table (e.g. "Event types: the
+        /// 6 event types in the chat, as they are" and "Every row: <source notes>" under the catalogue's table, whose
+        /// first line links the source notes).
         public Request withShownByTable(final String... keys) {
             final Set<String> more = new HashSet<>(shownByTable);
             more.addAll(Arrays.asList(keys));
@@ -2520,10 +2511,9 @@ public class Consent {
         /// @param key       The value's key, e.g. `timeline_roles`.
         /// @param title     Its field's title, the question, e.g. `Timeline roles for the event types above?`.
         /// @param suggested The answers offered to choose, in the order shown, e.g. `Accept the proposed roles`.
-        /// @return This request, with the value answered in its form by choosing one of the answers (buttons in
-        /// Stroom AI's chat) or typing the user's own words; none stands for an empty answer, which
-        /// [Consent#edited] gives as the proposal passed it (decided by the user 2026-12-08: the catalogue's
-        /// timeline roles question, as buttons with a box under them).
+        /// @return This request, with the value answered in its form by choosing one of the answers (buttons in Stroom
+        /// AI's chat) or typing the user's own words; none stands for an empty answer, which [Consent#edited] gives as
+        /// the proposal passed it (the catalogue's timeline roles question, say, as buttons with a box under them).
         public Request withSuggested(final String key, final String title, final List<String> suggested) {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
             more.put(key, new Editable(title, "", suggested));
@@ -2547,8 +2537,8 @@ public class Consent {
         }
 
         /// @param named The documents the request names, by their names in it.
-        /// @return This request, its form linking them by their UUIDs (asked for by the user: seen, the pipeline an
-        /// approval names not opening from it).
+        /// @return This request, its form linking them by their UUIDs (otherwise the pipeline an approval names doesn't
+        /// open from it).
         public Request withDocuments(final DocRef... named) {
             final List<DocRef> more = new ArrayList<>(documents);
             for (final DocRef docRef : named) {
@@ -2563,7 +2553,7 @@ public class Consent {
         /// @param shown What the chat showed the user, which the answer is to agree to (a layout, a template, a
         ///              table).
         /// @return This request, its answer bound to exactly that, by its review id ([Consent#reviewId]), which the
-        /// form doesn't show (asked for by the user: "as shown in the chat: e998d10dadc5" meant nothing to them).
+        /// form doesn't show ("as shown in the chat: e998d10dadc5" would mean nothing to the user).
         public Request boundTo(final String shown) {
             return new Request(kind, action, summary, details, editable, documents, reviewId(shown), options,
                     questions, shownByTable);
@@ -2582,10 +2572,10 @@ public class Consent {
 
         /// @param key      The question's key, as [Consent#chosen] reads its answer.
         /// @param question The question, its options the recommended one first.
-        /// @return This request, its form asking the question beside agreeing; with no value to edit, the question
-        /// is the form's only field, no yes or no beside it, accepting the form agreeing (decided by the user
-        /// 2026-12-08: the catalogue set's timeline roles asked in a form of their own). Answered by its first option
-        /// where the client sends none, unless it is [Question#unchosen].
+        /// @return This request, its form asking the question beside agreeing; with no value to edit, the question is
+        /// the form's only field, no yes or no beside it, accepting the form agreeing (the catalogue set's timeline
+        /// roles, say, asked in a form of their own). Answered by its first option where the client sends none, unless
+        /// it is [Question#unchosen].
         public Request withQuestion(final String key, final Question question) {
             final Map<String, Question> more = new LinkedHashMap<>(questions);
             more.put(key, question);
@@ -2648,10 +2638,10 @@ public class Consent {
     // --------------------------------------------------------------------------------
 
 
-    /// A form detail's values shown in full, not cut to a line as other details are: for what the user must see
-    /// whole to agree to it (seen in chat 177: a verification dashboard's columns, cut with "…", so the user couldn't
-    /// see what they approved). Each on a line of its own, or [#inline] on one line separated by commas (short
-    /// values, such as field names). A list for everything else (digests, JSON), so it is kept as any list is.
+    /// A form detail's values shown in full, not cut to a line as other details are: for what the user must see whole
+    /// to agree to it (a verification dashboard's columns cut with "…" would leave the user unable to see what they
+    /// approved). Each on a line of its own, or [#inline] on one line separated by commas (short values, such as field
+    /// names). A list for everything else (digests, JSON), so it is kept as any list is.
     public static final class Listed extends AbstractList<String> {
 
         private final List<String> values;
@@ -2668,8 +2658,7 @@ public class Consent {
         }
 
         /// @param values The values, shown in full on one line, separated by commas: for short values, which one per
-        ///               line would make a long list in the form (seen in chat 232: a verification dashboard's
-        ///               columns; decided by the user 2026-12-17).
+        ///               line would make a long list in the form (a verification dashboard's columns, say).
         /// @return Them, listed inline.
         public static Listed inline(final List<String> values) {
             return new Listed(values, true);

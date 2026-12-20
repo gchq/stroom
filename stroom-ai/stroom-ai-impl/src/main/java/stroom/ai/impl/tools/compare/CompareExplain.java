@@ -48,10 +48,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 
-/// `compare_activity`'s `explain` (decided by the user 2026-11-27: explainable on request): one feature of one
-/// person, step by step, from what their last comparison in the chat scored, with no new query: the value, the
-/// baseline's values (each day that wasn't scored, and why), the median, the median absolute deviation, the spread,
-/// the robust z against the threshold, each guard's outcome, and so whether it was flagged and, if not, why not.
+/// `compare_activity`'s `explain` (explainable on request): one feature of one person, step by step, from what their
+/// last comparison in the chat scored, with no new query: the value, the baseline's values (each day that wasn't
+/// scored, and why), the median, the median absolute deviation, the spread, the robust z against the threshold, each
+/// guard's outcome, and so whether it was flagged and, if not, why not.
 ///
 /// Each comparison of one person keeps what it scored in their folder ([#FILE]): each source's daily features and
 /// days' statuses, everyone else's events per person, the fields held over only part of the days, and the findings

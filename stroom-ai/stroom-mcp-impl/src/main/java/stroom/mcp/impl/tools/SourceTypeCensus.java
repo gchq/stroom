@@ -32,11 +32,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
-/// The source type census of an aggregated feed (decided by the user, 2026-12-04): before the user chooses a build's
-/// source type group, the whole of the build's sample is read to the survey's depth, but only far enough into each
-/// record to read its source type field, counting each value's records and the streams it was seen in. No shapes,
-/// kind fields or profiles: record_source_types lists every value it found (rare ones flagged), and the full survey
-/// then reads the sample for the chosen group only.
+/// The source type census of an aggregated feed: before the user chooses a build's source type group, the whole of the
+/// build's sample is read to the survey's depth, but only far enough into each record to read its source type field,
+/// counting each value's records and the streams it was seen in. No shapes, kind fields or profiles:
+/// record_source_types lists every value it found (rare ones flagged), and the full survey then reads the sample for
+/// the chosen group only.
 ///
 /// Kept in the survey state under [SurveyDoc#CENSUS], call by call: the streams read to the depth, those a call's
 /// time cut short (read again while calls make progress on them, [CutShort]; their counts held apart until then),

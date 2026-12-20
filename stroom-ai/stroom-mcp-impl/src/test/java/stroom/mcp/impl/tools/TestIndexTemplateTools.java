@@ -154,7 +154,7 @@ class TestIndexTemplateTools {
 
     @Test
     void testWithoutAnExampleTheUserIsAskedInAFormWhetherTheyHaveOne() {
-        // Seen in chat 211: asked in prose "until the user says they have none", the turn ended on the question.
+        // Asked in prose "until the user says they have none", the turn would end on the question.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
@@ -188,8 +188,8 @@ class TestIndexTemplateTools {
 
     @Test
     void testTheCallAfterTheReviewOfATemplateBuiltWithoutAnExampleDoesNotAskForOneAgain() {
-        // Chat 232: the user said they had no example, the template built from the plan was shown, and the call
-        // after the review (the same arguments plus reviewed) asked them again whether they had an example.
+        // The user said they had no example, the template built from the plan was shown, and the call after the review
+        // (the same arguments plus reviewed) must not ask them again whether they have an example.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
@@ -212,7 +212,7 @@ class TestIndexTemplateTools {
 
     @Test
     void testABuildWithNoFeedYetIsRefusedBeforeTheExampleFormAndAPlanTemplateStillBuilt() {
-        // Decided by the user 2026-12-06: the example is kept in a doc named for the build's feed, so with no feed
+        // The example is kept in a doc named for the build's feed, so with no feed
         // yet the user is never asked for one to paste; refused first, as record_source_notes is. Without an
         // example (without_example=true) the template is built from the plan as before.
         Mockito.when(buildPlan.buildOf(P1)).thenReturn(Optional.of("acme-b"));
@@ -235,9 +235,8 @@ class TestIndexTemplateTools {
 
     @Test
     void testAnExampleGivenToProposeIsKeptAndFollowedWhenACallLeavesItOut() {
-        // Decided by the user 2026-12-06 (eval case 153, calls #35 and #36): the example was given, and the call after
-        // the review left it out, so the user was asked for it again. Kept in the build, as draft_index_mapping
-        // keeps one, it is followed.
+        // The example given, and the call after the review leaving it out, the user must not be asked for it again.
+        // Kept in the build, as draft_index_mapping keeps one, it is followed.
         keepingExamples("ACME");
         final FieldPlan plan = plan();
         final ProposeIndexTemplateTool tool = proposeTool();
@@ -278,7 +277,7 @@ class TestIndexTemplateTools {
 
     @Test
     void testAnExampleGivenToProposeForABuildWithNoFeedIsRefusedAndNotKept() {
-        // The same rule as draft_index_mapping's (2026-12-06): kept in a doc named for the build's feed.
+        // The same rule as draft_index_mapping's: kept in a doc named for the build's feed.
         keepingExamples();
 
         final ToolResult refused = ShownFirst.execute(proposeTool(), call(ProposeIndexTemplateTool.NAME,
@@ -328,7 +327,7 @@ class TestIndexTemplateTools {
 
     @Test
     void testATemplateAgreedForTheIndexAnswersTheExampleQuestion() {
-        // Decided by the user 2026-12-06 (eval case 153, call #45): once a template is agreed for the index, a call
+        // Once a template is agreed for the index, a call
         // without an example is not asked for one, in a form or a needs reply. Here none is kept (agreed from the
         // user's own template, or before examples were kept), and the build has no feed, which only an example
         // would need.
@@ -365,8 +364,8 @@ class TestIndexTemplateTools {
 
     @Test
     void testCodeRevertedToAnyVersionTheTemplateWasAgreedForNeedsNoNewAgreement() {
-        // Decided by the user 2026-12-15 (Haiku eval case 142): agreed for code A, then again for B; the XSLT was
-        // reverted to A, and the user was asked to agree the template for it once more.
+        // Agreed for code A, then again for B; the XSLT reverted to A, the user isn't asked to agree the template for
+        // it once more.
         final String devTools = "PUT _index_template/ecs-acme-v2\n" + ToolJson.dumps(template(good()));
         indexingCode("<xsl:stylesheet>A</xsl:stylesheet>");
         agreed("ecs-acme-v2", devTools, world.agreements.indexingXsltDigest(P1.getUuid()));
@@ -435,9 +434,9 @@ class TestIndexTemplateTools {
     @Test
     @SuppressWarnings("unchecked")
     void testANewSessionChecksATemplateAgreedOnComponentsWithoutAskingForThemAgain() {
-        // Decided by the user 2026-12-06: in a new session, where the components remembered for the session are
-        // gone, check_index_template reviewed=<id> (as propose_index_template's already_agreed reply says) asked the
-        // user for the component templates the agreed template was agreed on. Kept with the agreement, they are
+        // In a new session, where the components remembered for the session are gone, check_index_template
+        // reviewed=<id> (as propose_index_template's already_agreed reply says) must not ask the
+        // user for the component templates the agreed template was agreed on: kept with the agreement, they are
         // found. Here no example is kept: the user's own template, agreed through check_index_template.
         documents = withoutSourceIp();
         final String text = "PUT _index_template/ecs-acme-v2\n" + ToolJson.dumps(composedTemplate("ecs-base",
@@ -477,7 +476,7 @@ class TestIndexTemplateTools {
 
     @Test
     void testComponentsKeptWithTheExampleAreFoundAndOnlyThoseTheTemplateComposes() {
-        // Decided by the user 2026-12-06: those kept with the build's example are found in a new session, by
+        // Those kept with the build's example are found in a new session, by
         // check_index_template and by propose_index_template given the example again; a kept one the template
         // doesn't compose is never added, and a name kept nowhere is still asked for.
         keepingExamples("ACME");
@@ -563,8 +562,8 @@ class TestIndexTemplateTools {
 
     @Test
     void testAProductionIndexIsNeverPutUpForDroppingWhileATemplateIsAgreed() {
-        // Seen in a user's test: a build's copy of a promoted indexing pipeline writing to the production index, and
-        // the existing-index warning told them the cluster admin drops it; they deleted the production index.
+        // A build's copy of a promoted indexing pipeline writing to the production index: the existing-index warning
+        // must not tell the user the cluster admin drops it, or they may delete the production index.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated")));
         world.world.add(PipelineDoc.TYPE, "Acme-V1-Indexing", world.world.folder("System/Feeds/Acme").uuid, "prod");
@@ -617,7 +616,7 @@ class TestIndexTemplateTools {
         final Map<String, Object> body = template(properties);
         body.put("composed_of", List.of("ecs-base"));
         final String text = "PUT _index_template/ecs-acme\n" + ToolJson.dumps(body);
-        // Asked for by the user: the fields a template maps are its own and its components' together, so a
+        // The fields a template maps are its own and its components' together, so a
         // component not given is asked for before anything is checked.
         final Map<String, Object> asked = check(args("template", text));
         assertThat(asked).containsEntry("status", "needs_components").containsEntry("missing", List.of("ecs-base"))
@@ -652,8 +651,8 @@ class TestIndexTemplateTools {
         }).toList();
         final Map<String, Object> given = args("plan", plan.toJson(), "example_template", EXAMPLE,
                 "component_templates", COMPONENTS);
-        // Shown first: the whole request for the chat, formatted (seen in VS Code: in a form it was one
-        // unformatted line, and an invalid template was agreed).
+        // Shown first: the whole request for the chat, formatted (in a form it is one unformatted line, and an invalid
+        // template can be agreed).
         final Map<String, Object> shown = propose(given);
         assertThat(shown).containsEntry("status", "needs_review");
         assertThat(KeptMapping.readAgreedTemplate(description())).isEmpty();
@@ -672,28 +671,27 @@ class TestIndexTemplateTools {
                 "Use Elasticsearch index template 'ecs-acme-v2' for index 'ecs-acme-v2' (cluster ES_DEV), as shown "
                 + "in the chat");
         final Map<String, Object> details = (Map<String, Object>) asked.get("details");
-        // Its details shown first (decided by the user 2026-12-17), without the review id, which meant nothing to
+        // Its details shown first, without the review id, which meant nothing to
         // the user: the answer is bound to it unseen.
         assertThat(details).containsEntry("index template", "ecs-acme-v2, exactly as shown in the chat")
                 .doesNotContainKey("notes");
         assertThat(String.valueOf(details.get("applies to"))).startsWith("ecs-acme-v2 (priority ");
         assertThat(Integer.parseInt(String.valueOf(details.get("fields mapped here")))).isPositive();
         assertThat(user.seen()).singleElement().asString().doesNotContain(String.valueOf(shown.get("review_id")));
-        // Short (seen in testing: every field, note and component made it 2,000 characters, and the client
-        // declined it as too long): the notes are beside it in the reply, for the chat.
+        // Short (with every field, note and component it can run to 2,000 characters, which the client declines as too
+        // long): the notes are beside it in the reply, for the chat.
         assertThat(user.shown().getFirst()).hasSizeLessThan(400);
         assertThat(agreed.get("from_example")).isNotNull();
         assertThat(agreed).containsEntry("agreed", true);
-        // Decided by the user (2026-12-01): the turn ends asking, in a form, whether it is committed; on
-        // "Committed, check it" check_index_template reads the cluster. That one first and recommended (chat 232: the
-        // user may well commit it themselves).
+        // The turn ends asking, in a form, whether it is committed; on "Committed, check it" check_index_template reads
+        // the cluster. That one first and recommended (the user may well commit it themselves).
         assertThat(String.valueOf(agreed.get("hint"))).contains("'Committed, check it' (recommended) or 'Not yet'")
                 .contains("check_index_template with reviewed='" + shown.get("review_id") + "'")
                 .contains("events_stream_ids=[")
                 .contains("never a button")
                 .doesNotContain("create_processor_filter:");
         assertThat(String.valueOf(agreed.get("on_cluster"))).startsWith("not known: ");
-        // As a button for the cluster admin to copy (asked for by the user): the request exactly as agreed.
+        // As a button for the cluster admin to copy: the request exactly as agreed.
         final List<Map<String, Object>> actions = (List<Map<String, Object>>) agreed.get("user_actions");
         assertThat(actions).hasSize(1);
         assertThat(actions.getFirst()).containsEntry("action", "elasticsearch_request")
@@ -705,8 +703,7 @@ class TestIndexTemplateTools {
                 .containsEntry("xslt", XsltCode.digest()).containsEntry("dev_tools", agreed.get("dev_tools"));
         assertThat(description()).startsWith("Indexes Acme.");
 
-        // The agreed template checked again, retyped on one line: already agreed, not reviewed and confirmed again
-        // (seen in Ask Stroom AI, once the user said it was committed).
+        // The agreed template checked again, retyped on one line: already agreed, not reviewed and confirmed again.
         final String again = "PUT _index_template/ecs-acme-v2 " + ToolJson.dumps(agreed.get("template"));
         // Committed by then: read on the cluster, so no request is shown again, and indexing is next.
         world.elasticIndexDoc("ecs-acme-v2", "ecs-acme-v2");
@@ -748,8 +745,8 @@ class TestIndexTemplateTools {
 
     @Test
     void testAnExampleGivenAsJsonRatherThanTextIsReadTheSame() {
-        // Seen in testing: an example saved to the workspace and given as "$workspace:..." went in as JSON, an
-        // object, which the tool read as Java writes a map ("{index_patterns=[...") and refused as not JSON.
+        // An example saved to the workspace and given as "$workspace:..." goes in as JSON, an object, which the tool
+        // must not read as Java writes a map ("{index_patterns=[...") and refuse as not JSON.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
@@ -781,7 +778,7 @@ class TestIndexTemplateTools {
 
     @Test
     void testTheComponentRulesTheUserChoseForABuildOfSeveralFeedsAreUsed() {
-        // Decided by the user (2026-11-25): where the build's feeds' folders' AGENTS docs differ, their answer is used.
+        // Where the build's feeds' folders' AGENTS docs differ, their answer is used.
         final AgentInstructions instructions = Mockito.mock(AgentInstructions.class);
         Mockito.when(instructions.componentsRuled(any(), any())).thenReturn(new ComponentRules(
                 List.of(new ComponentRule("from-the-merge", "System")), List.of()));
@@ -831,8 +828,8 @@ class TestIndexTemplateTools {
 
     @Test
     void testATemplateShownForReviewNeedntBeSentAgain() {
-        // Seen in testing: the agent retyped the template (and its components) for the call after the review, and
-        // they came back corrupted.
+        // The agent must not retype the template (and its components) for the call after the review, as they can come
+        // back corrupted.
         final String shown = "PUT _index_template/ecs-acme-v2\n{\"index_patterns\": [\"ecs-acme-v2*\"]}";
         memory.showTemplate(shown);
         assertThat(memory.shownTemplate(Consent.reviewId(shown).toUpperCase())).hasValue(shown);
@@ -853,8 +850,8 @@ class TestIndexTemplateTools {
         doc.put("host", new TemplateCheck.DocValue("string", "web01"));
         documents = List.of(doc);
         final Map<String, Object> result = propose(args("plan", plan.toJson()));
-        // Without an example there is no template to commit: one applied to the cluster unagreed would still be
-        // refused at indexing (seen in VS Code: the user committed it, and indexing was refused again).
+        // Without an example there is no template to commit: one applied to the cluster unagreed would still be refused
+        // at indexing.
         assertThat(result).containsEntry("agreed", false).containsEntry("needs", "example_template")
                 .doesNotContainKey("template").doesNotContainKey("dev_tools");
         assertThat(String.valueOf(result.get("hint"))).contains("a sibling discovery index uses")
@@ -870,7 +867,7 @@ class TestIndexTemplateTools {
         final List<?> notes = (List<?>) asked.get("notes");
         assertThat(notes.getFirst()).isEqualTo("built from the field plan alone: the user has no example index "
                                                + "template");
-        // Every sample record has its time: a data stream, as the user's indices are (asked for by the user).
+        // Every sample record has its time: a data stream, as the user's indices are.
         assertThat(String.valueOf(notes.get(1))).startsWith("a data stream:");
     }
 
@@ -891,8 +888,8 @@ class TestIndexTemplateTools {
 
     @Test
     void testATemplateForAnIndexNameBuiltFromValuesMatchesTheIndicesItMakes() {
-        // Seen: 'ecs-windows{_suffix}v1*' as the pattern (matching no index) and the name, its commit button
-        // dropped.
+        // Otherwise 'ecs-windows{_suffix}v1*' could be the pattern (matching no index) and the name, its commit
+        // button dropped.
         assertThat(IndexingHelpers.templateTarget("acme-v1")).isEqualTo(new TemplateTarget("acme-v1", "acme-v1"));
         assertThat(IndexingHelpers.templateTarget("ecs-windows-{_suffix}-v1"))
                 .isEqualTo(new TemplateTarget("ecs-windows-v1", "ecs-windows-*-v1"));
@@ -1037,8 +1034,8 @@ class TestIndexTemplateTools {
 
     @Test
     void testInStroomAiTheChatShowsTheTemplateUnderReviewItself() {
-        // Seen in testing: told to print the template and call again without waiting, the agent called again, and
-        // the form asked the user to confirm a template never shown. The chat shows dev_tools itself.
+        // Told to print the template and call again without waiting, the agent may call again at once, and the form
+        // must not ask the user to confirm a template never shown. The chat shows dev_tools itself.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),

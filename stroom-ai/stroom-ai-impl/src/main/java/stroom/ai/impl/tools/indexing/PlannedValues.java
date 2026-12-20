@@ -39,8 +39,8 @@ import java.util.Optional;
 /// stand-ins left out (or written as null) passed over, the `outcome` transform applied, a field of one value
 /// written as all its source's values joined by a space (as `xsl:value-of` writes them), and a field of several
 /// values as each (once each, for a union of paths). So verify_index can count what a search of the index must find
-/// without asking the index (seen in chat 177: an agent took "every expected count from the index itself" and
-/// verified the index against itself).
+/// without asking the index (an agent taking "every expected count from the index itself" would verify the index
+/// against itself).
 ///
 /// A field whose values aren't the Events' own (a shared template's call, StreamId and EventId, an analysed text
 /// field, a date the index converts, an object made distinct by a key) has no values here: [#written] says why.

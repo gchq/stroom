@@ -62,17 +62,17 @@ public final class TimePatterns {
             "july", "august", "september", "october", "november", "december");
     private static final Pattern ZONE_NAME = ToolText.re(
             "(?:UTC|GMT|Z(?![a-z])|[A-Z]{3,4}T|[A-Z][a-z]+/[A-Z][A-Za-z_]+)");
-    // Epoch times are known by range, 1990 to 2100 (until 2026-11-07 by a leading 1 and a width: Sep 2001 to May
-    // 2033 only). Seconds may carry a fraction.
+    // Epoch times are known by range, 1990 to 2100 (not by a leading 1 and a width, which covers Sep 2001 to May 2033
+    // only). Seconds may carry a fraction.
     private static final Pattern EPOCH_DIGITS = ToolText.re("(\\d{9,19})(\\.\\d{1,9})?");
     private static final long EPOCH_FROM = 631_152_000L;
     private static final long EPOCH_TO = 4_102_444_800L;
     // Windows FILETIME: 100 ns ticks since 1601-01-01, also Active Directory's lastLogon and pwdLastSet.
     private static final long FILETIME_EPOCH_SECONDS = 11_644_473_600L;
     private static final long FILETIME_TICKS = 10_000_000L;
-    // Digits read as a date only where they are one, in the years epoch times are taken in (1990 to 2099): seen in
-    // testing, a file size of 14681927 was taken for a date (month 19), so a field of numbers holding it twice had it
-    // put to the user as a stand-in for none.
+    // Digits read as a date only where they are one, in the years epoch times are taken in (1990 to 2099): otherwise a
+    // file size of 14681927 is taken for a date (month 19), so a field of numbers holding it twice has it put to the
+    // user as a stand-in for none.
     private static final String COMPACT_YMD = "(?:199\\d|20\\d\\d)(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])";
     private static final Pattern COMPACT_DATE_TIME = ToolText.re(COMPACT_YMD + "(?:[01]\\d|2[0-3])[0-5]\\d[0-5]\\d");
     private static final Pattern COMPACT_DATE = ToolText.re(COMPACT_YMD);
@@ -168,8 +168,8 @@ public final class TimePatterns {
     public static String inferTimePattern(final String value) {
         final String text = ToolText.strip(value);
         // Epoch seconds may carry a fraction (1791712800.123: a Bluecoat column, GELF's timestamp), which epoch_s
-        // keeps. Seen in production: a fraction made the value a plain decimal, the time was mapped by hand, and its
-        // milliseconds were dropped.
+        // keeps. Otherwise a fraction makes the value a plain decimal, the time is mapped by hand, and its milliseconds
+        // are dropped.
         final String epoch = epochName(text, false);
         if (epoch != null) {
             return epoch;
@@ -387,8 +387,8 @@ public final class TimePatterns {
     }
 
     /// A parser as Stroom's `stroom:format-date` builds one: lenient (a fraction of a second of any width for `S`),
-    /// case-insensitive, English. Seen in testing: the check read `[.SSSSSS]` (an optional fraction, which Stroom
-    /// reads) as literal brackets and refused it, and the agent stripped the fraction with an xpath instead.
+    /// case-insensitive, English. Otherwise the check reads `[.SSSSSS]` (an optional fraction, which Stroom reads) as
+    /// literal brackets and refuses it, and the agent strips the fraction with an xpath instead.
     ///
     /// @param pattern A Java date pattern.
     /// @return The parser, or null if the pattern isn't one.
@@ -437,8 +437,7 @@ public final class TimePatterns {
     // when it makes each one's: each parsed as FormatDate parses it (a zoned or local date-time, else a date, with a
     // missing year, month or day taken from the stream, here today), so a month or hour out of range gives none,
     // and a time of day that doesn't resolve (a 12-hour clock's hour without am/pm) is lost: the date's midnight.
-    // Found in the audit of 2026-11-26, the check having read the text only. Week-based patterns are left to the
-    // text's reading.
+    // Otherwise the check would read the text only. Week-based patterns are left to the text's reading.
     private static String unresolved(final String pattern,
                                      final DateTimeFormatter formatter,
                                      final List<String> values) {

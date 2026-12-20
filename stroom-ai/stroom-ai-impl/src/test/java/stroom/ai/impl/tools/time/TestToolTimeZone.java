@@ -63,8 +63,8 @@ class TestToolTimeZone {
         assertThat(ToolTimeZone.UTC.format(format, Instant.ofEpochMilli(MS))).isEqualTo("2026-11-20 14:00");
     }
 
-    /// A result's times say their period's offset, not today's (seen: "Australia/Sydney (+11:00)" said for
-    /// September times, which are +10:00).
+    /// A result's times say their period's offset, not today's (e.g. not "Australia/Sydney (+11:00)"
+    /// for September times, which are +10:00).
     @Test
     void aPeriodsTimesSayItsOwnOffset() {
         final long september1 = Instant.parse("2026-09-01T00:00:00Z").toEpochMilli();
@@ -92,7 +92,7 @@ class TestToolTimeZone {
 
     @Test
     void aQuerysTimeRangeSaysItsOwnOffset() {
-        // Seen: a sequence over September said "Australia/Sydney (+11:00)" under "Time: ...+10:00 to ...+10:00".
+        // A sequence over September must not say "Australia/Sydney (+11:00)" under "Time: ...+10:00 to ...+10:00".
         final TimeRange september = new TimeRange(null, "2026-09-01T00:00:00.000+10:00",
                 "2026-10-01T00:00:00.000+10:00");
 

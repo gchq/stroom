@@ -37,13 +37,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/// Record fields whose names are one name once white space is normalised (decided by the user 2026-12-13): JSON keys
-/// `" user "` and `"user"`, CSV headings `Host Name` and `Host  Name`. The draft finds them
-/// ([NameClashes#CLASHES]); the user decides, for each field keeping its own spelling, a new name for it (one is
-/// proposed, `user_2`) or to stop, in a form; without forms the draft is refused with what to ask in the chat, and
-/// the answer comes back as [#ARG] (`{" user ": "user_2"}`). A name given is kept in the build's record
-/// ([BuildRecords#rememberDraftChoice], as the time source is), so later drafts read the field under it without
-/// asking, and the mapping's `raw_names` carry it to the save. Stopping drafts nothing.
+/// Record fields whose names are one name once white space is normalised: JSON keys `" user "` and `"user"`, CSV
+/// headings `Host Name` and `Host  Name`. The draft finds them ([NameClashes#CLASHES]); the user decides, for each
+/// field keeping its own spelling, a new name for it (one is proposed, `user_2`) or to stop, in a form; without forms
+/// the draft is refused with what to ask in the chat, and the answer comes back as [#ARG] (`{" user ": "user_2"}`). A
+/// name given is kept in the build's record ([BuildRecords#rememberDraftChoice], as the time source is), so later
+/// drafts read the field under it without asking, and the mapping's `raw_names` carry it to the save. Stopping drafts
+/// nothing.
 final class FieldNameClashes {
 
     /// The draft's argument carrying the user's names: each field's own spelling to the name the user gave it.

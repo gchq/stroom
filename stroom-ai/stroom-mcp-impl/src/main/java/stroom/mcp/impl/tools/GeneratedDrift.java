@@ -114,9 +114,9 @@ class GeneratedDrift {
         final String differs = " What differs (- what the mapping generates, + the XSLT): " + String.join(" | ",
                 CodeDiff.diff(regenerated.xslt(), code));
         if (same.orElse(false) && saved.map(XsltVersionHistory.Saved::hand).orElse(false)) {
-            // A hand edit, never an earlier generator's code to regenerate, which would undo the edit (seen in testing:
-            // TWITTER's mentions and links, saved with save_xslt, taken for an earlier generator's code, and the
-            // documentation generated from the mapping without them).
+            // A hand edit, never an earlier generator's code to regenerate, which would undo the edit (e.g. TWITTER's
+            // mentions and links, saved with save_xslt, would otherwise be taken for an earlier generator's code, and
+            // the documentation generated from the mapping without them).
             return Optional.of(HAND_SAVED + " (save_xslt) since its mapping was kept, and "
                                + "differs from what that mapping generates: the mapping no longer says what it "
                                + "writes. Carry the edit into the mapping: build_translation_xslt uuid='"
@@ -127,8 +127,8 @@ class GeneratedDrift {
                                + "undoes the edit." + differs);
         }
         if (same.orElse(false)) {
-            // Seen in production after a generator change: reported as edited by hand, and the agent went looking for
-            // the edit.
+            // Otherwise, after a generator change, the code would be reported as edited by hand, and the agent would go
+            // looking for the edit.
             return Optional.of("its XSLT was written by an earlier generator (" + NullSafe.nonBlankStringElse(by,
                     "an earlier version") + ") and is unchanged since; the generator now writes its mapping "
                                + "differently (e.g. its style defaults). " + regenerate + ", as the generator writes "

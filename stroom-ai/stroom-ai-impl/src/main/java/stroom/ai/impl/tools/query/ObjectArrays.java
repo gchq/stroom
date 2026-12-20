@@ -41,12 +41,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
-/// Which fields of an Elastic Index are leaves of an array of objects, and whether the index keeps their pairing
-/// (decided by the user 2026-11-27): a `nested` field's objects are each indexed apart, so a search's conditions on
-/// two of its leaves match within one object; an ordinary object array is flattened by Elasticsearch, each leaf
-/// holding the values of every object, so they may match different objects. The mapping says which fields are
-/// `nested`; it can't tell an ordinary object array from one object, so a small sample of documents is read for
-/// those ([#SAMPLE_DOCUMENTS], their source as held), and only where the index has object fields that aren't nested.
+/// Which fields of an Elastic Index are leaves of an array of objects, and whether the index keeps their pairing: a
+/// `nested` field's objects are each indexed apart, so a search's conditions on two of its leaves match within one
+/// object; an ordinary object array is flattened by Elasticsearch, each leaf holding the values of every object, so
+/// they may match different objects. The mapping says which fields are `nested`; it can't tell an ordinary object array
+/// from one object, so a small sample of documents is read for those ([#SAMPLE_DOCUMENTS], their source as held), and
+/// only where the index has object fields that aren't nested.
 public class ObjectArrays {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ObjectArrays.class);

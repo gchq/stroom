@@ -178,10 +178,10 @@ class TestSourceTypeModules extends XsltRuns {
 
     @Test
     void aGroupReadsItsSourceTypeInsideALineItsDataSplitterKeptWhole() {
-        // A feed of line envelopes (decided 2026-12-04): its NUL-separated lines split by the group's Data Splitter,
-        // its JSON lines kept whole by the catch-all and parsed as held JSON. The survey read each JSON line as JSON,
-        // its source type at the top: the group reads it there too. Seen in the e2e: every JSON line passed over as
-        // of no source type by its own group's pipeline.
+        // A feed of line envelopes: its NUL-separated lines split by the group's Data Splitter, its JSON lines kept
+        // whole by the catch-all and parsed as held JSON. The survey read each JSON line as JSON, its source type at
+        // the top: the group reads it there too, so its own group's pipeline doesn't pass every JSON line over as of no
+        // source type.
         final TranslationMapping common = TranslationMapping.fromJson(json("""
                 {"input": "data_splitter",
                  "common": [{"path": "EventSource/System/Name", "value": "MIXED"},
@@ -228,8 +228,8 @@ class TestSourceTypeModules extends XsltRuns {
 
     @Test
     void aGroupNamedPerSourceTypeWritesEachRecordsOwnSystemName() {
-        // Seen in chat 182: the user named the system as per source type. The group writes its own System, its Name
-        // from the source type field's value, beside the common module's other parts.
+        // The user may name the system per source type: the group writes its own System, its Name from the source type
+        // field's value, beside the common module's other parts.
         final Modules modules = modules();
         final TranslationMapping mapping = TranslationMapping.fromJson(json("""
                 {"input": "json", "json_layout": "lines",

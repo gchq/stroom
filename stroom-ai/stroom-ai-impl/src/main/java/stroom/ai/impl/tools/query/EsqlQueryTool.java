@@ -508,8 +508,8 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
         };
     }
 
-    // Elasticsearch's refusal, with the text its line L:C points at in the query sent (seen in chat 205: the model
-    // couldn't map the position onto its own pipeline), and a hint for the traps that are easy to fall into.
+    // Elasticsearch's refusal, with the text its line L:C points at in the query sent (a model can't map the position
+    // onto its own pipeline), and a hint for the traps that are easy to fall into.
     private static String refused(final String message, final String query) {
         final String said = sentence(message) + EsqlRefusals.excerpt(message, query).map(at -> " " + at).orElse("");
         if (BACKSLASH_IN_STRING.matcher(message).find()) {
@@ -684,7 +684,7 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
     }
 
     /// What the result says of the fields the Elastic Index document lists that ES|QL can't find in its index: Stroom's
-    /// Elasticsearch module left them out and ran the query again (decided by the user 2026-11-28).
+    /// Elasticsearch module left them out and ran the query again.
     ///
     /// @param index  The Elastic Index document.
     /// @param result What the query gave, with the fields left out.

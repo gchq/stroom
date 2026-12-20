@@ -30,8 +30,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// The Events of processed streams read by the tool itself: Qwen in VS Code read 50 processed events back 23 at a
-/// time, 47 s a read, to send them to check_events.
+/// The Events of processed streams read by the tool itself: an agent reading 50 processed events back itself, to send
+/// them to check_events, could take them 23 at a time at 47 s a read.
 class TestEventStreams {
 
     private static final String SPREAD = "the events checked are a block at the stream's start and the rest spread "
@@ -61,8 +61,8 @@ class TestEventStreams {
 
     @Test
     void testAnXml11StreamHoldingAControlCharacterReferenceValidates() {
-        // Seen in chat 181: Stroom wrote a Teams message's form feed as &#xc; in its XML 1.1 Events stream, and
-        // check_events refused the stream as not well-formed, reading the merged events as XML 1.0.
+        // Stroom writes a Teams message's form feed as &#xc; in its XML 1.1 Events stream, and check_events must not
+        // refuse the stream as not well-formed by reading the merged events as XML 1.0.
         final List<String> records = List.of(TestEventChecks.EVENT, withFormFeed(TestEventChecks.EVENT));
         for (int i = 0; i < records.size(); i++) {
             Mockito.when(streamReader.fetch(42L, i, null)).thenReturn(fetched("Events", records.get(i),
@@ -146,7 +146,7 @@ class TestEventStreams {
 
     @Test
     void testEveryStreamGivenIsCheckedNotOnlyTheFirst() {
-        // Chat 212: the whole cap went to the first stream, 500 of its 1,207 events, and the second wasn't checked.
+        // The whole cap mustn't go to the first stream, 500 of its 1,207 events, leaving the second unchecked.
         Mockito.when(streamReader.fetch(Mockito.eq(1L), Mockito.anyLong(), Mockito.isNull()))
                 .thenReturn(fetched("Events", TestEventChecks.EVENT, 1207));
         Mockito.when(streamReader.fetch(Mockito.eq(2L), Mockito.anyLong(), Mockito.isNull()))

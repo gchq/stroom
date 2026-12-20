@@ -161,9 +161,9 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         final String verb = DROP.equals(handling)
                 ? "Leave untranslated (no Events)"
                 : "Translate again";
-        // The kinds as a table, the form after it short and plain (asked for by the user: seen, the kinds run
-        // together in the form's message and cut short). Stroom AI's chat shows the table itself, right above the
-        // form, both in this call (decided by the user 2026-12-16); elsewhere the first call gives it back.
+        // The kinds as a table, the form after it short and plain (otherwise the kinds run together in the form's
+        // message and are cut short). Stroom AI's chat shows the table itself, right above the form, both in this call;
+        // elsewhere the first call gives it back.
         final Map<String, Object> shown = shown(verb, feed, signatures, counts, context.session().isChat());
         final String table = String.valueOf(shown.get("table"));
         final Map<String, Object> details = new LinkedHashMap<>();
@@ -175,7 +175,7 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
                                                                            + " kind(s) of event in feed '" + feed
                                                                            + "'", details)
                 .boundTo(table);
-        // In Stroom AI's chat the form's details under the table, one message (decided by the user 2026-12-17).
+        // In Stroom AI's chat the form's details under the table, one message.
         if (!ShownAgain.shownInChat(call, context.formTitled("Kinds of event"), consent.withDetailsInChat(call,
                 context, table, request))
             && !confirming(call)) {
@@ -185,8 +185,8 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         }
         if (!context.userQuestions().canShow() && context.userQuestions().canAsk()
             && !ShownAgain.shownLately(call, context, consent, table)) {
-            // confirm=true with the table not shown lately over /mcp (found in review 2026-12-17: the form said "in
-            // the table shown" of a table never shown): the table and the form's details shown first, in one stop.
+            // confirm=true with the table not shown lately over /mcp (otherwise the form says "in the table shown" of a
+            // table never shown): the table and the form's details shown first, in one stop.
             ShownAgain.showFirst(call, context, consent, null, null, null, consent.withDetails(call, context, table,
                     request), context.startedMs(), "a short form asks the user to confirm: " + request.summary())
                     .ifPresent(showing -> {
@@ -210,9 +210,9 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         result.put("left_untranslated", left);
         // The survey's examples of these kinds, to step with step_records.
         result.put("locations", locations(shapes, signatures, DROP.equals(handling)));
-        // Decided by the user (2026-12-15): the drop goes in the catalogue, whose drop rules the translation drafted
-        // from it carries (seen in an eval: told to add it to the mapping, the agent did, and the catalogue left the
-        // records uncatalogued); the mapping only where the build has no catalogue.
+        // The drop goes in the catalogue, whose drop rules the translation drafted from it carries (told to add it to
+        // the mapping, the agent otherwise does, and the catalogue leaves the records uncatalogued); the mapping only
+        // where the build has no catalogue.
         result.put("hint", DROP.equals(handling)
                 ? "Add a drop rule for these kinds to the catalogue (" + CatalogueEventTypesTool.NAME + " proposals="
                   + "[{op: add, type_id: <a short label>, drop: true, recognised_by: [{when: conditions that match "

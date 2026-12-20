@@ -190,9 +190,9 @@ public class WorkspaceArguments {
                 : jq.textValue(), where);
     }
 
-    // A reference given as a string (a parameter typed as one): the string is the object itself,
-    // '{"$workspace": "/outputs/doc.md"}', with nothing but the reference's keys. Seen: write_documentation's markdown
-    // given so, written into the documentation as it was, in place of the file's text.
+    // A reference given as a string (a parameter typed as one): the string is the object itself, '{"$workspace":
+    // "/outputs/doc.md"}', with nothing but the reference's keys. Otherwise write_documentation's markdown given so
+    // would be written into the documentation as it is, in place of the file's text.
     private static JsonNode quotedReference(final String text) {
         final String trimmed = text.strip();
         if (!trimmed.startsWith("{") || !trimmed.endsWith("}") || !trimmed.contains(REFERENCE_KEY)) {
@@ -236,8 +236,8 @@ public class WorkspaceArguments {
     }
 
     // The path a reference names. One that isn't a workspace path at all is a placeholder, not a file: said so, as a
-    // reference puts a file's content in (seen in chat 177: plan={"$workspace": "PENDING"} for a plan not made yet,
-    // answered "'PENDING' is not in the workspace", which the agent couldn't act on).
+    // reference puts a file's content in (plan={"$workspace": "PENDING"} for a plan not made yet would otherwise be
+    // answered "'PENDING' is not in the workspace", which the agent can't act on).
     private static WorkspacePath referencedPath(final String rawPath) {
         final String raw = NullSafe.string(rawPath).strip();
         if (!raw.startsWith("/") && !raw.contains("/")) {

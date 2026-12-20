@@ -126,7 +126,7 @@ public record EventRule(String name,
         // entries.
         final String home = MappingFacts.actionHome(entries.stream().map(FieldMapping::path).toList());
         if (home == null) {
-            // Seen in testing: a rule of fields [] and a data list, for Network events with no typed child.
+            // E.g. a rule of fields [] and a data list, for Network events with no typed child.
             fields.valueError("[" + name + "] data needs the rule's action element, which none of its fields names: "
                               + "map one field there first (EventDetail/Alert/Type, say; for an element whose only "
                               + "fit is Data, as Network's is for a DNS lookup, a Data entry of it: {\"path\": "
@@ -145,8 +145,8 @@ public record EventRule(String name,
             }
         }
         final List<FieldMapping> expanded = new ArrayList<>(entries);
-        // Each Data named by the item its field holds (decided by the user 2026-12-01), never by a path; a key of
-        // JSON by its path below the field holding the JSON, underscored (2026-12-06).
+        // Each Data named by the item its field holds, never by a path; a key of JSON by its path below the field
+        // holding the JSON, underscored.
         final Map<String, String> dataNames = DataNames.dataListNames(data, naming, written);
         for (final String field : data) {
             final String dataName = dataNames.get(field);

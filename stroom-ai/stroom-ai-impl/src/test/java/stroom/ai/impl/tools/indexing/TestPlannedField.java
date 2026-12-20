@@ -30,9 +30,9 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// A planned field holding one value in every document (type `constant`), asked for by the user: read and
-/// validated, mapped `constant_keyword` with its value by Elasticsearch (not written by the indexing XSLT), written in
-/// every record by Lucene's indexing XSLT, and held by every event as verify_index counts them.
+/// A planned field holding one value in every document (type `constant`): read and validated, mapped `constant_keyword`
+/// with its value by Elasticsearch (not written by the indexing XSLT), written in every record by Lucene's indexing
+/// XSLT, and held by every event as verify_index counts them.
 class TestPlannedField {
 
     private static final String NS = "event-logging:3";
@@ -193,8 +193,7 @@ class TestPlannedField {
         assertThat(built.notes()).anyMatch(note -> note.contains("the plan's value over the example's mapping"));
     }
 
-    // Nested Data with varying names (2026-12-02): a dynamic field reads the nested Data itself. flattened, which it
-    // replaced the same day, is no type of a plan's.
+    // Nested Data with varying names: a dynamic field reads the nested Data itself. flattened is no type of a plan's.
     @Test
     void aDynamicFieldIsReadAsGivenAndTakesNoTransformOrItems() {
         final PlannedField field = PlannedField.fromJson(IndexingFixtures.json(

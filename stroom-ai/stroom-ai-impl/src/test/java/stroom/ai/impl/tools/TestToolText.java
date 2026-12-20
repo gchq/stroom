@@ -81,7 +81,7 @@ class TestToolText {
 
     @Test
     void linesAreSplitAsStroomSplitsRecordsNotAsPythonDoes() {
-        // Seen: Azure audit JSON lines whose string values held \u2028 were read as two records each.
+        // Azure audit JSON lines whose string values hold \u2028 must not be read as two records each.
         final String text = "{\"a\":\"x\u2028y\"}\n{\"b\":\"p\u2029q\u0085r\u000bs\ft\u001du\"}\r\n"
                             + "lone\rcarriage return\n\nlast\r";
 

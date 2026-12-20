@@ -42,9 +42,8 @@ public final class TypeIds {
     public static final int MAX_DROP_LENGTH = 60;
     /// A drop rule's label when nothing else gives one.
     public static final String DEFAULT_DROP_LABEL = "Dropped records";
-    /// The labels the uncatalogued records go by (the catch-all's), which no drop rule may take (found in review,
-    /// 2026-11-27: a drop rule labelled Unknown had its count overwritten by the uncatalogued records'), compared
-    /// ignoring case.
+    /// The labels the uncatalogued records go by (the catch-all's), which no drop rule may take (otherwise a drop rule
+    /// labelled Unknown has its count overwritten by the uncatalogued records'), compared ignoring case.
     public static final List<String> RESERVED_DROP_LABELS = List.of("Unknown", "Uncatalogued records");
     /// A drop rule's label: a letter or digit, then letters, digits, spaces and `_ . , ( ) / ' -`, no run of `-` (it
     /// is written in XSLT comments) and no `-` last.

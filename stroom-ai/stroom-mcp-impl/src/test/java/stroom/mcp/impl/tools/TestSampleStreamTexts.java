@@ -79,7 +79,7 @@ class TestSampleStreamTexts {
         assertThat(scoped.texts().cut()).extracting(SampleStreamTexts.Cut::name).containsExactly("stream 1");
         assertThat(scoped.texts().notes()).contains("a note").anySatisfy(note -> assertThat(note)
                 .startsWith("stream 3 can't be read record by record"));
-        // Counts of what was read, said so (chat 211: the count read as the streams' records).
+        // Counts of what was read, said so (so the count isn't read as the streams' records).
         assertThat(scoped.said()).containsEntry(SampleStreamTexts.RECORDS_READ_IN_SCOPE, 1)
                 .containsEntry("records_left_out", Map.of("web", 2))
                 .containsEntry("records_read", 3)
@@ -129,12 +129,12 @@ class TestSampleStreamTexts {
     }
 
     // --------------------------------------------------------------------------------
-    // A stream of newline-free JSON arrays (OpenWebUI audit log, user testing 2026-11-19).
+    // A stream of newline-free JSON arrays (OpenWebUI audit log).
     // --------------------------------------------------------------------------------
 
     @Test
     void anEventTooLongToSampleIsLeftOutWholeAndTheEventsAfterItAreKeptWhole() {
-        // Seen in user testing: an OpenWebUI audit stream of 787 parts, each one JSON array of filebeat events on one
+        // An OpenWebUI audit stream of 787 parts, each one JSON array of filebeat events on one
         // line. With 20 parts read, each was read to 100,000 characters; a part longer than that has no line end to
         // cut back to, so it was cut inside a \\uXXXX escape, and profile_sample, classify_kinds and the other
         // sampling tools refused it: "This starts as JSON but isn't valid JSON: Invalid \\uXXXX escape at
@@ -260,8 +260,8 @@ class TestSampleStreamTexts {
 
     @Test
     void aBlankPartIsLeftOutAndSaidAndTheOtherPartsAreRead() {
-        // Stream text skips the checks a model's sample has, so a blank part reached the draft as a text of no
-        // records (stream-paths audit, 2026-11-30): left out and said instead.
+        // Stream text skips the checks a model's sample has, so a blank part would reach the draft as a text of no
+        // records: left out and said instead.
         final StreamReader reader = stream(3, part -> part == 1
                 ? " \r\n\n"
                 : "a=1 b=" + part + "\n");
@@ -361,8 +361,8 @@ class TestSampleStreamTexts {
 
     @Test
     void exampleRecordsOfAStreamHoldingThemInAContainerAreWrittenBackInIt() {
-        // 2026-12-04 (TestE2eExistingFeed): a JSON array's examples read back as bare JSON lines beside the other
-        // streams' arrays, so the draft over both read neither, and the catalogue read no record.
+        // A JSON array's examples must not be read back as bare JSON lines beside the other streams' arrays, or the
+        // draft over both reads neither, and the catalogue reads no record.
         final StreamReader reader = Mockito.mock(StreamReader.class);
         Mockito.when(reader.partCount(Mockito.anyLong())).thenReturn(1);
         Mockito.when(reader.splitRawEach(7L, 0, Set.of(1L, 4L), AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS))
@@ -399,8 +399,8 @@ class TestSampleStreamTexts {
 
     @Test
     void eachPartsExampleRecordsAreSplitFromItOnce() {
-        // Seen in a timed reproduction (2026-12-07): each example record split its part again, 837 splits of the
-        // same parts in one call.
+        // Each example record must not split its part again (otherwise hundreds of splits of the same parts in one
+        // call).
         final StreamReader reader = Mockito.mock(StreamReader.class);
         Mockito.when(reader.partCount(4L)).thenReturn(1);
         Mockito.when(reader.splitRawEach(Mockito.eq(4L), Mockito.eq(0), Mockito.any(), Mockito.anyInt()))
@@ -445,7 +445,7 @@ class TestSampleStreamTexts {
 
     @Test
     void exampleRecordsAreTakenFromTheBudgetInTheOrderGiven() {
-        // Decided by the user 2026-12-07: breadth-first, the rarest kind first. Stream 9's record comes first in the
+        // Breadth-first, the rarest kind first. Stream 9's record comes first in the
         // order, though stream 4's come first by stream; only two fit.
         final StreamReader reader = Mockito.mock(StreamReader.class);
         Mockito.when(reader.partCount(Mockito.anyLong())).thenReturn(1);

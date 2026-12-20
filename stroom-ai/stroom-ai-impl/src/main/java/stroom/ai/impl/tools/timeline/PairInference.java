@@ -46,11 +46,11 @@ import java.util.function.Function;
 /// A type is in at most one inferred pair (the best). Types already in a pair (a skill's, the schema's) aren't
 /// paired again.
 ///
-/// A key must tell people apart: the inference sees only the person's own events, so a value every user shares
-/// (seen in chat 205: a client IP all 8 users of the index came from) alternates by coincidence. Each key path is
-/// checked against the index ([KeyCheck]): one whose values the person used are mostly used by someone else too
-/// over the period ([Verdict#shared]) is no key, for clear and borderline pairs alike; where it can't be checked, it
-/// is kept and the pair's figures say so ([Candidate#keyNote]).
+/// A key must tell people apart: the inference sees only the person's own events, so a value every user shares (e.g. a
+/// client IP all 8 users of the index come from) alternates by coincidence. Each key path is checked against the index
+/// ([KeyCheck]): one whose values the person used are mostly used by someone else too over the period
+/// ([Verdict#shared]) is no key, for clear and borderline pairs alike; where it can't be checked, it is kept and the
+/// pair's figures say so ([Candidate#keyNote]).
 final class PairInference {
 
     /// The share of keys alternating for a pair to be used.

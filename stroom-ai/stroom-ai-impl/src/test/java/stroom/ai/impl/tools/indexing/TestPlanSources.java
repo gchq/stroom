@@ -32,7 +32,7 @@ class TestPlanSources {
 
     @Test
     void aDataEntryReadUnderSeveralActionsIsReadUnderAny() {
-        // Seen in chat 211: organization.id a union of five actions' Data.
+        // organization.id a union of five actions' Data.
         assertThat(PlanSources.anyActionData("EventDetail/Authorise/" + ORG + " | EventDetail/Send/" + ORG
                                              + " | EventDetail/View/" + ORG))
                 .isEqualTo("EventDetail/*/" + ORG);
@@ -57,7 +57,7 @@ class TestPlanSources {
 
     @Test
     void aSendsRecipientsNeverFeedTheUserWhoActed() {
-        // Decided by the user (2026-12-05); seen in chat 211: user.name and user.domain fed from the Destination.
+        // user.name and user.domain fed from the Destination.
         final FieldPlan plan = ecs(PlannedField.of("user.name", "keyword", "EventSource/User/Id | "
                                                                            + "EventDetail/Send/Destination/User/Id"),
                 PlannedField.of("user.domain", "keyword", "EventDetail/Send/Source/User/Domain"),

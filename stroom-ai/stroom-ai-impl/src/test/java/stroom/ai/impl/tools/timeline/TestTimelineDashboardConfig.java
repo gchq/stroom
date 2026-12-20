@@ -132,8 +132,7 @@ class TestTimelineDashboardConfig {
 
     @Test
     void theLevelsHaveNoLevelInputTheirDetailFixedWhenBuiltAndNamedInTheChartsTitle() {
-        // Decided by the user 2026-11-30: the detail is chosen when the dashboard is built, its Data Connection
-        // holding only those levels.
+        // The detail is chosen when the dashboard is built, its Data Connection holding only those levels.
         final DashboardConfig config = TimelineDashboardConfig.build(DATA_CONNECTION, VISUALISATION,
                 levelsPlan(TimelineDataConnection.TASKS));
 
@@ -193,7 +192,7 @@ class TestTimelineDashboardConfig {
         final DashboardConfig config = build();
         final VisComponentSettings chart = (VisComponentSettings) component(config, "vis").getSettings();
 
-        // Chat 195: drawn from the filtered table, a click narrowed the chart's own data and its axis.
+        // Drawn from the filtered table, a click would narrow the chart's own data and its axis.
         assertThat(chart.getTableId()).isEqualTo(TimelineDashboardConfig.CHART_TABLE_ID);
         assertThat(chart.getVisualisation()).isEqualTo(VISUALISATION);
         assertThat(JsonUtil.readValue(chart.getJson(), Map.class)).isEqualTo(Map.ofEntries(Map.entry("start",
@@ -237,7 +236,7 @@ class TestTimelineDashboardConfig {
 
     @Test
     void theChartColoursAsManyAsTheChatsLegendShowsTheRestGreyAsOther() {
-        // Decided by the user 2026-11-30: the chat's By-action legend shows 8, the top values then Other.
+        // The chat's By-action legend shows 8, the top values then Other.
         final DashboardConfig config = TimelineDashboardConfig.build(DATA_CONNECTION, VISUALISATION,
                 levelsPlan(TimelineDataConnection.TASKS));
         final VisComponentSettings chart = (VisComponentSettings) component(config, "vis").getSettings();
@@ -249,7 +248,7 @@ class TestTimelineDashboardConfig {
 
     @Test
     void theLevelsDayLanesAreEachDrawnOverTheirOwnDayAsTheChatsChartDrawsThem() {
-        // Decided by the user 2026-11-30: drawn on the period's time, day lanes made a staircase across the days.
+        // Drawn on the period's time: day lanes would make a staircase across the days.
         assertThat(TimelineDashboardConfig.chartStyle(TimelineDashboardConfig.mappings(TimelineDataConnection.LEVELS,
                 null, false, true), "Day (Australia/Sydney)"))
                 .isEqualTo(Map.of("yAxisName", "Day (Australia/Sydney)", "timeOfDay", "true", "maxCategories", "8"));

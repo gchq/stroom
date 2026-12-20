@@ -60,9 +60,9 @@ import java.util.Optional;
 /// @param timelinePeriod `timeline_period` and `timeline_period_key`: the kind of period a `period_start` or
 ///                       `period_end` role starts or ends, and the key its ends are paired by where not the kind's
 ///                       default ([TimelinePeriod]); null for any other role.
-/// @param keptAsData     `kept_as_data`: the fields its records keep as Data, each with why (decision 6, 2026-12-01:
-///                       the agent accounts for each Data field, placed or kept as Data with a reason, a first-class
-///                       answer); empty when none are given.
+/// @param keptAsData     `kept_as_data`: the fields its records keep as Data, each with why (the agent accounts for
+///                       each Data field, placed or kept as Data with a reason, a first-class answer); empty when none
+///                       are given.
 public record EventType(String typeId,
                         String title,
                         String description,
@@ -91,13 +91,13 @@ public record EventType(String typeId,
     public static final String AGENT_KNOWLEDGE = "agent_knowledge";
     /// From the vendor's documentation.
     public static final String DOCUMENTATION = "documentation";
-    /// Named by the user in the chat (decided by the user, 2026-12-09): like a documented one, searched for in the
-    /// whole feed when the sample has no record of it ([#searchedFor]). Needs no documentation kept.
+    /// Named by the user in the chat: like a documented one, searched for in the whole feed when the sample has no
+    /// record of it ([#searchedFor]). Needs no documentation kept.
     public static final String USER_NAMED = "user_named";
     /// The user's: confirmed (or amended, or dropped) in the user's form.
     public static final String USER_CONFIRMED = "user_confirmed";
-    /// Read back from the XSLT of an existing pipeline a build started from (2026-11-24): its TypeId kept as that
-    /// pipeline writes it, Verb-Object or not, so the new version's Events keep it.
+    /// Read back from the XSLT of an existing pipeline a build started from: its TypeId kept as that pipeline writes
+    /// it, Verb-Object or not, so the new version's Events keep it.
     public static final String EXISTING_PIPELINE = "existing_pipeline";
     /// The key of where an event type comes from.
     public static final String BASIS = "basis";
@@ -210,9 +210,8 @@ public record EventType(String typeId,
                 : null;
     }
 
-    // Its confidence: high where none is given with no doubt, medium where a doubt is given with none (decided by the
-    // user 2026-12-07; seen in chats 214 and 216: a confidence never given read as medium, every plain one-to-one
-    // event type then shown to the user as doubtful).
+    // Its confidence: high where none is given with no doubt, medium where a doubt is given with none (otherwise a
+    // confidence never given reads as medium, and every plain one-to-one event type is shown to the user as doubtful).
     private static String confidence(final ModelReader.Fields fields) {
         final String doubt = fields.optionalString("doubt");
         return fields.literal("confidence", doubt == null || doubt.isBlank()
@@ -275,8 +274,8 @@ public record EventType(String typeId,
     }
 
     // Where it comes from, one of the bases, agent_knowledge when not given; any other value refused plainly with the
-    // five and what each is for (chat 211: a basis written as a note, "Exchange Online audit records with Operation
-    // Send", was refused with "Input should be 'draft', 'agent_knowledge', ...", and the agent needed two rounds).
+    // five and what each is for (a basis written as a note, "Exchange Online audit records with Operation Send",
+    // refused with only "Input should be 'draft', 'agent_knowledge', ...", would take the agent two rounds).
     private static String basis(final ModelReader reader, final ModelReader.Fields fields) {
         if (!fields.input().containsKey(BASIS)) {
             return AGENT_KNOWLEDGE;
@@ -401,7 +400,7 @@ public record EventType(String typeId,
     }
 
     /// @return It read back from an existing pipeline a build starts from, proposed for the user to confirm as any
-    /// proposal is, its TypeId kept as the pipeline writes it (decided by the user, 2026-11-24).
+    /// proposal is, its TypeId kept as the pipeline writes it.
     public EventType readBack() {
         return copy()
                 .basis(EXISTING_PIPELINE)

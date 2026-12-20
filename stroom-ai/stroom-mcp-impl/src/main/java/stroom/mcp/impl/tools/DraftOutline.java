@@ -42,9 +42,9 @@ import java.util.Optional;
 import java.util.Set;
 
 /// A draft too large for a client to take whole: saved to the workspace, its result giving the mapping's outline.
-/// Seen in eval cases 35, 36 and 56 on Haiku over Claude Code: drafts of 74,000 to 168,000 characters, past the
-/// client's limit, so the agent never saw the draft (nor its hint that the server keeps it) and wrote a mapping of
-/// its own, losing every event type's Description and the vendor's code.
+/// Drafts of 74,000 to 168,000 characters are past a client's limit, so the agent would never see the draft (nor its
+/// hint that the server keeps it) and would write a mapping of its own, losing every event type's Description and the
+/// vendor's code.
 final class DraftOutline {
 
     /// The folder a draft too large to give whole is saved in.
@@ -67,7 +67,7 @@ final class DraftOutline {
     private static final int PLACEMENT_RULES_SHOWN = 10;
     private static final int PLACEMENT_DATA_SHOWN = 50;
     // The sample parts' stream meta headers the EventSource step lists for the agent to match: never cut, as the
-    // agent acts on every one (seen in chat 236: cut to 3 of 7, the 4 others were never matched nor asked).
+    // agent acts on every one (cut to 3 of 7, the 4 others would never be matched nor asked).
     private static final String META_HEADERS = "meta_headers";
     // The most values of a header of very many listed once the result is still too large: its commonest.
     private static final int META_HEADER_VALUES_SHOWN = 10;
@@ -152,8 +152,8 @@ final class DraftOutline {
                            + ToolText.str(result.getOrDefault("hint", "")));
         result.put(OUTLINE, outline(mapping, true, catalogue));
         if (length(result) > limit) {
-            // Still too large (seen in eval case 68, 300 event types: 58,000 characters outlined, the source
-            // notes, the notes and data_placement each some 15,000 listing every event type): the rest outlined.
+            // Still too large (300 event types can be 58,000 characters outlined, the source notes, the notes and
+            // data_placement each some 15,000 listing every event type): the rest outlined.
             final boolean outlined = LargeResults.of(DraftTranslationMappingTool.NAME, build)
                     .keep(SAVED, OUTLINE, "schema_version", "schema_version_settled", "splitter", "read_with",
                             "format", "records", "source_notes.fields", "source_notes.unread_fields",
@@ -182,9 +182,9 @@ final class DraftOutline {
         return true;
     }
 
-    // The rules' fill never makes a draft that fits without it outlined (seen in the e2e tests, 2026-12-12: a draft
-    // of 15 kinds put past the limit by its rule_fill alone, its mapping then outlined): its examples dropped first,
-    // then its last rules counted, then the fill dropped, until the result fits or the fill is gone.
+    // The rules' fill never makes a draft that fits without it outlined (a draft of 15 kinds can be put past the limit
+    // by its rule_fill alone, its mapping then outlined): its examples dropped first, then its last rules counted,
+    // then the fill dropped, until the result fits or the fill is gone.
     private static void fitRuleFill(final Map<String, Object> result, final int limit) {
         if (!(result.get(RuleFill.KEY) instanceof final List<?> given) || length(result) <= limit) {
             return;
@@ -308,8 +308,8 @@ final class DraftOutline {
         return outlined;
     }
 
-    // data_placement with each entry's long lists cut (decided by the user, 2026-12-14): its first rules and Data
-    // fields, the rest counted; every one in the saved result.
+    // data_placement with each entry's long lists cut: its first rules and Data fields, the rest counted; every one
+    // in the saved result.
     private static Object placementCut(final Object value) {
         final Map<String, Object> placement = JsonValues.map(value);
         if (placement == null || !(placement.get(DataPlacements.RULES) instanceof List<?>)) {
@@ -372,8 +372,7 @@ final class DraftOutline {
                 .findFirst()
                 .map(DraftOutline::sourceWords)
                 .orElse(null);
-        // Each event type by the name event_types= takes, its rules and Data counted (decided by the user
-        // 2026-12-15).
+        // Each event type by the name event_types= takes, its rules and Data counted.
         outline.put(DraftPages.ARG, DraftPages.listing(mapping));
         final List<Map<String, Object>> rules = new ArrayList<>();
         for (final Map<String, Object> rule : JsonValues.maps(mapping.get(EVENTS))) {

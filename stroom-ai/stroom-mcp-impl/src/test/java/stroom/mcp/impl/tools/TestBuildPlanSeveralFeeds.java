@@ -28,9 +28,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The plan for a build of two or more feeds of one source on data already in Stroom (decided by the user,
-/// 2026-11-25): every feed is surveyed, and covered, before the build goes on; `next` names them in turn. Before,
-/// the plan surveyed only the first feed and any one survey passed.
+/// The plan for a build of two or more feeds of one source on data already in Stroom: every feed is surveyed, and
+/// covered, before the build goes on, not only the first, and not once any one survey passes; `next` names them in
+/// turn.
 class TestBuildPlanSeveralFeeds {
 
     private final FakeBuildFacts facts = new FakeBuildFacts();

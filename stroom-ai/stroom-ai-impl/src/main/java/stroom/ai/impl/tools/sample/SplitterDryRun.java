@@ -60,13 +60,13 @@ public final class SplitterDryRun {
     public static final String CRI_JOIN = "replace(data[@name='message']/@value, '\\n\\S+ (stdout|stderr) [PF] ', '')";
     /// The rest of a record's line, to its end, as a generated regex reads it: `[^\n]`, not `.`, which Java's regexes
     /// (and so Stroom's Data Splitter) stop at `\r`, `\u0085`, `\u2028` and `\u2029` too, where Stroom splits
-    /// records only at `\n` (seen: Azure audit JSON lines whose string values held `\u2028` failed in Stroom with
-    /// "unmatched content").
+    /// records only at `\n` (Azure audit JSON lines whose string values hold `\u2028` would otherwise fail in
+    /// Stroom with "unmatched content").
     public static final String REST_OF_LINE = "([^\\n]*)$";
     /// The RFC 5424 syslog header's regex; the body is the group named message. Its structured data is every
     /// element, each read to its own closing bracket: a `]` escaped (`\]`) or in quotes inside a value doesn't end it
-    /// (seen in testing: `event="User [alice\] ..."`, the element read only to the escaped bracket
-    /// and the rest taken for the message).
+    /// (otherwise `event="User [alice\] ..."` has the element read only to the escaped bracket and the rest taken
+    /// for the message).
     public static final String SYSLOG_5424 = "^(?:<(\\d+)>)?1 (\\S+) (\\S+) (\\S+) (\\S+) (\\S+) ("
                                              + SyslogHeaders.STRUCTURED_DATA + ") ?" + REST_OF_LINE;
     /// The names of [#SYSLOG_5424]'s groups.
@@ -86,7 +86,8 @@ public final class SplitterDryRun {
     public static final List<String> CEF_NAMES = List.of("cef_version", "cef_vendor", "cef_product",
             "cef_device_version", "cef_signature_id", "cef_name", "cef_severity");
     /// One pair of a CEF extension: its value may hold spaces, and runs to the next ` key=` (an = inside one is
-    /// escaped \=, so a key holds no backslash: seen, `msg=policy matched a\=b` cut at `a\=` as if it were a key).
+    /// escaped \=, so a key holds no backslash; otherwise `msg=policy matched a\=b` is cut at `a\=` as if it were a
+    /// key).
     /// Its value: runs of anything but white space or a backslash, joined by an escaped character or by white space
     /// that no ` key=` and no end follows, each run taken whole (possessive) so a long value doesn't recurse (see
     /// [ToolText#escapedRun(String)]).
@@ -98,9 +99,9 @@ public final class SplitterDryRun {
                     List.of("pri", "time", "host", "app", "pid", "msgid", "structured")),
             Map.entry("^(?:<(\\d+)>)?([A-Z][a-z]{2} [ \\d]\\d \\d{2}:\\d{2}:\\d{2}) (\\S+)\\s*$",
                     List.of("pri", "time", "host")),
-            // rsyslog's RFC 3339 header (its high-precision file format): an ISO time, the host, then any tag. Seen in
-            // testing: a relay's CEF lines read with the whole header as one field, so the draft found no time (and
-            // asked the user what time to give events that had one) and no host.
+            // rsyslog's RFC 3339 header (its high-precision file format): an ISO time, the host, then any tag. Without
+            // it a relay's CEF lines are read with the whole header as one field, so the draft finds no time (and asks
+            // the user what time to give events that have one) and no host.
             Map.entry("^(?:<(\\d+)>)?(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})) "
                       + "(\\S+)(?: ([^:\\[\\s]+)(?:\\[(\\d+)\\])?:)?\\s*$",
                     List.of("pri", "time", "host", "app", "pid")),
@@ -116,7 +117,7 @@ public final class SplitterDryRun {
         }
     };
     /// A record that is a block of lines ended by a blank line (one of white space only, or the end): its lines
-    /// without the blank ones before it. Seen in the Stroom docs' multi-line example: a query and its results.
+    /// without the blank ones before it. As in the Stroom docs' multi-line example: a query and its results.
     public static final String BLANK_LINE_RECORD = "\\s*((?:[^\\n]*\\S[^\\n]*(?:\\n|$))+)";
 
     private static final Pattern BLANK_LINE_RECORDS = Pattern.compile(BLANK_LINE_RECORD);
@@ -127,8 +128,8 @@ public final class SplitterDryRun {
     private static final String SECTION_FIELD = "text";
     // Words before a record's first pair (group 1), and the rest from that pair (group 2); the most taken as fields.
     private static final Pattern PREFIX_WORDS = Pattern.compile("((?:[^\\s=\"]+\\s+)+?)([^\\s=\"]+=.*)");
-    // Seen in testing: a mail gateway's `msw 2026-11-09 00:01:23.240795 [1080890] [required] [SEGTrap]` before its
-    // pairs, six words, kept as one words field, so its kind of event ([SEGTrap]) was in no field of its own.
+    // Enough for a mail gateway's `msw 2026-11-09 00:01:23.240795 [1080890] [required] [SEGTrap]` before its pairs,
+    // six words, which kept as one words field would leave its kind of event ([SEGTrap]) in no field of its own.
     private static final int MOST_PREFIX_WORDS = 8;
     // A prefix word in brackets, read without them.
     private static final Pattern IN_BRACKETS = Pattern.compile("\\[[^\\]\\s]*\\]");
@@ -172,10 +173,9 @@ public final class SplitterDryRun {
         return ToolText.strip(ToolText.rstrip(ToolText.strip(directive), ":"));
     }
 
-    /// The regex for a record of named columns (no header line): one group per column, quoted or not. A quoted
-    /// cell's group is its text without the quotes, a doubled quote inside kept doubled (as Data Splitter's
-    /// containers leave it). Seen: a value written as $1$2 from two groups, which Stroom refuses when one took no
-    /// part.
+    /// The regex for a record of named columns (no header line): one group per column, quoted or not. A quoted cell's
+    /// group is its text without the quotes, a doubled quote inside kept doubled (as Data Splitter's containers leave
+    /// it), not a value written as $1$2 from two groups, which Stroom refuses when one took no part.
     ///
     /// @param spec A delimited spec with column names.
     /// @return The regex.
@@ -191,7 +191,7 @@ public final class SplitterDryRun {
         if (spec.quote() != null) {
             // A quoted cell's text: runs of other characters between doubled quotes, each run taken whole. Read as a
             // repeat of "a character or a doubled quote", each character took a level of Java's stack, which
-            // overflowed at a cell of 2 KB (the regex audit of 2026-12-08), failing the stream in processing.
+            // overflowed at a cell of 2 KB, failing the stream in processing.
             final String q = ToolText.escape(spec.quote());
             cell = q + "?((?<=" + q + ")[^" + q + "]*+(?:" + q + q + "[^" + q + "]*+)*+(?=" + q + ")|(?<!" + q + ")[^"
                    + d + q + "]*)" + q + "?";
@@ -227,7 +227,7 @@ public final class SplitterDryRun {
     // An unquoted value: to the next delimiter, and with white space the delimiter, past it where the value ends in
     // a list's , or ; and what follows isn't a key (`rcpt=a@example.com; b@example.com subject=...`): a list of
     // values written with spaces, its items read whole rather than as words that aren't pairs. Possessive: an item
-    // is read once, however long the list (seen in testing: some 300 recipients).
+    // is read once, however long the list (some 300 recipients, say).
     private static String unquotedValue(final String delimiter, final String notIn, final String separator) {
         if (!WHITE_SPACE.equals(delimiter)) {
             return "[^" + notIn + "]*";
@@ -236,10 +236,10 @@ public final class SplitterDryRun {
                + notIn + "]))*+[^" + notIn + "]*+";
     }
 
-    // White space a key=value pair may have between its separator and a quote (`msg = "x"`, `msg = 'x'`, decided
-    // by the user 2026-12-08): spaces and tabs, which Data Splitter trims from a value anyway, but not the
-    // delimiter's own (a tab between tab-delimited pairs, `a=<tab>b=2`, is an empty a), and none where the delimiter
-    // is white space. Taken whole: a quote or the value follows, neither a space.
+    // White space a key=value pair may have between its separator and a quote (`msg = "x"`, `msg = 'x'`): spaces and
+    // tabs, which Data Splitter trims from a value anyway, but not the delimiter's own (a tab between tab-delimited
+    // pairs, `a=<tab>b=2`, is an empty a), and none where the delimiter is white space. Taken whole: a quote or the
+    // value follows, neither a space.
     private static String padBeforeQuote(final SplitterSpec spec) {
         if (TAB.equals(spec.delimiter())) {
             return " *+";
@@ -303,12 +303,11 @@ public final class SplitterDryRun {
                 : "(?:" + delimiter(spec) + "|\\s+)+";
     }
 
-    // With a spaced delimiter, a run of white space and delimiters (the repeat given of the delimiters, `*+` or
-    // `++`), taken whole (possessive): written as a repeat of "white space or the delimiter", a run of white space
-    // was split in every possible way, exponential in its length (the regex audit of 2026-12-08: an aligned
-    // `Name      = x` took 5.9 s a line in Data Splitter, which has no time limit). Taken whole, a run gives
-    // nothing back, which nothing after it wants: a key, a word or the end, none starting with white space or the
-    // delimiter.
+    // With a spaced delimiter, a run of white space and delimiters (the repeat given of the delimiters, `*+` or `++`),
+    // taken whole (possessive): written as a repeat of "white space or the delimiter", a run of white space was split
+    // in every possible way, exponential in its length (an aligned `Name      = x` took 5.9 s a line in Data Splitter,
+    // which has no time limit). Taken whole, a run gives nothing back, which nothing after it wants: a key, a word or
+    // the end, none starting with white space or the delimiter.
     private static String spacedRun(final SplitterSpec spec, final String repeat) {
         return "\\s*+(?:" + delimiterIn(spec) + "\\s*+)" + repeat;
     }
@@ -336,10 +335,10 @@ public final class SplitterDryRun {
             return "[^" + ToolText.escape(spec.pairSeparator()) + delimiterIn(spec) + "]+";
         }
         final String after = ToolText.escape(ToolText.strip(spec.delimiter())) + "\\s{0,9}";
-        // A line's first key holds spaces as later keys do (`Host Name=gw01, User Id=alice`, decided by the user
-        // 2026-12-13), each of its words starting with a letter or `_` (so a line of words and numbers before its
-        // pairs, Cisco ISE's, is no key). A key after words one word, then any spaces before the separator
-        // (`Device IP Address = x`), taken whole: the separator follows them, never a space.
+        // A line's first key holds spaces as later keys do (`Host Name=gw01, User Id=alice`), each of its words
+        // starting with a letter or `_` (so a line of words and numbers before its pairs, Cisco ISE's, is no key). A
+        // key after words one word, then any spaces before the separator (`Device IP Address = x`), taken whole: the
+        // separator follows them, never a space.
         return "(?:(?<=" + after + ")\\w[\\w .-]*|^[\\p{L}_][\\w.-]*(?: ++[\\p{L}_][\\w.-]*)*" + SPACES
                + "|(?<!" + after + ")\\w[\\w.-]*" + SPACES + ")";
     }
@@ -461,10 +460,10 @@ public final class SplitterDryRun {
     }
 
     /// Splits a line at a delimiter, leaving it inside quotes alone, as Stroom's Data Splitter `split` with the quote
-    /// as its container reads it: a doubled quote inside a quoted value stays doubled (seen in Stroom: `"Said
+    /// as its container reads it: a doubled quote inside a quoted value stays doubled (as in Stroom: `"Said
     /// ""bye"""` is `Said ""bye""`), and only a cell's first and last quote are taken off, so a quote inside an
     /// unquoted cell is kept (`say "hi"` is `say "hi`, its closing quote taken as the cell's), and an unclosed quote
-    /// runs to the line's end, delimiters and all (found in the audit of 2026-11-26: the tools dropped every quote).
+    /// runs to the line's end, delimiters and all (otherwise every quote is dropped).
     ///
     /// @param line      The line.
     /// @param delimiter The delimiter.
@@ -666,7 +665,7 @@ public final class SplitterDryRun {
             for (int n = 1; n <= applied.names().size(); n++) {
                 final String name = applied.names().get(n - 1);
                 if (!name.isEmpty() && n <= m.groupCount()) {
-                    // Trimmed, as Stroom trims a data element's value (seen: a message's trailing spaces).
+                    // Trimmed, as Stroom trims a data element's value (a message's trailing spaces, say).
                     fields.put(name, m.group(n) == null
                             ? ""
                             : asWritten(m.group(n)));
@@ -679,7 +678,7 @@ public final class SplitterDryRun {
             }
         } else if (applied.headerLine() || applied.positional()) {
             // As Stroom's split gives a cell ($1, or $2 with escapes): without the white space round it, quoted or
-            // not; a cell past the heading, or every cell of a positional spec, is written with no name (seen in
+            // not; a cell past the heading, or every cell of a positional spec, is written with no name (as in
             // Stroom), kept by its place among the record's data elements (PositionalColumns).
             final List<String> cells = splitQuoted(text, applied.delimiter(), applied.quote(), applied.escape());
             fields = new LinkedHashMap<>();
@@ -719,8 +718,8 @@ public final class SplitterDryRun {
             final Map<String, String> inner = applyRecord(applied.body(), bodyText, null, before + fields.size());
             if ((inner == null || inner.isEmpty()) && bodyText != null && !ToolText.isBlank(bodyText)) {
                 // Stroom reports a body its expressions don't match ("Expressions failed to match all of the
-                // content"): so does the dry run, rather than keeping the record without the body's fields (seen: a
-                // Palo Alto body short of a column, fine here and refused in Stroom).
+                // content"): so does the dry run, rather than keeping the record without the body's fields (a
+                // Palo Alto body short of a column would otherwise be fine here and refused in Stroom).
                 return null;
             }
             if (inner != null && !inner.isEmpty()) {
@@ -753,7 +752,7 @@ public final class SplitterDryRun {
             return null;
         }
         final Map<String, String> out = new LinkedHashMap<>(fields);
-        // Trimmed as Stroom trims a data element's value (seen: a cut stack trace's first frame without its tab); a
+        // Trimmed as Stroom trims a data element's value (a cut stack trace's first frame without its tab, say); a
         // record of one line has an empty one, as the converter's optional group writes it.
         out.put(SplitterSpec.CONTINUATION, newline < 0
                 ? ""
@@ -894,7 +893,7 @@ public final class SplitterDryRun {
         final String rest = text.substring(at);
         if (!ToolText.isBlank(rest) && !(spacedDelimiter(spec)
                                         && Pattern.compile(trailingDelimiter(spec)).matcher(rest).lookingAt())) {
-            // Stroom reports the rest as content its expressions failed to match (seen: a value holding a space
+            // Stroom reports the rest as content its expressions failed to match (a value holding a space
             // unquoted, `zones=Zone 1`, the record kept with zones=Zone and the error raised).
             return Map.of();
         }
@@ -917,7 +916,7 @@ public final class SplitterDryRun {
 
     // A key=value data element written, the record's written-th: its name and value as Stroom writes them, the
     // first of a name kept; a name of white space alone is none, so the data element is kept by its place, as Stroom
-    // writes a data element with no name (decided by the user 2026-12-08).
+    // writes a data element with no name.
     private static void putWritten(final Map<String, String> fields,
                                    final int[] written,
                                    final String name,
@@ -1025,8 +1024,8 @@ public final class SplitterDryRun {
     }
 
     /// Headerless columns: named, a data element each, up to the most children the Data Splitter schema allows in an
-    /// element; past it (decided by the user 2026-12-02), written unnamed by position, the translation mapping's
-    /// columns naming them. Named ones read by name in stepping and keep every converter that fits as it was.
+    /// element; past it, written unnamed by position, the translation mapping's columns naming them. Named ones read by
+    /// name in stepping and keep every converter that fits as it was.
     ///
     /// @param builder A delimited spec's builder.
     /// @param columns The columns' names (`col1`...), one a column.
@@ -1065,7 +1064,7 @@ public final class SplitterDryRun {
         return wordsWhereNeeded(spec, records);
     }
 
-    // Records of the same few words before their pairs and nothing else (08's `2026-09-28T15:00:00Z fw01
+    // Records of the same few words before their pairs and nothing else (`2026-09-28T15:00:00Z fw01
     // action=allow ...`): the words fields of their own (a time named time, others prefix1, prefix2...), the pairs
     // read by the spec as the body; null unless every record is that.
     private static SplitterSpec withPrefix(final SplitterSpec spec, final List<String> records) {
@@ -1131,7 +1130,7 @@ public final class SplitterDryRun {
 
     /// Whether key=value text has values holding the delimiter unquoted (`zones=Zone 1, Zone 2 user=An end user`):
     /// some record's pairs, read as ending at the delimiter, leave text no pair matches, which Stroom reports and
-    /// loses (seen: the Stroom docs' reverse example), and every such record reads whole from the end. Text neither
+    /// loses (as in the Stroom docs' reverse example), and every such record reads whole from the end. Text neither
     /// reading parses (sudo's `alice : TTY=pts/0 ; ...`) keeps the plain reading.
     ///
     /// @param lines         The records.
@@ -1275,8 +1274,7 @@ public final class SplitterDryRun {
 
     /// Whether delimited lines hold a quoted cell: one that starts and ends with a double quote, between delimiters
     /// (or the line's ends). Quotes inside values that aren't quoted (`Report started - variant "DEFAULT"`) are no
-    /// sign of quoting: read with a quote character, such a value runs on and leaves content unmatched (seen
-    /// 2026-12-04).
+    /// sign of quoting: read with a quote character, such a value runs on and leaves content unmatched.
     ///
     /// @param lines     The lines.
     /// @param delimiter Their delimiter.
@@ -1419,8 +1417,8 @@ public final class SplitterDryRun {
     }
 
     // A body's words named as the syslog header's fields are (its own time, after the header's): named as the
-    // message's, as a field of the same name would read the header's (seen in testing: a mail gateway's
-    // `msw 2026-11-09 00:01:23.240795 ...` after the header's `Nov  9 00:02:23`).
+    // message's, as a field of the same name would read the header's (a mail gateway's
+    // `msw 2026-11-09 00:01:23.240795 ...` after the header's `Nov  9 00:02:23`, say).
     private static SplitterSpec withoutHeaderNames(final SplitterSpec body) {
         if (body == null || !"regex".equals(body.kind()) || body.names() == null) {
             return body;
@@ -1585,9 +1583,9 @@ public final class SplitterDryRun {
     private static SplitterSpec mixedSpec(final List<String> records, final boolean unrecognised) {
         final LineFormats.Classified classified = LineFormats.classify(records);
         final List<SplitterSpec> parts = new ArrayList<>();
-        // Every format the records hold has its part, those under the share that made the stream mixed too (seen: a
-        // twentieth of a stream in CEF, kept unparsed). A date header's part comes last, as it reads any line holding
-        // a date.
+        // Every format the records hold has its part, those under the share that made the stream mixed too (a twentieth
+        // of a stream in CEF would otherwise be kept unparsed). A date header's part comes last, as it reads any line
+        // holding a date.
         classified.byFormat().forEach((format, held) -> {
             final List<String> lines = LineFormats.firstLines(held);
             if (LineFormats.TIMESTAMPED_TEXT.equals(format)) {
@@ -1798,11 +1796,11 @@ public final class SplitterDryRun {
         return dryRun(spec, sample, MAX_RECORDS);
     }
 
-    /// What the generated splitter makes of every record of a sample, however many: for what is drafted or checked
-    /// from the sample's fields, where a field only a few records hold counts. Seen in the planted features e2e: a
-    /// sample of 9,000 lines read at 2,000 spread over it passed by the three records near its head holding a byte
-    /// count, so the draft wrote no rule reading it and processing logged it as read by no rule. The sample itself is
-    /// already bounded (ai.sampling.maxCharsPerStream), and JSON and XML samples are read whole the same way.
+    /// What the generated splitter makes of every record of a sample, however many: for what is drafted or checked from
+    /// the sample's fields, where a field only a few records hold counts. Otherwise a sample of 9,000 lines read at
+    /// 2,000 spread over it can pass by the three records near its head holding a byte count, so the draft writes no
+    /// rule reading it and processing logs it as read by no rule. The sample itself is already bounded
+    /// (ai.sampling.maxCharsPerStream), and JSON and XML samples are read whole the same way.
     ///
     /// @param spec   The spec.
     /// @param sample The sample.
@@ -1812,9 +1810,9 @@ public final class SplitterDryRun {
         return dryRun(spec, sample, Integer.MAX_VALUE);
     }
 
-    /// What the generated splitter makes of a sample. A longer sample is read at lines spread over it: seen in an
-    /// eval case (a day's CEF file), the first 200 lines held only two kinds of event, and a mapping's field from a
-    /// later kind was refused as in none of the sample's records.
+    /// What the generated splitter makes of a sample. A longer sample is read at lines spread over it: in a
+    /// day's CEF file, say, the first 200 lines may hold only two kinds of event, and a mapping's field from a later
+    /// kind would be refused as in none of the sample's records.
     ///
     /// @param spec       The spec.
     /// @param sample     The sample.
@@ -1848,8 +1846,8 @@ public final class SplitterDryRun {
             }
         }
         // The text as the pipeline's readers give it: each field separator its sentinel (create_pipeline refuses a
-        // pipeline without them), not taken out by Stroom's parser. Seen in eval case 147: a saved converter read
-        // NUL-separated lines run together, every record one unparsed line.
+        // pipeline without them), not taken out by Stroom's parser. Otherwise a saved converter reads NUL-separated
+        // lines run together, every record one unparsed line.
         final StroomSplitterRun.Result result = StroomSplitterRun.run(converter,
                 StroomInput.separators(List.of(sample)).applyTo(sample));
         final List<Map<String, String>> all = result.records();
@@ -1897,11 +1895,11 @@ public final class SplitterDryRun {
     }
 
     // A record of a saved converter's run, each name it gives more than once named as the sample's heading names it
-    // there (decided by the user 2026-12-13): Stroom trims a heading's names, so ` Host Name ` and `Host Name` are
-    // two data elements both named `Host Name`, the second's value lost to the record. Where the heading gives as
-    // many columns Stroom writes so as the record gives values, and names them apart (FieldNames#names), each value
-    // is read under its column's name, in the heading's order, as a spec's dry run reads them, and the name is no
-    // longer a repeat; else the record is as Stroom's run gave it, the values kept in the repeats.
+    // there: Stroom trims a heading's names, so ` Host Name ` and `Host Name` are two data elements both named
+    // `Host Name`, the second's value lost to the record. Where the heading gives as many columns Stroom writes so as
+    // the record gives values, and names them apart (FieldNames#names), each value is read under its column's name, in
+    // the heading's order, as a spec's dry run reads them, and the name is no longer a repeat; else the record is as
+    // Stroom's run gave it, the values kept in the repeats.
     private static Map<String, String> byHeading(final Map<String, String> record,
                                                  final Map<String, List<String>> repeated,
                                                  final List<String> heading) {

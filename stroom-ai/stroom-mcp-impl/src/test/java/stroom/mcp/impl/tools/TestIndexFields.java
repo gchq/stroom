@@ -59,8 +59,7 @@ class TestIndexFields {
 
     @Test
     void fieldsAPipelineWritesThatTheIndexLacksAreLookedForAgainThenNamed() {
-        // Asked for by the user: an error to put to them (reindex, or check again), not a doc that leaves the field
-        // out.
+        // An error to put to the user (reindex, or check again), not a doc that leaves the field out.
         final Iterator<List<QueryField>> looks = List.of(
                 List.of(QueryField.createKeyword("user.name")),
                 List.of(QueryField.createKeyword("user.name")),

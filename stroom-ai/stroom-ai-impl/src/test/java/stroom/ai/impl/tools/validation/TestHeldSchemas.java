@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
-/// The schemas a Stroom holds, and a schema location naming a system id it doesn't hold. Seen on Stroom 7.13:
+/// The schemas a Stroom holds, and a schema location naming a system id it doesn't hold. On Stroom 7.13,
 /// file:///event-logging-v4.1.0.xsd (three slashes) was not refused as unknown; the schema filter validated against
 /// event-logging 3.2.3's schema instead, refusing Version 4.1.0, and the error hid the cause.
 class TestHeldSchemas {
@@ -213,9 +213,9 @@ class TestHeldSchemas {
 
     @Test
     void theDeclaredSystemIdEndsAtItsQuoteWhateverTheEventsHold() {
-        // Found testing awkward values (2026-11-18): Events written with no white space (as Stroom writes them),
-        // whose first Description held compact JSON, were read as declaring the system id up to a quote in the
-        // JSON, and check_events refused them: "Stroom has no XML schema 'file://event-logging-v4.1.0.xsd"><Event>...".
+        // Events written with no white space (as Stroom writes them), whose first Description held compact JSON, were
+        // read as declaring the system id up to a quote in the JSON, and check_events refused them: "Stroom has no XML
+        // schema 'file://event-logging-v4.1.0.xsd"><Event>...".
         final String xml = "<?xml version=\"1.1\"?><Events xmlns=\"event-logging:3\" Version=\"4.1.0\" "
                            + "xsi:schemaLocation=\"event-logging:3 file://event-logging-v4.1.0.xsd\"><Event>"
                            + "<EventDetail><Description>"
@@ -244,8 +244,8 @@ class TestHeldSchemas {
 
     @Test
     void testEveryDocumentOfASystemIdIsHeldAndEachIsReadByItsUuid() {
-        // Seen in testing: event-logging 4.1.0 imported twice, with different UUIDs; only the first listed was
-        // kept, and the agent never asked which to use.
+        // Event-logging 4.1.0 imported twice, with different UUIDs: only the first listed was kept, and the agent never
+        // asked which to use.
         final String systemId = "file://event-logging-v4.1.0.xsd";
         final String copy = HeldSchemasWorld.XSD_4_1_0 + "<!-- edited copy -->";
         final HeldSchemas schemas = new HeldSchemasWorld()

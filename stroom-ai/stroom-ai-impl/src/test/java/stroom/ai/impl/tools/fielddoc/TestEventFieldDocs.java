@@ -113,7 +113,7 @@ class TestEventFieldDocs {
 
     @Test
     void anXsltEditedByHandIsDocumentedAsItRunsByTheRulesOfTheMappingsXslt() {
-        // Seen: a hand edit documented from what the mapping generates. The XSLT as it runs gives the values; the
+        // Not a hand edit documented from what the mapping generates. The XSLT as it runs gives the values; the
         // mapping's marked XSLT, stepped over the same records, says which rule wrote each event.
         final TranslationMapping m = golden("sampled-mapping.json");
         final String marked = XsltGenerator.generate(m, SCHEMA, "4.1.0", true).xslt();
@@ -175,7 +175,7 @@ class TestEventFieldDocs {
         assertThat(EventFieldDocs.fieldMappingMarkdown(m, SCHEMA, withForeign, FieldDocs.BY_EVENT_TYPE, null))
                 .contains("1 of the sample's 3 events were not written by a rule of this mapping");
 
-        // By event type (the default, asked for by the user): the common fields in one table, then a section per
+        // By event type (the default): the common fields in one table, then a section per
         // event type with a table of its own fields.
         final String[] byType = EventFieldDocs.fieldMappingMarkdown(m, SCHEMA, events, FieldDocs.BY_EVENT_TYPE, null)
                 .split("### Event types");
@@ -186,7 +186,7 @@ class TestEventFieldDocs {
                                     + "`Acme VPN` |", "| `EventSource/User/Id` | An identifier for the user.");
         // Written by one event type only (logoff's IP), or differently by each: the event type's own.
         assertThat(common).doesNotContain("EventSource/Client/IPAddress", "EventDetail");
-        // logon and logoff write roughly the same fields: one section, both named (asked for by the user).
+        // logon and logoff write roughly the same fields: one section, both named.
         final String both = types.split("#### Logon\n")[1].split("####")[0];
         final String other = types.split("#### other")[1].split("####")[0];
         assertThat(both).contains("When `action` = login (rule logon): 1 of the sample's 2 events. When `action` = "
@@ -205,9 +205,9 @@ class TestEventFieldDocs {
 
     @Test
     void dataInADataParentIsDocumentedUnderItWithItsValues() {
-        // Seen: TWITTER's mention and link rows written as Data[@Name='mention'] under Document, not under the
-        // mentions and links Data they're in, with no sample values, and the events holding them not counted as
-        // their rule's.
+        // Otherwise a TWITTER feed's mention and link rows are written as Data[@Name='mention'] under Document, not
+        // under the mentions and links Data they're in, with no sample values, and the events holding them not
+        // counted as their rule's.
         final TranslationMapping m = FieldDocFixtures.mapping(Map.of("events", FieldDocFixtures.json("""
                 [{"name": "logon", "fields": [
                    {"path": "EventDetail/TypeId", "value": "Logon"},
@@ -253,8 +253,8 @@ class TestEventFieldDocs {
 
     @Test
     void theExtractionsAreLeftToTheXslt() {
-        // Asked for by the user, the documentation doesn't list them: a long list of regexes is more than
-        // documentation needs, and the XSLT holds them. The fields they give are still named where they are read.
+        // The documentation doesn't list them: a long list of regexes is more than documentation needs, and the
+        // XSLT holds them. The fields they give are still named where they are read.
         final String text = EventFieldDocs.fieldMappingMarkdown(golden("extract-mapping.json"), SCHEMA);
         assertThat(text).startsWith("### Common fields")
                 .doesNotContain("Extracted fields", "parsed from")
@@ -271,9 +271,8 @@ class TestEventFieldDocs {
 
     @Test
     void allowUnknownOnARuleThatWritesAnActionElementMeansNothing() {
-        // Seen: a rule moved from Unknown to Alert kept its allow_unknown; the user was
-        // asked to keep it Unknown ("none of the 20 records"), and the documentation listed it under Kept as
-        // Unknown.
+        // A rule moved from Unknown to Alert may keep its allow_unknown; the user isn't then asked to keep it
+        // Unknown ("none of the 20 records"), nor the documentation list it under Kept as Unknown.
         final TranslationMapping mapping = TranslationMapping.fromJson(FieldDocFixtures.json("""
                 {"input": "data_splitter", "common": [
                  {"path": "EventTime/TimeCreated", "field": "timestamp"},
@@ -292,7 +291,7 @@ class TestEventFieldDocs {
         String kept = EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA).split("### Kept as Unknown", 2)[1]
                 .split("###", 2)[0];
         assertThat(kept).contains("`other`").doesNotContain("system_alert");
-        // A catch-all the sample never reaches is said to be one, not a decision about the sample (seen: read
+        // A catch-all the sample never reaches is said to be one, not a decision about the sample (read
         // beside "0 of 1000" in the event types).
         final List<XmlElement> events = XmlParser.parse("<Events xmlns=\"event-logging:3\"><Event><EventDetail>"
                                                         + "<TypeId>START</TypeId><Alert><Type>Other</Type></Alert>"
@@ -306,7 +305,7 @@ class TestEventFieldDocs {
 
     @Test
     void aKeptUnknownReasonEndsItsSentence() {
-        // Seen in chat 182: "the catch-all confirmed with the catalogue None of the 84 sampled records reach it".
+        // Otherwise: "the catch-all confirmed with the catalogue None of the 84 sampled records reach it".
         assertThat(EventFieldDocs.sentence("the catch-all confirmed with the catalogue"))
                 .isEqualTo("the catch-all confirmed with the catalogue.");
         assertThat(EventFieldDocs.sentence(" Not an action. ")).isEqualTo("Not an action.");
@@ -316,8 +315,8 @@ class TestEventFieldDocs {
 
     @Test
     void aCatchAllNoSampleRecordReachesIsSummarisedAndItsFieldsAreNotAsked() {
-        // Seen in chat 182: a 74-row table of "(no sample record reaches this rule)" for the catch-all, and three
-        // of five rounds of field descriptions spent on fields only it writes.
+        // Otherwise a 74-row table of "(no sample record reaches this rule)" for the catch-all, and most rounds of
+        // field descriptions spent on fields only it writes.
         final TranslationMapping mapping = catchAllMapping();
         final List<XmlElement> events = XmlParser.parse("<Events xmlns=\"event-logging:3\"><Event><?"
                                                         + XsltGenerator.RULE_INSTRUCTION + " login?><EventDetail>"
@@ -327,7 +326,7 @@ class TestEventFieldDocs {
         final Descriptions asking = Descriptions.asking(true);
         final String text = EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, events, FieldDocs.BY_EVENT_TYPE,
                 asking);
-        // Every build's documentation had a section for it (seen in chat 204); one sentence says the same.
+        // Not a section for it in every build's documentation; one sentence says the same.
         final String types = text.split("### Event types", 2)[1];
         assertThat(types).contains("Records of no listed event type are written as `EventDetail/Unknown`, their "
                                    + "fields as Data.")
@@ -393,7 +392,7 @@ class TestEventFieldDocs {
 
     @Test
     void aTypeIdsFromSaysItIsTheEventTypeAndWhatRecognisesIt() {
-        // Chat 184: the TypeId row's From was the constant "Send-Item", which said nothing of where it came from.
+        // Not the constant "Send-Item" as the TypeId row's From, which says nothing of where it came from.
         final TranslationMapping mapping = TranslationMapping.fromJson(FieldDocFixtures.json("""
                 {"input": "data_splitter", "common": [
                  {"path": "EventTime/TimeCreated", "field": "timestamp"},
@@ -464,8 +463,9 @@ class TestEventFieldDocs {
 
     @Test
     void aDataNameIsAskedOnceAndASharedRowByItsOwnPath() {
-        // Seen (Delinea SecretServer): 224 fields asked, 18 Data names once per action element, and rows of event
-        // types shown together asked under the first type's path (Process/Action's values as Authenticate/Action).
+        // A Delinea SecretServer mapping would otherwise have 224 fields asked, 18 Data names once per action
+        // element, and rows of event types shown together asked under the first type's path (Process/Action's values
+        // as Authenticate/Action).
         final TranslationMapping m = TranslationMapping.fromJson(FieldDocFixtures.json("""
                 {"input": "data_splitter", "unmatched": "skip", "common": [], "events": [
                  {"name": "login", "when": [{"field": "a", "equals": "login"}], "fields": [
@@ -513,8 +513,8 @@ class TestEventFieldDocs {
 
     @Test
     void anElementReadAlikeUnderSeveralActionElementsIsAskedOnce() {
-        // Seen (a web proxy): 334 fields asked, its allow, block and alert rules each writing the same 130 columns
-        // under Network/Permit, Network/Deny and Alert/Network; ten minutes and 70 calls to describe them.
+        // A web proxy would otherwise have 334 fields asked, its allow, block and alert rules each writing the same
+        // 130 columns under Network/Permit, Network/Deny and Alert/Network: ten minutes and 70 calls to describe them.
         final TranslationMapping m = TranslationMapping.fromJson(FieldDocFixtures.json("""
                 {"input": "data_splitter", "unmatched": "skip", "common": [], "events": [
                  {"name": "allow", "when": [{"field": "a", "equals": "allow"}], "fields": [
@@ -566,8 +566,8 @@ class TestEventFieldDocs {
 
     @Test
     void aFieldReadAsBeforeIsNotAskedForAgainWhenOtherFieldsAreAdded() {
-        // Seen in testing (2026-11-12): after Device/Name and a Data 'Action' were added to a mail gateway's mapping,
-        // every one of ~150 descriptions was asked for again, though each field read what it read before.
+        // After Device/Name and a Data 'Action' are added to a mail gateway's mapping, the ~150 descriptions aren't
+        // asked for again, as each field reads what it read before.
         final String before = """
                 {"input": "data_splitter", "unmatched": "skip", "common": [
                   {"path": "EventSource/Device/HostName", "field": "host"}], "events": [
@@ -643,8 +643,8 @@ class TestEventFieldDocs {
 
     @Test
     void dataEveryEventTypeWritesAlikeIsACommonField() {
-        // Seen: a Windows event's System/EventID and the like in each of 23 SecretServer rules, repeated in every
-        // event type's table, and, outweighing what told the kinds apart, putting them all in one section.
+        // A Windows event's System/EventID and the like in each of 23 SecretServer rules would otherwise be repeated
+        // in every event type's table, and, outweighing what told the kinds apart, put them all in one section.
         final TranslationMapping m = TranslationMapping.fromJson(FieldDocFixtures.json("""
                 {"input": "data_splitter", "unmatched": "skip", "common": [], "events": [
                  {"name": "login", "when": [{"field": "a", "equals": "login"}], "fields": [
@@ -676,8 +676,8 @@ class TestEventFieldDocs {
 
     @Test
     void eventTypesAreGroupedByTheirElementsNotTheirData() {
-        // Seen: SecretServer rules with the same Data entries and few elements of their own, an Alert's and Process
-        // ones in one section. Rules writing only Data (Unknown) are judged on their Data.
+        // SecretServer rules with the same Data entries and few elements of their own would otherwise put an
+        // Alert's and Process ones in one section. Rules writing only Data (Unknown) are judged on their Data.
         final TranslationMapping m = TranslationMapping.fromJson(FieldDocFixtures.json("""
                 {"input": "data_splitter", "unmatched": "skip", "common": [], "events": [
                  {"name": "role", "when": [{"field": "a", "equals": "role"}], "fields": [
@@ -706,8 +706,8 @@ class TestEventFieldDocs {
 
     @Test
     void anObjectIsTheSameFieldWhicheverSideOfTheActionItIsOn() {
-        // Seen: SecretServer's folder create (Create/Folder/...) and move (Move/Source/Folder/...) shared no path,
-        // each in a section of its own.
+        // SecretServer's folder create (Create/Folder/...) and move (Move/Source/Folder/...) would otherwise share no
+        // path, each in a section of its own.
         final TranslationMapping m = TranslationMapping.fromJson(FieldDocFixtures.json("""
                 {"input": "data_splitter", "unmatched": "skip", "common": [], "events": [
                  {"name": "create", "when": [{"field": "a", "equals": "create"}], "fields": [
@@ -740,9 +740,9 @@ class TestEventFieldDocs {
 
         final String text = EventFieldDocs.fieldMappingMarkdown(m, SCHEMA, null, FieldDocs.BY_EVENT_TYPE, null);
 
-        // And a permission granted and one revoked, the groups added and removed (seen: SecretServer's, 4 of their
-        // 6 fields alike, in sections of their own).
-        // And a session's start and end, a Network's Connect and Close (seen: SecretServer's, sharing no path).
+        // And a permission granted and one revoked, the groups added and removed (as SecretServer's, 4 of their
+        // 6 fields alike, otherwise in sections of their own).
+        // And a session's start and end, a Network's Connect and Close (as SecretServer's, sharing no path).
         assertThat(text.lines().filter(line -> line.startsWith("#### "))).containsExactly("#### create, move",
                 "#### grant, revoke", "#### start, end", "#### alert");
         // Each still shown at its own path.
@@ -753,7 +753,7 @@ class TestEventFieldDocs {
 
     @Test
     void theVendorsDocumentationComesFirst() {
-        // Asked by the user: the vendor's documentation (record_source_notes) still informs every field's
+        // The vendor's documentation (record_source_notes) still informs every field's
         // description: by the source field it is read from, else (an index or CEF field) by the element the notes
         // put the field in.
         final List<Map<String, Object>> notes = FieldDocFixtures.goldenJson("fielddoc/vendor-notes.json");
@@ -795,7 +795,7 @@ class TestEventFieldDocs {
         assertThat(EventFieldDocs.ruleOf(XmlParser.parse("<Event/>"))).isNull();
     }
 
-    // Lane 11 (2026-12-02): a list in a structured old/new value is a Data per position; its items pool under one
+    // A list in a structured old/new value is a Data per position; its items pool under one
     // key, not a key per position.
     @Test
     void theItemsOfANestedListPoolUnderOneKey() {
@@ -818,8 +818,8 @@ class TestEventFieldDocs {
 
     @Test
     void theTypeIdAndDescriptionRowsSayEachEventTypesOwnTypeNotTheFirstOnesDescription() {
-        // Seen in chat 211: every event type's TypeId and Description rows said "The event type: View-MailItems",
-        // the description given for the first event type's row kept for the path all of them write.
+        // Otherwise every event type's TypeId and Description rows say "The event type: View-MailItems", the
+        // description given for the first event type's row kept for the path all of them write.
         final Descriptions given = new Descriptions(Map.of("EventDetail/TypeId", "The event type: View-Items, for "
                                                                                  + "items read."), true);
 
@@ -836,7 +836,7 @@ class TestEventFieldDocs {
 
     @Test
     void theDataWrittenForEachPairOfANameValueListAreRowsReadFromTheList() {
-        // Seen in chat 211: each pair's Data shown "not in the mapping (added by hand, or by a later step)", and the
+        // Otherwise each pair's Data is shown "not in the mapping (added by hand, or by a later step)", and the
         // list's own row with no value in the sampled events.
         final String text = EventFieldDocs.fieldMappingMarkdown(pairsMapping(), SCHEMA,
                 EventFieldDocs.sampledEvents(List.of(PAIRS_EVENTS)), FieldDocs.BY_EVENT_TYPE, null);
@@ -861,7 +861,7 @@ class TestEventFieldDocs {
 
     @Test
     void aSourceFieldsNoteIsSaidInTheRowOfEveryFieldReadFromIt() {
-        // Seen in chat 211: the user's choice to cut long values said under Errors alone.
+        // Not the user's choice to cut long values said under Errors alone.
         final String text = EventFieldDocs.fieldMappingMarkdown(pairsMapping(), SCHEMA,
                 EventFieldDocs.sampledEvents(List.of(PAIRS_EVENTS)), FieldDocs.BY_EVENT_TYPE,
                 new Descriptions(Map.of("EventDetail/Send/Data[@Name='body']/@Value", "The mail's body"), false),
@@ -907,8 +907,8 @@ class TestEventFieldDocs {
 
     @Test
     void anEmptySampleValuesCellSaysWhetherNoRecordReachedTheRuleOrItsEventsHadNoValue() {
-        // Seen in chat 173: "(not in the sample)" alike for rules no sampled record reached and for fields the
-        // sampled events of a kind never hold.
+        // Not "(not in the sample)" alike for rules no sampled record reached and for fields the sampled events of a
+        // kind never hold.
         assertThat(EventFieldDocs.orWhyNone("\"x\"", 3, 1)).isEqualTo("\"x\"");
         assertThat(EventFieldDocs.orWhyNone("", 0, 1)).isEqualTo("(no sample record reaches this rule)");
         assertThat(EventFieldDocs.orWhyNone("", 0, 3)).isEqualTo("(no sample record reaches these rules)");

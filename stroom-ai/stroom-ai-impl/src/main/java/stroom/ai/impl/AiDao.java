@@ -102,8 +102,8 @@ public interface AiDao {
     List<AiChatMessage> getMessagesSince(int chatId, int lastSeenMessageId);
 
     /// Reads a chat's messages without their text, for work that needs only what each message is, e.g. the usage
-    /// estimate made on every poll of a chat: reading every message's text, a chat's tool results among them, ran
-    /// a node out of memory (2026-12-09).
+    /// estimate made on every poll of a chat: reading every message's text, a chat's tool results among them, can run a
+    /// node out of memory.
     ///
     /// @param chatId The chat.
     /// @return Every message of the chat, in order, each with a null text. The token count is as stored, or, for

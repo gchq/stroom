@@ -38,10 +38,10 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// Edits made by hand in Stroom to an aggregated feed's shared modules (its common module, its helpers) since the
-/// tools saved them, told before a build writes one (decided by the user, 2026-11-24): a build that needs to add to a
-/// module edited by hand writes nothing until the user says whether to keep the edit (read into the module's kept
-/// mapping, the build's additions beside it), discard it (the module goes back to the generated code), or stop.
+/// Edits made by hand in Stroom to an aggregated feed's shared modules (its common module, its helpers) since the tools
+/// saved them, told before a build writes one: a build that needs to add to a module edited by hand writes nothing
+/// until the user says whether to keep the edit (read into the module's kept mapping, the build's additions beside it),
+/// discard it (the module goes back to the generated code), or stop.
 ///
 /// An edit is told from an older generator's code by the version history ([XsltVersionHistory]), as [HandEditGate]
 /// and [GeneratedDrift] tell them: code the tools last saved is out of date, never an edit. A common module's values
@@ -200,8 +200,8 @@ final class ModuleEdits {
                   + "generated code), or stop (nothing changed)?");
     }
 
-    /// The question's short form, what changed and what each answer does shown before it ([#detail]; decided by the
-    /// user 2026-12-17: form wording short, supporting detail in the chat before the form).
+    /// The question's short form, what changed and what each answer does shown before it ([#detail]: form wording
+    /// short, supporting detail in the chat before the form).
     ///
     /// @param edit The edit.
     /// @return The short question, e.g. `'ACME-COMMON' was edited by hand in Stroom (shown above). Keep the edit,

@@ -177,7 +177,7 @@ class TestXsltLookupsTool {
 
     @Test
     void theMapsAnXsltLooksUpAreSaidInShortWithTheLoadersThatWriteThem() {
-        // For a pipeline's documentation of its template's decoration step (2026-12-02).
+        // For a pipeline's documentation of its template's decoration step.
         final XsltLookupsTool tool = new XsltLookupsTool(fixture.workspace, () -> fixture.dependencyService,
                 () -> docFinder, fixture.documentAccess(), fixture.auditLog(), tabSnapshots);
 
@@ -194,7 +194,7 @@ class TestXsltLookupsTool {
 
     @Test
     void outsideAChatTheXsltsAreReadAsSaved() {
-        // Found reviewing the tools: offered over /mcp, it looked for the chat's tab on every XSLT, and failed.
+        // Offered over /mcp, outside a chat, it must not look for the chat's tab on every XSLT, or it fails.
         final XsltLookupsTool tool = new XsltLookupsTool(fixture.workspace, () -> fixture.dependencyService,
                 () -> docFinder, fixture.documentAccess(), fixture.auditLog(), tabSnapshots);
 

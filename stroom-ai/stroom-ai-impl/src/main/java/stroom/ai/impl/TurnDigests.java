@@ -190,7 +190,7 @@ final class TurnDigests {
 
     /// A text on one line, shortened to about the limit. The cut never ends inside an identifier (a UUID, or a long
     /// hex or letters-and-digits id): one it would end in is kept whole where its rest is short, else left out.
-    /// Seen in chat 194: a digest cut a UUID short, and after compaction the model called tools with the cut UUIDs.
+    /// Otherwise a digest could cut a UUID short, and after compaction the model would call tools with the cut UUIDs.
     ///
     /// @param text  A text, or null.
     /// @param limit The most characters, but for an identifier kept whole (at most [#MAX_ID_OVERRUN] more).

@@ -34,8 +34,8 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// How the feeds of one build differ, read from each feed's survey (decided by the user, 2026-11-25: their shapes
-/// are a union, the differences shown for the user to confirm; nothing merges silently): the format each survey
+/// How the feeds of one build differ, read from each feed's survey (their shapes are a union, the differences shown
+/// for the user to confirm; nothing merges silently): the format each survey
 /// found, the fields some feeds' records have and others' lack, the kinds of event some feeds show and others
 /// don't, and the time zones or offsets their records' times are written in.
 ///
@@ -73,7 +73,7 @@ final class FeedShapeComparison {
             final Set<String> kinds = new TreeSet<>();
             final Set<String> zones = new TreeSet<>();
             final Map<String, Object> shapes = JsonValues.mapOrEmpty(state.get("shapes"));
-            // The survey's fields, in its field blocks (2026-12-15: a kind's key no longer lists them).
+            // The survey's fields, in its field blocks (a kind's key doesn't list them).
             final FieldBlocks blocks = FieldBlocks.of(state.get(SurveyDoc.FIELD_BLOCKS), 0L);
             for (int block = 1; block <= blocks.size(); block++) {
                 fields.addAll(blocks.fieldsOf(block));

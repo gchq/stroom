@@ -29,8 +29,8 @@ import java.util.Random;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// JSON string values Stroom's JSONParser would cut (longer than its stringTruncateLength) or its XML writer leave
-/// unescaped (holding a NUL), said before processing. Seen: mail bodies of 20,000 to 46,000 characters in audit
-/// JSON lines, cut at 10,000 with a Warning, and the agent then lowered the wrong property (maxStringLength).
+/// unescaped (holding a NUL), said before processing. Mail bodies of 20,000 to 46,000 characters in audit JSON lines,
+/// say, are cut at 10,000 with a Warning, and an agent may then lower the wrong property (maxStringLength).
 class TestJsonStringValues {
 
     private static final String LONG = "x".repeat(12_000);
@@ -81,8 +81,8 @@ class TestJsonStringValues {
 
     @Test
     void theNoteOffersMaxLengthNotAnXpathAndSaysTheParserCutsFirst() {
-        // Chat 182: the note's "an xpath with substring(..., 1, 4000)" became substring(event.Body.Content, 1, 10000),
-        // which selects nothing for JSON input; the sample check found it empty and the agent dropped the cap.
+        // A note offering "an xpath with substring(..., 1, 4000)" could become substring(event.Body.Content, 1,
+        // 10000), which selects nothing for JSON input; the sample check finds it empty and the agent drops the cap.
         final String note = JsonStringValues.longStringsNote(List.of(SampleProfiler.map("field", "event.Body.Content",
                 "length", 46_000, "record", 3)), JsonStringValues.DEFAULT_TRUNCATE_LENGTH);
 
@@ -95,7 +95,7 @@ class TestJsonStringValues {
 
     @Test
     void keptWholeTheParsersLimitHasRoomForLongerValues() {
-        // Twice the longest, rounded up to the default's multiple: eval case 56's 25,486 characters get 60,000.
+        // Twice the longest, rounded up to the default's multiple: 25,486 characters get 60,000.
         assertThat(JsonStringValues.wholeLimit(25_486)).isEqualTo(60_000);
         assertThat(JsonStringValues.wholeLimit(25_000)).isEqualTo(50_000);
         assertThat(JsonStringValues.wholeLimit(10_001)).isEqualTo(30_000);
@@ -193,8 +193,8 @@ class TestJsonStringValues {
                 JsonStringValues.DEFAULT_TRUNCATE_LENGTH);
 
         assertThat(found).hasSize(JsonStringValues.MOST_REPORTED);
-        // The longest value's record, and how many records hold one that long (decided 2026-12-03: the long values'
-        // form says how many records cutting touches).
+        // The longest value's record, and how many records hold one that long (the long values' form says how many
+        // records cutting touches).
         assertThat(found.getFirst()).isEqualTo(SampleProfiler.map("field", "body", "length", 10_500, "record", 2,
                 "records", 2));
         assertThat(found).extracting(m -> m.get("field")).doesNotContain("f0");
@@ -211,7 +211,7 @@ class TestJsonStringValues {
         assertThat(lines).contains("\\u0000");
         assertThat(profile.get(JsonStringValues.NUL_STRINGS)).isEqualTo(List.of("body"));
         // Stroom's XML writer removes a NUL and keeps escaping on (stroom#6036, in 7.14): nothing to map, and no
-        // transform asked for (seen in chat 182 and 183: the agent spent calls adding strip_control for it).
+        // transform asked for (otherwise the agent spends calls adding strip_control for it).
         assertThat((String) profile.get(JsonStringValues.NUL_STRINGS_NOTE))
                 .contains("body")
                 .contains("removes")
@@ -258,7 +258,7 @@ class TestJsonStringValues {
 
     @Test
     void aOneLineArrayOfOneEventWhoseMessageIsLongIsReported() {
-        // OpenWebUI audit log (user testing 2026-11-19): a part one newline-free JSON array of one filebeat event,
+        // OpenWebUI audit log: a part one newline-free JSON array of one filebeat event,
         // 59,002 characters, its message a JSON string holding the request: the JSONParser would cut the message.
         final String part = OpenWebUiParts.part(59_002, -1);
 
@@ -276,7 +276,7 @@ class TestJsonStringValues {
 
     @Test
     void aLongValueInAnEventLeftOutOfTheSampleIsStillReported() {
-        // Seen in user testing: OpenWebUI events too long to sample; the warning that the JSONParser would cut
+        // OpenWebUI events too long to sample: the warning that the JSONParser would cut
         // their message is not lost because they were left out.
         final Map<String, Object> profile = SampleProfiler.profile("[{\"a\": \"short\"}]");
 

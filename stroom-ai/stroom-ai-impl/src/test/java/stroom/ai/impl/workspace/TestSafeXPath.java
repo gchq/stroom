@@ -58,7 +58,7 @@ class TestSafeXPath {
 
     @Test
     void testWhiteSpaceBeforeTheDeclarationIsLeftOut() throws IOException {
-        // Seen in testing: a step's output written with a new line before its XML declaration was refused.
+        // A step's output written with a new line before its XML declaration would otherwise be refused.
         final Path file = tempDir.resolve("stepped.xml");
         Files.writeString(file, "\n  <?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<a>b</a>\n");
         final List<String> results = new ArrayList<>();

@@ -43,7 +43,7 @@ import static org.mockito.ArgumentMatchers.eq;
 /// What a build's feed is translated by now, and what its XSLT looks up: the current translation, the note on its
 /// lookups, and which of them a new mapping keeps.
 ///
-/// Seen in testing: V1.3 of a Fortigate feed drafted from the sample lost V1.2's IP lookups.
+/// Without this, V1.3 of a Fortigate feed drafted from the sample would lose V1.2's IP lookups.
 class TestCurrentTranslations {
 
     private static final DocRef GEO = new DocRef("Feed", "geo", "GEO-IP");
@@ -101,7 +101,7 @@ class TestCurrentTranslations {
 
     @Test
     void aSharedFunctionLookingUpThroughStroomIsListedAndSaidInTheNote() {
-        // Asked for by the user (2026-11-25): ref:lookup in a common XSLT calls stroom:http-call.
+        // ref:lookup in a common XSLT calls stroom:http-call.
         Mockito.when(plan.worksFrom("b")).thenReturn(List.of("FG"));
         facts.translating = List.of(entry("name", "FG-V1.2", "uuid", "v12"));
         Mockito.when(pipelineDocs.read("v12")).thenReturn(PipelineDoc.builder().uuid("v12").name("FG-V1.2")

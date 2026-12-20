@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// The tools' check of a time_format against a sample's values ([TimePatterns#checkTimeFormat], null when the
 /// format reads every value) against Stroom's own `stroom:format-date` ([FormatDate#parseDate]) on the same values,
 /// passed as the generated XSLT passes them: trimmed ([XPathText#trimmedText(String)]). A value the check passes is
-/// one Stroom reads to the right time; one Stroom can't is refused (found in the audit of 2026-11-26).
+/// one Stroom reads to the right time; one Stroom can't is refused.
 class TestTimePatternsFormatDateParity {
 
     @Test

@@ -74,14 +74,14 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 
-/// A person's other accounts in a timeline (item 11 of the framework, decided by the user 2026-11-27), only in the
-/// sources read by logon id (where an index has a person field, every account carrying the person id is theirs
-/// already). Before the read, each such source is asked, by aggregates only, for the accounts holding the person's
-/// account (`jsmith` in `jsmith_a`: name candidates) and the accounts the person ran as (an elevation, by the
-/// `## Fields` `run as:` field); those, and the accounts an `## Accounts` `linked:` line or the chat names, are read
-/// with the person's. After it, each is decided ([AccountLinking]): linked accounts' events kept in lanes of their own,
-/// labelled by the account (`ws-01 (jsmith_a)`), the rest left out. A name candidate nothing decides is put to the
-/// user in a chat's form; the answers (and the evidence's links) kept for the chat ([AccountLinksKept]).
+/// A person's other accounts in a timeline, only in the sources read by logon id (where an index has a person field,
+/// every account carrying the person id is theirs already). Before the read, each such source is asked, by aggregates
+/// only, for the accounts holding the person's account (`jsmith` in `jsmith_a`: name candidates) and the accounts the
+/// person ran as (an elevation, by the `## Fields` `run as:` field); those, and the accounts an `## Accounts` `linked:`
+/// line or the chat names, are read with the person's. After it, each is decided ([AccountLinking]): linked accounts'
+/// events kept in lanes of their own, labelled by the account (`ws-01 (jsmith_a)`), the rest left out. A name candidate
+/// nothing decides is put to the user in a chat's form; the answers (and the evidence's links) kept for the chat
+/// ([AccountLinksKept]).
 final class TimelineAccounts {
 
     /// The argument giving the user's answers: accounts they say are (true) or aren't (false) the person's.
@@ -443,8 +443,8 @@ final class TimelineAccounts {
                 out.merge(target, key.count(), Long::sum);
             }
         }
-        // A target others also ran as in the period (a built-in administrator account) is shared: never linked to
-        // one person by the elevation (decided by the user 2026-11-27).
+        // A target others also ran as in the period (a built-in administrator account) is shared: never linked to one
+        // person by the elevation.
         final Map<String, Set<String>> others = othersRunningAs(source, own, runAs, out.keySet(), timeRange,
                 deadline, stopped, notes);
         others.forEach((target, users) -> {

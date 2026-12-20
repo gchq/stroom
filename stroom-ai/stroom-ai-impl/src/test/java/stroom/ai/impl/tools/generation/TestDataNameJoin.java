@@ -22,7 +22,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The join of a JSON path's keys into a Data Name in the source's own key style (decided by the user 2026-12-07).
+/// The join of a JSON path's keys into a Data Name in the source's own key style.
 class TestDataNameJoin {
 
     @Test

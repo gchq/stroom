@@ -166,8 +166,8 @@ public final class HeldCandidates {
     }
 
     // Whether a part's values are like enough the best candidate's to read the same thing in another format: a
-    // value in common, or both structured names (dotted, paths). Seen in an e2e walk: a syslog relay's `app`
-    // joined by key=value's `mailbox`, user names, before the record's own LogFilePath.
+    // value in common, or both structured names (dotted, paths). Otherwise e.g. a syslog relay's `app` would be joined
+    // by key=value's `mailbox`, user names, before the record's own LogFilePath.
     private static boolean alike(final SourceTypeFields.Candidate part, final SourceTypeFields.Candidate best) {
         return part.values().stream().anyMatch(best.counts()::containsKey)
                || structuredShare(part) >= 0.5 && structuredShare(best) >= 0.5;

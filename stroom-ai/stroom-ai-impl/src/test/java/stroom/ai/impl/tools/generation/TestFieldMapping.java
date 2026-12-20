@@ -25,8 +25,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// A mapping entry's max_length: the value cut to that many characters after any transform. Asked for in chat 182:
-/// the user chose to cut message bodies over 10,000 characters, and the agent, told to cap them with an xpath, wrote
+/// A mapping entry's max_length: the value cut to that many characters after any transform. A user may choose to cut
+/// message bodies over 10,000 characters, and an agent told to cap them with an xpath would write
 /// `substring(event.Body.Content, 1, 10000)`, which selects nothing for JSON input.
 class TestFieldMapping extends XsltRuns {
 
@@ -34,7 +34,7 @@ class TestFieldMapping extends XsltRuns {
 
     @Test
     void aW3cFieldNamedLikeACallIsReadAsAFieldInFieldAnyOfAndJoin() {
-        // Agent eval case 39 (2026-12-06): the draft's own Data entries for cs(Referer) and the like were refused.
+        // The draft's own Data entries for cs(Referer) and the like must not be refused.
         assertThat(FieldMapping.fromJson(json("""
                 {"path": "EventDetail/Network/Deny/Data", "data_name": "Referer", "field": "cs(Referer)"}"""))
                 .field()).isEqualTo("cs(Referer)");
@@ -139,7 +139,7 @@ class TestFieldMapping extends XsltRuns {
 
     @Test
     void aJsonBodyIsCutAsTheUserChose() {
-        // The chat 182 shape: a message body below two objects, cut in the mapping, not by an xpath.
+        // A message body below two objects, cut in the mapping, not by an xpath.
         final TranslationMapping mapping = TranslationMapping.fromJson(json("""
                 {"input": "json", "json_layout": "lines",
                  "common": [{"path": "EventTime/TimeCreated", "field": "time"},

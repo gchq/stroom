@@ -43,11 +43,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/// What verify_index's searches must find, counted from the Events streams verified rather than taken from the agent
-/// or the index (seen in chat 177: the agent's asserted counts were wrong four times, then it took "every expected
-/// count from the index itself" and reran until 23/23 passed). Each field is read from the Events by the source path
-/// the plan kept with the indexing XSLT gives it ([PlannedValues]), so a check passes only when the index holds what
-/// the Events do.
+/// What verify_index's searches must find, counted from the Events streams verified rather than taken from the agent or
+/// the index (the agent's asserted counts can be wrong, and taking "every expected count from the index itself" makes
+/// every check pass whatever the index holds). Each field is read from the Events by the source path the plan kept with
+/// the indexing XSLT gives it ([PlannedValues]), so a check passes only when the index holds what the Events do.
 ///
 /// A stream is read from its start, at most [#PER_STREAM] events and [#MOST] in all, and the searches are of the same
 /// events: a whole stream by its StreamId, a longer one by its first events' EventIds.
@@ -333,9 +332,9 @@ class EventsExpectations {
             return new Expectation(count, source, null);
         }
 
-        /// The commonest values the Events read hold for a field, for a check of a value they don't hold (seen in a
-        /// UniFi OS chat: four exact checks of values from before a TypeId rewrite failed with only "in none of the
-        /// Events read", and the agent took about 50 calls to find the values they did hold).
+        /// The commonest values the Events read hold for a field, for a check of a value they don't hold (with only "in
+        /// none of the Events read", exact checks of values from before a TypeId rewrite fail and the agent takes
+        /// dozens of calls to find the values they do hold).
         ///
         /// @param field The index's field.
         /// @return E.g. `the Events hold: `a` (54), `b` (31)`, each value cut and on one line; that the source is
@@ -379,8 +378,8 @@ class EventsExpectations {
         }
 
         /// The core fields of the plan's convention (ECS's `level: core`, and the time field) that most events read
-        /// hold no value for: a finding for the user (seen in chat 177: event.action empty in 2,233 of 2,457
-        /// documents, and nothing said so).
+        /// hold no value for: a finding for the user (event.action empty in most documents must be reported, not passed
+        /// over in silence).
         ///
         /// @param ecs The ECS schema, or null.
         /// @return Each such field: `field`, `source`, `empty_in`, and `required` for the time field.
@@ -388,10 +387,10 @@ class EventsExpectations {
             return mostlyEmpty(ecs, null);
         }
 
-        /// As [#mostlyEmpty(EcsSchema)], with the fields the index lists: a core field of the plan it doesn't list
-        /// (no document gave it a value, so Elasticsearch never mapped it) is a finding too, however many events
-        /// hold it. Seen in chat 178: event.action written by no event, unmapped, and a search on it refused before
-        /// anything said so.
+        /// As [#mostlyEmpty(EcsSchema)], with the fields the index lists: a core field of the plan it doesn't list (no
+        /// document gave it a value, so Elasticsearch never mapped it) is a finding too, however many events hold it.
+        /// Otherwise event.action, written by no event and unmapped, has a search on it refused before anything says
+        /// so.
         ///
         /// @param ecs    The ECS schema, or null.
         /// @param listed The fields the index lists, or null when they aren't known.

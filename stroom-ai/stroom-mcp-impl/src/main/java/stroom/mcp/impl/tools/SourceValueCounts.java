@@ -36,10 +36,10 @@ import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
 /// The values of survey_feed's source type field candidates counted over more of each stream than its head: a few
-/// windows spread through the stream past the head, only the candidates' fields read in them (counted, not
-/// profiled), with a cap on the characters read a stream and in all. Seen in user testing (2026-11-30): a feed of
-/// 4-5 MB streams whose records sometimes held large XML fragments, so each head held few records from a stream's
-/// first minutes, and the form offered 2, then 3, of a field's 6 values, saying nothing of more.
+/// windows spread through the stream past the head, only the candidates' fields read in them (counted, not profiled),
+/// with a cap on the characters read a stream and in all. In a feed of 4-5 MB streams whose records sometimes hold
+/// large XML fragments, each head holds few records from a stream's first minutes, and the form would otherwise offer
+/// 2, then 3, of a field's 6 values, saying nothing of more.
 final class SourceValueCounts {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SourceValueCounts.class);

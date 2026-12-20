@@ -173,8 +173,8 @@ final class SteppingVerdicts {
     }
 
     /// The verdict when a reference-data XSLT wrote referenceData for every record and a reference for none
-    /// (seen: a directory whose header line was read as a record, the columns named col1..., and the key field
-    /// found nowhere; processing then wrote no Reference stream, and nothing said why).
+    /// (e.g. a directory whose header line is read as a record, the columns named col1..., and the key field found
+    /// nowhere; processing then writes no Reference stream, and nothing else says why).
     ///
     /// @param element The XSLT's element.
     /// @param keys    The records stepped.
@@ -188,8 +188,8 @@ final class SteppingVerdicts {
     }
 
     /// The verdict when a translation wrote Events for every record and an Event for none: its record templates
-    /// select nothing. Seen: XML fragments read with no namespace, where the wrapper gives them records:2; every
-    /// record came out as an empty Events, and stepping said clean.
+    /// select nothing (e.g. XML fragments read with no namespace, where the wrapper gives them records:2), so every
+    /// record comes out as an empty Events while stepping would otherwise say clean.
     ///
     /// @param element The XSLT's element.
     /// @param keys    The records stepped.

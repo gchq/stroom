@@ -291,8 +291,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                 : existing.state();
         final String field = NullSafe.nonBlankStringElse(JsonValues.text(sources.get(SourceTypeProfiles.FIELD)),
                 JsonValues.text(registered.get("field")));
-        // Rows and a scope recorded under another source type field are the old field's values, not this one's
-        // (decided by the user, 2026-12-07): the registry is written afresh for the field, and the result says so.
+        // Rows and a scope recorded under another source type field are the old field's values, not this one's: the
+        // registry is written afresh for the field, and the result says so.
         final String replaced = otherFieldsRows(registered, field);
         final Map<String, Object> before = replaced == null
                 ? registered
@@ -302,8 +302,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                   + "': survey_feed build='" + build + "' feed='" + feed + "' finds it and asks the "
                                   + "user (or source_type_field= as they said), then call " + NAME + " again.");
         }
-        // The source type census of the build's sample (decided by the user, 2026-12-04): every value it found is
-        // listed, so the census is finished first.
+        // The source type census of the build's sample: every value it found is listed, so the census is finished
+        // first.
         final Map<String, Object> census = SourceTypeCensus.of(survey, field);
         if (!census.isEmpty() && !SourceTypeCensus.complete(census)) {
             throw new ToolRefusal("The source type census of feed '" + feed + "' hasn't read the build's sample yet ("
@@ -357,7 +357,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             return withReplaced(plan.withNext(context, build, result), replaced);
         }
         // The build's scope chosen already, and the call leaving its rows and source types as they are: neither the
-        // table nor the scope form again (seen in chat 178: the form asked three times in one build, for a typo in
+        // table nor the scope form again (otherwise the form is asked again and again in one build, e.g. for a typo in
         // the group's name and for the per-source-type settings).
         final Optional<Map<String, Object>> recorded = recordedScope(build, before, sources);
         if (recorded.isPresent() && edits.rows().equals(SourceTypeRegistry.rows(before))
@@ -379,8 +379,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     .filter(name -> Boolean.TRUE.equals(profiles.getOrDefault(name, Map.of()).get("rare")))
                     .toList();
             if (!rare.isEmpty()) {
-                // Seen in user testing (2026-12-04): rare source types, found in a few records of a large sample,
-                // went unnoticed.
+                // Rare source types, found in a few records of a large sample, must not go unnoticed.
                 result.put("rare_source_types", rare);
             }
             // The rows as confirmed, for the next call to give back, so the user isn't asked about them again.
@@ -426,14 +425,14 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         final List<String> groupTypes = new ArrayList<>(groupRows(registry, scope.get().group()));
         scope.get().chosen().stream().filter(name -> !groupTypes.contains(name)).forEach(groupTypes::add);
         // A source type the user ticked in the scope form stays the group's, whatever the same call drops: the form's
-        // answer is the user's word, the call's drop the agent's (seen in eval case 112: the agent dropped CATALINA
-        // in the call that put the form, the user ticked it, and the registry dropped it).
+        // answer is the user's word, the call's drop the agent's (e.g. the agent dropping CATALINA in the call that put
+        // the form, and the user ticking it).
         final List<String> notDropped = keptByForm(scope.get(), stringListArg(call, DROPPED_ARG));
         final List<String> dropped = stringListArg(call, DROPPED_ARG).stream()
                 .filter(name -> !notDropped.contains(name))
                 .toList();
-        // A source type the call drops is no longer the group's (seen in an eval: a dropped source type still listed
-        // in its group's scope).
+        // A source type the call drops is no longer the group's (otherwise a dropped source type stays listed in its
+        // group's scope).
         final Set<String> dropping = lowerCased(dropped);
         groupTypes.removeIf(name -> dropping.contains(name.toLowerCase(Locale.ROOT)));
         if (groupTypes.isEmpty()) {
@@ -477,10 +476,10 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                              + "survey_feed build='" + build + "' feed='" + feed + "' reads them "
                                              + "again for those source types.");
         }
-        // Seen in chat 181: told only "the scope recorded", with the chosen source types still `parked` until their
-        // group is built, the agent took the user's form answer for a choice made without them, and asked again.
-        // Seen in chat 183: told that too, in a result saved to the workspace, the agent said it saw no form and
-        // asked again: what the user chose comes first, said plainly, with how it differs from the suggestion.
+        // Told only "the scope recorded", with the chosen source types still `parked` until their group is built, the
+        // agent can take the user's form answer for a choice made without them, and ask again; told that too, in a
+        // result saved to the workspace, it can say it saw no form and ask again: what the user chose comes first, said
+        // plainly, with how it differs from the suggestion.
         final String chose = userChose(scope.get(), stringArg(call, GROUP_ARG), stringListArg(call, SCOPE_ARG));
         result.put("chosen_by", "user");
         result.put(USER_CHOSE, chose);
@@ -613,10 +612,10 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                 : groupNamed(registryGroups(registry), given);
     }
 
-    // The rows in the registry's order where they are its own rows in another, each matching a value exactly (or
-    // none): the order only says which row a record is where rows overlap (patterns, list items), so a call giving
-    // them in another order is no change (seen in chat 182: the agent gave back the rows of the user's group, and
-    // was shown the table and the scope form again, answered the same).
+    // The rows in the registry's order where they are its own rows in another, each matching a value exactly (or none):
+    // the order only says which row a record is where rows overlap (patterns, list items), so a call giving them in
+    // another order is no change (otherwise the agent giving back the rows of the user's group is shown the table and
+    // the scope form again, answered the same).
     private static Edits inRegistryOrder(final Edits edits, final Map<String, Object> before) {
         final List<SourceTypeRows.Row> registered = SourceTypeRegistry.rows(before);
         final boolean exact = edits.rows().stream()
@@ -882,8 +881,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             return new Rows(List.of(), result);
         }
         final String said = answer.get().strip();
-        // Matched whole, never by a word it holds (seen in testing: a question in the form's own-words box taken for
-        // using the patterns, as it said "pattern").
+        // Matched whole, never by a word it holds (otherwise a question in the form's own-words box is taken for using
+        // the patterns, as it says "pattern").
         final boolean perValue = Consent.exactly(said, PER_VALUE_ANSWERS).isPresent();
         if (!perValue && Consent.exactly(said, USE_ANSWERS).isEmpty()) {
             final String how = proposal.lists()
@@ -985,8 +984,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                   + "they are. Nothing was written.");
         }
         // Every row the call leaves out is kept, in its place (each after the row it followed, else first): only
-        // remove= drops one (seen in chat 182: rows=[the group's two rows], given to record their System Names,
-        // dropped the feed's three other parked source types from the registry).
+        // remove= drops one (otherwise rows=[the group's two rows], given to record their System Names, would drop the
+        // feed's other parked source types from the registry).
         final List<SourceTypeRows.Row> out = new ArrayList<>(given.stream()
                 .filter(row -> !remove.contains(row.name()))
                 .toList());
@@ -1098,8 +1097,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // The form's one short message, the rows proposed shown before it as a table (decided by the user 2026-12-17:
-    // one short form text everywhere, its detail always shown first).
+    // The form's one short message, the rows proposed shown before it as a table (one short form text everywhere, its
+    // detail always shown first).
     private String rowsShownFirst(final ToolCall call,
                                   final ToolCallContext context,
                                   final String feed,
@@ -1206,9 +1205,9 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         registry.put("field", field);
         registry.put("field_by", NullSafe.nonBlankStringElse(JsonValues.text(sources.get(SourceTypeProfiles.BY)),
                 JsonValues.text(before.getOrDefault("field_by", "user"))));
-        // The feed's Environment and System Name: the EventSource values the user gave this build (asked once, in
-        // the draft's form; decided by the user 2026-12-13) over an older registry's, which are kept where the build
-        // gave none (each source type's own names are the group's, never the feed's).
+        // The feed's Environment and System Name: the EventSource values the user gave this build (asked once, in the
+        // draft's form) over an older registry's, which are kept where the build gave none (each source type's own
+        // names are the group's, never the feed's).
         registry.put("environment", firstSet(system.get("environment"), before.get("environment"), null));
         registry.put("system_name", firstSet(system.get("system_name") instanceof final String single
                                              && !single.startsWith("{")
@@ -1311,9 +1310,10 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     false));
         }
         // scope is the user's answer said in the chat, only where no form can be shown, or the scope form couldn't
-        // be (seen: 65 source types, the form too large, and the scope given as the user said refused for ever):
-        // where one can, the form asks the user, whatever scope the agent gives (seen in an eval: the agent passed
-        // scope=["OneDrive"] with forms available and the user was never asked which source types go in the group).
+        // be (e.g. 65 source types, the form too large, where the scope given as the user said would otherwise be
+        // refused for ever): where one can, the form asks the user, whatever scope the agent gives (otherwise the agent
+        // can pass scope=["OneDrive"] with forms available and the user is never asked which source types go in the
+        // group).
         if (!given.isEmpty() && chatAnswer) {
             if (suggested.isEmpty()) {
                 throw new ToolRefusal("Give " + GROUP_ARG + ": the name the user gave this build's source type group "
@@ -1334,7 +1334,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                   + "(e.g. for the kind of system its source types are), which the user keeps or "
                                   + "changes in the form" + groupsSaid(groups) + ". Nothing was asked.");
         }
-        // One list to tick, however many source types (seen: a yes/no field each, 65 of them, too many for a form);
+        // One list to tick, however many source types (a yes/no field each would be too many for a form, 65, say);
         // none ticked to start: the user chooses.
         final Map<String, String> options = new LinkedHashMap<>();
         for (final String name : names) {
@@ -1355,9 +1355,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
 
     // The scope where every source type is translated or dropped already: no form has anything to offer, so a call
     // naming an existing group changes that group as it says (a drop, a reason), with no source type added; scope may
-    // name only that group's own source types (decided by the user, 2026-12-15: seen in an eval, a call dropping
-    // a source type of a group translating every row was told, five times, to ask the user in the chat, though no
-    // form was ever to be shown).
+    // name only that group's own source types (otherwise a call dropping a source type of a group translating every row
+    // is told, again and again, to ask the user in the chat, though no form is ever to be shown).
     private Scope nothingOffered(final ToolCall call,
                                  final Map<String, Object> registry,
                                  final String suggested,
@@ -1499,7 +1498,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         row.put("decided", Entries.of("by", by, "at", at, "reason", reason));
     }
 
-    /// Each source type's earlier decision as the table's Status column says it (decided by the user 2026-12-18): in
+    /// Each source type's earlier decision as the table's Status column says it: in
     /// the group that holds it (its own, else the registry's scope's), parked, dropped with the reason, or new since
     /// the last build.
     ///
@@ -1540,7 +1539,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
 
     /// The profiles as a table for the chat: a row a source type, sorted by suggested category then size. The Status
     /// column is left out where no source type has an earlier decision (a feed's first build), and the Formats column
-    /// where every row's would say the same, said once under the heading instead (decided by the user 2026-12-18).
+    /// where every row's would say the same, said once under the heading instead.
     ///
     /// @param feed     The feed.
     /// @param field    The source type field.
@@ -1610,8 +1609,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         return String.join("\n", lines);
     }
 
-    // A source type's suggested category as the table says it, with what its profile rests on where the census
-    // counted the sample (decided by the user, 2026-12-04: profiled before the group from a few of its records).
+    // A source type's suggested category as the table says it, with what its profile rests on where the census counted
+    // the sample (profiled before the group from a few of its records).
     private static String suggestedSaid(final Map<String, Object> profile) {
         final Object basis = profile.get(SourceTypeCensus.PROFILE_BASIS);
         if (profile.get("suggested_category") == null) {
@@ -1655,9 +1654,9 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // A source type's formats as the table and the form say them: its records' own format (decided 2026-12-04: a
-    // format per source type), then its messages' where they have a message field, e.g. `JSON lines; message:
-    // syslog` (decided by the user 2026-12-18: "no message field" alone said nothing of the records' format).
+    // A source type's formats as the table and the form say them: its records' own format (a format per source type),
+    // then its messages' where they have a message field, e.g. `JSON lines; message: syslog` ("no message field" alone
+    // says nothing of the records' format).
     private static String formatsSaid(final Map<String, Object> profile) {
         final List<String> held = JsonValues.mapOrEmpty(profile.get("formats")).keySet().stream()
                 .map(String::valueOf)
@@ -1696,7 +1695,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
     /// a record a line (delimited, text, syslog, key=value, one-line JSON or XML), which one Data Splitter reads,
     /// and some in a multi-line structured envelope (a JSON array or wrapping object, an XML document, XML written
     /// over several lines), which needs a parser of its own; or two such structured envelopes. Empty where all are
-    /// lines (decided by the user, 2026-12-04: structured events in a mixed feed are one a line), they share one
+    /// lines (structured events in a mixed feed are one a line), they share one
     /// envelope, or none is told.
     static Optional<String> mixedEnvelopes(final List<String> groupTypes,
                                            final Map<String, Map<String, Object>> profiles) {

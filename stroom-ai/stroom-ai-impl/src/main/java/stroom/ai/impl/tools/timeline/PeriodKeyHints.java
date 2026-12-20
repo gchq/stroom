@@ -39,8 +39,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 
-/// Which of a source's fields would key a kind's periods that were paired by kind alone (decided by the user
-/// 2026-12-06: eval case 113 on Haiku, its on-site periods unkeyed, its badge index flat, and nothing said so).
+/// Which of a source's fields would key a kind's periods that were paired by kind alone (otherwise on-site periods
+/// stay unkeyed, a badge index flat, and nothing says so).
 ///
 /// A kind is looked at where its periods all have an empty key, or all share one key value (e.g. a kind of its own
 /// keyed by its constant host). Per source, its start and end events' keyword fields are read with one capped ES|QL

@@ -40,9 +40,9 @@ import java.util.function.Supplier;
 /// call's result can say which files it wrote (see [#written()]).
 ///
 /// A chat's workspace lasts as long as the chat. An MCP session's lasts only as long as the session
-/// ([#forItsSessionOnly]), so a file missing from its `/outputs/` is said to be gone with an earlier session, and
-/// which tool to call again to make it ([#earlierSessionNote]): seen in eval case 56, an agent in a new session ran
-/// jq on a result an earlier session had saved, then listed `/outputs`, before calling the tool again.
+/// ([#forItsSessionOnly]), so a file missing from its `/outputs/` is said to be gone with an earlier session, and which
+/// tool to call again to make it ([#earlierSessionNote]): otherwise an agent in a new session may run jq on a result an
+/// earlier session saved, then list `/outputs`, before calling the tool again.
 public final class SessionWorkspace {
 
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");

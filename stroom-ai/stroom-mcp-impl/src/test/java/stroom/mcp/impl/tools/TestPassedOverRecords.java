@@ -194,8 +194,8 @@ class TestPassedOverRecords {
 
     @Test
     void aRecordHoldingControlCharactersIsStillToldByItsSourceType() {
-        // Seen in chat 189: Teams and Exchange mail bodies holding NUL, BEL and ESC weren't read, so records the
-        // group passes over were said to produce no Event and their parser warnings were the build's.
+        // Teams and Exchange mail bodies holding NUL, BEL and ESC must be read, or records the group passes over are
+        // said to produce no Event and their parser warnings taken as the build's.
         final PassedOverRecords passed = group();
         final String bodies = "<?xml version=\"1.1\" encoding=\"UTF-8\"?><map xmlns=\"http://www.w3.org/2013/XSL/"
                               + "json\"><string key=\"Workload\">SharePoint</string><string key=\"Body\">a&#x7;b"
@@ -214,8 +214,8 @@ class TestPassedOverRecords {
 
     @Test
     void aPassedOverRecordsWarningsAreListedApartAsBenignNamingTheirSourceType() {
-        // Decided by the user 2026-11-23: a parser setting that matters only for another group's records is not
-        // this build's to decide: labelled as that source type's, benign, never asked.
+        // A parser setting that matters only for another group's records is not this build's to decide: labelled as
+        // that source type's, benign, never asked.
         final PassedOverRecords passed = group();
         final ErrorTriage.Marker truncated = ErrorTriage.marker("WARNING", "jsonParser",
                 "String value truncated to length 10000, original length: 25486", null).withRecord("7:1");

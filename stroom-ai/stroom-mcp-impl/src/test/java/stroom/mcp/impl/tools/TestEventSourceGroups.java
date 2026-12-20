@@ -33,10 +33,10 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// draft_translation_mapping's EventSource forms as decided by the user 2026-12-14: only the required elements asked,
-/// one form a group (System, Generator, Device) in the schema's order, then the optional values' form after their
-/// table; the agent's suggestions asked for once; a set at least one of whose values is needed (Device) asked a
-/// question per value the data fill well; a form declined or put aside leaving only its group unanswered.
+/// draft_translation_mapping's EventSource forms: only the required elements asked, one form a group (System,
+/// Generator, Device) in the schema's order, then the optional values' form after their table; the agent's suggestions
+/// asked for once; a set at least one of whose values is needed (Device) asked a question per value the data fill well;
+/// a form declined or put aside leaving only its group unanswered.
 class TestEventSourceGroups {
 
     private static final String BUILD = "web-v1";
@@ -81,8 +81,8 @@ class TestEventSourceGroups {
         world.call(tool, Map.of("stream_ids", List.of(8), "build", BUILD, "system_name", "Shop", "environment",
                 "Prod", "source_name", "Shop app", EventSourceForm.PROPOSALS_ARG, Map.of()));
 
-        // The System/Name and Environment given (the agent's, so suggested and pre-selected, decided by the user
-        // 2026-12-20), the Generator drafted (not the user's) and the Device nothing fills.
+        // The System/Name and Environment given (the agent's, so suggested and pre-selected), the Generator drafted
+        // (not the user's) and the Device nothing fills.
         assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(':')))
                 .containsExactly("EventSource System", "EventSource Generator",
                         "EventSource Device");
@@ -96,8 +96,7 @@ class TestEventSourceGroups {
         final Map<String, Object> first = world.call(tool, Map.of("stream_ids", List.of(8), "build", BUILD,
                 "source_name", "Shop app"));
 
-        // Every required element asked, the drafted Generator too (decided by the user 2026-12-14): the agent
-        // suggests first, no form yet.
+        // Every required element asked, the drafted Generator too: the agent suggests first, no form yet.
         assertThat(JsonValues.strings(first.get(EventSourceStep.WANTED_KEY))).containsExactly("System/Name",
                 "System/Environment", "Generator", "Device");
         assertThat(JsonValues.strings(first.get("notes"))).anySatisfy(note -> assertThat(note)
@@ -227,7 +226,7 @@ class TestEventSourceGroups {
                 .hasSize(2);
         assertThat(world.asked).anySatisfy(intro -> assertThat(intro).contains("Asked again:",
                 "not every Device question can be left out"));
-        // Said up front too, from the first asking (decided by the user 2026-12-20, chat 246).
+        // Said up front too, from the first asking.
         assertThat(world.asked).filteredOn(intro -> intro.contains("Device value of the events' EventSource"))
                 .hasSize(2)
                 .allSatisfy(intro -> assertThat(intro).contains("Keep at least one Device value."));
@@ -244,8 +243,8 @@ class TestEventSourceGroups {
 
     @Test
     void anotherValueChosenWithNothingTypedIsAskedAgainAtOnceThenRefused() {
-        // Decided by the user 2026-12-16: refused with the reason in the same call, as other refused answers are,
-        // not left to be asked again silently on the next call.
+        // Refused with the reason in the same call, as other refused answers are, not left to be asked again silently
+        // on the next call.
         listHeaders();
         world.forms = true;
         world.chatPlace = new ChatTalk();
@@ -311,9 +310,9 @@ class TestEventSourceGroups {
 
     @Test
     void aHeaderMissingFromSomePartsNeedsItsFallbackTypedForARequiredValue() {
-        // Seen in chat 231: the Environment header, missing from 1 of 15 parts, accepted with its fallback blank, so
-        // that part's events lacked System/Environment (required). Decided by the user 2026-12-16: the fallback box
-        // is then required, the browser checking it as it does another value's.
+        // An Environment header missing from 1 of 15 parts, accepted with its fallback blank, would leave that part's
+        // events without System/Environment (required): the fallback box is then required, the browser checking it as
+        // it does another value's.
         environmentInOnePart();
         listHeaders();
         world.forms = true;

@@ -39,7 +39,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-/// Where promotion puts a build's documents, role first, then version (decided by the user, 2026-11-17):
+/// Where promotion puts a build's documents, role first, then version:
 /// `<root>/<feed>/<Role>/<version>` under the feed's own root, `<root>/<feed>/<version>` under a root of the role's
 /// own elsewhere; a new version in a sibling version folder of its predecessor's; and the layout shown to the user as
 /// a tree of the destination folders. Folders are paths from System, e.g. `System/Feeds/Acme`.
@@ -53,8 +53,7 @@ class PromotionLayout {
     static final String DISCARD = "discard";
     /// A step: a document left in the workspace.
     static final String KEEP = "keep";
-    /// A kept step's target: a build document nothing promoted uses (decided by the user, 2026-11-18), left in the
-    /// build.
+    /// A kept step's target: a build document nothing promoted uses, left in the build.
     static final String NOT_USED = "not promoted: nothing uses it";
 
     /// An aggregated feed's shared modules' folders, each a role of its own beside [WriteGuard#ROLES], always under
@@ -117,7 +116,7 @@ class PromotionLayout {
         return new Predecessor(at, role, version);
     }
 
-    /// The folder a role's documents of one version go in (decided by the user, 2026-11-17): role first, then
+    /// The folder a role's documents of one version go in: role first, then
     /// version. Under the feed's own root, `<feed>/<Role>/<version>` (an aggregated feed's group's:
     /// `<feed>/<group>/<Role>/<version>`); under a root of the role's own, elsewhere, no role folder:
     /// `<root>/<feed>/<version>` (`<root>/<feed>/<group>/<version>`), e.g. `System/Elastic Indices/App-Logs/V1.0`.
@@ -146,12 +145,12 @@ class PromotionLayout {
         return normalised(own) + "/" + lastPart(feed) + groupPart + "/" + version;
     }
 
-    /// A role's root as the layout reads it: the feed's folder itself given as the root is the feed's own location,
-    /// the folder holding it. Seen in a user test (2026-11-18): the feed in a folder named after it, its own folder
-    /// given as the root (the question asked for "the folder holding the feed's Events folders") gave
-    /// `<feed>/<feed>/V1.0`, every role together with no role folders.
+    /// A role's root as the layout reads it: the feed's folder itself given as the root is the feed's own location, the
+    /// folder holding it. Otherwise, for the feed in a folder named after it, its own folder given as the root (the
+    /// question asked for "the folder holding the feed's Events folders") gives `<feed>/<feed>/V1.0`, every role
+    /// together with no role folders.
     ///
-    /// A folder in the feed's (seen in chat 194: a role's folder the layout showed) is read the same way.
+    /// A folder in the feed's (a role's folder the layout showed, say) is read the same way.
     ///
     /// @param root       A role's root, or null.
     /// @param feedFolder The feed's folder, or null when it isn't known.
@@ -164,10 +163,10 @@ class PromotionLayout {
     }
 
     /// A folder the user (or the agent) gave for a role, read as the role's root: the feed's folder, or one in it
-    /// (`<feed>/Indexing/V1.0`, a folder the layout showed), is the feed's own location; a folder ending in the
-    /// feed's folder's name, with or without its role and version folders (`System/Elastic Indices/Acme/V1.0`), is
-    /// the folder holding it. Seen in chat 194: the user named the full folder they wanted, which read as a root
-    /// would have nested the feed's folder again.
+    /// (`<feed>/Indexing/V1.0`, a folder the layout showed), is the feed's own location; a folder ending in the feed's
+    /// folder's name, with or without its role and version folders (`System/Elastic Indices/Acme/V1.0`), is the folder
+    /// holding it. The user may name the full folder they want, which read as a root would nest the feed's folder
+    /// again.
     ///
     /// @param given      The folder given, an explorer path.
     /// @param feedFolder The feed's folder.
@@ -191,7 +190,7 @@ class PromotionLayout {
         return inner.equals(holding) || inner.startsWith(holding + "/");
     }
 
-    /// A new version's folder beside its predecessor's (decided by the user, 2026-11-17): a sibling version folder in
+    /// A new version's folder beside its predecessor's: a sibling version folder in
     /// the role's folder (`<feed>/Events/V1.0` gives `<feed>/Events/V1.1`; `<root>/<feed>/V1.0` gives
     /// `<root>/<feed>/V1.1`). A predecessor with no role folder of its own gets one where it is the feed's folder or a
     /// group's in it, or, with the feed's folder unknown, where it has no version folder either.
@@ -283,7 +282,7 @@ class PromotionLayout {
         return left != null && right != null && normalised(left).equalsIgnoreCase(normalised(right));
     }
 
-    /// Puts each document of a role in its role's and version's folder (decided by the user, 2026-11-17): a pipeline by
+    /// Puts each document of a role in its role's and version's folder: a pipeline by
     /// the version its name holds ([#FIRST_VERSION] when it holds none, with a warning), a new version beside its
     /// predecessor unless its role's root was changed; a shared module by its own version; the role's other documents
     /// with the pipeline they belong to: of their group, the one whose version their name holds, else the one sharing
@@ -295,8 +294,8 @@ class PromotionLayout {
     /// @param buildGroup The build's source type group, or null.
     /// @param groupOf    The source type group a step's document is laid out under, or null.
     /// @param held       The names a pipeline's name may hold whose version tokens are theirs, not its version
-    ///                   (the feeds the build works from; its group's is added per document): found in review,
-    ///                   2026-11-18, `CISCO-ASA-V9-EVENTS` of feed `CISCO-ASA-V9` was filed in V9.
+    ///                   (the feeds the build works from; its group's is added per document): otherwise
+    ///                   `CISCO-ASA-V9-EVENTS` of feed `CISCO-ASA-V9` is filed in V9.
     /// @return What the layout warns of, for the user.
     List<String> layOut(final List<Step> plan,
                         final Map<String, String> rootByRole,
@@ -372,10 +371,10 @@ class PromotionLayout {
         return warnings;
     }
 
-    // A document going with a pipeline of one version but named for another (seen in chat 192: a group's XSLT named
-    // 'Messaging V1.0' went with pipeline 'Messaging V1.1' into its V1.1 folder, beside production's XSLT of that
-    // name): promoted under the name for the pipeline's version, said in the layout's warnings. The step keeps the
-    // name it has now as RENAMED_FROM, for promotion to rename it as it moves it.
+    // A document going with a pipeline of one version but named for another (a group's XSLT named 'Messaging V1.0'
+    // going with pipeline 'Messaging V1.1' into its V1.1 folder, beside production's XSLT of that name, say): promoted
+    // under the name for the pipeline's version, said in the layout's warnings. The step keeps the name it has now as
+    // RENAMED_FROM, for promotion to rename it as it moves it.
     private static Step forVersion(final Step step,
                                    final LaidPipeline with,
                                    final Collection<String> held,

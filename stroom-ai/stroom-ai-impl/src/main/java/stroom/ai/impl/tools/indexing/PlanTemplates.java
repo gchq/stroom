@@ -23,10 +23,9 @@ import java.util.Map;
 /// A field plan's Elasticsearch index template ([FieldPlan#elasticTemplate]).
 final class PlanTemplates {
 
-    /// A planned keyword field's `ignore_above` (decided by the user 2026-12-03): Elasticsearch refuses a document
-    /// whose keyword term is over 32,766 UTF-8 bytes, which 8,191 characters can't be (four bytes a character at
-    /// most); a longer value (a data URI, a form body) is kept in `_source`, unindexed, rather than the document
-    /// refused.
+    /// A planned keyword field's `ignore_above`: Elasticsearch refuses a document whose keyword term is over 32,766
+    /// UTF-8 bytes, which 8,191 characters can't be (four bytes a character at most); a longer value (a data URI, a
+    /// form body) is kept in `_source`, unindexed, rather than the document refused.
     public static final int KEYWORD_IGNORE_ABOVE = 8191;
     // A dynamic field's strings' ignore_above: as ecs@mappings' keywords.
     private static final int DYNAMIC_IGNORE_ABOVE = 1024;
@@ -79,19 +78,18 @@ final class PlanTemplates {
         }
         final List<PlannedField> dynamic = plan.leafFields().stream().filter(PlannedField::isDynamic).toList();
         if (!dynamic.isEmpty()) {
-            // A dynamic field's names are typed as they first arrive: a date by date detection (on by default, a
-            // root setting: with dynamic false at the root, it types only what a dynamic object brings), a number
-            // as the indexing XSLT writes it (numeric_detection is a root setting Elasticsearch refuses on an
-            // object, and on the root it would retype the ECS fields ecs@mappings maps as documents bring them,
-            // event.code "4624" mapped long; seen on Elasticsearch 9.5.3, 2026-12-02), its strings as keywords, as
-            // the plan's are.
+            // A dynamic field's names are typed as they first arrive: a date by date detection (on by default, a root
+            // setting: with dynamic false at the root, it types only what a dynamic object brings), a number as the
+            // indexing XSLT writes it (numeric_detection is a root setting Elasticsearch refuses on an object, and on
+            // the root it would retype the ECS fields ecs@mappings maps as documents bring them, event.code "4624"
+            // mapped long), its strings as keywords, as the plan's are.
             mappings.put("date_detection", true);
             mappings.put("dynamic_templates", dynamic.stream().map(PlanTemplates::dynamicStrings).toList());
         }
         mappings.put("properties", properties);
         final Map<String, Object> body = new LinkedHashMap<>();
-        // The exact index name, a variable's part a wildcard (asked for by the user: acme-events-v1* also covered
-        // acme-events-v10). A data stream's template matches the data stream's own name.
+        // The exact index name, a variable's part a wildcard (acme-events-v1* would also cover acme-events-v10). A data
+        // stream's template matches the data stream's own name.
         body.put("index_patterns", IndexNamePatterns.templatePatterns(plan.indexName()));
         if (priority != null) {
             body.put("priority", priority);
@@ -101,8 +99,8 @@ final class PlanTemplates {
             // fields by name. A field mapped here (not ECS's, or typed otherwise) overrides it.
             body.put("composed_of", List.of(FieldPlans.ECS_COMPONENT));
         }
-        // Events are time series, written once: a data stream, as the user's indices generally are (asked for by
-        // the user: a plan-only ECS template came out a plain index). Every Event has @timestamp, which a data
+        // Events are time series, written once: a data stream, as the user's indices generally are (otherwise a
+        // plan-only ECS template comes out a plain index). Every Event has @timestamp, which a data
         // stream needs (validate requires it). A template built from the user's example follows the example
         // instead. A discovery index is decided from its documents (propose_index_template): a data stream when
         // every record has its time.
@@ -117,12 +115,11 @@ final class PlanTemplates {
         return out;
     }
 
-    /// The settings that keep a document whatever its dynamic fields' names bring (decided by the user,
-    /// 2026-12-02; both seen on Elasticsearch 9.5.3): `ignore_malformed`, so a value its name's type can't take
-    /// (a name first seen as a number, later as text) is left unindexed, listed in the document's `_ignored`,
-    /// rather than the document refused; `total_fields.ignore_dynamic_beyond_limit`, so a new name past the
-    /// index's field limit is left unindexed (also in `_ignored`) rather than the document refused. They are index
-    /// settings: a malformed value of any field is dropped the same way.
+    /// The settings that keep a document whatever its dynamic fields' names bring: `ignore_malformed`, so a value its
+    /// name's type can't take (a name first seen as a number, later as text) is left unindexed, listed in the
+    /// document's `_ignored`, rather than the document refused; `total_fields.ignore_dynamic_beyond_limit`, so a new
+    /// name past the index's field limit is left unindexed (also in `_ignored`) rather than the document refused. They
+    /// are index settings: a malformed value of any field is dropped the same way.
     ///
     /// @return `{index: {mapping: {ignore_malformed: true, total_fields: {ignore_dynamic_beyond_limit: true}}}}`.
     static Map<String, Object> dynamicGuards() {

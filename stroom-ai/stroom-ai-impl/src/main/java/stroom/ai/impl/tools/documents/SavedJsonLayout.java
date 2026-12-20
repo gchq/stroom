@@ -24,9 +24,9 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /// The layout of a JSON object saved to the workspace as too large to show, said with where it is saved, so that the
-/// agent's jq queries find its parts. Seen in chats 184-186 (Haiku): a kept mapping saved with the mapping under
-/// `.mapping`, queried some 15 times as if at the top level (`.events[]`, `.common[]`), as the draft file holds it,
-/// eight of them failing or empty, before the agent searched the whole file for an object with `events`.
+/// agent's jq queries find its parts. Otherwise, e.g., a kept mapping saved with the mapping under
+/// `.mapping` is queried some 15 times as if at the top level (`.events[]`, `.common[]`), as the draft file holds it,
+/// eight of them failing or empty, before the agent searches the whole file for an object with `events`.
 final class SavedJsonLayout {
 
     // The most keys said of an object, and of a list's items.

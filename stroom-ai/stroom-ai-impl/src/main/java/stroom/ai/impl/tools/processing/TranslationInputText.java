@@ -36,9 +36,9 @@ import javax.xml.transform.TransformerException;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
-/// What a translation XSLT reads, as text the survey and the catalogue's check read records from (decided with the
-/// user 2026-11-25: a pipeline's records are read at its translation's input, a pre-processor's output, not the
-/// parser's). Stepping captures each element's input, one document a record; these are made into one text a stream:
+/// What a translation XSLT reads, as text the survey and the catalogue's check read records from (a pipeline's records
+/// are read at its translation's input, a pre-processor's output, not the parser's). Stepping captures each element's
+/// input, one document a record; these are made into one text a stream:
 ///
 /// - Stroom's XML of JSON (`http://www.w3.org/2013/XSL/json`), as the JSON parser writes it, back into JSON: a JSON
 ///   array of the records (the JSON the translation reads, as the parser would have read it);

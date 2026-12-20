@@ -582,9 +582,9 @@ class McpAgentChat {
             run.conversation.add(UserMessage.from(ANNOUNCED_NOTE));
             return true;
         }
-        // An empty reply, no answer and no tool call, isn't the answer either. Seen (Qwen 3.8 Flash, chat 145): a
-        // read_file call written in its reasoning as text, with a result it made up, and the run ended with nothing
-        // said until the user typed "continue".
+        // An empty reply, no answer and no tool call, isn't the answer either. A model may write a read_file call in
+        // its reasoning as text, with a result it made up, and the run would end with nothing said until the user typed
+        // "continue".
         if (run.announced < MAX_ANNOUNCED_CONTINUATIONS && NullSafe.isBlankString(aiMessage.text())) {
             run.announced++;
             LOGGER.info(() -> "The model's reply for chatId=" + chatId + " had no answer and no tool call; carrying "
@@ -739,8 +739,8 @@ class McpAgentChat {
                             ? "Its tools turned on"
                             : "No such tool");
         }
-        // Seen: a call made again with the note an earlier one's arguments were shortened to, which the
-        // tool would only say lacks its arguments.
+        // Otherwise a call may be made again with the note an earlier one's arguments were shortened to, which the tool
+        // would only say lacks its arguments.
         if (sendsShortenedArguments(toolRequest.arguments())) {
             return recordNotRun(chatId, toolRequest, SHORTENED_ARGUMENTS_SENT, unattended,
                     "Shortened arguments sent");
@@ -848,10 +848,10 @@ class McpAgentChat {
             runManager.markReadUntrustedServer(chatId);
         }
         final long startMs = System.currentTimeMillis();
-        // A tool's arguments may name workspace files, whose content is put in before the call is made, so the
-        // model need not write a large argument out. What the model wrote is what is stored and audited. Stroom's
-        // own tools too: seen in Ask Stroom AI, build_translation_xslt was given a 186 KB mapping saved to the
-        // workspace as {"$workspace": ...}, refused it, and the build stopped.
+        // A tool's arguments may name workspace files, whose content is put in before the call is made, so the model
+        // need not write a large argument out. What the model wrote is what is stored and audited. Stroom's own tools
+        // too: otherwise build_translation_xslt, given a 186 KB mapping saved to the workspace as {"$workspace": ...},
+        // refuses it and the build stops.
         final WorkspaceArguments.Expansion expansion = workspaceArguments.expand(chatId, toolRequest.arguments());
         if (expansion.isExpanded()) {
             // As for any other read of the files.
@@ -864,8 +864,8 @@ class McpAgentChat {
         final String result = toolResult.text();
         final long durationMs = System.currentTimeMillis() - startMs;
         // The tool its result says to call next is offered from the next step, its group turned on if it was off
-        // (seen in chats 182 to 186: step_sample named by create_pipeline's next, called, refused as its group was
-        // off, and called again, six calls in all).
+        // (otherwise step_sample, named by create_pipeline's next, is called, refused as its group is off, and called
+        // again).
         nextTool(result).flatMap(toolGroups::groupOf)
                 .ifPresent(group -> toolGroupActivations.activate(chatId, group));
         runManager.addUsage(chatId, 0, 0, 1);
@@ -1252,10 +1252,10 @@ class McpAgentChat {
         }
     }
 
-    /// Puts the question's earlier steps (all but the latest [#SUMMARY_KEPT_STEPS]) in a summary the model writes,
-    /// in their place, when there are at least [#SUMMARY_MIN_STEPS] of them. Seen: a long question's context kept
-    /// full by [ConversationShortening#shrink] alone, results removed a step or two after they were read, and the agent
-    /// reading them again and again until it hit the step limit. A summary that can't be written leaves the
+    /// Puts the question's earlier steps (all but the latest [#SUMMARY_KEPT_STEPS]) in a summary the model writes, in
+    /// their place, when there are at least [#SUMMARY_MIN_STEPS] of them. Without it, a long question's context is kept
+    /// full by [ConversationShortening#shrink] alone: results are removed a step or two after they are read, and the
+    /// agent reads them again and again until it hits the step limit. A summary that can't be written leaves the
     /// conversation as it was, to be made smaller as before. The run can be stopped while the summary is being written.
     ///
     /// @param needed True if nothing else is left to shorten, so [#SUMMARY_MIN_STEPS] steps are enough even
@@ -1297,9 +1297,9 @@ class McpAgentChat {
             final int summarised = ConversationShortening.withNote(conversation, keptFrom, note);
             LOGGER.info(() -> LogUtil.message("Summarised {} earlier step(s) of chatId={} to keep within the "
                                               + "context window", summarised, chatId));
-            // Kept in the question's debug detail, to see what the agent carried on from (seen in chat 186: after
-            // a summary the agent said it had stated results without reading them, and checked them again in some
-            // 15 calls, a 360 KB read_turn among them; the summary itself was nowhere to be read).
+            // Kept in the question's debug detail, to see what the agent carried on from (after a summary an agent may
+            // say it stated results without reading them and check them again in some 15 calls, a 360 KB read_turn
+            // among them, while the summary itself is nowhere to be read).
             appendDebugSummary(debugLog, summarised, note);
             return true;
         } catch (final TaskTerminatedException e) {
@@ -1974,8 +1974,8 @@ class McpAgentChat {
                     steers.add(UserMessage.from(steerText(message)));
                 } else if (message.getMessageType() == AiMessageType.ATTACHMENT
                            && message.getAttachmentId() != null) {
-                    // Seen in testing (chat 146): a vendor doc attached while the run worked reached the model
-                    // only with the next question, so it said nothing was attached, then searched Stroom for it.
+                    // A vendor doc attached while the run works would otherwise reach the model only with the next
+                    // question, so it would say nothing was attached, then search Stroom for it.
                     steers.add(attachedWhileWorking(message));
                 }
             }

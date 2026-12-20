@@ -122,7 +122,7 @@ class TestUploadSampleTool {
 
     @Test
     void onceAFeedHasHadCommandsTextSamplesAreRefused() {
-        // Seen: the terminal command failed, and the agent uploaded two records of each file as text instead.
+        // Where the terminal command fails, the agent may otherwise upload a few records of each file as text.
         feeds.buildFeed("fortios", "FORTIOS-FIREWALL-V1.0");
         json(call("{\"feed\": \"FORTIOS-FIREWALL-V1.0\", \"files\": [\"001_1.json\"]}"));
 
@@ -134,8 +134,8 @@ class TestUploadSampleTool {
 
     @Test
     void aReferenceSampleAppliesFromLongAgoUnlessToldOtherwise() {
-        // Eval case 15 on Haiku: a directory uploaded without an effective time took effect when it arrived, after
-        // the event samples, whose lookups then found nothing.
+        // A directory uploaded without an effective time would take effect when it arrived, after the event samples,
+        // whose lookups would then find nothing.
         feeds.buildFeed("acme", "ACME-USERS");
         feeds.buildFeed("acme", "ACME");
 
@@ -259,8 +259,8 @@ class TestUploadSampleTool {
 
     @Test
     void aFileInTheSessionsWorkspaceIsSentReadByTheServer() throws IOException {
-        // Decided by the user (2026-12-10): a sample the agent has in its workspace is sent without its text
-        // passing through the model, over /mcp as in a chat.
+        // A sample the agent has in its workspace is sent without its text passing through the model, over /mcp as
+        // in a chat.
         feeds.buildFeed("acme", "ACME-EVENTS");
         final ChatWorkspace chats = workspaceHolding("/outputs/acme/sample.log", "a=1 b=2\na=3 b=4\n");
 
@@ -336,8 +336,7 @@ class TestUploadSampleTool {
 
     @Test
     void aSampleEscapedTwiceIsRefusedAndNotStored() {
-        // Decided with the user (2026-11-30): stored as given, it read as one record everywhere but the draft, which
-        // repaired it.
+        // Stored as given, it would read as one record everywhere but the draft, which repaired it.
         feeds.buildFeed("acme", "FEED");
 
         assertThat(call("{\"feed\": \"FEED\", \"sample\": \"a=1 b=2\\\\na=3 b=4\\\\na=5 b=6\"}").text())
@@ -352,8 +351,7 @@ class TestUploadSampleTool {
                 new DocRef(FeedDoc.TYPE, "f1", "FORTIOS-EVENTS-V1.0"));
 
         assertThat(said).startsWith("Next: upload_sample feed=FORTIOS-EVENTS-V1.0 files=[their paths]");
-        // Seen (Qwen3 Coder Next): the user's curl, token placeholder and all, run from the agent's terminal three
-        // times.
+        // Otherwise the user's curl, token placeholder and all, may be run from the agent's terminal.
         assertThat(said).doesNotContain("curl").doesNotContain("Bearer")
                 .contains("Never send files to Stroom's datafeed yourself")
                 .contains("docType=Feed&docUuid=f1").contains("stream_meta feeds=['FORTIOS-EVENTS-V1.0']");

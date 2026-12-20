@@ -84,8 +84,8 @@ class TestEvaluatePipelineTool {
 
     @Test
     void errorStreamsTheOlderCodeWroteAreLeftOutOfTheSummaryAndSaid() {
-        // Item 8 of a review (2026-12-02): the newest Error streams were summarised whatever code wrote them; one the
-        // older code wrote (its raw stream not processed again since) was read as what the current code misses.
+        // The newest Error streams must not be summarised whatever code wrote them; one the older code wrote (its raw
+        // stream not processed again since) would be read as what the current code misses.
         Mockito.when(coverageReads.newest(any(), Mockito.eq(StreamTypeNames.ERROR), anyInt()))
                 .thenReturn(List.of(row(21, 7, 3_000L), row(20, 6, 1_000L)));
         final EventsFreshness freshness = Mockito.mock(EventsFreshness.class);

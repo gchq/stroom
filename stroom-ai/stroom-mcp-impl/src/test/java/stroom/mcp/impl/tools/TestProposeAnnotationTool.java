@@ -294,8 +294,8 @@ class TestProposeAnnotationTool {
 
     @Test
     void overMcpASummaryShownAgainStopsOnceItsFormsDetailsWithItThenAsksItsForm() {
-        // Decided by the user 2026-12-17 ("one stop"; seen in eval case 154, the catalogue's sets): the summary shown
-        // again with its form's details, the call made again asks the form, not stopping again for the details.
+        // One stop: the summary shown again with its form's details, the call made again asks the form, not stopping
+        // again for the details.
         world.annotation(3L, "Case", AnnotationWorld.OPEN);
         final String arguments = "{\"annotation\": 3, \"comment\": \"One thing.\"}";
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of());
@@ -310,7 +310,7 @@ class TestProposeAnnotationTool {
 
         assertThat(again).as("asked at once, not stopped again").containsEntry("status", ProposeAnnotationTool.DONE);
         assertThat(first).containsEntry("status", ProposeAnnotationTool.NEEDS_SHOWING);
-        // Its one detail only pointed at the summary: left out under it (decided by the user 2026-12-17).
+        // Its one detail only pointed at the summary: left out under it.
         assertThat(String.valueOf(first.get("table"))).startsWith("## Annotation #3 'Case'")
                 .doesNotContain("- **What is written:**");
         assertThat(user.shown()).hasSize(1);
@@ -318,8 +318,8 @@ class TestProposeAnnotationTool {
 
     @Test
     void aSummaryShownAgainForTakingTooLongSaysWhy() {
-        // Seen in an external /mcp onboarding (2026-12-07): the same table shown again and again, taken by the agent
-        // for forms not round-tripping in its client. Decided with the user: no fallback, the reason said.
+        // The same table shown again and again would be taken by the agent for forms not round-tripping in its client:
+        // no fallback, the reason said.
         world.annotation(3L, "Case", AnnotationWorld.OPEN);
         final String arguments = "{\"annotation\": 3, \"comment\": \"One thing.\"}";
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of());
@@ -353,9 +353,8 @@ class TestProposeAnnotationTool {
 
     @Test
     void inTheChatTheSummaryIsShownAndItsFormAskedInTheFirstCall() {
-        // Decided by the user 2026-12-16 (seen in chats 220 and 223: the agent given a table to show ended its turn
-        // before calling again for its form): the summary shown in the chat and the form asked in one call, made
-        // again with the answer as the chat makes it.
+        // The summary shown in the chat and the form asked in one call, made again with the answer as the chat makes it
+        // (otherwise an agent given a table to show ends its turn before calling again for its form).
         world.annotation(3L, "Case", AnnotationWorld.OPEN);
         final String arguments = "{\"annotation\": 3, \"comment\": \"One thing.\"}";
         final ChatTableUser user = ChatTableUser.answering(Map.of(ProposeAnnotationTool.CHANGES,
@@ -365,7 +364,7 @@ class TestProposeAnnotationTool {
                 arguments), tool::execute, () -> world.chat(user, new ChatTalk())));
 
         assertThat(done).containsEntry("status", ProposeAnnotationTool.DONE);
-        // The summary, its form's details under it (one message, decided by the user 2026-12-17), its form.
+        // The summary, its form's details under it (one message), its form.
         assertThat(user.chat()).hasSize(2);
         assertThat(user.chat().getFirst()).startsWith(ChatTableUser.TABLE);
         assertThat(user.tables()).singleElement().asString().contains("One thing.")
@@ -426,10 +425,9 @@ class TestProposeAnnotationTool {
 
     @Test
     void aSlowCallStillReachesTheFormOverMcp() {
-        // As catalogue_event_types was seen doing in external testing (2026-12-07): the proposal is built (the
-        // annotation read, its linked events and the table's rows) before the summary's freshness is checked, so
-        // a call whose own work takes longer than the window finds its summary stale every time over /mcp (a new
-        // call id each time) and shows it again, never asking the form.
+        // The proposal must not be built (the annotation read, its linked events and the table's rows) before the
+        // summary's freshness is checked, or a call whose own work takes longer than the window finds its summary stale
+        // every time over /mcp (a new call id each time) and shows it again, never asking the form.
         final Annotation existing = world.annotation(3L, "Case", AnnotationWorld.OPEN);
         Mockito.when(world.access.get(3L)).thenAnswer(invocation -> {
             now.addAndGet(AnnotationProposals.SHOWN_FRESH_MS + 1_000L);

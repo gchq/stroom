@@ -230,7 +230,7 @@ class TestXsltSafety {
 
     @Test
     void testADnsLookupIsNotRefusedButFoundWithItsTemplateAndLine() {
-        // Asked for by the user: host-name() and host-address() may be saved once the user agrees, so they are
+        // host-name() and host-address() may be saved once the user agrees, so they are
         // not among what is refused outright.
         final String code = """
                 <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:stroom="stroom" \

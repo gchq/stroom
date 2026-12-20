@@ -57,12 +57,12 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
-/// How a promotion's new filters take over feeds that filters outside the build already select (decided by the user,
-/// 2026-11-25): a new version moves only the build's feeds; the earlier version keeps the rest. Where an old filter
-/// (any pipeline's) selects any of a new filter's feeds, the new filter is made disabled and the switch-over is the
-/// user's, as in-flight tasks make it unsafe for the tools: remove the feeds from the old filter (or from the
-/// dictionary it selects them by, naming the dictionary's other users), let the old filter's in-flight tasks finish,
-/// then enable the new filter, each step linked. The tools change no old filter or dictionary.
+/// How a promotion's new filters take over feeds that filters outside the build already select: a new version moves
+/// only the build's feeds; the earlier version keeps the rest. Where an old filter (any pipeline's) selects any of a
+/// new filter's feeds, the new filter is made disabled and the switch-over is the user's, as in-flight tasks make it
+/// unsafe for the tools: remove the feeds from the old filter (or from the dictionary it selects them by, naming the
+/// dictionary's other users), let the old filter's in-flight tasks finish, then enable the new filter, each step
+/// linked. The tools change no old filter or dictionary.
 ///
 /// Relationships are read live from the filters' expressions ([PipelineFeeds]), never from Stroom's dependency
 /// service, which records only a filter's `docRef` terms; only a dictionary's other documents come from it.
@@ -218,18 +218,16 @@ class PromotionSwitchOver {
         handOver(links, overlaps, made, List.of(), ToolTimeZone.UTC);
     }
 
-    /// The switch-over, for each new filter whose feeds old filters select: its steps (said in order, each linked)
-    /// and its buttons, the new filter's enable button last, after the others. The new filter is disabled, as every
-    /// filter promotion makes; nothing else is changed: the switch-over stays the user's (decided by the user,
-    /// 2026-12-02). Every new filter's switch-over is given, a build's own filter never taken as covering the feed
-    /// ([PromotionProcessing#buildFilters]).
+    /// The switch-over, for each new filter whose feeds old filters select: its steps (said in order, each linked) and
+    /// its buttons, the new filter's enable button last, after the others. The new filter is disabled, as every filter
+    /// promotion makes; nothing else is changed: the switch-over stays the user's. Every new filter's switch-over is
+    /// given, a build's own filter never taken as covering the feed ([PromotionProcessing#buildFilters]).
     ///
-    /// The steps say what a switch-over by disabling costs (L-02 in a review, 2026-12-02): streams arriving between
-    /// promotion and the old filter's change are processed by both versions, and those the old filter had not taken
-    /// when disabled by neither. Where the new filter reads from a time T and the old filter selects only the feeds
-    /// that move, the old filter is ended rather than disabled: its max create time set just before T (Stroom
-    /// includes both ends of a filter's window), so it finishes every stream created before T and takes none from T
-    /// on, which the new filter takes.
+    /// The steps say what a switch-over by disabling costs: streams arriving between promotion and the old filter's
+    /// change are processed by both versions, and those the old filter had not taken when disabled by neither. Where
+    /// the new filter reads from a time T and the old filter selects only the feeds that move, the old filter is ended
+    /// rather than disabled: its max create time set just before T (Stroom includes both ends of a filter's window), so
+    /// it finishes every stream created before T and takes none from T on, which the new filter takes.
     ///
     /// @param links      How the caller links to Stroom.
     /// @param overlaps   What [#overlaps] found, in the plan's order.

@@ -36,7 +36,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 /// The named templates of shared XSLTs that a stage's existing pipelines call, and where: what a new XSLT of the
-/// stage calls too, so the environment's common elements are written one way (asked for by the user: event
+/// stage calls too, so the environment's common elements are written one way (e.g. event
 /// pipelines putting the stream's GUID in Event/Meta, indexing pipelines writing user.id, each through a standard
 /// import). Read from the children of the stage's templates ([PipelineTemplates#find], then their children's
 /// XSLTs, [PipelineTemplates#sharedXsltUsage]), before an XSLT is drafted and when one is saved: describe_template

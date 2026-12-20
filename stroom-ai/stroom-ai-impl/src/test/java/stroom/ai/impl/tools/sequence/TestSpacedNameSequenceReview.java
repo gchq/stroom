@@ -32,9 +32,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Audit of 2026-12-13: an eql_sequence review query over index fields whose names hold a space. StroomQL reads a
-/// double-quoted name in select as that text in every row (QuotedSelectFields, seen with "Create Time"); a field
-/// whose name has a space is ${...} there, as SequenceStroomQl writes it.
+/// An eql_sequence review query over index fields whose names hold a space. StroomQL reads a double-quoted name in
+/// select as that text in every row (QuotedSelectFields, e.g. "Create Time"); a field whose name has a space is ${...}
+/// there, as SequenceStroomQl writes it.
 class TestSpacedNameSequenceReview {
 
     private static final String TIME = "event time";
@@ -56,7 +56,8 @@ class TestSpacedNameSequenceReview {
 
         final Review review = EqlSequenceResults.review(DEVICES, TIME, true, rows, steps, 1, 10_000);
 
-        // Seen: sort by "event time" and select StreamId, EventId, "event time", "User Name".
+        // Not sort by "event time" and select StreamId, EventId, "event time", "User Name", which read the quoted names
+        // as text.
         assertThat(review.query()).contains("sort by ${event time}")
                 .contains("select StreamId, EventId, ${event time}, ${User Name}");
     }

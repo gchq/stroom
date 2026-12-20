@@ -83,9 +83,9 @@ public final class MappingCompaction {
 
     /// Messages the same but for their rule (and the list they name) as fewer, `[rule1, rule2] ...`: six rules'
     /// "required [...] are left out" warnings were a quarter of a draft's reply. The lists are merged, and an item
-    /// not every rule names is followed by the rules that do (`(item: rule1 only)`; seen in chat 185: eight rules'
-    /// lists merged said a View rule left Send/Source, Move/Source and Update/After out, and the agent asked the user
-    /// about each and put 'Unknown' in all of them).
+    /// not every rule names is followed by the rules that do (`(item: rule1 only)`; otherwise eight rules' lists
+    /// merged would say a View rule left Send/Source, Move/Source and Update/After out, and the agent would ask the
+    /// user about each and put 'Unknown' in all of them).
     ///
     /// @param messages Problems or warnings.
     /// @return Them grouped, in order of each group's first.

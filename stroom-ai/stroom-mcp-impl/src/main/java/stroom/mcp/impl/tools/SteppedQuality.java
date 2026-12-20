@@ -31,10 +31,9 @@ import java.util.Optional;
 import java.util.Set;
 
 /// check_events' quality rules ([EventChecks#eventFindings(Element)]) run over the Events each record step_sample
-/// stepped wrote, counted by rule and element, and by event type (decided by the user, 2026-12-11: seen in a
-/// colleague's onboarding test, every record's EventSource/Device held only empty elements; the schema requires a
-/// Device, so stepping catches one missing, but not one of empty leaves, and the rules ran only in check_events,
-/// after processing).
+/// stepped wrote, counted by rule and element, and by event type (every record's EventSource/Device can hold only
+/// empty elements; the schema requires a Device, so stepping catches one missing, but not one of empty leaves, and
+/// the rules would otherwise run only in check_events, after processing).
 ///
 /// An empty element where the schema requires a value (below EventTime, or EventSource's System, Generator or
 /// Device) blocks the verdict, a Device with no value at all said once; every other finding is reported, not

@@ -28,7 +28,7 @@ import java.util.Optional;
 import java.util.function.Function;
 
 /// Who last edited the doc (an AGENTS doc, or a skills doc) that wrote an `## Exclusions` line, and when, so a
-/// timeline's result names each written exclusion with them ("Exclusions watched", the user 2026-11-27): an
+/// timeline's result names each written exclusion with them ("Exclusions watched"): an
 /// exclusion hides events, so who chose to hide them stays in view. Stroom keeps a document's last editor and time
 /// with it (no version history of a doc's lines), so it is the doc's last edit, not the line's. Each doc is read
 /// once.

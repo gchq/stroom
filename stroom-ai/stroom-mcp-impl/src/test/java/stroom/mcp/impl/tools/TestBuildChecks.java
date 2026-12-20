@@ -77,8 +77,8 @@ class TestBuildChecks {
                 "Pipeline 'Other': no clean step_sample or step_records of its current code is recorded");
     }
 
-    // Eval case 152 (2026-12-05): the user attached the vendor's event reference, the new event types were proposed
-    // from it (basis documentation), and it was never kept with the source.
+    // A vendor's event reference the user attached, from which new event types were proposed (basis documentation), is
+    // kept with the source.
     @Test
     void eventTypesFromDocumentationTheNotesDontKeepHoldPromotionUntilRecorded() {
         final List<Map<String, Object>> docs = List.of(FakeBuildFacts.doc(DocumentationDoc.TYPE, "n",
@@ -128,8 +128,8 @@ class TestBuildChecks {
 
     @Test
     void aProductionVersionImportingADeletedModuleIsSaid() {
-        // Seen in chat 192: production's 'Messaging V1.0' XSLT imported the feed's common module, deleted with its
-        // folder by the user; the build made a new one for V1.1 and nothing said V1.0 would fail.
+        // Production's 'Messaging V1.0' XSLT imports the feed's common module, deleted with its folder by the user: the
+        // build makes a new one for V1.1, and must say V1.0 would fail.
         final String common = "2033ac23-1111-4222-8333-944455556666";
         final String folder = world.folder("System/Feeds/Azure").uuid;
         world.add(XsltDoc.TYPE, "Azure-Audit-V1.0-EVENTS Messaging V1.0", folder, "x10");
@@ -204,8 +204,7 @@ class TestBuildChecks {
 
     @Test
     void aModuleEditedByHandIsSaidOnceForThePipelinesImportingItAndOnlyWarns() {
-        // Decided by the user (2026-11-24): promotion's checks include the drift of the modules each pipeline's XSLT
-        // imports, not only its own XSLT.
+        // Promotion's checks include the drift of the modules each pipeline's XSLT imports, not only its own XSLT.
         world.records().recordPassed(new DocRef(PipelineDoc.TYPE, "p", "Acme"), BuildRecords.STEPPED, null, null);
         world.records().recordPassed(new DocRef(PipelineDoc.TYPE, "q", "Other"), BuildRecords.STEPPED, null, null);
         final String hidden = "<!-- stroom-mcp translation mapping: kept by the server, do not edit or delete\n"
@@ -234,8 +233,7 @@ class TestBuildChecks {
 
     @Test
     void aDocumentationWrittenBeforeTheSurveyFoundNewKindsOfEventIsSaid() {
-        // External test note 7 (2026-12-01): the user had the survey expanded after the documentation was written,
-        // and nothing said the documentation was out of date.
+        // The survey expanded after the documentation was written: the documentation is said to be out of date.
         world.records().recordPassed(new DocRef(PipelineDoc.TYPE, "p", "Acme"), BuildRecords.STEPPED, null, null);
         final String survey = world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME - Survey", "s").getUuid();
         surveyFound(survey, "login");

@@ -122,8 +122,8 @@ class TestConditionParity extends XsltRuns {
         assertThat(LocalCheck.sampleRecords(mapping(heldXml, List.of(equalsTo("payload//User", " bob "))),
                 heldXml.sample(), null).records().get(1)).asInstanceOf(InstanceOfAssertFactories.MAP)
                 .containsEntry("payload/Envelope/Body/User", " bob ");
-        // A keyed sibling's predicate and a fragment's path, as the XSLT reads them (before 2026-12-01: false in the
-        // tools, true in the XSLT).
+        // A keyed sibling's predicate and a fragment's path, as the XSLT reads them (the tools must not say false where
+        // the XSLT says true).
         assertThat(verdicts(heldXml, equalsTo("payload/EventData/Data[@Name='Operation']", "op3"))).element(6)
                 .isEqualTo(true);
         assertThat(verdicts(heldXml, equalsTo("payload/UserId", "u4"))).element(7).isEqualTo(true);
@@ -356,7 +356,7 @@ class TestConditionParity extends XsltRuns {
                 "{\"payload\": \"<Envelope><Body><User><![CDATA[x < y]]></User></Body></Envelope>\"}",
                 "{\"payload\": \"<Envelope><Body><User>cut\"}",
                 "{\"payload\": \"<Envelope><Body><User>has<b>bold</b>text</User></Body></Envelope>\"}",
-                // Siblings keyed by an attribute, and fragments with no single root (2026-12-01 probe 1201D).
+                // Siblings keyed by an attribute, and fragments with no single root.
                 "{\"payload\": \"<EventData><Data Name=\\\"UserId\\\">u3</Data><Data Name=\\\"Operation\\\">op3"
                 + "</Data></EventData>\"}",
                 "{\"payload\": \"<UserId>u4</UserId><Op>op4</Op>\"}",

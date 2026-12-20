@@ -25,11 +25,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// A draft's rules a page at a time, by event type (decided by the user, 2026-12-15): `draft_translation_mapping
-/// event_types=` gives only the named event types' rules, in full, from the draft the server holds, without drafting
-/// or saving anything again. Seen in a colleague's onboarding (2026-12-15): a draft of 4,845,008 characters, outlined
-/// and saved, and most of the agent's helper calls spent digging single event types' rules out of the saved file with
-/// jq, grep and read_file.
+/// A draft's rules a page at a time, by event type: `draft_translation_mapping event_types=` gives only the named event
+/// types' rules, in full, from the draft the server holds, without drafting or saving anything again. Otherwise a draft
+/// of 4,845,008 characters, outlined and saved, leaves most of the agent's helper calls digging single event types'
+/// rules out of the saved file with jq, grep and read_file.
 ///
 /// An event type is named by the TypeId its rules write as a fixed value, else (a TypeId read from a field) by its
 /// rule's name; a rule's own name is taken too.

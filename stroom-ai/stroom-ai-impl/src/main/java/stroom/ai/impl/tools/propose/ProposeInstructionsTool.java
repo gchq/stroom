@@ -77,7 +77,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /// sections the tools apply themselves (`## Fields`, `## Required imports` and so on) they can't apply as written,
 /// and what would work better, each with a fix, so the agent can correct the proposal before the user applies it.
 ///
-/// `action=draft` drafts the folder's `## Fields` lines instead ([InstructionDraft], asked for by the user, as
+/// `action=draft` drafts the folder's `## Fields` lines instead ([InstructionDraft], as
 /// propose_skill drafts a skill): for each key, the candidates of each index there from facts (what the author
 /// said, the docs in force, the index plans, the field conventions); a form asks only what the author alone knows
 /// (an index whose candidates differ, a key asked for with none found), or, where no form can be shown, the agent is

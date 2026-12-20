@@ -33,9 +33,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The fields a draft carries as Data, beside the schema elements that could hold them. Seen in testing: Netskope's
-/// Network/Connect events carried a city, coordinates, a rule name, a URL, an HTTP method and a status code as Data
-/// until the user asked for them to be mapped.
+/// The fields a draft carries as Data, beside the schema elements that could hold them. For example, Netskope's
+/// Network/Connect events would otherwise carry a city, coordinates, a rule name, a URL, an HTTP method and a status
+/// code as Data until the user asked for them to be mapped.
 class TestDataPlacements {
 
     private static final EventSchema SCHEMA = schema();
@@ -46,7 +46,7 @@ class TestDataPlacements {
                 "common", List.of(Map.of("path", "EventSource/Device/Data", "data_name", "city", "field", "city")),
                 "events", List.of(
                         Map.of("name", "connect", "fields", List.of(
-                                // Every rule writes its TypeId first (found in review: taken as the action).
+                                // Every rule writes its TypeId first (it must not be taken as the action).
                                 Map.of("path", "EventDetail/TypeId", "value", "Connect"),
                                 Map.of("path", "EventDetail/Network/Network/Destination/HostName", "field", "host"),
                                 Map.of("path", "EventDetail/Network/Network/Data", "data_name", "url", "field",
@@ -61,7 +61,7 @@ class TestDataPlacements {
         assertThat(JsonValues.strings(placement.get("event_source"))).anySatisfy(path -> assertThat(path)
                 .endsWith("Location/City")).noneSatisfy(path -> assertThat(path).endsWith("Data"));
         final List<Map<String, Object>> rules = JsonValues.maps(placement.get("rules"));
-        // The rule writing Unknown has nothing to place (2026-12-14).
+        // The rule writing Unknown has nothing to place.
         assertThat(rules).extracting(rule -> (Object) rule.get("rules")).containsExactly(List.of("common"),
                 List.of("connect"));
         assertThat(rules.get(0)).doesNotContainKey("action");
@@ -72,8 +72,8 @@ class TestDataPlacements {
                 .noneSatisfy(path -> assertThat(path).endsWith("Data"));
     }
 
-    // Decided by the user 2026-12-14: the compact data lists (MappingCompaction) were never read, so a flat source's
-    // fields kept as Data were next to never offered (3 of some 300 a rule).
+    // The compact data lists (MappingCompaction) are never read, so a flat source's fields kept as Data would
+    // otherwise be next to never offered (3 of some 300 a rule).
     @Test
     void theFieldsARulesCompactDataListKeepsAsDataAreOffered() {
         final Map<String, Object> mapping = Map.of("events", List.of(Map.of("name", "logon",
@@ -104,8 +104,8 @@ class TestDataPlacements {
                 Map.of("rules", List.of("three"), "action", "Process", "data", List.of("c")));
     }
 
-    // Decided 2026-12-15 (Haiku eval case 141): for View, Delete and Move, the first 80 leaves were the first object's
-    // classification, groups, permissions, tags and the objects it holds, so Folder, File and Email never showed.
+    // For View, Delete and Move, the first 80 leaves would otherwise be the first object's classification, groups,
+    // permissions, tags and the objects it holds, so Folder, File and Email would never show.
     @ParameterizedTest
     @CsvSource({"View,", "Delete,", "Move,Source/"})
     void theActionsOwnObjectsAreListedBeforeWhatDecoratesThem(final String action, final String side) {
@@ -131,9 +131,9 @@ class TestDataPlacements {
                 : firstShared);
     }
 
-    // Decided by the user 2026-12-15: View's 18 object types each listed the same base leaves (Type, Id, Name...), so
-    // User and Object, and Move's Destination, fell past the 80. The leaves every object type holds by the same
-    // relative path are listed once, under a * step, and each object type lists only its own.
+    // View's 18 object types would each list the same base leaves (Type, Id, Name...), so User and Object, and
+    // Move's Destination, would fall past the 80. The leaves every object type holds by the same relative path are
+    // listed once, under a * step, and each object type lists only its own.
     @ParameterizedTest
     @CsvSource({"View,,true", "Move,Source/,true", "Move,Destination/,false"})
     void theLeavesEveryObjectTypeHoldsAreListedOnceSoTheLaterObjectTypesFit(final String action,
@@ -173,9 +173,9 @@ class TestDataPlacements {
         assertThat(placement).doesNotContainKeys("object_types", "each_object");
     }
 
-    // A draft's page (draft_translation_mapping event_types=, 2026-12-15) leaves out EventSource's elements, the same
-    // for every event type; the object types its * steps stand for go with them (found merging it with the shared
-    // leaves, which name EventSource as a root of object_types).
+    // A draft's page (draft_translation_mapping event_types=) leaves out EventSource's elements, the same for every
+    // event type; the object types its * steps stand for go with them (the shared leaves name EventSource as a root
+    // of object_types).
     @Test
     void withoutEventSourceLeavesOutItsElementsAndTheirObjectTypes() {
         final Map<String, Object> placement = new LinkedHashMap<>();

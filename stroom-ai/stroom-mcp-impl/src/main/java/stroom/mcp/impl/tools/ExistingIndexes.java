@@ -38,9 +38,9 @@ import java.util.Map;
 import java.util.Optional;
 
 /// Whether the index an Elasticsearch indexing pipeline writes to already exists on its cluster, holding documents,
-/// before the pipeline first indexes into it. Seen in testing: a build's first indexing run went into a data stream of
-/// the same name that already held documents; only verify_index's document counts showed it, and the agent, taking
-/// the counts for a translation fault, went on to hand-write the XSLT. Found first, nothing is processed: the cluster
+/// before the pipeline first indexes into it. Otherwise a build's first indexing run can go into a data stream of
+/// the same name that already holds documents; only verify_index's document counts show it, and an agent, taking
+/// the counts for a translation fault, may go on to hand-write the XSLT. Found first, nothing is processed: the cluster
 /// admin drops it, or the user chooses another name. Only read: nothing is written to Elasticsearch.
 class ExistingIndexes {
 

@@ -300,8 +300,8 @@ public final class ErrorTriage {
                     ? null
                     : group.records.size();
             // A field no rule reads is logged once a stream, but stepping keeps no value from record to record, so
-            // there it is logged for each record: no sign our output is at fault (seen in the e2e suite: every
-            // mapping leaving a field out stepped "review").
+            // there it is logged for each record: no sign our output is at fault (otherwise every mapping leaving a
+            // field out steps "review").
             if (BENIGN.equals(classified.classification()) && recordCount != null && recordCount > 0
                 && Objects.requireNonNullElse(affected, group.count) >= recordCount
                 && !firstMessage.contains(XsltGenerator.UNREAD_FIELD)) {
@@ -358,9 +358,9 @@ public final class ErrorTriage {
         return out;
     }
 
-    // Says, on each blocking or review group that isn't a cause, that it may follow from the causes listed first.
-    // Seen: a Data Splitter losing records longer than its buffer left it reading from part-way through a record,
-    // and the schema errors that followed outnumbered it, so the agent chased them as a quoting fault for 10 minutes.
+    // Says, on each blocking or review group that isn't a cause, that it may follow from the causes listed first. A
+    // Data Splitter losing records longer than its buffer is left reading from part-way through a record, and the
+    // schema errors that follow outnumber it, so an agent may chase them as a quoting fault.
     private static void markConsequences(final List<Map<String, Object>> groups) {
         final List<String> causes = groups.stream()
                 .filter(group -> Boolean.TRUE.equals(group.get("cause")))

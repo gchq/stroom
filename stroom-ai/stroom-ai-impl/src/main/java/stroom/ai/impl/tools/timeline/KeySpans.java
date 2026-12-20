@@ -30,7 +30,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
-/// Spans bounded by a key (agreed 2026-11-24): from the first to the last of a user's events sharing a key's value
+/// Spans bounded by a key: from the first to the last of a user's events sharing a key's value
 /// (a session id, a destination, an application), even where no event starts or ends it, split where the user is
 /// idle past the cap. Found by the same key search pairs are ([PairInference]): a key is **session-like**, and used
 /// without being asked for, when events of two or more types hold it, its values repeat (on [PairInference#MIN_KEYS]

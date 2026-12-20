@@ -27,7 +27,7 @@ import java.util.Objects;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// What onboarding a domain controller's Security log ([DomainControllerLog]) needs of the draft, in general terms
-/// (the work package's E1, E2, E4 and E6): a rule for each of many kinds, the actor among several user fields, and
+///: a rule for each of many kinds, the actor among several user fields, and
 /// times to seven digits of a second. Nothing here is Windows knowledge in the tools: the log is only the test's
 /// source.
 class TestDraftDomainController extends DraftFixtures {
@@ -51,7 +51,7 @@ class TestDraftDomainController extends DraftFixtures {
         assertThat(rules.keySet()).contains("4624", "5136", "4720", "4662");
     }
 
-    // A hundred kinds in a field named for them (asked for by the user: a source of a hundred event types).
+    // A hundred kinds in a field named for them (e.g. a source of a hundred event types).
     @Test
     void aHundredKindsHaveARuleEach() {
         final StringBuilder text = new StringBuilder();
@@ -60,7 +60,7 @@ class TestDraftDomainController extends DraftFixtures {
                     .append("\", \"user\": \"u").append(i % 7).append("\"}\n");
         }
         assertThat(rules(draft(text.toString())).keySet()).contains("1000", "1050", "1099").hasSize(101);
-        // But an id, a value a record, is no kinds field however its name reads (seen: a mail log's msgid).
+        // But an id, a value a record, is no kinds field however its name reads (e.g. a mail log's msgid).
         final StringBuilder ids = new StringBuilder();
         for (int i = 0; i < 150; i++) {
             ids.append("{\"time\": \"2026-11-06T09:00:00Z\", \"msg_id\": \"<").append(i)

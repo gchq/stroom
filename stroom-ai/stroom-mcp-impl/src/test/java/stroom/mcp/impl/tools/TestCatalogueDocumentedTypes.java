@@ -54,7 +54,7 @@ import java.util.function.Function;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
-/// Documented event types the build's sample has no record of (decided by the user 2026-12-05): put to the user in a
+/// Documented event types the build's sample has no record of: put to the user in a
 /// form once the catalogue is checked; the feed searched for them a step a call; those found joining the sample,
 /// those found only under another source type moved to its registry row (and carried into that group's build),
 /// those found nowhere put to the user again with their near misses; asked in the chat without forms.
@@ -88,8 +88,8 @@ class TestCatalogueDocumentedTypes {
                 Map.of("stream 7", sample()), List.of()));
         tool.setSourceTypeRegistries(() -> registries);
         // The vendor's documentation the documented event types come from, kept in the build's source notes: without
-        // it, basis documentation is refused (decided by the user 2026-12-05). The build's own feed first: notes are
-        // refused for a build with no feed yet (decided by the user 2026-12-06).
+        // it, basis documentation is refused. The build's own feed first: notes are refused for a build with no feed
+        // yet.
         facts.docs.add(FakeBuildFacts.doc("Feed", "f", FEED));
         ShownFirst.execute(notesTool, BuildToolCalls.call(RecordSourceNotesTool.NAME,
                 JsonUtil.writeValueAsString(Map.of(
@@ -112,8 +112,8 @@ class TestCatalogueDocumentedTypes {
 
         final Map<String, Object> searched = call(confirm(), user.context());
 
-        // Asked of the two documented types with no record; the purge, documented and in the sample, isn't.
-        // Decided by the user 2026-12-17: form wording short, the types listed in the chat before the form.
+        // Asked of the two documented types with no record; the purge, documented and in the sample, isn't. Form
+        // wording short, the types listed in the chat before the form.
         assertThat(user.asked).singleElement().satisfies(intro -> assertThat(intro)
                 .contains("2 event type(s) the build's sample has no record of (listed above)")
                 .doesNotContain("Create-Archive").doesNotContain("Delete-Records"));
@@ -160,7 +160,7 @@ class TestCatalogueDocumentedTypes {
 
     @Test
     void aTypeTheUserNamedIsSearchedForAsADocumentedOneIsInPlainWords() {
-        // Decided by the user (2026-12-09): an event type the user named in the chat, with no record in the sample,
+        // An event type the user named in the chat, with no record in the sample,
         // has no route to the whole feed's search but as documented; user_named needs no documentation kept.
         final TestDocumentedSearch.Parts parts = new TestDocumentedSearch.Parts(Map.of(
                 5L, kv("login", "u1"), 3L, kv("login", "u3") + kv("archive", "u3")));

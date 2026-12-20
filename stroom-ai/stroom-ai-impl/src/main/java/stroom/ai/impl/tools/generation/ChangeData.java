@@ -45,16 +45,15 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
-/// An old/new list's property value written as Data (decided by the user 2026-12-02): by its shape, generic, the
-/// same in the generated XSLT ([#functions(String, String, String)]) and in the tools' own view of it
-/// ([#written(String, Object)]).
+/// An old/new list's property value written as Data: by its shape, generic, the same in the generated XSLT
+/// ([#functions(String, String, String)]) and in the tools' own view of it ([#written(String, Object)]).
 ///
 /// The value is read as JSON where it is JSON: a JSON array or object as parsed, or text that is JSON (JSON in a
 /// JSON string read again, to the fixed point, as the XSLT's `mcp:json-to-xml` reads it). Then:
 ///
 /// * a single value, or a list of one single value, is `<Data Name="<property>" Value="<value>"/>`, as before;
 /// * an object is a Data holding a Data per key, named by the key as spelt (its leading underscores dropped, as
-///   every Data Name: [DataNames#inElement(List, int)], 2026-12-02);
+///   every Data Name: [DataNames#inElement(List, int)]);
 /// * a list of objects of one name/value shape (two or more items, each of the same two text keys, one of them a
 ///   name: its values unique in the list, each holding a letter and at least two characters long; the first such
 ///   key in the items' order) is a Data holding a Data per item, named by its name and holding its value;
@@ -278,9 +277,9 @@ public final class ChangeData {
         return written(side.name(), side.value(), side.held()).map(Node::anyCut).orElse(false);
     }
 
-    /// The sample check's word on the values cut at the cap (decided by the user 2026-12-02: below it the JSON text
-    /// is written, and the check says so): for each old/new list a Data per property writes, the properties some
-    /// record's value of nests deeper than [#MAX_DEPTH] levels.
+    /// The sample check's word on the values cut at the cap (below it the JSON text is written, and the check says so):
+    /// for each old/new list a Data per property writes, the properties some record's value of nests deeper than
+    /// [#MAX_DEPTH] levels.
     ///
     /// @param mapping The mapping.
     /// @param records The sample's records, as the tools read them (maps; others are passed over).

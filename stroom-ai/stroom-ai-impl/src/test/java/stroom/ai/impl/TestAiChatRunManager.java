@@ -107,8 +107,8 @@ class TestAiChatRunManager {
 
     @Test
     void testStart_theRunDoesNotSeeARequestItsThreadHeld() {
-        // Seen: a pool thread made while a request was served inherited it, and once it had finished, reading it
-        // failed, so the run's audit events were lost and its searches gave no response.
+        // Otherwise a pool thread made while a request was served inherits it, and once it has finished, reading it
+        // fails, so the run's audit events are lost and its searches give no response.
         requestHolder.set(Mockito.mock(HttpServletRequest.class));
         Mockito.when(runDao.createIfNoneActive(1, "user1", AiChatRunStatus.RUNNING, "node1", null))
                 .thenReturn(Optional.of(run));
@@ -121,7 +121,7 @@ class TestAiChatRunManager {
 
     @Test
     void testRecordPresence_aFailureToRecordItDoesNotFailThePoll() {
-        // Seen: a poll's record of the user's presence rolled back in a deadlock, and the poll failed. It is only a
+        // A poll's record of the user's presence may roll back in a deadlock; the poll must not fail. It is only a
         // hint, made again on the next poll.
         Mockito.doThrow(new DataAccessException("Deadlock found when trying to get lock"))
                 .when(aiDao).recordPoll(eq(1), anyLong());
@@ -268,8 +268,8 @@ class TestAiChatRunManager {
 
     @Test
     void testExecute_aRunThatStopsForTheUserLeavesWhatTheyJustSentForTheListener() {
-        // Seen in testing: a message typed as a form was shown, while the run that showed it was still stopping,
-        // was marked sent as the run stopped, though nothing would read it, and the form was left unanswered.
+        // Otherwise a message typed as a form was shown, while the run that showed it was still stopping, is marked
+        // sent as the run stops, though nothing will read it, and the form is left unanswered.
         Mockito.when(runDao.compareAndSetStatus(eq(5), anyCollection(), eq(AiChatRunStatus.WAITING_FOR_USER),
                 any(), any())).thenReturn(true);
         final List<Integer> told = new ArrayList<>();
@@ -665,8 +665,8 @@ class TestAiChatRunManager {
 
     @Test
     void testExecute_anErrorFailsTheRunAndGoesOnUp() {
-        // Seen: a class Stroom couldn't load, its jar rewritten under the running node; the run was left RUNNING
-        // until its heartbeats stopped, then taken for one whose node had stopped.
+        // E.g. a class Stroom can't load, its jar rewritten under the running node: otherwise the run is left RUNNING
+        // until its heartbeats stop, then taken for one whose node had stopped.
         assertThatThrownBy(() -> runManager.execute(run, r -> {
             throw new NoClassDefFoundError("stroom/mcp/impl/tools/DocumentationVersions");
         }, () -> false)).isInstanceOf(NoClassDefFoundError.class);

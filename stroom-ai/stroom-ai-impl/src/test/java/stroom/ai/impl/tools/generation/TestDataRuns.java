@@ -29,8 +29,8 @@ class TestDataRuns {
 
     // Seeded random lists (one letter a token, a space between lists), the rules writing each, the least run, and
     // the runs (length@list.start,...) the enumeration the suffix array search replaced chose for them, in order.
-    // Recorded from that enumeration (DataRuns.chooseByEnumeration, removed 2026-12-09) before it was removed: many
-    // repeat a pattern end to end, where a run is chosen at the distance its places are apart.
+    // Recorded from that enumeration (DataRuns.chooseByEnumeration) before it was removed: many repeat a pattern end to
+    // end, where a run is chosen at the distance its places are apart.
     private static final String[] ENUMERATED = {
             "caabbee adcabbbbbbbbbbddbbbbb|1 1|4|5@1.4,1.9,1.16",
             "aaaaaaa aaaaaaaaaa aaa|3 1 2|3|3@0.0,0.3,1.0,1.3,1.6,2.0",

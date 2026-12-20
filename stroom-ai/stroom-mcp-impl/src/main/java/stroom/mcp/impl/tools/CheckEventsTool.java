@@ -361,8 +361,7 @@ class CheckEventsTool extends AbstractBuiltInTool {
             acceptNow(call, context, events.eventsXml(), wholeValues, codes, accepted, toAccept, result);
         }
         if (coverageProvider != null) {
-            // A build of several feeds: what was checked of each, so a feed missing from it is seen (decided by the
-            // user, 2026-11-25).
+            // A build of several feeds: what was checked of each, so a feed missing from it is seen.
             final Map<Long, Long> records = new LinkedHashMap<>();
             if (result.get("read") instanceof final Map<?, ?> read) {
                 read.forEach((stream, counts) -> {
@@ -375,8 +374,8 @@ class CheckEventsTool extends AbstractBuiltInTool {
             coverageProvider.get().ofStreams(streamIds, records).ifPresent(found -> result.put(BY_FEED, found));
         }
         if (!Boolean.TRUE.equals(result.get("ok"))) {
-            // New indexing of these Events is refused until a check of this code passes (decided by the user,
-            // 2026-12-01); an indexing filter already running on them is named, never stopped (2026-12-02).
+            // New indexing of these Events is refused until a check of this code passes; an indexing filter already
+            // running on them is named, never stopped.
             final List<String> held = new ArrayList<>();
             final List<String> running = new ArrayList<>();
             for (final DocRef pipeline : writers(streamIds)) {
@@ -411,7 +410,7 @@ class CheckEventsTool extends AbstractBuiltInTool {
             final List<DocRef> recorded = recordValidated(streamIds);
             result.put("recorded_for", recorded.stream().map(DocRef::getName).toList());
             if (!recorded.isEmpty()) {
-                // The plan moves on from here too (seen in testing: the agent's checklist stayed on processing).
+                // The plan moves on from here too (otherwise the agent's checklist stays on processing).
                 return plan.nextFor(context, recorded.getFirst(), result);
             }
         }
@@ -618,9 +617,9 @@ class CheckEventsTool extends AbstractBuiltInTool {
                 .toList());
     }
 
-    // Events of the build's pipelines made before their code last changed are refused (decided by the user,
-    // 2026-12-01): a pass would be recorded for code that never wrote them (seen in eval 142: a TextConverter
-    // changed, the old Events checked and the plan went on as validated).
+    // Events of the build's pipelines made before their code last changed are refused: a pass would be recorded for
+    // code that never wrote them (e.g. a TextConverter changed, the old Events checked and the plan going on as
+    // validated).
     private void refuseOld(final List<Long> streamIds) {
         if (freshnessProvider == null) {
             return;

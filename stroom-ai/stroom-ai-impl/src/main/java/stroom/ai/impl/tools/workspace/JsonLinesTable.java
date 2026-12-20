@@ -37,13 +37,12 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// A JSON Lines file (`.jsonl`, `.ndjson`: an object a line, such as the timeline's `events.jsonl`) read as a table
-/// for the `table` tool (decided by the user 2026-11-27): a row a line, its values flattened to columns by their
-/// dotted paths; or, with `explode`, a row an object of an array at a path (`resources[*].grants[*]`), carrying the
-/// line's own values (e.g. StreamId and EventId), the named ancestor fields (`with`, e.g. `resources[*].name`: the
-/// name of the resource holding that grant) and the object's leaves. An array of values is joined in its cell as
-/// [JoinedValues] joins them (so `split` gives them back); one holding objects is its JSON. At most [#MAX_ROWS] rows
-/// are made, the rest said.
+/// A JSON Lines file (`.jsonl`, `.ndjson`: an object a line, such as the timeline's `events.jsonl`) read as a table for
+/// the `table` tool: a row a line, its values flattened to columns by their dotted paths; or, with `explode`, a row an
+/// object of an array at a path (`resources[*].grants[*]`), carrying the line's own values (e.g. StreamId and EventId),
+/// the named ancestor fields (`with`, e.g. `resources[*].name`: the name of the resource holding that grant) and the
+/// object's leaves. An array of values is joined in its cell as [JoinedValues] joins them (so `split` gives them back);
+/// one holding objects is its JSON. At most [#MAX_ROWS] rows are made, the rest said.
 public final class JsonLinesTable {
 
     /// The most rows made.

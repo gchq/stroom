@@ -134,8 +134,7 @@ class TestGanttCharts {
                           + "+11:00))")
                 .contains("section 2026-10-04 Sun")
                 .contains("Night shift :2026-10-04 01:30:00, 2026-10-04 03:30:00");
-        // An offset zone: its offset (chat 197, 2026-11-29: the range and the zone as an offset, in place of "times
-        // in <zone>").
+        // An offset zone: its offset (the range and the zone as an offset, in place of "times in <zone>").
         final ToolTimeZone offset = new ToolTimeZone(ZoneId.of("+05:30"), ToolTimeZone.Source.GIVEN, null);
         assertThat(GanttCharts.write(List.of(row("2026-11-23T00:00:00Z", "2026-11-23T01:00:00Z", "a", null)),
                 options(null, offset, false)).mermaid())
@@ -145,10 +144,9 @@ class TestGanttCharts {
 
     @Test
     void aChartAcrossAChangeOfClocksCarriesEachTasksOffsets() {
-        // Decided by the user 2026-11-30: a wall-clock time alone doesn't say its offset across a change of clocks
-        // (02:00 to 03:00 is repeated in Sydney on 2026-04-05), so each task carries its start's and end's. Sydney's
-        // clocks went back at 03:00 on 2026-04-05 (16:00 UTC the day before) and forward at 02:00 on 2026-10-04
-        // (16:00 UTC the day before).
+        // A wall-clock time alone doesn't say its offset across a change of clocks (02:00 to 03:00 is repeated in
+        // Sydney on 2026-04-05), so each task carries its start's and end's. Sydney's clocks went back at 03:00 on
+        // 2026-04-05 (16:00 UTC the day before) and forward at 02:00 on 2026-10-04 (16:00 UTC the day before).
         final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.GIVEN, null);
         final Chart chart = GanttCharts.write(List.of(
                 row("2026-04-04T14:00:00Z", "2026-04-04T14:30:00Z", "April before", "h"),
@@ -216,8 +214,8 @@ class TestGanttCharts {
 
     @Test
     void aBarWhoseWallClockTimesAreTheSameAcrossAChangeOfClocksReadsBackAsABarWithBothOffsets() {
-        // 02:30 +11:00 to 02:30 +10:00: an hour long, its offsets saying so, so read back as a bar, not a marker
-        // (decided by the user 2026-11-30: a bar whose end is after its start by UTC is one however its times read).
+        // 02:30 +11:00 to 02:30 +10:00: an hour long, its offsets saying so, so read back as a bar, not a marker (a bar
+        // whose end is after its start by UTC is one however its times read).
         final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.GIVEN, null);
         final Chart chart = GanttCharts.write(List.of(
                 row("2026-04-04T15:30:00Z", "2026-04-04T16:30:00Z", "a", "h")), options(null, sydney, true));
@@ -252,8 +250,8 @@ class TestGanttCharts {
     @Test
     void aTitleCutShortKeepsItsIncompleteNoteWhole() {
         final String range = "(2026-11-23 09:00 – 2026-11-23 10:00 (UTC))";
-        // As activity_timeline gives it: 41 characters with its note, so the note was cut mid-word ("(incomplet…",
-        // the headless chart review, 2026-11-28); the title is cut, its notes kept whole after it.
+        // As activity_timeline gives it: 41 characters with its note, so the note would be cut mid-word
+        // ("(incomplet…"); the title is cut, its notes kept whole after it.
         final String given = "P10001 spans by host+account" + GanttChartTool.INCOMPLETE_NOTE;
         assertThat(GanttCharts.write(List.of(row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "a", "x")),
                 options(given, UTC, true)).mermaid())
@@ -365,8 +363,8 @@ class TestGanttCharts {
 
     @Test
     void barsShownAsOtherAreNeverMergedEachKeepingItsOwnTime() {
-        // The headless checks of 2026-11-29: labels past the top ones, side by side as Other, merged into one bar
-        // hiding where each was (e.g. "Other 09:28-16:47" over a lane's day).
+        // Labels past the top ones, side by side as Other, would be merged into one bar hiding where each was (e.g.
+        // "Other 09:28-16:47" over a lane's day).
         final Chart chart = GanttCharts.write(List.of(
                 row("2026-11-23T09:00:00Z", "2026-11-23T10:00:00Z", "Chrome", "h"),
                 row("2026-11-23T10:01:00Z", "2026-11-23T10:10:00Z", "Word", "h"),
@@ -383,8 +381,8 @@ class TestGanttCharts {
 
     @Test
     void aLongLabelIsCutFromTheMiddleKeepingItsCountOfEventsWhole() {
-        // The headless checks of 2026-11-29: cut at its end, a span's label lost its count and the end telling it
-        // apart ("CONNECT/GET jobs.seek-like.example (4 e…").
+        // Cut at its end, a span's label would lose its count and the end telling it apart ("CONNECT/GET
+        // jobs.seek-like.example (4 e…").
         final String label = "CONNECT/GET careers.jobs.seek-like.example (4 events)";
         final String cut = GanttCharts.clean(label);
         assertThat(cut).hasSize(GanttCharts.MAX_LABEL_CHARS)
@@ -405,8 +403,8 @@ class TestGanttCharts {
 
     @Test
     void labelsDifferingOnlyInTheirCountsOfEventsAreKeptAsOne() {
-        // The headless checks of 2026-11-29: "Network invoices.corp.example (2 events)" and "(4 events)" counted
-        // as two labels, so more bars were shown as Other.
+        // "Network invoices.corp.example (2 events)" and "(4 events)" would count as two labels, so more bars would be
+        // shown as Other.
         final List<Row> rows = new ArrayList<>();
         rows.add(new Row(hour(1), hour(1) + 10 * 60_000L, "Network invoices.corp.example (2 events)", "h"));
         rows.add(new Row(hour(2), hour(2) + 10 * 60_000L, "Network invoices.corp.example (4 events)", "h"));
@@ -424,9 +422,9 @@ class TestGanttCharts {
 
     @Test
     void aThemesPiecesEachLabelledByItsOwnAreKeptAsOneLabelOfTheirSeries() {
-        // Decided by the user 2026-11-29: a theme drawn in 5 pieces, each labelled by its own children, took 5 of
-        // the top labels (85 of 100 bars shown as Other in the unnamed run); its series keeps them as one, each
-        // bar with its own label, and names it for the chat to colour them as one.
+        // A theme drawn in 5 pieces, each labelled by its own children, would take 5 of the top labels (85 of 100 bars
+        // shown as Other); its series keeps them as one, each bar with its own label, and names it for the chat to
+        // colour them as one.
         final List<Row> rows = new ArrayList<>();
         for (int n = 1; n <= 5; n++) {
             rows.add(new Row(hour(n), hour(n) + 10 * 60_000L, "Piece " + n + " (" + n + " events)", "h", null,
@@ -539,9 +537,9 @@ class TestGanttCharts {
 
     @Test
     void aLongChartWithLevelsLeavesOutItsDeepestLevelWholeBeforeAShallowerOne() {
-        // A 10-day chat's levels (the headless round of 2026-11-30): 173 themes, 44 tasks and 971 activities, 930
-        // of them bars a few seconds long and 41 markers. The tasks were all left out while 41 activity markers
-        // stayed, and the note said only the shortest bars had gone.
+        // A 10-day chat's levels: 173 themes, 44 tasks and 971 activities, 930 of them bars a few seconds long and 41
+        // markers. The tasks must not all be left out while 41 activity markers stay, with a note saying only the
+        // shortest bars had gone.
         final List<Row> rows = new ArrayList<>();
         for (int theme = 0; theme < 173; theme++) {
             rows.add(new Row(hour(theme), hour(theme) + 3_000_000L, "Theme", "day", null, null, 1,

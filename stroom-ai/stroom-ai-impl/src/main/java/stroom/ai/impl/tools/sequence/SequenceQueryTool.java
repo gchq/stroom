@@ -196,10 +196,10 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
     static final String CAVEAT = "The sequences come straight from Elasticsearch, as esql_query's counts do: they "
                                  + "may include events of streams the user can't see or that have been deleted, so "
                                  + "a Stroom search may find fewer.";
-    /// What a sequence that timed out adds: EQL keeps a partial sequence per distinct join value, so very many of
-    /// them make it slow. Measured on 1 million synthetic events on one node (2026-11-20, `TestBenchSequenceJoins`):
-    /// 100,000 first-step events by 63,000 distinct users timed out at 119 seconds, where by 100 users they took 6.
-    /// Why a sequence of Elastic Index steps runs as EQL.
+    /// What a sequence that timed out adds: EQL keeps a partial sequence per distinct join value, so very many of them
+    /// make it slow. Measured on 1 million synthetic events on one node (`TestBenchSequenceJoins`): 100,000 first-step
+    /// events by 63,000 distinct users timed out at 119 seconds, where by 100 users they took 6. Why a sequence of
+    /// Elastic Index steps runs as EQL.
     static final String EQL_REASON = "Every step's data source is an Elastic Index, so the sequence ran in "
                                      + "Elasticsearch as one EQL sequence.";
     /// What the result says of the same sequence as a StroomQL windowed join.
@@ -211,9 +211,8 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                                          + "sequence for each): narrow the first step to fewer entities, or use a "
                                          + "shorter time range.";
     /// The most events Elasticsearch fetches by id for one search's sequences (`index.max_result_window`, 10,000 by
-    /// default): asking for more sequences than fit is refused ("Too many ids specified, allowed max result window
-    /// is [10000]", seen in the benchmark of 2026-11-20 with 10,000 two-step sequences), so the limit is lowered to
-    /// what fits ([#mostSequences]).
+    /// default): asking for more sequences than fit is refused ("Too many ids specified, allowed max result window is
+    /// [10000]", with 10,000 two-step sequences), so the limit is lowered to what fits ([#mostSequences]).
     static final int MAX_FETCHED_EVENTS = 10_000;
     /// The join-field transforms a step takes, as the model names them.
     public static final List<String> TRANSFORMS = Arrays.stream(Transform.values())
@@ -500,7 +499,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
     @Override
     protected ToolResult run(final ToolCall call, final ToolCallContext context) {
         final List<String> fieldNotes = new ArrayList<>();
-        // A step given no index reads the table or dashboard attached to the chat (decided by the user 2026-11-28).
+        // A step given no index reads the table or dashboard attached to the chat.
         final ToolCall request = AttachedSteps.anyWithoutIndex(call)
                 ? AttachedSteps.apply(call, attachedSources == null
                 ? Attached.NONE
@@ -537,11 +536,11 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
         return withScopes(result, scopes, targets, actorsBy, logonForms);
     }
 
-    // A step of acts done to the person: an IN condition on its doc's target person field, else its target user
-    // field holding any of the logon ids; their own acts on themselves left out (NOT_IN on the field they are read
-    // by as the actor, where the doc has one). Keys only, a step can't be: it has no events done to anyone. A
-    // logon id is matched in its other written forms only as logon_forms ask, on the actor scope's terms (decided by
-    // the user, 2026-11-25): the target field and the actor's own acts left out alike.
+    // A step of acts done to the person: an IN condition on its doc's target person field, else its target user field
+    // holding any of the logon ids; their own acts on themselves left out (NOT_IN on the field they are read by as the
+    // actor, where the doc has one). Keys only, a step can't be: it has no events done to anyone. A logon id is matched
+    // in its other written forms only as logon_forms ask, on the actor scope's terms: the target field and the actor's
+    // own acts left out alike.
     private GivenStep targeted(final ToolCall request,
                                final ToolCallContext context,
                                final GivenStep step,

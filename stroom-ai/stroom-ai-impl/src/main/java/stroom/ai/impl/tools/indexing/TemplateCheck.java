@@ -51,8 +51,8 @@ public final class TemplateCheck {
             "unsigned_long");
     private static final Set<String> DECIMAL = JsonValues.nullSafeSet("double", "float", "half_float", "scaled_float");
     private static final Set<String> OBJECT = JsonValues.nullSafeSet("object", "nested", "flattened");
-    // An object whose names are keys of one field, not fields of their own (an example or user's template's; the
-    // plans map nested Data dynamically instead, 2026-12-02).
+    // An object whose names are keys of one field, not fields of their own (an example or user's template's; the plans
+    // map nested Data dynamically instead).
     private static final String FLATTENED = "flattened";
     private static final String IGNORE_MALFORMED = "index.mapping.ignore_malformed";
     private static final String IGNORE_BEYOND_LIMIT = "index.mapping.total_fields.ignore_dynamic_beyond_limit";
@@ -320,8 +320,8 @@ public final class TemplateCheck {
         return out;
     }
 
-    // The two settings that keep a document whatever the names of an object mapped dynamically bring (decided by
-    // the user, 2026-12-02), nested or dotted, with or without 'index.': said when set, a warning when not.
+    // The two settings that keep a document whatever the names of an object mapped dynamically bring, nested or dotted,
+    // with or without 'index.': said when set, a warning when not.
     private static void guards(final Object settings, final List<String> notes, final List<String> warnings) {
         final Map<String, String> flat = new TreeMap<>();
         flattenSettings(settings, "", flat);

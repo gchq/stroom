@@ -618,8 +618,7 @@ final class PopulationScreen {
 
     // A day's count against the same weekdays (one-off busy days are everyone's): a screen ranks a day only by
     // when its activity was (a night's), and counts by the week and month. A day with a completed staging chain is
-    // the exception (decided by the user 2026-11-27): one chain is an indicator on its own, so it ranks as any
-    // finding past the threshold.
+    // the exception: one chain is an indicator on its own, so it ranks as any finding past the threshold.
     private static boolean isDayVolume(final Finding finding) {
         return finding.kind() == ActivityScoring.Kind.DAY && !finding.feature().equals(ActivityScoring.FIRST)
                && !finding.feature().equals(ActivityScoring.LAST) && !ScreenChains.isChain(finding.feature());

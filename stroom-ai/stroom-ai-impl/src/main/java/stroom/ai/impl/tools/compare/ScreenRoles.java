@@ -41,9 +41,9 @@ import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
-/// A population screen's timeline features (decided with the user 2026-11-27): from each person's events a day by
-/// event type (their count and first and last times), each type given its timeline role as a timeline gives it,
-/// daily features scored as any other volume feature:
+/// A population screen's timeline features: from each person's events a day by event type (their count and first and
+/// last times), each type given its timeline role as a timeline gives it, daily features scored as any other volume
+/// feature:
 ///
 /// - **Periods by kind and hour.** For each period kind (`remote_session`, `on_site`, ...): the periods started that
 ///   day (`period:<kind>`), the hours from the day's first start to its last end (`period:<kind> hours`), and the

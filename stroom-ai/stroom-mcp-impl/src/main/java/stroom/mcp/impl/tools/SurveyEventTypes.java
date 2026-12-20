@@ -44,9 +44,9 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 /// Which of the survey's examples each event type of the build's catalogue recognises, so the documentation steps one
-/// record of every event type before it steps by shape ([SurveySteps], decided by the user, 2026-12-07: seen from an
-/// external tester, a feed of some 15,500 shapes, of which 300 records can't step every one, so an event type whose
-/// shapes fell past them showed "(not in the sample)" or no Sample values).
+/// record of every event type before it steps by shape ([SurveySteps]: in a feed of some 15,500 shapes, of which 300
+/// records can't step every one, an event type whose shapes fell past them would otherwise show "(not in the sample)"
+/// or no Sample values).
 ///
 /// The catalogue keeps no record of which records it recognised as which event type (its check keeps counts only),
 /// so the survey's own examples are judged as [NewSurveyKinds] judges a new kind's: read as the catalogue reads its

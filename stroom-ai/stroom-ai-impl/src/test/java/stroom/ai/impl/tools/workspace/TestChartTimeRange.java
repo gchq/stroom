@@ -30,7 +30,7 @@ class TestChartTimeRange {
 
     @Test
     void utcIsSaidAsUtc() {
-        // Chat 197 (2026-11-29): "(times in UTC)" in place of the range the chart is of.
+        // The range the chart is of, not just "(times in UTC)".
         assertThat(ChartTimeRange.text(at("2026-10-23T00:00:00Z"), at("2026-10-31T00:00:00Z"), ZoneOffset.UTC))
                 .isEqualTo("2026-10-23 00:00 – 2026-10-31 00:00 (UTC)");
         assertThat(ChartTimeRange.text(at("2026-10-23T00:00:00Z"), at("2026-10-24T00:00:00Z"), ZoneId.of("UTC")))

@@ -58,7 +58,7 @@ class TestEscapedQuotes {
 
     @Test
     void aSyslogBodysEscapedValuesAreUnescapedButNotTheHeadersOrTheBodysText() {
-        // Seen in the agent eval (case 25): {kind: syslog, rfc: rfc5424, body: {kind: key_value, quote: '"'}} and
+        // {kind: syslog, rfc: rfc5424, body: {kind: key_value, quote: '"'}} and
         // msg="say \"hi\"" read with no transform.
         final Map<String, Object> mapping = mapping("msg", "user", "structured", "message");
         final List<String> notes = new ArrayList<>();
@@ -156,8 +156,8 @@ class TestEscapedQuotes {
 
     @Test
     void aSavedSplittersEscapedPairValuesAreUnescapedAsTheSpecsAre() {
-        // Seen in the agent eval (case 25, 2026-12-06): build_data_splitter saved a syslog splitter with a quoted
-        // key_value body, the draft read the records with the saved converter (no spec) and msg kept its escapes.
+        // build_data_splitter saves a syslog splitter with a quoted key_value body; the draft, reading the records with
+        // the saved converter (no spec), must not leave msg with its escapes.
         final String text = """
                 <134>1 2026-10-02T11:00:00.000Z wf01 webfilter 2211 - - user=alice action=allow msg="ok"
                 <134>1 2026-10-02T11:00:05.000Z wf01 webfilter 2211 - - user=bob action=block \

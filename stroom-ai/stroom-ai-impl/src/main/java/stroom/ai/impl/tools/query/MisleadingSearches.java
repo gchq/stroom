@@ -139,7 +139,7 @@ public final class MisleadingSearches {
         final String bare = stripWildcards(value);
         final List<String> problems = new ArrayList<>();
         if (elastic && ipFields.contains(field) && condition == Condition.EQUALS && value.contains("*")) {
-            // Seen in VS Code: IpAddress EQUALS 192.0.2.* found 0 of the 10 documents it should have.
+            // e.g. IpAddress EQUALS 192.0.2.* finds 0 of the 10 documents it should have.
             problems.add(field + " EQUALS '" + value + "': " + field + " is an ip field, where a wildcard finds "
                          + "nothing; use EQUALS '" + cidr(value) + "' (a CIDR range)");
         }
@@ -147,7 +147,7 @@ public final class MisleadingSearches {
             problems.add(field + " IN '" + value + "': separate the values with commas (one value holding a space "
                          + "is EQUALS '" + value + "')");
         } else if (lucene && condition == Condition.IN && anyHoldsASpace(value)) {
-            // Seen (eval case 15): IN 'Main entrance,Server room' found 0 where EQUALS 'Server room' found 2.
+            // e.g. IN 'Main entrance,Server room' finds 0 where EQUALS 'Server room' finds 2.
             problems.add(field + " IN '" + value + "': Stroom finds nothing with IN on a Lucene index when a value "
                          + "holds a space; search each such value with EQUALS");
         }
@@ -159,10 +159,10 @@ public final class MisleadingSearches {
                          + condition.name() + " on Elasticsearch (it finds nothing, or refuses it); use EQUALS '"
                          + pattern + "' (a wildcard) or MATCHES_REGEX");
         }
-        // Seen on the local Stroom (eval case 22, Haiku): each of these found 0 where EQUALS with a wildcard found
-        // them all, and the agent spent twenty turns on checks that could never pass.
+        // Each of these finds 0 where EQUALS with a wildcard finds them all, and an agent can spend twenty turns on
+        // checks that could never pass.
         if (lucene && (condition == Condition.STARTS_WITH || condition == Condition.ENDS_WITH)) {
-            // Seen: STARTS_WITH 'A*', given back as EQUALS 'A**'.
+            // E.g. STARTS_WITH 'A*' would otherwise be given back as EQUALS 'A**'.
             final String pattern = condition == Condition.STARTS_WITH
                     ? bare + "*"
                     : "*" + bare;
@@ -218,11 +218,11 @@ public final class MisleadingSearches {
     }
 
     /// What IS_NOT_NULL and IS_NULL mean on Elasticsearch, where Stroom matches every document with either. Stroom
-    /// searches EQUALS '*' as Elasticsearch's `exists`, which an empty string meets, and an indexed event can hold
-    /// one in a string field. So IS_NOT_NULL is a non-empty value (MATCHES_REGEX '.+') on a string field, and any
-    /// value (EQUALS '*') on another, which can't be empty; IS_NULL is no value (NOT_EQUALS '*'), an empty string
-    /// counting as one (the conditions can't say "none or empty"). Seen in testing: told EQUALS '*' was any value,
-    /// the agent saw it would pass on empty strings, and gave up checking fields that were populated.
+    /// searches EQUALS '*' as Elasticsearch's `exists`, which an empty string meets, and an indexed event can hold one
+    /// in a string field. So IS_NOT_NULL is a non-empty value (MATCHES_REGEX '.+') on a string field, and any value
+    /// (EQUALS '*') on another, which can't be empty; IS_NULL is no value (NOT_EQUALS '*'), an empty string counting as
+    /// one (the conditions can't say "none or empty"). Told EQUALS '*' was any value, an agent sees it would pass on
+    /// empty strings, and gives up checking fields that are populated.
     ///
     /// @param condition A condition.
     /// @param type      The field's type: Elasticsearch's own (keyword, text, long...) or Stroom's (TEXT, LONG...),

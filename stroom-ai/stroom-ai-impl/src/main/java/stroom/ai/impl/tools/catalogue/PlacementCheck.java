@@ -70,29 +70,28 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /// The checks of an event type's typed placements ([Placement]) against the schema and the records, as the
-/// catalogue reads them (decided by the user 2026-11-21), and what the schema requires of its action element:
+/// catalogue reads them, and what the schema requires of its action element:
 ///
 /// * **Problems** (refused where the proposals bring them): a path the schema hasn't below the action element (with
 ///   what it allows there), one under Data, one that holds elements rather than a value; a field no record has, with
 ///   the record fields it may have meant (by its last name, then by spelling); a field holding several values in a
-///   record placed where one goes, without `repeat` or `for_each`, or a `for_each` writing an element the schema
-///   has once; values that, converted as the translation converts them (transform, map, default, time_format), the
-///   element's type, values or pattern refuse, named with the fix; a pair (2026-11-23) of a list that isn't a
-///   name/value list ([NameValueLists]) or has no pair of its name (naming those it has), and a for_each group over a
-///   name/value list (each setting would be one element, its value in an element meaning something else); a change
-///   (2026-11-23) on an action element with no Before and After, of a list that isn't an old/new list
-///   ([NameValueLists#changes(java.util.Collection)]), with keys that aren't its items', or no property of its name,
-///   and a for_each group over an old/new list (its path checked in both snapshots, its values both sides'); an
-///   actor (2026-12-06, as decided 2026-11-07) that isn't a field of the records: one no record has, or an object
-///   holding fields of its own (naming them).
-/// * **Not checked** (said, never refused): the values of a placement read by an xpath or a lookup (2026-11-22),
-///   which only the translation reads; its path, and a lookup's key field, are checked as the others are.
+///   record placed where one goes, without `repeat` or `for_each`, or a `for_each` writing an element the schema has
+///   once; values that, converted as the translation converts them (transform, map, default, time_format), the
+///   element's type, values or pattern refuse, named with the fix; a pair of a list that isn't a name/value list
+///   ([NameValueLists]) or has no pair of its name (naming those it has), and a for_each group over a name/value list
+///   (each setting would be one element, its value in an element meaning something else); a change on an action element
+///   with no Before and After, of a list that isn't an old/new list ([NameValueLists#changes(java.util.Collection)]),
+///   with keys that aren't its items', or no property of its name, and a for_each group over an old/new list (its path
+///   checked in both snapshots, its values both sides'); an actor that isn't a field of the records: one no record has,
+///   or an object holding fields of its own (naming them).
+/// * **Not checked** (said, never refused): the values of a placement read by an xpath or a lookup, which only the
+///   translation reads; its path, and a lookup's key field, are checked as the others are.
 /// * **Unplaced** (refuses confirmation, never proposals): an element the schema requires of the action element (or
 ///   of an element placed below it) that nothing the catalogue gives writes, e.g. Update/After, Send/Destination,
 ///   the object View needs: derived from the schema, element by element.
 /// * **Typing**: how many fields its records' events type and keep as Data, and the Data fields the agent hasn't
-///   accounted for yet, placed or kept as Data with why ([CatalogueCheckResult.DataToAccount]; decision 6,
-///   2026-12-01): listed with the schema's elements, never refused.
+///   accounted for yet, placed or kept as Data with why ([CatalogueCheckResult.DataToAccount]): listed with the
+///   schema's elements, never refused.
 ///
 /// The values are converted here as [stroom.ai.impl.tools.generation.XPathText#transformExpression] writes each
 /// transform in the XSLT.
@@ -377,7 +376,7 @@ final class PlacementCheck {
                                    final Placement placement,
                                    final BitSet recognised,
                                    final List<String> problems) {
-        // A path in EventSource (2026-11-22) is read from the event's root; the others below the action element.
+        // A path in EventSource is read from the event's root; the others below the action element.
         final boolean source = placement.inEventSource();
         final String base = source
                 ? ""
@@ -421,7 +420,7 @@ final class PlacementCheck {
         }
         if (placement.eventSourceData()) {
             // A Data of an element of EventSource (a logger's name at EventSource/System/Data): one field kept there,
-            // any value (decided by the user 2026-12-06).
+            // any value.
             final String problem = sourceDataProblem(placement);
             if (problem != null) {
                 problems.add(said + ": " + problem);
@@ -511,10 +510,10 @@ final class PlacementCheck {
         valueProblems(said, base, below, completed(placement), recognised, leaves).ifPresent(problems::add);
     }
 
-    // A placement whose field none of the event type's records hold (other event types' records may): it writes
-    // nothing for any of them, so it is refused. Its default written instead, a field whose values can't be told
-    // here, one its records hold empty (a reason only failures give: eval case 76's resultReason), and an event type
-    // with a way no sampled record takes (that way's records, unseen, may hold it: eval case 70's session end) aside.
+    // A placement whose field none of the event type's records hold (other event types' records may): it writes nothing
+    // for any of them, so it is refused. Its default written instead, a field whose values can't be told here, one its
+    // records hold empty (a reason only failures give, such as a resultReason), and an event type with a way no sampled
+    // record takes (that way's records, unseen, may hold it, such as a session end) aside.
     private Optional<String> emptyProblem(final EventType type, final Placement placement, final BitSet recognised) {
         final String field = placement.field();
         if (field == null || recognised.isEmpty() || placement.entry().get("default") != null || index.untold(field)
@@ -620,10 +619,10 @@ final class PlacementCheck {
         }
     }
 
-    // An actor that isn't a field of the records (decided 2026-11-07, as classify_kinds refused it; eval case 76:
-    // an object of the records, initiatedBy.user, recorded unchecked, and the draft wrote the common user in its
-    // place): refused, with the fields it may have meant. Unchecked for an event type with no sampled record, and
-    // for a field the records' reading can't tell here, as a placement's field is.
+    // An actor that isn't a field of the records (as classify_kinds refuses it; an object of the records such as
+    // initiatedBy.user, recorded unchecked, would leave the draft writing the common user in its place): refused, with
+    // the fields it may have meant. Unchecked for an event type with no sampled record, and for a field the records'
+    // reading can't tell here, as a placement's field is.
     private Optional<String> actorProblem(final EventType type, final BitSet recognised) {
         final String actor = NullSafe.isNonBlankString(type.actor())
                 ? type.actor().strip()
@@ -665,8 +664,8 @@ final class PlacementCheck {
     }
 
     // A field whose values are items with fields of their own (objects, as the records read them) placed at a
-    // leaf: why it is refused, or null. Chat 183: an array of {Name, Value} placed at Configuration/Name, each item
-    // written as its key and value run together ("NameFW to personal").
+    // leaf: why it is refused, or null. An array of {Name, Value} placed at Configuration/Name would write each item
+    // as its key and value run together ("NameFW to personal").
     private String itemsProblem(final String below, final Placement placement, final BitSet recognised) {
         final String field = placement.field();
         if (field == null) {
@@ -710,9 +709,9 @@ final class PlacementCheck {
     }
 
     // A group's field reading its item whole (item: true) where the group's items are objects with fields of their
-    // own: why it is refused, or null. Chat 184: after the leaf placement was refused, the agent wrote
-    // {path: 'Configuration', for_each: {array: 'event.Parameters'}, fields: [{path: 'Name', item: true}]}, and
-    // each {Name, Value} item was written to Configuration/Name as its fields' text run together again.
+    // own: why it is refused, or null. With the leaf placement refused, an agent may write
+    // {path: 'Configuration', for_each: {array: 'event.Parameters'}, fields: [{path: 'Name', item: true}]}, which
+    // writes each {Name, Value} item to Configuration/Name as its fields' text run together again.
     private String groupItemsProblem(final String below, final Placement placement, final BitSet recognised) {
         final Map<String, Object> entry = placement.entry();
         final Object array = JsonValues.mapOrEmpty(entry.get(Placement.FOR_EACH)).get("array");
@@ -741,10 +740,10 @@ final class PlacementCheck {
                + "field of the group for each key an element of the schema means, or leave the rest as Data";
     }
 
-    // A group's field writing its item's old/new list whole at a typed element (a key read with field, or a group
-    // over it): why it is refused, or null. The list's properties go to Data per property of each snapshot's object
-    // whatever the placement says (2026-11-23, eval case 76), so only one read by its name is typed; at Data the
-    // list is written per property, as the draft writes a list read whole as Data.
+    // A group's field writing its item's old/new list whole at a typed element (a key read with field, or a group over
+    // it): why it is refused, or null. The list's properties go to Data per property of each snapshot's object whatever
+    // the placement says, so only one read by its name is typed; at Data the list is written per property, as the draft
+    // writes a list read whole as Data.
     private String groupChangeListProblem(final String below, final Placement placement) {
         final Object array = JsonValues.mapOrEmpty(placement.entry().get(Placement.FOR_EACH)).get("array");
         if (!(array instanceof final String field) || field.isBlank()) {
@@ -1093,8 +1092,8 @@ final class PlacementCheck {
     }
 
     // An IP address element given addresses with ports, every one: the extract that splits them into the address
-    // and the port, and where each goes (eval case 136, Haiku 2026-12-01: the addresses refused with no word of
-    // splitting them); null otherwise.
+    // and the port, and where each goes (otherwise the addresses are refused with no word of splitting them); null
+    // otherwise.
     private String addressPortSplit(final String full,
                                     final String path,
                                     final Map<String, Object> entry,
@@ -1273,8 +1272,8 @@ final class PlacementCheck {
 
     // The placement a required element nothing writes asks for: a leaf by its own path, an element holding others
     // by what it takes, every leaf of it and of an element nested in it (`Source: Application, …; Source/Device: Id,
-    // Name, HostName, IPAddress, …`), the example naming none of them (eval cases 133 and 136, Haiku 2026-12-01: the
-    // example {path: 'Source/Device/Id'} was copied, and the addresses placed in Device/Id).
+    // Name, HostName, IPAddress, …`), the example naming none of them (an example {path: 'Source/Device/Id'} gets
+    // copied, and the addresses placed in Device/Id).
     private String placementFor(final String path, final Element decl) {
         if (decl == null || schema.isLeaf(decl)) {
             return "give a placement (e.g. {path: '" + path + "', field: <the field that holds it>})";
@@ -1290,8 +1289,8 @@ final class PlacementCheck {
 
     // Where an element required at or below `at` is left empty below a member of a choice the catalogue's
     // placements took: the choice's other members, at the shallowest such choice below the action element, so a
-    // placement can go straight to one (seen in chat 185: a Move's folder placed through Source/Association, whose
-    // required Objects was said to be empty one level deeper each round, when Move/Source offers Folder itself).
+    // placement can go straight to one (a Move's folder placed through Source/Association would have its required
+    // Objects said to be empty one level deeper each round, when Move/Source offers Folder itself).
     // "" where no choice the placements took is on the path, or its members were named already.
     private String otherChoices(final String at, final Set<String> hinted) {
         final String rest = below(at);
@@ -1369,8 +1368,8 @@ final class PlacementCheck {
     }
 
     // The example below an element, never through one it is already below: a search's advanced query holds And, Or
-    // and Not, which hold themselves and need nothing more, so the walk went round them without end (a
-    // StackOverflowError in the Pega e2e, 2026-11-24).
+    // and Not, which hold themselves and need nothing more, so the walk would go round them without end (a
+    // StackOverflowError).
     private String example(final Element decl, final Set<Element> walked) {
         if (decl == null || schema.isLeaf(decl) || !walked.add(decl)) {
             return "";
@@ -1382,7 +1381,7 @@ final class PlacementCheck {
             }
         }
         // One that needs nothing more first: the first of a multi-object choice is Association, which needs objects
-        // of its own, so an example through it led one level deeper each round (seen in chat 185).
+        // of its own, so an example through it would lead one level deeper each round.
         final List<Child> candidates = children.stream()
                 .filter(child -> !DATA.equals(child.name()) && !"Meta".equals(child.name()))
                 .toList();
@@ -1477,7 +1476,7 @@ final class PlacementCheck {
         int kept = (int) toAccount.stream().filter(type.keptAsData()::containsKey).count();
         toAccount.removeAll(type.keptAsData().keySet());
         // A name/value list is accounted for once each of its pairs is: kept as Data by its pair's name, or placed by
-        // the pair form (chat 239, 2026-12-18).
+        // the pair form.
         for (final String field : List.copyOf(toAccount)) {
             if (nameValueList(field).isPresent() && !keptPairs(type, field).isEmpty()
                 && unaccountedPairs(type, field, recognised).isEmpty()) {
@@ -1519,8 +1518,7 @@ final class PlacementCheck {
 
     // The fields its kept_as_data names that no record has: each refused with the fields it may have meant, as a
     // placement's field is. A pair of a name/value list named below it ('<list>.<pair name>') is kept as Data by its
-    // pair's name, as the list kept is (chat 239, 2026-12-18), and refused naming the pairs it has where it has none
-    // of that name.
+    // pair's name, as the list kept is, and refused naming the pairs it has where it has none of that name.
     private List<String> keptProblems(final EventType type) {
         final List<String> out = new ArrayList<>();
         type.keptAsData().keySet().stream()
@@ -1573,8 +1571,8 @@ final class PlacementCheck {
     }
 
     // The fields whose text the reading's extractions read into fields of their own: their parts (the text left
-    // over among them) are the fields, so the text itself is no Data field (external test note 6, 2026-12-01: a body
-    // read by an extraction was counted as Data beside its parts). JSON and XML a field holds are passed over as
+    // over among them) are the fields, so the text itself is no Data field (a body read by an extraction is not
+    // counted as Data beside its parts). JSON and XML a field holds are passed over as
     // parents of their keys.
     private Set<String> readInParts() {
         final TranslationMapping reading = index.sample().reading();
@@ -1588,11 +1586,11 @@ final class PlacementCheck {
 
     // The fields kept as Data, but the vendor codes recognising the type (Data keeps those by design): those most
     // the event type's own first (filled in its records far more than in the source's records at large), so the
-    // fields every record carries alike come last (seen in eval case 56: the list began with the twelve fields every
-    // audit record holds, Id, OrganizationId, RecordType..., and the subject, folders and members the schema has
-    // homes for were cut off as "... more"); each with its fill rate and a short example value. Every one is listed
-    // (chat 211: the list cut at 12 in the saved listing too, the agent read raw records some 12 times to find the
-    // rest it had to account for); the result shown cuts a long list (CatalogueCheckResult.DataToAccount).
+    // fields every record carries alike come last (otherwise the list may begin with the twelve fields every audit
+    // record holds, Id, OrganizationId, RecordType..., and the subject, folders and members the schema has homes for
+    // are cut off as "... more"); each with its fill rate and a short example value. Every one is listed (with the
+    // list cut at 12 in the saved listing too, the agent reads raw records again and again to find the rest it has to
+    // account for); the result shown cuts a long list (CatalogueCheckResult.DataToAccount).
     private List<String> dataFields(final Set<String> data, final Set<String> codes, final BitSet recognised) {
         final int records = recognised.cardinality();
         final Map<String, Integer> fills = new LinkedHashMap<>();
@@ -1619,13 +1617,13 @@ final class PlacementCheck {
     }
 
     // The fields kept as Data whose values are arrays of objects, each with its items' keys (capped): a for_each
-    // group types each item where the schema repeats an element for it. Chat 184: TeamMemberAdded's members, each
-    // with UPN and DisplayName, stayed Data, as nothing said a group could type them. A name/value list is listed
-    // apart, with its pairs' names (2026-11-23, chat 187: each {Name, Value} pair written as a View/Object, its value
-    // in Description, as the group suggestion said each item could be typed): its pairs are Data, each named by its
+    // group types each item where the schema repeats an element for it (TeamMemberAdded's members, each with UPN and
+    // DisplayName, would otherwise stay Data, as nothing says a group could type them). A name/value list is listed
+    // apart, with its pairs' names (otherwise each {Name, Value} pair is written as a View/Object, its value in
+    // Description, as the group suggestion says each item could be typed): its pairs are Data, each named by its
     // pair's name, but those whose names mean an element, read by the pair form.
     //
-    // An old/new list (2026-11-23) is listed apart too, with its properties' names: written as Before and After
+    // An old/new list is listed apart too, with its properties' names: written as Before and After
     // snapshots under an Update, each property Data of the object, but those whose names mean an element, read by the
     // change form for both; elsewhere one side's value read as a pair. An array of objects each holding an old/new
     // list (targets, each with its changed properties) says so, with the group writing each target in both.
@@ -1760,7 +1758,7 @@ final class PlacementCheck {
     }
 
     // The field's values in the records given (those holding it); a json_fields field's text read as the JSON it
-    // holds, as the generator reads it (eval case 134: a column holding an array of targets as text).
+    // holds, as the generator reads it (a column holding an array of targets as text, say).
     private List<Object> heldBy(final String field, final BitSet recognised) {
         final List<Object> records = index.sample().records();
         final boolean heldText = NullSafe.list(index.sample().reading().jsonFields()).contains(field);
@@ -1792,9 +1790,8 @@ final class PlacementCheck {
     }
 
     // Why a pair's or change's list can't be read where it is, as the generator reads it ([ListItems]): a list of the
-    // JSON input's records, the XML input's, or JSON or XML a field holds (lane 1b, 2026-12-01) reads; a Data
-    // Splitter's has no list shape. Null when it reads (eval case 134: a held column's lists were refused here while
-    // the generator read them).
+    // JSON input's records, the XML input's, or JSON or XML a field holds reads; a Data Splitter's has no list shape.
+    // Null when it reads (so a held column's lists are not refused here while the generator reads them).
     private String unreadable(final String form, final String list) {
         final TranslationMapping reading = index.sample().reading();
         if (ListItems.readable(reading.input(), listItems(list))) {
@@ -1891,8 +1888,8 @@ final class PlacementCheck {
                         Objects.toString(pair.get("value_key"), "value")));
     }
 
-    // A for_each group over a name/value list: why it is refused, or null. Chat 187: each {Name, Value} pair written
-    // as a View/Object, Name the pair's name and Description its value, a setting's value in an element meaning
+    // A for_each group over a name/value list: why it is refused, or null. It would write each {Name, Value} pair as
+    // a View/Object, Name the pair's name and Description its value, a setting's value in an element meaning
     // something else.
     private String groupOfPairsProblem(final String below, final Placement placement) {
         final Object array = JsonValues.mapOrEmpty(placement.entry().get(Placement.FOR_EACH)).get("array");
@@ -2082,10 +2079,9 @@ final class PlacementCheck {
                 : one.substring(0, EXAMPLE_LENGTH) + "…";
     }
 
-    // The action element's children, one line each in the schema's order (placement eval 2026-12-18: the former
-    // groups per event type, each object of a Source or Destination by its Id alone and cut after the first few, hid
-    // Outcome and an object's Path and Name; one line a child boxed 94% of fields against 72% on Sonnet, 86% against
-    // 64% on Haiku). Said once per action element, not per event type.
+    // The action element's children, one line each in the schema's order (groups per event type, each object of a
+    // Source or Destination by its Id alone and cut after the first few, hide Outcome and an object's Path and Name;
+    // one line a child gets markedly more fields boxed). Said once per action element, not per event type.
     private List<String> elementLines(final String detail) {
         final Element action;
         try {
@@ -2173,8 +2169,8 @@ final class PlacementCheck {
     }
 
     // The objects the action element may hold, each with its own leaves, and first what every one of them has
-    // (schema sweep 2026-12-18, Haiku: with only File's leaves given, the leaves of the other objects were boxed 30%
-    // of the time against 90% for those shown; with each object's own leaves said once, 88%). Said once per check.
+    // (with only File's leaves given, the leaves of the other objects are boxed far less often than those shown; with
+    // each object's own leaves said once, nearly as often). Said once per check.
     private Map<String, String> objectLines(final String detail) {
         final Element action;
         try {
@@ -2270,9 +2266,9 @@ final class PlacementCheck {
                 : child.name() + "{" + String.join("|", values) + "}";
     }
 
-    // The values a leaf takes: those the schema lists, or true and false for a boolean (field comparison 2026-12-18:
-    // with Success shown bare, a source's Result went to Outcome/Description as text, Haiku 27 times in 36; shown as
-    // Success{true|false}, none on Haiku or Sonnet). None for any other leaf.
+    // The values a leaf takes: those the schema lists, or true and false for a boolean (with Success shown bare, a
+    // source's Result tends to go to Outcome/Description as text; shown as Success{true|false}, it doesn't). None for
+    // any other leaf.
     private List<String> valuesOf(final Element decl) {
         final List<String> values = NullSafe.list(schema.enumeration(decl));
         if (values.isEmpty() && BOOLEAN.equals(schema.baseType(decl))) {
@@ -2296,8 +2292,8 @@ final class PlacementCheck {
                 .toList();
     }
 
-    // EventSource's elements nothing writes yet for the event type (2026-11-22; chat 183: the client application's
-    // name kept as Data beside the Client/IPAddress written): each object's leaves not written, those partly
+    // EventSource's elements nothing writes yet for the event type (so the client application's name isn't kept as
+    // Data beside the Client/IPAddress written): each object's leaves not written, those partly
     // written first, objects whose open leaves are alike listed together (`EventSource/{Device,Server}: ...`), then
     // EventSource's own leaves. Not System: the draft's own (system_name, environment).
     private List<String> sourceHomes(final Set<String> sourceWritten) {
@@ -2355,9 +2351,8 @@ final class PlacementCheck {
 
     // An element's children: its leaves by name first, then those holding others, each with the leaf a value most
     // often goes in. A child outside a choice that names something of its own (a Source's Device) is said as a
-    // group of its own in `nested` instead, with all its leaves (eval case 133, Haiku 2026-12-01:
-    // `Source/Device/Id` alone hid Device's IPAddress, and the addresses were placed in Device/Id); one level only,
-    // so the list stays short.
+    // group of its own in `nested` instead, with all its leaves (`Source/Device/Id` alone hides Device's IPAddress,
+    // and the addresses get placed in Device/Id); one level only, so the list stays short.
     private String homesIn(final String name, final Element decl, final List<String> nested) {
         final List<String> leaves = new ArrayList<>();
         final List<String> holding = new ArrayList<>();

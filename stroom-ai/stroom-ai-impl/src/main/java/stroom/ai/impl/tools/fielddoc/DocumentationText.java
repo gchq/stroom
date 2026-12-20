@@ -60,9 +60,9 @@ public final class DocumentationText {
         return "# " + name + "\n\n" + untitled.substring(start);
     }
 
-    /// `section_levels`: the documentation with its sections at `## `, where the agent wrote them at `# ` (seen:
-    /// Haiku's index documentation began `# Purpose and data`; the survey was put in a `## Purpose and data` of its
-    /// own above it, and as a pipeline's first line it would have been taken for the title). Every heading goes
+    /// `section_levels`: the documentation with its sections at `## `, where the agent wrote them at `# ` (e.g. an
+    /// index's documentation beginning `# Purpose and data` would get the survey in a `## Purpose and data` of its
+    /// own above it, and as a pipeline's first line it would be taken for the title). Every heading goes
     /// down a level, and a title of the agent's goes: the tool sets the title.
     ///
     /// @param markdown The documentation, or null.

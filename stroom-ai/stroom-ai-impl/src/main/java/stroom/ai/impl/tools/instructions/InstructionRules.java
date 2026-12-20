@@ -37,21 +37,20 @@ import java.util.regex.Pattern;
 /// The sections of AGENTS docs that the tools apply themselves, rather than only hand to the agent. Each is a
 /// heading followed by bullets of the form `- key: value, value`, and a doc's section ends at its next heading.
 ///
-/// - `## Required imports`: shared XSLTs every XSLT of a stage imports (asked for by the user), e.g. Raw Events to
-///   Events translations importing Stream-Meta-V1:
+/// - `## Required imports`: shared XSLTs every XSLT of a stage imports, e.g. Raw Events to Events translations
+///   importing Stream-Meta-V1:
 ///   ```markdown
 ///   ## Required imports
 ///   - translation: Stream-Meta-V1
 ///   - indexing: Common-Index-V1, Lookups-V2
 ///   ```
-/// - `## Component templates`: component templates an environment's index templates always or never compose
-///   (asked for by the user):
+/// - `## Component templates`: component templates an environment's index templates always or never compose:
 ///   ```markdown
 ///   ## Component templates
 ///   - include: logs-ilm-90d, org-base
 ///   - exclude: legacy-base
 ///   ```
-/// - `## Documentation`: how a pipeline's documentation lays out its Field mapping (asked for by the user): by
+/// - `## Documentation`: how a pipeline's documentation lays out its Field mapping: by
 ///   event type (the default: the fields common to every event type in one table, then a table per event type),
 ///   or compact:
 ///   ```markdown
@@ -278,7 +277,7 @@ public final class InstructionRules {
             Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     private static final Pattern KEEP_FIELDS_HEADING = Pattern.compile("^#{1,6}\\s*fields to keep\\s*$",
             Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
-    /// Why an AGENTS doc's `## Scoring` section is left out: it is a skill's only (decided by the user 2026-11-27).
+    /// Why an AGENTS doc's `## Scoring` section is left out: it is a skill's only.
     public static final String SCORING_IN_AGENTS_DOC = "'## Scoring' is a skill's section (what compare_activity "
                                                        + "scores and how it ranks when the skill runs), so an "
                                                        + "AGENTS doc's is left out";

@@ -47,26 +47,24 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/// Which stage of processing each XSLT of a pipeline is (decided with the user, 2026-11-25), by what it reads and
-/// writes:
+/// Which stage of processing each XSLT of a pipeline is, by what it reads and writes:
 ///
 /// - **pre-process**: records to records, before the translation, e.g. unpacking nested JSON strings;
 /// - **translation**: records to Events, where the Events namespace first appears;
 /// - **decoration**: Events to Events, after the translation, e.g. adding `UserDetails/Id`;
 /// - **output**: Events to something else that a later XSLT reads, e.g. a flattener writing `data` name/value
-///   pairs for the XSLT that writes Kafka records (decided with the user, 2026-11-25);
+///   pairs for the XSLT that writes Kafka records;
 /// - **indexing**: Events to documents (an index's, or another output's).
 ///
-/// Every `XSLTFilter` of the pipeline as Stroom runs it ([MergedPipeline]: its own and its templates', in
-/// processing order) is classified. Exactly, by stepping one sample record where one is given (an element whose
-/// input is no Events document and whose output is one is the translation), else by each XSLT's content: the
-/// namespace of what it writes ([EventsNamespaces#writtenBy]) and of what it reads (its `xpath-default-namespace`,
-/// or a template matching an element of an Events namespace), helped by its place in the chain (an Events writer
-/// after the translation decorates; the last XSLT past the Events that writes no Events is told by what its output
-/// goes to ([#writtenTo]): an indexer (an element whose type ends `IndexingFilter`) makes it the indexing stage, a
-/// Kafka producer, a writer or an appender an output (decided with the user, 2026-11-25: a forwarding template's
-/// shared XSLT writing Kafka records is no indexing XSLT); with neither after it, it indexes where the pipeline has
-/// an indexing filter or it writes something other than Events).
+/// Every `XSLTFilter` of the pipeline as Stroom runs it ([MergedPipeline]: its own and its templates', in processing
+/// order) is classified. Exactly, by stepping one sample record where one is given (an element whose input is no Events
+/// document and whose output is one is the translation), else by each XSLT's content: the namespace of what it writes
+/// ([EventsNamespaces#writtenBy]) and of what it reads (its `xpath-default-namespace`, or a template matching an
+/// element of an Events namespace), helped by its place in the chain (an Events writer after the translation decorates;
+/// the last XSLT past the Events that writes no Events is told by what its output goes to ([#writtenTo]): an indexer
+/// (an element whose type ends `IndexingFilter`) makes it the indexing stage, a Kafka producer, a writer or an appender
+/// an output (a forwarding template's shared XSLT writing Kafka records is no indexing XSLT); with neither after it, it
+/// indexes where the pipeline has an indexing filter or it writes something other than Events).
 /// An XSLT reading Events and writing no `Events` or `Event` ([#isOutput]) doesn't write Events, whatever namespace
 /// it writes in: a flattener may keep the Events namespace for the pairs it hands on.
 ///

@@ -78,8 +78,8 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
     private static final String WHERE = "build_data_splitter save_as";
     // The result's key for a delimited spec as one that can keep the lines it doesn't read.
     private static final String WITH_CATCH_ALL = "with_catch_all";
-    // What to try for fields the spec splits wrongly. Seen in testing: a space-delimited Citrix feed, its last field
-    // free text, wasn't saved, and the agent wrote a converter by hand that Stroom couldn't read.
+    // What to try for fields the spec splits wrongly. Without it, a space-delimited Citrix feed, its last field free
+    // text, isn't saved, and the agent writes a converter by hand that Stroom can't read.
     private static final String REST_OF_LINE = "Where the first fields are delimited and the last is free text "
                                                + "(e.g. a message holding the delimiter), give a regex spec with a "
                                                + "name per group, its last group taking the rest of the line: "
@@ -242,13 +242,13 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
         final List<String> feeds = given == null && !streamIds.isEmpty()
                 ? sampleStreamTexts.feedsOf(streamIds)
                 : List.of();
-        // One sentinel per build for a field separator, chosen across all the texts the first time (2026-12-02).
+        // One sentinel per build for a field separator, chosen across all the texts the first time.
         final String build = SeparatorSentinels.buildOf(stringArg(call, BUILD_ARG),
                 plan.currentBuild(context));
         final List<String> texts = List.copyOf(named.values());
         return SeparatorSentinels.recording(buildRecords, build, feeds, texts, () -> {
             // Every text read as one sample: one too short to show its field separators on its own reads them as
-            // the others do, as the pipeline's reader writes them (2026-12-04).
+            // the others do, as the pipeline's reader writes them.
             final Map<String, Object> result = new LinkedHashMap<>(StroomInput.together(texts, () ->
                     build(call, context, named, streamIds)));
             final List<String> held = StroomInput.sentinelsInValues(named);
@@ -279,8 +279,8 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
         Map<String, Object> profiled = null;
         final SplitterSpec chosen;
         if (spec == null) {
-            // Inferred over all the sample's texts, not the first alone (2026-12-04: a stream's first part of one
-            // record, its NULs taken out, gave a ',' header spec).
+            // Inferred over all the sample's texts, not the first alone (a stream's first part of one record, its NULs
+            // taken out, would give a ',' header spec).
             final SplitterDryRun.Inferred inferred = SplitterDryRun.inferSpec(read);
             if (inferred.spec() == null) {
                 return notInferred(context, inferred.profile(), saveAs, stringArg(call, BUILD_ARG));
@@ -396,8 +396,8 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
     }
 
     // A spec whose converter has more children in one element than the Data Splitter schema allows, refused before
-    // it is run or saved. Seen (2026-12-02, an ERP feed of about 150 columns with no header): a data element a
-    // column, the dry run said every line parsed, and Stroom's schema error named only a line of the converter.
+    // it is run or saved. For example, an ERP feed of about 150 columns with no header: a data element a column, the
+    // dry run says every line parsed, and Stroom's schema error names only a line of the converter.
     private static String crowdedRefusal(final SplitterSpec spec,
                                          final DataSplitterSchema.Crowded crowded,
                                          final List<String> texts) {
@@ -421,10 +421,10 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
     }
 
     // The Data Splitter's read buffer: the one given, else enough for the sample's longest record (its longest line,
-    // or a record over several lines whole), else Stroom's default (empty). Seen in testing: CSV lines of about
-    // 20,000 characters lost in processing, and the agent, told the DSParser element had no buffer property,
-    // couldn't go on. Sample streams are measured whole (the text profiled is only their start): seen, records of
-    // over 105,000 characters further into a 159 MB stream lost, with a buffer sized from its start.
+    // or a record over several lines whole), else Stroom's default (empty). Without it, CSV lines of about 20,000
+    // characters are lost in processing, and the agent, told the DSParser element has no buffer property, can't go
+    // on. Sample streams are measured whole (the text profiled is only their start): records of over 105,000
+    // characters further into a 159 MB stream are otherwise lost, with a buffer sized from its start.
     private OptionalInt bufferSize(final ToolCall call,
                                    final SplitterSpec spec,
                                    final String sample,
@@ -461,7 +461,7 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
     // The longest record of the sample streams read through whole (MeasureRecordsTool), said in the result; 0 when
     // none can be measured. A spec making records of a marked line or a blank-line block is measured by its lines.
     // With a quote but not quoted_newlines, the records whose quoted values hold a line break are counted
-    // (spans_lines): seen with Netskope, 40 records in 70,000 split in two by processing, after "Every line parsed".
+    // (spans_lines): e.g. a Netskope feed, 40 records in 70,000 split in two by processing, after "Every line parsed".
     private int measuredLongest(final List<Long> streamIds,
                                 final SplitterSpec spec,
                                 final Map<String, Object> result) {
@@ -534,8 +534,8 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
             result.put("wider_than_header", wider);
         }
         if (wider > 0) {
-            // Seen in both runs of a 185-column CSV: no quote in the spec, "Every line parsed", and quoted values
-            // holding a comma split, so every field after them took the next one's value.
+            // E.g. a 185-column CSV: no quote in the spec, "Every line parsed", and quoted values holding a comma
+            // split, so every field after them takes the next one's value.
             result.put("hint", wider + " record(s) have more cells than the header names, so their values shift "
                                + "into the wrong fields from the first extra cell. " + widerCause(chosen, records)
                                + " Fix the spec first: it isn't saved until every record fits the header.");
@@ -571,8 +571,8 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
     }
 
     // The converter run by Stroom's own parser on each sample text, beside the dry run: what it reports, and the
-    // records it writes differently. Seen in testing: the dry run parsed lines Stroom lost (over its read buffer,
-    // a key=value value holding a space), and kept white space Stroom trims. Checked against the Data Splitter
+    // records it writes differently. The dry run can parse lines Stroom loses (over its read buffer, a key=value
+    // value holding a space), and keep white space Stroom trims. Checked against the Data Splitter
     // schema first, as the DSParser element checks it.
     private Map<String, Object> stroomCheck(final String converter,
                                             final List<String> texts,
@@ -628,8 +628,8 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
                         ? String.join("; ", counts) + "."
                         : "reports " + errors.size() + " error(s), e.g. " + errors.getFirst() + ".")
                 : differences.isEmpty()
-                        // Only of the text read: seen in testing, "parses exactly as Stroom's own parser does" was
-                        // taken for the whole feed, where longer records and quoted line breaks further in were lost.
+                        // Only of the text read: otherwise "parses exactly as Stroom's own parser does" is taken for
+                        // the whole feed, where longer records and quoted line breaks further in are lost.
                         ? "writes the same " + records + " record(s), of the " + StreamReader.thousands(
                                 texts.stream().mapToLong(String::length).sum()) + " characters of sample read. "
                           + "Records further in, longer or laid out differently, are not checked: processing the "
@@ -677,7 +677,7 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
     }
 
     // Lines ended by a carriage return alone: Stroom's Data Splitter takes carriage returns out, so such a
-    // stream is one line to it, and writes no records, with no error (seen in Stroom).
+    // stream is one line to it, and writes no records, with no error.
     private static Optional<String> carriageReturnsOnly(final List<String> texts) {
         return texts.stream()
                 .filter(text -> text.indexOf('\r') >= 0 && text.indexOf('\n') < 0)
@@ -696,8 +696,8 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
                                             final String build) {
         final String format = String.valueOf(profiled.get("format"));
         if (SampleProfiler.XML_FRAGMENTS.equals(format)) {
-            // Fragments do take a converter: the wrapper the XMLFragmentParser puts round them. Seen: the plan's
-            // converter step sent here, told "no Data Splitter", went on without one.
+            // Fragments do take a converter: the wrapper the XMLFragmentParser puts round them. Otherwise the plan's
+            // converter step sent here, told "no Data Splitter", goes on without one.
             return fragmentWrapper(context, profiled, saveAs, build);
         }
         if (List.of("json array", "json lines", "xml").contains(format)) {

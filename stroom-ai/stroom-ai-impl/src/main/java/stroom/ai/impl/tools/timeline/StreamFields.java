@@ -33,19 +33,18 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiFunction;
 
-/// Where the pipelines feeding one index map a thing to different fields (`host` to `HostName` in one plan,
-/// `host.name` in the other: [TimelineFields.Found#byPipeline]), and nothing explicit (the call, a skill, an AGENTS
-/// doc's `## Fields`) names the field, each event's value is read from its own indexing pipeline's field (decided
-/// with the user 2026-11-25): the pipeline that produced its stream, by its `StreamId`
-/// ([stroom.ai.impl.tools.streams.StreamProvenance], one batched lookup of the distinct streams read), where that is
-/// one of the plans' pipelines (one pipeline translating and indexing); else the plans' pipeline its Events stream
-/// was traced to, once per stream, by its processing tasks or the pipelines' processor filters
-/// ([stroom.ai.impl.tools.streams.IndexingTrace]); else the thing's value in the event's Events XML at its
-/// event-logging path (never by matching values), for the events up to the XML cap; else not read, and counted so.
-/// Where the thing is a field the event itself carries (its host, application, window title, object or text) the
-/// event takes the value; where it is one the classification reads (its element, Action, event type, session or
-/// process id), the value goes in its read fields under the primary field's name, so it is read as any other
-/// source's. The user is always the index's.
+/// Where the pipelines feeding one index map a thing to different fields (`host` to `HostName` in one plan, `host.name`
+/// in the other: [TimelineFields.Found#byPipeline]), and nothing explicit (the call, a skill, an AGENTS doc's `##
+/// Fields`) names the field, each event's value is read from its own indexing pipeline's field: the pipeline that
+/// produced its stream, by its `StreamId` ([stroom.ai.impl.tools.streams.StreamProvenance], one batched lookup of the
+/// distinct streams read), where that is one of the plans' pipelines (one pipeline translating and indexing); else the
+/// plans' pipeline its Events stream was traced to, once per stream, by its processing tasks or the pipelines'
+/// processor filters ([stroom.ai.impl.tools.streams.IndexingTrace]); else the thing's value in the event's Events XML
+/// at its event-logging path (never by matching values), for the events up to the XML cap; else not read, and counted
+/// so. Where the thing is a field the event itself carries (its host, application, window title, object or text) the
+/// event takes the value; where it is one the classification reads (its element, Action, event type, session or process
+/// id), the value goes in its read fields under the primary field's name, so it is read as any other source's. The user
+/// is always the index's.
 final class StreamFields {
 
     /// Read by the pipeline that produced the event's stream.

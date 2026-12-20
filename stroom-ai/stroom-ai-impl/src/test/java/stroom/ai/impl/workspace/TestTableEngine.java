@@ -70,7 +70,7 @@ class TestTableEngine {
 
     @Test
     void testAFileThatIsNotTheTableItIsNamedAsIsSaidSo() throws IOException {
-        // Seen: a survey's JSON read as CSV, and the parser's exception a tool failure.
+        // Otherwise a survey's JSON is read as CSV, and the parser's exception is a tool failure.
         final Path json = tempDir.resolve("shapes.csv");
         Files.writeString(json, "[{\"signature\": \"a\"x, \"count\": 3}]\n");
 
@@ -115,8 +115,8 @@ class TestTableEngine {
         assertThatThrownBy(() -> count(new Condition("host", "=", null))).hasMessageContaining("Give a value");
     }
 
-    /// Seen in chat 141: 'in' with comma-separated values refused, then the same values as a regular expression
-    /// refused for its length.
+    /// Without this, 'in' with comma-separated values is refused, then the same values as a regular expression refused
+    /// for its length.
     @Test
     void testInConditions() {
         assertThat(count(new Condition("host", "in", "fw1, fw3"))).isEqualTo(4);

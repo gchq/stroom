@@ -32,11 +32,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/// Name/value lists (decided by the user 2026-11-23): a JSON array field whose items are settings, each a pair of a
-/// name and its value (`[{"Name": "MailAccessType", "Value": "Bind"}, {"Name": "IsThrottled", "Value": "False"}]`),
-/// told by shape alone, never by the keys' names. A pair's name says what its value is, so the list is not one
-/// thing the schema has an element for (as a list of users is): its pairs are Data, each named by its pair's name,
-/// and a pair whose name means an element is read by its name.
+/// Name/value lists: a JSON array field whose items are settings, each a pair of a name and its value
+/// (`[{"Name": "MailAccessType", "Value": "Bind"}, {"Name": "IsThrottled", "Value": "False"}]`), told by shape alone,
+/// never by the keys' names. A pair's name says what its value is, so the list is not one thing the schema has an
+/// element for (as a list of users is): its pairs are Data, each named by its pair's name, and a pair whose name means
+/// an element is read by its name.
 ///
 /// A field is a name/value list where, over the values given (each a list as read, or JSON text holding one; others
 /// skipped):
@@ -57,9 +57,9 @@ import java.util.regex.Pattern;
 ///
 /// A list whose items share only the name's key, each holding its value under a key of its own kind
 /// (`{"name": "IS_ADMIN", "boolValue": true}`, `{"name": "GROUPS", "multiValue": ["a", "b"]}`), is one too where the
-/// name passes the same tests and each value is a scalar or a list of scalars: its value key is [#ANY_VALUE_KEY]
-/// (2026-11-23). An item of three keys (a name with its old and new values) is never one: such a list may be an
-/// old/new property-change list ([#changes(Collection)]), told by the same name tests.
+/// name passes the same tests and each value is a scalar or a list of scalars: its value key is [#ANY_VALUE_KEY]. An
+/// item of three keys (a name with its old and new values) is never one: such a list may be an old/new
+/// property-change list ([#changes(Collection)]), told by the same name tests.
 public final class NameValueLists {
 
     /// The value key of a list whose items each hold their value under a key of its own (`value`, `boolValue`,
@@ -80,8 +80,8 @@ public final class NameValueLists {
     private static final int VALUES_READ = 5_000;
     // The share of the distinct names that must be words or identifiers.
     private static final double WORDY_SHARE = 0.9;
-    // The words of a key's name meaning the value before a change, and after it (decided by the user 2026-11-23:
-    // only which side is proposed first, the user still answering).
+    // The words of a key's name meaning the value before a change, and after it (only which side is proposed first,
+    // the user still answering).
     private static final Set<String> BEFORE_WORDS = Set.of("old", "previous", "prev", "before", "original", "from");
     private static final Set<String> AFTER_WORDS = Set.of("new", "current", "after", "updated", "to");
     // Where a key's name splits into words: between a lower case letter or digit and an upper case one, before the
@@ -255,7 +255,7 @@ public final class NameValueLists {
     }
 
     /// The list a pair placed by its name reads, as [#forPair(Collection, String)] tells it, or an old/new list
-    /// ([#changes(Collection)]) read on one side (2026-11-23: an event type with no Before and After, an Authorise
+    /// ([#changes(Collection)]) read on one side (e.g. an event type with no Before and After, an Authorise
     /// adding a role, reads a property's new value as a pair): its value key the one given where it is the list's old
     /// or new key, else its new key.
     ///
@@ -318,10 +318,10 @@ public final class NameValueLists {
         return Optional.of(new NameValueList(key, valueKey, namesIn(values, key)));
     }
 
-    /// Old/new property-change lists (decided by the user 2026-11-23): a JSON array field whose items each give a
-    /// property's name, its old value and its new value (`[{"Name": "DisplayName", "OldValue": "Sam T", "NewValue":
-    /// "Sam Taylor"}]`), told by shape alone, never by the keys' names. A field is one where, over the values given
-    /// (each a list as read, or JSON text holding one):
+    /// Old/new property-change lists: a JSON array field whose items each give a property's name, its old value and its
+    /// new value (`[{"Name": "DisplayName", "OldValue": "Sam T", "NewValue": "Sam Taylor"}]`), told by shape alone,
+    /// never by the keys' names. A field is one where, over the values given (each a list as read, or JSON text holding
+    /// one):
     ///
     /// * every item is an object of the same three keys, each holding text, a number, a boolean, null or a list of
     ///   scalars;
@@ -337,8 +337,8 @@ public final class NameValueLists {
     ///
     /// Which of the two is old, as proposed (the user is asked in a build with forms; a placement or entry names
     /// them, `old_key` and `new_key`): the one the two keys' names say ([#oldKeyByName]), else the first in the
-    /// items' key order (decided by the user 2026-11-23: Microsoft 365 writes `NewValue` before `OldValue`, so the
-    /// order alone proposed the wrong one).
+    /// items' key order (not by order alone: Microsoft 365 writes `NewValue` before `OldValue`, so the order alone
+    /// would propose the wrong one).
     ///
     /// @param values A field's values: each a list (as read) or JSON text holding one; any other value skipped.
     /// @return The field as an old/new list, or empty where its values aren't one.
@@ -398,11 +398,11 @@ public final class NameValueLists {
         return Optional.of(new ChangeList(nameKey, old, added, namesIn(values, nameKey)));
     }
 
-    /// The key of an old/new list's two value keys whose name says it holds the value before the change: a word of
-    /// its name (a whole word, or a camelCase or snake_case part, in any case) meaning before (old, previous, prev,
-    /// before, original, from) where the other's doesn't, or the other's meaning after (new, current, after,
-    /// updated, to) where its own doesn't. Proposed first to the user (decided by the user 2026-11-23); the items'
-    /// key order where the names say nothing, or say both of one key.
+    /// The key of an old/new list's two value keys whose name says it holds the value before the change: a word of its
+    /// name (a whole word, or a camelCase or snake_case part, in any case) meaning before (old, previous, prev, before,
+    /// original, from) where the other's doesn't, or the other's meaning after (new, current, after, updated, to) where
+    /// its own doesn't. Proposed first to the user; the items' key order where the names say nothing, or say both of
+    /// one key.
     ///
     /// @param first  The first value key, in the items' order.
     /// @param second The second.
@@ -505,10 +505,9 @@ public final class NameValueLists {
         return ALPHANUMERIC_RUN.matcher(value.strip()).replaceAll("x");
     }
 
-    /// An old or new value as a translation writes it (decided by the user 2026-11-23): JSON text holding a string
-    /// or an array of one scalar is unwrapped to its value (`"[\"true\"]"` is `true`, `"\"Sam T\""` is `Sam T`, `[]`
-    /// nothing); a longer array or an object stays as its JSON text; a list of scalars (as read) is joined with
-    /// `, `, as a name/value list's is.
+    /// An old or new value as a translation writes it: JSON text holding a string or an array of one scalar is
+    /// unwrapped to its value (`"[\"true\"]"` is `true`, `"\"Sam T\""` is `Sam T`, `[]` nothing); a longer array or an
+    /// object stays as its JSON text; a list of scalars (as read) is joined with `, `, as a name/value list's is.
     ///
     /// @param value An item's value (text, a scalar, a list of scalars), or null.
     /// @return Its text, empty for none.
@@ -758,7 +757,7 @@ public final class NameValueLists {
     /// @param names   How many items hold each property's name over the values it was told from, most first.
     public record ChangeList(String nameKey, String oldKey, String newKey, Map<String, Integer> names) {
 
-        /// @param before The key the user said holds the value before the change (2026-11-23), or null.
+        /// @param before The key the user said holds the value before the change, or null.
         /// @return It with that key as its old one (the other its new); itself where none is given or the key isn't
         /// one of its two.
         public ChangeList oriented(final String before) {

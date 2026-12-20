@@ -23,11 +23,10 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 
 /// The lines of a text read through from its start for a sample, as [RecordStream] reads one-record-a-line text but
-/// keeping each line as it is (its line end, blank lines between records), but for the binary data written in it,
-/// each run replaced by its placeholder ([BinaryText], decided by the user 2026-12-03: a record holding an image is
-/// read, its other fields seen): a line longer than the most kept so shortened is read through to its end without
-/// being held, and left out, and reading goes on. No line kept is cut: one that doesn't fit the budget is left for a
-/// later read, and reading stops there.
+/// keeping each line as it is (its line end, blank lines between records), but for the binary data written in it, each
+/// run replaced by its placeholder ([BinaryText]: a record holding an image is read, its other fields seen): a line
+/// longer than the most kept so shortened is read through to its end without being held, and left out, and reading goes
+/// on. No line kept is cut: one that doesn't fit the budget is left for a later read, and reading stops there.
 public final class LineStream {
 
     private static final int CHUNK = 64 * 1024;

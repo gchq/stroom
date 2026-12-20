@@ -28,9 +28,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The plan after a translation change (decided by the user, 2026-12-01): step, reprocess, check_events, then the
-/// documentation; and the check's failure holding the build to the translation. From external test note 8 and eval
-/// 142, where the old Events were checked and documented as current.
+/// The plan after a translation change: step, reprocess, check_events, then the documentation; and the check's failure
+/// holding the build to the translation, so the old Events are never checked and documented as current.
 class TestBuildPlanAfterTranslationChange {
 
     private final FakeBuildFacts facts = new FakeBuildFacts();

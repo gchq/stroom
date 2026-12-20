@@ -59,7 +59,7 @@ class TestTaskListTool {
 
     @Test
     void commonWordsForAStatusAreTakenAsIt() {
-        // Seen: "pending" refused, a call wasted.
+        // "pending" would otherwise be refused, a call wasted.
         assertThat(TaskListTool.tasks("{\"tasks\":[{\"title\":\"a\",\"status\":\"pending\"},"
                                       + "{\"title\":\"b\",\"status\":\"In progress\"},"
                                       + "{\"title\":\"c\",\"status\":\"done\"}]}"))

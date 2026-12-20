@@ -139,8 +139,8 @@ public class ChatWorkspace {
         return fileId;
     }
 
-    // No file at the path: a directory, when files lie below it (seen: grep on /outputs/turn-1 said "There is no
-    // file", and the agent took the directory for missing).
+    // No file at the path: a directory, when files lie below it (otherwise grep on /outputs/turn-1 says "There is
+    // no file", and the agent takes the directory for missing).
     private WorkspaceException noFile(final int chatId, final WorkspacePath path) {
         final int below = list(chatId, path).size();
         if (below > 0) {
@@ -230,8 +230,8 @@ public class ChatWorkspace {
                 Math.max(limits.getMaxFileBytes(), limits.getMaxQueryResultFileBytes()));
     }
 
-    /// Writes a page a population screen keeps for a re-screen, replacing any already at the path (decided by the user
-    /// 2026-11-27): held apart from the chat's and the user's caps (`maxChatBytes`, `maxUserBytes`), as the screen
+    /// Writes a page a population screen keeps for a re-screen, replacing any already at the path: held apart from the
+    /// chat's and the user's caps (`maxChatBytes`, `maxUserBytes`), as the screen
     /// caps the pages it keeps on its own (`maxKeptPagesBytes`); the file cap still applies. Only a path in a
     /// screen's pages folder ([#isKeptPagesPath]) may be written so; a file an ordinary write put there is replaced
     /// by the kept page, never kept as an ordinary file.
@@ -471,8 +471,7 @@ public class ChatWorkspace {
     }
 
     // The largest files offered for download in the chat that are still there, for the user (or agent) to choose
-    // what to delete when the chat is full (decided by the user 2026-12-04: nothing is deleted for them); empty if
-    // there are none.
+    // what to delete when the chat is full (nothing is deleted for them); empty if there are none.
     private String largestOffered(final int chatId) {
         final Map<String, String> names = new LinkedHashMap<>();
         for (final DownloadOffer offer : DownloadOffers.in(aiService.getMessages(chatId))) {

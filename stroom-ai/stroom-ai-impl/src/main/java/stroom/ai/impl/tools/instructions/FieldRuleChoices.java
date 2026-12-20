@@ -21,10 +21,10 @@ import stroom.docref.DocRef;
 
 import java.util.Map;
 
-/// The `## Fields` lines a user chose for a data source where the AGENTS docs that would apply to it conflict: a
-/// build of several feeds whose folders' docs give a field differently asks which applies (decided by the user,
-/// 2026-11-25), and the answer is used for the build's own data sources. Bound by stroom-mcp-impl, where builds
-/// are; none bound, nothing is chosen. Inject it as `Optional<FieldRuleChoices>`.
+/// The `## Fields` lines a user chose for a data source where the AGENTS docs that would apply to it conflict: a build
+/// of several feeds whose folders' docs give a field differently asks which applies, and the answer is used for the
+/// build's own data sources. Bound by stroom-mcp-impl, where builds are; none bound, nothing is chosen. Inject it as
+/// `Optional<FieldRuleChoices>`.
 public interface FieldRuleChoices {
 
     /// @param dataSource A data source, e.g. a build's index doc.

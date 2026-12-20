@@ -97,8 +97,7 @@ class TestFocusedJudge {
 
     @Test
     void theConfidentFixedTrueOrFalseValuesForWhatNothingWritesAreFixedValues() {
-        // Decided by the user 2026-12-20; seen in eval case 175: a failed logon's Success, false by the review, never
-        // written.
+        // A failed logon's Success, false by the review, would otherwise never be written.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "{\"missing\": ["
                 + "{\"path\": \"Outcome/Success\", \"how\": \"a fixed value\", \"value\": \"False\", "
                 + "\"confidence\": \"high\"}, "
@@ -118,8 +117,8 @@ class TestFocusedJudge {
 
     @Test
     void aFixedOutcomeIsNeverTrueAndFalseOnlyWhereTheTypeSaysItFailed() {
-        // Decided by the user 2026-12-20; seen in chat 246: Success=true fixed for Teams messages and mail moves (the
-        // schema's default where Outcome is omitted), which the user had removed.
+        // Success=true is never fixed, as for Teams messages and mail moves: it is the schema's default where Outcome
+        // is omitted.
         final EventType sent = only(type("Send-TeamsMessage", "Send"));
         assertThat(FocusedJudge.outcomeSettled(sent, "Outcome/Success", "true")).isFalse();
         assertThat(FocusedJudge.outcomeSettled(sent, "Outcome/Permitted", "true")).isFalse();
@@ -143,8 +142,8 @@ class TestFocusedJudge {
 
     @Test
     void aPathWithoutItsParentsIsTheShallowestPlaceItFitsWhereThatIsTheOnlyOne() {
-        // Seen in the synthetic placement eval (2026-12-20): Sonnet's look gave Chat/SessionId for a Send, held back
-        // by the check; Chat is also deeper (Payload/Association/Objects/Chat).
+        // A look giving Chat/SessionId for a Send would be held back by the check; Chat is also deeper
+        // (Payload/Association/Objects/Chat).
         assertThat(FocusedLooks.pathUnder(SCHEMA, "Send", "Chat/SessionId")).isEqualTo("Payload/Chat/SessionId");
         assertThat(FocusedLooks.pathUnder(SCHEMA, "Send", "Send/Outcome/Success")).isEqualTo("Outcome/Success");
         assertThat(FocusedLooks.pathUnder(SCHEMA, "View", "Permitted")).isEqualTo("Outcome/Permitted");
@@ -156,7 +155,7 @@ class TestFocusedJudge {
 
     @Test
     void anOutcomeGivenUnderTheActionElementsNameIsNeverAFixedTrue() {
-        // Seen in the synthetic placement eval (2026-12-20): "Send/Outcome/Success" true, passed as no outcome.
+        // "Send/Outcome/Success" true would otherwise be passed as no outcome.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "{\"missing\": ["
                 + "{\"path\": \"Authenticate/Outcome/Permitted\", \"value\": \"true\", \"confidence\": \"high\"}, "
                 + "{\"path\": \"Authenticate/Outcome/Success\", \"value\": \"false\", \"confidence\": \"high\"}]}"));
@@ -169,8 +168,8 @@ class TestFocusedJudge {
 
     @Test
     void anOutcomeGivenWithoutItsOutcomeParentIsReadAsTheOutcome() {
-        // Seen in the synthetic placement eval (2026-12-20): the review gave "Permitted", a fixed true passed as no
-        // outcome and held back by the check (View has no child 'Permitted'), said to the agent as a problem.
+        // A review giving "Permitted": a fixed true would otherwise be passed as no outcome and held back by the
+        // check (View has no child 'Permitted'), said to the agent as a problem.
         final StubSideCalls sideCalls = new StubSideCalls(Map.of(REVIEW, "{\"missing\": ["
                 + "{\"path\": \"Permitted\", \"value\": \"true\", \"confidence\": \"high\"}, "
                 + "{\"path\": \"Success\", \"value\": \"false\", \"confidence\": \"high\"}]}"));
@@ -203,7 +202,7 @@ class TestFocusedJudge {
 
     @Test
     void theActionElementsAreSaidFromTheSchemaEachWithItsActionValuesAndChildren() {
-        // Asked by the user 2026-12-20: the schema's own names, in place of a list written for event-logging 4.
+        // The schema's own names, in place of a list written for event-logging 4.
         final String lines = FocusedJudge.actionLines(SCHEMA);
 
         assertThat(lines.lines()).anySatisfy(line -> assertThat(line)
@@ -228,7 +227,7 @@ class TestFocusedJudge {
 
     @Test
     void aForkedSchemasOwnActionElementsAreSaidFromItsOwnNamespace() {
-        // Eval #10 (2026-12-20): the action lines come from the build's schema, so a fork's own activity (Charge)
+        // The action lines come from the build's schema, so a fork's own activity (Charge)
         // is said, with its own documentation, and the shared ones still are, in a namespace of the fork's own.
         final String lines = FocusedJudge.actionLines(EventSchema.parse(TranslationWorld.resource(
                 "test-fork-events.xsd")));

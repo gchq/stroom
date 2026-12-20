@@ -37,10 +37,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/// An index template for an Elasticsearch index fed by several pipelines merges every feeding pipeline's index
-/// plan (decided with the user, 2026-11-25): one index maps each field one way, so the template must hold the
-/// fields every pipeline writes. Where two plans give one field different types, the template is refused, naming
-/// the field and both pipelines, as no one mapping serves both.
+/// An index template for an Elasticsearch index fed by several pipelines merges every feeding pipeline's index plan:
+/// one index maps each field one way, so the template must hold the fields every pipeline writes. Where two plans give
+/// one field different types, the template is refused, naming the field and both pipelines, as no one mapping serves
+/// both.
 class FeedingPlanMerges {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FeedingPlanMerges.class);

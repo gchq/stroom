@@ -69,7 +69,7 @@ class TestSteppingWalks {
 
     @Test
     void eachStepOfAWalkIsInOneSessionWhichIsEndedAfter() {
-        // Seen: 500 records stepped with a fresh session a step ran 500 captures of the same stream at once.
+        // 500 records stepped with a fresh session a step would run 500 captures of the same stream at once.
         Mockito.when(steppingService.step(Mockito.any()))
                 .thenReturn(result("s1", false, null))
                 .thenReturn(result("s1", true, "<out/>"))
@@ -129,8 +129,8 @@ class TestSteppingWalks {
 
     @Test
     void aWalkCutByTheCallsTimeKeepsItsSessionForTheNextCallToCarryOnIn() {
-        // Seen 2026-12-03: a record in part 29 of a large stream, its capture from part 0 cut by the call's time and
-        // its session ended, so each call made again captured the stream from part 0 and was cut at the same place.
+        // A record in part 29 of a large stream: were its capture from part 0 cut by the call's time and its session
+        // ended, each call made again would capture the stream from part 0 and be cut at the same place.
         final StepLocation reached = new StepLocation(7L, 3L, 120L);
         Mockito.when(steppingService.step(Mockito.any()))
                 .thenReturn(incomplete("s1", reached))
@@ -160,8 +160,8 @@ class TestSteppingWalks {
 
     @Test
     void aWalkThatFindsItsRecordKeepsItsSessionForTheNextRecord() {
-        // Seen 2026-12-04: the record after one found in part 29 of a large stream was captured again from part 0,
-        // a walk that found its record having ended its session.
+        // The record after one found in part 29 of a large stream would be captured again from part 0 if a walk that
+        // found its record ended its session.
         Mockito.when(steppingService.step(Mockito.any()))
                 .thenReturn(result("s1", true, "<out/>"))
                 .thenReturn(result("s1", true, "<next/>"));
@@ -186,8 +186,8 @@ class TestSteppingWalks {
 
     @Test
     void aWalkWithChangedCodeCarriesOnInTheSessionKeptSendingItsCode() {
-        // Stroom reprocesses a changed element's records from the capture the session has (measured 2026-12-04:
-        // 43 ms for an XSLT edit), so an edit doesn't capture the stream again.
+        // Stroom reprocesses a changed element's records from the capture the session has (about 43 ms for
+        // an XSLT edit), so an edit doesn't capture the stream again.
         final Map<String, String> edited = Map.of("translationFilter", "<xsl:stylesheet version=\"3.0\"/>");
         Mockito.when(steppingService.step(Mockito.any()))
                 .thenReturn(result("s1", true, "<out/>"))

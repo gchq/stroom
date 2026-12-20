@@ -283,8 +283,8 @@ class CopyPipelineTool extends AbstractBuiltInTool {
         final List<String> notes = new ArrayList<>();
         // Promoted: outside any build (in production), whoever made it.
         final boolean promoted = guard.buildOf(new DocRef(PipelineDoc.TYPE, sourceUuid)).isEmpty();
-        // Named as Stroom has them: a pipeline may name a document by its UUID alone (seen in eval case 106 on
-        // Sonnet: a NullPointerException copying one).
+        // Named as Stroom has them: a pipeline may name a document by its UUID alone (otherwise copying one fails with
+        // a NullPointerException).
         final List<DocRef> owned = owned(source, changes).stream().map(this::named).toList();
         final Map<String, String> names = new LinkedHashMap<>();
         for (final DocRef entity : owned) {
@@ -408,8 +408,8 @@ class CopyPipelineTool extends AbstractBuiltInTool {
         result.put("uuid", doc.getUuid());
         result.put("name", doc.getName());
         result.put("copy_of", source.getName());
-        // The copy keeps its source's template (never an inherited property made its own): which, and any flag
-        // beside its source's siblings, where it will live (decided with the user, 2026-11-25).
+        // The copy keeps its source's template (never an inherited property made its own): which, and any flag beside
+        // its source's siblings, where it will live.
         if (inheritanceProvider != null) {
             inheritanceProvider.get().facts(doc.getUuid(), sourceUuid, null)
                     .ifPresent(facts -> result.put("inheritance", facts.toMap()));
@@ -422,9 +422,8 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                       + "the cluster: agree its index template (propose_index_template) for that name");
         }
         // A copy writing to a production Lucene index writes to the build's test index from the start, made now.
-        // Seen in an eval (case 61): the copy of the group's production indexing pipeline said nothing of a test
-        // index (one was made only once it processed), so the agent made test indexes of its own, which promotion
-        // then took to production.
+        // Otherwise the copy of the group's production indexing pipeline says nothing of a test index (one is made only
+        // once it processes), so the agent makes test indexes of its own, which promotion then takes to production.
         final List<BuildTestIndexes.TestIndex> testIndexes = testIndexesProvider == null
                 ? List.of()
                 : testIndexesProvider.get().redirect(new DocRef(PipelineDoc.TYPE, doc.getUuid(), doc.getName()));
@@ -446,12 +445,12 @@ class CopyPipelineTool extends AbstractBuiltInTool {
         return plan.withNext(context, build, result);
     }
 
-    // A copy of a translation keeping no mapping it was generated from (one written by hand, a mapping read back
-    // from it when it was described in place included, or one the tools wrote as code), made with no start recorded
-    // (none offered, or the offer not for it): the build starts from it, recorded as the user's choice is, so every
-    // tool reads the copy back as an existing pipeline's (its catalogue put to the user, its TypeIds kept). Decided
-    // by the user (2026-11-26) after the e2e suite showed the tools disagreeing: such a copy held for its read-back,
-    // its catalogue confirmed unasked, or its TypeIds refused as not Verb-Object.
+    // A copy of a translation keeping no mapping it was generated from (one written by hand, a mapping read back from
+    // it when it was described in place included, or one the tools wrote as code), made with no start recorded (none
+    // offered, or the offer not for it): the build starts from it, recorded as the user's choice is, so every tool
+    // reads the copy back as an existing pipeline's (its catalogue put to the user, its TypeIds kept); the tools then
+    // agree: such a copy is not held for its read-back, its catalogue confirmed unasked, or its TypeIds refused as not
+    // Verb-Object.
     private void startsFromCopy(final String build, final PipelineDoc source) {
         final Map<String, Object> startFrom = new LinkedHashMap<>();
         startFrom.put("choice", ExistingTranslations.EXISTING);
@@ -478,11 +477,11 @@ class CopyPipelineTool extends AbstractBuiltInTool {
     }
 
     // A hand-written translation the build is offered to start from is copied only once the user has chosen how the
-    // build starts (decided by the user, 2026-11-26: a hard gate, not description text): neither the offered
-    // pipeline nor any pipeline running its translation XSLT. Seen in eval cases 97 (twice) and 104 on Haiku:
-    // copied straight after the survey, before catalogue_event_types offered the start, so the user never chose
-    // between a new version, describing it in place and drafting anew. A pipeline running other code (an indexing
-    // pipeline), a translation the tools built and the copy the user chose are copied as before.
+    // build starts (a hard gate, not description text): neither the offered pipeline nor any pipeline running its
+    // translation XSLT. Otherwise it is copied straight after the survey, before catalogue_event_types offers the
+    // start, so the user never chooses between a new version, describing it in place and drafting anew. A pipeline
+    // running other code (an indexing pipeline), a translation the tools built and the copy the user chose are copied
+    // as before.
     private void refuseBeforeStartChosen(final String build, final PipelineDoc source, final List<DocRef> owned) {
         final Map<String, Object> offered = plan.handWrittenToOffer(build).orElse(null);
         if (offered == null) {
@@ -519,8 +518,8 @@ class CopyPipelineTool extends AbstractBuiltInTool {
     }
 
     // A build describing a pipeline in place (the user's start choice: no new version) copies neither it nor any
-    // pipeline running the XSLT it describes. Seen in eval cases 108 and 109 on Haiku: copied as V1.1 after the
-    // choice, then changed and promoted.
+    // pipeline running the XSLT it describes. Otherwise it may be copied as V1.1 after the choice, then changed and
+    // promoted.
     private void refuseInPlace(final String build, final PipelineDoc source, final List<DocRef> owned) {
         final Map<String, Object> startFrom = plan.startFrom(build).orElse(null);
         if (!InPlaceInduction.inPlace(startFrom)) {
@@ -540,9 +539,9 @@ class CopyPipelineTool extends AbstractBuiltInTool {
         }
     }
 
-    // A copy is always a new version (decided by the user, 2026-11-17: no change in place of a promoted pipeline
-    // or the code it runs; seen in a user's test, a promoted feed's pipelines copied as working copies under the
-    // same names where a new version was meant). A pipeline of a build is changed where it is.
+    // A copy is always a new version (no change in place of a promoted pipeline or the code it runs; otherwise a
+    // promoted feed's pipelines may be copied as working copies under the same names where a new version was meant). A
+    // pipeline of a build is changed where it is.
     private static void refuseWorkingCopy(final ToolCall call, final PipelineDoc source, final boolean promoted) {
         if (!ToolArgs.flag(call, WORKING_COPY_ARG)) {
             return;
@@ -580,8 +579,7 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                                   final List<DocRef> owned,
                                   final Map<String, String> names,
                                   final List<PropertyValue> changes) {
-        // A version token inside the name of a feed the build works from is the feed's, not the pipeline's version
-        // (found in review, 2026-11-18).
+        // A version token inside the name of a feed the build works from is the feed's, not the pipeline's version.
         final List<String> held = heldNames(build);
         refuseMisplacedVersion(source.getName(), newName, held);
         final String pipeline = newName.equals(source.getName())
@@ -637,9 +635,9 @@ class CopyPipelineTool extends AbstractBuiltInTool {
     }
 
     // The agent's name for a new version: the original's with its version newer, in its place, or -V<n> after a name
-    // with none (VersionNames#namesNewerVersion); anything else refused, saying the name expected. Seen in eval
-    // cases 97 and 102-105 on Haiku: 'EVAL-102-V1.1-Events', 'EVAL-103-Events V1.1' and 'EVAL-105-Events V1.0'
-    // for 'EVAL-102-Events-V1.1'. The user may still edit it in the form.
+    // with none (VersionNames#namesNewerVersion); anything else refused, saying the name expected (e.g.
+    // 'EVAL-102-V1.1-Events', 'EVAL-103-Events V1.1' and 'EVAL-105-Events V1.0' for 'EVAL-102-Events-V1.1'). The user
+    // may still edit it in the form.
     private static void refuseMisplacedVersion(final String original,
                                                final String newName,
                                                final List<String> held) {
@@ -649,8 +647,7 @@ class CopyPipelineTool extends AbstractBuiltInTool {
         final String expected = VersionNames.next(original, held);
         if (VersionNames.token(original, held).isEmpty() && newName.startsWith(original)
             && VERSION_AFTER_SPACE.matcher(newName.substring(original.length())).matches()) {
-            // Seen in eval cases 150 and 152 on Haiku (2026-12-05): '<name> V1.1' for a name with no version of its
-            // own, refused with the general rule, then sent again as asked.
+            // '<name> V1.1' for a name with no version of its own: told why, not only the general rule.
             throw new ToolRefusal("'" + newName + "' puts the version after a space: a name with no version of its "
                                   + "own takes it after a hyphen, as its documents' names do. Call again with "
                                   + NEW_NAME_ARG + "='" + expected + "'. Nothing was copied.");
@@ -668,9 +665,9 @@ class CopyPipelineTool extends AbstractBuiltInTool {
         return JsonValues.strings(records.load(build).get(BuildRecords.SOURCE_FEEDS));
     }
 
-    // A new version under any of the original's names is refused: it would be taken for the original, and promoted
-    // over or beside it under the same name (seen in a user's test: a new version copied as V1.0, where the user
-    // expected V1.1 and a new index name).
+    // A new version under any of the original's names is refused: it would be taken for the original, and promoted over
+    // or beside it under the same name (e.g. a new version copied as V1.0, where the user expected V1.1 and a new index
+    // name).
     private static void refuseUnchanged(final PipelineDoc source, final NewVersion proposed, final NewVersion settled) {
         final List<String> same = new ArrayList<>();
         if (settled.pipeline().equals(source.getName())) {
@@ -721,8 +718,8 @@ class CopyPipelineTool extends AbstractBuiltInTool {
         }
     }
 
-    // The candidate index of a new version of an Elasticsearch indexing pipeline, looked up before anything is
-    // copied (asked for by the user): anything it matches, even an empty index, or a lookup that fails, is refused.
+    // The candidate index of a new version of an Elasticsearch indexing pipeline, looked up before anything is copied:
+    // anything it matches, even an empty index, or a lookup that fails, is refused.
     private void refuseTakenIndex(final String build, final String sourceUuid, final NewVersion settled) {
         if (settled.indexName() == null) {
             return;
@@ -780,8 +777,8 @@ class CopyPipelineTool extends AbstractBuiltInTool {
     }
 
     // The XSLTs and text converters the pipeline's own layer names, but not those set_properties replaces: a copy
-    // nothing uses, and its name may be the replacement's (seen: v2's XSLT made first, then V1's copied and renamed
-    // to the same name, which the build refuses).
+    // nothing uses, and its name may be the replacement's (e.g. v2's XSLT made first, then V1's copied and
+    // renamed to the same name, which the build refuses).
     // A document named as the explorer has it, where its reference holds no name; as it is otherwise, or where the
     // user can't see it (refused further on, as before).
     private DocRef named(final DocRef ref) {
@@ -815,10 +812,10 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                 .map(WriteGuard.BuildDoc::docRef);
     }
 
-    // An XSLT of the build named as an indexing pipeline's XSLT's copy would be, saved from an index plan and run by
-    // no pipeline of the build: the plan saved before the copy was made (seen in eval case 61, 2026-12-05: the plan
-    // saved under the new version's name first, copy_pipeline then refused the name, and the agent copied the
-    // original's code under another name, left unused and promoted). Empty for any other.
+    // An XSLT of the build named as an indexing pipeline's XSLT's copy would be, saved from an index plan and run by no
+    // pipeline of the build: the plan saved before the copy was made (otherwise, with the plan saved under the new
+    // version's name first, copy_pipeline refuses the name, and the agent copies the original's code under another
+    // name, left unused and promoted). Empty for any other.
     private Optional<DocRef> savedIndexXslt(final String build, final DocRef original, final String name) {
         if (!XsltDoc.TYPE.equals(original.getType()) || NullSafe.isBlankString(name)) {
             return Optional.empty();

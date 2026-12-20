@@ -297,7 +297,7 @@ public final class ActionRules {
         return out;
     }
 
-    // Seen: the records' distinct values of a field, stripped, in the order first seen.
+    // The records' distinct values of a field, stripped, in the order first seen.
     private static List<String> values(final List<Map<String, Object>> records, final String field) {
         final List<String> seen = new ArrayList<>();
         for (final Map<String, Object> record : records) {

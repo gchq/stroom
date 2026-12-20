@@ -32,11 +32,11 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 
-/// How long a timeline's period may be, and the periods either side of it (decided by the user 2026-11-29, after
-/// chat 199's 30-day timeline drew no chart): at most [#MAX_UNASKED_DAYS] days unless the user agrees to more in the
-/// tool's form (where no form can be shown, more is refused), and never more than [#MAX_DAYS]; the levels chart a row
-/// a day up to [#MAX_DAY_ROWS] days, past that a row a week. The previous and next periods are the same length either
-/// side of it, the next never past now, for the user's "previous period" and "next period".
+/// How long a timeline's period may be, and the periods either side of it (a long timeline, such as one of 30 days,
+/// would otherwise draw no chart): at most [#MAX_UNASKED_DAYS] days unless the user agrees to more in the tool's form
+/// (where no form can be shown, more is refused), and never more than [#MAX_DAYS]; the levels chart a row a day up to
+/// [#MAX_DAY_ROWS] days, past that a row a week. The previous and next periods are the same length either side of it,
+/// the next never past now, for the user's "previous period" and "next period".
 final class TimelineWindow {
 
     /// The most days a timeline covers without the user agreeing to more.
@@ -111,8 +111,7 @@ final class TimelineWindow {
     }
 
     /// @param period A period over [#MAX_UNASKED_DAYS] days.
-    /// @return What the user is asked of it: which period, the timeline being what they asked for (reworded by the
-    /// user 2026-11-29 from "This covers N days; build it?").
+    /// @return What the user is asked of it: which period, the timeline being what they asked for.
     static String question(final Period period) {
         return "This timeline would cover " + days(period) + " days, more than the " + MAX_UNASKED_DAYS
                + " a timeline covers unless you ask for more. Which period?";
@@ -163,9 +162,9 @@ final class TimelineWindow {
 
     /// @param last The user's last event across the sources.
     /// @param zone The call's zone.
-    /// @return The windows of the user's activity up to it (decided by the user 2026-11-29, after chat 201 built the
-    /// "last 30 days" back from today): for each of [#ACTIVITY_WINDOW_DAYS], the whole days in the zone ending the
-    /// day of their last event, as the call's dates, exactly that many days by [#days(Period)].
+    /// @return The windows of the user's activity up to it (not the "last 30 days" back from today): for each of
+    /// [#ACTIVITY_WINDOW_DAYS], the whole days in the zone ending the day of their last event, as the call's dates,
+    /// exactly that many days by [#days(Period)].
     static List<ActivityWindow> upTo(final Instant last, final ZoneId zone) {
         final LocalDate lastDay = last.atZone(zone).toLocalDate();
         final long to = lastDay.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();

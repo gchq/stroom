@@ -69,12 +69,12 @@ class SourceTypeRegistries {
         this.records = records;
     }
 
-    /// One open build per aggregated feed (decided 2026-11-12): so the registry, the groups' pipelines and the
-    /// feed's documents are only ever changed by one build, and promotion needs no merging. A build is open on a feed
-    /// while its folder holds the feed's registry, or works from the feed (or holds it) and holds work (an XSLT or a
-    /// pipeline): made and not promoted or abandoned (its folder deleted). A build holding only the feed and its
-    /// samples, or only what its promotion kept in the workspace (a test feed, its survey doc, a document
-    /// given 'keep') and unchanged since, is not.
+    /// One open build per aggregated feed: so the registry, the groups' pipelines and the feed's documents are only
+    /// ever changed by one build, and promotion needs no merging. A build is open on a feed while its folder holds the
+    /// feed's registry, or works from the feed (or holds it) and holds work (an XSLT or a pipeline): made and not
+    /// promoted or abandoned (its folder deleted). A build holding only the feed and its samples, or only what its
+    /// promotion kept in the workspace (a test feed, its survey doc, a document given 'keep') and unchanged since, is
+    /// not.
     ///
     /// @param feed       A feed's name.
     /// @param build      The build asking, left out.

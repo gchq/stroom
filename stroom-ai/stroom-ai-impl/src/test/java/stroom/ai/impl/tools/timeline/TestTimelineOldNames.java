@@ -26,8 +26,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The timeline's names before the levels were renamed (decided by the user 2026-11-29: the tiers are themes, tasks,
-/// activities and events, from the broadest), each pointed at the new, and the old argument values read as the new.
+/// The timeline's names before the levels were renamed (the tiers are themes, tasks, activities and events, from the
+/// broadest), each pointed at the new, and the old argument values read as the new.
 class TestTimelineOldNames {
 
     @Test

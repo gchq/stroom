@@ -54,8 +54,8 @@ class TestHeldText {
 
     @Test
     void aHeldJsonNumberIsReadAsWrittenAndNanOrInfinityIsNoJson() {
-        // Found in review (2026-11-18): read as doubles (2.1, 1.0E10) where the group's XSLT (json-to-xml) reads
-        // them as written, and NaN or Infinity (not JSON) were JSON to the tools alone.
+        // Read as written, as the group's XSLT (json-to-xml) reads them, not as doubles (2.1, 1.0E10); and NaN or
+        // Infinity (not JSON) are not JSON to the tools either.
         final SourceTypeReading.Step step = SourceTypeReading.of("event>n").paths().getFirst().held().getFirst();
         for (final String number : List.of("2.10", "1e10", "-1.5E+3", "-7", "0", "12345678901234567890", "1.0")) {
             assertThat(HeldText.read(HeldText.parse("{\"n\": " + number + "}"), step)).as(number)
@@ -69,8 +69,8 @@ class TestHeldText {
 
     @Test
     void aHeldValueWithADoctypeIsNoXml() {
-        // Found in review (2026-11-18): XML to the tools (DTDs not read) but not always to the group's XSLT
-        // (parse-xml reads the DTD): both take it as no XML.
+        // Otherwise XML to the tools (DTDs not read) but not always to the group's XSLT (parse-xml reads the DTD): both
+        // take it as no XML.
         assertThat(HeldText.parse("<!DOCTYPE a><a x=\"1\"/>").format()).isEqualTo(HeldText.TEXT);
         assertThat(HeldText.parse("<?xml version=\"1.0\"?>\n<!DOCTYPE a [<!ENTITY e \"x\">]><a>&e;</a>")
                 .format()).isEqualTo(HeldText.TEXT);
@@ -136,8 +136,8 @@ class TestHeldText {
 
     @Test
     void valuesAreStrippedOfControlCharactersAsTheGroupsXsltStripsThem() {
-        // Found testing awkward values (2026-11-18): a form feed in a source type's value written into its group's
-        // XSLT made it not well-formed, and XPath's parse-json() reads it as U+FFFD; tab, new line and CR stay.
+        // A form feed in a source type's value written into its group's XSLT makes it not well-formed, and XPath's
+        // parse-json() reads it as U+FFFD; tab, new line and CR stay.
         assertThat(HeldText.normalised("page one\fpage two")).isEqualTo("page onepage two");
         assertThat(HeldText.normalised("\u001b[31mred\u001b[0m")).isEqualTo("[31mred[0m");
         assertThat(HeldText.normalised("x\u0080y\u007f\ufffd")).isEqualTo("xy");
@@ -162,9 +162,8 @@ class TestHeldText {
 
     @Test
     void heldPairsJoinedByPipesOfferEveryKey() {
-        // Found by a probe (2026-12-08): read a key at a time, each `|`-joined value ran on to the text's end, so it
-        // disagreed with the scanner and every key but the last was skipped. One reader (the mixed pass) reads them
-        // all.
+        // Read a key at a time, each `|`-joined value would run on to the text's end, so it disagrees with the scanner
+        // and every key but the last is skipped. One reader (the mixed pass) reads them all.
         final Map<String, String> values = HeldText.expand(Map.of("msg", "user=gus|action=login|src=10.0.0.1"))
                 .values();
         assertThat(values).containsEntry("msg>user", "gus").containsEntry("msg>action", "login")
@@ -220,8 +219,8 @@ class TestHeldText {
                 .isEqualTo(value));
     }
 
-    // Lines of the eval-1201 kv-bodies sample: NetScaler's bracketed spaced pairs, and an application's colon pairs
-    // parted by |, a value holding spaces.
+    // Lines of a kv-bodies sample: NetScaler's bracketed spaced pairs, and an application's colon pairs parted by |, a
+    // value holding spaces.
     private static final String NETSCALER_BODY = "\"ns_vpn_csg.c:5120 [TECHSUPPORT][LOGIN][Remote ip = "
                                                  + "192.0.2.83:40248][Username = jun.sato] [ICAUUID=0e533bbb-8a49] "
                                                  + "Message = Session created {session-id=9483,vserver=203.0.113.10}\"";
@@ -230,8 +229,8 @@ class TestHeldText {
 
     @Test
     void heldPairsAreReadAsThePairScannerReadsThem() {
-        // Lane 2b (2026-12-02): the held text's pairs read by one reader. Before, only `key=` after white space, `,`
-        // or `;` was a pair: these were plain text, never read.
+        // The held text's pairs read by one reader. Otherwise only `key=` after white space, `,` or `;` is a pair:
+        // these would be plain text, never read.
         assertThat(HeldText.parse(NETSCALER_BODY).format()).isEqualTo(HeldText.KEY_VALUE);
         assertThat(read(NETSCALER_BODY, "Username")).isEqualTo("jun.sato");
         assertThat(read(NETSCALER_BODY, "Remote ip")).isEqualTo("192.0.2.83:40248");
@@ -266,8 +265,7 @@ class TestHeldText {
 
     @Test
     void aDiscoveryOffersEachKeyOfPairsJoinedByAmpersands() {
-        // Repro 2026-12-03 note 6: a form body's values were read on past each '&', so only its last key, file, was
-        // offered.
+        // A form body's values must not be read on past each '&', or only its last key, file, is offered.
         final Map<String, Object> record = new LinkedHashMap<>();
         record.put("body", "name=Alice+Smith&email=alice%40example.org&comment=see+a%3Db+%26+c&file=QUJD%3D");
         record.put("query", "user=bob&role=admin");
@@ -333,8 +331,8 @@ class TestHeldText {
     @Test
     @Timeout(10)
     void aLongUrlIsReadForHeldPairsInLinearTime() {
-        // A long run with no pair in it (seen in testing: a 250,000-character URL took seven minutes to profile with
-        // an earlier key regex).
+        // A long run with no pair in it (a 250,000-character URL took seven minutes to profile with an earlier key
+        // regex).
         final String run = "https://api.example.com/x" + "0123456789abcdef".repeat(15_625);
         final String text = "a=1 url=" + run + " b=2";
 
@@ -349,8 +347,8 @@ class TestHeldText {
     @Test
     @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void theChatsStopEndsReadingAHeldTextPartWay() {
-        // Seen 2026-12-08: regexes over sample values ran deaf to the chat's Stop. Held pairs are read through the
-        // guard now: each read below is stopped at its first check after the Stop.
+        // Regexes over sample values must not run deaf to the chat's Stop. Held pairs are read through the guard: each
+        // read below is stopped at its first check after the Stop.
         final String text = "user=alice src=10.0.0.1 action=login ".repeat(2_000);
         final HeldText.Parsed parsed = HeldText.parse(text);
         StopSignals.assertStopsOnRunStop(1, () -> HeldText.pairs(text));

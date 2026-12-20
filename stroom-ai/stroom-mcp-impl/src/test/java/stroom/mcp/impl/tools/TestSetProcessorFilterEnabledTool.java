@@ -51,7 +51,7 @@ class TestSetProcessorFilterEnabledTool {
 
     @Test
     void enablingIsRefusedAsTheUsers() {
-        // Asked for by the user: the server enables no filter, bar reprocessing in a build that the user approves.
+        // The server enables no filter, bar reprocessing in a build that the user approves.
         w.pipeline(ProcessingWorld.P1, true, null);
         w.idFilter("p1", 775, 6);
 
@@ -67,8 +67,8 @@ class TestSetProcessorFilterEnabledTool {
 
     @Test
     void aFilterOnAPipelineOutsideABuildIsRefusedOnceAndForAllAsTheUsers() {
-        // Seen in eval case 61 (2026-12-05): a promoted pipeline's filter refused with "not created by this server.
-        // Make a new version ...", which no call could act on, and the agent tried for 13 turns.
+        // A promoted pipeline's filter refused with "not created by this server. Make a new version ...", which no call
+        // can act on, leaves the agent trying turn after turn.
         w.pipeline(ProcessingWorld.P1, false, null, WriteGuard.GENERATED);
         w.idFilter("p1", 775, 6);
 

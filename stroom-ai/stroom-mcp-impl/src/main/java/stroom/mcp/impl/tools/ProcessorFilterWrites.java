@@ -137,8 +137,8 @@ class ProcessorFilterWrites {
     }
 
     /// @return The task limit of a filter over a build's own streams (its sample, or streams reprocessed): one task a
-    /// stream, up to `stroom.ai.builds.maxProcessingTasks`, so the streams are processed side by side. Seen: two
-    /// sample streams of 160 and 211 MB processed one after the other with a limit of 1.
+    /// stream, up to `stroom.ai.builds.maxProcessingTasks`, so the streams are processed side by side. With a limit of
+    /// 1, two sample streams of 160 and 211 MB would be processed one after the other.
     int buildMaxTasks() {
         return NullSafe.getOrElse(aiConfigProvider.get(), AiConfig::getBuilds, AiBuildsConfig::getMaxProcessingTasks,
                 AiBuildsConfig.DEFAULT_MAX_PROCESSING_TASKS);
@@ -272,9 +272,9 @@ class ProcessorFilterWrites {
 
     /// The streams the pipeline has processed, or will: a second filter selecting them processes them twice. Besides
     /// those it has output for and those a filter of it selects by id, those an enabled filter of it selects by what
-    /// they are (a feed's, a source pipeline's Events, from a time on) whether or not it has taken them yet (found
-    /// in a review, 2026-12-02: a stream arriving on a feed a build's feed filter runs on was processed again as a
-    /// sample; an indexing pipeline writes no output, so what its feed filter indexed was indexed twice).
+    /// they are (a feed's, a source pipeline's Events, from a time on) whether or not it has taken them yet
+    /// (otherwise a stream arriving on a feed a build's feed filter runs on is processed again as a sample; an
+    /// indexing pipeline writes no output, so what its feed filter indexed would be indexed twice).
     ///
     /// @param pipeline  A pipeline.
     /// @param streamIds Streams.
@@ -323,7 +323,7 @@ class ProcessorFilterWrites {
     }
 
     /// The filter's condition on its feed, by reference (Feed IS_DOC_REF), not by name: Stroom then keeps it as a
-    /// dependency of the feed, and a renamed feed is still the one selected (asked for by the user).
+    /// dependency of the feed, and a renamed feed is still the one selected.
     ///
     /// @param feed A feed's name.
     /// @return The condition.
@@ -367,11 +367,11 @@ class ProcessorFilterWrites {
     }
 
     /// A feed-wide filter's window, checked against the feed's streams. In a build a feed scope is a bounded window
-    /// only (decided by the user, 2026-12-02): it processes the streams created in it, a fixed set, and stops;
-    /// streams arriving later are processed once promoted, by the filters promotion makes (the only open-ended ones).
+    /// only: it processes the streams created in it, a fixed set, and stops; streams arriving later are processed once
+    /// promoted, by the filters promotion makes (the only open-ended ones).
     ///
-    /// Seen (VS Code): Gemma guessed created_after at midnight after its sample arrived, so the filter selected
-    /// nothing and the agent waited out ten minutes. A window holding none of the feed's streams is refused, naming
+    /// An agent may guess created_after at a midnight after its sample arrived, so the filter selects nothing and the
+    /// agent waits out ten minutes. A window holding none of the feed's streams is refused, naming
     /// a translation's streams that nothing has processed or will, created before it. Streams from before the feed
     /// was made (one deleted and made again) are its own: Stroom files streams by feed name and shows them in its
     /// Data tab.
@@ -396,9 +396,9 @@ class ProcessorFilterWrites {
                                   + zone.dateTime(minMs) + "): a feed scope is the window of streams created from "
                                   + "created_after to created_before (now, when left out).");
         }
-        // Said without the time now, as a form's text is how its answer is found when the call is made again (seen:
-        // the time in it changed on each call, so the answer was never found and the form asked again, hundreds of
-        // times); nor the epoch, for a window from the feed's first stream.
+        // Said without the time now, as a form's text is how its answer is found when the call is made again (with the
+        // time in it, it would change on each call, so the answer would never be found and the form would ask again,
+        // hundreds of times); nor the epoch, for a window from the feed's first stream.
         final String said = (minMs <= 0
                 ? ""
                 : "from " + zone.dateTime(minMs) + " ") + (untilNow
@@ -455,9 +455,9 @@ class ProcessorFilterWrites {
                 .toList();
     }
 
-    /// Seen (Gemma, VS Code): the same feed-wide filter made twice, neither selecting anything. A feed by name (filters
-    /// made before) or by reference is the same feed. Two filters of the same selection whose windows overlap would
-    /// both process the streams created in the overlap.
+    /// An agent may otherwise make the same feed-wide filter twice. A feed by name (filters made before) or by
+    /// reference is the same feed. Two filters of the same selection whose windows overlap would both process the
+    /// streams created in the overlap.
     ///
     /// @param filters    The pipeline's filters.
     /// @param expression What the new filter selects.

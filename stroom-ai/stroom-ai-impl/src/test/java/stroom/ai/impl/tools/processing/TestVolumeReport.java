@@ -162,7 +162,8 @@ class TestVolumeReport {
 
     @Test
     void theBehaviourSaysNothingIsDeletedToMakeRoom() {
-        // Seen: asked what happens when the data volumes fill, the agent said Stroom deletes the oldest streams.
+        // Asked what happens when the data volumes fill, an agent could otherwise say Stroom deletes the oldest
+        // streams.
         assertThat(String.join(" ", VolumeReport.DATA_BEHAVIOUR))
                 .contains("Nothing is deleted to make room")
                 .contains("never deletes data because a volume is full");

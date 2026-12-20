@@ -178,7 +178,7 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
 
     @Override
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
-        // Indexing waits for the translation's documentation (seen: asked for the backend, the doc unwritten).
+        // Indexing waits for the translation's documentation (not the backend asked for while the doc is unwritten).
         final Optional<String> undocumented = pendingDocs.warning(context.session());
         if (undocumented.isPresent()) {
             return JsonResults.refused(undocumented.get());
@@ -213,8 +213,7 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
     }
 
     // The backend is stage 2's question: until the session's build has Events (its events pipeline processed the
-    // sample), it isn't asked. Seen in testing: onboarding a CSV source, the agent's first question was the indexing
-    // backend.
+    // sample), it isn't asked (otherwise, onboarding a CSV source, the agent's first question is the indexing backend).
     private Optional<Map<String, Object>> notYet(final ToolCallContext context) {
         final Optional<Map<String, Object>> next = plan.currentBuild(context).flatMap(plan::nextBeforeEvents);
         return next.map(step -> {
@@ -251,21 +250,21 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
         boolean asked = false;
         final Map<String, Object> recorded = recordedChoices(context);
         if (name == null && backend == null && recorded.get(BACKEND_ARG) instanceof final String kind) {
-            // Chosen in a form earlier in the build (seen in testing: asked again once the agent's context was
-            // compacted, which lost the answer).
+            // Chosen in a form earlier in the build (so it isn't asked again once the agent's context is compacted,
+            // which loses the answer).
             chosenBackend = kind;
             asked = true;
             if (recorded.get(NAMING) instanceof final Map<?, ?> naming) {
                 return settledEarlier(context, kind, BuildRecords.asMap(naming));
             }
         }
-        // A backend the agent gives is the user's only where no form can ask them, or as a change to the one they
-        // chose (asked for by the user: seen in chat 172, the agent called with backend=lucene unasked, the user was
-        // never asked, and the reply said they had chosen it).
+        // A backend the agent gives is the user's only where no form can ask them, or as a change to the one they chose
+        // (otherwise an agent calling with backend=lucene unasked leaves the user never asked, and the reply says they
+        // chose it).
         final boolean backendTheUsers = backend == null || recorded.get(BACKEND_ARG) != null
                                         || consent.takesChatAnswer(context, NAME, BACKEND_QUESTION);
         if (name == null && (backend == null || !backendTheUsers)) {
-            // Seen: an agent asked without the backend, got the profiles, then looked the backend up and asked
+            // An agent asking without the backend would otherwise get the profiles, then look the backend up and ask
             // again. When every indexing template has the same backend, that's the index's backend.
             final Set<String> backends = new LinkedHashSet<>();
             final List<Map<String, Object>> found = indexingTemplates();
@@ -279,9 +278,9 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
                 templates = found.stream().map(GetFieldConventionsTool::template).toList();
             }
             if ((chosenBackend == null || !backendTheUsers) && backends.containsAll(FieldPlans.BACKENDS)) {
-                // Asked here, in a form, and the naming after it: seen in Ask Stroom AI, the agent, given the
-                // profiles before the backend, asked the user both in the chat, and draft_index_mapping asked the
-                // naming again in its own form (the agent's word isn't the user's).
+                // Asked here, in a form, and the naming after it: otherwise the agent, given the profiles before the
+                // backend, asks the user both in the chat, and draft_index_mapping asks the naming again in its own
+                // form (the agent's word isn't the user's).
                 final Map<String, String> labels = new LinkedHashMap<>();
                 labels.put("Elasticsearch", FieldPlan.ELASTICSEARCH);
                 labels.put("Lucene (kept inside Stroom, no cluster)", FieldPlan.LUCENE);
@@ -507,8 +506,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
                                          + "others, with the group in it, e.g. index_name=" + suggested + ".");
             }
         }
-        // The call itself, as build_status gives it (seen in chat 211: the draft only in a hint, the model called
-        // build_status, which named get_field_conventions again, four times over).
+        // The call itself, as build_status gives it (otherwise, with the draft only in a hint, the model calls
+        // build_status, which names get_field_conventions again, over and over).
         result.put("next", draftNext(backend, naming, build.orElse(null), suggested));
         return result;
     }
@@ -545,9 +544,9 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
         return next;
     }
 
-    // What the user settled in the forms, so it isn't asked again (seen in testing: the user chose Elasticsearch and
-    // ECS in these forms, and the agent, told only the naming, asked the backend again with an example template to
-    // follow, in its own form).
+    // What the user settled in the forms, so it isn't asked again (otherwise, with Elasticsearch and ECS chosen in
+    // these forms, the agent, told only the naming, asks the backend again with an example template to follow, in its
+    // own form).
     private static String settled(final String backend,
                                   final String chosen,
                                   final List<String> others,
@@ -571,9 +570,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
         result.put("status", "chosen");
         result.put("choice", chosen);
         result.put("how", option.get("how"));
-        // What is settled, so it isn't asked again (seen in testing: the user chose Elasticsearch and ECS in these
-        // forms, and the agent, told only the naming, asked the backend again with an example template to follow, in
-        // its own form).
+        // What is settled, so it isn't asked again (otherwise, with Elasticsearch and ECS chosen in these forms, the
+        // agent, told only the naming, asks the backend again with an example template to follow, in its own form).
         result.put("backend", FieldPlan.ELASTICSEARCH);
         if (templates != null) {
             result.put("indexing_templates", templates);
@@ -611,8 +609,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
         return result;
     }
 
-    // Without the backend, an agent took this for the whole choice and went for a convention, though the user had
-    // their own index template (seen in VS Code).
+    // Without the backend, an agent may take this for the whole choice and go for a convention, though the user has
+    // their own index template.
     private Map<String, Object> noProfile(final ToolCall call,
                                           final ToolCallContext context,
                                           final Map<String, Map<String, Object>> profiles,

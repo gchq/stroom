@@ -39,10 +39,9 @@ import jakarta.inject.Provider;
 
 import java.util.List;
 
-/// How much a feed holds of a stream type, as its Data tab counts it (Unlocked streams the user may view): its
-/// streams, their size, and when the first and last were created. Said before a promotion's filter can run, as a new
-/// filter processes every matching stream it hasn't processed, a dormant feed's history too (decided by the user,
-/// 2026-11-25).
+/// How much a feed holds of a stream type, as its Data tab counts it (Unlocked streams the user may view): its streams,
+/// their size, and when the first and last were created. Said before a promotion's filter can run, as a new filter
+/// processes every matching stream it hasn't processed, a dormant feed's history too.
 class FeedVolumes {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FeedVolumes.class);

@@ -58,7 +58,7 @@ class TestSpanEvents {
 
     @Test
     void aSpansEventsAreThoseNamingItInTimeOrderEachWithItsKeyDetailsAndItsEventInStroom() throws IOException {
-        // Chat 197 (2026-11-29): a bar's "11 events" opens a table of them.
+        // A bar's "11 events" opens a table of them.
         final AiSpanEvents events = read("s1");
 
         assertThat(events.getTotal()).isEqualTo(2);
@@ -95,7 +95,7 @@ class TestSpanEvents {
 
     @Test
     void everyEventIsListedUncappedAndNoneSaysWhy() throws IOException {
-        // The chat's grid pages them (asked for by the user 2026-11-29), so none is left out here.
+        // The chat's grid pages them, so none is left out here.
         final AiSpanEvents all = read("m1");
         assertThat(all.getEvents()).hasSize(3);
         assertThat(all.getTotal()).isEqualTo(3);
@@ -110,8 +110,8 @@ class TestSpanEvents {
 
     @Test
     void anOlderStroomsTablesNamingTheThemeActivityAreReadToo() throws IOException {
-        // Before the levels were renamed (2026-11-29), the theme's column was activity, in both tables, and the
-        // task's (a thematic span's or run's) merged: a chat's earlier chart still lists its bars' events.
+        // Before the levels were renamed, the theme's column was activity, in both tables, and the task's (a thematic
+        // span's or run's) merged: a chat's earlier chart still lists its bars' events.
         final String levels = LEVELS.replace("parent,theme,", "parent,activity,");
         final String events = EVENTS.replace("task,theme,", "merged,activity,");
 
@@ -129,7 +129,7 @@ class TestSpanEvents {
 
     @Test
     void aTasksEventsAreThoseNamingItInTheTaskColumn() throws IOException {
-        // The four tiers (decided by the user 2026-11-29): a task's events name it in events.csv's task column.
+        // The four tiers: a task's events name it in events.csv's task column.
         assertThat(read("m1").getEvents()).extracting(TestSpanEvents::label)
                 .containsExactly("View mail", "Edit Ledger", "Run build");
         // Read from an older Stroom's merged column too.
@@ -139,8 +139,8 @@ class TestSpanEvents {
 
     @Test
     void aRunsEventIsFoundByTheIdTheChartGivesIt() throws IOException {
-        // The invariants audit (2026-11-30): a run's event row is `73369:9`, drawn as `t73369_9`, and its pinned
-        // tooltip's "1 event" sent that, which no row had: the dialog was empty.
+        // A run's event row is `73369:9`, drawn as `t73369_9`; its pinned tooltip's "1 event" must not send the drawn
+        // id, which no row has, or the dialog is empty.
         assertThat(read("t73369_9").getEvents()).singleElement()
                 .satisfies(event -> assertThat(event.get(AiSpanEventColumn.EVENT)).isEqualTo("Run build"));
         // An event of a run with no event in Stroom (its id the timeline's own): the run's event at its time.
@@ -169,8 +169,7 @@ class TestSpanEvents {
 
     @Test
     void anInstantAtACutIsTheLaterPiecesOnly() throws IOException {
-        // The invariants audit (2026-11-30): pieces cut at midnight share the instant; an event at it was listed by
-        // both pieces' dialogs.
+        // Pieces cut at midnight share the instant; an event at it must not be listed by both pieces' dialogs.
         final String levels = """
                 id,level,parent,theme,start,end,kind
                 a1,1,,a1,2026-10-23T22:00:00.000Z,2026-10-24T00:00:00.000Z,theme
@@ -194,9 +193,9 @@ class TestSpanEvents {
 
     @Test
     void onlyAThemesPieceListsItsThemesEventsInItsTime() throws IOException {
-        // The invariants audit (2026-11-30): a task no event names (another task claimed its events) listed the
-        // theme's events in its time, other tasks' among them; it lists none. A piece of an activity cut at
-        // midnight lists its span's events; a minor part's marker its span's.
+        // A task no event names (another task claimed its events) lists none, rather than the theme's events in its
+        // time, other tasks' among them. A piece of an activity cut at midnight lists its span's events; a minor part's
+        // marker its span's.
         final String levels = LEVELS + """
                 m9,2,a1,a1,2026-10-23T01:00:00.000Z,2026-10-23T02:00:00.000Z
                 s1_2,3,a1_2,a1,2026-10-24T00:00:00.000Z,2026-10-24T00:10:00.000Z
@@ -215,7 +214,7 @@ class TestSpanEvents {
 
     @Test
     void everyBarsEventsAtOnceAreThoseItsDialogLists() throws IOException {
-        // The dashboard's events table lists a clicked bar's events by the ids each event holds (2026-11-30).
+        // The dashboard's events table lists a clicked bar's events by the ids each event holds.
         final SpanEvents.Bars bars = SpanEvents.bars(new StringReader(LEVELS), new StringReader(EVENTS));
 
         assertThat(bars.events()).extracting(event -> event.get("label"))
@@ -240,7 +239,7 @@ class TestSpanEvents {
     @Test
     void theTableHasTheDefaultColumnsThenEveryOtherColumnOfTheEventsTableEachEventsValueInEach()
             throws IOException {
-        // Decided by the user 2026-11-30: every column of the events can be shown, the six by default.
+        // Every column of the events can be shown, the six by default.
         final AiSpanEvents events = read("s1");
 
         assertThat(events.getColumns()).extracting(AiSpanEventField::getId).containsExactly(
@@ -264,8 +263,8 @@ class TestSpanEvents {
 
     @Test
     void anEventsTableColumnHeadedAsADefaultColumnIsToldApartFromItItsIdUnchanged() throws IOException {
-        // Seen 2026-12-01: the events table's object, kept as a column of its own, was headed Object as the default
-        // Object (its title else its object) is, so Object was listed twice in the Columns popup.
+        // The events table's object, kept as a column of its own, must not be headed Object as the default Object (its
+        // title else its object) is, or Object is listed twice in the Columns popup.
         final AiSpanEvents events = read("s1");
 
         assertThat(events.getColumns()).extracting(AiSpanEventField::getId, AiSpanEventField::getName)
@@ -293,7 +292,7 @@ class TestSpanEvents {
 
     @Test
     void headingsOfOtherColumnsThatReadTheSameIgnoringCaseAreNumberedInTheFirstOnesCase() {
-        // Asked for by the user 2026-12-01: source and SOURCE both read as Source.
+        // Both source and SOURCE read as Source.
         final Map<String, String> others = new LinkedHashMap<>();
         others.put("source", "source");
         others.put("SOURCE", "SOURCE");

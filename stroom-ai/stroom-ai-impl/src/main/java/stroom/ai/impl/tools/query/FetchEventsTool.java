@@ -99,8 +99,8 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
     static final String MAX_CHARS_ARG = "max_chars";
     static final int DEFAULT_RECORD_COUNT = 5;
     static final int MAX_RECORD_COUNT = 100;
-    /// Records a call may read into a file (out): they take nothing from the conversation. Seen in a chat that read
-    /// two 3,000-record raw streams 100 records a call: 83 calls to scan them.
+    /// Records a call may read into a file (out): they take nothing from the conversation. Reading two 3,000-record raw
+    /// streams 100 records a call would take 83 calls to scan them.
     static final int MAX_RECORD_COUNT_TO_FILE = 1_000;
     /// Characters of record data returned by default.
     static final int DEFAULT_MAX_CHARS = 60_000;
@@ -347,8 +347,8 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
     }
 
     /// Says in the result that fewer records were read than asked for, because of the most a call reads, and where
-    /// to read on. Seen: an agent asked for 170 records, was given 100 without a word, and read on from 170, leaving
-    /// gaps it found only by counting.
+    /// to read on. Otherwise an agent asking for 170 records, given 100 without a word, reads on from 170, leaving
+    /// gaps it finds only by counting.
     ///
     /// @param result      The result of the read, changed in place.
     /// @param firstRecord The zero-based index of the first record asked for.
@@ -434,8 +434,8 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
         return record.replace("\uFEFF", "").stripLeading().startsWith("<");
     }
 
-    /// The records' binary data (a data URI, a base64 run...) each shown as its placeholder ([BinaryText], decided by
-    /// the user 2026-12-03: seen, some 60,000 characters of an image's base64 put into the conversation), said in
+    /// The records' binary data (a data URI, a base64 run...) each shown as its placeholder ([BinaryText]: otherwise
+    /// some 60,000 characters of an image's base64 can go into the conversation), said in
     /// the result; the stream itself is unchanged.
     ///
     /// @param result The records read, changed in place.
@@ -468,9 +468,9 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
     }
 
     /// @return The records, with where to read on: of a raw stream, those of the part given, split from its text
-    /// and numbered as a pipeline numbers them. Seen: record 9,000 of part 0 of a two-part CSV stream, as
-    /// review_coverage gave it, read as Stroom's record 9,000, which a raw stream doesn't have: the agent was given
-    /// the part's start, header and all, twice.
+    /// and numbered as a pipeline numbers them. Otherwise record 9,000 of part 0 of a two-part CSV stream, as
+    /// review_coverage gives it, would be read as Stroom's record 9,000, which a raw stream doesn't have, and the agent
+    /// given the part's start, header and all, twice.
     Map<String, Object> readRecords(final long streamId,
                                     final int part,
                                     final int firstRecord,

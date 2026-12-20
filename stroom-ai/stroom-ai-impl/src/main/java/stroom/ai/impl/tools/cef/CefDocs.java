@@ -77,7 +77,7 @@ public final class CefDocs {
     }
 
     /// [#planMarkdown(CefPlan, Map, String, Descriptions)], with what the sample Events show, for a pipeline's
-    /// administrators (asked for by the user): an example for each field the lines gave none of, from the Events of its
+    /// administrators: an example for each field the lines gave none of, from the Events of its
     /// kind; under each event type, the TypeIds its Events have; and at the bottom of each, the fields not sent, with a
     /// sample of each.
     ///
@@ -142,7 +142,7 @@ public final class CefDocs {
                 out.addAll(notIncluded(plan, List.of(CefDraft.EVERY_EVENT), events, placed));
             }
         }
-        // Kinds with roughly the same keys together, under one heading naming each (asked for by the user: Send and
+        // Kinds with roughly the same keys together, under one heading naming each (Send and
         // Receive, say): one row per key, its paths together, the examples each kind got.
         final Map<String, Set<String>> signatures = new LinkedHashMap<>();
         plan.events().forEach((kind, fields) -> signatures.put(kind, fields.stream()
@@ -399,7 +399,7 @@ public final class CefDocs {
                 final CefKeys.KeyInfo info = CefKeys.KEYS.getOrDefault(f.key(), new CefKeys.KeyInfo(f.key(), "",
                         null, "key outside the CEF dictionary"));
                 String meaning = info.meaning();
-                // What the field means here: the agent's, from its path, label and example (asked for by the user:
+                // What the field means here: the agent's, from its path, label and example (e.g.
                 // a custom slot like deviceCustomString1 means what this source puts in it); ArcSight's words as
                 // fallback.
                 if (described != null) {

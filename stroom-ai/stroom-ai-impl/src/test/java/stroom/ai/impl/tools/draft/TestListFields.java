@@ -224,12 +224,11 @@ class TestListFields extends DraftFixtures {
                 .containsEntry("for_each", map("array", "recipients"))
                 .containsEntry("fields", List.of(
                         map("path", "Data", "data_name", "id", "field", "id"),
-                        // A nested key named by its path below the item, as every key of JSON is (decided by the
-                        // user 2026-12-06, the item's keys through that route since 2026-12-09).
+                        // A nested key named by its path below the item, as every key of JSON is.
                         map("path", "Data", "data_name", "address_domain", "field", "address.domain"),
                         map("path", "Data", "data_name", "status", "field", "status"),
-                        // A list of values inside each object: a Data per value (chat 211: lists inside the items
-                        // were in no Event, only named in a note).
+                        // A list of values inside each object: a Data per value (otherwise lists inside the items are
+                        // in no Event, only named in a note).
                         map("path", "Data", "data_name", "roles", "for_each", map("array", "roles"), "as", "role",
                                 "fields", List.of(map("path", "Data", "data_name", "role", "item", true))))));
         assertThat(notes(draft)).anySatisfy(note -> assertThat(note)
@@ -241,8 +240,8 @@ class TestListFields extends DraftFixtures {
 
     @Test
     void aNameValueListIsDraftedAsADataPerPairWithItsNamesNoted() {
-        // Decided by the user (2026-11-23, from chat 187): a list of settings is Data, each named by its pair's
-        // name, not a Data per object holding Data named Name and Value.
+        // A list of settings is Data, each named by its pair's name, not a Data per object holding Data named Name and
+        // Value.
         final String text = """
                 [{"time": "2026-10-01T08:00:00Z", "action": "rule", "host": "mx01", "user": "jo",
                   "Parameters": [{"Name": "Name", "Value": "FW to personal"}, {"Name": "From", "Value": "a@b.org"}]},
@@ -262,7 +261,7 @@ class TestListFields extends DraftFixtures {
                 .contains("Never put a value in an element that means something else"));
         final XsltGenerator.Generated result = generated(draft);
         assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
-        // Named by its pair's name, its leading underscores dropped (2026-12-02).
+        // Named by its pair's name, its leading underscores dropped.
         assertThat(result.xslt()).contains("<xsl:attribute name=\"Name\" select=\"mcp:data_name("
                                            + "string(*[normalize-space(@key)='Name']), (for $item in $data_pairs r"
                                                    + "eturn "
@@ -271,8 +270,8 @@ class TestListFields extends DraftFixtures {
 
     @Test
     void anArrayOfValuesIsADataPerValue() {
-        // Decided by the user (2026-11-20, from eval case 69): Stroom's JSON as XML runs an array's values together
-        // as its text, so a Data of the whole array reads "vpnoffice"; a Data per value, as the reference does.
+        // Stroom's JSON as XML runs an array's values together as its text, so a Data of the whole array reads
+        // "vpnoffice"; a Data per value, as the reference does.
         final String text = """
                 [{"time": "2026-10-01T08:00:00Z", "host": "mx01", "action": "login", "user": "jo", \
                   "tags": ["vpn", "office"]},
@@ -318,8 +317,8 @@ class TestListFields extends DraftFixtures {
 
     @Test
     void anOldNewListUnderAnUpdateIsDraftedAsSnapshotsOfTheObjectTheRuleWrites() {
-        // Decided by the user (2026-11-23): Before/After snapshots of the changed object, each property Data of its
-        // side's value; the object the one the rule's other entries write in a snapshot (an affected user).
+        // Before/After snapshots of the changed object, each property Data of its side's value; the object the one the
+        // rule's other entries write in a snapshot (an affected user).
         final Map<String, Object> mapping = ruleMapping("""
                 {"path": "EventDetail/Update/After/User/Id", "field": "target"},
                 {"path": "EventDetail/Update/Data", "data_name": "ModifiedProperties",
@@ -363,9 +362,8 @@ class TestListFields extends DraftFixtures {
 
     @Test
     void anOldNewListOutsideSnapshotsHasItsValuesUnwrapped() {
-        // Decided by the user 2026-12-06: wherever an old/new list is written as Data, its two value keys' Data are
-        // unwrapped (unwrap_json); its name key as it is. (A list inside targets' items is the catalogue's item keys'
-        // case, TestDraftedSnapshotData.)
+        // Wherever an old/new list is written as Data, its two value keys' Data are unwrapped (unwrap_json); its name
+        // key as it is. (A list inside targets' items is the catalogue's item keys' case, TestDraftedSnapshotData.)
         final Map<String, Object> record = ruleMapping("""
                 {"path": "EventDetail/Authorise/Data", "data_name": "ModifiedProperties",
                  "field": "ModifiedProperties"}""");
@@ -377,8 +375,8 @@ class TestListFields extends DraftFixtures {
 
     @Test
     void targetsPlacedAsAGroupInAfterAloneAreWrittenInBothSnapshotsWithADataPerProperty() {
-        // Seen in eval case 76 (Haiku): the catalogue's targets as a group in After alone, its one field the id,
-        // never the change form: no property's old or new value was written.
+        // Otherwise the catalogue's targets are a group in After alone, its one field the id, never the change form: no
+        // property's old or new value is written.
         final Map<String, Object> mapping = ruleMapping("""
                 {"path": "EventDetail/Update/After/Object", "for_each": {"array": "targetResources"},
                  "as": "targetResource", "fields": [{"path": "Id", "field": "id", "item": true}]}""");
@@ -408,8 +406,8 @@ class TestListFields extends DraftFixtures {
 
     @Test
     void targetsPlacedInEachSnapshotKeepTheirOwnFieldsEachWithADataPerProperty() {
-        // Seen in eval case 76 (Haiku, then Sonnet's shape without the change form): each snapshot's group placed
-        // by the model, the user's principal name as Name.
+        // A shape without the change form: each snapshot's group placed by the model, the user's principal name as
+        // Name.
         final String group = """
                 {"path": "EventDetail/Update/%s/User", "for_each": {"array": "targetResources"},
                  "fields": [{"path": "Id", "field": "id"}%s]}""";
@@ -430,8 +428,8 @@ class TestListFields extends DraftFixtures {
 
     @Test
     void anOldNewListInsideTargetsIsNotOfferedAsAGroupOfItsOwn() {
-        // Seen in eval case 76: the draft's note offered a for_each group over modifiedProperties (each target's
-        // old/new list), which the catalogue refuses, beside the old/new list's own note.
+        // The draft's note must not offer a for_each group over modifiedProperties (each target's old/new list), which
+        // the catalogue refuses, beside the old/new list's own note.
         final Map<String, Object> mapping = ruleMapping("""
                 {"path": "EventDetail/Unknown/Data", "data_name": "targetResources", "field": "targetResources"}""");
 
@@ -473,8 +471,8 @@ class TestListFields extends DraftFixtures {
 
     @Test
     void targetsKeysHoldingRefusedCharactersAreNamedAsNoSelectorInBothSnapshots() {
-        // Decided by the user 2026-12-09 (an Azure feed's OData keys): each target key's Data named as every route
-        // names a key of JSON, its refused characters underscores; the key read as it is spelt.
+        // An Azure feed's OData keys: each target key's Data named as every route names a key of JSON, its refused
+        // characters underscores; the key read as it is spelt.
         final List<String> targets = List.of("""
                 [{"id": "u-1", "type": "User", "@odata.type": "#User", "Target@odata.type": "#User",
                   "a/b": "1", "a_b": "2", "modifiedProperties": [{"displayName": "DisplayName",

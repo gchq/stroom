@@ -35,8 +35,8 @@ class TestReferenceResults {
 
     @Test
     void resultsReadForReferenceAreShortenedOnlyOnceOtherResultsHaveBeen() {
-        // Seen: an event type's elements, read with read_document, shortened a few steps later, so the agent
-        // mapped fields to a type it remembered better.
+        // An event type's elements, read with read_document, shortened a few steps later, would leave the agent mapping
+        // fields to a type it remembers better.
         final List<ChatMessage> conversation = new ArrayList<>(List.of(UserMessage.from("q")));
         for (int n = 1; n <= 4; n++) {
             final String tool = n == 1
@@ -67,8 +67,8 @@ class TestReferenceResults {
 
     @Test
     void theUsersAnswersAreKeptWholeThroughShorteningAndSummaries() {
-        // Seen in chat 185: ask_user's answers shortened three calls later, as other results are, and the agent
-        // read 300 KB of history back (read_turn, search_history) to find what the user had chosen.
+        // ask_user's answers shortened three calls later, as other results are, would send the agent reading 300 KB of
+        // history back (read_turn, search_history) to find what the user had chosen.
         final String answers = "The user answered:\n- How should empty values be handled?\n  Add defaults so every "
                                + "event stays valid" + " ".repeat(400);
         final List<ChatMessage> conversation = new ArrayList<>(List.of(UserMessage.from("q")));

@@ -45,10 +45,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 
-/// The inputs a build's outputs and decisions were made from, by digest (decided by the user, 2026-12-01): each
-/// output keeps the digests of the inputs it read when it was made, in the build's record
-/// ([BuildRecords#INPUT_DIGESTS]), and one check ([#changed]) names the first input that changed since, so the plan
-/// reopens only the step that makes that output again.
+/// The inputs a build's outputs and decisions were made from, by digest: each output keeps the digests of the inputs it
+/// read when it was made, in the build's record ([BuildRecords#INPUT_DIGESTS]), and one check ([#changed]) names the
+/// first input that changed since, so the plan reopens only the step that makes that output again.
 ///
 /// The outputs, and the inputs each is judged by:
 ///
@@ -58,8 +57,7 @@ import java.util.TreeMap;
 ///   [BuildChecks]);
 /// * a pipeline's evaluation report: its code;
 /// * an index plan: the build's translation mappings, which make the Events it indexes;
-/// * a translation saved from a mapping (build_translation_xslt): the catalogue's content, which its rules follow
-///   (decided by the user, 2026-12-02).
+/// * a translation saved from a mapping (build_translation_xslt): the catalogue's content, which its rules follow.
 ///
 /// The user's go-ahead with a survey as it is stands with the survey itself, until reading on finds a new kind of
 /// event (SurveyDoc). Outputs made before their inputs were kept are not judged.
@@ -175,10 +173,10 @@ class InputDigests {
         }
     }
 
-    /// The catalogue's staleness, as the plan reopens it (decided by the user 2026-12-07): its survey changed since it
-    /// was confirmed, and the survey found new kinds of event that nothing in it recognises ([NewSurveyKinds]). New
-    /// kinds an event type or a drop rule takes leave it confirmed. Where the kinds it was confirmed over weren't kept
-    /// (a catalogue confirmed before they were), or it can't be read, any change of the survey reopens it, as before.
+    /// The catalogue's staleness, as the plan reopens it: its survey changed since it was confirmed, and the survey
+    /// found new kinds of event that nothing in it recognises ([NewSurveyKinds]). New kinds an event type or a drop
+    /// rule takes leave it confirmed. Where the kinds it was confirmed over weren't kept (a catalogue confirmed before
+    /// they were), or it can't be read, any change of the survey reopens it, as before.
     ///
     /// @param build The build, or null.
     /// @return The change, said with the kinds nothing recognises; empty when it stands.

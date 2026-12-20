@@ -30,8 +30,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The confirmed event types whose rules no longer write the vendor's code as Data: seen in eval cases 67 and 70 on
-/// Haiku, mappings saved whose rules had lost it.
+/// The confirmed event types whose rules no longer write the vendor's code as Data, so mappings saved whose rules have
+/// lost it are caught.
 class TestVendorCodeKept {
 
     private static final List<Object> RECORDS = List.of(
@@ -84,7 +84,7 @@ class TestVendorCodeKept {
 
     @Test
     void theCodeWrittenAsTheGeneratorIsKeptWithoutADataCopy() {
-        // Decided by the user 2026-12-02: a recognising field written at EventSource/Generator (a Windows event's
+        // A recognising field written at EventSource/Generator (a Windows event's
         // Source, a provider's Name) is the vendor's code kept, searchable there.
         final String atGenerator = """
                 [{"name": "Authenticate-Logon", "when": [{"field": "event.code", "equals": "4624"}],
@@ -158,9 +158,9 @@ class TestVendorCodeKept {
 
     @Test
     void anEventTypeReadBackFromAnExistingPipelineIsNotWarnedOf() {
-        // Seen in eval cases 102 and 105 on Haiku: the event types read back from a hand-written translation that
-        // never wrote the vendor's code were warned of as "no longer" writing it, and the agent added it, so the
-        // new version's Events differed from the original's.
+        // The event types read back from a hand-written translation that never wrote the vendor's code must not be
+        // warned of as "no longer" writing it, or the agent adds it, and the new version's Events differ from the
+        // original's.
         final EventType readBack = EventType.builder()
                 .typeId("vpn-login")
                 .title("vpn-login")

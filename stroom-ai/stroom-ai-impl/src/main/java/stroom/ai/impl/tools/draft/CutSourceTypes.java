@@ -35,9 +35,9 @@ import java.util.stream.Collectors;
 /// JSONParser cuts a string longer than its `stringTruncateLength` (10,000 characters by default), and where the
 /// source type field is read inside that string (`event>appender_ref`, a key of the JSON text `event` holds), the cut
 /// text is no longer what the reading reads, so the record has no source type. A source type group's pipeline then
-/// passes it over untranslated, whatever it holds, and no other group's takes it (seen in eval case 112 on Haiku,
-/// 2026-11-26: the kiosk accounts' failed logons, each with a long stack trace, passed over as "(no source type)",
-/// while the catalogue and the mapping's check, reading them whole, counted them as logons).
+/// passes it over untranslated, whatever it holds, and no other group's takes it (e.g. failed logons each with a long
+/// stack trace, passed over as "(no source type)", while the catalogue and the mapping's check, reading them whole,
+/// count them as logons).
 public final class CutSourceTypes {
 
     private CutSourceTypes() {

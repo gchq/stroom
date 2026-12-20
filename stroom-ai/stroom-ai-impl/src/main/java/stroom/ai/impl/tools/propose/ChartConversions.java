@@ -96,8 +96,8 @@ final class ChartConversions {
     }
 
     /// The style settings a chart keeps when it is replaced: those the new kind has, as the old chart draws with
-    /// them (other than their defaults), unless given. Seen in testing: a network graph replaced by one weighted by
-    /// a count lost its colours, its nodes coloured each their own (nodeColours node) going back to one colour.
+    /// them (other than their defaults), unless given. Otherwise a network graph replaced by one weighted by
+    /// a count loses its colours, its nodes coloured each their own (nodeColours node) going back to one colour.
     ///
     /// @param old   The chart replaced, its settings those it draws with ([#drawnWith(Component, Map)]).
     /// @param kind  The new chart's kind.

@@ -23,9 +23,8 @@ package stroom.ai.impl;
 /// @param arguments  The arguments, as JSON.
 /// @param rationale  What the model said alongside the call, if anything.
 /// @param responseId The id of the model's response the call came from, shared by all the calls it made in that
-///                   response, so a run carrying on from the stored calls gives the model its responses as it
-///                   made them (see [TurnSteps]). Null for calls stored before it was recorded (before
-///                   2026-12-10).
+///                   response, so a run carrying on from the stored calls gives the model its responses as it made them
+///                   (see [TurnSteps]). Null for calls stored before it was recorded.
 public record ToolCallRecord(String callId,
                              String tool,
                              String arguments,

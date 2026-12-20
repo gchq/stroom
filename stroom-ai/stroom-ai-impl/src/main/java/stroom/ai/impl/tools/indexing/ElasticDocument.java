@@ -375,7 +375,7 @@ final class ElasticDocument {
 
     // A field of objects: an array of one object per element the source selects, made distinct by the key (the first
     // element with each, in the order first met: xsl:for-each-group, which leaves out an element without one), each
-    // object written from its element as a field of the document is from the Event. Asked for by the user: every
+    // object written from its element as a field of the document is from the Event, e.g. every
     // user an event names, once each by login name.
     private static String objects(final PlannedField field,
                                   final String key,

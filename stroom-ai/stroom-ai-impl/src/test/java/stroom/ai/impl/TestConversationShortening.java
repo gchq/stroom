@@ -61,8 +61,8 @@ class TestConversationShortening {
 
     @Test
     void aRemovedResultsPlaceholderNamesTheWorkspaceFileThatHoldsIt() {
-        // Seen in chat 243: the placeholder pointed at read_turn, which gave the whole turn to search, and a large
-        // result's saved file was no longer named once its stub was removed.
+        // The placeholder must not point at read_turn, which gives the whole turn to search, and a large result's
+        // saved file must still be named once its stub is removed.
         final String stub = ToolOutputs.stub("line\n".repeat(2_000), "/outputs/turn-5/call-9.txt");
         final List<ChatMessage> conversation = new ArrayList<>(List.of(
                 UserMessage.from("q"),
@@ -105,8 +105,8 @@ class TestConversationShortening {
 
     @Test
     void theLatestStepsResultsAreNeverRemoved() {
-        // Seen in chat 243: a parallel step's results, but its last, removed before the model had read them, and
-        // the calls made again.
+        // A parallel step's results, but its last, must not be removed before the model has read them, or the calls
+        // are made again.
         final List<ChatMessage> conversation = new ArrayList<>(List.of(
                 UserMessage.from("q"),
                 AiMessage.from("Looking", List.of(request("1", "{}"))),
@@ -182,8 +182,8 @@ class TestConversationShortening {
 
     @Test
     void aSummaryLeavesWhatToDoNextToTheStepsKeptAfterIt() {
-        // Seen: a summary of the steps before the latest few said the next step was to reprocess a stream, which a
-        // step kept after it had done, and the model did it again.
+        // A summary of the steps before the latest few saying the next step is to reprocess a stream, which a step
+        // kept after it has done, leads the model to do it again.
         final List<ChatMessage> conversation = new ArrayList<>(List.of(UserMessage.from("q")));
         for (int n = 1; n <= 6; n++) {
             conversation.add(AiMessage.from("Step " + n, List.of(request(String.valueOf(n), "{\"n\":" + n + "}"))));

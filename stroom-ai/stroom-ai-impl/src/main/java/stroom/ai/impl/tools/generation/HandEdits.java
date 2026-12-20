@@ -33,9 +33,9 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// A hand edit kept through the agent's next change. Asked for by the user: an XSLT the tools saved (from a mapping, an
+/// A hand edit kept through the agent's next change. Without it, an XSLT the tools saved (from a mapping, an
 /// index or CEF plan, or written by the agent), then edited by hand in Stroom's editor (say to write
-/// http.request.body.bytes as well), was saved over by the next regeneration, and the edit was gone.
+/// http.request.body.bytes as well), would be saved over by the next regeneration, and the edit lost.
 ///
 /// What the edit changed is what the XSLT writes and reads that the code the tools saved doesn't (and the
 /// reverse): the names of the elements and keys it writes (`<number key="bytes">`, `<Data Name="device_class">`)
@@ -44,8 +44,8 @@ import java.util.regex.Pattern;
 /// comes back in the generator's own style, and an object the generator writes with a template of its own reads
 /// its fields by relative paths.
 ///
-/// Where the agent's own change is to a field the edit changed too (asked for by the user: "keep their hand edit or
-/// overwrite it with the proposed field"), the two collide: the user decides, field by field. Each thing the edit
+/// Where the agent's own change is to a field the edit changed too, the two collide: the user decides, field by
+/// field ("keep their hand edit or overwrite it with the proposed field"). Each thing the edit
 /// changed carries the names of what it is written as (the key or element round an expression), which are matched
 /// to the plan's fields the change touches.
 public final class HandEdits {

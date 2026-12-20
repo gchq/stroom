@@ -81,7 +81,7 @@ class TestCatalogueEventTypesTool {
     // The source notes doc, linked as the chat opens it (no section: the doc opens at its top).
     private static final String NOTES_LINK = "[Source notes](?action=open-doc&docType=Documentation&docUuid=";
     private static final String TABLE_HEADER = "| Event type | Recognised by | Records | Translated as |";
-    // The PEGA chat's sample stream, and its operational records' logger.
+    // The PEGA sample stream, and its operational records' logger.
     private static final long PEGA_STREAM = 9L;
     private static final String OPERATIONAL = "ops.Health";
     // Longer than the 90 seconds a table shown stays in view for its form.
@@ -134,10 +134,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void withNoStreamsNamedTheRecordsAreTheFewestSurveyedStreamsHoldingEveryShapeAsTheTranslationsAre() {
-        // Seen in the live-data review (2026-12-02): on an existing feed the catalogue read the survey's oldest 5
-        // streams and the translation its newest 5; both read the one recorded sample (RecordedSample). Seen in user
-        // testing (2026-12-03): a 24-hour sample of 1,000 streams, of which the catalogue read the newest 5; now
-        // the fewest streams that hold every kind of event the survey found (decided by the user).
+        // On an existing feed the catalogue and the translation both read the one recorded sample (RecordedSample),
+        // not the survey's oldest 5 streams for one and the newest 5 for the other; and of a 24-hour sample of 1,000
+        // streams, not the newest 5 but the fewest streams that hold every kind of event the survey found.
         final List<Object> examples = new ArrayList<>();
         for (final int stream : List.of(3, 9)) {
             examples.add(Map.of("text", "x", "location", Map.of("stream", stream, "part", 0, "record", 0)));
@@ -151,7 +150,7 @@ class TestCatalogueEventTypesTool {
                                 "record", 5))),
                         "kv:action=reset", Map.of("count", 1, "locations", List.of(Map.of("stream", 6, "part", 0,
                                 "record", 7)))))));
-        // Both read whole: a stream holds a kind of event only where it was read (review #12, 2026-12-04).
+        // Both read whole: a stream holds a kind of event only where it was read.
         Mockito.when(sampleStreamTexts.read(List.of(9L, 6L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 9", sample(), "stream 6", sample()), List.of()));
 
@@ -167,9 +166,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theSurveysCoverIsReadBeforeTheBuildsOwnNewestStreamsAndTheRareShapesPastTheBudgetFromTheirExamples() {
-        // Eval case 142 (2026-12-03): a build that made its own feed read its own newest 5 streams, never the
-        // survey's cover, and the rare shapes were never read. Decided by the user: the survey's cover within the
-        // catalogue's reading budget, and the shapes past it read from a few of their survey examples.
+        // A build that made its own feed reads the survey's cover, not its own newest 5 streams, or the rare shapes
+        // are never read: the survey's cover within the catalogue's reading budget, and the shapes past it read from a
+        // few of their survey examples.
         facts.ownRaw = List.of(20L, 19L, 18L);
         facts.docs.add(FakeBuildFacts.doc("Feed", "f", "ACME-OWN"));
         Mockito.when(builds.surveyStatesInBuild(BUILD)).thenReturn(List.of(Map.of("feed", "ACME-OWN", "streams_read",
@@ -208,8 +207,8 @@ class TestCatalogueEventTypesTool {
     @ParameterizedTest
     @ValueSource(strings = {"stream 9", "stream 9 part 1"})
     void aRareKindsExampleFurtherInThanAStreamReadInPartIsReadWithIt(final String name) {
-        // Found in review (2026-12-09): the example's text, named as the part read only to its share is, was dropped
-        // for the part's own text, so the rare kind it was read for never reached the evidence.
+        // The example's text, named as the part read only to its share is, must not be dropped for the part's own
+        // text, or the rare kind it was read for never reaches the evidence.
         final int part = name.endsWith("part 1")
                 ? 1
                 : 0;
@@ -240,10 +239,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aRareKindsOnlyExampleIsReadBeforeTheCommonKindsExtrasFillTheExamplesAllowance() {
-        // Decided by the user 2026-12-07: the examples are read breadth-first, the rarest kind first, so the
-        // allowance can't leave a rare kind with no example while common kinds keep a second and third. Read in
-        // stream order, login's and logout's examples in streams 1 and 2 used the allowance before reset's only one,
-        // in stream 9.
+        // The examples are read breadth-first, the rarest kind first, so the allowance can't leave a rare kind with no
+        // example while common kinds keep a second and third. Read in stream order, login's and logout's examples in
+        // streams 1 and 2 would use the allowance before reset's only one, in stream 9.
         facts.ownRaw = List.of(20L);
         facts.docs.add(FakeBuildFacts.doc("Feed", "f", "ACME-OWN"));
         final List<Map<String, Object>> logins = new ArrayList<>();
@@ -308,7 +306,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void everySampleStreamIsReadWithTheSentinelTheBuildRecorded() {
-        // One sentinel per build (2026-12-02): recorded as ␁ (an earlier sample held ␀ in a value), and the build's
+        // One sentinel per build: recorded as ␁ (a sample may hold ␀ in a value), and the build's
         // Data Splitter splits on ␁, as the pipeline's one reader writes it for every stream. Read alone, each of
         // these streams would get ␀, and the splitter would read none of their records.
         world.records().rememberSeparatorSentinels(BUILD, "ACME", Map.of(0x00, 0x2401));
@@ -344,9 +342,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aStreamsJsonLineHoldingAnEscapedStackTraceIsReadAsItIs() {
-        // Seen in user testing (2026-11-30): every call refused "This starts as JSON but isn't valid JSON" over a
-        // JSON-lines feed whose part held one record, its JSON text holding an escaped stack trace, which survey_feed
-        // and fetch_events read fine: the stream's text was unescaped as if a model had escaped it twice.
+        // A JSON-lines feed whose part holds one record, its JSON text holding an escaped stack trace, which
+        // survey_feed and fetch_events read fine, must not have every call refused "This starts as JSON but isn't
+        // valid JSON": the stream's text isn't to be unescaped as if a model had escaped it twice.
         final String line = "{\"host\":\"vmss000009\",\"action\":\"login\",\"event\":\"{\\\"app\\\":"
                             + "\\\"APP:02.08.01\\\",\\\"stack\\\":\\\"app.a\\\\n\\\\tat b\\\\n\\\\tat "
                             + "c\\\"}\"}";
@@ -358,7 +356,7 @@ class TestCatalogueEventTypesTool {
         assertThat(listed).containsEntry("status", "listed");
     }
 
-    // The one-line shapes stream text reaches the catalogue in (stream-paths audit, 2026-11-30): each holds literal
+    // The one-line shapes stream text reaches the catalogue in: each holds literal
     // \n escapes of its own, which a model's text taken as escaped twice would have turned into line breaks.
 
     @Test
@@ -417,9 +415,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aConditionOnTheSourceTypeFieldAProposedEventTypeDoesNotNeedIsStrippedAndSaid() {
-        // Decided by the user 2026-12-05 (Haiku eval cases 56 and 61: every event type Workload = X and
-        // Operation = Y, where Operation alone identified it): in a group of several source types, stripped where the
-        // way's other conditions alone recognise the same records of the group; kept where needed.
+        // In a group of several source types, a condition (e.g. every event type Workload = X and Operation = Y, where
+        // Operation alone identifies it) is stripped where the way's other conditions alone recognise the same records
+        // of the group; kept where needed.
         Mockito.when(builds.scope(BUILD)).thenReturn(Optional.of(new SourceTypeScope(BUILD, "source", List.of(
                 new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")), List.of("db", "web"))));
@@ -499,8 +497,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aBuildOfSeveralFeedsCataloguesOnceEachIsSurveyed() {
-        // Seen in eval case 103 on Sonnet (2026-11-25): one feed surveyed, compare_feeds refused, and the agent
-        // catalogued anyway, the other feed's records never in the evidence.
+        // One feed surveyed and compare_feeds refused: the agent mustn't catalogue anyway, the other feed's records
+        // never in the evidence.
         facts.sources = List.of("ACME-A", "ACME-B");
         facts.docs.add(FakeBuildFacts.doc("Documentation", "s-a", "ACME-A" + StroomBuildFacts.SURVEY));
         facts.surveysByFeed.put("ACME-A", Map.of("saturated", true, "format", "json lines"));
@@ -530,12 +528,12 @@ class TestCatalogueEventTypesTool {
                 List.of(8))).containsEntry("Delete-Records", Map.of("records", 1, "by_way", List.of(1)));
         assertThat(list(check.get("overlaps"))).isEmpty();
         assertThat(map(check.get("uncatalogued"))).containsEntry("records", 0);
-        // No table for the user: only confirm=true's result carries it (decided by the user 2026-11-23, chats 187 to
-        // 189: the agent showed the check's table, then the confirmation's was shown too).
+        // No table for the user: only confirm=true's result carries it (otherwise the agent shows the check's table,
+        // then the confirmation's is shown too).
         assertThat(checked).doesNotContainKey("table");
         assertThat(String.valueOf(checked)).doesNotContain("High-confidence event types",
                 CatalogueSummary.BY_ACTION_HEADER);
-        // Each with its timeline role, filled in from the schema's table (decided 2026-11-25).
+        // Each with its timeline role, filled in from the schema's table.
         assertThat(map(checked.get("catalogue")).get("event_types")).isEqualTo(List.of(
                 Map.of("type_id", "Authenticate-Logon", "title", "Authenticate Logon", "status", "proposed",
                         "timeline_role", "active"),
@@ -554,7 +552,7 @@ class TestCatalogueEventTypesTool {
         assertThat(kept.catchAll().confirmed()).isFalse();
         final String doc = notesText();
         // Every row, how each is recognised in words and its records: the full table the summary refers to, each
-        // type's placements typed (decided by the user 2026-11-21: recorded row by row in the source notes).
+        // type's placements typed (recorded row by row in the source notes).
         assertThat(doc).contains("## Event types", "### Authenticate", "### Delete", CatalogueTables.NOTES_HEADER,
                 "| `Authenticate-Logon` Authenticate Logon | Test: Authenticate-Logon | action is login | 8 | "
                 + "Authenticate Logon, who acted: user; typed: 'Logon' -> Action; user -> User/Id | proposed; high; "
@@ -568,8 +566,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void anActionWhereTheActionElementHasNoneIsLeftOutAndTheProposalRecorded() {
-        // Chat 211: View, Send, Create and Move proposals given an Action were refused ("has no Action, so leave
-        // action out"), every such proposal of the call, and sent again.
+        // View, Send, Create and Move proposals given an Action mustn't be refused ("has no Action, so leave action
+        // out"), every such proposal of the call, and sent again.
         final Map<String, Object> checked = propose(List.of(
                 withKeys(type("Export-Report", "Export", "high", "export"), "action", "Export"),
                 withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon")));
@@ -594,8 +592,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void anEventDetailOfDataBelowAnActionElementIsRefusedByItsTypeId() {
-        // Eval case 136 (2026-12-03): event_detail Network/Data recorded, and refused only once the translation was
-        // built (Data is no action element: the schema lets Network hold Data, and Data holds Data).
+        // event_detail Network/Data is refused here, not recorded and refused only once the translation is built
+        // (Data is no action element: the schema lets Network hold Data, and Data holds Data).
         final Map<String, Object> refused = propose(List.of(type("Network-Session", "Network/Data", "high",
                 "login")));
 
@@ -608,8 +606,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void placementsAreCheckedWithTheProposalsAndKeptInTheSourceNotesRowByRow() {
-        // Decided by the user 2026-11-21 (chat 182: affected given as a field the records spell otherwise, accepted
-        // unchecked).
+        // A field the records spell otherwise (e.g. affected) mustn't be accepted unchecked.
         final Map<String, Object> misspelt = propose(List.of(withKeys(type("Delete-Records", "Delete", "low",
                 "purge"), "placements", List.of(Map.of("path", "Document/Title", "field", "objet")))));
 
@@ -634,8 +631,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theAgentIsAskedToAccountForEachDataFieldAndNothingIsRefused() {
-        // Decision 6 (2026-12-01, restated by the user): each Data field placed, or kept as Data with why, before the
-        // confirmation form; keeping one as Data a first-class answer, worded neutrally, never refused.
+        // Each Data field placed, or kept as Data with why, before the confirmation form; keeping one as Data a
+        // first-class answer, worded neutrally, never refused.
         Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", sample().replace("object=rec-99", "object=rec-99 table=orders reason=retention "
                                                                      + "rows=40 owner=al days=90")), List.of()));
@@ -647,7 +644,7 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> toAccount = map(typing.get("to_account"));
         assertThat(String.valueOf(toAccount.get("data"))).contains("table (1/1, e.g. 'orders')");
         // Its action element's children are said once for the check, and the objects' own leaves once after the
-        // typing (placement eval 2026-12-18).
+        // typing.
         assertThat(String.valueOf(toAccount.get("event_detail")))
                 .isEqualTo("Delete (its elements: check.elements_by_detail.Delete)");
         final Map<String, Object> checkPart = map(checked.get("check"));
@@ -657,7 +654,7 @@ class TestCatalogueEventTypesTool {
         assertThat(List.copyOf(checkPart.keySet())).containsSubsequence("elements_by_detail", "typing", "objects_all");
         assertThat(String.valueOf(checked.get("hint"))).contains("Data fields not yet accounted for in Delete-Records",
                 "check.typing.<TypeId>.to_account", "Before confirm=true, account for each",
-                // One test (decided by the user 2026-11-23, chat 187): the element that means it.
+                // One test: the element that means it.
                 "place it at the element that means it", "or keep it as Data, saying why",
                 "kept_as_data: {\"<field>\": \"<why>\"}", "either is an answer, and nothing is refused for them",
                 "Never put a value in an element that means something else (e.g. a setting's value in a "
@@ -693,8 +690,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theChecksJudgeTheBuildsLatestMappingNotAFreshDraft() {
-        // Root cause D (2026-12-01): the typing judged a fresh draft, so fields the build's own mapping writes at
-        // elements of their own were counted as Data.
+        // The typing judges the build's own mapping, not a fresh draft, or fields that mapping writes at elements of
+        // their own are counted as Data.
         Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", sample().replace("object=rec-99", "object=rec-99 table=orders reason=retention "
                                                                      + "rows=40 owner=al days=90")), List.of()));
@@ -776,8 +773,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aChangeDroppingWaysAnEventTypeWasRecognisedBySaysSo() {
-        // Eval case 140 (2026-12-03): a change's recognised_by replaces the list (by design), and an agent sending
-        // one new way dropped the others without knowing it.
+        // A change's recognised_by replaces the list (by design), so an agent sending one new way would drop the
+        // others without knowing it.
         final Map<String, Object> sessions = withKeys(type("Authenticate-Session", "Authenticate", "high", null),
                 "recognised_by", List.of(way("login"), way("logout"), way("export")));
         propose(List.of(sessions));
@@ -819,12 +816,11 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true), user.context());
         assertThat(map(shown.get("catalogue"))).containsEntry("timeline_roles_to_ask",
                 List.of("Authenticate-Other"));
-        // None proposed yet: the agent is asked to propose one, with the role names, which are for it only
-        // (decided by the user 2026-12-07).
+        // None proposed yet: the agent is asked to propose one, with the role names, which are for it only.
         assertThat(map(shown.get("catalogue"))).containsEntry("timeline_roles_to_propose",
                 List.of("Authenticate-Other")).containsEntry("timeline_roles_hint", TimelineRoles.agentHint());
-        // The set's table holds no roles (decided by the user 2026-12-08: shown before their own form, once the
-        // set is accepted, and only where some are proposed).
+        // The set's table holds no roles (they are shown before their own form, once the set is accepted, and only
+        // where some are proposed).
         assertThat(String.valueOf(shown.get("table"))).doesNotContain("Proposed timeline role")
                 .doesNotContain("Timeline roles from the schema");
 
@@ -848,7 +844,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theAgentIsToldWhatTakesIgnoreWhereTheSchemaSettlesEveryRole() {
-        // Decided by the user 2026-12-08: alerts and operational noise were all left as actions.
+        // Told what takes ignore, or alerts and operational noise are all left as actions.
         final Map<String, Object> checked = propose(List.of(type("Export-Report", "Export", "high", "export")));
 
         assertThat(map(checked.get("catalogue"))).doesNotContainKey("timeline_roles_to_ask")
@@ -880,9 +876,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theSetsFormAsksOnlyItsAcceptanceAndTheProposedRolesFollowInTheirOwnForm() {
-        // Decided by the user 2026-12-08: the roles question in the set's form made Stroom AI's chat show a plain
-        // form, "Accept all N event types" a bare text box; the roles are now shown and asked once the set is
-        // accepted.
+        // The roles question in the set's form would make Stroom AI's chat show a plain form, "Accept all N event
+        // types" a bare text box; so the roles are shown and asked once the set is accepted.
         proposeSwitchWithFocus();
         final BuildToolCalls.FormUser user = user(Map.of("timeline_roles", "Accept the proposed roles"));
         final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true), user.context());
@@ -891,11 +886,11 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> roles = call(Map.of("build", BUILD, "confirm", true), user.context());
 
         // The set's form: the suggested acceptance, a button in Stroom AI's chat, and another answer showing a box for
-        // the user's own (2026-12-18).
+        // the user's own.
         assertThat(map(user.schemas().getFirst().get("properties"))).containsOnlyKeys("amendments",
                 "amendments" + Consent.TYPED_SUFFIX);
-        // Its box's example names an event type of the set shown (seen in chat 241: "Rename Send-Send to Send-Mail",
-        // an event type no table showed).
+        // Its box's example names an event type of the set shown (not, say, "Rename Send-Send to Send-Mail", an event
+        // type no table showed).
         assertThat(map(map(user.schemas().getFirst().get("properties")).get("amendments" + Consent.TYPED_SUFFIX)))
                 .containsEntry("x-stroom-placeholder", "Leave out Authenticate-Logon (your changes)");
         assertThat(String.valueOf(shown.get("table"))).contains("Authenticate-Logon");
@@ -916,15 +911,14 @@ class TestCatalogueEventTypesTool {
         assertThat(map(schema.get("properties"))).containsOnlyKeys("timeline_roles",
                 "timeline_roles" + Consent.TYPED_SUFFIX);
         final Map<String, Object> question = map(map(schema.get("properties")).get("timeline_roles"));
-        // Buttons in Stroom AI's chat (decided by the user 2026-12-08), the last showing a box (2026-12-18): the
-        // answers suggested, no drop-down.
+        // Buttons in Stroom AI's chat, the last showing a box: the answers suggested, no drop-down.
         assertThat(question).containsEntry("title", "Timeline roles for the event types above?")
                 .containsEntry("type", "string")
                 .doesNotContainKey("enum")
                 .doesNotContainKey("default");
         assertThat(FormFields.offered(question)).containsExactly("Accept the proposed roles",
                 "Leave them for the timeline to decide", "Change them");
-        // No default (decided by the user 2026-12-07): the user must pick.
+        // No default: the user must pick.
         assertThat(JsonValues.strings(schema.get("required"))).containsExactly("timeline_roles");
         // Short plain text, the table in the chat.
         assertThat(user.shown().get(1)).doesNotContain("|", "**");
@@ -963,7 +957,7 @@ class TestCatalogueEventTypesTool {
 
         final Map<String, Object> unanswered = call(Map.of("build", BUILD, "confirm", true), user.context());
 
-        // No default (decided by the user 2026-12-07): a client not keeping to the required question accepts nothing.
+        // No default: a client not keeping to the required question accepts nothing.
         assertThat(unanswered).containsEntry("status", "needs_confirmation")
                 .containsEntry("amendments", "They didn't answer the timeline roles question: ask them");
         final Catalogue confirmed = SourceNotes.catalogue(notes());
@@ -1004,9 +998,9 @@ class TestCatalogueEventTypesTool {
         assertThat(kept.eventType("Authenticate-Other").timelineRoleFrom()).isEqualTo("proposed");
     }
 
-    // Eval case 109 on Haiku (2026-12-08): the agent marked roles as the user's (role_said_by_user) after the user
-    // had accepted the set's roles, one overriding the schema's Logon role. Decided by the user 2026-12-08: the
-    // mark is taken only while the user's latest answer on the set is "Change them".
+    // An agent may mark roles as the user's (role_said_by_user) after the user has accepted the set's roles, one
+    // overriding the schema's Logon role: the mark is taken only while the user's latest answer on the set is
+    // "Change them".
     @Test
     void aRoleIsTakenAsTheUsersOnlyAfterTheyChoseToChangeTheRoles() {
         proposeSwitchWithFocus();
@@ -1049,8 +1043,8 @@ class TestCatalogueEventTypesTool {
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Other").confirmed()).isFalse();
     }
 
-    // Decided by the user 2026-12-08: words typed in the roles form's box are the user's role changes, in their
-    // words, as "Change them" with the words said.
+    // Words typed in the roles form's box are the user's role changes, in their words, as "Change them" with the
+    // words said.
     @Test
     void wordsTypedInTheRolesBoxGoBackAsTheUsersRoleChanges() {
         proposeSwitchWithFocus();
@@ -1070,9 +1064,9 @@ class TestCatalogueEventTypesTool {
         assertThat(asked).containsEntry("recorded", true);
     }
 
-    // Eval case 109 on Haiku (2026-12-09): a client that shows the roles form's answers as no buttons, the user typed
-    // their acceptance; taken for role changes, the roles were asked three times and never confirmed. Decided by the
-    // user 2026-12-09: a typed acceptance is read as accepting the proposed roles, as the set's form reads one.
+    // A client may show the roles form's answers as no buttons, the user typing their acceptance; taken for role
+    // changes, the roles would be asked again and again and never confirmed. So a typed acceptance is read as
+    // accepting the proposed roles, as the set's form reads one.
     @ParameterizedTest
     @ValueSource(strings = {"As proposed in the table above.", "Use the timeline roles proposed in the table above.",
             "accept the proposed roles please"})
@@ -1092,8 +1086,8 @@ class TestCatalogueEventTypesTool {
         assertThat(confirmed.eventType("Authenticate-Other").confirmed()).isTrue();
     }
 
-    // Eval case 66 on Haiku (2026-12-12): a client showing no buttons, the roles form's message named only the roles,
-    // and the user typed "Unknown". Decided by the user 2026-12-12: the message says how to accept, as the set's does.
+    // A client may show no buttons, and a roles form's message naming only the roles leaves the user to type, say,
+    // "Unknown": the message says how to accept, as the set's does.
     @Test
     void theRolesFormsMessageSaysItsAnswers() {
         proposeSwitchWithFocus();
@@ -1125,8 +1119,8 @@ class TestCatalogueEventTypesTool {
                 .containsEntry("amendments", "Authenticate-Other is not shown");
     }
 
-    // Decided by the user 2026-12-08: once the set is accepted, a change of its timeline roles alone asks only the
-    // roles again; the set is recorded with their answer.
+    // Once the set is accepted, a change of its timeline roles alone asks only the roles again; the set is recorded
+    // with their answer.
     @Test
     void aRolesOnlyChangeAfterTheSetIsAcceptedAsksOnlyTheRolesAgain() {
         proposeSwitchWithFocus();
@@ -1160,8 +1154,8 @@ class TestCatalogueEventTypesTool {
         assertThat(confirmed.eventType("Authenticate-Logon").confirmed()).isTrue();
     }
 
-    // Decided by the user 2026-12-08: a change to more than the timeline roles after the set is accepted puts the set
-    // to the user again, from its own table and form.
+    // A change to more than the timeline roles after the set is accepted puts the set to the user again, from its own
+    // table and form.
     @Test
     void aChangeBeyondTheRolesAfterTheSetIsAcceptedPutsTheSetAgain() {
         proposeSwitchWithFocus();
@@ -1228,8 +1222,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aPreProcessedTranslationDescribedInPlaceIsCheckedAtItsInput() {
-        // The raw records hold no kind; the pre-processor before the translation writes it (decided 2026-11-25: the
-        // catalogue's conditions are checked where the translation reads its records).
+        // The raw records hold no kind; the pre-processor before the translation writes it (the catalogue's
+        // conditions are checked where the translation reads its records).
         final TranslationInputs inputs = Mockito.mock(TranslationInputs.class);
         final TranslationInputs.At at = new TranslationInputs.At("hand-pipeline", "translationFilter");
         Mockito.when(inputs.forBuild(BUILD)).thenReturn(Optional.of(at));
@@ -1262,7 +1256,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theLooksGroupOverAListsItemsAndPairByNameAreAppliedForTheAgent() {
-        // Case 143 (2026-12-20): a team's members and an inbox rule's name, held in lists, stayed Data.
+        // A team's members and an inbox rule's name, held in lists, mustn't stay Data.
         final TranslationInputs inputs = Mockito.mock(TranslationInputs.class);
         final TranslationInputs.At at = new TranslationInputs.At("hand-pipeline", "translationFilter");
         Mockito.when(inputs.forBuild(BUILD)).thenReturn(Optional.of(at));
@@ -1340,7 +1334,7 @@ class TestCatalogueEventTypesTool {
                 .endsWith("Not in the catalogue, so NOT recorded: Update-Nothing: send it as op: add with all its "
                           + "keys.")
                 .doesNotContain("catch-all");
-        // Every proposal refused with no records needed: none read, so no check (decided by the user 2026-12-07).
+        // Every proposal refused with no records needed: none read, so no check.
         assertThat(refused).doesNotContainKey("check");
 
         // Given no TypeId: the default, the event detail element and the first equals value, its first letter a
@@ -1367,8 +1361,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aFieldTheGivenReadingExtractsIsOneTheConditionsMayTest() {
-        // Seen in the reference eval (cases 11, 16, 19 and others): the records read only as a fresh draft reads
-        // them, a field the source's extraction gives was refused as "no record has the field".
+        // The records read only as a fresh draft reads them, a field the source's extraction gives would be refused
+        // as "no record has the field".
         final List<Map<String, Object>> proposals = List.of(numbered());
         assertThat(JsonUtil.writeValueAsString(propose(proposals), false))
                 .contains("no record has the field record_number");
@@ -1397,8 +1391,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theReadingAnEarlierCallGaveWinsOverTheBuildsLatestMapping() {
-        // Seen in eval case 69: the catalogue told to read each item of a batch (reading for_each), a draft made
-        // before it reading whole batches; the calls after it read as the draft did, and the reading given was lost.
+        // The catalogue told to read each item of a batch (reading for_each), a draft made before it reading whole
+        // batches: the calls after it mustn't read as the draft did, losing the reading given.
         final List<Map<String, Object>> proposals = List.of(numbered());
         assertThat(call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals", proposals, "reading",
                 Map.of("extract", List.of(recordNumber()))), plain())).containsEntry("recorded", true);
@@ -1445,8 +1439,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aDropRuleOverlappingSeveralEventTypesIsSaidToBeTheOneToNarrowOrRemove() {
-        // Decided by the user 2026-12-07: one drop rule overlapping several event types is fixed in the drop rule,
-        // sent in the same call as the adds, not in each event type.
+        // One drop rule overlapping several event types is fixed in the drop rule, sent in the same call as the adds,
+        // not in each event type.
         final Map<String, Object> noise = Map.of("op", "add", "type_id", "Info noise", "title", "Info noise",
                 "description", "Informational records the user doesn't want.", "drop", true, "confidence", "high",
                 "recognised_by", List.of(Map.of("when", List.of(Map.of("field", "level", "equals", "INFO")))));
@@ -1467,8 +1461,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void proposalsAllRefusedWithNoRecordsNeededReadNoStream() {
-        // Decided by the user 2026-12-07: the checks that need no records run first, and where they refuse every
-        // proposal no stream is read.
+        // The checks that need no records run first, and where they refuse every proposal no stream is read.
         final Map<String, Object> noteAsBasis = withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 "basis", "the vendor's audit records");
         final Map<String, Object> notVerbObject = type("logon", "Authenticate", "high", "login");
@@ -1497,7 +1490,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void anAddSentAgainOfRecordedTypesIsSaidOnceToBeRecordedAlreadyAndNoStreamIsRead() {
-        // Decided by the user 2026-12-07: the early refusal stays, and says once what to send instead.
+        // The early refusal stays, and says once what to send instead.
         final Map<String, Object> first = propose(List.of(type("View-Records", "View", "high", "view"),
                 type("Export-Report", "Export", "high", "export")));
         assertThat(first).containsEntry("recorded", true);
@@ -1530,8 +1523,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aMediumOrLowProposalWithNoDoubtIsRefusedBeforeAnyRead() {
-        // Decided by the user 2026-12-07 (chats 214 and 216: plain one-to-one event types proposed as medium, with no
-        // reason given).
+        // Otherwise plain one-to-one event types are proposed as medium, with no reason given.
         final Map<String, Object> medium = type("Authenticate-Logon", "Authenticate", "medium", "login");
         medium.remove("doubt");
         final Map<String, Object> low = type("View-Records", "View", "low", "view");
@@ -1645,21 +1637,21 @@ class TestCatalogueEventTypesTool {
         assertThat(user.shown()).isEmpty();
 
         final Map<String, Object> high = call(Map.of("build", BUILD, "confirm", true), user.context());
-        // One short text (decided by the user 2026-12-17): the set and its source notes are in the table above.
+        // One short text: the set and its source notes are in the table above.
         assertThat(user.shown()).singleElement().satisfies(form -> assertThat(form)
                 .isEqualTo("Accept all 2 event types, or type your amendments, or ask about any of them\n"
                           + Consent.DETAILS_ABOVE));
         assertThat(high).containsEntry("status", "needs_showing").containsEntry("confirmed_now",
                 List.of("Authenticate-Logon", "Authenticate-Logoff"));
-        // The medium ones as a summary too, each worth a look (decided by the user 2026-11-20).
-        // Each with the agent's doubt (decided by the user 2026-12-07).
+        // The medium ones as a summary too, each worth a look.
+        // Each with the agent's doubt.
         // Worth a look, so not in a table by action, nor said to be high-confidence.
         assertThat(String.valueOf(high.get("table")))
                 .contains("| Export | `Export-Report` Export Report | 8 | action is export | Test: unsure of "
                           + "Export-Report |")
                 .doesNotContain("Delete-Records", "`Authenticate-Logon`", "High-confidence event types",
                         TABLE_HEADER + "\n")
-                // The high ones confirmed already, said in one line (decided by the user 2026-12-11).
+                // The high ones confirmed already, said in one line.
                 .contains("Already confirmed, not asked again: 2 (Authenticate-Logon, Authenticate-Logoff).");
 
         call(Map.of("build", BUILD, "confirm", true), user.context());
@@ -1686,7 +1678,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theSetsFormOffersItsAcceptanceAsAnAnswerToChooseNotAFilledBox() {
-        // Seen in chat 182: a box filled with "Accept all 6 event types", no way to accept but to send it as typed.
+        // Not a box filled with "Accept all 6 event types", no way to accept but to send it as typed.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 type("Authenticate-Logoff", "Authenticate", "high", "logout")));
         final BuildToolCalls.FormUser user = user(Map.of("amendments", "Accept all 2 event types"));
@@ -1695,7 +1687,7 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> chosen = call(Map.of("build", BUILD, "confirm", true), user.context());
 
         final Map<String, Object> field = map(map(user.schemas().getFirst().get("properties")).get("amendments"));
-        // The acceptance an option chosen to start, another answer showing a box (2026-12-18).
+        // The acceptance an option chosen to start, another answer showing a box.
         assertThat(field).containsEntry("type", "string")
                 .containsEntry("default", "Accept all 2 event types");
         assertThat(FormFields.offered(field)).containsExactly("Accept all 2 event types");
@@ -1707,7 +1699,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void withEveryRecordCataloguedTheCatchAllStandsWithNoForm() {
-        // Seen in chat 182: a form asking the user to keep 0 uncatalogued records as Unknown.
+        // No form asking the user to keep 0 uncatalogued records as Unknown.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 type("Authenticate-Logoff", "Authenticate", "high", "logout"),
                 type("Export-Report", "Export", "high", "export"),
@@ -1770,7 +1762,7 @@ class TestCatalogueEventTypesTool {
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
         confirmAll(user);
 
-        // Seen: 304 kinds would have been some 30 forms in sets of ten.
+        // 304 kinds would otherwise be some 30 forms in sets of ten.
         assertThat(user.shown().stream().filter(form -> form.startsWith("Accept all")).toList())
                 .extracting(form -> form.substring(0, form.indexOf(','))).containsExactly(
                         "Accept all 25 event types");
@@ -1785,8 +1777,8 @@ class TestCatalogueEventTypesTool {
         confirmAll(user);
 
         assertThat(user.shown()).hasSize(3);
-        // The form says the set plainly, its confidence aside (decided by the user 2026-12-07).
-        // One read as one (seen in chat 222: "Accept all 1 event type", "the 1 event type in the chat, as they are").
+        // The form says the set plainly, its confidence aside.
+        // One read as one (not "Accept all 1 event type", "the 1 event type in the chat, as they are").
         assertThat(user.shown().get(0)).isEqualTo("Accept the 1 event type, or type your amendments, or ask about "
                                                    + "it" + "\n" + Consent.DETAILS_ABOVE);
         assertThat(user.shown().get(1)).isEqualTo("Accept the 1 event type, or type your amendments, or ask about "
@@ -1812,7 +1804,7 @@ class TestCatalogueEventTypesTool {
         assertThat(SourceNotes.catalogue(notes()).eventTypes()).noneSatisfy(type -> assertThat(type.confirmed())
                 .isTrue());
         // Not put to them again until the amendments are proposed: called again, what they wrote is said again, not
-        // refused (eval case 150, 2026-12-05: refused, the agent asked the user itself).
+        // refused (refused, the agent would ask the user itself).
         final Map<String, Object> repeated = call(Map.of("build", BUILD, "confirm", true), user.context());
         assertThat(repeated).containsEntry("status", "needs_confirmation").containsEntry("amendments", amendment);
 
@@ -1829,8 +1821,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void anAnswerTypedInTheFormThatAcceptsTheSetAsItIsAcceptsIt() {
-        // Seen in eval case 150 on Haiku (2026-12-05): the user typed their acceptance, taken for amendments, the
-        // next confirm=true refused, and the set was put to them twice.
+        // A typed acceptance mustn't be taken for amendments, or the next confirm=true is refused and the set put to
+        // the user twice.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 type("Authenticate-Logoff", "Authenticate", "high", "logout")));
         final Answering user = new Answering(form -> form.contains("event types")
@@ -1885,9 +1877,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void anAmendmentTheProposalsCannotMakeLeavesTheSetToBePutAgain() {
-        // Seen in eval case 61 on Haiku (2026-11-20): the user amended a rule to a condition the check refuses; the
-        // agent asked them in the chat, they chose the rule as it was, and the agent proposed it. The set unchanged,
-        // every confirm=true replayed the amendment, about ten times, and the build stopped.
+        // The user amends a rule to a condition the check refuses; the agent asks them in the chat, they choose the
+        // rule as it was, and the agent proposes it. The set unchanged, every confirm=true mustn't replay the
+        // amendment, or it is replayed again and again and the build stops.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 type("Authenticate-Logoff", "Authenticate", "high", "logout")));
         final String amendment = "logout only where the source is the portal";
@@ -1990,8 +1982,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aMessageTypedInsteadOfTheFormIsTheAgentsToReadAndNeverAnAcceptance() {
-        // Decided by the user 2026-11-20: a question is answered in the chat and the set put again; a change is
-        // proposed; acceptance only through the form.
+        // A question is answered in the chat and the set put again; a change is proposed; acceptance only through
+        // the form.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final String question = "What do the logons look like?";
         final PuttingAside user = new PuttingAside(question);
@@ -2057,8 +2049,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aTableShownAgainForTakingTooLongSaysWhy() {
-        // Seen in an external /mcp onboarding (2026-12-07): the same table shown again and again, taken by the agent
-        // for forms not round-tripping in its client. Decided with the user: no fallback, the reason said.
+        // The same table shown again and again would be taken by the agent for forms not round-tripping in its
+        // client: no fallback, the reason said.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
         assertThat(overMcp(Map.of("build", BUILD, "confirm", true), user.context()).get("hint").toString())
@@ -2091,9 +2083,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void inTheChatOneConfirmPutsEachSetToTheUserItsTableRightAboveItsForm() {
-        // Decided by the user 2026-12-16 (seen in chats 220 and 223: Haiku, given the set's table, said "the form is
-        // up" and ended its turn, and no form was shown): each set's table shown in the chat and its form asked in
-        // the one call, set after set, the call made again with each answer as the chat makes it.
+        // Each set's table shown in the chat and its form asked in the one call, set after set, the call made again
+        // with each answer as the chat makes it (otherwise an agent given the set's table may say "the form is up"
+        // and end its turn, and no form is shown).
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 type("Authenticate-Logoff", "Authenticate", "medium", "logout")));
         final ChatTableUser user = ChatTableUser.suggesting();
@@ -2103,7 +2095,7 @@ class TestCatalogueEventTypesTool {
 
         assertThat(JsonUtil.writeValueAsString(result, false)).doesNotContain("needs_showing");
         assertThat(result).containsEntry("status", "confirmed");
-        // Each table once, right above its form (its details too, shown first since 2026-12-17), though the call
+        // Each table once, right above its form (its details too, shown first), though the call
         // was made again with each answer.
         assertThat(user.chat()).hasSizeGreaterThanOrEqualTo(4);
         assertThat(user.chat().getFirst()).startsWith(ChatTableUser.TABLE);
@@ -2112,7 +2104,7 @@ class TestCatalogueEventTypesTool {
                 assertThat(user.chat().get(i - 1)).startsWith(ChatTableUser.TABLE);
             }
         }
-        // Each set's table once; the forms' details (shown first since 2026-12-17) may read alike.
+        // Each set's table once; the forms' details (shown first) may read alike.
         final List<String> sets = user.tables().stream().filter(table -> !table.startsWith("- **")).toList();
         assertThat(sets).doesNotHaveDuplicates();
         assertThat(sets.getFirst()).contains("Authenticate-Logon").doesNotContain("Authenticate-Logoff");
@@ -2124,9 +2116,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void inTheChatEverySetConfirmedInTheOneCallIsSaidInItsResult() {
-        // Found in review (2026-12-16): the chat makes the call again with each set's answer, so the sets confirmed
-        // before the last one, and the named-otherwise event types their acceptance settled, were lost from the
-        // result the agent is given.
+        // The chat makes the call again with each set's answer, so the sets confirmed before the last one, and the
+        // named-otherwise event types their acceptance settled, mustn't be lost from the result the agent is given.
         propose(List.of(type("Move-Records", "Update", "high", "export"),
                 type("Authenticate-Logon", "Authenticate", "medium", "login")));
         final ChatTableUser user = ChatTableUser.suggesting();
@@ -2153,8 +2144,7 @@ class TestCatalogueEventTypesTool {
                 JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false));
         assertThatThrownBy(() -> ShownFirst.execute(tool, call, user.context()))
                 .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
-        // The set's table (its form's details only pointing back at it left out, decided by the user 2026-12-17),
-        // then its form.
+        // The set's table (its form's details only pointing back at it left out), then its form.
         assertThat(user.chat()).hasSize(2);
         assertThat(user.tables().getFirst()).contains("Authenticate-Logon").doesNotContain("- **Event types:**");
         now.addAndGet(5 * 60_000L);
@@ -2165,7 +2155,7 @@ class TestCatalogueEventTypesTool {
         // The set confirmed, then the catch-all put in the same call, its own table above its form.
         assertThat(answered).containsEntry("status", "confirmed");
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").confirmed()).isTrue();
-        // Each table, its form's details under it (one message, decided by the user 2026-12-17), once.
+        // Each table, its form's details under it (one message), once.
         assertThat(user.tables()).hasSize(2).doesNotHaveDuplicates();
         assertThat(user.chat()).hasSize(4);
     }
@@ -2184,9 +2174,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void overMcpASetsConfirmStopsOnceItsFormsDetailsWithItsTableThenAsksItsForm() {
-        // Decided by the user 2026-12-17 ("one stop"; seen in eval case 154 on Haiku: confirm=true stopped for the
-        // set's table, then again, the same call made again, for its form's details; the agent changed its arguments
-        // and the form was never asked): the details shown with the table, the call made again asks the form.
+        // One stop: the details shown with the table, the call made again asks the form (otherwise confirm=true stops
+        // for the set's table, then again, the same call made again, for its form's details, and an agent changing
+        // its arguments means the form is never asked).
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
         final String arguments = JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false);
@@ -2200,7 +2190,7 @@ class TestCatalogueEventTypesTool {
                 List.of("Authenticate-Logon"));
         assertThat(first).containsEntry("status", "needs_showing");
         // Its details only pointed at the table (the set "in the chat", the source notes its first line links):
-        // left out under it (decided by the user 2026-12-17, seen in chat 238).
+        // left out under it.
         assertThat(String.valueOf(first.get("table"))).contains("`Authenticate-Logon`")
                 .doesNotContain("- **Event types:**", "- **Every row:**");
         assertThat(user.shown()).singleElement().asString().startsWith("Accept the 1 event type");
@@ -2208,9 +2198,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void inTheChatASetsTableShowsNoDetailOnlyPointingBackAtIt() {
-        // Seen in chat 238: under the set's table, "- **Event types:** the 6 event types in the chat, as they are"
-        // and "- **Every row:** <source notes>", the table's first line linking the source notes already. Decided by
-        // the user 2026-12-17: such details left out where joined under the table; the form follows it as before.
+        // Under the set's table, "- **Event types:** the 6 event types in the chat, as they are" and "- **Every
+        // row:** <source notes>" only repeat it, the table's first line linking the source notes already: such
+        // details are left out where joined under the table; the form follows it as before.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 type("Authenticate-Logoff", "Authenticate", "high", "logout")));
         final ChatTableUser user = ChatTableUser.suggesting();
@@ -2226,7 +2216,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void overMcpTheCatchAllStopsOnceItsFormsDetailsWithItsTableThenAsksItsForm() {
-        // As a set's (one stop, decided by the user 2026-12-17), the call made again giving the reason it proposed.
+        // As a set's (one stop), the call made again giving the reason it proposed.
         withAnUncataloguedRecord();
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
@@ -2247,8 +2237,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aTypedPlacementsDefaultChangedAgainShowsTheTableAgain() {
-        // Decided by the user 2026-12-11: the form's binding is everything it accepts. A second change of the same
-        // event type's typed fields left its "changed since shown" note as it was, so the table bound was too.
+        // The form's binding is everything it accepts. Otherwise a second change of the same event type's typed
+        // fields leaves its "changed since shown" note as it was, so the table bound is too.
         propose(List.of(withKeys(type("Delete-Records", "Delete", "high", "purge"), "placements",
                 List.of(placedWithDefault("nobody")))));
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
@@ -2268,8 +2258,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void inTheChatAQuestionWrittenInTheFormIsAnsweredInTheChatBeforeTheSetIsPutAgain() {
-        // Seen in chat 220: the agent explained, read files, then answered=true put the set again without ever
-        // answering the user.
+        // The agent mustn't explain, read files, then put the set again with answered=true without ever answering
+        // the user.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final ChatTalk talk = new ChatTalk();
         final List<String> answers = new ArrayList<>(List.of("how is a logon recognised?"));
@@ -2295,7 +2285,6 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aSetPutAfterOthersWereConfirmedSaysThemInOneLine() {
-        // Decided by the user 2026-12-11.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 type("Authenticate-Logoff", "Authenticate", "medium", "logout")));
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
@@ -2311,7 +2300,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void anEventTypeNamedForAnotherActionElementIsSettledOnceAccepted() {
-        // Decided by the user 2026-12-11: the plain reason says how to change it; accepting the set settles it.
+        // The plain reason says how to change it; accepting the set settles it.
         propose(List.of(type("Move-Records", "Update", "high", "export")));
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
         final Map<String, Object> shown = overMcp(Map.of("build", BUILD, "confirm", true), user.context());
@@ -2328,10 +2317,10 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aSlowCallStillReachesTheFormOverMcp() {
-        // Seen in external testing (2026-12-07): on a big feed each call's sample read took minutes, so every
-        // confirm=true over /mcp (a new call id each time) found its table shown longer ago than the window and
-        // showed it again: needs_showing six times in a row, the form never asked. The call's own work is no
-        // client's delay: the table it showed last is still in view.
+        // On a big feed each call's sample read may take minutes, so every confirm=true over /mcp (a new call id each
+        // time) would find its table shown longer ago than the window and show it again: needs_showing again and
+        // again, the form never asked. The call's own work is no client's delay: the table it showed last is still
+        // in view.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         Mockito.when(sampleStreamTexts.read(List.of(7L))).thenAnswer(invocation -> {
             now.addAndGet(PAST_THE_WINDOW_MS);
@@ -2380,7 +2369,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void inStroomsChatAReviewsTableIsTheChatsToShow() {
-        // Stroom AI's chat shows a review's table itself (seen in chat 220: left to the agent, none was shown): here
+        // Stroom AI's chat shows a review's table itself (left to the agent, none may be shown): here
         // the user answers the set's form, then is away when the catch-all is put to them.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final UserQuestions answeringOnce = new UserQuestions() {
@@ -2425,8 +2414,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aConfirmedCatchAllStaysConfirmedWhenAChangeLeavesFewerUncataloguedAndIsAskedAgainForANewShape() {
-        // Seen in eval case 112 (2026-11-27): the catch-all's form asked at 300, 119 and 28 records as event types
-        // were added; asked again only where a record it wasn't confirmed for becomes uncatalogued.
+        // The catch-all's form isn't asked again at each count of records as event types are added (300, 119, then
+        // 28); asked again only where a record it wasn't confirmed for becomes uncatalogued.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 type("Authenticate-Logoff", "Authenticate", "high", "logout")));
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
@@ -2453,8 +2442,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void confirmingAgainOnceTheSurveyFoundANewUncataloguedShapePutsTheCatchAllToTheUserAgain() {
-        // Lane 5b's report: re-confirmed after the survey found a new kind of event no event type recognises, the
-        // catalogue counted as confirmed, its catch-all never put to the user for the new records.
+        // Re-confirmed after the survey found a new kind of event no event type recognises, the catalogue mustn't
+        // count as confirmed with its catch-all never put to the user for the new records.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 type("Authenticate-Logoff", "Authenticate", "high", "logout"),
                 type("Export-Report", "Export", "high", "export")));
@@ -2546,8 +2535,8 @@ class TestCatalogueEventTypesTool {
                 .caughtFor(kept.caught()));
     }
 
-    // Seen in testing: a drop proposed as an event type ('Drop-PEGAOperational', "sounds like a rule"), and the
-    // catch-all's form saying every uncatalogued record would become Unknown, whatever the drops planned.
+    // A drop mustn't be proposed as an event type ('Drop-PEGAOperational', "sounds like a rule"), nor the
+    // catch-all's form say every uncatalogued record would become Unknown, whatever the drops planned.
     @Test
     void dropRulesAreCountedApartAndTheCatchAllSaysWhatIsDroppedAndWhatBecomesUnknown() {
         withAnUncataloguedRecord();
@@ -2590,8 +2579,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theCatchAllOverProposalsThatRecordedNothingIsShownAndItsDeclineSendsTheAgentToCorrectThem() {
-        // Seen in testing: a drop proposal for the uncatalogued records was refused, the catch-all's form showed the
-        // same records to become Unknown, the user declined, and the agent was sent back to the same proposal.
+        // A drop proposal for the uncatalogued records mustn't be refused, the catch-all's form show the same records
+        // to become Unknown, the user decline, and the agent be sent back to the same proposal.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final BuildToolCalls.FormUser accepting = user(McpAnswers.ACCEPT);
         call(Map.of("build", BUILD, "confirm", true), accepting.context());
@@ -2654,8 +2643,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void documentationAsABasisIsRefusedUntilTheBuildKeepsOrReferencesSome() {
-        // Decided by the user 2026-12-05 (eval case 56 on Haiku: every event type proposed with basis documentation
-        // from what the model knew, none given; promotion then held for documentation that was never there).
+        // Basis documentation needs documentation given (otherwise every event type may be proposed with basis
+        // documentation from what the model knew, none given, and promotion then held for documentation that was
+        // never there).
         final Map<String, Object> logon = withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"),
                 "basis", "documentation");
         final Map<String, Object> logoff = type("Authenticate-Logoff", "Authenticate", "high", "logout");
@@ -2713,9 +2703,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theListingOfACatalogueReadBackFromAnExistingPipelinePutsItToTheUserNext() {
-        // Seen in eval case 106 on Haiku: the catalogue read back from the pipeline described in place, listed with
-        // the draft's "propose the source's event types" and its next proposals=, so the agent stopped there and the
-        // catalogue was never confirmed.
+        // The catalogue read back from the pipeline described in place mustn't be listed with the draft's "propose
+        // the source's event types" and its next proposals=, or the agent stops there and the catalogue is never
+        // confirmed.
         readBackCatalogue(Map.of("choice", InPlaceInduction.IN_PLACE, "pipeline", Map.of("name", "ACME-Events",
                 "uuid", "prod-ev"), InPlaceInduction.IN_PLACE, Map.of(InPlaceInduction.ELEMENT, "translationFilter",
                 InPlaceInduction.PRE_PROCESSED, false)));
@@ -2744,9 +2734,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theUncataloguedRecordsOfACatalogueReadBackWithNoCatchAllAreLeftUntranslatedAsTheOriginalLeavesThem() {
-        // Seen in eval case 105 on Sonnet: the catch-all of the catalogue read back from a hand-written pipeline
-        // put to the user as Unknown events, where the original wrote no Event for them; the agent then added an
-        // Unknown rule to the copy, which wrote a fifth event.
+        // The catch-all of the catalogue read back from a hand-written pipeline mustn't be put to the user as Unknown
+        // events, where the original wrote no Event for them, or the agent adds an Unknown rule to the copy, which
+        // writes an extra event.
         withAnUncataloguedRecord();
         readBackCatalogue(Map.of("choice", ExistingTranslations.EXISTING, "pipeline", Map.of("name",
                 "ACME-Events", "uuid", "prod-ev")));
@@ -2830,20 +2820,20 @@ class TestCatalogueEventTypesTool {
         facts.startFrom = startFrom;
     }
 
-    // Seen in a PEGA chat (2026-12-03): four security event types proposed with a drop rule for the operational
-    // records, the whole batch refused six times over for the drop rule alone; then a lone drop rule with no
-    // conditions recorded, the four sent as changes and lost, and the agent sent on to the translation with no event
-    // type kept, a listing of the refused batch showing them as the catalogue.
+    // Four security event types proposed with a drop rule for the operational records mustn't have the whole batch
+    // refused again and again for the drop rule alone; nor a lone drop rule with no conditions be recorded, the four
+    // sent as changes and lost, and the agent sent on to the translation with no event type kept, a listing of the
+    // refused batch showing them as the catalogue.
 
     @Test
     void whereTheCutHidesASourceTypeTheCatalogueAsksTheLongValuesQuestionOnceAndReadsTheRecordsWhole() {
-        // Decided by the user 2026-12-07: the long values question, asked only by the draft after the catalogue,
-        // came too late; the catalogue refused the event type of records whose source type processing's cut hides.
+        // The long values question, asked only by the draft after the catalogue, would come too late: the catalogue
+        // would refuse the event type of records whose source type processing's cut hides.
         withCutSourceType();
         final BuildToolCalls.FormUser user = user(Map.of("choice", "Keep them whole (raise the JSON parser's limit "
                                                                    + "to 30,000 characters) (recommended)"));
 
-        // A client over /mcp: the long fields shown first (decided by the user 2026-12-17), the form on the next call
+        // A client over /mcp: the long fields shown first, the form on the next call
         // (within ShownAgain.SHOWN_FRESH_MS of the table being shown, on the clock it is marked by).
         now.set(System.currentTimeMillis());
         final Map<String, Object> showing = call(cutSourceTypeProposal(), user.context());
@@ -2972,7 +2962,7 @@ class TestCatalogueEventTypesTool {
         // asks it only where the cut hides a source type).
         assertThat(String.valueOf(map(checked.get("check")).get("worth_a_look"))).contains("Operational",
                 "couldn't be checked on them", "draft_translation_mapping").doesNotContain("long_values=");
-        // Declared for clients without forms, as the draft takes it (decided by the user 2026-12-07).
+        // Declared for clients without forms, as the draft takes it.
         assertThat(JsonUtil.writeValueAsString(tool.definition(), false)).contains("\"long_values\"",
                 "The user's answer to the long values question, where the result asks it without a form.");
         // Kept for the long values' form.
@@ -3078,7 +3068,7 @@ class TestCatalogueEventTypesTool {
                 SourceNotes.catalogue(notes())));
         assertThat(facts.catalogued(BUILD, notesDocs())).isTrue();
 
-        // The answer is carried with the notes (decided by the user 2026-12-03): a build whose record doesn't hold it
+        // The answer is carried with the notes: a build whose record doesn't hold it
         // (a new version's, whose notes were copied) goes on, and isn't asked again.
         final String digest = CatalogueEventTypesTool.droppedDigest(SourceNotes.catalogue(notes()));
         assertThat(CatalogueEventTypesTool.goOnAgreed(notes())).isEqualTo(digest);
@@ -3097,8 +3087,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theDropRulesOfACatalogueKeepingNoEventTypeAreListedInTheChatAboveAShortForm() {
-        // Decided by the user 2026-12-17: form wording short, the drop rules in the chat before the form (the
-        // 2026-12-17 audit: every drop rule named in the form's message, however many).
+        // Form wording short, the drop rules in the chat before the form (not every drop rule named in the form's
+        // message, however many).
         final Map<String, Object> all = withKeys(operationalDrop(), "recognised_by", List.of(Map.of("when",
                 List.of(Map.of("field", "action", "one_of", List.of("view_case", "update_case", "login",
                         "delete_case", "heartbeat"))), "names", List.of())));
@@ -3129,7 +3119,7 @@ class TestCatalogueEventTypesTool {
         final EventType kept = EventType.builder().typeId("View-Case").title("View case")
                 .basis(EventType.AGENT_KNOWLEDGE).confidence("high").status(EventType.CONFIRMED).build();
 
-        // No entries: every record the catch-all's, written as Unknown: asked too (decided by the user 2026-12-03).
+        // No entries: every record the catch-all's, written as Unknown: asked too.
         assertThat(CatalogueEventTypesTool.keepsNoEventType(new Catalogue(List.of(), Catalogue.CatchAll.PROPOSED,
                 Catalogue.Scope.NONE))).isTrue();
         assertThat(CatalogueEventTypesTool.keepsNoEventType(new Catalogue(List.of(drop), Catalogue.CatchAll.PROPOSED,
@@ -3140,7 +3130,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void anEmptyCatalogueGoesOnToTheTranslationOnlyOnceTheUserSaysEveryRecordIsTheCatchAlls() {
-        // Decided by the user 2026-12-03: no event types catalogued, every record written as Unknown, asked first.
+        // No event types catalogued, every record written as Unknown, asked first.
         propose(List.of(type("Export-Report", "Export", "high", "export")));
         assertThat(propose(List.of(Map.of("op", "remove", "type_id", "Export-Report")))).containsEntry("recorded",
                 true);
@@ -3163,8 +3153,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aProblemInARecordedEventTypeNamesTheProposalsLikelyToHaveBroughtIt() {
-        // Decided by the user 2026-12-03: nothing recorded, but the agent told which proposals to send again without
-        // or narrow.
+        // Nothing recorded, but the agent told which proposals to send again without or narrow.
         propose(List.of(soleType()));
 
         final Map<String, Object> refused = propose(List.of(type("Authenticate-Logoff", "Authenticate", "high",
@@ -3208,7 +3197,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theStreamsGivenAreReadWithinTheCatalogueBudgetAndTheRestAreSaid() {
-        // Decided by the user 2026-12-03: a call's reading is bounded by the catalogue's reading budget (in MB of
+        // A call's reading is bounded by the catalogue's reading budget (in MB of
         // text, each stream counted at its size up to the most read of a stream), not a fixed number of streams.
         final List<Long> ids = LongStream.rangeClosed(100, 121).boxed().toList();
         Mockito.when(sampleStreamTexts.costs()).thenReturn(costs(1_000_000L, 20_000_000L));
@@ -3254,8 +3243,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void callsWithTheSameInputsShareTheirReadingAndAChangedStreamIsReadAfresh() {
-        // Decided by the user 2026-12-03 (a PEGA chat: each re-send of the same proposals read the same records
-        // again, some 9 seconds a call).
+        // Otherwise each re-send of the same proposals reads the same records again, some 9 seconds a call.
         final CatalogueReadings readings = new CatalogueReadings();
         tool.setCatalogueReadings(readings);
 
@@ -3270,8 +3258,7 @@ class TestCatalogueEventTypesTool {
         assertThat(propose(List.of(Map.of("op", "change", "type_id", "Authenticate-Logon", "title",
                 "Authenticate Logon")))).containsEntry("check", proposed.get("check"));
         assertThat(readings.size()).isEqualTo(1);
-        // Seen in a timed reproduction (2026-12-07): the reading kept was looked up only once the streams were read
-        // again; now nothing is read again.
+        // The reading kept is looked up before the streams are read, so nothing is read again.
         Mockito.verify(sampleStreamTexts, Mockito.times(1)).read(List.of(7L));
 
         withAnUncataloguedRecord();
@@ -3304,7 +3291,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theCallSaysWhatItIsReadingAndChecking() {
-        // Seen in a timed reproduction (2026-12-07): a 100 s call said nothing while it read and checked.
+        // A 100 s call mustn't say nothing while it reads and checks.
         final List<String> said = new CopyOnWriteArrayList<>();
         final ToolCallContext context = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP,
                         "mcp-session-progress", new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
@@ -3319,7 +3306,7 @@ class TestCatalogueEventTypesTool {
     }
 
     // --------------------------------------------------------------------------------
-    // The PEGA chat's records (2026-12-03): three records of each security action, and five health checks, one of
+    // The PEGA sample's records: three records of each security action, and five health checks, one of
     // whose held event is past the JSON parser's cut.
 
     private Map<String, Object> proposePega(final List<Map<String, Object>> proposals,
@@ -3485,8 +3472,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theReviewsFixedOutcomeIsAppliedForTheAgent() {
-        // Decided by the user 2026-12-20; seen in eval case 175: a failed logon's Success, false by the review,
-        // never written as only its moves were applied.
+        // A failed logon's Success, false by the review, would never be written if only its moves were applied.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("fixed-value model", question ->
                 question.system().startsWith("You review")
                         ? "{\"missing\": [{\"path\": \"Outcome/Success\", \"how\": \"a fixed value\", "
@@ -3539,8 +3525,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void eachPlacementToCheckSaysHowItStandsNow() {
-        // Chat 247 (2026-12-20): rows the agent had placed since were still said to be left as Data. Placed by the
-        // agent where the event type now writes its field anywhere (decided by the user 2026-12-20).
+        // Rows the agent has placed since mustn't still be said to be left as Data. Placed by the agent where the
+        // event type now writes its field anywhere.
         final Map<String, Object> checking = new LinkedHashMap<>();
         checking.put("Logon-Failed User/Id", Map.of("placement", "Logon-Failed: F1 -> User/Id", "why", "Doubt",
                 "field", "F1", "required", true));
@@ -3567,7 +3553,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aPlacementToCheckTheCheckRefusesIsHeldBackNotPutToTheUser() {
-        // Chat 247 (2026-12-20): a path the schema hasn't was put to the user, who couldn't have kept it.
+        // A path the schema hasn't mustn't be put to the user, who couldn't keep it.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("refused-check model", question -> {
             if (question.system().startsWith("You place")) {
                 return "{\"level\": \"NoSuchElement/Name\"}";
@@ -3591,8 +3577,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aPlacementToCheckThatAloneFillsARequiredElementIsAppliedAndStillPutToTheUser() {
-        // Chat 247 (2026-12-20): Send's required Source was filled only by a doubted placement; left as Data every
-        // event of the type would be invalid, so the agent placed it anyway, the user told it was left as Data.
+        // Send's required Source filled only by a doubted placement: left as Data every event of the type would be
+        // invalid, so the agent places it anyway, and the user mustn't be told it was left as Data.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("required-check model", question -> {
             if (question.system().startsWith("You place")) {
                 return "{\"object\": \"Object/Id\"}";
@@ -3619,7 +3605,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aPlacementAppliedForTheAgentThatItRemovesIsNotAppliedAgain() {
-        // Eval #6 (2026-12-20): an override sticks. The side call's answer is kept by its question, so unless the
+        // An override sticks. The side call's answer is kept by its question, so unless the
         // removal is remembered the next check would apply the same placement again.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("undo model", question ->
                 question.system().startsWith("You review")
@@ -3643,8 +3629,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theLooksPlacementTheVettingDoubtsIsPutToTheUserNotAppliedAndNotSuggestedAgain() {
-        // Decided by the user 2026-12-20: one doubted is listed above the set's table, applied only if the user keeps
-        // it, and not suggested again once set aside.
+        // One doubted is listed above the set's table, applied only if the user keeps it, and not suggested again
+        // once set aside.
         final ModelSideCalls sideCalls = vettingSideCalls("doubting model", "check", "A level, not a description");
 
         final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
@@ -3673,7 +3659,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theLooksPlacementTheVettingRejectsIsSaidToTheAgentAndNotApplied() {
-        // Decided by the user 2026-12-20: advice to the agent, with the vetting's reason.
+        // Advice to the agent, with the vetting's reason.
         final ModelSideCalls sideCalls = vettingSideCalls("rejecting model", "reject", "Not a description");
 
         final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
@@ -3703,8 +3689,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aSuggestedPlacementBringingAProblemHoldsBackNoOtherOfItsEventType() {
-        // Seen in an eval run (2026-12-19): a problem is put down to a proposal by its TypeId, so one bad suggested
-        // placement held back every suggestion of its event type, the good ones too.
+        // A problem is put down to a proposal by its TypeId, so one bad suggested placement mustn't hold back every
+        // suggestion of its event type, the good ones too.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("same-type model", question ->
                 question.system().startsWith("You place")
                         ? "{\"level\": \"Outcome/Description\", \"src\": \"NoSuchElement/Name\", "
@@ -3728,8 +3714,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void eachHeldBackPlacementSaysItsOwnProblem() {
-        // Seen in eval case 143 (2026-12-20): the problems are put down to the event type, so the team's Type and Id
-        // placements were held back with the Name placement's problem.
+        // The problems are put down to the event type, so the team's Type and Id placements mustn't be held back
+        // with the Name placement's problem.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("own-problem model", question ->
                 question.system().startsWith("You place")
                         ? "{\"level\": \"NoSuchElement/Name\", \"object\": \"NoSuchElement/Id\"}"
@@ -3750,9 +3736,9 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theFocusedLooksPlacementsAreAppliedForTheAgentAndOneBringingAProblemIsHeldNeverTheAgentsOwnProposal() {
-        // Decided by the user 2026-12-19: placements a focused look makes are applied for the agent, which may undo
-        // them. Seen in an eval run (2026-12-19): a problem a suggested change brought was put down to the agent's
-        // add of that type by its TypeId, the add held silently, and the catalogue never had it.
+        // Placements a focused look makes are applied for the agent, which may undo them. A problem a suggested
+        // change brings mustn't be put down to the agent's add of that type by its TypeId, the add held silently,
+        // and the catalogue never have it.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("held-test model", question -> {
             if (!question.system().startsWith("You place")) {
                 return "{}";
@@ -3783,7 +3769,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void aSuggestedPlacementIntoATrueOrFalseElementIsAppliedWithTheValueMapASideCallGives() {
-        // Decided by the user 2026-12-19 (eval case 170: Result -> Outcome/Success applied unmapped wrote nothing).
+        // Result -> Outcome/Success applied unmapped would write nothing.
         final ModelSideCalls sideCalls = new AnsweringSideCalls("value-map-test model", question -> {
             if (question.system().startsWith("You place")) {
                 return "{\"level\": \"Outcome/Success\"}";
@@ -3843,11 +3829,11 @@ class TestCatalogueEventTypesTool {
         out.put("basis", "agent_knowledge");
         out.put("confidence", confidence);
         if (!"high".equals(confidence)) {
-            // A medium or low proposal gives why (decided by the user 2026-12-07).
+            // A medium or low proposal gives why.
             out.put("doubt", "Test: unsure of " + typeId);
         }
-        // What the schema requires of the action element, placed (decided by the user 2026-11-21: a set isn't put to
-        // the user while an event type leaves one empty).
+        // What the schema requires of the action element, placed (a set isn't put to the user while an event type
+        // leaves one empty).
         required(eventDetail, out);
         if (action != null) {
             out.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "equals", action)),
@@ -3919,7 +3905,7 @@ class TestCatalogueEventTypesTool {
         return BuildToolCalls.json(text);
     }
 
-    // As Stroom AI's chat makes a call since 2026-12-16, its tables shown in the chat: made again, with the same id,
+    // As Stroom AI's chat makes a call, its tables shown in the chat: made again, with the same id,
     // each time a form stops it, once the user has answered.
     private Map<String, Object> inChatOnce(final Map<String, Object> arguments, final ChatTableUser user) {
         final String text = user.run(BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,

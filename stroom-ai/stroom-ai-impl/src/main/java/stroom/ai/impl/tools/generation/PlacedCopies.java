@@ -29,12 +29,11 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /// A field written as it is to an element of the event (`EventSource/Device/HostName` from `host`) that a rule also
-/// carries as Data, named after it: the Data a copy of what the element holds. The draft carries each field it
-/// doesn't place as Data, until the agent places it; seen in chat 194, `prefix2` placed at Device/HostName by the
-/// agent's change stayed Data in all 12 rules, and took four more builds to remove entry by entry. So a placement
-/// takes the field's Data copies with it: those of the rules it reaches (a common entry reaches every rule that
-/// doesn't write the element from another field, a rule's entry its own rule), and the common ones for a common
-/// entry.
+/// carries as Data, named after it: the Data a copy of what the element holds. The draft carries each field it doesn't
+/// place as Data, until the agent places it; otherwise a field such as `prefix2` placed at Device/HostName by the
+/// agent's change stays Data in every rule, and takes several more builds to remove entry by entry. So a placement
+/// takes the field's Data copies with it: those of the rules it reaches (a common entry reaches every rule that doesn't
+/// write the element from another field, a rule's entry its own rule), and the common ones for a common entry.
 /// Only plain entries count: the field read as it is, or given in the element's terms (a time format, a lookup, a
 /// dictionary or a default); a transform or a map ([MappingFacts#keepsOriginal(Map)], as the
 /// catalogue's placements decide it) leaves the original worth keeping, and a Data entry given in the same changes is
@@ -53,8 +52,8 @@ final class PlacedCopies {
     private static final String DATA_NAME = "data_name";
     private static final String TYPE_ID = "EventDetail/TypeId";
     private static final String XPATH = "xpath";
-    // The conversions giving the field in the element's terms: they take its Data copy's place as a plain read does;
-    // a transform or a map keeps it ([MappingFacts#keepsOriginal(Map)]; decided by the user 2026-11-27).
+    // The conversions giving the field in the element's terms: they take its Data copy's place as a plain read does; a
+    // transform or a map keeps it ([MappingFacts#keepsOriginal(Map)]).
     private static final Set<String> CONVERSIONS = Set.of("time_format", "lookup", "dictionary", "default");
     private static final Set<String> PLACEMENT_KEYS = Stream.concat(Stream.of(PATH, FIELD), CONVERSIONS.stream())
             .collect(Collectors.toUnmodifiableSet());

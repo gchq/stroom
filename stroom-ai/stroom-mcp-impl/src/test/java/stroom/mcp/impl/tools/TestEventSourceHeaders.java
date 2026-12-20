@@ -58,8 +58,8 @@ class TestEventSourceHeaders {
 
     @Test
     void theUploadersHeaderStroomSetsOnUploadIsSkipped() {
-        // Seen in a Haiku eval (2026-12-12): offered as "Header 'UploadedBy': admin (1 part)" for the Environment
-        // and the Generator. Stroom sets it on upload, spelt as a literal with no StandardHeaderArguments constant.
+        // UploadedBy must not be offered as "Header 'UploadedBy': admin (1 part)" for the Environment and the
+        // Generator. Stroom sets it on upload, spelt as a literal with no StandardHeaderArguments constant.
         final Map<String, String> part = new LinkedHashMap<>();
         part.put(FeedUploads.UPLOADED_BY, "admin");
         part.put("Generator", "logstash");

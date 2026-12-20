@@ -27,7 +27,7 @@ import java.util.Random;
 
 /// A domain controller's Security log, as Windows Event Forwarding sends it (XML events) and as Winlogbeat sends it
 /// (JSON lines with the rendered message), for testing what onboarding Active Directory's events needs of the tools
-/// in general (the work package's E1-E6): many kinds (about 40 event ids), several users in one record (the subject
+/// in general: many kinds (about 40 event ids), several users in one record (the subject
 /// acting, the target acted on), a code whose meaning is a table (logon types, status codes), a change written as
 /// two records tied by a correlation id (5136's value deleted and value added), rendered text whose keys repeat under
 /// headings, and times to seven digits of a second. Noise kinds (4662, 5156) are most of the records, as on a real

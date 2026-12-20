@@ -25,8 +25,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The warning of an input a rule writes twice, as Data and Data or as Data and an element. Seen in chat 182 (rule
-/// update_inboxrule): `event.Parameters`' items written as Data of `EventDetail/Update/After/Object` (the agent's
+/// The warning of an input a rule writes twice, as Data and Data or as Data and an element. E.g. for a rule
+/// update_inboxrule: `event.Parameters`' items written as Data of `EventDetail/Update/After/Object` (the agent's
 /// change) and as Data of `EventDetail/Update` (the draft's, left in as the agent's removal named another path).
 class TestWrittenTwice {
 
@@ -172,8 +172,7 @@ class TestWrittenTwice {
 
     @Test
     void aCommonDataToRemoveIsWarnedOfOnceForEveryRule() {
-        // Seen in a SAP onboarding test (2026-12-11): the same warning once per rule, alike, where the common Data is
-        // the one to remove.
+        // The same warning once per rule, alike, where the common Data is the one to remove.
         final List<Map<String, Object>> rules = new ArrayList<>();
         for (final String name : List.of("send", "receive")) {
             rules.add(rule(name,

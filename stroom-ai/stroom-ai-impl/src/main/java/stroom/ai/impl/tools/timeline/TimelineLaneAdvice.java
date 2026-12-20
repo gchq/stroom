@@ -26,7 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// What the detail view's lanes are recommended to be (decided by the user 2026-11-28). The default lanes (by host)
+/// What the detail view's lanes are recommended to be. The default lanes (by host)
 /// stay the default; where they collapse (one lane, or one lane holding at least [#COLLAPSED_SHARE] of the spans)
 /// and the call names no lanes, the timeline's form asks how to lay them out, its recommendation first: by account
 /// where the person has several accounts (linked ones, or the logon accounts of a source read by person id), else the

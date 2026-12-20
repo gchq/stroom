@@ -1175,8 +1175,9 @@ public class AiDaoImpl implements AiDao {
                     .groupBy(AI_CHAT_MESSAGE.FK_AI_CHAT_ID)
                     .fetch()
                     .forEach(r -> lastMessages.put(r.value1(), r.value2()));
-            // The newest form of each, so the client can tell a chat waiting with another form from one still
-            // waiting with the same (seen: a form following one just answered, between two polls, notified no one).
+            // The newest form of each, so the client can tell a chat waiting with another form from one still waiting
+            // with the same (e.g. a form following one just answered, between two polls, would otherwise notify no
+            // one).
             final Map<Integer, Integer> lastForms = new HashMap<>();
             context.select(AI_CHAT_MESSAGE.FK_AI_CHAT_ID, DSL.max(AI_CHAT_MESSAGE.ID))
                     .from(AI_CHAT_MESSAGE)

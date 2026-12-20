@@ -30,9 +30,8 @@ import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// An index plan drafted again once the translation mapping changed: from the build's latest plan, the user's
-/// choices kept, the fields the new mapping writes added and those it no longer writes removed (decided by the user,
-/// 2026-12-02).
+/// An index plan drafted again once the translation mapping changed: from the build's latest plan, the user's choices
+/// kept, the fields the new mapping writes added and those it no longer writes removed.
 class TestIndexPlanRedraft {
 
     private static final String USER = "EventSource/User/Id";
@@ -123,7 +122,7 @@ class TestIndexPlanRedraft {
 
     @Test
     void aNamespaceGivenWithTheCallReplacesTheLatestPlansAndItsFieldsAreRenamedUnderIt() {
-        // Eval case 142: the user's new custom namespace given as the plan is drafted again.
+        // The user's new custom namespace given as the plan is drafted again.
         final FieldPlan fresh = fresh(PlannedField.of("vendor.login_name", "keyword", USER))
                 .withConvention("ecs", List.of("vendor"));
 

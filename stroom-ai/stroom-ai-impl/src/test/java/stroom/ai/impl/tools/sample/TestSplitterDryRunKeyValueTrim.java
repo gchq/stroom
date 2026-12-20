@@ -32,10 +32,10 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Decided by the user on 2026-12-08: the key_value dry run reads what Stroom's Data Splitter reads running the
-/// converter the tools write. Data Splitter trims every data element's name and value (`DS3Parser.normaliseBuffer`:
-/// characters up to the space off both ends), so white space round the separator (`Logon Type   = 3`), or inside a
-/// value's quotes, is not part of the key or the value it writes; the dry run read them untrimmed.
+/// The key_value dry run reads what Stroom's Data Splitter reads running the converter the tools write. Data Splitter
+/// trims every data element's name and value (`DS3Parser.normaliseBuffer`: characters up to the space off both ends),
+/// so white space round the separator (`Logon Type = 3`), or inside a value's quotes, is not part of the key or the
+/// value it writes, and the dry run trims them too.
 class TestSplitterDryRunKeyValueTrim {
 
     private static final DataSplitterSchema SCHEMA = DataSplitterSchemas.held();
@@ -63,8 +63,8 @@ class TestSplitterDryRunKeyValueTrim {
                 Arguments.of("a spaced delimiter, single-quoted values",
                         kv(", ", "=", "\"").toBuilder().words(true).singleQuotes(true).build(),
                         "msg=' op=login res=success ', user=' bob smith ', Logon Type   = 3\n"),
-                // White space round the separator before a quote, and after a line's first key or words (decided by
-                // the user 2026-12-08: read, where the converter left them unmatched).
+                // White space round the separator before a quote, and after a line's first key or words: read, not left
+                // unmatched by the converter.
                 Arguments.of("a spaced delimiter, white space before quotes", SPACED,
                         "user=alice, msg = 'said hi', note =  \"a, b\", x=1\n"),
                 Arguments.of("a spaced delimiter, white space round a first key's separator", SPACED,
@@ -102,7 +102,7 @@ class TestSplitterDryRunKeyValueTrim {
                 Arguments.of("user=alice, msg = 'said hi'", fields("user", "alice", "msg", "said hi")),
                 Arguments.of("msg = ' op=login res=success ', x=1",
                         fields("op", "login res=success", "x", "1")),
-                // A line's first key holds spaces as later keys do (decided by the user 2026-12-13).
+                // A line's first key holds spaces as later keys do.
                 Arguments.of("Device IP Address = 10.0.0.1, user=alice",
                         fields("Device IP Address", "10.0.0.1", "user", "alice")),
                 Arguments.of("Name    = x", fields("Name", "x")),
@@ -138,9 +138,9 @@ class TestSplitterDryRunKeyValueTrim {
         assertThat(stroom.errors()).hasSameSizeAs(before.errors());
     }
 
-    // Decided by the user 2026-12-08: a single-quoted value of pairs is read with the record's own regexes, words
-    // and a trailing delimiter too, so Stroom reads what the dry run reads (before, the converter's group held the
-    // pair regex alone: `x y=1` was content it couldn't match).
+    // A single-quoted value of pairs is read with the record's own regexes, words and a trailing delimiter too, so
+    // Stroom reads what the dry run reads (with the pair regex alone in the converter's group, `x y=1` would be content
+    // it couldn't match).
     static Stream<Arguments> aSingleQuotedValueOfPairsIsReadAsTheRecordIs() {
         final SplitterSpec semicolon = SplitterSpec.builder("key_value").delimiter("; ").pairSeparator("=")
                 .quote("\"").words(true).singleQuotes(true).build();
@@ -248,9 +248,8 @@ class TestSplitterDryRunKeyValueTrim {
         assertThat(stroom.records()).hasSize(4).isEqualTo(SplitterDryRun.dryRun(SPACED, text).records());
     }
 
-    // Decided by the user 2026-12-08: a key of white space alone is no name once trimmed, so Stroom writes the data
-    // element unnamed, kept by its place among the record's data elements (PositionalColumns), as the dry run now
-    // keeps it.
+    // A key of white space alone is no name once trimmed, so Stroom writes the data element unnamed, kept by its place
+    // among the record's data elements (PositionalColumns), as the dry run keeps it.
     static Stream<Arguments> aWhiteSpaceKeyIsKeptByItsPlace() {
         final SplitterSpec bar = kv("|", "=", "\"").toBuilder().singleQuotes(true).build();
         return Stream.of(

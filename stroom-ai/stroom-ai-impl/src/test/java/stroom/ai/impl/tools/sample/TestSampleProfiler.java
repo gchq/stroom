@@ -35,8 +35,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestSampleProfiler {
 
-    // A big single-document stream read only to its head (seen in production: a 54 MB <tweets> stream, read to 1 MB,
-    // was profiled as CSV with no records, and the plan then asked for an XMLFragmentParser).
+    // A big single-document stream read only to its head (e.g. a 54 MB <tweets> stream read to 1 MB mustn't be
+    // profiled as CSV with no records, nor the plan then ask for an XMLFragmentParser).
     static final String TWEETS_HEAD = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tweets>"
                                       + IntStream.range(0, 30).mapToObj(n -> "<tweet><data name=\"id\" value=\"" + n
                                                                              + "\" /><data name=\"text\" value=\"t "
@@ -46,8 +46,8 @@ class TestSampleProfiler {
                                                                              + "</tweet>")
                                               .collect(Collectors.joining())
                                       + "<tweet><data name=\"id\" value=\"30\" /><data na";
-    // Lines of the eval-1201 kv-bodies sample, their syslog headers taken off: auditd's, two msg keys, the second
-    // single-quoted pairs; FortiGate's, quoted values holding spaces.
+    // Lines of a kv-bodies sample, their syslog headers taken off: auditd's, two msg keys, the second single-quoted
+    // pairs; FortiGate's, quoted values holding spaces.
     private static final String AUDITD = "node=lnx02 type=USER_AUTH msg=audit(1795161611.755:32471): pid=56850 uid=0 "
                                          + "auid=4294967295 ses=4294967295 subj=system_u:system_r:sshd_t:s0-s0:c0"
                                          + ".c1023 msg='op=PAM:authentication grantors=pam_unix acct=\"hana.ito\" "
@@ -70,8 +70,8 @@ class TestSampleProfiler {
     @Test
     @Timeout(10)
     void aLongRunOfWordCharactersIsReadForPairsInLinearTime() {
-        // Seen in testing: a key pattern scanned a long run with no '=' after it from every position in it, so a
-        // 250,000-character URL took about seven minutes to profile, and a 100,000-character value about three.
+        // A key pattern scanning a long run with no '=' after it from every position in it would take about seven
+        // minutes to profile a 250,000-character URL, and about three for a 100,000-character value.
         final String run = "0123456789abcdef".repeat(15_625);
 
         assertThat(SampleProfiler.keyValues("2026-09-28T10:05:00,bob,https://api.example.com/x" + run)).isEmpty();
@@ -79,7 +79,7 @@ class TestSampleProfiler {
                                           + run + "\n", SampleProfiler.MAX_RECORDS).get("format"))
                 .isEqualTo(SampleProfiler.DELIMITED);
         // A key starts at its run's start, dotted or dashed. `--flag=on` is an option, no pair to the pair scanner
-        // (lane 2b, 2026-12-02: a key starts with a letter or _), as before to the profile's own regex.
+        // (a key starts with a letter or _), as to the profile's own regex.
         assertThat(SampleProfiler.keyValues("a.b-c=1 x=\"y z\" --flag=on url=" + run))
                 .containsEntry("a.b-c", "1").containsEntry("x", "y z").doesNotContainKey("flag")
                 .containsEntry("url", run);
@@ -87,9 +87,9 @@ class TestSampleProfiler {
 
     @Test
     void aLinesPairsAreTheOnesThePairScannerReadsThatTheDataSplitterWrites() {
-        // Lane 2b (2026-12-02): the profile's own key=value regex read the second msg as "'op=PAM:authentication" and
-        // res as "success'", and kept a key's last value; the Data Splitter writes the first, and the single-quoted
-        // value's pairs in its place.
+        // A key=value regex of the profile's own would read the second msg as "'op=PAM:authentication" and res as
+        // "success'", and keep a key's last value; the Data Splitter writes the first, and the single-quoted value's
+        // pairs in its place.
         final Map<String, Object> pairs = SampleProfiler.keyValues(AUDITD);
 
         assertThat(pairs).containsEntry("msg", "audit(1795161611.755:32471):")
@@ -109,7 +109,7 @@ class TestSampleProfiler {
 
     @Test
     void aQuotedValuesPaddingIsTrimmedAsTheDryRunAndStroomTrimIt() {
-        // Decided by the user 2026-12-08: Data Splitter trims a value, quoted or not; the profile kept the padding.
+        // Data Splitter trims a value, quoted or not, so the profile mustn't keep the padding.
         final String line = "user=alice msg=\"  padded  \" action=login";
         final String text = line + "\n" + line + "\n";
         final SplitterSpec spec = SplitterDryRun.inferSpec(text).spec();
@@ -162,7 +162,7 @@ class TestSampleProfiler {
 
     @Test
     void placeholdersAndEmptyValuesArentCountedAsFilled() {
-        // Seen: '-' counted as filled, so a required element read from a field of dashes looked always filled.
+        // '-' isn't counted as filled, or a required element read from a field of dashes would look always filled.
         final List<Map<String, Object>> fields = SampleProfiler.inventory(List.of(
                 Map.of("dst", "10.0.0.1", "zone", "-", "note", ""),
                 Map.of("dst", "-", "zone", "N/A", "note", "x"),
@@ -194,7 +194,7 @@ class TestSampleProfiler {
 
     @Test
     void xmlHeldInTextIsTypedAndNoted() {
-        // Seen in testing: a syslog message's XML read with a regex per element in the Data Splitter.
+        // Otherwise a syslog message's XML gets read with a regex per element in the Data Splitter.
         assertThat(SampleProfiler.valueType("<Event><User>alice</User></Event>")).isEqualTo("embedded xml");
         assertThat(SampleProfiler.valueType("EventLog: <Event><User>alice</User></Event>"))
                 .isEqualTo("embedded xml after prefix");
@@ -245,8 +245,8 @@ class TestSampleProfiler {
 
     @Test
     void aJsonArrayReadOnlyInPartIsStillAJsonArray() {
-        // Seen: a 755 KB one-line array read to 20,000 characters profiled as key=value (its records' body field),
-        // and create_pipeline refused the JSON parser the stream needed.
+        // A 755 KB one-line array read to 20,000 characters mustn't be profiled as key=value (its records' body
+        // field), or create_pipeline refuses the JSON parser the stream needs.
         final List<Object> records = new ArrayList<>();
         for (int i = 0; i < 400; i++) {
             records.add(SampleProfiler.map("timestamp", String.format("2026-10-02T09:00:%02dZ", i % 60),
@@ -270,8 +270,8 @@ class TestSampleProfiler {
 
     @Test
     void textThatDoesNotParseIsNamedAmongSeveral() {
-        // Seen in user testing (2026-11-30): catalogue_event_types refused "This starts as JSON but isn't valid
-        // JSON" over several streams' parts, naming none of them.
+        // catalogue_event_types refusing "This starts as JSON but isn't valid JSON" over several streams' parts
+        // must name them.
         final Map<String, String> texts = new LinkedHashMap<>();
         texts.put("stream 7", "{\"a\": \"1\"}\n{\"a\": \"2\"}\n");
         texts.put("stream 8 part 2", "{\"a\": \"1\" \"b\": 2}\n");
@@ -284,8 +284,8 @@ class TestSampleProfiler {
 
     @Test
     void textThatStartsAsJsonAndDoesNotParseIsSaidSo() {
-        // Seen: a FortiOS JSON file retyped by the agent with \+ in it, profiled as key=value from its records'
-        // body.
+        // A FortiOS JSON file retyped by the agent with \+ in it mustn't be profiled as key=value from its
+        // records' body.
         final String retyped = "[{\"host\": \"gs-fw01\", \"body\": \"eventtime=1 tz=\\\"\\+1000\\\" srcip=10.0.0.1\"}]";
 
         assertThatThrownBy(() -> SampleProfiler.profile(retyped))
@@ -315,8 +315,8 @@ class TestSampleProfiler {
 
     @Test
     void xml11IsReadAsXml11WhetherCutShortOrFragments() {
-        // Found testing awkward values (2026-11-18): the declaration was taken off before reading, so XML 1.1 (as
-        // Stroom writes it: a form feed as &#xc;) was read as XML 1.0, in which it isn't allowed.
+        // The declaration isn't taken off before reading, or XML 1.1 (as Stroom writes it: a form feed as &#xc;)
+        // would be read as XML 1.0, in which it isn't allowed.
         final XmlTree.Pull cut = SampleProfiler.cutDocument("<?xml version=\"1.1\"?><r><a>page&#xc;one</a>"
                                                             + "<a>two</a><a>thr");
         assertThat(cut).isNotNull();
@@ -329,8 +329,8 @@ class TestSampleProfiler {
 
     @Test
     void jsonLinesWithDamagedLinesAreStillJsonLinesAndTheDamageIsSaid() {
-        // Seen on the local Stroom: a line cut short stopped the JSONParser (fatal), losing every record after it;
-        // and one damaged line made the profile call the file delimited, so the JSON template was refused.
+        // A line cut short stops the JSONParser (fatal), losing every record after it; and one damaged line mustn't
+        // make the profile call the file delimited, or the JSON template is refused.
         final String text = good(1, 6) + "{\"time\":\"2026-10-11T08:00:06Z\",\"user\":\"cut\n" + good(7, 10);
 
         final Map<String, Object> info = SampleProfiler.profile(text);
@@ -374,9 +374,9 @@ class TestSampleProfiler {
 
     @Test
     void aKeyValueLineTheInferredSplitWouldntParseIsSaidEarly() {
-        // Lane 2b (2026-12-02): a line holding pairs and a bracketed spaced pair (`[Remote ip = 10.1.2.3]`) matches
-        // nothing in the inferred split, which build_data_splitter's dry run refuses to save; the profile's check
-        // passed it, as it holds a key=. Said with the line, before any converter is built.
+        // A line holding pairs and a bracketed spaced pair (`[Remote ip = 10.1.2.3]`) matches nothing in the inferred
+        // split, which build_data_splitter's dry run refuses to save; the profile's check passed it, as it holds a
+        // key=. Said with the line, before any converter is built.
         final String kv = IntStream.range(0, 4).mapToObj(i -> "src=10.0.0." + i + " user=u" + i + " action=login\n")
                                   .collect(Collectors.joining())
                           + "src=10.0.0.9 user=jo [Remote ip = 10.1.2.3] action=login\n### garbage ###\n";
@@ -425,9 +425,8 @@ class TestSampleProfiler {
                 .doesNotContainKey("header_directive");
     }
 
-    // Seen in eval case 138: log4j's XMLLayout writes <log4j:event> fragments and never declares log4j: (the
-    // reader's wrapper does), so the profile said "Starts with < but is not well-formed XML" and read them as
-    // key=value text.
+    // log4j's XMLLayout writes <log4j:event> fragments and never declares log4j: (the reader's wrapper does), so the
+    // profile mustn't say "Starts with < but is not well-formed XML" and read them as key=value text.
     @Test
     void fragmentsUsingAPrefixTheyNeverDeclareAreProfiledAsFragmentsWithAWrapperDeclaringIt() {
         final String fragments = """
@@ -445,7 +444,7 @@ class TestSampleProfiler {
                 .containsEntry("namespace", XmlFragmentWrap.UNDECLARED_NAMESPACE + "log4j")
                 .containsEntry(SampleProfiler.UNDECLARED_PREFIXES,
                         Map.of("log4j", XmlFragmentWrap.UNDECLARED_NAMESPACE + "log4j"));
-        // Named as the draft and the checks name them (2026-12-01: one flattener): the record's attribute, its paths.
+        // Named as the draft and the checks name them (one flattener): the record's attribute, its paths.
         assertThat(fields(result)).containsKeys("@logger", "message", "properties/data/@value")
                 .doesNotContainKey("properties/data");
         final Map<?, ?> converter = (Map<?, ?>) result.get("text_converter");
@@ -534,7 +533,7 @@ class TestSampleProfiler {
 
     @Test
     void epochSecondsWithAFractionAreATimeWhateverTheSource() {
-        // Seen with a Bluecoat log: 1791712800.123 was a plain decimal, so the time was mapped by hand without its
+        // E.g. a Bluecoat log's 1791712800.123 read as a plain decimal would have its time mapped by hand without its
         // milliseconds. Text (a W3C column) or a JSON number alike.
         final Map<String, Object> profile = SampleProfiler.profile("{\"ts\": 1791712800.123, \"n\": 42}\n"
                                                                    + "{\"ts\": 1791712801, \"n\": 7}\n");
@@ -567,7 +566,7 @@ class TestSampleProfiler {
 
     @Test
     void aHeaderOfNamesOverTextColumnsIsAHeader() {
-        // Seen: user,name,department,site over people's names, read as a record, its columns col1 ...
+        // user,name,department,site over people's names is a header, not a record with columns col1 ...
         assertThat(SampleProfiler.profile("user,name,department,site\nalice,Alice Anderson,Operations,HQ\n"
                                           + "bob,Bob Brown,Finance,HQ\n").get("columns"))
                 .isEqualTo(List.of("user", "name", "department", "site"));
@@ -590,7 +589,7 @@ class TestSampleProfiler {
 
     @Test
     void oneObjectWrappingTheRecordsIsReadByItsArray() {
-        // Seen: a CloudTrail file refused as "starts as JSON but isn't valid JSON", read a line at a time.
+        // A CloudTrail file read a line at a time would be refused as "starts as JSON but isn't valid JSON".
         final String trail = "{\"Records\": [{\"eventName\": \"ConsoleLogin\", \"eventTime\": "
                              + "\"2026-10-01T10:00:00Z\"}, {\"eventName\": \"GetObject\", \"eventTime\": "
                              + "\"2026-10-01T10:01:00Z\"}]}";
@@ -607,9 +606,8 @@ class TestSampleProfiler {
 
     @Test
     void jsonLinesWhoseRecordsHoldAnArrayOfObjectsAreReadAsLines() {
-        // Seen (2026-12-01 probe J6): each line's record held its targets as an array of objects, and the lines were
-        // read as one object wrapping its records, the first line's array items the records: their time, id and
-        // action lost.
+        // Each line's record holds its targets as an array of objects; the lines mustn't be read as one object
+        // wrapping its records, the first line's array items the records, which loses their time, id and action.
         final String lines = IntStream.range(0, 3)
                 .mapToObj(n -> "{\"id\": \"" + n + "\", \"time\": \"2026-10-01T10:00:0" + n + "Z\", \"action\": "
                                + "\"login\", \"targets\": [{\"user\": \"a" + n + "\", \"ip\": \"10.1.0." + n + "\"}, "
@@ -649,7 +647,7 @@ class TestSampleProfiler {
 
     @Test
     void aSeparatorTheSnifferDoesNotTryIsFound() {
-        // Seen unknown text: '... ~ alice ~ LOGIN ~ OK ~ ...'.
+        // Otherwise unknown text: '... ~ alice ~ LOGIN ~ OK ~ ...'.
         final String text = "2026-10-01T10:00:00Z ~ alice ~ LOGIN ~ OK ~ ws01\n"
                             + "2026-10-01T10:05:00Z ~ bob ~ LOGOUT ~ OK ~ ws02\n";
 
@@ -697,8 +695,8 @@ class TestSampleProfiler {
 
     @Test
     void jsonLinesWhoseValuesHoldLineSeparatorsAreNotMalformed() {
-        // Seen in chat 176: "59 of the 938 lines read aren't JSON (Unterminated string)", the lines split at a
-        // \u2028 inside a value, where Stroom splits only at \n.
+        // Lines split at a \u2028 inside a value, where Stroom splits only at \n, would give "59 of the 938 lines
+        // read aren't JSON (Unterminated string)".
         final String sample = "{\"a\": \"x\u2028y\", \"b\": 1}\n{\"a\": \"p\u2029q\u0085r\", \"b\": 2}\n"
                               + "{\"a\": \"z\", \"b\": 3}\n";
 
@@ -726,14 +724,14 @@ class TestSampleProfiler {
     }
 
     // --------------------------------------------------------------------------------
-    // A newline-free JSON array cut by the read limit (OpenWebUI audit log, user testing 2026-11-19).
+    // A newline-free JSON array cut by the read limit (an OpenWebUI audit log).
     // --------------------------------------------------------------------------------
 
     @Test
     void aOneLineJsonArrayCutInsideAnEscapeIsSaidToBeCutNotInvalid() {
-        // Seen in user testing: an OpenWebUI audit stream's part, one JSON array of filebeat events on one line, read
-        // to 100,000 characters, cut inside a \\uXXXX escape, and refused as "This starts as JSON but isn't valid
-        // JSON: Invalid \\uXXXX escape at character 99996": the JSON was only cut short by the read.
+        // An OpenWebUI audit stream's part, one JSON array of filebeat events on one line, read to 100,000
+        // characters, cut inside a \\uXXXX escape, mustn't be refused as "This starts as JSON but isn't valid JSON:
+        // Invalid \\uXXXX escape at character 99996": the JSON was only cut short by the read.
         final String part = OpenWebUiParts.part(150_000, OpenWebUiParts.ESCAPE_AT);
         final String cut = part.substring(0, OpenWebUiParts.PART_READ);
         assertThat(cut).endsWith("\\u00e");
@@ -792,7 +790,7 @@ class TestSampleProfiler {
 
     @Test
     void noLinesAreNotCef() {
-        // Seen in testing (2026-12-03): no whole line met every line format's share of none, CEF first.
+        // No lines at all would meet every line format's share of none, CEF first.
         assertThat(SampleProfiler.profile("").get("format")).isNotEqualTo(SampleProfiler.CEF_FORMAT);
         assertThat(SampleProfiler.profile("\n\n").get("format")).isNotEqualTo(SampleProfiler.CEF_FORMAT);
     }

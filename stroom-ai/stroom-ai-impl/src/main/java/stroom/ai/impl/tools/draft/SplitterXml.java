@@ -41,8 +41,8 @@ public final class SplitterXml {
     public static final String DS_HEAD = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n"
             + "<dataSplitter xmlns=\"data-splitter:3\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n"
             + "              xsi:schemaLocation=\"data-splitter:3 file://data-splitter-v3.0.xsd\" version=\"3.0\">\n"
-            // A byte order mark before the first record, taken first: Stroom doesn't strip it, and it became part
-            // of the first key (seen in eval case 51: '\uFEFFtime', so the first event had no time).
+            // A byte order mark before the first record, taken first: Stroom doesn't strip it, and it would become part
+            // of the first key (e.g. '\uFEFFtime', so the first event would have no time).
             + "  <regex pattern=\"^\\uFEFF\" maxMatch=\"1\" />\n";
     /// The end of every Data Splitter written.
     public static final String DS_TAIL = "</dataSplitter>\n";
@@ -50,15 +50,15 @@ public final class SplitterXml {
     /// `unknown text`), as the tools offer them.
     public static final Map<String, Map<String, Object>> EXAMPLES = examples();
 
-    /// What the Data Splitter schema (data-splitter-v3.0.xsd, `IdSimpleType`) allows as an element's id. Seen: an
-    /// id with an underscore (`blank_line`) made Stroom refuse every converter built, and no record was stepped,
+    /// What the Data Splitter schema (data-splitter-v3.0.xsd, `IdSimpleType`) allows as an element's id. An
+    /// id with an underscore (`blank_line`) makes Stroom refuse every converter built, and no record is stepped,
     /// though Stroom's parser alone (which [stroom.ai.impl.tools.sample.StroomSplitterRun] runs, without the
     /// schema) read them.
     public static final Pattern ID_PATTERN = Pattern.compile("[a-z][a-zA-Z0-9]*");
     /// A blank line at the place the records' split would read the next: white space and its new line, or white
     /// space to the end. The `^` is outside the alternatives, so Java anchors the search: a line that isn't blank
     /// fails at its first character. With `^` in each alternative, every record's check scanned the whole read
-    /// buffer (seen: with a 3,010,000-character buffer, a 211 MB stream ran over 745 seconds, against 241 with
+    /// buffer (e.g. with a 3,010,000-character buffer, a 211 MB stream ran over 745 seconds, against 241 with
     /// 210,000).
     public static final String BLANK_LINE = "^(?:[^\\S\\n]*\\n|[^\\S\\n]+$)";
     /// The catch_all regex over a record: all of it, without the new line at its end; never the new line alone
@@ -108,7 +108,7 @@ public final class SplitterXml {
     /// The Data Splitter build_data_splitter gives Stroom: [#generateSplitter]'s, with an `id` on each of its parts
     /// (`header`, `record`, `fields`, `blankLine`, `body`, `unparsed`), which Stroom's errors name, so an error in
     /// processing says which part of the spec failed; and blank lines passed over, which Stroom otherwise writes as
-    /// records of empty fields, with no error (seen in Stroom: `a,b` then a blank line gave a record `a=""`).
+    /// records of empty fields, with no error (`a,b` then a blank line gives a record `a=""`).
     ///
     /// @param spec The spec.
     /// @return The converter's XML.
@@ -342,8 +342,9 @@ public final class SplitterXml {
     /// The read buffer a Data Splitter needs for records as long as the longest seen. Stroom reads a Data Splitter's
     /// input through a buffer of `bufferSize` characters (20,000 by default), refilled only once less than half of
     /// it is unread, so only a record up to half of it is sure to fit; a longer one may match nothing, so be lost.
-    /// Seen in testing: CSV lines of about 20,000 characters dropped, and a 751,000-character one with a buffer of
-    /// 1,000,000. A sample need not hold the feed's longest record, so the size allows four times the longest seen.
+    /// Lines longer than the buffer allows are dropped (e.g. CSV lines of about 20,000 characters, or a
+    /// 751,000-character one with a buffer of 1,000,000). A sample need not hold the feed's longest record, so the size
+    /// allows four times the longest seen.
     ///
     /// @param longestRecord The length of the longest record seen, in characters.
     /// @return The `bufferSize` to write, or empty when Stroom's default leaves enough room (twice the longest).
@@ -404,8 +405,8 @@ public final class SplitterXml {
 
     // A value as an attribute's text, with Data Splitter's own escapes for new lines and tabs.
     // An attribute's value. The characters XML 1.1 reads as line ends (\r, \u0085, \u2028), and \u2029 with them,
-    // as character references: written as they are, the parser reading the converter turns them into spaces (seen:
-    // a record key inferred from lines holding them, which Stroom's copy of the regex no longer matched).
+    // as character references: written as they are, the parser reading the converter turns them into spaces (e.g.
+    // a record key inferred from lines holding them, which Stroom's copy of the regex would no longer match).
     private static String attr(final String text) {
         return text.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
                 .replace("\n", "\\n").replace("\t", "\\t").replace("\r", "&#xD;").replace("\u0085", "&#x85;")
@@ -458,8 +459,8 @@ public final class SplitterXml {
             }
             case "key_value" -> {
                 // One regex, matched again and again along the text: a pair each time, a quoted value without its
-                // quotes. Seen: a split on '=' writing $2, which a split doesn't have ("Group number 2 not found"),
-                // so every key=value source failed in Stroom while the dry run, parsing on its own, said it was
+                // quotes. A split on '=' writing $2, which a split doesn't have ("Group number 2 not found"),
+                // would fail every key=value source in Stroom while the dry run, parsing on its own, said it was
                 // fine.
                 if (spec.spacedValues()) {
                     return spacedPairsXml(spec, indent);
@@ -489,8 +490,8 @@ public final class SplitterXml {
         final StringBuilder out = new StringBuilder();
         if (spec.singleQuotes()) {
             final List<String> quoted = SplitterDryRun.singleQuotedPatterns(spec);
-            // The value of pairs read as the record is, words and a trailing delimiter too (decided by the user
-            // 2026-12-08; the pair regex alone left `x y=1` unmatched, which the dry run read).
+            // The value of pairs read as the record is, words and a trailing delimiter too (the pair regex alone leaves
+            // `x y=1` unmatched, which the dry run reads).
             out.append(indent).append("<regex pattern=\"").append(attr("^" + quoted.getFirst())).append("\">\n")
                     .append(indent).append("  <group value=\"$2\">\n")
                     .append(pairsXml(spec, indent + "    "))

@@ -98,8 +98,8 @@ class TestEventsFreshness {
 
     @Test
     void aSaveThatChangesNoCodeLeavesTheEventsCurrent() {
-        // Asked for by the coordinator (2026-12-01): an XSLT's description (its version history, a source notes
-        // link) or its version history comment written after processing is no change of the code it runs.
+        // An XSLT's description (its version history, a source notes link) or its version history comment written after
+        // processing is no change of the code it runs.
         eventsPipeline(1_000L, 2_000L, 1_500L, 0L);
         // Dated when processed (create_processor_filter, reprocess_streams): the code as it is, first seen now.
         assertThat(freshness.recordCodeChange("ev").atMs()).isEqualTo(2_000L);
@@ -124,9 +124,9 @@ class TestEventsFreshness {
 
     @Test
     void readingOnlyOldEventsLeavesTheBuildRecordAsItIs() {
-        // Seen in lane 9's review: build_status and check_events wrote code_since into the build record whenever
-        // they first saw new code. Code that made no Events read is recorded only by the processing calls
-        // (create_processor_filter, reprocess_streams).
+        // build_status and check_events must not write code_since into the build record whenever they first see new
+        // code. Code that made no Events read is recorded only by the processing calls (create_processor_filter,
+        // reprocess_streams).
         eventsPipeline(1_000L, 2_000L, 1_500L, 0L);
         events(42L, 8L, "ev", 1_000L);
         final String before = recordText();
@@ -254,8 +254,8 @@ class TestEventsFreshness {
 
     @Test
     void aCommentWhitespaceOrDeclarationOnlyChangeOfTheTranslationLeavesTheEventsCurrent() {
-        // Seen (Azure onboarding): a comment added to the XSLT after processing made its Events old, and check_events
-        // refused them until they were made again.
+        // A comment added to the XSLT after processing must not make its Events old, or check_events refuses them until
+        // they are made again.
         translatedAt2500(CODE);
 
         saveXslt("<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n" + CODE
@@ -288,7 +288,7 @@ class TestEventsFreshness {
 
     @Test
     void anOutputSettingOfTheWriterLeavesTheEventsCurrentButAParsingSettingMakesThemOld() {
-        // Seen (Azure onboarding): any pipeline setting (e.g. a stream appender's roll size) made its Events old.
+        // A pipeline setting (e.g. a stream appender's roll size) must not make its Events old.
         freshness.setPropertyTypes(propertyTypes(Map.of(
                 "DSParser", PipelineElementType.Category.PARSER,
                 "XSLTFilter", PipelineElementType.Category.FILTER,
@@ -349,8 +349,8 @@ class TestEventsFreshness {
 
     @Test
     void eventsMadeSinceTheLatestSaveNoteTheCodeSoAnIdenticalResaveLeavesThemCurrent() {
-        // Seen (Azure onboarding): Events made without create_processor_filter or reprocess_streams recording the
-        // code (e.g. a filter enabled in Stroom) were dated by the latest save, so an identical re-save made them old.
+        // Events made without create_processor_filter or reprocess_streams recording the code (e.g. a filter enabled in
+        // Stroom) must not be dated by the latest save, or an identical re-save makes them old.
         eventsPipeline(1_000L, 2_000L, 1_500L, 0L);
         events(41L, 7L, "ev", 2_500L);
         assertThat(world.records().entry("acme-v1", "ev")).doesNotContainKey(EventsFreshness.CODE_SINCE);

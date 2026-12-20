@@ -27,8 +27,8 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// How a build's feeds differ, from their surveys ([FeedShapeComparison]): decided by the user (2026-11-25), their
-/// shapes a union with the differences shown; nothing merges silently.
+/// How a build's feeds differ, from their surveys ([FeedShapeComparison]): their shapes a union with the differences
+/// shown; nothing merges silently.
 class TestFeedShapeComparison {
 
     @Test
@@ -111,7 +111,7 @@ class TestFeedShapeComparison {
 
     @Test
     void surveysKeyedByKindGiveTheirFieldsFromTheirFieldBlocks() {
-        // Since 2026-12-15 a kind's key no longer lists its fields: the survey's field blocks do.
+        // A kind's key doesn't list its fields: the survey's field blocks do.
         final Map<String, Map<String, Object>> states = new LinkedHashMap<>();
         final Map<String, Object> a = state("json lines", Map.of("action=login", List.of("{}")));
         a.put(SurveyDoc.FIELD_BLOCKS, List.of(List.of("action", "time", "user")));

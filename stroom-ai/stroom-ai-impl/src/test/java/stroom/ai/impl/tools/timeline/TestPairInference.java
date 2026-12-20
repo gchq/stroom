@@ -206,8 +206,8 @@ class TestPairInference {
 
     @Test
     void aKeyOtherPeopleShareIsNoKeyButOneThatSeparatesThemIs() {
-        // Seen in chat 205: two types alternating by a client IP every user of the index came from, so by
-        // coincidence; beside it here, a session id of the person's own.
+        // Two types alternating by a client IP every user of the index came from, so by coincidence; beside it here, a
+        // session id of the person's own.
         for (int key = 1; key <= 6; key++) {
             final long t = key * 100 * MINUTE;
             for (final long at : new long[]{t, t + 20 * MINUTE}) {

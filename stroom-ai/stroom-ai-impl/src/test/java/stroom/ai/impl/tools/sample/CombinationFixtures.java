@@ -21,7 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// Records of an aggregated feed whose source is told only by two fields together (decided 2026-11-17): the
+/// Records of an aggregated feed whose source is told only by two fields together: the
 /// wrapper's `system` (Teams, Skype for Business) and, inside the escaped JSON its `event` holds, `logger_name`
 /// (System, Application). Each record's `event` has keys of its own by the pair, two kinds of event each, so the
 /// shapes differ by the pair; variants make the same-shape, kind-like and single-field cases.

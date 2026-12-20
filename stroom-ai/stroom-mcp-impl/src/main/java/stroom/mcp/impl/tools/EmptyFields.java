@@ -28,9 +28,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// The planned fields of an indexing pipeline that no document it wrote, as stepped, held a value for: seen in an
-/// eval, step_sample of an indexing pipeline said "clean" while every document left each Data field empty (their
-/// sources read Data where the Events didn't hold it), found only when the index template was checked later.
+/// The planned fields of an indexing pipeline that no document it wrote, as stepped, held a value for: otherwise
+/// step_sample of an indexing pipeline can say "clean" while every document leaves each Data field empty (their
+/// sources read Data where the Events don't hold it), found only when the index template is checked later.
 final class EmptyFields {
 
     private final List<PlannedField> fields;

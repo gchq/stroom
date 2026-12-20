@@ -43,7 +43,7 @@ class TestUntrustedChatContent {
 
     @Test
     void resultsAreReadAFewAtATimeUntilOneCounts() {
-        // A chat's results can be too many to hold at once (2026-12-09).
+        // A chat's results can be too many to hold at once.
         for (int i = 0; i < 45; i++) {
             addCallAndResult("call-" + i, "get_current_time");
         }

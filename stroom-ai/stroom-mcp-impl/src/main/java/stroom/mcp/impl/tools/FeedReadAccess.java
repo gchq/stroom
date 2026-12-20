@@ -43,11 +43,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
-/// Who may read each feed's data, as Stroom's document permissions on the feeds give it: the users and groups with
-/// View (or more) on each feed. Compared before a build of several feeds makes its index (decided by the user,
-/// 2026-11-25): one shared Elastic index gives everyone who can use it every feed's events, so where the feeds'
-/// readers differ one index per feed is proposed. Only a user who may see a feed's permissions (its owner, or one
-/// with Manage Users) reads them; for others the feed's readers aren't known, and the feeds are taken to differ.
+/// Who may read each feed's data, as Stroom's document permissions on the feeds give it: the users and groups with View
+/// (or more) on each feed. Compared before a build of several feeds makes its index: one shared Elastic index gives
+/// everyone who can use it every feed's events, so where the feeds' readers differ one index per feed is proposed. Only
+/// a user who may see a feed's permissions (its owner, or one with Manage Users) reads them; for others the feed's
+/// readers aren't known, and the feeds are taken to differ.
 class FeedReadAccess {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FeedReadAccess.class);

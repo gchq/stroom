@@ -30,13 +30,13 @@ import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
-/// A silenced sensor in `compare_activity` (decided by the user 2026-11-27): the share of the person's active days on
-/// which each of their usual sources reports them, a daily feature ([#FEATURE]) scored as any other, so a drop while
-/// the source still reports for others is a finding. A day counts for a source where the person was active in
-/// another source and the source held data that day (a day it holds none, for anyone, is an outage, not scored, as
-/// any feature's); its value is 1 where the source has the person's events, else 0, so a window's mean is the share.
-/// A source is usual for the person where it reported them on at least [#USUAL_SHARE] of their active days in the
-/// baseline (at least [#MIN_ACTIVE_DAYS] of them). With one source there is nothing to be active in elsewhere.
+/// A silenced sensor in `compare_activity`: the share of the person's active days on which each of their usual sources
+/// reports them, a daily feature ([#FEATURE]) scored as any other, so a drop while the source still reports for others
+/// is a finding. A day counts for a source where the person was active in another source and the source held data that
+/// day (a day it holds none, for anyone, is an outage, not scored, as any feature's); its value is 1 where the source
+/// has the person's events, else 0, so a window's mean is the share. A source is usual for the person where it reported
+/// them on at least [#USUAL_SHARE] of their active days in the baseline (at least [#MIN_ACTIVE_DAYS] of them). With one
+/// source there is nothing to be active in elsewhere.
 final class SourceCoverage {
 
     /// The feature's name.

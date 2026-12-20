@@ -185,7 +185,7 @@ class StepPipelineTool extends AbstractBuiltInTool {
         final SteppingResult result;
         try (final Walk walk = stepping.open(context, pipeline, streamId, draftCode, null)) {
             result = switch (record.kind()) {
-                // Seen 2026-12-03: part 29 asked for with no record stepped the stream's first record, in part 0.
+                // Part 29 asked for with no record would otherwise step the stream's first record, in part 0.
                 case "first" -> part == null
                         ? walk.first()
                         : walk.refresh(new StepLocation(streamId, (long) part, 0L));

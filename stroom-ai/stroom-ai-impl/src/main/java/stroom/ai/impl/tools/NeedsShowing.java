@@ -20,8 +20,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
-/// Stops a call to show the user a form's detail before the form (decided by the user 2026-12-17: one short form
-/// text everywhere, its detail always shown first): for a client over /mcp, whose agent shows it, the call's result
+/// Stops a call to show the user a form's detail before the form (one short form text everywhere, its detail always
+/// shown first): for a client over /mcp, whose agent shows it, the call's result
 /// is the `needs_showing` result this carries, and the form follows on the call made again. Thrown from deep inside
 /// a tool (where a form is asked), and taken as the call's result where the call is run ([ToolCallGuard]); kept with
 /// the call's questions too ([UserQuestions#showingFirst]), so a tool's catch-all that takes it for a failure doesn't

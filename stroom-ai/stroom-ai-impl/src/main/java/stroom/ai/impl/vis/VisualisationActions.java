@@ -256,8 +256,8 @@ public class VisualisationActions {
 
     /// The settings of a vis component whose chart is replaced: the column mapped to each role of the new kind,
     /// and every other setting the component may hold emptied (any kind's roles and style settings, and its chart
-    /// kind, field order and options), so the rewritten Visualisation's own apply. Seen in testing: a line chart
-    /// converted to a bar chart kept the pane's kind (line) and field order, so it asked for x and y.
+    /// kind, field order and options), so the rewritten Visualisation's own apply. Otherwise a line chart
+    /// converted to a bar chart keeps the pane's kind (line) and field order, so it asks for x and y.
     ///
     /// @param kind     The new chart kind.
     /// @param mappings The column mapped to each of its roles, by role id.

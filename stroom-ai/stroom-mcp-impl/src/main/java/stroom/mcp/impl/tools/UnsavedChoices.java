@@ -30,9 +30,9 @@ import java.util.Map;
 import java.util.Optional;
 
 /// What the user chose in build_translation_xslt's forms for an XSLT (its uuid, or build/name), kept as soon as they
-/// chose it, until the XSLT is saved with it ([TranslationBuilds#rememberAgreed]). Seen in testing: a domain split
-/// answered, then a later form failed, so the XSLT wasn't saved and the answer was lost; each call after asked
-/// again, and the user could never get past it.
+/// chose it, until the XSLT is saved with it ([TranslationBuilds#rememberAgreed]). Otherwise a domain
+/// split answered, then a later form failing, leaves the XSLT unsaved and the answer lost; each call after asks
+/// again, and the user can never get past it.
 ///
 /// Each XSLT's choices are kept in the session's workspace (the chat's, or the MCP session's), under
 /// `/outputs/choices/`, as SentMappings keeps the mappings sent. A session without a workspace keeps nothing, and its

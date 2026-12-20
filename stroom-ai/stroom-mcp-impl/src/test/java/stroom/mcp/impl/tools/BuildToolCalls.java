@@ -205,8 +205,8 @@ final class BuildToolCalls {
             shownFirst(String.valueOf(showing.result().get("table")));
         }
 
-        /// @return What the user saw of each form shown, in order: the detail shown first right before it (decided
-        /// by the user 2026-12-17: a form's detail is always shown first, over /mcp as a `needs_showing` table),
+        /// @return What the user saw of each form shown, in order: the detail shown first right before it (a form's
+        /// detail is always shown first, over /mcp as a `needs_showing` table),
         /// then a blank line, then the form's message; the message alone where nothing was shown first.
         List<String> seen() {
             final List<String> seen = new ArrayList<>();

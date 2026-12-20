@@ -34,7 +34,7 @@ public final class FieldHomes {
                                                 + "|device_?id|computer|server|node|sensor|appliance|probe|dvchost"
                                                 + "|dvc_?host|switch|switch_?name)$"),
             // The device where the event happened, named rather than addressed: a door controller's door or reader
-            // (seen: eval case 28, where the agent took the sender's address from stroom:meta instead).
+            // (otherwise the agent may take the sender's address from stroom:meta instead).
             home("EventSource/Device/Name", "^(door|door_?name|reader|reader_?name)$"),
             home("EventSource/Device/MACAddress", "^(mac|mac_?address|src_?mac|client_?mac)$"),
             home("EventSource/Client/IPAddress", "^(ip|src_?ip|source_?ip|srcaddr|src_?addr|client_?ip"
@@ -55,17 +55,16 @@ public final class FieldHomes {
                                           + "|service|cef_?product)$"),
             home("EventDetail/Description", "^(message|msg|description|desc|text|summary|details)$"));
 
-    /// Field names that are the event's user only when their values read as identifiers ([#readsAsIdentifiers]):
-    /// in an access log `subject` is who acted, but a mail's or a certificate's subject is text (seen in testing: a
-    /// mail log's subject line drafted as EventSource/User/Id). Not in the user home's pattern, so a Data entry so
-    /// named isn't said to have a home either.
+    /// Field names that are the event's user only when their values read as identifiers ([#readsAsIdentifiers]): in an
+    /// access log `subject` is who acted, but a mail's or a certificate's subject is text (otherwise a mail log's
+    /// subject line is drafted as EventSource/User/Id). Not in the user home's pattern, so a Data entry so named isn't
+    /// said to have a home either.
     public static final Pattern USER_BY_VALUE = Pattern.compile("^subject$",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    /// The names of the fields the draft tries as EventSource/Generator: the Generator home's, and the words a
-    /// record's source or provider goes by (a Windows event's Source, its System/Provider/@Name, an
-    /// EventSourceName). Candidates only: their values decide (decided by the user 2026-12-02). Kept apart from the
-    /// home's own pattern, which the kind-field and source-type checks read, so a provider's name stays a field
-    /// that may tell kinds apart.
+    /// The names of the fields the draft tries as EventSource/Generator: the Generator home's, and the words a record's
+    /// source or provider goes by (a Windows event's Source, its System/Provider/@Name, an EventSourceName). Candidates
+    /// only: their values decide. Kept apart from the home's own pattern, which the kind-field and source-type checks
+    /// read, so a provider's name stays a field that may tell kinds apart.
     public static final Pattern GENERATOR_NAMES = Pattern.compile("^(generator|app|app_?name|application|program"
                                                                   + "|process_?name|logger|service|cef_?product"
                                                                   + "|(event_?)?source(_?name)?"
@@ -82,8 +81,8 @@ public final class FieldHomes {
     private static final Pattern WHITESPACE = Pattern.compile("\\s");
     private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
 
-    // A keyed sibling's name (2026-12-01: keyed by whichever attribute tells the siblings apart), its value its text
-    // or another attribute.
+    // A keyed sibling's name (keyed by whichever attribute tells the siblings apart), its value its text or another
+    // attribute.
     private static final Pattern DATA_NAME = Pattern.compile("\\[@(?:\\*:)?[\\w.-]+=(['\"])([^'\"]+)\\1\\]"
                                                              + "(/@(?:\\*:)?[\\w.-]+)?$");
     private static final Pattern PART_SEPARATOR = Pattern.compile("[./]");
@@ -135,10 +134,9 @@ public final class FieldHomes {
         return keys(name).stream().anyMatch(key -> regex.matcher(key).lookingAt());
     }
 
-    /// Whether a field's values are long renderings of many lines (decided by the user 2026-12-01: Windows'
-    /// rendered Message, which restates the event's fields, is no Description; a short one-line rendering such as Log
-    /// Analytics' Activity is): most of them [#LONG_RENDERING_LINES] lines or more (blank ones aside) and
-    /// [#LONG_RENDERING_CHARACTERS] characters or more.
+    /// Whether a field's values are long renderings of many lines (Windows' rendered Message, which restates the
+    /// event's fields, is no Description; a short one-line rendering such as Log Analytics' Activity is): most of them
+    /// [#LONG_RENDERING_LINES] lines or more (blank ones aside) and [#LONG_RENDERING_CHARACTERS] characters or more.
     ///
     /// @param values The field's sample values, or null.
     /// @return True if most of them are.

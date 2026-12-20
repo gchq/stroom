@@ -152,8 +152,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     static final String KNOWN_KINDS_ARG = "known_kinds";
     /// The result's key for how many streams were left out as still being written (Locked).
     static final String BEING_WRITTEN = "being_written";
-    /// Said when a stream's delimited records hold quoted values over several lines (seen in testing: a Data
-    /// Splitter built from the first lines, which held none, split each such record into pieces in processing).
+    /// Said when a stream's delimited records hold quoted values over several lines (otherwise a Data Splitter built
+    /// from the first lines, which held none, splits each such record into pieces in processing).
     static final String QUOTED_NEWLINES_NOTE = "Some quoted values in streams {streams} run over several lines. "
                                                + "The Data Splitter must read a record to its end outside quotes "
                                                + "(build_data_splitter spec quoted_newlines=true, saved over the "
@@ -176,10 +176,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     private static final int LISTING_MORE = UnreadItems.MAX_VALUES;
     private static final int LISTING_MOST = 2_000;
     // Formats of one record a line, read from a window as from the head; not XML, a JSON document, or records of
-    // several lines, whose records a window can't be started in.
-    // Lines of mixed formats too (seen in testing: a NetScaler stream read to its 10,000th record was never offered
-    // deeper, and kinds only further in were found at processing), and syslog (seen in testing: a mail gateway's
-    // 30,000-line streams could only be stopped at, "can't be read further in a call").
+    // several lines, whose records a window can't be started in. Lines of mixed formats too (otherwise a NetScaler
+    // stream read to its 10,000th record is never offered deeper, and kinds only further in are found at processing),
+    // and syslog (otherwise a mail gateway's 30,000-line streams can only be stopped at, "can't be read further in a
+    // call").
     private static final Set<String> WINDOWED = Set.of(RecordSplitter.DELIMITED, RecordSplitter.JSON_LINES,
             SampleProfiler.KEY_VALUE_FORMAT, SampleProfiler.CEF_FORMAT, SampleProfiler.CRI,
             RecordSplitter.UNKNOWN_TEXT, SampleProfiler.MIXED_LINES, SampleProfiler.SYSLOG_3164_FORMAT,
@@ -248,7 +248,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     static final String EXAMPLES_ARG = "examples_per_kind";
     // The most kinds whose new fields a call names.
     private static final int MOST_NEW_FIELD_KINDS = 20;
-    // The examples a kind keeps by default, chosen to cover its fields (decided by the user, 2026-12-15).
+    // The examples a kind keeps by default, chosen to cover its fields.
     static final int DEFAULT_EXAMPLES = 3;
     static final String BUILD_ARG = "build";
     static final String SOURCE_TYPE_FIELD_ARG = "source_type_field";
@@ -345,9 +345,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         this.securityContext = securityContext;
     }
 
-    /// Where a build's records are read at its translation's input (set by injection; none in tests that make the
-    /// tool themselves): a pipeline described in place whose translation a pre-processor feeds is surveyed at what
-    /// the pre-processor writes, not the parser (decided with the user 2026-11-25).
+    /// Where a build's records are read at its translation's input (set by injection; none in tests that make the tool
+    /// themselves): a pipeline described in place whose translation a pre-processor feeds is surveyed at what the
+    /// pre-processor writes, not the parser.
     ///
     /// @param inputs The translation's inputs.
     @Inject
@@ -366,7 +366,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     }
 
     /// How a build's sample is chosen (set by injection; none in tests that make the tool themselves): asked on the
-    /// build's first survey call, or named by it (decided by the user, 2026-12-03).
+    /// build's first survey call, or named by it.
     ///
     /// @param samples Chooses a build's sample.
     @Inject
@@ -375,8 +375,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     }
 
     /// Reads records where the source type census located them (set by injection; none in tests that make the tool
-    /// themselves): the values the first look at an aggregated feed didn't see are profiled from a few of their
-    /// records before the user chooses the build's group (decided by the user, 2026-12-04).
+    /// themselves): the values the first look at an aggregated feed didn't see are profiled from a few of their records
+    /// before the user chooses the build's group.
     ///
     /// @param texts Reads a sample's records at their locations.
     @Inject
@@ -587,7 +587,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             final Integer fewer = request.find() == null
                     ? confirmFewerStreams(call, context, feed, request, chosen)
                     : null;
-            // One sentinel per build for a field separator: the build's, else the first chosen, recorded (2026-12-02).
+            // One sentinel per build for a field separator: the build's, else the first chosen, recorded.
             final Map<String, Object> surveyed = SeparatorSentinels.recording(buildRecords, request.build(),
                     List.of(feed), List.of(), () -> withinTimeLimit(context, () -> survey(call, context, request, feed,
                             chosen, fewer, startedMs)));
@@ -616,7 +616,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     private Request request(final ToolCall call) {
         final Integer maxChars = bounded(call, MAX_CHARS_ARG, 1000, MAX_CHARS);
         final Integer maxRecords = bounded(call, MAX_RECORDS_ARG, 10, FeedSampling.SAMPLE_RECORDS);
-        // More than the most a sample reads is cut to it, and said (decided by the user, 2026-12-03).
+        // More than the most a sample reads is cut to it, and said.
         final Integer asked = bounded(call, MAX_STREAMS_ARG, 1, Integer.MAX_VALUE, "a whole number of 1 or more");
         final Integer maxStreams = asked == null
                 ? null
@@ -681,11 +681,11 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         return feedNames.resolve(request.feed(), NAME, call.id(), context);
     }
 
-    // A survey call reading fewer than SURVEY_STREAMS streams is the user's to ask for, confirmed in a form (seen in
-    // VS Code: an agent surveyed a live feed 3 streams at a time, and the user had to ask for a larger sample). The
-    // answer holds for that feed and count, so later calls go on unasked: kept in the build's survey record (asked
-    // for by the user: in node memory alone it was lost on a restart and after four hours), and in this node's
-    // memory for a survey with no build. Returns the count agreed, or null when there was nothing to agree.
+    // A survey call reading fewer than SURVEY_STREAMS streams is the user's to ask for, confirmed in a form (otherwise
+    // an agent may survey a live feed 3 streams at a time, leaving the user to ask for a larger sample). The answer
+    // holds for that feed and count, so later calls go on unasked: kept in the build's survey record (in node memory
+    // alone it is lost on a restart and after four hours), and in this node's memory for a survey with no build.
+    // Returns the count agreed, or null when there was nothing to agree.
     private Integer confirmFewerStreams(final ToolCall call,
                                         final ToolCallContext context,
                                         final String feed,
@@ -700,9 +700,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             return askFewerStreams(call, context, feed, request.build(), request.maxStreams());
         } else if (!chosen.isEmpty() && chosen.size() < FeedSampling.SURVEY_STREAMS && !inABuild(feed)
                    && holdsMore(feed, request.streamType(), chosen.size())) {
-            // A few of an existing feed's streams, by id: as few as a smaller max_streams, so the user's to confirm
-            // too (seen in testing on 0.18.13: an existing feed onboarded from 5 streams). A sample uploaded to a
-            // build's feed is read as it is.
+            // A few of an existing feed's streams, by id: as few as a smaller max_streams, so the user's to confirm too
+            // (e.g. an existing feed onboarded from 5 streams). A sample uploaded to a build's feed is read as it is.
             return askFewerStreams(call, context, feed, request.build(), chosen.size());
         }
         return null;
@@ -746,13 +745,13 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
     }
 
-    // Whether the feed holds more streams of the type than a call would read: if not, reading fewer than the default
-    // is no choice (seen in testing: a feed of one stream, and the user asked to agree to survey only that one).
-    // True when it can't be told.
+    // Whether the feed holds more streams of the type than a call would read: if not, reading fewer than the default is
+    // no choice (e.g. a feed of one stream: the user isn't asked to agree to survey only that one). True when it can't
+    // be told.
     private boolean holdsMore(final String feed, final String streamType, final int count) {
         try {
-            // Deleted streams left out, as the survey reads none (seen in chat 183: a feed of 2 streams surveyed 2 a
-            // call asked the user to agree to fewer, its 4 deleted streams counted); and those still being written.
+            // Deleted streams left out, as the survey reads none (otherwise a feed of 2 streams surveyed 2 a call asks
+            // the user to agree to fewer, its 4 deleted streams counted); and those still being written.
             final ExpressionOperator terms = ExpressionOperator.builder().op(Op.AND)
                     .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
                     .addTextTerm(MetaFields.TYPE, Condition.EQUALS, streamType)
@@ -785,11 +784,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         final SurveyRecord record = build == null
                 ? null
                 : surveyDocuments.load(build, feed).orElse(null);
-        // Only the build's own survey doc is carried on from: a survey doc left beside the feed by an earlier
-        // promotion (before survey docs stayed in their build, 2026-11-13) is ignored, and the survey starts afresh.
-        // A pipeline described in place (or copied) whose translation a pre-processor feeds: its records are read
-        // where the translation reads them, and a survey of the raw records before that no longer counts (decided
-        // 2026-11-25): surveyed again from the start.
+        // Only the build's own survey doc is carried on from: a survey doc left beside the feed by an earlier promotion
+        // (before survey docs stayed in their build) is ignored, and the survey starts afresh. A pipeline described in
+        // place (or copied) whose translation a pre-processor feeds: its records are read where the translation reads
+        // them, and a survey of the raw records before that no longer counts: surveyed again from the start.
         final boolean atInput = translationInputs != null && translationInputs.get().forBuild(build).isPresent();
         final Map<String, Object> stored = record == null
                 ? null
@@ -813,10 +811,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 : JsonValues.mapOrEmpty(surveyed.get(SurveyDoc.KIND_FIELDS));
         final boolean kindsChanged = givenKinds != null && !keptKinds.isEmpty()
                                      && !givenKinds.equals(JsonValues.strings(keptKinds.get("fields")));
-        // The source type field given differs from the one the survey kept (decided by the user, 2026-12-07): the
-        // build's sample is surveyed again under it from the start, as for another kind field, even where every
-        // stream of it was read (seen in external testing: the field switched from event.logger_name to
-        // event.appender_ref was ignored, the sample all read, and the old field's scope and group stood).
+        // The source type field given differs from the one the survey kept: the build's sample is surveyed again under
+        // it from the start, as for another kind field, even where every stream of it was read (otherwise a field
+        // switched from event.logger_name to event.appender_ref is ignored, the sample all read, and the old field's
+        // scope and group stand).
         final Map<String, Object> sourcesBefore = surveyed == null
                 ? Map.of()
                 : JsonValues.mapOrEmpty(surveyed.get(SourceTypeProfiles.STATE_KEY));
@@ -877,7 +875,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         final Set<Long> again = statusChanged(unreadableBefore);
         skip.removeAll(again);
         unreadableBefore.keySet().removeAll(again);
-        // The build's sample (every build has one, decided by the user, 2026-12-04): its streams only are read.
+        // The build's sample (every build has one): its streams only are read.
         final CallSample sampled = sample(call, context, feed, request, progress);
         final SurveySamples.Kept sampleKept = sampled == null
                 ? null
@@ -919,10 +917,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             beingWritten = spread.beingWritten();
         }
         // Fewer streams left than a call reads: the feed's last ones, so each is read whole where it can be, as a
-        // sample's are. Seen in production: a 750 KB sample read only to its 108th record of 1,000 hid most of its
-        // kinds of event; and in Ask Stroom AI, a one-stream feed read to its 334th record of 1,000 was called
-        // covered.
-        // A window's streams are read whole, as a feed's last ones are: every one of them is the survey's.
+        // sample's are. Otherwise a 750 KB sample read only to its 108th record of 1,000 hides most of its kinds of
+        // event, and a one-stream feed read to its 334th record of 1,000 is called covered. A window's streams are read
+        // whole, as a feed's last ones are: every one of them is the survey's.
         final boolean exhausted = windowRead != null
                 ? windowRead.last()
                 : chosen.isEmpty() && streams.size() < request.maxStreams();
@@ -953,8 +950,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             } else if (inPart.isEmpty()) {
                 result.put("hint", "Every stream in the feed has been read: the survey is complete.");
             } else {
-                // Seen in testing: a stream read to its 10,000th record of many more, then a call with no streams
-                // left to pick said the survey was complete, and kinds only further in were found at processing.
+                // Otherwise a stream read to its 10,000th record of many more, then a call with no streams left to
+                // pick, says the survey is complete, and kinds only further in are found at processing.
                 result.put("saturated", false);
                 result.put("coverage", "NOT COVERED: stream(s) " + inPart + " read only in part");
                 result.put("hint", "Every stream in the feed has been read, but " + inPart + " only in part: call "
@@ -986,8 +983,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         // A pipeline described in place whose translation a pre-processor feeds: each stream read where the
         // translation reads it, its records stepped there, as the head the survey reads.
         peeked.putAll(translationInputHeads(context, build, streams));
-        // In the build's sample, the candidates' streams are as many as a share of its reading budget holds (decided
-        // by the user, 2026-12-04): an indication, the census reading the field of the whole sample after.
+        // In the build's sample, the candidates' streams are as many as a share of its reading budget holds: an
+        // indication, the census reading the field of the whole sample after.
         final Integer bySize = windowRead != null && windowRead.pinned()
                 ? SurveySamples.candidateStreams(candidateBytes(streams, limits), sampling().getSurveyBudgetMb(),
                 streams.size())
@@ -1007,11 +1004,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             // Another field (or none): the source types counted by the old one go.
             state.remove(SourceTypeProfiles.STATE_KEY);
         }
-        // An aggregated feed in a build with a sample, its group not chosen yet: the source type census reads the
-        // whole sample for the field's values first (decided by the user, 2026-12-04), and the full survey then reads
-        // it for the chosen group only.
-        // The user chose to translate the feed whole, no group (decided by the user, 2026-12-04): once the census is
-        // done, the survey reads every record of the sample, no scope, in the same call.
+        // An aggregated feed in a build with a sample, its group not chosen yet: the source type census reads the whole
+        // sample for the field's values first, and the full survey then reads it for the chosen group only. The user
+        // chose to translate the feed whole, no group: once the census is done, the survey reads every record of the
+        // sample, no scope, in the same call.
         final boolean wholeFeed = sources.field() != null && (request.wholeFeed() || !sources.changed()
                                                                                     && keptSources.get(
                 SourceTypeProfiles.WHOLE_FEED) != null);
@@ -1043,8 +1039,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             kinds = kindsKept(asTheRecordsSpellThem(givenKinds, kindChoice(heads, sources.field())), "user");
         } else if (sources.field() != null && !"user".equals(keptKinds.get("by"))) {
             // An aggregated feed: no kind field is chosen over every source type's records together, nor asked for
-            // (seen in testing, 2026-11-18: 65 source types, and only the times they shared put to the user). The
-            // event types are told apart within each source type, by catalogue_event_types over the build's scope.
+            // (otherwise, e.g. with 65 source types, only the times they share are put to the user). The event types
+            // are told apart within each source type, by catalogue_event_types over the build's scope.
             kinds = SurveyDoc.kindsWithinSourceTypes(sources.field());
         } else if (!keptKinds.isEmpty() && !SurveyDoc.withinSourceTypes(keptKinds)) {
             kinds = keptKinds;
@@ -1082,9 +1078,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 : null, reader != null && reader.field().equals(sources.field()) && !sources.changed()
                 ? reader
                 : null, readAgain, profiles);
-        // Parts the user had read deeper that a call's time cut short: read on from where they stopped, not read
-        // again from their start (which would count their records twice).
-        // Not in a build's sample: it is read to the sample's depth, and no deeper (decided by the user, 2026-12-04).
+        // Parts the user had read deeper that a call's time cut short: read on from where they stopped, not read again
+        // from their start (which would count their records twice). Not in a build's sample: it is read to the sample's
+        // depth, and no deeper.
         final Map<String, SurveyDepth.Part> earlier = sampleKept != null
                 ? Map.of()
                 : depthOf(state);
@@ -1104,16 +1100,16 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             samples.paced(reading.bytesRead, System.currentTimeMillis() - readFrom);
         }
         if (reading.firstChunk() == null && pending.isEmpty()) {
-            // A window's call whose time ran out after trying only streams Stroom couldn't read says them, so the
-            // next reads on (2026-12-03: a window's calls are bounded by their time, not 100 streams).
+            // A window's call whose time ran out after trying only streams Stroom couldn't read says them, so the next
+            // reads on (a window's calls are bounded by their time, not 100 streams).
             if (reading.stopped() && (windowRead == null || reading.streamsRead().isEmpty())) {
                 throw new ToolTimeoutException();
             }
             final String why = whyNothingReadable(reading);
             if (windowRead != null && (windowRead.left() > reading.streamsRead().size() || readBefore(state))) {
                 // Not the survey's end: the window has more to read, or the survey read others before. The streams
-                // tried are said unreadable and not read again (seen in lane 5b's review: left to read again, they
-                // ended every later call in "Nothing readable").
+                // tried are said unreadable and not read again (left to read again, they would end every later call in
+                // "Nothing readable").
                 final Map<String, Object> result = windowUnreadable(feed, windowRead, reading);
                 final List<Long> unreadableNow = unreadable(reading.perStream);
                 noteWindow(result, windowRead, reading.streamsRead().size(), unreadableNow);
@@ -1324,11 +1320,11 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         return out;
     }
 
-    // The source types profiled before the user chooses the build's group (decided by the user, 2026-12-04), with the
-    // survey's own profiling: the records of the first form's candidate streams, read already; and, once the census
-    // is complete, a few records of each value they didn't hold, read where the census located them (each part read
-    // once), the rarest first, up to ai.sampling.censusProfiledValues values. Marked as made before the group: the
-    // group's own survey replaces them. Null when nothing was profiled.
+    // The source types profiled before the user chooses the build's group, with the survey's own profiling: the records
+    // of the first form's candidate streams, read already; and, once the census is complete, a few records of each
+    // value they didn't hold, read where the census located them (each part read once), the rarest first, up to
+    // ai.sampling.censusProfiledValues values. Marked as made before the group: the group's own survey replaces them.
+    // Null when nothing was profiled.
     private Map<String, Object> profileBeforeGroup(final Census census, final Map<String, Object> next) {
         final SourceTypeProfiles profiles = new SourceTypeProfiles(census.sources().field());
         final Set<String> seen = new LinkedHashSet<>(SourceTypeProfiles.valueCounts(JsonValues.mapOrEmpty(
@@ -1692,8 +1688,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         return out;
     }
 
-    // The streams of a build's sample the call's time cut short (decided by the user, 2026-12-04): each still to read
-    // while calls make progress on it, else read as far as a call can (CutShort), in the result for the state.
+    // The streams of a build's sample the call's time cut short: each still to read while calls make progress on it,
+    // else read as far as a call can (CutShort), in the result for the state.
     private static void noteCutShort(final Map<String, Object> result,
                                      final Reading reading,
                                      final Map<String, Object> state) {
@@ -1725,8 +1721,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         if (request.from() == null && request.to() == null && request.latestHours() == null) {
             return;
         }
-        // In a build, a window with max_streams is a sample of that many streams spread over it (decided by the
-        // user, 2026-12-04: "100 streams over the last 24 hours").
+        // In a build, a window with max_streams is a sample of that many streams spread over it (e.g. "100 streams over
+        // the last 24 hours").
         if (!request.streamIds().isEmpty() || request.find() != null
             || (request.maxStreamsGiven() && request.build() == null)) {
             throw new ToolRefusal("A window of time (" + SurveyWindow.TIME_FROM_ARG + "/" + SurveyWindow.TIME_TO_ARG
@@ -1737,11 +1733,11 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
     }
 
-    // The build's sample (SurveySamples; every build has one, decided by the user, 2026-12-04): the one kept in its
-    // record, unless the call names another (max_streams, a window of time, or both), which takes its place, said;
-    // else, on the build's first call, every stream of a feed the build made or of a feed of few streams, pinned by
-    // the build, or the one the user chooses in a form. Null where the survey goes on as without a build (no build,
-    // find, or a tool made in a test with no samples).
+    // The build's sample (SurveySamples; every build has one): the one kept in its record, unless the call names
+    // another (max_streams, a window of time, or both), which takes its place, said; else, on the build's first call,
+    // every stream of a feed the build made or of a feed of few streams, pinned by the build, or the one the user
+    // chooses in a form. Null where the survey goes on as without a build (no build, find, or a tool made in a test
+    // with no samples).
     private CallSample sample(final ToolCall call,
                            final ToolCallContext context,
                            final String feed,
@@ -1889,14 +1885,13 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             // Its end fixed where it was open: the sample is the streams there when it was chosen.
             final SurveyWindow window = measured.fixedTo(newest.getFirst().getCreateMs());
             final SurveySamples.Scope period = samples.measure(inWindow);
-            // The recommended cap unless the user names a number (decided by the user, 2026-12-04).
+            // The recommended cap unless the user names a number.
             final int most = Math.max(1, choice.streams() != null
                     ? Math.min(choice.streams(), ceiling)
                     : SurveySamples.cap(period, sampling));
             progress.say("Picking up to " + most + " streams of feed '" + feed + "' created in " + window.said());
             final List<Meta> spread = SurveySamples.pick(this::find, inWindow, most, finding(progress));
-            // The period's streams still being written are its too: read once written, as a window's were (seen
-            // in the live-data review, 2026-12-02).
+            // The period's streams still being written are its too: read once written, as a window's were.
             final List<Meta> writing = find(ExpressionOperator.builder().op(Op.AND)
                     .addOperator(notDeletedTerms(feed, request.streamType()))
                     .addOperator(window.terms(feedTerms))
@@ -1930,8 +1925,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         return SurveySamples.Kept.of(kept);
     }
 
-    // Stream ids named in a build with a sample: only the sample's are read (decided by the user, 2026-12-04);
-    // changing the sample is a step of its own, said.
+    // Stream ids named in a build with a sample: only the sample's are read; changing the sample is a step of its own,
+    // said.
     private static void refuseOutside(final SurveySamples.Kept sample,
                                       final List<Meta> chosen,
                                       final String feed,
@@ -2055,11 +2050,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 FeedSampling.beingWritten(this::find, terms));
     }
 
-    // The window's streams to read in this call, for a survey outside a build's sample (a build's window is its
-    // sample, pinnedRead): those created in it not read yet, oldest first, up to a call's worth. More than a call
-    // reads are put to the user first, in a form, before any is read. Null without a window. A window holding more
-    // than a sample reads (ai.sampling.surveyMaxStreams) has that many read, spread over it (decided by the user,
-    // 2026-12-03).
+    // The window's streams to read in this call, for a survey outside a build's sample (a build's window is its sample,
+    // pinnedRead): those created in it not read yet, oldest first, up to a call's worth. More than a call reads are put
+    // to the user first, in a form, before any is read. Null without a window. A window holding more than a sample
+    // reads (ai.sampling.surveyMaxStreams) has that many read, spread over it.
     private WindowRead windowRead(final ToolCall call,
                                   final ToolCallContext context,
                                   final String feed,
@@ -2113,8 +2107,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                   + window.said() + ": give a window within the feed's streams' times (a survey "
                                   + "without a window says their time_range).");
         }
-        // Streams still being written are left out (seen in the live-data review, 2026-12-02: one was tried, failed,
-        // and was never read once written), and counted: a later call of the window reads them once written.
+        // Streams still being written are left out (otherwise one is tried, fails, and is never read once written), and
+        // counted: a later call of the window reads them once written.
         final List<Meta> available = found.stream().filter(FeedSampling::isAvailable).toList();
         if (available.isEmpty()) {
             throw new ToolRefusal("The " + found.size() + " " + request.streamType() + " stream(s) of feed '" + feed
@@ -2426,7 +2420,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     }
 
     // The user's go-ahead with the survey as it is, where they gave one: it stands while reading on finds no new kind
-    // of event, and lapses once it finds one (decided by the user, 2026-12-01; SurveyDoc.merge keeps the state).
+    // of event, and lapses once it finds one (SurveyDoc.merge keeps the state).
     private static void noteGoAhead(final Map<String, Object> result, final Map<String, Object> state) {
         if (state == null || state.get(SurveyDoc.ACCEPTED) == null
             || JsonValues.listOrEmpty(result.get("streams_read")).isEmpty()) {
@@ -2448,10 +2442,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
     }
 
-    // What the build's sample came to (decided by the user, 2026-12-04): covered once every one of its streams is
-    // read as sampled (to the depth the survey reads it, not whole), or the user stopped it early; a stream read
-    // short of it (a part skipped, or not split) never counts as read. Said in the sample, with the sample it took
-    // the place of, where it did.
+    // What the build's sample came to: covered once every one of its streams is read as sampled (to the depth the
+    // survey reads it, not whole), or the user stopped it early; a stream read short of it (a part skipped, or not
+    // split) never counts as read. Said in the sample, with the sample it took the place of, where it did.
     private static void noteSampleRead(final Map<String, Object> result,
                                        final WindowRead windowRead,
                                        final Map<String, Object> state,
@@ -2523,21 +2516,21 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         return new Limits(orDefault(request.maxChars(), whole
                 ? sampling.getMaxCharsPerStream()
                 : FeedSampling.FEED_CHARS), orDefault(request.maxParts(), whole
-                // Streams read whole are read through every part: seen in testing, a feed's latest streams uploaded
-                // again as one stream of five parts was surveyed through three.
+                // Streams read whole are read through every part (e.g. a feed's latest streams uploaded again as one
+                // stream of five parts, which would otherwise be surveyed through three).
                 ? MAX_PARTS
                 : FEED_PARTS), orDefault(request.maxRecords(), whole
                 ? FeedSampling.SAMPLE_RECORDS
                 : FeedSampling.FEED_RECORDS), whole, sampling.getMaxEventChars());
     }
 
-    // A search for one registry row's records (find=; asked for by the user: a source type they nominated, which the
-    // survey hadn't met, had no way to be found). The feed's streams not surveyed for the build yet, newest first (or
-    // just the streams named), are read through a scope of that row alone, matched as the registry matches (the
-    // first row wins), until a few of its records are found or the streams or the call's time run out. Its records
-    // count into the build's survey as any survey reading does, so the row's profile fills in and its kinds of event
-    // can be classified; each stream read is signed for the row alone, so a later survey reads it again for the
-    // others. It asks nothing: the kind and source type fields are the survey's (or the registry's).
+    // A search for one registry row's records (find=: a source type the user nominated, which the survey hadn't met,
+    // has no other way to be found). The feed's streams not surveyed for the build yet, newest first (or just the
+    // streams named), are read through a scope of that row alone, matched as the registry matches (the first row wins),
+    // until a few of its records are found or the streams or the call's time run out. Its records count into the
+    // build's survey as any survey reading does, so the row's profile fills in and its kinds of event can be
+    // classified; each stream read is signed for the row alone, so a later survey reads it again for the others. It
+    // asks nothing: the kind and source type fields are the survey's (or the registry's).
     private Map<String, Object> findSourceType(final ToolCallContext context,
                                                final Request request,
                                                final String feed,
@@ -2677,9 +2670,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 + "(the survey finds the field and asks the user), then " + FIND_ARG + "."));
     }
 
-    // find= reads outside the build's sample too (decided by the user, 2026-12-04): the streams it read outside it
-    // are said, and neither the sample nor its gate changes (a stream read for one source type isn't read as sampled
-    // for the group: SampleGate).
+    // find= reads outside the build's sample too: the streams it read outside it are said, and neither the sample nor
+    // its gate changes (a stream read for one source type isn't read as sampled for the group: SampleGate).
     private void noteFoundOutsideSample(final Map<String, Object> result,
                                         final String build,
                                         final String feed,
@@ -2832,14 +2824,13 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
     }
 
-    // The source type field, as the user chose it: given now (source_type_field), kept by the survey, or found in
-    // the first stream's head and put to the user in a form (or, with no forms, a needs_source_type_field result:
-    // nothing surveyed yet). A survey with no build only reads, so nothing is asked. A part's meta attribute
-    // (meta:<Attribute>) is offered beside the records' fields where format-backed ([SourceTypeHeaders], decided by
-    // the user 2026-12-18), and one the agent gives is checked against the parts of the streams to be read.
-    // A field given before the user was ever asked is the agent's word, not theirs (seen in chat 209, 2026-12-04:
-    // Haiku passed 'none' unasked for a feed of five workloads, and no source type was put to the user): where the
-    // census finds a candidate, the form is shown with the given answer suggested first.
+    // The source type field, as the user chose it: given now (source_type_field), kept by the survey, or found in the
+    // first stream's head and put to the user in a form (or, with no forms, a needs_source_type_field result: nothing
+    // surveyed yet). A survey with no build only reads, so nothing is asked. A part's meta attribute (meta:<Attribute>)
+    // is offered beside the records' fields where format-backed ([SourceTypeHeaders]), and one the agent gives is
+    // checked against the parts of the streams to be read. A field given before the user was ever asked is the agent's
+    // word, not theirs (otherwise an agent passing 'none' unasked for a feed of five workloads leaves no source type
+    // put to the user): where the census finds a candidate, the form is shown with the given answer suggested first.
     private SourceDecision decideSources(final ToolCall call,
                                          final ToolCallContext context,
                                          final Request request,
@@ -2872,9 +2863,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         if (request.build() == null || Thread.currentThread().isInterrupted()) {
             return new SourceDecision(null, null, null, false);
         }
-        // A feed with a registry (promoted beside it by an earlier build) has its field settled: not chosen again
-        // from this head (seen in an e2e walk: the newest stream, a fifth of its records given a new source type,
-        // put Operation before Workload, and the build's scope matched none of the sample's records).
+        // A feed with a registry (promoted beside it by an earlier build) has its field settled: not chosen again from
+        // this head (otherwise the newest stream, a fifth of its records given a new source type, may put Operation
+        // before Workload, and the build's scope match none of the sample's records).
         final Optional<String> registered = registryField(request.build(), feed)
                 .flatMap(field -> SourceTypeMeta.isMeta(field)
                         ? Optional.of(field)
@@ -2884,13 +2875,12 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
         final List<SourceTypeFields.Candidate> found = SourceTypeFields.candidates(heads.get(),
                 request.aggregated());
-        // A part's header the agent gives is only suggested, as a field is (decided by the user 2026-12-18): spelt
-        // as the parts spell it, refused where none carries it.
+        // A part's header the agent gives is only suggested, as a field is: spelt as the parts spell it, refused where
+        // none carries it.
         final String givenHeader = SourceTypeMeta.isMeta(given)
                 ? metaField(given, asked)
                 : null;
-        // The parts' headers, offered beside the records' fields where format-backed (decided by the user
-        // 2026-12-18).
+        // The parts' headers, offered beside the records' fields where format-backed.
         final HeaderRead headerRead = headerCandidates(heads, asked, givenHeader);
         if (found.isEmpty() && headerRead.offered().isEmpty() && givenHeader == null) {
             if (given != null) {
@@ -2927,9 +2917,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     ? givenHeader
                     : suggested(given, heads.get()), options, offered);
         }
-        // The candidates' detail in a table shown before a short form (decided by the user 2026-12-17, from chat
-        // 235): in Stroom AI's chat right above it, in this call; for a client over /mcp first, the form on the call
-        // after. The table is told apart by the fields it offers and what they were read from, not its counts.
+        // The candidates' detail in a table shown before a short form: in Stroom AI's chat right above it, in this
+        // call; for a client over /mcp first, the form on the call after. The table is told apart by the fields it
+        // offers and what they were read from, not its counts.
         final String table = SourceFieldForm.table(candidates, counted, heads.get(), heads.said(),
                 heads.canReadMore(), heads.read().indication(), headers);
         final Optional<Map<String, Object>> showing = SourceFieldForm.showing(call, context, buildRecords.get(),
@@ -2957,8 +2947,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     false);
         }
         final String said = answer.get().strip();
-        // An option, or a field's name (or a reading into held values), said whole: anything else (seen in testing:
-        // a question for the agent) is put to the agent to answer, not taken for a field's name.
+        // An option, or a field's name (or a reading into held values), said whole: anything else (e.g. a question for
+        // the agent) is put to the agent to answer, not taken for a field's name.
         if (Consent.exactly(said, ONE_SOURCE_ANSWERS).isPresent()) {
             return answered(request.build(), feed, new SourceDecision(sourcesChosen(null, "user"), null, null,
                     false));
@@ -3013,19 +3003,18 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         return kept;
     }
 
-    // The user's answer to the source type field form, kept in the build's record before anything more is read: a
-    // call that then runs out of time, or is refused, or stops for another form, doesn't lose it (seen in user
-    // testing, 2026-11-30: kept only once the call finished, it was asked three times).
+    // The user's answer to the source type field form, kept in the build's record before anything more is read: a call
+    // that then runs out of time, or is refused, or stops for another form, doesn't lose it (kept only once the call
+    // finished, it could be asked three times).
     private SourceDecision answered(final String build, final String feed, final SourceDecision decision) {
         buildRecords.get().rememberSourceTypeAnswer(build, feed, decision.decision());
         return decision;
     }
 
-    // Whether a source_type_field given is the user's answer, taken as it is: the build has one kept (the user
-    // changing it), a registry settles it, there is no build (nothing is asked), or the user was asked: the form put
-    // aside, too large or answered in other words (forms), or the agent told to ask in the chat (no forms).
-    // Otherwise it is the agent's word, a part's header too (decided by the user 2026-12-18, revising 2026-12-05:
-    // seen in eval case 147, the agent gave meta:RemoteHost unasked and it was recorded as the user's).
+    // Whether a source_type_field given is the user's answer, taken as it is: the build has one kept (the user changing
+    // it), a registry settles it, there is no build (nothing is asked), or the user was asked: the form put aside, too
+    // large or answered in other words (forms), or the agent told to ask in the chat (no forms). Otherwise it is the
+    // agent's word, a part's header too (e.g. meta:RemoteHost given unasked is not recorded as the user's).
     private boolean takenAsSaid(final ToolCallContext context,
                                 final Request request,
                                 final String feed,
@@ -3058,11 +3047,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 heads.get(), null), field, null, keptField != null && !keptField.equals(field) || keptNone);
     }
 
-    /// Whether a source_type_field given is another field than the one the survey kept (or another answer: one
-    /// source for a field, a field for one source): the survey starts afresh under it (decided by the user,
-    /// 2026-12-07). Read by its spelling alone, before any record is read: `.` and `>` alike, any case, spaces
-    /// ignored, and a bare name the same as a kept field or reading ending in it (`appender_ref` is
-    /// `event>appender_ref`).
+    /// Whether a source_type_field given is another field than the one the survey kept (or another answer: one source
+    /// for a field, a field for one source): the survey starts afresh under it. Read by its spelling alone, before any
+    /// record is read: `.` and `>` alike, any case, spaces ignored, and a bare name the same as a kept field or reading
+    /// ending in it (`appender_ref` is `event>appender_ref`).
     ///
     /// @param given The source_type_field given, or null.
     /// @param kept  The survey state's source types, or empty.
@@ -3112,10 +3100,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 + new TreeSet<>(fieldsOf(records)) + ". Ask the user which one they meant."));
     }
 
-    // The parts' headers read for the source type field candidates (decided by the user 2026-12-18): the meta of the
-    // parts of the streams whose heads were read (up to HEADER_PARTS, spread through each stream as the survey reads
-    // them), and, only where a header could be format-backed or the agent gave one, the start of each part's records
-    // for its format (a stream's first part from its head, read already).
+    // The parts' headers read for the source type field candidates: the meta of the parts of the streams whose heads
+    // were read (up to HEADER_PARTS, spread through each stream as the survey reads them), and, only where a header
+    // could be format-backed or the agent gave one, the start of each part's records for its format (a stream's first
+    // part from its head, read already).
     private HeaderRead headerCandidates(final Heads heads, final Asked asked, final String givenHeader) {
         final List<PartAt> where = new ArrayList<>();
         final List<Map<String, String>> attributes = new ArrayList<>();
@@ -3308,13 +3296,12 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
 
     // The streams the source type and kind fields are chosen from, and the records read from each one's head. By
     // default CANDIDATE_STREAMS of those picked, spread over them: the first of a spread over the feed's life
-    // (FeedSampling.pickSpread), or spread by time over a window's or the build's sample's (seen in user testing,
-    // 2026-12-04: a 24-hour sample's candidates came from its 5 oldest streams), sharing CANDIDATE_RECORDS between
-    // them (seen in testing: an aggregated feed's newest stream alone offered a source field with 2 of its 5
-    // values). Wider as max_records_per_stream (each stream's) says, and, outside a build's sample, max_streams (the
-    // records still shared): the user asked for more to be read before answering. In a build, max_streams is its
-    // sample's.
-    // In the build's sample, as many streams as `bySize` says, spread over it (SurveySamples.candidateStreams).
+    // (FeedSampling.pickSpread), or spread by time over a window's or the build's sample's (otherwise a 24-hour
+    // sample's candidates may all come from its 5 oldest streams), sharing CANDIDATE_RECORDS between them (otherwise an
+    // aggregated feed's newest stream alone may offer a source field with 2 of its 5 values). Wider as
+    // max_records_per_stream (each stream's) says, and, outside a build's sample, max_streams (the records still
+    // shared): the user asked for more to be read before answering. In a build, max_streams is its sample's. In the
+    // build's sample, as many streams as `bySize` says, spread over it (SurveySamples.candidateStreams).
     private static CandidateRead candidateRead(final Request request,
                                                final List<Meta> streams,
                                                final String spreadOver,
@@ -3623,10 +3610,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         return out;
     }
 
-    // The user goes ahead with the build's survey as it is (asked for by the user: seen in testing, the survey of a
-    // feed of some 950 streams couldn't be covered, the user asked to go ahead with a limited sample, and there was
-    // nowhere to record it, so the agent kept surveying). Confirmed in a form, or as they said in the chat; reads
-    // nothing; the survey is then covered as far as they chose.
+    // The user goes ahead with the build's survey as it is (otherwise a feed of some 950 streams that can't be covered
+    // leaves nowhere to record the user's choice to go ahead with a limited sample, and the agent keeps surveying).
+    // Confirmed in a form, or as they said in the chat; reads nothing; the survey is then covered as far as they chose.
     private Map<String, Object> acceptAsIs(final ToolCall call,
                                            final ToolCallContext context,
                                            final Request request,
@@ -3643,7 +3629,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         final int read = JsonValues.listOrEmpty(state.get("streams_read")).size();
         final int kinds = JsonValues.mapOrEmpty(state.get("shapes")).size();
         final List<Long> inPart = unsettled(state);
-        // A build's sample: going ahead stops it early (decided by the user, 2026-12-04), kept with the sample.
+        // A build's sample: going ahead stops it early, kept with the sample.
         final SurveySamples.Kept sample = samples == null
                 ? null
                 : buildRecords.get().surveySample(request.build(), feed).map(SurveySamples.Kept::of).orElse(null);
@@ -3658,8 +3644,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                         : ", stream(s) " + idsSaid(inPart) + " read only in part");
         final String given = request.acceptAsIs().strip();
         // Where no form can be shown, or this one couldn't be, accept_as_is is what the user said in the chat; 'true'
-        // is their yes once the agent was told to ask them (seen: 'true' taken for "ask them" every time, so the
-        // user's yes was asked for again for ever), and before that, the agent's wish to go ahead, put to them.
+        // is their yes once the agent was told to ask them (otherwise 'true' is taken for "ask them" every time, so
+        // the user's yes is asked for again for ever), and before that, the agent's wish to go ahead, put to them.
         final boolean inChat = consent.takesChatAnswer(context, NAME, ACCEPT_QUESTION);
         final Optional<String> answer;
         if (inChat && (!"true".equalsIgnoreCase(given) || consent.wasAskedInChat(context, NAME, ACCEPT_QUESTION))) {
@@ -3690,8 +3676,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         final String answered = answer.get();
         if (!inChat && Consent.exactly(answered, GO_AHEAD_ANSWERS).isEmpty()
             && Consent.exactly(answered, KEEP_SURVEYING_ANSWERS).isEmpty()) {
-            // Words in the form that are neither answer, whole (seen in testing, in another form: a question for the
-            // agent taken for an answer): put to the agent, not taken for keeping on surveying.
+            // Words in the form that are neither answer, whole (e.g. a question for the agent): put to the agent, not
+            // taken for keeping on surveying.
             throw consent.wroteInstead(context, NAME, ACCEPT_QUESTION, answered, "ask them in the chat whether to go "
                                                                          + "ahead with the survey as it is ("
                                                                          + said + "), and call " + NAME + " again "
@@ -3735,11 +3721,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     }
 
     // Streams read only in part for which reading deeper isn't offered (past the parts a call reads, records over
-    // several lines, a call's time cut, or the most a call reads): put to the user once the survey has had to read
-    // them whole (given by id, or the feed's last), to stop and accept them as read or step records further in;
-    // stopping is kept, and settles them (asked for by the user: seen in testing, three 20,000-30,000-record
-    // streams that could never be reported read whole, the user's choice to stop had nowhere to go, and the agent
-    // was told to raise max_chars_per_stream).
+    // several lines, a call's time cut, or the most a call reads): put to the user once the survey has had to read them
+    // whole (given by id, or the feed's last), to stop and accept them as read or step records further in; stopping is
+    // kept, and settles them (otherwise streams of 20,000-30,000 records that can never be reported read whole leave
+    // the user's choice to stop nowhere to go, and the agent told to raise max_chars_per_stream).
     private void settleInPart(final ToolCall call,
                               final ToolCallContext context,
                               final Request request,
@@ -3812,10 +3797,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                            + ": a call reads no more of them.");
     }
 
-    // What the user is told of streams read only in part that can't be read further: how much of each was read, and
-    // why it can't be read further (seen in testing: "can't be read further in a call (records read: per_stream)",
-    // a name in the agent's result, left the user asking what it meant).
-    // A form's message (forForm) names the first few, and how many more (per_stream, in the chat, has each).
+    // What the user is told of streams read only in part that can't be read further: how much of each was read, and why
+    // it can't be read further (rather than "can't be read further in a call (records read: per_stream)", a name in the
+    // agent's result that leaves the user asking what it means). A form's message (forForm) names the first few, and
+    // how many more (per_stream, in the chat, has each).
     private static String inPartSaid(final Reading reading, final List<Long> streams, final boolean forForm) {
         final List<String> each = inPartEach(reading, streams);
         final List<String> ids = streams.stream().map(String::valueOf).toList();
@@ -3842,8 +3827,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     ? String.format("%,d", number.longValue())
                     : "some";
             final Object why = stream.get(NOT_READ_FURTHER);
-            // A stream of several parts names those read (seen in user testing: told only "can't read further into
-            // it" of a stream of 787 parts read through its first 20).
+            // A stream of several parts names those read (not only "can't read further into it" of a stream of 787
+            // parts read through its first 20).
             final List<Integer> partsRead = JsonValues.listOrEmpty(stream.get(PARTS_READ)).stream()
                     .filter(Number.class::isInstance)
                     .map(part -> ((Number) part).intValue())
@@ -3987,8 +3972,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
 
     // Each stream read deeper in its per_stream entry: its records with those read deeper, and read in part no longer
     // once every part of it read in part is read to its end (and nothing else keeps it in part: parts not read, the
-    // time running out); the streams said read in part with it (found in review, 2026-11-27: a stream read to its
-    // end was still said read in part, and the build's processor filter took it as read in part).
+    // time running out); the streams said read in part with it (so a stream read to its end isn't still said read in
+    // part, and taken as read in part by the build's processor filter).
     private static void readDeeperPerStream(final Map<String, Object> result,
                                             final Reading reading,
                                             final List<SurveyDepth.Part> depth) {
@@ -4085,9 +4070,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         int n = 0;
         final List<Map.Entry<Meta, StreamFetch>> held = new ArrayList<>();
         // Streams read and split by workers, a few ahead, and merged into the shapes here in stream order, so the
-        // survey is the same however many workers read (asked for by the user, 2026-12-03: a 24-hour window of 1,000
-        // streams read one at a time).
-        // A read that stops once it has enough (find) reads no stream ahead it might not need.
+        // survey is the same however many workers read (otherwise a 24-hour window of 1,000 streams is read one at a
+        // time). A read that stops once it has enough (find) reads no stream ahead it might not need.
         try (StreamFetches fetches = new StreamFetches(streams, Map.copyOf(reading.peeked), limits, scopes, format,
                 profiles, readAhead)) {
             for (final Meta meta : streams) {
@@ -4203,16 +4187,16 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         return new StreamFetch(fetch.parts(), fetch.chosen(), parts, fetch.timedOut(), fetch.detected());
     }
 
-    // One stream's parts read and split into records (StreamFetch), on the caller's thread or a worker's: nothing
-    // of the survey is changed here, so streams can be fetched at once and merged in order (mergeStream). A stream
-    // of more parts than a call reads has them chosen spread through it, from its first to its last (seen in user
-    // testing: an OpenWebUI audit stream of 787 parts was read through its first 20 only, and the kinds of event
-    // only in its later parts could never be seen). Lines are split by the format detected before in the call
-    // where they read the same way (RecordSplitter.splitFor).
-    // Where the survey's first stream began as a JSON array (SurveyFormats.arrays), a part is read as its whole
-    // events at once, not its head read first and the part read again (decided 2026-12-04: a 3 MB array was read
-    // twice). Outside a build's scope, the records the survey will read are signed and profiled here as far as each
-    // record alone tells (Shapes.prepare), so a worker does that work beside its stream.
+    // One stream's parts read and split into records (StreamFetch), on the caller's thread or a worker's: nothing of
+    // the survey is changed here, so streams can be fetched at once and merged in order (mergeStream). A stream of more
+    // parts than a call reads has them chosen spread through it, from its first to its last (otherwise, e.g. in an
+    // OpenWebUI audit stream of 787 parts read through its first 20 only, the kinds of event only in its later parts
+    // can never be seen). Lines are split by the format detected before in the call where they read the same way
+    // (RecordSplitter.splitFor).
+    // Where the survey's first stream began as a JSON array (SurveyFormats.arrays), a part is read as its whole events
+    // at once, not its head read first and the part read again (otherwise a 3 MB array is read twice). Outside a
+    // build's scope, the records the survey will read are signed and profiled here as far as each record alone tells
+    // (Shapes.prepare), so a worker does that work beside its stream.
     private StreamFetch fetchStream(final long streamId,
                                     final RawHead peekedHead,
                                     final Limits limits,
@@ -4226,8 +4210,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 : partCount(streamId);
         List<Integer> chosen = PartSampler.spread(parts, limits.maxParts());
         final List<PartFetch> fetched = new ArrayList<>();
-        // The parts' heads, read first and split after, together: a part too short to show its field separators on
-        // its own (a part of one record) reads them as the stream's other parts do (2026-12-04).
+        // The parts' heads, read first and split after, together: a part too short to show its field separators on its
+        // own (a part of one record) reads them as the stream's other parts do.
         final List<ReadPart> read = new ArrayList<>();
         PartFetch unreadable = null;
         boolean timedOut = false;
@@ -4269,14 +4253,14 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             if (asArray != null) {
                 sampled = asArray;
             } else if (head.truncated() && startsAsArray(head.text())) {
-                // One JSON array cut by the read: its whole events read instead, one too long to sample left out
-                // (seen in user testing: a newline-free array cut inside a \\u escape).
+                // One JSON array cut by the read: its whole events read instead, one too long to sample left out (e.g.
+                // a newline-free array cut inside a \\u escape).
                 sampled = wholeEvents(streamId, part, head, limits, PartSampler.Mode.JSON_ARRAY);
                 sampled = new Sampled(sampled.head(), -1, -1, List.of(), sampled.notes());
             } else if (head.truncated() && cutInLongLine(head.text(), limits)) {
-                // Lines cut by the read inside a line too long to sample: read a line at a time instead, each
-                // too long to sample left out and said (seen in testing, 2026-12-03: chat audit lines holding
-                // multi-megabyte images read to the first image, 3 records of 30, with no word why).
+                // Lines cut by the read inside a line too long to sample: read a line at a time instead, each too long
+                // to sample left out and said (otherwise, e.g. with chat audit lines holding multi-megabyte images,
+                // only the first image is read, 3 records of 30, with no word why).
                 sampled = wholeEvents(streamId, part, head, limits, PartSampler.Mode.LINES);
             }
             head = sampled.head();
@@ -4346,9 +4330,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         return detected;
     }
 
-    // The line format of the stream's part of the most records, for its other parts to be split by where they read
-    // so (a part too short to tell its own, 2026-12-04: a NUL-separated part of two records profiled as ','); null
-    // for a stream of one part, or one whose part can't be split.
+    // The line format of the stream's part of the most records, for its other parts to be split by where they read so
+    // (a part too short to tell its own, e.g. a NUL-separated part of two records profiled as ','); null for a stream
+    // of one part, or one whose part can't be split.
     private static RecordSplitter.Detected longestPartsFormat(final List<ReadPart> read) {
         if (read.size() < 2) {
             return null;
@@ -4403,9 +4387,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 .toList(), observer);
     }
 
-    // One stream's parts, each up to its own budget of records (asked for by the user: a source can write different
-    // data to different parts, so a budget the parts shared could miss kinds of event in the later ones), added to
-    // the shapes as fetched (fetchStream). Every part chosen is read to the same depth, its own budget.
+    // One stream's parts, each up to its own budget of records (a source can write different data to different parts,
+    // so a budget the parts shared could miss kinds of event in the later ones), added to the shapes as fetched
+    // (fetchStream). Every part chosen is read to the same depth, its own budget.
     private void mergeStream(final Reading reading,
                              final Meta meta,
                              final Shapes shapes,
@@ -4456,12 +4440,12 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             reading.sentinelWarnings.addAll(fetched.sentinels());
             // The part's records are judged with its own meta (a source type field read from it).
             shapes.at(meta.getId(), part);
-            // A part of no whole record, said in its note, tells no format (seen in testing, 2026-12-03: a head of
-            // one record longer than the read was called CEF, and the survey's format with it).
+            // A part of no whole record, said in its note, tells no format (otherwise a head of one record longer than
+            // the read is called CEF, and the survey's format with it).
             final boolean noFormat = chunk.records().isEmpty() && chunk.note() != null;
-            // Every part is read in its own format (decided by the user, 2026-12-04: a format per source type):
-            // before, a part of another format than the survey's first was skipped, and a source type writing
-            // another envelope (delimited lines among JSON arrays) never seen.
+            // Every part is read in its own format (a format per source type): otherwise a part of another format than
+            // the survey's first is skipped, and a source type writing another envelope (delimited lines among JSON
+            // arrays) never seen.
             if (reading.firstChunk == null && !noFormat) {
                 reading.firstChunk = chunk;
             }
@@ -4579,10 +4563,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     ? RecordPicks.headAndSpread(Math.min(chunk.records().size(), spread), spread)
                     : RecordPicks.headAndSpread(chunk.records().size(), spread);
         } else {
-            // A part bigger than its head: the head takes at most half the records, the windows spread to its
-            // end the rest. A head holding more records than are read: a block at its start and the rest spread
-            // over it (RecordPicks). Seen in testing: a 20,000-record stream's head filled all 10,000, no window
-            // was read, and a kind of record only near its end was never seen.
+            // A part bigger than its head: the head takes at most half the records, the windows spread to its end the
+            // rest. A head holding more records than are read: a block at its start and the rest spread over it
+            // (RecordPicks). Otherwise a 20,000-record stream's head fills all 10,000, no window is read, and a kind of
+            // record only near its end is never seen.
             picks = windowed
                     ? RecordPicks.headAndSpread(Math.min(chunk.records().size(), Math.max(1, budget / 2)),
                             Math.max(1, budget / 2))
@@ -4616,10 +4600,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         return false;
     }
 
-    // Whether a head of lines (JSON lines, or lines of mixed formats: not a JSON array, nor XML) was cut inside a
-    // line too long to sample: it holds no line end, or the read's cut back to its last line end dropped more than
-    // the longest event sampled. Review #13 (2026-12-04): a long JSON line among syslog lines ended the read there,
-    // the lines past it never seen and nothing said, where JSON lines alone were read on past it.
+    // Whether a head of lines (JSON lines, or lines of mixed formats: not a JSON array, nor XML) was cut inside a line
+    // too long to sample: it holds no line end, or the read's cut back to its last line end dropped more than the
+    // longest event sampled. Otherwise a long JSON line among syslog lines ends the read there, the lines past it never
+    // seen and nothing said, where JSON lines alone are read on past it.
     private static boolean cutInLongLine(final String text, final Limits limits) {
         if (startsAs(text, '[') || startsAs(text, '<') && !SYSLOG_PRIORITY.matcher(text).find()) {
             return false;
@@ -4707,8 +4691,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         int records = 0;
         int newShapes = 0;
         final List<List<Long>> ranges = new ArrayList<>();
-        // Each window an equal share of the records left, so the last (the part's end) is read too: seen in testing,
-        // the first windows took them all and a kind of record near the end was never seen.
+        // Each window an equal share of the records left, so the last (the part's end) is read too, not the first
+        // windows taking them all and a kind of record near the end never seen.
         final int share = Math.max(1, maxRecords / Math.max(1, windows.size()));
         for (int w = 0; w < windows.size(); w++) {
             final StreamReader.Window window = windows.get(w);
@@ -4720,9 +4704,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 break;
             }
             final int take = Math.min(share, maxRecords - records);
-            // The last window is the part's tail: its last records are read, so a kind of event only at the very end
-            // is seen however few records a window has (seen in the e2e suite: the tail's first records read, its
-            // last kind missed).
+            // The last window is the part's tail: its last records are read, so a kind of event only at the very end is
+            // seen however few records a window has (not only the tail's first records read, its last kind missed).
             final boolean tail = w == windows.size() - 1;
             final RecordSplitter.Chunk more;
             try {
@@ -4839,9 +4822,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     }
 
     /// The survey's source types as kept, with the build's scope where the survey keeps none and the build's own
-    /// registry has one this build chose: record_source_types may come before the build's first survey (seen in an
-    /// eval of a later build on a promoted aggregated feed: the group was chosen first, the survey was unscoped,
-    /// and the plan's source types step stayed to do), and the survey reads through the scope whichever came first.
+    /// registry has one this build chose: record_source_types may come before the build's first survey (e.g. on a
+    /// promoted aggregated feed, the group chosen first and the survey unscoped would leave the plan's source types
+    /// step to do), and the survey reads through the scope whichever came first.
     ///
     /// @param build   The build, or null.
     /// @param feed    The feed.
@@ -4975,11 +4958,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
     }
 
-    // The call's result.
-    // An aggregated feed's shapes and locations each say the source types their records are of (by the rows of
-    // `naming`, the scope's or the registry's; the source type field's values where there are none). Seen in chat
-    // 177: the agent checked its group's translation with an address from a SharePoint record, outside the group,
-    // as nothing said which source type an example was of, and the check found nothing.
+    // The call's result. An aggregated feed's shapes and locations each say the source types their records are of (by
+    // the rows of `naming`, the scope's or the registry's; the source type field's values where there are none).
+    // Otherwise an agent can check its group's translation with an address from a record outside the group, as nothing
+    // says which source type an example was of, and the check finds nothing.
     private Map<String, Object> result(final Outcome outcome,
                                        final Reading reading,
                                        final Shapes shapes,
@@ -5003,8 +4985,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 : found;
         final Map<String, String> drop = SurveyDoc.dropped(outcome.state());
         final List<Long> readIds = reading.streamsRead();
-        // A stream Stroom couldn't read was tried, but never counts towards covered (seen in the live-data review,
-        // 2026-12-02: a stream still being written, tried and failed, made "every stream read whole").
+        // A stream Stroom couldn't read was tried, but never counts towards covered (otherwise a stream still being
+        // written, tried and failed, makes "every stream read whole").
         final List<Long> unreadable = unreadable(reading.perStream);
         final int readable = (int) readIds.stream().filter(id -> !unreadable.contains(id)).count();
         final List<Long> partly = reading.perStream.stream()
@@ -5019,7 +5001,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                    && readable >= outcome.maxStreams();
         boolean saturated = nothingNew || outcome.exhausted() || chosen;
         // Not when a given stream, or the feed's last, was read only in part: the kinds of event further in weren't
-        // seen. Seen in Ask Stroom AI: 334 of a stream's 1,000 records read, and "covered: every stream ... read".
+        // seen (e.g. 334 of a stream's 1,000 records read is not "covered: every stream ... read").
         final boolean wholeOnly = chosen || outcome.exhausted();
         saturated = saturated && !(wholeOnly && !partly.isEmpty()) && !reading.stopped();
         final Map<String, Object> result = new LinkedHashMap<>();
@@ -5035,7 +5017,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
         result.put("records_read", reading.recordsRead);
         if (reading.formats.mixed()) {
-            // Records of more than one envelope format, each part read in its own (decided 2026-12-04).
+            // Records of more than one envelope format, each part read in its own.
             result.put(SurveyDoc.FORMATS, reading.formats.formats());
         }
         if (reading.formats.readAs() > 0) {
@@ -5057,7 +5039,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             result.put("sentinel_warnings", List.copyOf(reading.sentinelWarnings));
         }
         // A text field listing items written word:value, no space after the colon, in the records read: read by no
-        // pairs reading, so said (decided by the user 2026-12-09).
+        // pairs reading, so said.
         final List<String> unreadItems = UnreadItems.notesOfChosenTexts(unreadItemsLookedAt(found, shapes));
         if (!unreadItems.isEmpty()) {
             result.put(UNREAD_ITEMS, unreadItems);
@@ -5119,9 +5101,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     }
 
     // The records the unread_items note looks at: each shape's records read that may list word:value items
-    // (Shapes#keepListing), then its examples, taken a shape at a time, the rarest shape first, so the few records of
-    // a rare shape, or rare within its shape (seen 2026-12-09: a case management feed's audit messages, a few in
-    // 5,000 records of one shape, never among its examples), aren't crowded out of the most looked at.
+    // (Shapes#keepListing), then its examples, taken a shape at a time, the rarest shape first, so the few records of a
+    // rare shape, or rare within its shape (e.g. a case management feed's audit messages, a few in 5,000 records of one
+    // shape, never among its examples), aren't crowded out of the most looked at.
     private static List<String> unreadItemsLookedAt(final List<Map<String, Object>> found, final Shapes shapes) {
         final List<Map<String, Object>> rarestFirst = new ArrayList<>(found);
         rarestFirst.sort(Comparator.comparingLong(SurveyFeedTool::count));
@@ -5144,7 +5126,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                    final List<Long> partly,
                                    final long recordsRead) {
         // At the most a call reads, a stream is sampled (its head and windows to its end), never read whole: said so,
-        // not to read again at the size just read (seen in testing: told to survey again with 5,000,000 after a
+        // not to read again at the size just read (otherwise the agent is told to survey again with 5,000,000 after a
         // call with 5,000,000).
         final String again = outcome.limits().maxChars() >= MAX_CHARS
                 ? "They are bigger than a call reads: their head and windows spread to their end were read "
@@ -5266,8 +5248,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             if (!sourceTypes.isEmpty()) {
                 entry.put(SourceTypeScope.SOURCE_TYPES, sourceTypes);
             }
-            // More of the shape's records where their text differs (work package E9: the agent classifies a kind
-            // better from several of its records), for the commonest shapes, kept short.
+            // More of the shape's records where their text differs (the agent classifies a kind better from several
+            // of its records), for the commonest shapes, kept short.
             final String firstKey = Shapes.exampleKey(examples.isEmpty()
                     ? null
                     : examples.getFirst().get("text"));
@@ -5389,9 +5371,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
     }
 
-    // A survey call runs within the session's query time limit, not its tool time limit (decided by the user,
-    // 2026-12-04: with 30 s a call read 15 to 20 streams of 3 MB): the limit given for the call where there is one,
-    // else the query time limit, else the tool time limit.
+    // A survey call runs within the session's query time limit, not its tool time limit (with 30 s a call reads only 15
+    // to 20 streams of 3 MB): the limit given for the call where there is one, else the query time limit, else the tool
+    // time limit.
     private static Optional<Duration> timeLimit(final ToolCallContext context) {
         if (context.givenTimeLimit().isPresent()) {
             return context.givenTimeLimit();
@@ -5403,9 +5385,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 : context.timeLimit();
     }
 
-    // The survey stops short of its limit by a margin, for its partial results to be written and returned before
-    // the call itself is cut (seen in a SAP onboarding test, 2026-12-11: the survey's limit was the query time limit,
-    // as is the call's, so the call was cut as the survey stopped and its results were lost).
+    // The survey stops short of its limit by a margin, for its partial results to be written and returned before the
+    // call itself is cut (otherwise, with the survey's limit the query time limit, as is the call's, the call is cut as
+    // the survey stops and its results are lost).
     private static <T> T withinTimeLimit(final ToolCallContext context, final Supplier<T> work) {
         final Optional<Duration> limit = timeLimit(context);
         return limit.isPresent()
@@ -5474,18 +5456,18 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     }
 
     // The values of the fields that name the kind of event, each with how many records hold it, over every shape
-    // found (not only those shown), commonest first. Seen: a 790 KB survey regrouped by x-type and x-action with jq,
-    // its shapes being their combinations.
+    // found (not only those shown), commonest first, so a survey (790 KB, say) whose
+    // shapes are combinations of x-type and x-action needn't be regrouped with jq.
     static Map<String, Map<String, Long>> kinds(final List<Map<String, Object>> found) {
         final Map<String, Long> counts = new LinkedHashMap<>();
         found.forEach(shape -> counts.merge(signature(shape), count(shape), Long::sum));
         return KindValues.count(counts);
     }
 
-    /// Puts the kind values in a reply as it shows them: the first [#MAX_KIND_FIELDS] fields, each with its
-    /// commonest [#MAX_KIND_VALUES] values, how many it has (`distinct`) and how many are left out (`left_out`);
-    /// what was left out said in `kinds_warnings` (seen in testing, 2026-12-03: 25 values shown and the rest dropped
-    /// unsaid, so rarer kinds were never proposed as event types). The survey doc lists every value.
+    /// Puts the kind values in a reply as it shows them: the first [#MAX_KIND_FIELDS] fields, each with its commonest
+    /// [#MAX_KIND_VALUES] values, how many it has (`distinct`) and how many are left out (`left_out`); what was left
+    /// out said in `kinds_warnings` (otherwise 25 values are shown and the rest dropped unsaid, so rarer kinds are
+    /// never proposed as event types). The survey doc lists every value.
     ///
     /// @param result    The reply.
     /// @param kinds     Every value of each kind field ([#kinds(List)]).
@@ -5537,8 +5519,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 : text.substring(0, text.offsetByCodePoints(0, chars));
     }
 
-    // Why no stream gave records: each stream's (and part's) error or note, the first few, each cut short (seen:
-    // every part of an Azure audit feed failed to split, and the bare refusal left the agent to guess why).
+    // Why no stream gave records: each stream's (and part's) error or note, the first few, each cut short (e.g. every
+    // part of an Azure audit feed failing to split, where a bare refusal would leave the agent to guess why).
     static String whyNothingReadable(final List<Map<String, Object>> perStream) {
         final List<String> said = perStream.stream()
                 .filter(stream -> stream.get("error") != null || stream.get("note") != null)

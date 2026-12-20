@@ -50,8 +50,8 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /// The spans of a timeline beyond the focus sessions ([TimelineSessions]), worked out in code: so a timeline is
-/// made from any source, not only one that records window focus (seen in chat 190: a user seen only in web proxy
-/// logs got no session at all).
+/// made from any source, not only one that records window focus (otherwise a user seen only in web proxy logs gets
+/// no session at all).
 ///
 /// - **Pairs** ([PairRule]): an end closes the latest open start of the same key (the lane, and the value at the
 ///   pair's key path); a start with no end runs until the lane goes idle (the cap, or an idle start) or the period
@@ -531,7 +531,7 @@ final class TimelineSpans {
     }
 
     // The sources whose events all hold one application (two or more of them, ignoring case): their application
-    // field says which source they are (a call's process field naming its source column, eval case 78's 'proxy'),
+    // field says which source they are (a call's process field naming its source column, e.g. 'proxy'),
     // not what was used, so their activity periods are labelled by what they touched.
     private static Set<Integer> oneApplication(final List<Event> events) {
         final Map<Integer, Set<String>> applications = new HashMap<>();

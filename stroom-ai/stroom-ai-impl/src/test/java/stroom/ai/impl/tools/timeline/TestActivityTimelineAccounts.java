@@ -241,7 +241,7 @@ class TestActivityTimelineAccounts {
 
     @Test
     void aLogonIdGivenInTheCallThatARuleWouldLinkIsStillLabelledLinked() {
-        // Case 124: the model passed the admin account itself, which the ## Accounts rule links.
+        // The model may pass the admin account itself, which the ## Accounts rule links.
         Mockito.when(agentInstructions.accountsRuled(Mockito.any(), Mockito.any())).thenReturn(AccountRules.parse("""
                 - any domain: admin {user}_a
                 """, "the AGENTS doc in /Indexes"));
@@ -349,7 +349,7 @@ class TestActivityTimelineAccounts {
 
     @Test
     void aLogonIdGivenInTheCallThatTheIdentitySourceWouldLinkIsStillLabelledLinked() {
-        // Case 125: the model passed the account the identity source holds as the person's itself.
+        // The model may pass the account the identity source holds as the person's itself.
         identitySource();
         event("ops-js", "10", "16:00", "srv-02", "psql", "db shell", null);
 
@@ -385,7 +385,7 @@ class TestActivityTimelineAccounts {
                 () -> documents, () -> Mockito.mock(ElasticEsql.class), Mockito.mock(IndexSearches.class),
                 () -> fields));
 
-        // Not asked: no index is looked at for one to offer (decided by the user 2026-11-27).
+        // Not asked: no index is looked at for one to offer.
         final Map<String, Object> unasked = json(mcp(), arguments(Map.of()));
         assertThat(String.valueOf(unasked.get("other_accounts_found"))).doesNotContain("- identity:");
         Mockito.verify(indexFieldNames, Mockito.never()).fields(people);
@@ -452,7 +452,7 @@ class TestActivityTimelineAccounts {
 
     @Test
     void linkedAccountsAreRecommendedFirstWhileTheLanesStayByHost() {
-        // The spans view's lanes (the levels view, the default since 2026-11-30, has its own).
+        // The spans view's lanes (the levels view, the default, has its own).
         final Map<String, Object> result = json(mcp(), arguments(Map.of("view", "spans")));
 
         final Map<String, Object> lanes = (Map<String, Object>) ((Map<String, Object>) result.get("view"))

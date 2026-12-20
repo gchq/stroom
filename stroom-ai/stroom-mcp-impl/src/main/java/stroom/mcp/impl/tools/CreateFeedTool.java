@@ -201,8 +201,8 @@ class CreateFeedTool extends AbstractBuiltInTool {
         buildFeeds.refuseCaseTwin(proposed);
         final List<String> chosen = stringListArg(call, USER_SAMPLES_ARG);
         final List<String> sources = plan.worksFrom(build);
-        // Seen in Ask Stroom AI: the user chose a name for the test feed (an earlier build's held the server's),
-        // and the agent's create_feed (stream_type Events) was refused as a feed the build doesn't make.
+        // The user may choose a name for the test feed (an earlier build's holding the server's); the agent's
+        // create_feed (stream_type Events) must not then be refused as a feed the build doesn't make.
         final boolean asOutput = !sources.isEmpty() && chosen.isEmpty() && (testFeed || "Events".equals(streamType));
         if (testFeed && sources.isEmpty()) {
             throw new ToolRefusal("Build '" + build + "' doesn't work from an existing feed: its pipelines write "
@@ -210,9 +210,8 @@ class CreateFeedTool extends AbstractBuiltInTool {
                                   + "test_feed out.");
         }
         if (!sources.isEmpty() && chosen.isEmpty() && !asOutput) {
-            // Asked for by the user: an agent asked to onboard an existing feed used the sample files in the VS
-            // Code workspace (seen on the local stack: refused processing the feed's stream, it made
-            // '<FEED>-MCP-TEST' for a copy of the sample).
+            // An agent asked to onboard an existing feed may use the sample files in the VS Code workspace (refused
+            // processing the feed's stream, it would make '<FEED>-MCP-TEST' for a copy of the sample).
             throw new ToolRefusal(BuildFeeds.worksFromMessage(build, sources) + " If the user wants sample files of "
                                   + "their own used instead (ask them: files in the workspace aren't a choice they "
                                   + "made), call again with user_samples= the files they named. To name the test "
@@ -273,8 +272,8 @@ class CreateFeedTool extends AbstractBuiltInTool {
         result.put("stream_type", doc.getStreamType());
         result.put("encoding", doc.getEncoding());
         result.put("link", context.links().documentTarget(saved));
-        // Sample files can go in through Stroom's own upload on the feed's Data tab (asked for by the user, for a
-        // client in Stroom, which uploads nothing through the chat).
+        // Sample files can go in through Stroom's own upload on the feed's Data tab (for a client in Stroom, which
+        // uploads nothing through the chat).
         UserActionEntries.withEntries(result, List.of(UserActionEntries.openDocument(context.links(), saved,
                 "upload sample files on its Data tab, each as its own stream")));
         result.put("large_files", UploadSampleTool.sentByUser(context.links(), saved));
@@ -425,7 +424,7 @@ class CreateFeedTool extends AbstractBuiltInTool {
             return Optional.empty();
         }
         // Streams are filed by feed name, so a feed deleted and made again keeps them: they show in its Data tab, and
-        // its processing takes them (seen in testing: such streams were refused as an earlier feed's).
+        // its processing takes them (rather than being refused as an earlier feed's).
         return Optional.of("The feed already holds " + earlier.size() + (rows.size() == EARLIER
                 ? "+"
                 : "") + " stream(s) from before it was made (e.g. " + earlier.subList(0, Math.min(5, earlier.size()))

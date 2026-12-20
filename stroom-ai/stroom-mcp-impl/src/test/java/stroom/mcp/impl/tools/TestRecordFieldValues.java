@@ -50,7 +50,7 @@ class TestRecordFieldValues {
 
     @Test
     void theRawRecordsAreReadByThePipelinesOwnDataSplitterItsSeparatorsAsItsReaderWritesThem() {
-        // 2026-12-04: NUL-separated audit lines, the first part of one record; its message holds " - " and quotes.
+        // NUL-separated audit lines, the first part of one record; its message holds " - " and quotes.
         events(20L, 10L);
         events(21L, 11L);
         final Map<String, String> texts = new LinkedHashMap<>();

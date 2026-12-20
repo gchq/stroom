@@ -57,8 +57,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
-/// search_events with an index: an event the user describes, found in an index through Stroom (asked for by the
-/// user: one rare event among many indexed streams, which sampling would miss).
+/// search_events with an index: an event the user describes, found in an index through Stroom (one rare event among
+/// many indexed streams, which sampling would miss).
 class TestIndexEvents {
 
     private static final DocRef WEB = new DocRef(ElasticIndexDoc.TYPE, "i", "web");
@@ -131,7 +131,7 @@ class TestIndexEvents {
                 .isEqualTo(List.of("user.name EQUALS alice", "@timestamp BETWEEN day()-7d,day()+1d"));
         assertThat((String) found.get("next")).contains("locate_event stream_id=<its StreamId> event_id=<its EventId>");
         assertThat(found).doesNotContainKeys("affected", "errors");
-        // Each search told to the client as it runs (asked for by the user).
+        // Each search told to the client as it runs.
         assertThat(doings).containsExactly(
                 "Searching web for user.name EQUALS alice AND @timestamp BETWEEN day()-7d,day()+1d",
                 "Grouping the matching events in web by stream");
@@ -192,7 +192,7 @@ class TestIndexEvents {
 
     @Test
     void aConditionOnAVectorFieldIsStroomsSemanticSearchWithoutItsValuesShown() {
-        // Asked for by the user: a site's dense vector field, searched by meaning (kNN) with its embedding model.
+        // A site's dense vector field, searched by meaning (kNN) with its embedding model.
         fields(QueryField.createKeyword("StreamId"), QueryField.createKeyword("EventId"),
                 QueryField.createDate("@timestamp"), QueryField.builder().fldName("message")
                         .fldType(FieldType.DENSE_VECTOR).queryable(true).build());
@@ -232,7 +232,7 @@ class TestIndexEvents {
 
     @Test
     void aVectorFieldWithARerankModelGivesItsHitsByRerankScoreHighestFirst() {
-        // The user, 2026-11-27: Stroom writes each hit's rerank score, so the hits (and the limit) are by it.
+        // Stroom writes each hit's rerank score, so the hits (and the limit) are by it.
         fields(QueryField.createKeyword("StreamId"), QueryField.createKeyword("EventId"),
                 QueryField.createDate("@timestamp"), QueryField.builder().fldName("message")
                         .fldType(FieldType.DENSE_VECTOR).queryable(true).build());
@@ -308,8 +308,8 @@ class TestIndexEvents {
 
     @Test
     void containsOnALuceneKeywordFieldIsRefused() {
-        // Found reviewing the tools: the index's analyzers weren't passed to the check, so this search ran, and
-        // found nothing, though describe_data_source warned of it.
+        // The index's analyzers are passed to the check; otherwise this search runs, and finds nothing, though
+        // describe_data_source warned of it.
         fields(QueryField.createKeyword("StreamId"), QueryField.createText("UserId"));
         final LuceneTextFields luceneTextFields = Mockito.mock(LuceneTextFields.class);
         Mockito.when(luceneTextFields.of(LUCENE)).thenReturn(Map.of("UserId", "KEYWORD"));

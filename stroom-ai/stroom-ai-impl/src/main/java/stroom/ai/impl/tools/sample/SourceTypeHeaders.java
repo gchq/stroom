@@ -27,11 +27,11 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /// The parts' headers (their meta attributes, [SourceTypeMeta]) that could be an aggregated feed's source type field,
-/// offered beside the records' own fields only where format-backed (decided by the user 2026-12-18: a feed may take
-/// several kinds of log, each in its own format, told apart only by a part's header): the parts of each of its values
-/// share one record format, and the formats differ between values. A header each of whose values carries a mix of
-/// formats (a collector's host), one constant over the parts, or one whose values are each a part's own (a receipt
-/// id, a time) is never offered. Judged by values and formats alone, never by a header's name.
+/// offered beside the records' own fields only where format-backed (a feed may take several kinds of log, each in its
+/// own format, told apart only by a part's header): the parts of each of its values share one record format, and the
+/// formats differ between values. A header each of whose values carries a mix of formats (a collector's host), one
+/// constant over the parts, or one whose values are each a part's own (a receipt id, a time) is never offered. Judged
+/// by values and formats alone, never by a header's name.
 public final class SourceTypeHeaders {
 
     /// The most headers offered.

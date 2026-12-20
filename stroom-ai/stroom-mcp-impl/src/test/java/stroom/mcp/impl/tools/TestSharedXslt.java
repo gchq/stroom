@@ -148,8 +148,7 @@ class TestSharedXslt {
 
     @Test
     void testACallInAPartTemplateIsPlacedWhereThatTemplateIsApplied() {
-        // Seen live: the house style calls shared templates inside a networkSource mode, applied in
-        // Network/Connect/Source.
+        // The house style calls shared templates inside a networkSource mode, applied in Network/Connect/Source.
         final String caller = "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" "
                               + "xmlns=\"event-logging:3\" version=\"3.0\">"
                               + "<xsl:template match=\"node()\" mode=\"event\"><Event><EventDetail><Network><Connect>"
@@ -167,8 +166,8 @@ class TestSharedXslt {
 
     @Test
     void testASharedFunctionThatLooksUpThroughStroomIsOneOfTheCallersLookups() {
-        // Asked for by the user (2026-11-25): a translation's lookups include an imported function whose body calls
-        // stroom:lookup or stroom:http-call, itself or through another of the XSLT's functions.
+        // A translation's lookups include an imported function whose body calls stroom:lookup or stroom:http-call,
+        // itself or through another of the XSLT's functions.
         final String common = "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" "
                               + "xmlns:s=\"stroom\" xmlns:ref=\"urn:ref\" version=\"3.0\">"
                               + "<xsl:function name=\"ref:fetch\"><xsl:param name=\"u\"/>"
@@ -246,7 +245,7 @@ class TestSharedXslt {
 
     @Test
     void aTemplateDefinedTwoLevelsDownIsSeen() {
-        // Regression (2026-12-01): the XSLT reaches Meta through Site lib; usage read only its direct imports.
+        // The XSLT reaches Meta through Site lib; usage must read more than its direct imports.
         final String hand = sheet("<xsl:import href=\"Site lib\"/><xsl:template match=\"/\"><Events><Event>"
                                   + "<xsl:call-template name=\"event-meta\"/></Event></Events></xsl:template>");
 
@@ -264,8 +263,8 @@ class TestSharedXslt {
 
     @Test
     void aGroupsCallThroughItsCommonModuleIsPlacedWhereThePartWrites() {
-        // Regression (2026-12-01): a sibling that is a source type group writes Meta with the library's template,
-        // called in its common module's part; usage saw the part alone, placed nowhere.
+        // A sibling that is a source type group writes Meta with the library's template, called in its common module's
+        // part; usage must not see the part alone, placed nowhere.
         final String common = sheet("<xsl:import href=\"Event Meta\"/><xsl:template name=\"pega_Meta\">"
                                     + "<xsl:call-template name=\"event-meta\"/></xsl:template>"
                                     + "<xsl:template name=\"pega_Source\"><EventSource><xsl:call-template "

@@ -104,7 +104,7 @@ class TestAiSpanEventsService {
 
     @Test
     void theEventsArePagedPastTheOldCapOfFiveHundred() throws IOException {
-        // Chat 197 (2026-11-29): the dialog listed the first 500 events only; the grid pages through them all.
+        // The grid pages through all the events, not only the first 500.
         final StringBuilder events = new StringBuilder("time,label,StreamId,EventId,span\n");
         for (int i = 0; i < 620; i++) {
             events.append("2026-10-23T01:00:00.000Z,Event ").append(i).append(",5,").append(i + 1).append(",s1\n");

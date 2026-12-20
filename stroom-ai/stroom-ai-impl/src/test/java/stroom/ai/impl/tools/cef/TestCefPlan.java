@@ -81,9 +81,8 @@ class TestCefPlan {
               </xs:complexType></xs:element>
             </xs:schema>""";
 
-    // Asked by the user: are spaces and equals signs escaped? Each value goes through the XSLT's own escaping
-    // functions (read from an input document, so no string escaping in the way) and is read back by the parser, a
-    // key after it.
+    // Spaces and equals signs are escaped: each value goes through the XSLT's own escaping functions (read from an
+    // input document, so no string escaping in the way) and is read back by the parser, a key after it.
     private static final Map<String, String> ESCAPED = escapedCases();
 
     @Test
@@ -116,7 +115,7 @@ class TestCefPlan {
 
     @Test
     void aRecordKeyIsAPathFromTheEventWithNoPrefix() {
-        // Seen: //d:EventSource/d:SessionId, its prefix declared nowhere, failing only once Stroom ran the XSLT.
+        // //d:EventSource/d:SessionId, its prefix declared nowhere, would otherwise fail only once Stroom ran the XSLT.
         assertThat(CefPlan.kafkaKeyProblems("//d:EventSource/d:SessionId")).hasSize(2)
                 .anySatisfy(problem -> assertThat(problem).contains("no namespace prefix ('d:')"))
                 .anySatisfy(problem -> assertThat(problem).contains("a path from the Event, not from the document"));
@@ -155,8 +154,8 @@ class TestCefPlan {
 
     @Test
     void theDeviceVersionIsFromTheEventsSystemVersionHoweverFewHaveIt() {
-        // Asked for by the user: a feed can mix systems, so an Event with a version sends it; seen: no sample Event
-        // had one, and the plan's empty constant would have stayed empty for any that did.
+        // A feed can mix systems, so an Event with a version sends it; with no sample Event holding one, the plan's
+        // empty constant would otherwise stay empty for any that did.
         final String versions = "<Version>11.4</Version>";
         final String none = CefFixtures.EVENTS.replace(versions, "");
         final int first = CefFixtures.EVENTS.indexOf(versions) + versions.length();
@@ -298,7 +297,7 @@ class TestCefPlan {
                 "| `EventDetail/Authenticate/User/Id` | duser | destinationUserName |",
                 "labelled 'session_id' (cn1Label = deviceCustomNumber1Label)", "| 6857 |",
                 "| the event's kind (View) | act | deviceAction |", "on topic `arcsight-cef`, one Event a record");
-        // By event type (the default, asked for by the user): the keys every event gets, then a table per kind.
+        // By event type (the default): the keys every event gets, then a table per kind.
         assertThat(text).contains("### Every event", "### View events").doesNotContain("| Event type |");
         // Compact (an AGENTS doc's Documentation section, or the user): one table with an Event type column.
         final String compact = plan.markdown(examples, FieldDocs.COMPACT, null);
@@ -308,8 +307,8 @@ class TestCefPlan {
 
     @Test
     void withTheSampleEventsEachSectionSaysItsTypeIdsExamplesAndFieldsNotIncluded() {
-        // Asked for by the user, for a pipeline's administrators: an example for every field, the TypeIds of each
-        // event type, and the fields not sent at the bottom of each, with a sample of each.
+        // For a pipeline's administrators: an example for every field, the TypeIds of each event type, and the fields
+        // not sent at the bottom of each, with a sample of each.
         final CefPlan plan = CefFixtures.drafted().plan().withEvents(Map.of("Authenticate", List.of(
                 CefField.of("EventDetail/Authenticate/User/Id", "duser"))));
         final List<Map<String, String>> notSent = new ArrayList<>(plan.notSent());
@@ -347,8 +346,8 @@ class TestCefPlan {
 
     @Test
     void aTextPipelinesLinesLoseStroomsXmlDeclarationAndAnUnescapedPipeIsNamed() {
-        // Seen stepping a CEF pipeline written by hand: its text output came with an XML declaration before it, and
-        // its name's | (unescaped) was reported as an invalid severity.
+        // A CEF pipeline written by hand may give its text output with an XML declaration before it, and its name's |
+        // (unescaped) must not be reported as an invalid severity.
         final String out = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>CEF:0|D|S|1|User-Login|User logged in|3|suser=a\n"
                            + "CEF:0|D|S|1|Secret-View|Secret viewed: a=b|c|3|suser=b\n"
                            + "<134>Oct 10 09:00:00 fw CEF:0|D|S|1|X|Y|3|suser=c\n";
@@ -401,7 +400,7 @@ class TestCefPlan {
 
     @Test
     void theCefXsltFollowsTheEventsXsltStyle() {
-        // Asked for by the user: CEF XSLTs written as the Events translation is (templates, variables, naming).
+        // CEF XSLTs written as the Events translation is (templates, variables, naming).
         final CefPlan text = CefFixtures.drafted().plan().withOutput(CefPlan.TEXT);
         final List<String> lines = CefLines.linesIn(CefFixtures.run(text.xslt(), CefFixtures.EVENTS));
         final String xslt = text.xslt();
@@ -436,8 +435,7 @@ class TestCefPlan {
 
     @Test
     void kindsWithTheSameKeysAreDocumentedTogether() {
-        // Asked for by the user: Send and Receive under one heading, one row per key, each kind's example where
-        // they differ.
+        // Send and Receive under one heading, one row per key, each kind's example where they differ.
         final CefPlan plan = CefPlan.fromJson(FieldDocFixtures.json("""
                 {"vendor": {"value": "Acme"}, "product": {"value": "Mail"}, "version": {"value": "1"},
                  "signature": {"source": "EventDetail/TypeId"}, "name": {"source": "EventDetail/Description"},
@@ -465,8 +463,8 @@ class TestCefPlan {
 
     @Test
     void cefFieldsAreDescribedByWhatTheyHoldHere() {
-        // Asked for by the user: a custom slot (deviceCustomString1) means what this source puts in it; ArcSight's
-        // dictionary words are the fallback, and shown to the agent to build on.
+        // A custom slot (deviceCustomString1) means what this source puts in it; ArcSight's dictionary words are the
+        // fallback, and shown to the agent to build on.
         final CefPlan plan = CefPlan.fromJson(FieldDocFixtures.json("""
                 {"vendor": {"value": "Acme"}, "product": {"value": "Vault"}, "version": {"value": "1"},
                  "signature": {"source": "EventDetail/TypeId"}, "name": {"source": "EventDetail/Description"},
@@ -588,8 +586,8 @@ class TestCefPlan {
 
     @Test
     void aTimeWithoutAnOffsetIsReadAsUtcWhateverTheServersZone() {
-        // The same on every server: read in the JVM's default zone, a time without an offset gave Sydney's
-        // milliseconds on a Sydney server (decided by the user, 2026-11-28).
+        // The same on every server: read in the JVM's default zone, a time without an offset would give Sydney's
+        // milliseconds on a Sydney server.
         final TimeZone before = TimeZone.getDefault();
         TimeZone.setDefault(TimeZone.getTimeZone("Australia/Sydney"));
         try {

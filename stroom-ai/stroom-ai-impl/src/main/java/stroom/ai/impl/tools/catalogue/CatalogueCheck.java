@@ -91,8 +91,8 @@ import java.util.regex.Pattern;
 ///   an `equals` or `one_of` naming a value that differs from at least [#UNIQUE_WRITTEN_VALUES] of the field's
 ///   values only in a part that varies (an id, a number, an address, a quoted string: [Shapes#mask]), with
 ///   `starts_with` or a `matches` with a named group suggested; a description naming the event type's record count
-///   or the scope's (a note about the build, written into every event's Description: seen in chat 192).
-/// * **Worth a look, never refused** (decided by the user 2026-12-03; the user's choice for long values decides):
+///   or the scope's (a note about the build, written into every event's Description).
+/// * **Worth a look, never refused** (the user's choice for long values decides):
 ///   a condition processing's string cut decides otherwise than read whole on a sampled record, read inside a held
 ///   field it leaves unreadable or on a value it shortens; and one that can read past the cut ([#readsPastCut]) on
 ///   a field that may hold values past it, though no sampled record goes otherwise.
@@ -240,12 +240,11 @@ public final class CatalogueCheck {
     }
 
     /// The event types given with their conditions on the build's source type field left out where they aren't
-    /// needed, in a group of several source types (decided by the user, 2026-12-05): a way's conditions on the field
-    /// are stripped when its other conditions alone recognise the same records among the scope's (the group's)
-    /// records. One needed to tell event types apart (its other conditions recognising more records without it, or
-    /// none left without it) is kept. Seen in eval cases 56 and 61 on Haiku: every event type `Workload = X` and
-    /// `Operation = Y`, where Operation alone identified it. Nothing is stripped in a group of one (such a condition
-    /// is refused there) or from a type not given.
+    /// needed, in a group of several source types: a way's conditions on the field are stripped when its other
+    /// conditions alone recognise the same records among the scope's (the group's) records. One needed to tell event
+    /// types apart (its other conditions recognising more records without it, or none left without it) is kept. So an
+    /// event type of `Workload = X` and `Operation = Y`, where Operation alone identifies it, loses the first. Nothing
+    /// is stripped in a group of one (such a condition is refused there) or from a type not given.
     ///
     /// @param catalogue The catalogue.
     /// @param sample    The scope's records, as processing reads them.
@@ -288,8 +287,8 @@ public final class CatalogueCheck {
                 : new Stripped(catalogue.withEventTypes(types), said);
     }
 
-    /// Whether a condition's verdict on a value can depend on what lies past processing's string cut (decided by
-    /// the user 2026-12-03): one that can read a value's end. A negated condition, a `contains`, and a `matches`
+    /// Whether a condition's verdict on a value can depend on what lies past processing's string cut: one that can
+    /// read a value's end. A negated condition, a `contains`, and a `matches`
     /// (XPath's matches() finds the pattern anywhere) do, unless the regex is anchored at the start and reads at
     /// most a bounded length without `$`; an `equals`, `one_of`, `starts_with` or `in_dictionary` naming values
     /// shorter than the cut, and `present`, don't. Worked out from the condition's test alone.
@@ -517,8 +516,7 @@ public final class CatalogueCheck {
 
     /// The event types whose TypeId's verb (the part before its first `-`) is itself the name of an action element
     /// of the schema (a child of EventDetail, or a sibling of a nested one's), but not the one its records are written
-    /// as (seen in chat 182:
-    /// `Move-MailToDeletedItems` written as Update). Worth a look only, never refused: a verb may be the source's
+    /// as (`Move-MailToDeletedItems` written as Update). Worth a look only, never refused: a verb may be the source's
     /// word for what the element written means (an `Update-InboxRule` for a rule created).
     ///
     /// @param types  The event types.
@@ -532,14 +530,14 @@ public final class CatalogueCheck {
                 continue;
             }
             final String written = ToolText.strip(type.eventDetail().strip(), "/");
-            // Any word of it, not only the first: TypeIds are written object first too (Account-Create, eval cases
-            // 133 and 135, 2026-12-01). One naming the element it is written as (Process-Create as Process) is fine.
+            // Any word of it, not only the first: TypeIds are written object first too (Account-Create). One naming the
+            // element it is written as (Process-Create as Process) is fine.
             final List<String> words = FieldMatches.words(type.typeId());
             if (ToolText.split(written, "/").stream()
                     .anyMatch(step -> words.contains(step.toLowerCase(Locale.ROOT)))) {
                 continue;
             }
-            // Another action element, a nested one's siblings among them (Deny for Network/Permit; decision 5).
+            // Another action element, a nested one's siblings among them (Deny for Network/Permit).
             final Map<String, String> others = names.otherActions(written);
             words.stream()
                     .map(others::get)
@@ -552,8 +550,8 @@ public final class CatalogueCheck {
     }
 
     /// The plain reason an event type named for one action element but written as another is worth a look, saying
-    /// how to change it (decided by the user 2026-12-11; chat 220: the TypeId's and a condition's notes joined into
-    /// one long cell, with no word on what to do). Accepting the set as it is settles it.
+    /// how to change it (rather than the TypeId's and a condition's notes joined into one long cell, with no word on
+    /// what to do). Accepting the set as it is settles it.
     ///
     /// @param typeId  The event type's TypeId.
     /// @param said    What names the other action element: `named Move`, or `recognised by Operation
@@ -574,8 +572,8 @@ public final class CatalogueCheck {
         return reason != null && reason.contains(ACCEPT_OR_TYPE);
     }
 
-    // One reason an event type is named otherwise per action element it is named for (decided by the user
-    // 2026-12-11): its TypeId's where both its TypeId and a condition's value name it, each in the first's place.
+    // One reason an event type is named otherwise per action element it is named for: its TypeId's where both its
+    // TypeId and a condition's value name it, each in the first's place.
     static List<Problem> oneNamedOtherwise(final List<Problem> worthALook) {
         final Map<String, Integer> at = new HashMap<>();
         final List<Problem> out = new ArrayList<>();
@@ -751,9 +749,9 @@ public final class CatalogueCheck {
                     typing, distinct(oneNamedOtherwise(worthALook)), heldCuts);
         }
 
-        // The conditions on the build's source type field in a group of several source types: allowed there (decided
-        // by the user, 2026-12-04: within a group the field tells its source types' records apart), each said as
-        // needed (its way's other conditions alone recognising more records, or none left without it) or not.
+        // The conditions on the build's source type field in a group of several source types: allowed there (within a
+        // group the field tells its source types' records apart), each said as needed (its way's other conditions alone
+        // recognising more records, or none left without it) or not.
         private List<Problem> sourceTypeNotes() {
             final List<Problem> out = new ArrayList<>();
             if (catalogue.scope().sourceTypes().size() < 2) {
@@ -808,9 +806,9 @@ public final class CatalogueCheck {
         }
 
         // An event type's count: the records it surely recognises, less those the mapping's own drop_when drops
-        // first (in processing it runs before any event rule: S1, found in review 2026-11-27, a type's count held
-        // records its draft's drop_when drops), and apart from them those it may recognise ([Verdict]: counted, and
-        // said as may be, never as recognised or not). A drop rule's own records are dropped either way.
+        // first (in processing it runs before any event rule, so a type's count must not hold records its draft's
+        // drop_when drops), and apart from them those it may recognise ([Verdict]: counted, and said as may be, never
+        // as recognised or not). A drop rule's own records are dropped either way.
         private Count count(final EventType type,
                             final List<BitSet> ways,
                             final BitSet all,
@@ -858,9 +856,9 @@ public final class CatalogueCheck {
         }
 
         // A description holding a number that is the event type's record count in the sample or the scope's: a note
-        // about the build, not what happened, and the description is written into every event of the type (seen in
-        // chat 192: "... 214 in-scope records" in every event's EventDetail/Description). Counts under
-        // MIN_COUNT_SAID are passed over: a small number is as likely the event's own (2-step, 3 attempts).
+        // about the build, not what happened, and the description is written into every event of the type ("... 214
+        // in-scope records" in every event's EventDetail/Description). Counts under MIN_COUNT_SAID are passed over: a
+        // small number is as likely the event's own (2-step, 3 attempts).
         private List<Problem> countsInDescriptions(final Map<String, Count> counts) {
             final List<Problem> out = new ArrayList<>();
             for (int t = 0; t < types.size(); t++) {
@@ -1029,8 +1027,8 @@ public final class CatalogueCheck {
         }
 
         // Why a condition can't be checked against the records here (an xpath, a dictionary, a record-scope test, a
-        // field an extraction gives), so the records it may recognise are counted apart (may_be): said, not refused
-        // (settled with the check and translation lanes, 2026-11-19), never silently skipped. Empty when it can be.
+        // field an extraction gives), so the records it may recognise are counted apart (may_be): said, not refused,
+        // never silently skipped. Empty when it can be.
         private Optional<String> notChecked(final Condition c) {
             final String field = c.field();
             if (!LocalCheck.evaluable(c)) {
@@ -1067,10 +1065,9 @@ public final class CatalogueCheck {
                     .orElse("name a field as the records spell it");
         }
 
-        // A field below one holding JSON text the reading doesn't read keys from (2026-12-04: a message holding JSON
-        // in a few records only, so never put in json_fields): how to read it. The nearest such field above wins. A
-        // name/value list is read by pair, never by a group (2026-11-23; chat 239, 2026-12-18: its pairs' fields
-        // were refused with for_each advice).
+        // A field below one holding JSON text the reading doesn't read keys from (a message holding JSON in a few
+        // records only, so never put in json_fields): how to read it. The nearest such field above wins. A name/value
+        // list is read by pair, never by a group (its pairs' fields are not refused with for_each advice).
         private Optional<String> heldJsonAbove(final String field) {
             final List<String> json = index.sample().reading().jsonFields();
             for (int dot = field.lastIndexOf('.'); dot > 0; dot = field.lastIndexOf('.', dot - 1)) {
@@ -1116,7 +1113,7 @@ public final class CatalogueCheck {
         }
 
         // A regex or contains over long values where starts_with or contains recognises the same records: refused for
-        // its cost (the regex guard: no regex over whole long values, 2026-11-12), not for the cut, so suggested only
+        // its cost (the regex guard: no regex over whole long values), not for the cut, so suggested only
         // where the cheaper test recognises the same records and at least one of them (one recognising none, as a
         // tail past the cut does, would agree with any test that recognises none).
         private Optional<String> longValues(final Condition c) {
@@ -1177,9 +1174,8 @@ public final class CatalogueCheck {
         // field's values are written alike once their variable parts are masked (Shapes.mask: quoted strings,
         // addresses, UUIDs, long hex numbers, words with a digit), keeping some fixed text. Such an event type
         // recognises next to no records, and in processing every new value is uncatalogued. A code is never
-        // refused, however rare and however varied its field (seen in the full e2e run: eval cases 32 and 35, a
-        // sample of one record an event type, each its own EventID or action): it is all fixed text, or all
-        // variable part.
+        // refused, however rare and however varied its field (a sample of one record an event type, each its own
+        // EventID or action): it is all fixed text, or all variable part.
         private Optional<String> uniqueValues(final Condition c) {
             final List<String> named = c.equalTo() != null
                     ? List.of(c.equalTo())
@@ -1214,12 +1210,12 @@ public final class CatalogueCheck {
             return Optional.empty();
         }
 
-        // What processing's string cut does to a condition, if anything; never a refusal (decided by the user
-        // 2026-12-03; seen in a PEGA chat: a drop rule on event.logger_name refused six times over for 42 records
-        // whose event was cut, the agent sent to an argument only draft_translation_mapping takes): read inside a held
-        // JSON field the cut leaves unreadable ([#heldCut]); on a value the cut shortens, where its verdict on some
-        // record goes otherwise ([#plainCut]); else on a field that may hold values past the cut, a condition that
-        // can read past it ([#mayCut]). Empty when there is none.
+        // What processing's string cut does to a condition, if anything; never a refusal (a drop rule on
+        // event.logger_name would otherwise be refused over and over for records whose event was cut, the agent sent to
+        // an argument only draft_translation_mapping takes): read inside a held JSON field the cut leaves unreadable
+        // ([#heldCut]); on a value the cut shortens, where its verdict on some record goes otherwise ([#plainCut]);
+        // else on a field that may hold values past the cut, a condition that can read past it ([#mayCut]). Empty when
+        // there is none.
         private Optional<CutFound> cutFound(final Condition c) {
             return cutsFound.computeIfAbsent(c, condition -> {
                 final Optional<CutFound> held = heldCut(condition);
@@ -1298,8 +1294,8 @@ public final class CatalogueCheck {
 
         // A condition that can read past the cut ([CatalogueCheck#readsPastCut]) on a field that may hold values past
         // it (one sampled at or near the cut, or seen longer than it elsewhere), though no sampled record's verdict
-        // goes otherwise: the sample may not hold the records that would (decided by the user 2026-12-03). A field
-        // inside a held field is the held field's to say ([#heldCut]); only a JSON input's strings are cut.
+        // goes otherwise: the sample may not hold the records that would. A field inside a held field is the held
+        // field's to say ([#heldCut]); only a JSON input's strings are cut.
         private Optional<CutFound> mayCut(final Condition condition) {
             final CatalogueSample sample = index.sample();
             final int length = sample.stringTruncateLength();
@@ -1369,8 +1365,8 @@ public final class CatalogueCheck {
 
         // An event type (not a drop rule) some of whose records have a source type processing can't read once it
         // cuts their strings ([CutSourceTypes]): the group's pipeline passes them over untranslated, whatever this
-        // check counts them as (seen in eval case 112 on Haiku, 2026-11-26: logons with long stack traces, refused
-        // on event.eventType, recognised instead by a contains on the cut text, and passed over in processing).
+        // check counts them as (logons with long stack traces, refused on event.eventType, recognised instead by a
+        // contains on the cut text, would be passed over in processing).
         private List<Problem> sourceTypeCut() {
             final String field = catalogue.scope().sourceTypeField();
             final List<Object> whole = index.sample().whole();
@@ -1476,9 +1472,8 @@ public final class CatalogueCheck {
 
         // The condition that tells two overlapping event types apart, added to the broader one (the one recognising
         // more records), negated: one of the narrower's own equals or one_of tests, else a telling field's value in
-        // the shared records, whichever holds on every record they share and on none of the broader's own (2026-12-04:
-        // a broad 'level present' type overlapped a logger's, and the agent never found not: true). Null when none
-        // does.
+        // the shared records, whichever holds on every record they share and on none of the broader's own (a broad
+        // 'level present' type overlapping a logger's, the agent may never find not: true). Null when none does.
         private Overlap.Fix fix(final int a, final int b, final List<TellingField> telling) {
             final boolean aBroader = byType.get(a).cardinality() >= byType.get(b).cardinality();
             final int broader = aBroader
@@ -1562,8 +1557,8 @@ public final class CatalogueCheck {
         }
 
         // The records no event type recognises, nor may, by kind, commonest first: those whose held values don't
-        // parse among them, as processing writes them to the catch-all (found in review, 2026-11-27: left out, the
-        // catch-all's form never counted them); and those an event type may recognise said apart, by type.
+        // parse among them, as processing writes them to the catch-all (left out, the catch-all's form would never
+        // count them); and those an event type may recognise said apart, by type.
         private Uncatalogued uncatalogued(final BitSet unparsedRecords) {
             final BitSet left = new BitSet(size);
             left.set(0, size);
@@ -1588,9 +1583,9 @@ public final class CatalogueCheck {
                 texts.add(index.recordText(n));
                 parsed.add(index.shapeView(n));
             }
-            // Grouped by kind value, not by every field they have (decided by the user, 2026-12-14: seen with
-            // optional fields, 88 of 88 records each a shape of its own, the catch-all asked again for each new
-            // combination of fields of a kind it was confirmed for).
+            // Grouped by kind value, not by every field they have (with optional fields, 88 of 88 records may each be
+            // a shape of its own, and the catch-all would be asked again for each new combination of fields of a kind
+            // it was confirmed for).
             final KindGroups.Grouped grouped = KindGroups.of(texts, parsed, kindFields());
             final List<Shape> shapes = new ArrayList<>();
             for (final KindGroups.Group group : grouped.groups()) {
@@ -1866,7 +1861,7 @@ public final class CatalogueCheck {
     /// @param commonPaths  The paths the common entries write, below Event (`EventDetail/Authenticate/User/Id`).
     /// @param rules        The draft's own rules with conditions, in order.
     /// @param changeSides  The user's answers of which key of each old/new list holds the value before the change
-    ///                     (2026-11-23, kept with the build), by the list; none where none were given.
+    ///                     (kept with the build), by the list; none where none were given.
     /// @param drops        The build's mapping's own drop rules (`drop_when`, and events rules with `drop: true`):
     ///                     the uncatalogued records they drop are counted apart from those the catch-all writes as
     ///                     Unknown ([Uncatalogued#dropped]), and the records `drop_when` drops first are not an event
@@ -2033,8 +2028,8 @@ public final class CatalogueCheck {
         /// @param when  Its conditions.
         /// @param paths The paths its fields write, below Event.
         /// @param typed The fields its entries read into elements other than Data: typed by the rule an event type's
-        ///              translation starts from (TestRepro1201A, 2026-12-01: extracted fields the rule wrote at their
-        ///              elements were counted as Data).
+        ///              translation starts from (otherwise extracted fields the rule wrote at their elements would
+        ///              be counted as Data).
         public record Rule(List<Condition> when, List<String> paths, Set<String> typed) {
 
             /// Copies the parts.

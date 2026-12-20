@@ -24,8 +24,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Record field names in one spelling: white space normalised as XPath's normalize-space() normalises it (decided
-/// by the user 2026-12-13), and names alike once normalised kept apart.
+/// Record field names in one spelling: white space normalised as XPath's normalize-space() normalises it, and names
+/// alike once normalised kept apart.
 class TestFieldNames {
 
     @Test

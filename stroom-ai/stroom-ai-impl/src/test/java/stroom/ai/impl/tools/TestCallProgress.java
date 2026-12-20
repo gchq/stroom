@@ -33,8 +33,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// What a long tool call tells the client as it goes (asked for by the user: describe_document on an index ran for
-/// minutes with nothing to show what it was doing).
+/// What a long tool call tells the client as it goes (describe_document on an index can run for minutes with nothing to
+/// show what it is doing).
 class TestCallProgress {
 
     private static final ToolSession SESSION = new ToolSession(ToolSession.Kind.MCP, "s1",
@@ -66,7 +66,7 @@ class TestCallProgress {
 
     @Test
     void aLoopSaysWhereItIsOnlyNowAndThen() {
-        // Asked for by the user: not an update for each and every record stepped.
+        // Not an update for each and every record stepped.
         final List<String> sent = new ArrayList<>();
         final AtomicLong now = new AtomicLong();
         final CallProgress progress = new CallProgress(sent::add, now::get);
@@ -87,9 +87,8 @@ class TestCallProgress {
 
     @Test
     void longWorkSaysItIsStillWorkingUntilItEnds() throws Exception {
-        // Seen in eval case 36 on Haiku over Claude Code: build_translation_xslt checked a 1,000-record sample for
-        // about 61 s with nothing sent on the call, and the client, which gives up on a call after 60 s of silence
-        // (progress resets its clock), gave up on it.
+        // build_translation_xslt can check a 1,000-record sample for about 61 s, and a client that gives up on a call
+        // after 60 s of silence (progress resets its clock) would give up on it if nothing were sent on the call.
         final List<String> sent = Collections.synchronizedList(new ArrayList<>());
         final ToolCallContext context = ToolCallContext.builder(SESSION).progress(sent::add).build();
 
@@ -110,8 +109,8 @@ class TestCallProgress {
 
     @Test
     void aClientSlowToTakeProgressHoldsUpNoOtherCallAndNotItsOwnCallsEnd() throws Exception {
-        // From a review: one timer thread sent every call's "still working", holding the call's lock as it sent, so
-        // a client slow to take one held up every other session's progress, and its own call's end waited on it.
+        // One timer thread sending every call's "still working", holding the call's lock as it sends, would let a
+        // client slow to take one hold up every other session's progress, and its own call's end wait on it.
         final CountDownLatch stuck = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
         final ToolCallContext slow = ToolCallContext.builder(SESSION).progress(message -> {

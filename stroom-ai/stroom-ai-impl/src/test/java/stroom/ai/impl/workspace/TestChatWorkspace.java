@@ -144,7 +144,7 @@ class TestChatWorkspace {
 
     @Test
     void testADirectoryIsSaidToBeOne() {
-        // Seen in chat 177: grep on a directory said "There is no file", and the agent took it for missing.
+        // grep on a directory must not say "There is no file", which the agent takes for missing.
         workspace.write(chat.getId(), WorkspacePath.parse("/outputs/turn-1/call-2.txt"), "a\n", null);
 
         assertThatThrownBy(() -> workspace.readLines(chat.getId(), WorkspacePath.parse("/outputs/turn-1"), 0, 10))
@@ -207,8 +207,8 @@ class TestChatWorkspace {
 
     @Test
     void aFullChatsRefusalListsTheLargestFilesOfferedForDownload() {
-        // Decided by the user 2026-12-04: nothing is deleted for them; the refusal says which offered files are
-        // largest, so the user (or agent) knows what to remove.
+        // Nothing is deleted for them; the refusal says which offered files are largest, so the user (or agent) knows
+        // what to remove.
         aiConfig = new AiConfig(null, null, null, null, null, null, null, null, null,
                 new AiWorkspaceConfig(100L, 30L, 1000L, null, null, null, null, null, null, null, null, null, null),
                 null, null, null, null, null, null, null, null);

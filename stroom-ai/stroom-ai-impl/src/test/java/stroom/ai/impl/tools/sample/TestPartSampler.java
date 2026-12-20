@@ -37,7 +37,7 @@ class TestPartSampler {
 
     @Test
     void manyPartsAreChosenSpreadFromTheFirstToTheLast() {
-        // Seen in user testing: an OpenWebUI audit stream of 787 parts read through its first 20 only.
+        // An OpenWebUI audit stream of 787 parts must be read past its first 20.
         final List<Integer> chosen = PartSampler.spread(787, 20);
 
         assertThat(chosen).hasSize(20).doesNotHaveDuplicates().isSorted().startsWith(0).endsWith(786);
@@ -126,7 +126,7 @@ class TestPartSampler {
 
     @Test
     void theOpenWebUiPartsAreNeverCut() {
-        // As seen in user testing: one event of 150,000 characters, an escape where a read of 100,000 would cut.
+        // One event of 150,000 characters, an escape where a read of 100,000 would cut.
         final PartSampler.Sample sample = sample(OpenWebUiParts.part(150_000, OpenWebUiParts.ESCAPE_AT), LIMITS);
 
         assertThat(sample.text()).isEqualTo("[]");
@@ -139,8 +139,8 @@ class TestPartSampler {
 
     @Test
     void recordsHoldingBinaryDataAreSampledWithItShortenedTheirOtherFieldsSeen() {
-        // Repro 2026-12-03 note 6: chat audit JSON lines, every 5th record a multi-megabyte image's data URI; the
-        // records holding one were left out whole, their other fields never seen.
+        // Chat audit JSON lines, every 5th record a multi-megabyte image's data URI; the records holding one must not
+        // be left out whole, their other fields never seen.
         final StringBuilder text = new StringBuilder();
         for (int i = 0; i < 20; i++) {
             text.append("{\"chat_id\":\"c-").append(i).append("\",\"user\":{\"email\":\"u").append(i)

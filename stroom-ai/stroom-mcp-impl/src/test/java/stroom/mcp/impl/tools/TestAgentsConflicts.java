@@ -30,8 +30,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The AGENTS rules the folders of a build's feeds give differently ([AgentsConflicts]): decided by the user
-/// (2026-11-25), each asked, the answer kept in the build and used.
+/// The AGENTS rules the folders of a build's feeds give differently ([AgentsConflicts]): each
+/// asked, the answer kept in the build and used.
 class TestAgentsConflicts {
 
     private static final InstructionDoc ROOT = doc("/", """

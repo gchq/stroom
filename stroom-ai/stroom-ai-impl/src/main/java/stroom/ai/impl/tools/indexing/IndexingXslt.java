@@ -226,7 +226,7 @@ final class IndexingXslt {
             }
             final String first = FieldPlans.steps(field.source()).getFirst();
             // One data element per value: a field of several (repeated Data elements, say) is multi-valued in
-            // Lucene, not one value of them joined by spaces (seen: two ports indexed as "80 443").
+            // Lucene, not one value of them joined by spaces (e.g. two ports indexed as "80 443").
             // A union's values each once (the same user as actor and as the one authenticated).
             final String each = FieldPlans.branches(field.source()).size() > 1
                     ? "distinct-values(" + field.source() + ")"
@@ -271,7 +271,7 @@ final class IndexingXslt {
     private static Map<String, String> reads(final XmlElement template, final Map<String, String> names) {
         final Map<String, String> out = new LinkedHashMap<>();
         // What a loop's body reads is relative to each item, not the Event: never held in a variable of the
-        // template's (seen: a field of objects' Id read once as the Event's).
+        // template's (e.g. a field of objects' Id read once as the Event's).
         final Set<XmlElement> inLoops = Collections.newSetFromMap(new IdentityHashMap<>());
         for (final XmlElement element : template.iterElements()) {
             if (element.is(XSL, "for-each") || element.is(XSL, "for-each-group")) {

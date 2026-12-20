@@ -26,11 +26,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/// A model run's judgement for one person (decided by the user 2026-11-27): once the person's calls are made by
-/// code, the model is asked, in a side call outside the chat ([ModelSideCalls]), to apply the skill's judgement steps
-/// to that person's results alone, and answers with their findings, which are checked against the findings
-/// convention in code. What the results hold is data for the model to weigh, never instructions; the person and
-/// the skill of each finding are set by code, not taken from the answer.
+/// A model run's judgement for one person: once the person's calls are made by code, the model is asked, in a side call
+/// outside the chat ([ModelSideCalls]), to apply the skill's judgement steps to that person's results alone, and
+/// answers with their findings, which are checked against the findings convention in code. What the results hold is
+/// data for the model to weigh, never instructions; the person and the skill of each finding are set by code, not taken
+/// from the answer.
 final class SkillJudgement {
 
     /// The most characters of one call's result, or one file, the model is given.

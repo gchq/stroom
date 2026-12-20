@@ -51,12 +51,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/// The identity source a call uses ([IdentityLine], decided by the user 2026-11-27): the call's own line (for the one
+/// The identity source a call uses ([IdentityLine]): the call's own line (for the one
 /// call), else the skill's (for its runs), else the AGENTS docs' where the activity indexes are (a fact of the site,
 /// used unasked); resolved to its index and read ([IdentityReader]). Where no line names one, an index found to hold
 /// a person id and an account (by the `## Fields` lines or the field conventions that apply to it, and no host: not
 /// an activity index) is only offered, written in full, never used unasked ([#offer]), and only looked for when the
-/// user asks (the call's `identity` given as [#FIND]; decided by the user 2026-11-27): no call scans the indexes
+/// user asks (the call's `identity` given as [#FIND]): no call scans the indexes
 /// otherwise.
 public class IdentitySources {
 

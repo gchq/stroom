@@ -120,9 +120,9 @@ class TestTemplateCheck {
 
     @Test
     void documentsOfXml11AreReadAsXml11() {
-        // Found testing awkward values (2026-11-18): an Elasticsearch indexing XSLT's output holding a form feed,
-        // written by Stroom as &#xc; in XML 1.1, was read with its declaration taken off (as XML 1.0), so no
-        // document: verify_index's trace of each hit to its event failed ("gives no document").
+        // An Elasticsearch indexing XSLT's output holding a form feed,
+        // written by Stroom as &#xc; in XML 1.1, must not be read with its declaration taken off (as XML 1.0), or there
+        // is no document: verify_index's trace of each hit to its event fails ("gives no document").
         final List<Map<String, Object>> docs = TemplateCheck.jsonXmlDocuments("<?xml version=\"1.1\" "
                 + "encoding=\"UTF-8\"?><array xmlns=\"http://www.w3.org/2005/xpath-functions\"><map>"
                 + "<string key=\"Description\">page one&#xc;page two</string></map></array>");
@@ -495,8 +495,8 @@ class TestTemplateCheck {
     @Test
     @SuppressWarnings("unchecked")
     void anAliasInTheExampleBecomesAFieldWhenThePipelineWritesIt() {
-        // Seen in VS Code: the example (stroom_twitter) had User.Id as an alias of User.Name. Copied into the new
-        // template, Elasticsearch refused it ("an alias must refer to an existing field"), yet both checks passed it.
+        // The example (stroom_twitter) has User.Id as an alias of User.Name. Copied into the new template,
+        // Elasticsearch refuses it ("an alias must refer to an existing field"), so the checks must not pass it.
         final Map<String, Object> example = IndexingFixtures.json("""
                 {"index_patterns": ["stroom-twitter*"], "priority": 1, "template": {"mappings": {"dynamic": true,
                  "properties": {"StreamId": {"type": "long"}, "@timestamp": {"type": "date"},
@@ -534,8 +534,7 @@ class TestTemplateCheck {
 
     @Test
     void aTemplateFromThePlanAloneIsADataStreamAndAnExampleDecidesOtherwise() {
-        // Asked for by the user: a plan-only ECS template came out a plain index, where their indices are data
-        // streams.
+        // A plan-only ECS template must not come out a plain index, where the user's indices are data streams.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "ecs-acme-v1", "@timestamp", List.of(
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
                 PlannedField.of("user.name", "keyword", "EventSource/User/Id"))).withConvention("ecs", List.of());
@@ -607,7 +606,7 @@ class TestTemplateCheck {
         final Map<String, Object> asked = IndexingHelpers.componentsWanted(example, Map.of("ecs-base", Map.of()),
                 List.of());
         assertThat(asked.get("missing")).isEqualTo(List.of("ecs-source", "logs@settings"));
-        // One request per name: the API takes a single name or wildcard, not a list (seen in testing).
+        // One request per name: the API takes a single name or wildcard, not a list.
         assertThat(asked.get("request")).isEqualTo("GET _component_template/ecs-source\n"
                                                    + "GET _component_template/logs@settings");
         assertThat(IndexingHelpers.componentsWanted(example, Map.of("ecs-base", Map.of()),
@@ -619,7 +618,7 @@ class TestTemplateCheck {
 
     @Test
     void aComponentIsReferencedOnlyIfThePipelineWritesAFieldItMaps() {
-        // Asked for by the user: the example's component templates are referenced, their fields left to them (not
+        // The example's component templates are referenced, their fields left to them (not
         // mapped again here), and only those mapping a field this pipeline writes.
         final FieldPlan plan = FieldPlan.of("elasticsearch", "ecs-acme-v2", "@timestamp", List.of(
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
@@ -714,7 +713,7 @@ class TestTemplateCheck {
 
     @Test
     void aDevToolsRequestOnOneLineIsRead() {
-        // Seen in Ask Stroom AI: the template tool's own dev_tools given on one line, refused as not JSON.
+        // The template tool's own dev_tools given on one line, which must not be refused as not JSON.
         final String body = "{\"index_patterns\": [\"stroom-twitter-onboard-test*\"], \"template\": {\"mappings\": "
                             + "{}}}";
         for (final String text : List.of("PUT _index_template/stroom-twitter-onboard-test " + body,
@@ -730,8 +729,8 @@ class TestTemplateCheck {
 
     @Test
     void componentTemplatesAreReadHoweverTheAgentSendsThem() {
-        // Seen in testing: re-sent call after call, the components came back as a GET response inside a GET
-        // response, and as an escaped JSON string; and a user pastes Kibana's answers to several requests at once.
+        // Re-sent call after call, the components can come back as a GET response inside a GET response, and as an
+        // escaped JSON string; and a user pastes Kibana's answers to several requests at once.
         final String base = "{\"template\": {\"mappings\": {\"properties\": {\"host\": {\"properties\": {\"name\": "
                             + "{\"type\": \"keyword\"}}}}}}}";
         final String got = "{\"component_templates\": [{\"name\": \"ecs-base\", \"component_template\": " + base
@@ -753,7 +752,7 @@ class TestTemplateCheck {
 
     @Test
     void fieldsTheTemplateDoesntIndexAreSaidToBeUnsearchable() {
-        // Asked about by the user: a field mapped not to be indexed is kept but no search finds it.
+        // A field mapped not to be indexed is kept but no search finds it.
         final Map<String, Object> mappings = IndexingFixtures.json("""
                 {"dynamic": true, "properties": {
                  "secret": {"type": "keyword", "index": false},
@@ -817,7 +816,7 @@ class TestTemplateCheck {
                 .noneMatch(n -> n.contains("message") && n.contains("can't be verification checks"));
     }
 
-    // The site's dense vector field (asked for by the user: hand-edited indexing pipelines write embeddings, which
+    // The site's dense vector field (hand-edited indexing pipelines write embeddings, which
     // the tools don't build): its mapping is the site's, and the numbers its own code writes fit it.
     @Test
     void aDenseVectorFieldTheSitesCodeWritesIsCheckedAsAnArrayOfNumbers() {
@@ -874,7 +873,7 @@ class TestTemplateCheck {
         assertThat(taken.notes()).anyMatch(n -> n.contains("though the plan has fields of these names: ['message']"));
     }
 
-    // Nested Data with varying names (2026-12-02): one flattened field, each name below it a key of it, not a field
+    // Nested Data with varying names: one flattened field, each name below it a key of it, not a field
     // the template lacks.
     @Test
     void theKeysOfAFlattenedFieldAreItsOwnAndItIsSaidStroomDoesNotListIt() {
@@ -894,7 +893,7 @@ class TestTemplateCheck {
                                   && note.contains("Stroom's own search can't search or show it"));
     }
 
-    // Nested Data with varying names mapped dynamically (2026-12-02): the names below the object are mapped as they
+    // Nested Data with varying names mapped dynamically: the names below the object are mapped as they
     // arrive, not fields the template lacks; the check says the two guards are there, or what a missing one costs.
     @Test
     void theNamesOfADynamicObjectAreMappedAsTheyArriveAndTheGuardsAreChecked() {
@@ -949,7 +948,7 @@ class TestTemplateCheck {
         assertThat(strings(result, "notes")).noneMatch(note -> note.contains("ignore_"));
     }
 
-    // A template built from the user's example (2026-12-02): a dynamic field keeps its object mapped dynamically,
+    // A template built from the user's example: a dynamic field keeps its object mapped dynamically,
     // its strings' dynamic template and the two guards, beside the example's own dynamic templates and settings.
     @Test
     void aTemplateFromAnExampleKeepsADynamicFieldsMappingTemplatesAndGuards() {

@@ -32,7 +32,7 @@ class TestPlaceholders {
 
     @Test
     void aDashForAMissingAddressIsFoundWithWhatTheOthersAre() {
-        // Seen in testing: W3C logs' s-ip.
+        // E.g. W3C logs' s-ip.
         final List<Placeholders.Found> found = find("s-ip", "10.0.0.1", "-", "10.0.0.2", "-", "10.0.0.3");
 
         assertThat(found).containsExactly(new Placeholders.Found("-", List.of("s-ip"), 2, "IP addresses"));
@@ -64,8 +64,8 @@ class TestPlaceholders {
 
     @Test
     void aNumberOfEightDigitsInAFieldOfNumbersIsNotAStandIn() {
-        // Seen in testing: a file size of 14681927 (twice) in x-rs-file-size was put to the user as a stand-in, read
-        // as a date (yyyyMMdd) among numbers.
+        // A file size of 14681927 (twice) in x-rs-file-size must not be put to the user as a stand-in, read as a date
+        // (yyyyMMdd) among numbers.
         assertThat(find("x-rs-file-size", "5120", "14681927", "830", "14681927", "20231015", "20231015", "77"))
                 .isEmpty();
         // A stand-in among them is still found.
@@ -109,7 +109,7 @@ class TestPlaceholders {
 
     @Test
     void aMisfitHoldingADigitAmongNumbersIsData() {
-        // Seen in testing: browser versions and post codes, others numbers, asked as stand-ins for none.
+        // Browser versions and post codes, others numbers, would otherwise be asked as stand-ins for none.
         assertThat(find("browser-version", "146.0", "120.0", "146.0.0.0", "146.0.0.0", "7.0;", "7.0;", "11.0)",
                 "11.0)", "121.0", "118.0", "119.0", "117.0", "116.0", "115.0", "114.0")).isEmpty();
         assertThat(find("zipcode", "2000", "3000", "D02", "D02", "102-0082", "102-0082", "4000", "5000", "6000",
@@ -121,7 +121,7 @@ class TestPlaceholders {
 
     @Test
     void aMisfitIsNotAskedWhereTheDestinationTakesText() {
-        // Seen in testing: 'orgname' among numbers in a field written as text.
+        // E.g. 'orgname' among numbers in a field written as text.
         final Map<String, List<String>> values = new LinkedHashMap<>();
         values.put("app-instance-id", List.of("12345", "67890", "orgname", "orgname", "11111"));
         values.put("s-ip", List.of("10.0.0.1", "-", "10.0.0.2", "-"));

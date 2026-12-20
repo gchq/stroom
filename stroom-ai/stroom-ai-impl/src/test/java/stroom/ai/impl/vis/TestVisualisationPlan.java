@@ -240,8 +240,8 @@ class TestVisualisationPlan {
                 .containsEntry("x", "")
                 .containsEntry("y", "")
                 .containsEntry("source", "")
-                // Seen in testing: a line chart made a bar chart kept the pane's kind, field order and style, so
-                // asked for x and y. They are cleared, so the rewritten Visualisation's own apply.
+                // A line chart made a bar chart would otherwise keep the pane's kind, field order and style, so ask
+                // for x and y. They are cleared, so the rewritten Visualisation's own apply.
                 .containsEntry("kind", "")
                 .containsEntry("fields", "")
                 .containsEntry("options", "")

@@ -108,11 +108,10 @@ class TestTimelineSourceChoice {
                 TimelineSourceChoice.ALL, TimelineSourceChoice.OWN_WORDS);
         assertThat(chosen.indexes()).containsExactly(PROXY);
         assertThat(chosen.all()).isFalse();
-        // The box for the user's own words: an example, then what it is for (decided by the user 2026-12-18).
+        // The box for the user's own words: an example, then what it is for.
         assertThat((Map<String, Object>) ((Map<String, Object>) answers.forms.getFirst().get("properties"))
                 .get("other")).containsEntry("x-stroom-placeholder", "The data sources, in your words")
-                // Shown only by the last option (decided by the user 2026-12-18: never a box standing alone under
-                // the options).
+                // Shown only by the last option (never a box standing alone under the options).
                 .containsEntry("x-stroom-typed-for", Map.of("field", "sources", "options",
                         List.of(TimelineSourceChoice.OWN_WORDS)));
         assertThat(TimelineSourceChoice.OWN_WORDS).isEqualTo("Other data sources");
@@ -186,7 +185,7 @@ class TestTimelineSourceChoice {
 
     @Test
     void aMessageSentInsteadOfEitherFormBuildsNothingAndIsReplied() {
-        // Seen in chat 197: a tool took a form put aside by the user's message as their answer.
+        // A tool must not take a form put aside by the user's message as their answer.
         supported();
         assertThatThrownBy(() -> choice.choose(ToolCalls.call("activity_timeline", "{}"),
                 chat(FormAnswers.sendingInstead("Just the proxy")), "t", FROM, TO))
@@ -216,7 +215,7 @@ class TestTimelineSourceChoice {
 
     @Test
     void indexesHoldingNoDocumentsInThePeriodAreNeitherChoicesNorReadNorNamedInTheForm() {
-        // Seen in testing: the form offered indexes with no data at all.
+        // The form must not offer indexes with no data at all.
         supported();
         empty.put(WINDOWS, IndexDataCheck.NO_DOCUMENTS_IN_PERIOD);
         final List<String> intros = new ArrayList<>();
@@ -231,7 +230,7 @@ class TestTimelineSourceChoice {
 
         final Chosen chosen = choice.choose(ToolCalls.call("activity_timeline", "{}"), chat(answers), "t", FROM, TO);
 
-        // The form says nothing of the empty ones (the user, 2026-11-28).
+        // The form says nothing of the empty ones.
         assertThat(intros.getFirst()).endsWith("Supported: the 2 Elastic Index(es) you can use holding documents "
                                                + "in the period.");
         assertThat(intros.getFirst()).doesNotContain("Windows events").doesNotContain("Left out");
@@ -301,8 +300,8 @@ class TestTimelineSourceChoice {
 
     @Test
     void indexesThatCouldntBeCheckedAreLeftOutAndNotNamed() {
-        // Seen in chat 197: three indexes on a cluster refusing authentication were kept as supported, and the
-        // timeline then failed on each.
+        // Indexes on a cluster refusing authentication must not be kept as supported, or the timeline then fails on
+        // each.
         supported();
         unknown.put(WINDOWS, "security_exception: unable to authenticate user");
         final List<String> intros = new ArrayList<>();
@@ -361,8 +360,7 @@ class TestTimelineSourceChoice {
 
     @Test
     void withNoPeriodGivenTheIndexesAreCheckedForDocumentsAtAnyTime() {
-        // An index holding the person's older events isn't left out before a period is chosen (the user,
-        // 2026-11-28).
+        // An index holding the person's older events isn't left out before a period is chosen.
         supported();
         empty.put(WINDOWS, IndexDataCheck.NO_DOCUMENTS);
         final List<String> intros = new ArrayList<>();

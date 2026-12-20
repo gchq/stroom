@@ -38,8 +38,8 @@ class TestMeasureRecordsTool {
 
     @Test
     void theLongestRecordOfEveryPartGivesTheBuffer() {
-        // Asked for by the user: records of over 105,000 characters lost in a 159 MB stream, whose longest record
-        // the agent couldn't find.
+        // E.g. records of over 105,000 characters lost in a 159 MB stream, whose longest record the agent couldn't
+        // otherwise find.
         Mockito.when(world.streamReader.recordLengths(73191L, null)).thenReturn(new PartLengths(List.of(
                 new Measured(500, 2_000_000, new Span(52_000, 12), null, 0, true),
                 new Measured(700, 9_000_000, new Span(131_000, 502), null, 0, true)), 2));

@@ -52,11 +52,11 @@ import java.util.regex.Pattern;
 /// `;j` flag), so the tools and processing read a record's source type the same.
 ///
 /// A key's value of held pairs is read in one pass, left to right, by the reader a mapping's pairs entries use
-/// ([PairMap], [PairMap#MIXED]: decided by the user 2026-12-08, one reader): where the key is first written, quoted
-/// (`k="a b"`, `k='a b'`), bracketed after a colon (`k: [a b]`), spaced (`k = a b`) or after a colon (`k: a b`), each
-/// to its style's end, joined by `&` or `|` to the next such pair, or `k=` to white space or a separator. A
-/// discovery offers the keys the scanner ([PairScanner]) reads whose value that reading reads too, so a name offered
-/// reads in processing what the scanner read; a key it reads otherwise (a `;` list's value holding spaces, a dashed
+/// ([PairMap], [PairMap#MIXED]: one reader): where the key is first written, quoted (`k="a b"`, `k='a b'`), bracketed
+/// after a colon (`k: [a b]`), spaced (`k = a b`) or after a colon (`k: a b`), each to its style's end, joined by `&`
+/// or `|` to the next such pair, or `k=` to white space or a separator. A discovery offers the keys the scanner
+/// ([PairScanner]) reads whose value that reading reads too, so a name offered reads in processing what the scanner
+/// read; a key it reads otherwise (a `;` list's value holding spaces, a dashed
 /// part `- User x -`) isn't offered, the model reading it in the translation.
 public final class HeldText {
 
@@ -81,8 +81,8 @@ public final class HeldText {
     public static final String SPACE_AROUND = "^[ \\t\\n\\r]+|[ \\t\\n\\r]+$";
     /// The control characters a value read is stripped of (all but tab, new line and CR), and the replacement
     /// character, in XPath's dialect: a source type group's XSLT can't hold the controls in its rows' values (no XML
-    /// 1.0 text can; found testing awkward values, 2026-11-18: a form feed in a held value written into the group's
-    /// XSLT made it not well-formed), and XPath's parse-json() reads one XML 1.0 can't hold as U+FFFD.
+    /// 1.0 text can: a form feed in a held value written into the group's XSLT makes it not well-formed), and XPath's
+    /// parse-json() reads one XML 1.0 can't hold as U+FFFD.
     public static final String CONTROL = "[\\p{Cc}\uFFFD-[\\t\\n\\r]]";
     /// Where a key of pairs starts: the text's start, or after white space, a separator (`, ; | &`), a quote or a
     /// bracket. XPath's dialect too.
@@ -110,9 +110,8 @@ public final class HeldText {
     /// The values a field holds for no value, as the tools and a source type group read them (any case), the empty
     /// value aside.
     public static final List<String> NIL_VALUES = List.of("-", "null", "none", "n/a");
-    /// What a held text holding a document type declaration holds: such a text is no XML, to the tools as to a
-    /// source type group's XSLT (found in review, 2026-11-18: the tools read no DTD, XPath's parse-xml() does, so
-    /// the two read such a text differently).
+    /// What a held text holding a document type declaration holds: such a text is no XML, to the tools as to a source
+    /// type group's XSLT (the tools read no DTD, XPath's parse-xml() does, so the two read such a text differently).
     public static final String DOCTYPE = "<!DOCTYPE";
 
     // The deepest a discovery reads names into a held JSON object or XML document.
@@ -179,8 +178,7 @@ public final class HeldText {
 
     /// The text a held value's key=value pairs are read from: a syslog line's message (after the header's `app:`),
     /// never its header, whose `app: ` would read as a pair named for the app, swallowing the message's first key
-    /// (seen in a probe, 2026-12-08: `CaseAudit: user=alice` read as `CaseAudit` = `user=alice`); any other text as
-    /// it is.
+    /// (`CaseAudit: user=alice` would read as `CaseAudit` = `user=alice`); any other text as it is.
     ///
     /// @param text A held value, or null.
     /// @return The text its pairs are read from; null for null.
@@ -496,8 +494,8 @@ public final class HeldText {
                 : null;
     }
 
-    // A held text as the regexes read it: through the guard, so the chat's Stop and the call's time limit are seen
-    // as they read (seen 2026-12-08: regexes over sample values ran deaf to the Stop).
+    // A held text as the regexes read it: through the guard, so the chat's Stop and the call's time limit are seen as
+    // they read.
     private static CharSequence guarded(final String text) {
         return new DeadlineCharSequence(text);
     }

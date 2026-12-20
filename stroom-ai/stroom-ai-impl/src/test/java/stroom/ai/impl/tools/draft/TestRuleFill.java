@@ -27,8 +27,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Each rule's fill in a draft: seen in a colleague's onboarding test of a positional feed (2026-12-11), the draft
-/// gave no per-rule fill or example values, so the rules' empty columns were found only after processing.
+/// Each rule's fill in a draft: without a per-rule fill or example values, a positional feed's rules' empty columns are
+/// found only after processing.
 class TestRuleFill extends DraftFixtures {
 
     // A positional (no header) feed: col1 the kind, col3 the user, col15 a reason only logons carry.
@@ -105,7 +105,7 @@ class TestRuleFill extends DraftFixtures {
 
     @Test
     void aFieldsValuesAreGivenForEachTranslatedRecordNullWhereEmpty() {
-        // Decided by the user 2026-12-13: the draft's EventSource form reads where a source is empty.
+        // The draft's EventSource form reads where a source is empty.
         final TranslationMapping mapping = mapping(json(MAPPING));
         final List<Object> records = new ArrayList<>();
         records.add(record("L", "t1", "alice", "T1", "bad password"));

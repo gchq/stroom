@@ -95,14 +95,14 @@ class TestBuildPlan {
 
     @Test
     void nextSaysWhatToDoWhenItsToolIsHidden() {
-        // Seen: create_pipeline hidden in a VS Code tool group; the agent wrote a handoff note and stopped.
+        // With create_pipeline hidden in a VS Code tool group, an agent may write a handoff note and stop.
         final Map<String, Object> next = Map.of("step", "pipeline", "call", Map.of("tool", "create_pipeline",
                 "arguments", Map.of()));
         final Map<?, ?> shown = (Map<?, ?>) planWithNext(next).withNext(context(), "b", result("ok", true))
                 .get("next");
         assertThat(String.valueOf(shown.get("if_missing")))
                 .startsWith("create_pipeline not in your tool list? Call the activate_* tool")
-                // Seen (Qwen3 Coder Next): 360 calls to made-up activate_* names; only listed ones, else ask.
+                // A model may make hundreds of calls to made-up activate_* names; only listed ones, else ask.
                 .contains("Only a name your list shows")
                 .contains("ask the user to enable create_pipeline");
     }
@@ -184,8 +184,8 @@ class TestBuildPlan {
             final BuildPlan.NextCall call = BuildPlan.nextCall(step, new BuildPlan.CallArgs("b", List.of("F"),
                     List.of(1L), List.of(2L), "p", "q", processing, Map.of("uuid", "i", "backend", "lucene"),
                     List.of(), false, null, null, null, null, null, null, null));
-            // The sample's filter is created once the user approves it (asked for by the user); one left disabled is
-            // waited on only once the user enables it.
+            // The sample's filter is created once the user approves it; one left disabled is waited on only once the
+            // user enables it.
             if (processing == null) {
                 assertThat(call.then()).as(step).contains("approves it in a form");
             }
@@ -197,8 +197,8 @@ class TestBuildPlan {
 
     @Test
     void anIndexIsIndexedOnceVerifiedNotOnceStepped() {
-        // Seen in VS Code: stepping the indexing pipeline clean counted as indexed, so the plan led on to promotion
-        // with nothing agreed, committed or indexed.
+        // Stepping the indexing pipeline clean must not count as indexed, or the plan leads on to promotion with
+        // nothing agreed, committed or indexed.
         final Map<String, Object> unagreed = elasticStatus(false, false, List.of());
         final Map<String, Object> state = states(unagreed);
         assertThat(state.get("indexing_pipeline")).isEqualTo("done");
@@ -235,8 +235,8 @@ class TestBuildPlan {
 
     @Test
     void anIndexVerifiedOverEventsSinceReprocessedIsToIndexAgain() {
-        // Seen in testing: after the Events were reprocessed, the plan still said indexed, over an index of the
-        // Events the reprocess replaced. The build's current Events are stream 9.
+        // After the Events are reprocessed, the plan must not still say indexed, over an index of the Events the
+        // reprocess replaced. The build's current Events are stream 9.
         facts.indexedStreams = List.of(9L);
         assertThat(states(elasticStatus(true, true, List.of(selecting(true, 9L)))).get("indexed"))
                 .isEqualTo("done");
@@ -263,9 +263,9 @@ class TestBuildPlan {
         assertThat(((Map<?, ?>) finished.get("call")).get("tool")).isEqualTo("verify_index");
     }
 
-    // Chat 194: the plan's ECS fields had event.code and no event.type; the agent offered the user event.type, a
-    // name of the convention the index lacked, and lost a dozen calls over it. The suggested columns are the index's
-    // own, and said to be.
+    // Where the plan's ECS fields have event.code and no event.type, an agent would offer the user event.type, a name
+    // of the convention the index lacks, and lose a dozen calls over it. The suggested columns are the index's own, and
+    // said to be.
     @Test
     void theSuggestedColumnsAreTheIndexsOwnFieldsAndSaidToBe() {
         facts.columns = List.of("@timestamp", "user.name", "host.name", "event.code");
@@ -320,8 +320,8 @@ class TestBuildPlan {
 
     @Test
     void aDashboardWaitsWhileTheBuildsIndexingIsUnverified() {
-        // Seen in testing: the agent skipped the processor filter and verify_index, and proposed a dashboard of
-        // its own over the last 24 hours, which showed none of the sample's events.
+        // An agent may skip the processor filter and verify_index, and propose a dashboard of its own over the last 24
+        // hours, which shows none of the sample's events.
         elasticStatus(false, true, List.of());
         assertThat(plan.unverifiedIndexing("b")).hasValueSatisfying(said -> assertThat(said)
                 .startsWith("No dashboard was proposed: build 'b' has an indexing pipeline whose indexing isn't "
@@ -339,7 +339,7 @@ class TestBuildPlan {
 
     @Test
     void nextSaysWhereThePlanStandsForTheAgentsTaskList() {
-        // Seen in testing: the agent's checklist stayed on 'Process samples into Events' while the work went on.
+        // The agent's checklist must not stay on 'Process samples into Events' while the work goes on.
         final List<Map<String, Object>> steps = List.of(step("feed", "done"), step("covered", "not needed"),
                 step("processed", "done"), step("validated", "to do"), step("documented", "to do"));
         assertThat(BuildPlan.progress(steps, "validated")).isEqualTo("step 3 of 4, validated; done: feed, processed");
@@ -370,10 +370,9 @@ class TestBuildPlan {
 
     @Test
     void theSamplesStepSendsEachFileFromTheUsersDiskNotItsText() {
-        // Seen in testing (VS Code): `next` after create_feed named upload_sample with sample="<one file's text>",
-        // and the agent read each file (cut at 2,000 characters) and uploaded its first two records. The plan's call
-        // is upload_sample with files=, a command per file for the user's terminal; sample= only for text the user
-        // pasted.
+        // `next` after create_feed must not name upload_sample with sample="<one file's text>": the agent would read
+        // each file (cut at 2,000 characters) and upload its first two records. The plan's call is upload_sample with
+        // files=, a command per file for the user's terminal; sample= only for text the user pasted.
         final Map<String, Object> status = plan.status("b", new DocRef("Feed", "f", "ACME"));
         final Map<?, ?> next = (Map<?, ?>) status.get("next");
         assertThat(next.get("step")).isEqualTo("samples");
@@ -387,7 +386,7 @@ class TestBuildPlan {
 
     @Test
     void aJustCreatedDocCountsThoughTheListingLeavesItOut() {
-        // Seen in the plan walk: create_feed's next named the feed step again, inviting a second feed.
+        // create_feed's next must not name the feed step again, inviting a second feed.
         final Map<String, Object> status = plan.status("b", new DocRef("Feed", "f", "ACME"));
         assertThat(states(status).get("feed")).isEqualTo("done");
         assertThat(((Map<?, ?>) status.get("next")).get("step")).isEqualTo("samples");
@@ -395,8 +394,7 @@ class TestBuildPlan {
 
     @Test
     void eventsStreamsLeftOutAreNamedAndNotUsed() {
-        // Seen in testing: the documentation step named the Events of an earlier run, whose raw stream had been
-        // deleted.
+        // The documentation step must not name the Events of an earlier run, whose raw stream has been deleted.
         facts.eventsLeftOut = List.of(8L);
 
         final Map<String, Object> status = elasticStatus(false, true, List.of());
@@ -427,8 +425,8 @@ class TestBuildPlan {
         facts.catalogued = true;
         assertThat(states(plan.status("b", new DocRef("Feed", "f", "ACME"))).get("catalogue")).isEqualTo("done");
 
-        // A translation saved from a mapping doesn't make it "not needed" (decided by the user, 2026-12-01; seen in
-        // eval 140: the catalogue skipped after three prompts): to do until catalogued.
+        // A translation saved from a mapping doesn't make it "not needed" (otherwise the catalogue is skipped after
+        // three prompts): to do until catalogued.
         facts.catalogued = false;
         facts.docs = List.of(FakeBuildFacts.doc("Feed", "f", "ACME"), FakeBuildFacts.doc("XSLT", "x", "ACME-T"));
         facts.mappings = Map.of("x", FakeBuildFacts.kept("translation", Map.of()));
@@ -443,8 +441,8 @@ class TestBuildPlan {
 
     @Test
     void theSamplesAreSurveyedBeforeTheSourceIsCatalogued() {
-        // Seen (evals 58 and 59): the agent classified its own uploads straight away, and the aggregated feed they
-        // came from, which only the survey recognises, was never found.
+        // An agent that classifies its own uploads straight away never finds the aggregated feed they came from, which
+        // only the survey recognises.
         facts.catalogued = false;
         facts.ownRaw = List.of(7L);
         facts.docs = new ArrayList<>(List.of(FakeBuildFacts.doc("Feed", "f", "ACME")));
@@ -463,8 +461,8 @@ class TestBuildPlan {
         assertThat(states(plan.status("b", null)).get("surveyed")).isEqualTo("done");
         facts.unreadableSurveys.clear();
 
-        // A translation mapping not catalogued yet: the survey the catalogue reads is to do (decided by the user,
-        // 2026-12-01); once catalogued, not needed.
+        // A translation mapping not catalogued yet: the survey the catalogue reads is to do; once catalogued, not
+        // needed.
         facts.docs = List.of(FakeBuildFacts.doc("Feed", "f", "ACME"), FakeBuildFacts.doc("XSLT", "x", "ACME-T"));
         facts.mappings = Map.of("x", FakeBuildFacts.kept("translation", Map.of()));
         assertThat(states(plan.status("b", null)).get("surveyed")).isEqualTo("to do");
@@ -485,8 +483,8 @@ class TestBuildPlan {
 
     @Test
     void fieldsProcessingReportsAsReadByNoRuleAreDecidedBeforeTheBuildGoesOn() {
-        // Asked for by the user: fields processing reports as read by no rule are put to the user (mapped, then
-        // reprocessed, or left out) before the build goes on, not left silently unmapped.
+        // Fields processing reports as read by no rule are put to the user (mapped, then reprocessed, or left out)
+        // before the build goes on, not left silently unmapped.
         facts.unmapped = new LinkedHashMap<>(Map.of("dlp_policy", List.of(7L)));
 
         final Map<String, Object> status = elasticStatus(false, true, List.of());
@@ -506,8 +504,8 @@ class TestBuildPlan {
 
     @Test
     void anXsltSavedAfterItsPipelineWasDocumentedReopensSteppingThenTheDocumentation() {
-        // Seen in chat 192: the documentation was written after a clean step, then the XSLT rebuilt and stepped
-        // again; nothing said the documentation described the XSLT the save replaced.
+        // Documentation written after a clean step, then the XSLT rebuilt and stepped again: the plan must say the
+        // documentation describes the XSLT the save replaced.
         elasticStatus(true, true, List.of());
         facts.stepped = false;
         facts.checks = List.of("Pipeline 'ACME-Events': no clean step_sample or step_records of its current code is "
@@ -614,7 +612,7 @@ class TestBuildPlan {
     @SuppressWarnings("unchecked")
     void theSampleFormatsReadersWriteTheSentinelTheBuildRecorded() {
         // The readers create_pipeline is advised (and refuses without) are the build's: its one reader writes the
-        // sentinel recorded for the separator, not the one this stream alone would get (2026-12-02).
+        // sentinel recorded for the separator, not the one this stream alone would get.
         final String nulFields = String.join("\n",
                 "2026-11-30 10:00:01\u0000alice smith\u0000LOGIN\u0000Head office, floor 2",
                 "2026-11-30 10:05:12\u0000bob jones\u0000PAY RUN\u0000Batch #42 (approved)",
@@ -637,7 +635,7 @@ class TestBuildPlan {
 
     @Test
     void processingTheBuildsSurveySampleIsProposedWithNoStreamsNamed() {
-        // Decided by the user (2026-12-03): processing defaults to the whole sample, which the tool takes itself.
+        // Processing defaults to the whole sample, which the tool takes itself.
         final BuildPlan.NextCall call = BuildPlan.nextCall("processed", new BuildPlan.CallArgs("b", List.of("F"),
                 List.of(1L), List.of(2L), "p", "q", null, null, List.of(), false, null, null, null, null, null, null,
                 Map.of("feed", "F", "chosen", "500 streams spread over the feed's life")));

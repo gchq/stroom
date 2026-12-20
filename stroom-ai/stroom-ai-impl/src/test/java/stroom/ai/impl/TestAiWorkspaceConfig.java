@@ -26,8 +26,8 @@ class TestAiWorkspaceConfig {
 
     @Test
     void characterisationHasItsOwnWorkersApartFromTheJoins() {
-        // Decided by the user (2026-11-26): an admin raises characterisation's calls at once for a model with a high
-        // rate limit without changing eql_sequence's joins.
+        // An admin raises characterisation's calls at once for a model with a high rate limit without changing
+        // eql_sequence's joins.
         assertThat(new AiWorkspaceConfig().getCharacteriseWorkers())
                 .isEqualTo(AiWorkspaceConfig.DEFAULT_CHARACTERISE_WORKERS)
                 .isEqualTo(4);

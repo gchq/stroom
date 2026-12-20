@@ -26,9 +26,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// A value map keeping the values it doesn't hold (`keep_unmapped`, decided by the user 2026-12-17): variants of one
-/// EventSource value written as one, every other value written as read, generated as `($map?(v), v)[1]` and read back
-/// the same.
+/// A value map keeping the values it doesn't hold (`keep_unmapped`): variants of one EventSource value
+/// written as one, every other value written as read, generated as `($map?(v), v)[1]` and read back the same.
 class TestXsltGeneratorStandardValues extends XsltRuns {
 
     private static final String ORGANISATION = "EventSource/System/Organisation";
@@ -68,8 +67,8 @@ class TestXsltGeneratorStandardValues extends XsltRuns {
 
     @Test
     void aHeadersFallbackIsWrittenWhereAPartLacksItAsTypedNotMapped() {
-        // Decided by the user 2026-12-17 (chat 238): an optional value's header some parts lack takes a fallback,
-        // typed by the user and written as typed, the standardising map applying only to the header's values.
+        // An optional value's header some parts lack takes a fallback, typed by the user and written as typed, the
+        // standardising map applying only to the header's values.
         final XsltGenerator.Generated generated = generate(entry(Map.of("meta", HEADER, "default",
                 "Contoso Limited")));
 

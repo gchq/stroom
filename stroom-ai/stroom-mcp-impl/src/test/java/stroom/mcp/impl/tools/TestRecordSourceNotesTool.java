@@ -66,8 +66,8 @@ class TestRecordSourceNotesTool {
     @Test
     @SuppressWarnings("unchecked")
     void aPathTheSchemaDoesntHaveIsLeftOutAndSaysWhatIsAllowed() {
-        // Seen: EventSource/Client/Device/IpAddress taken as given into the draft, and each wrong path then cost
-        // schema lookups to put right.
+        // Otherwise EventSource/Client/Device/IpAddress is taken as given into the draft, and each wrong path then
+        // costs schema lookups to put right.
         final Map<String, Object> noted = json(call("{\"build\": \"acme\", \"source\": \"Acme proxy\", "
                                                     + "\"fields\": [{\"field\": \"usr\", \"meaning\": \"Account\", "
                                                     + "\"event_logging_path\": \"EventSource/User/Id\"}, {\"field\": "
@@ -140,8 +140,8 @@ class TestRecordSourceNotesTool {
 
     @Test
     void notesRecordedAgainForASourceAreMergedIntoItsOneDoc() {
-        // Seen in e2e: a long manual sent a part at a time; the second call made the notes doc again, which the
-        // build refused (one doc per name).
+        // A long manual sent a part at a time: the second call must not make the notes doc again, which the build
+        // refuses (one doc per name).
         json(call("{\"build\": \"acme\", \"source\": \"Acme directory\", \"summary\": \"Summary.\", \"fields\": "
                   + FIELDS + ", \"documents\": [{\"title\": \"part 1\", \"text\": "
                   + "\"The manual.\"}]}"));
@@ -203,8 +203,8 @@ class TestRecordSourceNotesTool {
 
     @Test
     void theAgentsOwnKnowledgeIsKeptAsSuchAndItsLeastSureNotesPutToTheUserFirst() {
-        // Asked for by the user (work package E7): what the agent knows of a source, said as such, beside the user's
-        // documentation; the notes it is least sure of reviewed first.
+        // What the agent knows of a source, said as such, beside the user's documentation; the notes it is least sure
+        // of reviewed first.
         final Map<String, Object> noted = json(call("{\"build\": \"acme\", \"source\": \"Acme directory\", "
                                                     + "\"summary\": \"The directory audit log.\", \"fields\": ["
                                                     + "{\"field\": \"evt\", \"meaning\": \"Event id\", "
@@ -235,7 +235,7 @@ class TestRecordSourceNotesTool {
 
     @Test
     void aFieldsColumnIsKeptForTheDraftToNameAPositionByIt() {
-        // Decided by the user 2026-12-02: a positional Data Splitter's columns named from the documentation's list.
+        // A positional Data Splitter's columns named from the documentation's list.
         final Map<String, Object> noted = json(call("{\"build\": \"acme\", \"source\": \"ERP\", "
                                                     + "\"summary\": \"s\", \"fields\": [{\"field\": \"user\", "
                                                     + "\"meaning\": \"User\", \"column\": 3}, {\"field\": "
@@ -268,8 +268,8 @@ class TestRecordSourceNotesTool {
 
     @Test
     void theNotesAndReferencesAreNamedForTheBuildsFeedNotTheSourceGiven() {
-        // External test note 2 (2026-12-01): the notes were named '<source> source notes' from the free text given
-        // (or the build's kebab-case name), not for the feed as the survey is.
+        // The notes are named for the feed as the survey is, not '<source> source notes' from the free text given (or
+        // the build's kebab-case name).
         facts.sources = List.of("ACME-DOOR");
 
         final Map<String, Object> noted = json(call("{\"build\": \"onboard-acme-door\", \"source\": \"Acme door "
@@ -285,9 +285,8 @@ class TestRecordSourceNotesTool {
 
     @Test
     void aBuildWithNoFeedYetIsRefusedAndNothingIsMade() {
-        // Decided by the user 2026-12-06 (Haiku eval case 20: notes recorded before create_feed were named the bare
-        // 'Source notes', and its reference documents 'Reference - <title>'): the notes and kept documents are named
-        // for the build's feed, so the feed comes first.
+        // The notes and kept documents are named for the build's feed, so the feed comes first (notes recorded before
+        // create_feed would be named the bare 'Source notes', and its reference documents 'Reference - <title>').
         facts.sources = List.of();
 
         final ToolResult refused = call("{\"build\": \"acme\", \"source\": \"Acme\", \"summary\": \"s\", "
@@ -302,8 +301,8 @@ class TestRecordSourceNotesTool {
 
     @Test
     void notesMadeBeforeTheBuildHadAFeedAreStillFoundWithoutALeadingSpaceOrDash() {
-        // Probe 2026-12-01: a blank source gave ' source notes'. Builds from before 2026-12-06 may hold the bare
-        // 'Source notes'; the catalogue's writes still find it.
+        // A blank source would give ' source notes'. Builds that recorded notes before they had a feed may hold the
+        // bare 'Source notes'; the catalogue's writes still find it.
         assertThat(RecordSourceNotesTool.notesName(Map.of(), "")).isEqualTo("Source notes");
         final Map<String, WriteGuard.BuildDoc> contents = new LinkedHashMap<>();
         contents.put(DocumentationDoc.TYPE + "\nSource notes", new WriteGuard.BuildDoc(DocumentationDoc.TYPE,
@@ -314,8 +313,8 @@ class TestRecordSourceNotesTool {
 
     @Test
     void aReferenceDocWhoseTitleEndsAsTheNotesDoIsNotTheNotesDoc() {
-        // Probe 2026-12-01: a kept vendor document titled '... source notes' was taken for the build's notes, which
-        // would then have been written over it.
+        // A kept vendor document titled '... source notes' must not be taken for the build's notes, which would then be
+        // written over it.
         final String reference = FeedDocNames.reference("ACME", "Vendor - Source notes");
         final Map<String, WriteGuard.BuildDoc> contents = new LinkedHashMap<>();
         contents.put(DocumentationDoc.TYPE + "\n" + reference, new WriteGuard.BuildDoc(DocumentationDoc.TYPE,

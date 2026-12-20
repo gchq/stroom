@@ -35,15 +35,15 @@ import java.util.regex.Pattern;
 /// model can act on: pass the file's text.
 ///
 /// Small models behind a local tool-call parser also send the text broken up: a list holding a `{name: text}`
-/// object, or (Gemma 4 on vLLM) the file's text cut at ':' and ',' into the keys and values of an object. A samples
+/// object, or (e.g. on vLLM) the file's text cut at ':' and ',' into the keys and values of an object. A samples
 /// argument therefore takes those shapes too (a map of file name to text, a list of texts or of `{name: text}`
 /// objects, or one text), so the client's schema check doesn't reject them with a bare "must be string" the model
 /// retries unchanged; [#asNamedSamples(Object, String)] then reads what it can and says plainly what arrived broken.
 public final class SampleTexts {
 
     /// How much sample text a model should send: enough records to tell the format and fields, no more. The model
-    /// writes it out a token at a time (seen: Gemma 4 31B at ~22 tokens a second took over 75 s for 4,400
-    /// characters, and read 100 lines, 60 KB, it would have taken over ten minutes to send).
+    /// writes it out a token at a time (e.g. at ~22 tokens a second, 4,400 characters take over 75 s, and
+    /// 100 lines, 60 KB, would take over ten minutes to send).
     public static final String SAMPLE_GUIDE = "about 10 records and at most 8,000 characters a file: you write this "
                                               + "text out a token at a time, so more only costs time. Files on the "
                                               + "user's disk are better given as files= (their paths): their text "
@@ -145,12 +145,11 @@ public final class SampleTexts {
     }
 
     // A text a model sent with its line breaks escaped twice: one line holding at least two literal \n escapes, not
-    // JSON as it is (whose \n are its own strings' escapes: seen in user testing, 2026-11-30, a JSON line holding an
-    // escaped stack trace), which read with its escapes restored is records alike: every line JSON, XML, key=value
-    // pairs from its start, a time at its start, or as many of one delimiter. One-line data whose backslashes are
-    // its own (a Windows path such as C:\new\temp in a key=value, CSV or XML record) restores to lines unlike each
-    // other, and is read as it is. Decided with the user (2026-11-30): refused, never repaired, so no text is
-    // silently changed.
+    // JSON as it is (whose \n are its own strings' escapes, e.g. a JSON line holding an escaped stack trace), which
+    // read with its escapes restored is records alike: every line JSON, XML, key=value pairs from its start, a time at
+    // its start, or as many of one delimiter. One-line data whose backslashes are its own (a Windows path such as
+    // C:\new\temp in a key=value, CSV or XML record) restores to lines unlike each other, and is read as it is.
+    // Refused, never repaired, so no text is silently changed.
     private static String escapedTwice(final String text, final String name) {
         final String stripped = ToolText.strip(text);
         if (stripped.indexOf('\n') >= 0 || stripped.indexOf('\r') >= 0 || ToolText.count(stripped, "\\n") < 2
@@ -286,9 +285,9 @@ public final class SampleTexts {
     }
 
     /// Texts read already, to be taken as samples exactly as they are: read from Stroom's streams, whose escapes are
-    /// the data's own, never a model's (seen in user testing, 2026-11-30: a stream's one-line part, a JSON record
-    /// holding an escaped stack trace, was unescaped as a model's text and refused as not JSON); or a call's samples
-    /// already taken by [#asNamedSamples(Object, String)].
+    /// the data's own, never a model's (otherwise a stream's one-line part, a JSON record holding an escaped stack
+    /// trace, would be unescaped as a model's text and refused as not JSON); or a call's samples already taken by
+    /// [#asNamedSamples(Object, String)].
     ///
     /// @param texts The texts by name (e.g. `stream 7 part 2`).
     /// @return The samples, as [#asNamedSamples(Object, String)] and the drafts reading samples take them.

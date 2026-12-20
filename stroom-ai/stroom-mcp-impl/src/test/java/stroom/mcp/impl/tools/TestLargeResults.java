@@ -39,9 +39,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 
-/// A result too large for a client outside Stroom is saved whole to the workspace and given in outline: seen in the
-/// Haiku evals of 2026-11-20, results of 50,000 to 110,000 characters that Claude Code saved to files of its own,
-/// which the agent couldn't read through Stroom's tools.
+/// A result too large for a client outside Stroom is saved whole to the workspace and given in outline: results of
+/// 50,000 to 110,000 characters would otherwise be saved by Claude Code to files of its own, which the agent couldn't
+/// read through Stroom's tools.
 class TestLargeResults {
 
     static final ToolCaller CLIENT = new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "claude-code");
@@ -117,8 +117,8 @@ class TestLargeResults {
 
     @Test
     void aClientIsToldTheSavedFileLastsForThisSessionOnly() {
-        // Seen in eval case 56: the agent ran jq on a result saved in an earlier MCP session, whose workspace was
-        // gone, and looked for the file before calling the tool again.
+        // Otherwise the agent runs jq on a result saved in an earlier MCP session, whose workspace is gone, and looks
+        // for the file before calling the tool again.
         final ChatWorkspace chats = writable();
         final Map<String, Object> outlined = large();
         final Map<String, Object> whole = new LinkedHashMap<>();
@@ -177,8 +177,8 @@ class TestLargeResults {
 
     @Test
     void whatTheUserChoseIsKeptWhole() {
-        // Seen in chat 183: record_source_types' result said what the user chose in the form, and the agent, told it
-        // only in part, asked them again.
+        // record_source_types' result says what the user chose in the form; told it only in part, the agent asked them
+        // again.
         final ChatWorkspace chats = writable();
         final Map<String, Object> result = large();
         final String chose = "The user chose in the form: source types " + lines("Type", 60) + ". Don't ask them "
@@ -197,8 +197,7 @@ class TestLargeResults {
 
     @Test
     void aResultWithANullPartIsSavedAndOutlined() {
-        // Seen in eval cases 36 and 68: build_translation_xslt's field_mapping is null, and the save threw, so the
-        // result was given whole.
+        // build_translation_xslt's field_mapping is null, and the save threw, so the result was given whole.
         final ChatWorkspace chats = writable();
         final Map<String, Object> result = large();
         result.put("field_mapping", null);

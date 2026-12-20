@@ -31,22 +31,21 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/// EventSource values standardised (decided by the user 2026-12-17, seen in chat 234): where sources write one
-/// value in several ways (`Contoso Ltd`, `Contoso Limited`), the agent proposes the groups of variants and the value
-/// each group is written as ([#ARG]); each variant is checked against the values the sample's header or record field
-/// for the element holds, and refused where never seen. The user confirms in the same EventSource forms: a row's
-/// option reading such a source is offered standardised (`..., standardised`, what it writes said in the table
-/// shown before the form: `'Contoso Limited' written as 'Contoso Ltd'`) and as read (`..., as read`); an optional
-/// value's table says what it is written as. Values the map doesn't list are
+/// EventSource values standardised: where sources write one value in several ways (`Contoso Ltd`, `Contoso Limited`),
+/// the agent proposes the groups of variants and the value each group is written as ([#ARG]); each variant is checked
+/// against the values the sample's header or record field for the element holds, and refused where never seen. The user
+/// confirms in the same EventSource forms: a row's option reading such a source is offered standardised (`...,
+/// standardised`, what it writes said in the table shown before the form: `'Contoso Limited' written as 'Contoso Ltd'`)
+/// and as read (`..., as read`); an optional value's table says what it is written as. Values the map doesn't list are
 /// written as read. Only a header or a few-valued record field is standardised ([#MOST_VALUES]), never one read with
 /// another (a field else a header).
 final class EventSourceStandard {
 
     /// The agent's proposal: each element to the value written and the variants written as it.
     static final String ARG = "event_source_standard";
-    /// The most distinct values a header or record field may hold in the sample to be standardised (decided by the
-    /// user 2026-12-17): an organisation, environment or product name takes a handful of spellings; a source with
-    /// more (host names, addresses, ids) is high-cardinality, where variants are real values, not spellings of one.
+    /// The most distinct values a header or record field may hold in the sample to be standardised: an organisation,
+    /// environment or product name takes a handful of spellings; a source with more (host names, addresses, ids) is
+    /// high-cardinality, where variants are real values, not spellings of one.
     static final int MOST_VALUES = 5;
     /// How the option reading a standardised source as it is written ends.
     static final String AS_READ = ", as read";
@@ -168,8 +167,7 @@ final class EventSourceStandard {
             if (written.isEmpty()) {
                 out.add(option);
             } else {
-                // The label short, what it changes said in the table shown before the form (decided by the user
-                // 2026-12-17).
+                // The label short, what it changes said in the table shown before the form.
                 out.add(new EventSourceForm.Option(option.label() + STANDARDISED,
                         withWritten(option.answer(), written), option.element(), option.why(), option.suggested(),
                         option.lacking(), EventSourceForm.writtenShown(withWritten(option.answer(), written),
@@ -279,9 +277,8 @@ final class EventSourceStandard {
                 written);
     }
 
-    // Whether a value read holds every word of the value it would be written as, and more (decided by the user
-    // 2026-12-17, lest a qualifier be lost, e.g. 'OFFICIAL: Sensitive' written as 'OFFICIAL'). Words are runs of
-    // letters and digits, in any case.
+    // Whether a value read holds every word of the value it would be written as, and more (lest a qualifier be lost,
+    // e.g. 'OFFICIAL: Sensitive' written as 'OFFICIAL'). Words are runs of letters and digits, in any case.
     static boolean addsWords(final String variant, final String value) {
         final Set<String> read = words(variant);
         final Set<String> written = words(value);

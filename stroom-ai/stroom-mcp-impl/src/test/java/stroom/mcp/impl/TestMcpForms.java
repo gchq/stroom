@@ -61,8 +61,7 @@ class TestMcpForms {
 
     @Test
     void aFormTooLargeToShowIsNotSentAndTheAgentIsToldTheUserWasntAsked() {
-        // Seen in testing: a client declined a form whose message was too long, and the tool said the user made
-        // no choice.
+        // A client may decline a form whose message is too long; the tool must not say the user made no choice.
         final McpForms forms = forms(10);
 
         assertThatThrownBy(() -> forms.ask(session(ALICE), exchange, "x".repeat(2_001), McpForms.NO_FIELDS))
@@ -83,7 +82,7 @@ class TestMcpForms {
 
     @Test
     void aCallCancelledWhileItsFormWaitsStops() {
-        // Seen in review: block() wraps the interrupt, and the form was taken as unanswered, so the call went on.
+        // block() wraps the interrupt; otherwise the form is taken as unanswered, and the call goes on.
         Mockito.when(exchange.createElicitation(Mockito.any())).thenReturn(Mono.never());
         final McpForms forms = forms(4);
         Thread.currentThread().interrupt();
@@ -96,9 +95,9 @@ class TestMcpForms {
 
     @Test
     void aFormThatCantBeSentIsGivenUpOnAtOnceAndItsSessionKept() throws Exception {
-        // Seen in eval case 36 on Haiku over Claude Code: a call asked a form after the client had given up on it.
-        // The send failed, so the transport dropped the session and never answered the form, and the call waited
-        // for an answer that couldn't come. As the transport does: the send is made as the form is asked for.
+        // A call may ask a form after the client has given up on it. The send fails, so the transport drops the session
+        // and never answers the form, and the call would wait for an answer that can't come. As the transport does: the
+        // send is made as the form is asked for.
         final AtomicBoolean dropped = new AtomicBoolean();
         final AtomicBoolean sent = new AtomicBoolean();
         Mockito.when(exchange.createElicitation(Mockito.any())).thenReturn(Mono.<ElicitResult>never()
@@ -122,8 +121,8 @@ class TestMcpForms {
 
     @Test
     void aFormIsntGivenUpOnBecauseAnotherRequestsFailedSendDroppedTheSession() {
-        // From a review: the form was taken as unanswered whenever the session was missing from the transport,
-        // also when a concurrent request's failed send had dropped it before this form was sent (and delivered).
+        // The form must not be taken as unanswered whenever the session is missing from the transport, as when a
+        // concurrent request's failed send dropped it before this form was sent (and delivered).
         final AtomicBoolean dropped = new AtomicBoolean(true);
         Mockito.when(exchange.createElicitation(Mockito.any())).thenReturn(Mono.just(new ElicitResult(
                 Action.ACCEPT, Map.of("q1", "yes"), null)));

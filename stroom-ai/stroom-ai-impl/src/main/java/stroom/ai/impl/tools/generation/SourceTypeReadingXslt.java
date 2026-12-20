@@ -107,9 +107,8 @@ final class SourceTypeReadingXslt {
     /// record's field is read at its path: a string, number or boolean, not an object or a list. An XML record's is
     /// read as the survey's XML records name it ([stroom.ai.impl.tools.sample.RecordSplitter]): a leaf (no child
     /// elements, not blank) by its local name, or an attribute as `Element@name` (`Element@{namespace}name` for one
-    /// in a namespace), anywhere in the record, the last in document order. Seen in eval 137 (2026-12-02): Windows
-    /// events' `Channel`, under `System`, read as `$record/Channel`, and every record passed over as of no source
-    /// type.
+    /// in a namespace), anywhere in the record, the last in document order. Windows events' `Channel`, under
+    /// `System`, read as `$record/Channel` would pass over every record as of no source type.
     static String fieldRead(final String input, final String field) {
         if (!XML_INPUTS.contains(input)) {
             return "string(($record/" + XPathText.fieldText(input, field) + ")[1][not(*)])";

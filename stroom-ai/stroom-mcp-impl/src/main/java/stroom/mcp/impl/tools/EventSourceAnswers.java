@@ -41,17 +41,17 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 
-/// The EventSource form's answers, shared by draft_translation_mapping and build_translation_xslt (decided by the user
-/// 2026-12-12): one form ([EventSourceForm]) asked by either, its answers kept with the build, so an answer from
-/// either settles it for both, and what stops it being asked again in a loop:
+/// The EventSource form's answers, shared by draft_translation_mapping and build_translation_xslt: one form
+/// ([EventSourceForm]) asked by either, its answers kept with the build, so an answer from either settles it for both,
+/// and what stops it being asked again in a loop:
 ///
 /// * a declined form is kept with the build, and not asked again until the user says something new in the chat
 ///   ([#DECLINED]);
 /// * an answer refused (e.g. the feed's name as its Generator) is asked again once, the reason in the form's
 ///   message; refused again, the call is refused plainly and the element kept as declined;
-/// * a fallback given with a source (asked at the draft beside it, decided by the user 2026-12-13) is kept with the
-///   answer and as the element's fallback ([#FALLBACKS]), which the save writes again where the mapping lost it. A
-///   build's note of the elements stepping found empty (`event_source_empty`, kept before 2026-12-13) is never read.
+/// * a fallback given with a source (asked at the draft beside it) is kept with the answer and as the element's
+///   fallback ([#FALLBACKS]), which the save writes again where the mapping lost it. A build's note of the elements
+///   stepping found empty (`event_source_empty`, kept by earlier builds) is never read.
 final class EventSourceAnswers {
 
     /// The build record's elements whose form the user declined, or whose answer was refused twice: each with the
@@ -63,10 +63,10 @@ final class EventSourceAnswers {
     /// The build record's fallbacks the user gave with an element's source: each element's value.
     static final String FALLBACKS = "event_source_fallbacks";
 
-    /// The build record's state of the draft's EventSource step (decided by the user 2026-12-12): `done` false where
-    /// a draft left it unfinished (the headers listed for the agent to match, or rows left for it to ask in the
-    /// chat), with the sample parts' headers (`headers`, `parts`), so the save asks the form instead; true once the
-    /// form was answered or declined, or there was nothing to ask.
+    /// The build record's state of the draft's EventSource step: `done` false where a draft left it unfinished (the
+    /// headers listed for the agent to match, or rows left for it to ask in the chat), with the sample parts' headers
+    /// (`headers`, `parts`), so the save asks the form instead; true once the form was answered or declined, or there
+    /// was nothing to ask.
     static final String STEP = "event_source_step";
 
     /// The key of the form's question of the optional values (and of its decline, kept as an element's).
@@ -88,21 +88,19 @@ final class EventSourceAnswers {
     /// Whether the agent's standardised values kept were checked against the sample ([EventSourceStandard]).
     static final String STANDARD_CHECKED = "event_source_standard_checked";
     /// The build record's groups (`System`, `Generator`, `Device`) whose form of required values the user was shown
-    /// (answered, declined or put aside): an agent's [EventSourceForm#CHOICES_ARG] for their elements settles them
-    /// (decided by the user 2026-12-16).
+    /// (answered, declined or put aside): an agent's [EventSourceForm#CHOICES_ARG] for their elements settles them.
     static final String ASKED = "event_source_asked";
     /// The build record's agent's [EventSourceForm#CHOICES_ARG] pre-selected in a form shown and not answered there:
     /// each element's answer, as the argument gives it.
     static final String PRESELECTED = "event_source_preselected";
-    /// The build record's mark that the user chose a name for each source type ([EventSourceForm#EACH_SOURCE_TYPE])
-    /// in the System form and put the form of each one's name aside: the next forms ask the names, not System/Name
-    /// again (decided by the user 2026-12-16).
+    /// The build record's mark that the user chose a name for each source type ([EventSourceForm#EACH_SOURCE_TYPE]) in
+    /// the System form and put the form of each one's name aside: the next forms ask the names, not System/Name again.
     static final String NAMES_EACH_CHOSEN = "event_source_names_each_chosen";
     /// The build record's mark of the call asking the EventSource forms, its id (`call`), kept while it is stopped for
     /// a form (in Stroom AI's chat, made again with each form's answer), so the call made again is known
     /// ([#madeAgain]). Forgotten once a call asks every form without stopping. The forms carry no "n of m": a choice
-    /// can add a form (a name for each source type), so the count changed as the user went (seen in chat 234,
-    /// "1 of 4" then "3 of 5"; decided by the user 2026-12-17).
+    /// can add a form (a name for each source type), so the count would change as the user went (e.g. "1 of 4" then
+    /// "3 of 5").
     static final String ASKING_CALL = "event_source_call";
     /// An optional value accepted.
     static final String ACCEPTED = "accepted";
@@ -149,15 +147,14 @@ final class EventSourceAnswers {
         return ask(call, context, action, build, rows, reasons, validator, 0, null);
     }
 
-    /// As [#ask(ToolCall, ToolCallContext, String, String, List, Map, Validator)], one form a group (decided by the
-    /// user 2026-12-14): the rows of each element directly below EventSource (System, Generator, Device), in the
-    /// rows' order, one after another in the call, then a last form of the optional values shown in the chat's table
-    /// (accept all, leave them all out, or change some, typed). A group's System/Name, given rows of each source
-    /// type's ([EventSourceForm#typeRows]), offers [EventSourceForm#EACH_SOURCE_TYPE]; chosen, each source type's name
-    /// is asked in a form of its own right after the System form (decided by the user 2026-12-16). A declined form
-    /// leaves only its group unanswered (kept as declined) and the next forms are still shown; an answer refused is
-    /// asked again once in its group's form, refused again its rows are kept as declined and the call is refused once
-    /// every form was shown.
+    /// As [#ask(ToolCall, ToolCallContext, String, String, List, Map, Validator)], one form a group: the rows of each
+    /// element directly below EventSource (System, Generator, Device), in the rows' order, one after another in the
+    /// call, then a last form of the optional values shown in the chat's table (accept all, leave them all out, or
+    /// change some, typed). A group's System/Name, given rows of each source type's ([EventSourceForm#typeRows]),
+    /// offers [EventSourceForm#EACH_SOURCE_TYPE]; chosen, each source type's name is asked in a form of its own right
+    /// after the System form. A declined form leaves only its group unanswered (kept as declined) and the next forms
+    /// are still shown; an answer refused is asked again once in its group's form, refused again its rows are kept as
+    /// declined and the call is refused once every form was shown.
     ///
     /// @param call      The call asking.
     /// @param context   Its context.
@@ -168,7 +165,7 @@ final class EventSourceAnswers {
     /// @param validator Checks an answer.
     /// @param optional  How many optional values the table shows: 0 for no such form.
     /// @param table     The optional values' table, or null: in Stroom AI's chat, shown there right above their form,
-    ///                  in this call (decided by the user 2026-12-16); elsewhere [#showing] gave it back first.
+    ///                  in this call; elsewhere [#showing] gave it back first.
     /// @return The answers (each by the element it is written at), the rows left unanswered or declined, the names
     /// typed for each source type, and what the user said of the optional values.
     @SuppressWarnings("checkstyle:ParameterNumber")
@@ -185,9 +182,8 @@ final class EventSourceAnswers {
     }
 
     /// As [#ask(ToolCall, ToolCallContext, String, String, List, Map, Validator, int, String)], the optional values'
-    /// form also asking a fallback for each value whose source some parts or records lack (decided by the user
-    /// 2026-12-17, seen in chat 238): a value typed, written where the source is missing, or none (the element left
-    /// out there, as before).
+    /// form also asking a fallback for each value whose source some parts or records lack: a value typed, written where
+    /// the source is missing, or none (the element left out there, as before).
     ///
     /// @param call         The call asking.
     /// @param context      Its context.
@@ -218,8 +214,8 @@ final class EventSourceAnswers {
                 .add(row));
         markCall(call, build);
         if (context.userQuestions().canShow() && !groups.isEmpty()) {
-            // What the sample shows of the required values' sources, right above their first form (decided by the
-            // user 2026-12-17: form wording short, the evidence in the chat before the form).
+            // What the sample shows of the required values' sources, right above their first form (the form's wording
+            // kept short, the evidence in the chat before the form).
             // Once for the call, as its forms go by: the chat makes it again with each form's answer.
             EventSourceForm.sourcesTable(rows).ifPresent(sources -> context.userQuestions().show(call.name(),
                     call.id(), SOURCES_SHOWN, sources));
@@ -242,8 +238,7 @@ final class EventSourceAnswers {
                 asking.unanswered.add(group.getKey());
                 continue;
             }
-            // Kept as soon as its form is submitted: a later form put aside loses none of it (decided by the user
-            // 2026-12-14).
+            // Kept as soon as its form is submitted: a later form put aside loses none of it.
             final Map<String, EventSourceForm.Answer> given = new LinkedHashMap<>(asking.answers);
             given.keySet().removeAll(before);
             keepSubmitted(build, given, asking);
@@ -264,7 +259,7 @@ final class EventSourceAnswers {
                     optional), EventSourceForm.CHANGE_SOME, EventSourceForm.CHANGE_TITLE, Map.of(), List.of(),
                     EventSourceForm.optionalDescription(optional), null).withPlaceholder(FormPlaceholders.of(null,
                     "what to change in the table above")));
-            // A source some parts or records lack: a fallback for it, or none (decided by the user 2026-12-17).
+            // A source some parts or records lack: a fallback for it, or none.
             optionalFallbacks.forEach((element, placeholder) -> questions.put(FALLBACK_OF + element,
                     fallbackQuestion(element).withPlaceholder(placeholder)));
             if (table != null) {
@@ -367,15 +362,15 @@ final class EventSourceAnswers {
             final Set<String> leftOut = new LinkedHashSet<>();
             for (final EventSourceForm.Row row : askingNow) {
                 final Consent.OpenAnswer given = form.get().get(row.element());
-                // An option needing typed text chosen with none typed (a client not checking the box, decided by the
-                // user 2026-12-16): refused at once with the reason, as any other answer refused.
+                // An option needing typed text chosen with none typed (a client not checking the box): refused at once
+                // with the reason, as any other answer refused.
                 final Optional<String> blank = nothingTyped(row.other(), given);
                 if (blank.isPresent()) {
                     refused.put(row.element(), row.element() + ": " + blank.get());
                     continue;
                 }
-                // A required value's source some parts or records lack, chosen with no fallback typed (decided by the
-                // user 2026-12-16; seen in chat 231): refused likewise.
+                // A required value's source some parts or records lack, chosen with no fallback typed: refused
+                // likewise.
                 final Optional<String> noFallback = fallbackMissing(row, given);
                 if (noFallback.isPresent()) {
                     refused.put(row.element(), noFallback.get());
@@ -384,7 +379,7 @@ final class EventSourceAnswers {
                 if (offersEach && row.element().equals(nameRow.element()) && given != null
                     && EventSourceForm.EACH_SOURCE_TYPE.equals(given.chosen())) {
                     // Each source type's name asked in the next form; the choice kept at once, so the System form
-                    // changed on the call made again (its other answers kept, seen in chat 230) asks the names alone.
+                    // changed on the call made again (its other answers kept) asks the names alone.
                     asking.namesEach = new NamesEach(nameRow, typeRows);
                     namesEachChosen(build, true);
                     continue;
@@ -408,8 +403,8 @@ final class EventSourceAnswers {
                     asking.answers.put(at, answer);
                 }
             }
-            // A set every question of which was left out (decided by the user 2026-12-14): the schema needs one of
-            // its values, so asked again, the reason said.
+            // A set every question of which was left out: the schema needs one of its values, so asked again, the
+            // reason said.
             final Map<String, List<String>> bySet = new LinkedHashMap<>();
             askingNow.stream().filter(row -> row.set() != null).forEach(row -> bySet.computeIfAbsent(row.set(),
                     ignored -> new ArrayList<>()).add(row.element()));
@@ -440,10 +435,10 @@ final class EventSourceAnswers {
         }
     }
 
-    // The form of each source type's System/Name, asked where a name for each was chosen in the System form (decided
-    // by the user 2026-12-16): a question each, the agent's suggestion or another value, typed. Every name given, they
-    // are kept as the build's System/Name per source type. Declined (or a blank name given twice), System/Name is kept
-    // as declined, as declining its row is; put aside, the choice is kept so the next call asks the names alone.
+    // The form of each source type's System/Name, asked where a name for each was chosen in the System form: a question
+    // each, the agent's suggestion or another value, typed. Every name given, they are kept as the build's System/Name
+    // per source type. Declined (or a blank name given twice), System/Name is kept as declined, as declining its row
+    // is; put aside, the choice is kept so the next call asks the names alone.
     private void askNamesEach(final ToolCall call,
                               final ToolCallContext context,
                               final String action,
@@ -526,9 +521,8 @@ final class EventSourceAnswers {
         }
     }
 
-    // The optional values' form, its answer: one choosing to change some with nothing typed is asked again once in
-    // the same call, the reason said; given so again, kept as declined and the call refused (decided by the user
-    // 2026-12-16). Null where nothing was said.
+    // The optional values' form, its answer: one choosing to change some with nothing typed is asked again once in the
+    // same call, the reason said; given so again, kept as declined and the call refused. Null where nothing was said.
     @SuppressWarnings("checkstyle:ParameterNumber")
     private OptionalAnswer askOptional(final ToolCall call,
                                        final ToolCallContext context,
@@ -610,8 +604,8 @@ final class EventSourceAnswers {
         row.options().forEach(option -> {
             if (option.why() != null || option.source() != null || option.value() != null
                 || needed.containsKey(option.label())) {
-                // A required value's source some parts or records lack: its fallback needed (decided by the user
-                // 2026-12-16), so the form requires the typed box for it.
+                // A required value's source some parts or records lack: its fallback needed, so the form requires the
+                // typed box for it.
                 notes.put(option.label(), new Consent.OptionNote(option.why(), option.source(), option.value(),
                         needed.containsKey(option.label())));
             }
@@ -647,8 +641,8 @@ final class EventSourceAnswers {
         return new OptionalAnswer(OptionalChoice.ACCEPT, null, fallbacks);
     }
 
-    // An optional value's fallback question: none, the default, or a value typed (decided by the user 2026-12-17);
-    // what its source lacks is said in the table shown first.
+    // An optional value's fallback question: none, the default, or a value typed; what its source lacks is said in the
+    // table shown first.
     private static Consent.OpenQuestion fallbackQuestion(final String element) {
         return new Consent.OpenQuestion(element, List.of(EventSourceForm.NO_FALLBACK), EventSourceForm.TYPE_FALLBACK,
                 EventSourceForm.FALLBACK_TYPED_TITLE, Map.of(), List.of(), "What to write where its source is "
@@ -711,12 +705,12 @@ final class EventSourceAnswers {
         remember(build, PROPOSALS_ASKED, asked);
     }
 
-    /// The agent's choices ([EventSourceForm#CHOICES_ARG]) not settled, where forms can be shown (decided by the user
-    /// 2026-12-16; seen in Haiku eval 154, where the agent's own choices, given before any form, settled System,
-    /// Generator and Device unasked): those for a required element whose group's form the user hasn't been shown for
-    /// the build ([#ASKED]), or the same answer as was pre-selected in a form shown and not answered there
-    /// ([#PRESELECTED], the agent calling again with the same arguments). They are pre-selected in the forms instead,
-    /// for the user to confirm or change. An optional value waiting for the agent's choices is never among them.
+    /// The agent's choices ([EventSourceForm#CHOICES_ARG]) not settled, where forms can be shown (otherwise the agent's
+    /// own choices, given before any form, would settle System, Generator and Device unasked): those for a required
+    /// element whose group's form the user hasn't been shown for the build ([#ASKED]), or the same answer as was
+    /// pre-selected in a form shown and not answered there ([#PRESELECTED], the agent calling again with the same
+    /// arguments). They are pre-selected in the forms instead, for the user to confirm or change. An optional value
+    /// waiting for the agent's choices is never among them.
     ///
     /// @param call     The call.
     /// @param build    The build, or null.
@@ -728,9 +722,9 @@ final class EventSourceAnswers {
                                                 final String build,
                                                 final Map<String, EventSourceForm.Answer> chosen,
                                                 final List<String> required) {
-        // The call made again with a form's answer (Stroom AI's chat): its forms shown in it are not yet "shown" to
-        // the agent, which gave its choices before them (seen in the 2026-12-16 checks of chat 230's flow: the
-        // agent's choice settled the element on the call made again, over the user's answer to its form).
+        // The call made again with a form's answer (Stroom AI's chat): its forms shown in it are not yet "shown" to the
+        // agent, which gave its choices before them (otherwise the agent's choice would settle the element on the call
+        // made again, over the user's answer to its form).
         final Set<String> asked = madeAgain(call, build)
                 ? Set.of()
                 : choice(build, ASKED).keySet();
@@ -960,10 +954,10 @@ final class EventSourceAnswers {
         }
     }
 
-    /// The optional values' table for the agent to show, where the form can't be asked yet: shown, or shown longer
-    /// ago than it stays in view (decided by the user 2026-12-14, as the Data names' table is shown,
-    /// [WrapperChoice#showing]). The draft and the save show it alike, each naming itself as the call to make again.
-    /// Nothing in Stroom AI's chat, which shows the table itself right above its form, in the same call ([#ask]).
+    /// The optional values' table for the agent to show, where the form can't be asked yet: shown, or shown longer ago
+    /// than it stays in view (as the Data names' table is shown, [WrapperChoice#showing]). The draft and the save show
+    /// it alike, each naming itself as the call to make again. Nothing in Stroom AI's chat, which shows the table
+    /// itself right above its form, in the same call ([#ask]).
     ///
     /// @param call      The call.
     /// @param context   Its context.

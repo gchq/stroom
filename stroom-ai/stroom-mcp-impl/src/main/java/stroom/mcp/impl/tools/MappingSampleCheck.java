@@ -87,9 +87,8 @@ final class MappingSampleCheck {
         // Static only.
     }
 
-    /// The mapping checked against the sample's records. Seen in production: a Fortigate sample's check (10 streams
-    /// of 1 MB, 60 extract entries) held the server for over a minute; past [#CHECK_TIME], the extractions left are
-    /// named, not checked.
+    /// The mapping checked against the sample's records. A large sample's check (e.g. 10 streams of 1 MB, 60 extract
+    /// entries) can hold the server for over a minute; past [#CHECK_TIME], the extractions left are named, not checked.
     ///
     /// @param mapping  The mapping.
     /// @param samples  The sample's texts.
@@ -137,10 +136,10 @@ final class MappingSampleCheck {
     }
 
     /// As [#check(TranslationMapping, List, SplitterSpec, EventSchema, boolean, Clock, Catalogue, SourceTypeScope)],
-    /// after an earlier check of the same sample in the same call, the mapping since changed as the user answered
-    /// its forms (a domain split, stand-ins for none left out). What that check read and worked out is used again
-    /// where the change can't alter it, so the answers cost a check of what they change, not of the whole sample
-    /// again (seen in eval case 36 on Haiku: the check run twice, a minute each):
+    /// after an earlier check of the same sample in the same call, the mapping since changed as the user answered its
+    /// forms (a domain split, stand-ins for none left out). What that check read and worked out is used again where the
+    /// change can't alter it, so the answers cost a check of what they change, not of the whole sample again (otherwise
+    /// each check can take a minute):
     ///
     /// * the records, and their extracted values, when the mapping reads records as before (its input, held
     ///   fields, namespace, record, root, pairs, extract and for_each the same; [CheckedRecords#forMapping]);
@@ -180,8 +179,8 @@ final class MappingSampleCheck {
                              && Objects.equals(earlier.splitter(), splitter)
                 ? earlier
                 : null;
-        // Each record's extracted values and rule worked out once, for every part of the check (seen in eval case
-        // 36 on Haiku: 60 extract entries over 1,000 records, run some 55 times a check, a minute of the build).
+        // Each record's extracted values and rule worked out once, for every part of the check (otherwise 60 extract
+        // entries over 1,000 records can run some 55 times a check, a minute of the build).
         final CheckedRecords reused = same == null
                 ? null
                 : same.checked().forMapping(mapping);
@@ -229,8 +228,8 @@ final class MappingSampleCheck {
         warnings.addAll(extractions.warnings());
         if (inferred) {
             // Read with a guess at the converter, a field the guess doesn't name may be one the build's own
-            // converter does (seen: a hand-written syslog splitter's 'pwd' refused, as the inferred one has no such
-            // field).
+            // converter does (e.g. a hand-written syslog splitter's 'pwd' would be refused, as the inferred one has no
+            // such field).
             final List<String> missing = problems.stream()
                     .filter(p -> p.startsWith("field '") && p.contains(" is in none of the "))
                     .toList();
@@ -240,7 +239,7 @@ final class MappingSampleCheck {
         }
         // Event types the user said to drop that a rule still translates.
         warnings.addAll(ConfirmedEventTypes.undropped(checked, catalogue));
-        // Confirmed event types whose rules no longer write the vendor's code as Data (seen in eval cases 67, 70).
+        // Confirmed event types whose rules no longer write the vendor's code as Data.
         warnings.addAll(VendorCodeKept.missing(checked, catalogue, scope));
         check.put("problems", problems);
         check.put("warnings", warnings);
@@ -323,11 +322,11 @@ final class MappingSampleCheck {
                 recordDocuments(mapping, samples, splitter), MappingFacts.inputNamespace(mapping));
     }
 
-    // The rules whose conditions can never hold together while each field holds one value
-    // (Condition.neverTogether), told from the mapping alone, as a rule's when is ANDed (seen in a SAP onboarding
-    // test, 2026-12-11: two conditions on one field with different values, meant as either, took no record). A
-    // warning, never a refusal: a field holding several values (a repeated element, an array, a duplicated key) can
-    // meet two equals at once; the counts of a rule the sample never reached show one that is dead.
+    // The rules whose conditions can never hold together while each field holds one value (Condition.neverTogether),
+    // told from the mapping alone, as a rule's when is ANDed (e.g. two conditions on one field with different values,
+    // meant as either, take no record). A warning, never a refusal: a field holding several values (a repeated element,
+    // an array, a duplicated key) can meet two equals at once; the counts of a rule the sample never reached show one
+    // that is dead.
     private static List<String> neverMatching(final TranslationMapping mapping) {
         final String why = ". A rule's conditions (when) must all hold: for records with either, give each its own "
                            + "rule, or one condition (one_of for several values).";
@@ -343,10 +342,9 @@ final class MappingSampleCheck {
         return warnings;
     }
 
-    // Rules the sample never reached, with what each of their conditions holds for alone, so one holding for no
-    // record shows (seen in a SAP onboarding test, 2026-12-11: the warning said to step a record or give a bigger
-    // sample, where a condition testing a value no record had was why), and those all holding together for some
-    // records name the rules before them that took those.
+    // Rules the sample never reached, with what each of their conditions holds for alone, so one holding for no record
+    // shows (rather than only saying to step a record or give a bigger sample, where a condition testing a value no
+    // record had is why), and those all holding together for some records name the rules before them that took those.
     private static String unreachedWarning(final CheckedRecords checked, final List<String> unreached) {
         final int shown = 20;
         final List<String> said = new ArrayList<>();
@@ -403,10 +401,10 @@ final class MappingSampleCheck {
                + "step one";
     }
 
-    // Whether the entry writes its xpath's values as one element, so several are written joined: not one with
-    // repeat, nor a pair or a change (2026-11-23, chat 188: a Data per pair said to give several values without
-    // repeat), whose Data per pair or per property is a loop writing an element per item, and whose pair or
-    // property read by its name is one value, the list holding one of each name.
+    // Whether the entry writes its xpath's values as one element, so several are written joined: not one with repeat,
+    // nor a pair or a change (otherwise a Data per pair is said to give several values without repeat), whose Data per
+    // pair or per property is a loop writing an element per item, and whose pair or property read by its name is one
+    // value, the list holding one of each name.
     private static boolean oneValueAnElement(final FieldMapping entry) {
         return !entry.repeat() && entry.pair() == null && entry.change() == null;
     }

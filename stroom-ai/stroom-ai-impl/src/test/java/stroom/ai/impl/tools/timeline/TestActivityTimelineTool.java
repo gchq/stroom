@@ -134,7 +134,7 @@ class TestActivityTimelineTool {
     private List<Map<String, Object>> proxy;
     private int eventId;
 
-    // Every run's tables hold of each other what they must (the invariants audit, 2026-11-30).
+    // Every run's tables hold of each other what they must.
     @AfterEach
     void tablesHoldTheirInvariants() {
         LevelsInvariants.checkAll(files);
@@ -208,8 +208,8 @@ class TestActivityTimelineTool {
 
     @Test
     void aChartThatFailsItsReadBackForAnyReasonIsDroppedNotTheCall() {
-        // Parked 2026-11-30: only a WorkspaceException was caught, so any other failure (as GanttCharts.check's
-        // IllegalStateException for a bar it couldn't read back) took the whole activity_timeline call down.
+        // Not only a WorkspaceException is caught: any other failure (as GanttCharts.check's IllegalStateException for
+        // a bar it couldn't read back) would otherwise take the whole activity_timeline call down.
         final SessionWorkspace failing = Mockito.mock(SessionWorkspace.class, invocation -> {
             throw new IllegalStateException("Line 6: the task ends before it starts");
         });
@@ -225,8 +225,8 @@ class TestActivityTimelineTool {
 
     @Test
     void withNoViewGivenTheLevelsAreDrawn() {
-        // Chat 198's call gave no view and drew the spans alone, with no effort form and no level drop-down; a
-        // default of both drew a second chart of the spans with no levels (decided by the user 2026-11-30: levels).
+        // A call giving no view would otherwise draw the spans alone, with no effort form and no level drop-down, and a
+        // default of both a second chart of the spans with no levels: the default is levels.
         assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{}")))
                 .isEqualTo(TimelineRun.View.LEVELS);
         assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{\"view\": \" \"}")))
@@ -475,8 +475,8 @@ class TestActivityTimelineTool {
                 .map(MermaidGantt.Ref::streamId)
                 .distinct()
                 .toList()).containsExactly(7L);
-        // Each bar's ends name its first and last events' labels, for its tooltip (the headless checks of
-        // 2026-11-29: a chart of spans.csv had none).
+        // Each bar's ends name its first and last events' labels, for its tooltip (a chart of spans.csv would otherwise
+        // have none).
         assertThat(tasks).filteredOn(task -> !task.isMarker()).isNotEmpty().allSatisfy(task -> {
             assertThat(task.about()).isNotNull();
             assertThat(task.about().startDetail()).isNotBlank();
@@ -486,7 +486,7 @@ class TestActivityTimelineTool {
 
     @Test
     void aChatsResultSaysWhatWasFoundAndHowToDrawIt() {
-        // The index documents a host field: the lanes are titled by its description (chat 195: "lane").
+        // The index documents a host field: the lanes are titled by its description.
         Mockito.when(documentation.find(Mockito.any(), Mockito.any(), Mockito.any())).thenReturn(List.of(
                 new DataSourceDocumentation.Documented(null, null, "its Documentation tab",
                         "| Field | Description |\n| --- | --- |\n| `client_host` | Device host name |\n")));
@@ -504,8 +504,8 @@ class TestActivityTimelineTool {
                                     + "Windows 4, Proxy 2.")
                 .contains("| ws-01 | WINWORD.EXE | 2 | 45.0 |")
                 .contains("- idle_start_without_end: 1 idle starts")
-                // Chat 195: the view's chart comes ready for the reply, as gantt_chart gives it: chat 197, a marker
-                // for the reply, the chart kept with the result, not a block for the model to retype.
+                // The view's chart comes ready for the reply, as gantt_chart gives it: a marker for the reply, the
+                // chart kept with the result, not a block for the model to retype.
                 .contains("View 'spans': the chart of " + FOLDER + "spans.csv is drawn ready for your reply, its "
                           + "marker at the end of this result. On a dashboard instead")
                 .doesNotContain("draw it in the chat with gantt_chart")
@@ -522,8 +522,8 @@ class TestActivityTimelineTool {
                 // middle by the chart, its count kept whole.
                 .contains("    Clipboard copy…al.docx - Word (2 events) :2026-11-10 09:00:00, "
                           + "2026-11-10 09:20:00\n");
-        // Chat 197: the chart's title names what its lanes are in a word, not by the host field's description
-        // (cut short, with the zone given twice).
+        // The chart's title names what its lanes are in a word, not by the host field's description (cut short, with
+        // the zone given twice).
         assertThat(block).doesNotContain("spans by Computer");
         assertThat(MermaidGanttParser.parse(block).taskCount()).isEqualTo(4);
         assertThat(files.content(FOLDER + TimelineSnapshot.FILE).orElseThrow())
@@ -532,7 +532,7 @@ class TestActivityTimelineTool {
 
     @Test
     void focusEventsWithNoApplicationAreSaidOnceForTheirSourceWithHowToAddIt() {
-        // Chat 197: window focus events whose application nothing placed; the Windows and Proxy sources have none.
+        // Window focus events whose application nothing placed; the Windows and Proxy sources have none.
         endpoint.clear();
         endpoint("jsmith", "09:00", "focus", null, "Q3 Proposal.docx - Word", null, null);
         endpoint("jsmith", "09:20", "focus", null, "Pricing - Google Chrome", null, null);
@@ -593,8 +593,8 @@ class TestActivityTimelineTool {
 
     @Test
     void aUserSeenOnlyInProxyEventsGetsActivityPeriodsNotNothing() {
-        // Chat 190: a user seen only in web proxy logs got 0 sessions (sessions began only at a focus event), every
-        // action in no session, and nothing to chart. Their actions close in time now make activity periods.
+        // A user seen only in web proxy logs would get 0 sessions if sessions began only at a focus event, every action
+        // in no session, and nothing to chart: their actions close in time make activity periods.
         proxyOf("pat", "09:00", "ws-09", "https://research.example.org/pricing");
         proxyOf("pat", "09:05", "ws-09", "https://research.example.org/pricing/saas");
         proxyOf("pat", "09:12", "ws-09", "https://research.example.org/benchmarks");
@@ -665,7 +665,7 @@ class TestActivityTimelineTool {
             @Override
             public Answer ask(final Question question) {
                 calls.incrementAndGet();
-                // The naming call names the themes code grouped too (decided by the user 2026-11-29).
+                // The naming call names the themes code grouped too.
                 if (question.system().startsWith(ActivityCharacterisation.NAMING)) {
                     return new Answer("{\"a1\": \"Q3 proposal\"}", 1, 1);
                 }
@@ -682,7 +682,7 @@ class TestActivityTimelineTool {
                 "corrections", List.of(Map.of("rename", "a1", "label", "The Q3 proposal")))));
         ((List<Map<String, Object>>) withText.get("sources")).set(0, endpointSource(true));
 
-        // The user agrees first (decided by the user, 2026-11-26: always asked before any item goes to the model).
+        // The user agrees first (always asked before any item goes to the model).
         final FormAnswers agreeing = FormAnswers.answering(Map.of(ActivityTimelineTool.BEYOND_FORM,
                 ActivityTimelineTool.LEVEL_STANDARD));
         final String first = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
@@ -710,8 +710,8 @@ class TestActivityTimelineTool {
         assertThat(second).contains("\"The Q3 proposal\"");
         assertThat(calls.get()).isZero();
 
-        // Quick: nothing goes to the model. With no form to ask in, the effort the call names, else Quick (decided
-        // by the user, 2026-11-28: the model isn't spent unasked). A message sent instead ends the call.
+        // Quick: nothing goes to the model. With no form to ask in, the effort the call names, else Quick (the model
+        // isn't spent unasked). A message sent instead ends the call.
         new SessionWorkspace(files.workspace(), CHAT).write(WorkspacePath.parse(FOLDER
                                                                 + ActivityTimelineTool.CACHE_FILE), "{}", null);
         calls.set(0);
@@ -743,7 +743,7 @@ class TestActivityTimelineTool {
 
     @Test
     void characterisingSaysWhatItIsDoingAndEachModelCallAsItEnds() {
-        // Chat 197: "Characterising 3301 session(s)" stayed on screen through about 189 model calls.
+        // "Characterising 3301 session(s)" must not stay on screen through about 189 model calls.
         endpoint("jsmith", "11:05", "message", "Teams.exe", null, null, null);
         endpoint.getLast().put("Text", "lunch at one?");
         final ModelSideCalls model = new ModelSideCalls() {
@@ -901,10 +901,10 @@ class TestActivityTimelineTool {
                 "\"text\":\"Quarterly budget review\""));
     }
 
-    /// Chat 203 (2026-11-30): every theme was coloured View "By action", though the model named them "Edit
-    /// PaymentService java code" and the like, as reads and window focus outnumber writes in every theme. The model
-    /// picks a named theme's action, and a task's, from its events' actions (most first, with counts), and every
-    /// piece or part of it takes that action; a pick not offered falls back to the commonest.
+    /// Every theme would otherwise be coloured View "By action", though the model named them "Edit PaymentService java
+    /// code" and the like, as reads and window focus outnumber writes in every theme. The model picks a named theme's
+    /// action, and a task's, from its events' actions (most first, with counts), and every piece or part of it takes
+    /// that action; a pick not offered falls back to the commonest.
     @Test
     void aNamedThemesEveryPieceTakesTheActionTheModelPickedFromItsEventsActions() throws IOException {
         // Many reads (clipboard copies) and a few writes (file copies) in the proposal's sessions, on two days, so
@@ -973,9 +973,9 @@ class TestActivityTimelineTool {
                 .containsOnly("Clipboard copy");
     }
 
-    /// Decided by the user 2026-11-30: "by host" gave only the spans chart, with no levels (no Detail, Colours or
-    /// pinned tooltips). The levels chart has a lane a host, continuous in time, each theme a piece a host its
-    /// members were on, holding only that host's, its tasks and activities under it in that host's lane.
+    /// "by host" gives more than the spans chart with no levels (no Detail, Colours or pinned tooltips). The levels
+    /// chart has a lane a host, continuous in time, each theme a piece a host its members were on, holding only that
+    /// host's, its tasks and activities under it in that host's lane.
     @Test
     void theLevelsByHostHaveALaneAHostEachThemeAPieceAHost() throws IOException {
         // The proposal worked on at a second desk too.
@@ -1025,9 +1025,9 @@ class TestActivityTimelineTool {
         endpoint.getLast().put("EventTime", Instant.parse("2026-11-11T" + time + ":00Z").toEpochMilli());
     }
 
-    /// Chat 200 (2026-11-29): the answer gave the themes the per-application minutes, and a later sum over
-    /// themes.csv disagreed with them. Each theme's line gives its own figures, the ones its rows of themes.csv and
-    /// its events in events.csv give, the most active first; the per-application table says it isn't by theme.
+    /// An answer giving the themes the per-application minutes would disagree with a later sum over themes.csv. Each
+    /// theme's line gives its own figures, the ones its rows of themes.csv and its events in events.csv give, the most
+    /// active first; the per-application table says it isn't by theme.
     @Test
     void theThemesAreListedMostActiveFirstWithTheFiguresTheirRowsOfTheTablesGive() throws IOException {
         final String text = characterised(Map.of(), new ArrayList<>());
@@ -1067,9 +1067,9 @@ class TestActivityTimelineTool {
         assertThat(text).contains("Active time by host (or source) and application (or place), not by theme");
     }
 
-    /// Chat 200 (2026-11-29): "make that software development" was drawn with gantt_chart over themes.csv, losing
-    /// the levels, the week rows, the colours and the events' links. themes redraws the last run's chart for them
-    /// from its saved tables: nothing is read again and the model isn't asked.
+    /// "make that software development" drawn with gantt_chart over themes.csv would lose the levels, the week rows,
+    /// the colours and the events' links. themes redraws the last run's chart for them from its saved tables: nothing
+    /// is read again and the model isn't asked.
     @Test
     void aThemeOfTheLastRunIsRedrawnFromItsSavedTablesWithNoScanAndNoModelCall() throws IOException {
         characterised(Map.of(), new ArrayList<>());

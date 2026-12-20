@@ -76,7 +76,7 @@ class TestCompareOutputsTool {
 
     @Test
     void steppingASpreadOfRecordsSaysSoOnceAndThenNowAndThen() {
-        // Seen: 200 records stepped for write_documentation in 132 s, with nothing shown.
+        // Stepping 200 records for write_documentation can take 132 s, which must not pass with nothing shown.
         world.records(30, "x");
 
         final PipelineStepping.Spread spread = world.stepping().stepSpread(world.context(),
@@ -167,7 +167,7 @@ class TestCompareOutputsTool {
 
     @Test
     void locatedEventsRecordsAreComparedExactly() {
-        // Asked for by the user: a fix proven on what a search found.
+        // A fix is proven on what a search found.
         final Map<String, Object> located = new LinkedHashMap<>();
         located.put("stream_id", 8L);
         located.put("event_id", 3L);

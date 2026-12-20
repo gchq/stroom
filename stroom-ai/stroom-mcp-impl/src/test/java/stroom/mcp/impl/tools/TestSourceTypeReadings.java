@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /// A source type field as the user names it, spelt as the records read it.
 class TestSourceTypeReadings {
 
-    // Splunk HEC records whose event is a JSON string (seen in user testing, 2026-12-04).
+    // Splunk HEC records whose event is a JSON string.
     private static final List<Map<String, Object>> RECORDS = List.of(
             Map.of("sourcetype", "pega", "event", "{\"appender_ref\": \"SECURITY\", \"logger_name\": \"com.x.A\"}"),
             Map.of("sourcetype", "pega", "event", "{\"appender_ref\": \"PEGA\", \"logger_name\": \"com.x.B\"}"));
@@ -48,9 +48,8 @@ class TestSourceTypeReadings {
 
     @Test
     void aBareNameOfSeveralHeldReadingsIsRefusedNamingThem() {
-        // In this order, whatever order the records hold their fields in: named in a stable order (seen in the
-        // census lane, 2026-12-04: a record of Map.of named them in its own, random order, and the test failed
-        // now and then).
+        // In this order, whatever order the records hold their fields in: named in a stable order (a record of Map.of
+        // names them in its own, random order, so the test would otherwise fail now and then).
         final Map<String, Object> record = new LinkedHashMap<>();
         record.put("event", "{\"name\": \"a\"}");
         record.put("detail", "{\"name\": \"b\"}");

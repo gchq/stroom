@@ -33,8 +33,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// build_translation_xslt's EventSource check: the draft's form asked at the save where no draft of the build
-/// finished its EventSource step, and the user's answers that can't take effect said, never dropped silently (decided
-/// by the user 2026-12-12).
+/// finished its EventSource step, and the user's answers that can't take effect said, never dropped silently.
 class TestEventSourceCheck {
 
     private static final String BUILD = "web-v1";
@@ -77,8 +76,7 @@ class TestEventSourceCheck {
 
     @Test
     void theUploadersHeaderIsNeverOfferedInTheSavesForm() {
-        // Seen in a Haiku eval (2026-12-12): Stroom's own UploadedBy header was offered for the Environment and the
-        // Generator.
+        // Stroom's own UploadedBy header isn't to be offered for the Environment or the Generator.
         final Map<String, String> uploaded = new LinkedHashMap<>();
         uploaded.put(FeedUploads.UPLOADED_BY, "admin");
         uploaded.put("Environment", "Production");
@@ -101,8 +99,8 @@ class TestEventSourceCheck {
 
     @Test
     void aDraftStepNeverFinishedIsAskedInTheSavesFormWithTheHeadersOffered() {
-        // Seen in Haiku evals 01 and 56: no draft showed a form, and the agent asked the Environment itself. The
-        // headers answered (none fits), the save asks the draft's form with them offered.
+        // No draft showed a form, so the agent would ask the Environment itself. The headers answered (none fits), the
+        // save asks the draft's form with them offered.
         final Map<String, Object> mapping = headersAnswered();
         world.forms = true;
         world.answers.put("Environment", "Header 'Environment' (2 values, e.g. Production)");
@@ -136,8 +134,8 @@ class TestEventSourceCheck {
 
     @Test
     void aSaveBeforeTheHeadersAreAnsweredIsHeldWithTheirNamesAndAsksNothing() {
-        // Decided by the user 2026-12-15 (Haiku eval 154): the agent drafted with only event_source_choices, then
-        // saved; the save's form went on without a header's element, so the header was never written.
+        // The agent drafts with only event_source_choices, then saves; were the save's form to go on without a
+        // header's element, the header would never be written.
         world.forms = true;
         final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(7), "build", BUILD,
                 "system_name", "Web shop", "source_name", "Web shop app", EventSourceForm.CHOICES_ARG,
@@ -163,8 +161,7 @@ class TestEventSourceCheck {
 
     @Test
     void theSaveNeverHoldsForTheBuildsSourceTypeField() {
-        // Decided by the user 2026-12-15: the source type field, chosen after the draft listed the headers, is
-        // neither held for nor offered.
+        // The source type field, chosen after the draft listed the headers, is neither held for nor offered.
         final Map<String, Object> mapping = headersListed();
         world.sourceTypeField(BUILD, "WEB", "meta:generator");
         world.forms = true;
@@ -185,8 +182,8 @@ class TestEventSourceCheck {
 
     @Test
     void theSaveFinishingTheDraftsStepAsksTheOptionalValuesAsTheDraftDoes() {
-        // Decided by the user 2026-12-15 (Haiku eval 154): the agent matched a header to an optional element, skipped
-        // the draft's ask for suggestions and saved; the save asked only the required groups, and the header was lost.
+        // The agent matches a header to an optional element, skips the draft's ask for suggestions and saves; were
+        // the save to ask only the required groups, the header would be lost.
         final Map<String, Object> mapping = optionalMatched();
         final Map<String, Object> args = Map.of("mapping", mapping, "build", BUILD, "name", "W", "sample", RECORDS);
 
@@ -288,8 +285,8 @@ class TestEventSourceCheck {
 
     @Test
     void aRequiredValueLeftBlankInTheDraftStepsFormIsAskedAgainAtOnceThenRefused() {
-        // The user takes the Environment row's first option, another value (no "No header" option since the user
-        // decided 2026-12-16), and types nothing: refused with the reason in the same call, asked again once.
+        // The user takes the Environment row's first option, another value (there is no "No header" option), and types
+        // nothing: refused with the reason in the same call, asked again once.
         final Map<String, Object> mapping = headersAnswered();
         world.forms = true;
         world.chatPlace = new ChatTalk();
@@ -308,8 +305,8 @@ class TestEventSourceCheck {
 
     @Test
     void aSaveFinishingTheDraftsStepAsksTheFallbackOfAFieldItsSampleLeavesEmptyInTheFieldsRow() {
-        // Decided by the user 2026-12-13: the save's form, where the draft never finished its step, reads its own
-        // sample's records as the draft does, so a field some records leave empty is asked its fallback in its row.
+        // The save's form, where the draft never finished its step, reads its own sample's records as the draft does,
+        // so a field some records leave empty is asked its fallback in its row.
         final Map<String, Object> mapping = headersAnswered("Prod");
         world.forms = true;
         world.answers.put(DEVICE_FALLBACK, "gw-unknown");
@@ -331,8 +328,7 @@ class TestEventSourceCheck {
 
     @Test
     void theDraftsSystemNameIsSuggestedInTheSavesFormWhereTheDraftNeverFinishedItsStep() {
-        // Decided by the user 2026-12-14: the agent's system_name settles nothing unasked, at the save as at the
-        // draft.
+        // The agent's system_name settles nothing unasked, at the save as at the draft.
         final Map<String, Object> mapping = headersAnswered("Prod");
         world.forms = true;
         world.answers.put("Generator", "Header 'Generator': logstash");
@@ -379,7 +375,7 @@ class TestEventSourceCheck {
                 "sample", RECORDS));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        // The draft's System/Name, the agent's, asked as suggested too (decided by the user 2026-12-14).
+        // The draft's System/Name, the agent's, asked as suggested too.
         assertThat(JsonValues.strings(saved.get("warnings"))).anySatisfy(warning -> assertThat(warning)
                 .isEqualTo("The user declined to give System/Name, Generator in the EventSource form: left as "
                            + "drafted."));
@@ -474,7 +470,7 @@ class TestEventSourceCheck {
     @Test
     void anAnswerForAnElementTheSitesSharedTemplateWritesIsSaidOnTheCallThatGivesItOnly() {
         // The generator writes no entry of the mapping's below a shared call's element (it would be written twice),
-        // so there is nothing to hold the answer. Said once (decided by the user 2026-12-12), not at every save.
+        // so there is nothing to hold the answer. Said once, not at every save.
         final String href = siteDevice();
         final Map<String, Object> mapping = withSiteDevice(href);
         final String said = "The site's shared template device (" + href + ") writes EventSource/Device/HostName, "
@@ -493,8 +489,8 @@ class TestEventSourceCheck {
 
     @Test
     void aFallbackGivenAtTheDraftIsKeptWithTheBuildAndTheSaveAppliesItAskingNothing() {
-        // Decided by the user 2026-12-13: the save reads the build's answers, never stepping history. The agent's
-        // mapping lost the default; the save writes it again from the answer kept.
+        // The save reads the build's answers, never stepping history. The agent's mapping lost the default; the save
+        // writes it again from the answer kept.
         Mockito.when(world.sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 8", GAPS), List.of()));
         world.forms = true;
@@ -527,8 +523,7 @@ class TestEventSourceCheck {
 
     @Test
     void anOldBuildsEmptyElementNoteIsNeverRead() {
-        // Decided by the user 2026-12-13: step_sample's note of an empty element went stale (Haiku eval 01); a build
-        // holding one is not asked a fallback from it.
+        // step_sample's note of an empty element can go stale; a build holding one is not asked a fallback from it.
         world.world.guard().buildFolder(VPN);
         world.world.records().rememberDraftChoice(VPN, "event_source_empty", Map.of("Device", 3));
         world.forms = true;
@@ -584,7 +579,7 @@ class TestEventSourceCheck {
 
     @Test
     void theDraftNeverAsksAnElementTheSitesSharedTemplateWritesAndSaysAnAnswerForItNotUsed() {
-        // Decided by the user 2026-12-12: the generator can't override the template, so asking was pointless.
+        // The generator can't override the template, so asking would be pointless.
         final DocRef device = world.inBuild("shared", XsltDoc.TYPE, "Event-Source-Meta");
         world.world.docs.put(device.getUuid(), world.xslt(device.getUuid()).copy().data(
                 "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" xmlns=\"event-logging:3\" "
@@ -627,8 +622,8 @@ class TestEventSourceCheck {
 
     @Test
     void anotherValueLeftBlankInTheSavesOwnFormIsAskedAgainAtOnceThenRefused() {
-        // The save's check (no draft step left): the form was shown, so "no form could be shown" was wrong; an option
-        // needing typed text sent blank is refused with the reason in the same call (decided by the user 2026-12-16).
+        // The save's check (no draft step left): the form was shown, so "no form could be shown" would be wrong; an
+        // option needing typed text sent blank is refused with the reason in the same call.
         world.forms = true;
         world.answers.put("Environment", EventSourceForm.OTHER);
 
@@ -676,8 +671,8 @@ class TestEventSourceCheck {
 
     @Test
     void choicesGivenToASaveFinishingTheDraftsStepArePreselectedNotSettledUnasked() {
-        // Decided by the user 2026-12-16, at the save as at the draft: the agent's choices given before the form was
-        // shown are pre-selected in it (its default), for the user to confirm or change.
+        // At the save as at the draft: the agent's choices given before the form was shown are pre-selected in it (its
+        // default), for the user to confirm or change.
         final Map<String, Object> mapping = headersAnswered();
         world.forms = true;
         world.answers.put("Environment", "Header 'Environment' (2 values, e.g. Production)");
@@ -763,8 +758,7 @@ class TestEventSourceCheck {
 
     @Test
     void aSaveWritingOnlyADeviceLocationAsksDevice() {
-        // Decided by the user 2026-12-16 (seen in Haiku eval 156): a Device/Location value says where the device is,
-        // not which it is, so the save's form still asks Device.
+        // A Device/Location value says where the device is, not which it is, so the save's form still asks Device.
         world.forms = true;
         world.answers.put("Device", EventSourceForm.OTHER);
         world.answers.put("Which Device value", "Device/Name");
@@ -819,7 +813,7 @@ class TestEventSourceCheck {
         return mapping;
     }
 
-    // The draft without a proposal, as Haiku's was: the headers listed for the agent to match, its EventSource step
+    // The draft without a proposal: the headers listed for the agent to match, its EventSource step
     // left unfinished. The draft's mapping.
     private Map<String, Object> headersListed() {
         return headersListed(null);
@@ -842,9 +836,9 @@ class TestEventSourceCheck {
         return JsonValues.mapOrEmpty(drafted.get("mapping"));
     }
 
-    // The parts carrying a classification header too: listed, then matched (the classification to an optional
-    // element) on a draft that asks the agent for its suggestions, which it never gives: the step left unfinished,
-    // as in Haiku eval 154. The second draft's mapping; forms shown from here.
+    // The parts carrying a classification header too: listed, then matched (the classification to an optional element)
+    // on a draft that asks the agent for its suggestions, which it never gives: the step left unfinished. The second
+    // draft's mapping; forms shown from here.
     private Map<String, Object> optionalMatched() {
         final Map<String, String> first = new LinkedHashMap<>();
         first.put("Environment", "Production");

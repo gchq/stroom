@@ -40,9 +40,9 @@ class TestCatalogueProposals {
 
     private static final EventSchema SCHEMA = schema();
 
-    // Chat 194: every proposal's recognised_by written as bare strings ("evt=logon"); each was refused with only
-    // "Input should be a valid dictionary or instance of Condition", and the agent read the mapping guide to find
-    // the form. The reason now shows the condition the agent's own text would be.
+    // Every proposal's recognised_by may be written as bare strings ("evt=logon"); refused with only "Input should be a
+    // valid dictionary or instance of Condition", the agent would read the mapping guide to find the form. The reason
+    // shows the condition the agent's own text would be.
     @Test
     void aConditionWrittenAsTextIsRefusedWithTheConditionItWouldBe() {
         final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
@@ -66,10 +66,9 @@ class TestCatalogueProposals {
         });
     }
 
-    // Seen with local models (2026-12-10): the same wrong recognised_by sent up to 8 times, each refused with
-    // "Input should be a valid dictionary or instance of Way" and no example. A way the reading can tell is shown as
-    // the way it would be; one it can't gets one filled-in recognised_by, by the field the catalogue's event types
-    // are recognised by.
+    // Otherwise a model may send the same wrong recognised_by again and again, each refused with "Input should be a
+    // valid dictionary or instance of Way" and no example. A way the reading can tell is shown as the way it would be;
+    // one it can't gets one filled-in recognised_by, by the field the catalogue's event types are recognised by.
     @Test
     void aWayInAnotherFormIsRefusedWithOneFilledInExample() {
         final Catalogue catalogue = Catalogue.fromJson(Map.of("event_types", List.of(Map.of(
@@ -119,9 +118,8 @@ class TestCatalogueProposals {
         return proposal;
     }
 
-    // Decided by the user 2026-12-07: the readers were lax, so a misspelt key was dropped unsaid (recognized_by left
-    // the event type with no ways, refused only as "recognised_by is empty"). Each key no reader takes is refused,
-    // naming the key it most likely meant.
+    // Lax readers would drop a misspelt key unsaid (recognized_by leaving the event type with no ways, refused only as
+    // "recognised_by is empty"). Each key no reader takes is refused, naming the key it most likely meant.
     @Test
     void aKeyNoReaderTakesIsRefusedNamingTheKeyItMeant() {
         final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
@@ -153,8 +151,8 @@ class TestCatalogueProposals {
                 + "did you mean equals?; placements.0.feild: no such key, did you mean field?");
     }
 
-    // Seen in testing: "How is Drop-PEGAOperational an event type, sounds like a rule": a drop rule writes no event,
-    // so it is named by a plain label, never a made-up Verb-Object TypeId.
+    // A drop rule writes no event, so it is named by a plain label, never a made-up Verb-Object TypeId (such as
+    // Drop-PEGAOperational, which sounds like a rule).
     @Test
     void aDropRuleIsNamedByAPlainLabelItsTitleWhereNoneIsGiven() {
         final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
@@ -188,7 +186,7 @@ class TestCatalogueProposals {
                 .contains("isn't Verb-Object"));
     }
 
-    // Eval case 140 (2026-12-03): a change's recognised_by replaces the list, by design; the ways it drops are said.
+    // A change's recognised_by replaces the list, by design; the ways it drops are said.
     @Test
     void theWaysAChangeDropsAreSaidPerEventType() {
         final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
@@ -218,7 +216,7 @@ class TestCatalogueProposals {
                 "Other-Thing", "recognised_by", List.of())))).isEmpty();
     }
 
-    // Chat 211: kept_as_data sent for a few fields dropped those kept before, as a change replaced each key whole.
+    // kept_as_data sent for a few fields must not drop those kept before, as a change replacing each key whole would.
     @Test
     void aChangeMergesKeptAsDataByFieldAndRemovesAFieldGivenNull() {
         final Catalogue before = sendType(List.of(Map.of("path", "Email/Subject", "field", "event.Subject")),
@@ -238,7 +236,7 @@ class TestCatalogueProposals {
         assertThat(type.placements()).hasSize(1);
     }
 
-    // Chat 211: placements sent for a few fields dropped those placed before.
+    // Placements sent for a few fields must not drop those placed before.
     @Test
     void aChangeMergesPlacementsByPathAndRemovesThoseAtAPathGivenRemove() {
         final Catalogue before = sendType(List.of(
@@ -292,8 +290,8 @@ class TestCatalogueProposals {
                 .singleElement().extracting(way -> way.toJson().toString()).asString().contains("Deliver");
     }
 
-    // Chat 211: View, Send, Create and Move proposals given an Action were all refused ("has no Action, so leave
-    // action out"); the Action is left out and said so instead.
+    // View, Send, Create and Move proposals given an Action are not refused ("has no Action, so leave action out"); the
+    // Action is left out and said so instead.
     @Test
     void anActionWhereTheActionElementHasNoneIsLeftOutAndSaidSo() {
         final Catalogue before = sendType(List.of(), Map.of());
@@ -339,8 +337,8 @@ class TestCatalogueProposals {
         assertThat(CatalogueProposals.withoutActions(empty, proposals, null).proposals()).isEqualTo(proposals);
     }
 
-    // Chat 211: a basis written as a note was refused with "Input should be 'draft', 'agent_knowledge', ...", and
-    // the agent needed two rounds to send one of them.
+    // A basis written as a note must not be refused with only "Input should be 'draft', 'agent_knowledge', ...", or the
+    // agent needs two rounds to send one of them.
     @Test
     void aBasisWrittenAsANoteIsRefusedPlainlyNamingEachBasisAndWhatItIsFor() {
         final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
@@ -373,7 +371,7 @@ class TestCatalogueProposals {
 
     @Test
     void documentationAsABasisIsRefusedWhereTheBuildKeepsNone() {
-        // Decided by the user 2026-12-05 (eval case 56 on Haiku): agent_knowledge, or the documentation recorded first.
+        // agent_knowledge, or the documentation recorded first.
         final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
         final Map<String, Object> proposal = new LinkedHashMap<>();
         proposal.put("op", "add");
@@ -399,9 +397,9 @@ class TestCatalogueProposals {
         assertThat(CatalogueProposals.apply(empty, List.of(proposal), Set.of(), List.of(), false).refused()).isEmpty();
     }
 
-    // Eval case 109 on Haiku (2026-12-08): the agent proposed roles for vpn-login and vpn-logout, which the
-    // schema's table settles (Authenticate Logon and Logoff); each proposal displaced the schema's role, and the
-    // user's Accept replaced it. Decided by the user 2026-12-08: refused, unless the user asked for that role.
+    // An agent may propose roles for vpn-login and vpn-logout, which the schema's table settles (Authenticate Logon and
+    // Logoff); each proposal would displace the schema's role, and the user's Accept replace it. Refused, unless the
+    // user asked for that role.
     @Test
     void aRoleProposedForAnEventTypeTheSchemaSettlesIsRefusedUnlessTheUserAskedForIt() {
         final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
@@ -446,8 +444,8 @@ class TestCatalogueProposals {
 
     @Test
     void ignoreIsProposedOverARoleTheSchemaSettlesWithoutTheUsersMark() {
-        // Decided by the user 2026-12-08: operational noise and alerts the schema settles as an action were left on
-        // the timeline, the agent's ignore refused.
+        // Operational noise and alerts the schema settles as an action are left on the timeline, the agent's ignore
+        // refused.
         final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
         final Map<String, Object> health = new LinkedHashMap<>();
         health.put("op", "add");

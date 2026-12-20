@@ -196,7 +196,7 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
         final List<String> without = ToolArgs.strings(call, WITHOUT_COMPONENTS_ARG);
         final String given = rawArg(call, TEMPLATE_ARG);
         // Left out with reviewed=: the template shown in this session, or the one agreed for the pipeline, which
-        // propose_index_template's already_agreed reply points at (decided by the user 2026-12-06).
+        // propose_index_template's already_agreed reply points at.
         final String template = NullSafe.isBlankString(given)
                 ? memory.shownTemplate(reviewed)
                         .or(() -> reviews.agreedTemplate(pipelineUuid, reviewed))
@@ -238,8 +238,7 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
                 ? List.of()
                 : ExampleTemplates.ecsDuplicates(parsed.body(), ecs);
         if (!doubled.isEmpty()) {
-            // Seen in testing: asked to use ecs@mappings, the agent composed it and still mapped every ECS field
-            // itself.
+            // Asked to use ecs@mappings, the agent may compose it and still map every ECS field itself.
             ruled.add("mapped explicitly just as ecs@mappings (which this template composes) maps them, so mapped "
                       + "twice: " + ToolText.list(doubled.subList(0, Math.min(DOUBLED_SHOWN, doubled.size())))
                       + (doubled.size() > DOUBLED_SHOWN
@@ -311,8 +310,7 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
     }
 
     // The component templates given or remembered, with any still missing filled in from those kept in the build:
-    // with the index's example, or with the agreed template (decided by the user 2026-12-06: the user is never asked
-    // again for those they gave).
+    // with the index's example, or with the agreed template (the user is never asked again for those they gave).
     private IndexExamples.Filled keptComponents(final String pipelineUuid,
                                                 final Map<String, Map<String, Object>> given,
                                                 final List<String> composedOf,

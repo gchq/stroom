@@ -28,11 +28,10 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The plan reopens only the step whose output an input changed under: the pipeline whose documentation a check
-/// names, not every documentation step (seen in a probe, 2026-12-01: a stale indexing pipeline's documentation left
-/// its own step done and reopened the events pipeline's), and the documentation once the survey it was made over
-/// found new kinds of event (external test note 7, 2026-12-01: the user had the survey expanded after the
-/// documentation, and the plan never said it was out of date).
+/// The plan reopens only the step whose output an input changed under: the pipeline whose documentation a check names,
+/// not every documentation step (a stale indexing pipeline's documentation leaves its own step done rather than
+/// reopening the events pipeline's), and the documentation once the survey it was made over found new kinds of event (a
+/// survey expanded after the documentation would otherwise leave the plan never saying it was out of date).
 class TestBuildPlanReopening {
 
     private static final String STALE_INDEXING = "Pipeline 'ACME-Indexing': the documentation's Field mapping "
@@ -80,8 +79,8 @@ class TestBuildPlanReopening {
 
     @Test
     void aChangedTranslationIsReprocessedBeforeItsEventsAreCheckedAndDocumented() {
-        // External test note 8 (2026-12-01): the mapping changed with the expanded survey and was stepped clean
-        // again, its Events those of the XSLT before; the plan steered documentation before any reprocess.
+        // The mapping changed with the expanded survey and was stepped clean again, its Events those of the XSLT
+        // before; the plan steers documentation before any reprocess.
         indexedAndDocumentedBuild();
         final List<Map<String, Object>> docs = new ArrayList<>(facts.docs);
         docs.addFirst(FakeBuildFacts.doc("Feed", "f", "ACME"));
@@ -98,7 +97,7 @@ class TestBuildPlanReopening {
 
         final Map<?, ?> next = (Map<?, ?>) plan.status("b", null).get("next");
 
-        // Reprocessed first, then checked, then documented (lane 5a).
+        // Reprocessed first, then checked, then documented.
         assertThat(next.get("step")).isEqualTo("processed");
         assertThat(String.valueOf(next)).contains("reprocess_streams");
     }
@@ -123,7 +122,7 @@ class TestBuildPlanReopening {
 
     @Test
     void theStepsAfterAReopenedCatalogueAreSaidToBeDoneBeforeItReopened() {
-        // Decided by the user 2026-12-07: their state stays done (the plan's readers go by it), with a note.
+        // Their state stays done (the plan's readers go by it), with a note.
         indexedAndDocumentedBuild();
         facts.catalogueStale = "The catalogue was confirmed before the survey (it found new kinds of event since)";
 
@@ -150,8 +149,8 @@ class TestBuildPlanReopening {
 
     @Test
     void documentedEventTypesTheUserHasNotSettledShowTheCatalogueStepWithWhy() {
-        // Decided by the user (2026-12-05): the step shows while documented event types have no record in the
-        // sample and the user hasn't chosen to search for them, keep them or leave them out.
+        // The step shows while documented event types have no record in the sample and the user hasn't chosen to search
+        // for them, keep them or leave them out.
         indexedAndDocumentedBuild();
         facts.documentedUnsettled = "2 documented event type(s) have no record in the sample and the user hasn't "
                                     + "settled them";
@@ -203,8 +202,8 @@ class TestBuildPlanReopening {
 
     @Test
     void aTranslationSavedBeforeTheCatalogueChangedIsToDoAgainWithWhy() {
-        // Decided by the user (2026-12-02): the catalogue confirmed again with other content reopens the
-        // translation; the reprocess, check and documentation follow from its code once it is saved again.
+        // The catalogue confirmed again with other content reopens the translation; the reprocess, check and
+        // documentation follow from its code once it is saved again.
         indexedAndDocumentedBuild();
         facts.translationStale = "The translation XSLT x was saved before the catalogue was confirmed again";
 

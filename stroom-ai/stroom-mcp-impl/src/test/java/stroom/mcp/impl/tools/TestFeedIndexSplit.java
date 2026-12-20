@@ -42,9 +42,9 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// One index for a build's several feeds, or one per feed ([FeedIndexSplit], [FeedReadAccess]): decided by the user
-/// (2026-11-25), the feeds' readers compared first; where they differ, one per feed proposed and a shared index only
-/// on the user's explicit word; where they match, asked.
+/// One index for a build's several feeds, or one per feed ([FeedIndexSplit], [FeedReadAccess]): the feeds' readers
+/// compared first; where they differ, one per feed proposed and a shared index only on the user's explicit word; where
+/// they match, asked.
 class TestFeedIndexSplit {
 
     private static final String BUILD = "acme";
@@ -124,8 +124,8 @@ class TestFeedIndexSplit {
 
     @Test
     void theAgentsIndexSplitDoesNotStandInForTheFormWhereOneCanBeShown() {
-        // Seen in eval case 105 on Haiku (2026-11-25): with forms available, the agent passed index_split=shared
-        // itself, the user was never asked, and one shared index was made for feeds with different readers.
+        // With forms available, the agent must not pass index_split=shared itself, leaving the user never asked and one
+        // shared index made for feeds with different readers.
         differentReaders();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", FeedIndexSplit.PER_FEED
                                                                                   + " (recommended)"));
@@ -139,8 +139,8 @@ class TestFeedIndexSplit {
 
     @Test
     void aChoiceKeptIsChangedWhenTheUserChoosesAgain() {
-        // Seen in eval case 105 on Haiku (2026-11-25): shared kept, the user then asked for one index per feed, and
-        // every later call kept shared whatever index_split said.
+        // Shared kept, then the user asks for one index per feed: later calls follow index_split, not keep shared
+        // whatever it says.
         differentReaders();
         world.records().rememberFeedComparison(BUILD, Map.of("index", BuildRecords.INDEX_SHARED));
 
@@ -161,7 +161,7 @@ class TestFeedIndexSplit {
 
     @Test
     void inTheChatEachFeedsReadersAreShownAboveAShortForm() {
-        // Decided by the user 2026-12-17: form wording short, each feed's readers in the chat before the form.
+        // Form wording short, each feed's readers in the chat before the form.
         differentReaders();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", FeedIndexSplit.PER_FEED
                                                                                   + " (recommended)")).showingTables();

@@ -118,10 +118,9 @@ class GroupReferences {
         return out;
     }
 
-    // The pipelines that may run the original XSLT, for the caller to confirm by their XSLT properties: those
-    // Stroom's dependency records have naming it, which hold a pipeline saved a moment ago, then those the content
-    // index has (decided by the user 2026-12-06, as IndexSurveys finds an index's pipelines since 16aab8e3e3b: the
-    // content index takes a save in a moment); each once.
+    // The pipelines that may run the original XSLT, for the caller to confirm by their XSLT properties: those Stroom's
+    // dependency records have naming it, which hold a pipeline saved a moment ago, then those the content index has (as
+    // IndexSurveys finds an index's pipelines: the content index takes a save in a moment); each once.
     private List<DocRef> runningOriginal(final String original) {
         final PipelineIndex index = pipelineIndex.get();
         final Set<DocRef> candidates = new LinkedHashSet<>(index.dependants(PipelineDoc.TYPE,

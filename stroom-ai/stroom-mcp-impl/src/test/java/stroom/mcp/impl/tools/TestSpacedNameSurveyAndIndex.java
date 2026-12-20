@@ -33,7 +33,7 @@ import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Audit of 2026-12-13: survey_feed's source type field and draft_index_mapping's field names where the records'
+/// survey_feed's source type field and draft_index_mapping's field names where the records'
 /// field names (and so the Events' Data names) hold white space.
 class TestSpacedNameSurveyAndIndex {
 
@@ -53,7 +53,7 @@ class TestSpacedNameSurveyAndIndex {
         assertThat(SourceTypeReadings.spelt(" user ", records, "arg")).hasValue(" user ");
         assertThat(SourceTypeReadings.spelt("user", records, "arg")).hasValue("user");
         assertThat(SourceTypeReadings.spelt("Src IP", records, "arg")).hasValue("Src IP");
-        // Seen: 'Src IP', the records' first field equal to it ignoring case.
+        // Not 'Src IP', the records' first field equal to it ignoring case.
         assertThat(SourceTypeReadings.spelt("src ip", records, "arg")).hasValue("src ip");
     }
 
@@ -100,7 +100,7 @@ class TestSpacedNameSurveyAndIndex {
             final Map<String, Object> result = draft(Map.of("backend", backend, "convention", "stroom-flat",
                     "without_example", true, "extra_fields", extra));
 
-            // The names go to the index with their white space normalised (decided by the user 2026-12-13).
+            // The names go to the index with their white space normalised.
             assertThat(names(result)).as(backend).containsValues("Session Id", "Pad")
                     .doesNotContainValue(" Pad ");
             assertThat(result.get("problems")).as(backend).isEqualTo(List.of());

@@ -136,7 +136,7 @@ class CatalogueReading {
         SampleCover.Read cover = null;
         if (!given.isEmpty()) {
             // Those holding the survey's kinds of event first, then the rest as given, within the catalogue's reading
-            // budget (decided by the user 2026-12-03); those past it said, the kinds only they hold read from their
+            // budget; those past it said, the kinds only they hold read from their
             // survey examples.
             cover = SampleCover.within(states, given, costs);
             streams = cover.streams();
@@ -157,8 +157,8 @@ class CatalogueReading {
         if (streams.isEmpty()) {
             throw new ToolRefusal("No sample streams: upload the samples first, or give stream_ids");
         }
-        // A pipeline described in place whose translation a pre-processor feeds: its records read where the
-        // translation reads them (decided with the user 2026-11-25), stepped; else the streams as they are.
+        // A pipeline described in place whose translation a pre-processor feeds: its records read where the translation
+        // reads them, stepped; else the streams as they are.
         final Optional<TranslationInputs.At> at = inputs == null
                 ? Optional.empty()
                 : inputs.get().forBuild(calling.build());
@@ -167,8 +167,8 @@ class CatalogueReading {
         String readWith = null;
         String savedSplitter = null;
         if (splitter == null && at.isEmpty()) {
-            // The build's saved Data Splitter, where it has one (seen in chat 163: called without splitter, the
-            // records read with a spec inferred afresh each time).
+            // The build's saved Data Splitter, where it has one (called without splitter, the records would be read
+            // with a spec inferred afresh each time).
             final Optional<Map.Entry<String, String>> saved = builds.dataSplitter(calling.build(), null);
             if (saved.isPresent()) {
                 splitter = SplitterSpec.ofConverter(saved.get().getValue());
@@ -211,9 +211,8 @@ class CatalogueReading {
                         derived.evidenceRecords(), calling.catalogue().scope().sourceTypeField()));
             }, Sampled::characters);
         } else {
-            // Keyed before anything is read (seen in a timed reproduction, 2026-12-07: keyed on the texts read, a
-            // call that found its reading kept had already spent some 100 s reading the records again): on what
-            // decides the records read ([#sampleKey]).
+            // Keyed before anything is read (keyed on the texts read, a call that found its reading kept would already
+            // have spent some 100 s reading the records again): on what decides the records read ([#sampleKey]).
             sampleStreamTexts.requireViewData();
             key.add(sampleKey(calling, states, streams, cover, scope, costs));
             final SampleCover.Read picked = cover;
@@ -248,7 +247,7 @@ class CatalogueReading {
                                    final SampleCover.Costs costs) {
         // The cover by what it reads (its streams, its examples, the streams given left out), not by what it says of
         // the budget: the catalogue's own streams, once kept, read the same records as the survey's cover that picked
-        // them (seen in the timed reproduction: a listing after the first proposals read everything again).
+        // them (otherwise a listing after the first proposals reads everything again).
         final List<Object> covered = cover == null
                 ? null
                 : Arrays.asList(cover.streams(), cover.examples(), cover.leftOut());
@@ -273,22 +272,20 @@ class CatalogueReading {
         final SampleStreamTexts.Texts read = progress.whileWorking("Reading " + thousands(streams.size())
                                                                    + " sample stream(s)", () -> sampleStreamTexts
                 .read(streams));
-        // The survey's kinds of event the streams hold only past what was read of them: read from their
-        // examples too (review #12, 2026-12-04).
+        // The survey's kinds of event the streams hold only past what was read of them: read from their examples too.
         final PartCounts counts = new PartCounts(CatalogueReading::recordCount);
         if (cover != null) {
             final SampleCover.Read before = cover;
             cover = progress.whileWorking("Placing the survey's kinds of event in " + thousands(read.texts()
                     .size()) + " parts", () -> SampleCover.after(states, before, readAt(read, counts)));
         }
-        // The records the documented search found of documented event types in the build's scope join the
-        // sample (decided by the user, 2026-12-05).
+        // The records the documented search found of documented event types in the build's scope join the sample.
         final Covered covered = withExamples(read, cover, costs, progress::nowAndThen);
         cover = covered.cover();
         final SampleStreamTexts.Texts texts = withDocumented(covered.texts(), calling.notesNow(), counts,
                 covered.examplesAt());
         final ScopedReading first = scopedReading(calling, texts, scope, deriving, progress);
-        // The kind values far commoner in the survey than in what was read (decided by the user, 2026-12-09): their
+        // The kind values far commoner in the survey than in what was read: their
         // shapes' survey examples read too, within what the examples' budget has left, and the reading derived again
         // with them.
         final SurveyKindCounts surveyed = SurveyKindCounts.of(states);
@@ -345,8 +342,8 @@ class CatalogueReading {
 
     /// The texts with more records read joined, each where it is. Records of a part that already has a text (its own,
     /// read in part, holding them further in than it was read to) are kept beside it, named for the same part
-    /// ([SampleStreamTexts#furtherIn]), not dropped for it (found in review, 2026-12-09: a rare kind's survey
-    /// example further in than its stream was read never reached the evidence).
+    /// ([SampleStreamTexts#furtherIn]), not dropped for it (otherwise a rare kind's survey example further in than its
+    /// stream was read never reaches the evidence).
     ///
     /// @param texts The texts read.
     /// @param more  More records read, by their part's name ([SampleStreamTexts#readExamples]).
@@ -395,8 +392,8 @@ class CatalogueReading {
     }
 
     /// As [#readAt(SampleStreamTexts.Texts)], each part read in part counted at most once for every test made
-    /// with the counts given (seen in a timed reproduction, 2026-12-07: a part was split again for each location the
-    /// tests before hadn't reached, 2,690 splits of a 1 MB part in one call, 63% of its time).
+    /// with the counts given (otherwise a part is split again for each location the tests before haven't reached,
+    /// thousands of splits of a 1 MB part in one call, most of its time).
     ///
     /// @param read   The streams' texts, as read.
     /// @param counts The records of the parts read in part, counted once a call.
@@ -507,12 +504,12 @@ class CatalogueReading {
                            final int cutLength,
                            final Map<Integer, String> columnNames) {
         final List<Object> sampleTexts = List.copyOf(samples.values());
-        // The pair regexes run once a text for the whole call: the draft's pairs, the check's records and those
-        // listed with their held fields are each read from the same texts (seen in eval case 36 on Haiku: 60 pair
-        // regexes over 1,000 records three times, some 70% of a call).
+        // The pair regexes run once a text for the whole call: the draft's pairs, the check's records and those listed
+        // with their held fields are each read from the same texts (otherwise dozens of pair regexes run over 1,000
+        // records three times, most of a call).
         final PairMatches matches = PairMatches.create();
-        // The streams' texts as they are, by name (seen in user testing, 2026-11-30: taken for a model's, a JSON
-        // line holding an escaped stack trace was unescaped and refused as not JSON, naming no stream).
+        // The streams' texts as they are, by name (taken for a model's, a JSON line holding an escaped stack trace
+        // would be unescaped and refused as not JSON, naming no stream).
         final DraftMapping.Records split = DraftMapping.records(samples, splitter);
         // Columns read by position named as the translation's draft names them: from the notes' column list.
         final Map<String, Object> draft = DraftMapping.draft(SampleTexts.asNamedSamples(SampleTexts.asRead(samples),
@@ -566,8 +563,8 @@ class CatalogueReading {
     // How the records are read for the check, as the build will read them: the reading given (over the draft's own),
     // else the one an earlier call gave, else the build's latest mapping's (the one last sent for its translation,
     // else its draft this session, else the one kept with its XSLT) ([#keptElseLatest]); empty for the draft's own.
-    // Seen in the reference eval: fields an extraction, pairs or held JSON gave were refused as "no record has the
-    // field", the records read only as a fresh draft reads them.
+    // Otherwise fields an extraction, pairs or held JSON gave are refused as "no record has the field", the records
+    // read only as a fresh draft reads them.
     private Optional<Map<String, Object>> readingOf(final CatalogueEventTypesTool.Calling calling,
                                                     final Map<String, Object> draftMapping) {
         final Object given = AbstractBuiltInTool.argsMap(calling.call()).get(CatalogueEventTypesTool.READING_ARG);
@@ -601,8 +598,8 @@ class CatalogueReading {
     /// How the build's catalogue reads its records when a call gives no reading: the reading an earlier call gave
     /// (kept in the source notes' confirmation), else the build's latest mapping's reading keys; empty for the
     /// draft's own. The reading given wins: it is the one the catalogue was told to read by, where a draft made
-    /// before it may still read whole records (seen in eval case 69: the catalogue told to read each item of a
-    /// batch, the calls after it read whole batches as an earlier draft did). One lookup, for catalogue_event_types
+    /// before it may still read whole records (otherwise, with the catalogue told to read each item of a batch, the
+    /// calls after it read whole batches as an earlier draft did). One lookup, for catalogue_event_types
     /// and the draft that follows the catalogue ([TranslationBuilds#catalogueForEach]).
     ///
     /// @param build  The build, for the log.
@@ -743,8 +740,7 @@ class CatalogueReading {
                    Progress progress) {
 
         /// The check kept with the reading for what it was of, else the one made now, kept: the client told that it
-        /// is checking while it does (seen in a timed reproduction, 2026-12-07: a check of 1,930 records took some
-        /// 10 s with nothing said).
+        /// is checking while it does (a check of thousands of records can take some seconds).
         ///
         /// @param key   What the check is of ([CatalogueEventTypesTool]).
         /// @param check Makes the check.

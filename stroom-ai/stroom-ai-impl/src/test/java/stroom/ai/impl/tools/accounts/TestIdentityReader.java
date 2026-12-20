@@ -161,8 +161,8 @@ class TestIdentityReader {
         assertThat(jsmith.firstSeen()).isEqualTo(MAY_1);
         assertThat(jsmith.held("jsmith_a").orElseThrow().firstSeen()).isEqualTo(MAY_2);
         assertThat(jsmith.held("jsmith").orElseThrow().firstSeen()).isEqualTo(MAY_1);
-        // In an earlier dump and not the latest: still holding their last dump's accounts, never taken to have left
-        // (decided by the user 2026-11-27); the dumps they were in stated as a fact.
+        // In an earlier dump and not the latest: still holding their last dump's accounts, never taken to have left;
+        // the dumps they were in stated as a fact.
         final Person gone = identity.person("P2").orElseThrow();
         assertThat(gone.lastSeen()).isEqualTo(MAY_1);
         assertThat(gone.accountNames()).containsExactly("gone", "gone_a");

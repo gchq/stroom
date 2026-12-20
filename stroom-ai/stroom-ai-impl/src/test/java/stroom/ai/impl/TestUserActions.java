@@ -562,8 +562,8 @@ class TestUserActions {
 
     @Test
     void aSelectionFilterChangeButtonIsOffered() {
-        // Seen in testing: the tool said an Apply button was shown for a selection filter, but none was, as the
-        // filter, as the browser is given it, couldn't be read again here.
+        // The tool must not say an Apply button is shown for a selection filter where none is, as when the filter, as
+        // the browser is given it, can't be read again here.
         final DocRef dashboard = new DocRef("Dashboard", OTHER_UUID, "Logons");
         Mockito.when(lookup.find(new DocRef("Dashboard", OTHER_UUID))).thenReturn(Optional.of(dashboard));
         final DashboardChanges.Change filter = DashboardChanges.parse(List.of(Map.of("op", "add_selection_filter",
@@ -592,9 +592,9 @@ class TestUserActions {
 
     @Test
     void aDocumentationChangeButtonIsOfferedForADashboard() {
-        // Seen in testing: asked to document a dashboard, the agent could not, as the only way to write a
-        // Documentation tab was write_documentation, which writes a pipeline's or an XSLT's. No action of Stroom's
-        // own puts proposed Markdown on a document's Documentation tab, so this one is dropped.
+        // Asked to document a dashboard, the agent can't where the only way to write a Documentation tab is
+        // write_documentation, which writes a pipeline's or an XSLT's. No action of Stroom's own puts proposed Markdown
+        // on a document's Documentation tab, so this one is dropped.
         final DocRef dashboard = new DocRef("Dashboard", OTHER_UUID, "Logons");
         Mockito.when(lookup.find(new DocRef("Dashboard", OTHER_UUID))).thenReturn(Optional.of(dashboard));
         final Map<String, Object> change = new HashMap<>();
@@ -994,9 +994,8 @@ class TestUserActions {
                 .containsExactly("enable-31");
     }
 
-    // Seen (2026-12-01): the agent said the agreed template's commit request was shown below, and the chat showed
-    // nothing, as Stroom's own tools name no pipeline beside it and the check meant for another server's requests
-    // dropped it.
+    // The agent must not say the agreed template's commit request is shown below while the chat shows nothing, as when
+    // Stroom's own tools name no pipeline beside it and the check meant for another server's requests drops it.
     @ParameterizedTest
     @ValueSource(strings = {
             "PUT _index_template/acme-v1\n{\"index_patterns\": [\"acme-v1*\"]}",
@@ -1030,7 +1029,7 @@ class TestUserActions {
         assertThat(userActions.check(null, List.of(es("drop", request)), NOW)).isEmpty();
     }
 
-    // Decided by the user (2026-12-03): rename_index's removals of the old name are shown to every client. The
+    // rename_index's removals of the old name are shown to every client. The
     // pipeline keeps the names it wrote to before, so only their removal is shown, never a template for one.
     @Test
     void anotherServersRemovalOfANameThePipelineWroteToBeforeIsShown() {

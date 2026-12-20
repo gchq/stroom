@@ -33,9 +33,8 @@ public final class XPathNode {
     private final Object value;
     private final List<XPathNode> children;
     // Its text as given, or null where it is read from the source, start to end, when asked for: a parsed node holds
-    // the expression it was parsed from, shared by all its nodes, not a copy of its own text (2026-11-23: a 200,000
-    // character condition's 1,500 nested nodes, each with its own copy, took over 300 MB and ran a test fork out of
-    // heap).
+    // the expression it was parsed from, shared by all its nodes, not a copy of its own text (otherwise a 200,000
+    // character condition's 1,500 nested nodes, each with its own copy, take over 300 MB).
     private final String text;
     private final String source;
     private final int start;

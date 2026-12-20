@@ -24,11 +24,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/// The times the table tool's result shows: a cell that is an instant in UTC (ISO 8601 ending `Z`, as a
-/// timeline's tables and Stroom write them; a group's key, or the min or max of such cells, too) shown in the call's
-/// zone (the user's by default), with its offset, the zone said once; the file keeps them as written (chat 200,
-/// 2026-11-29: a timeline's first and last times were reported in UTC to a user in Australia/Sydney). Anything else,
-/// a time with an offset of its own among them, is shown as it is.
+/// The times the table tool's result shows: a cell that is an instant in UTC (ISO 8601 ending `Z`, as a timeline's
+/// tables and Stroom write them; a group's key, or the min or max of such cells, too) shown in the call's zone (the
+/// user's by default), with its offset, the zone said once; the file keeps them as written (otherwise a timeline's
+/// first and last times are reported in UTC to a user in Australia/Sydney). Anything else, a time with an offset of its
+/// own among them, is shown as it is.
 final class TableTimes {
 
     // An instant in UTC: a date, a time to the minute at least, and Z.

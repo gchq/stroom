@@ -40,9 +40,9 @@ class TestPipelineStepping {
 
     @Test
     void aGroupsOutputsAreOfItsOwnRecordsThosePassedOverSteppedPastAndCounted() {
-        // Seen in eval case 134 (2026-12-01): the documentation of an aggregated feed's group said "Counts are of 232
-        // sample records ... 4 of them translated by this group": the group's records were in the streams' later
-        // parts, past the first records stepped.
+        // The documentation of an aggregated feed's group must not say "Counts are of 232 sample records ... 4 of them
+        // translated by this group" where the group's records are in the streams' later parts, past the first records
+        // stepped.
         world.keepsAGroupMapping();
         groupRecordsFrom(6, 10);
 
@@ -102,7 +102,7 @@ class TestPipelineStepping {
 
     @Test
     void documentationSteppingWalksEachStreamOnceWhateverTheOrderOfItsLocations() {
-        // Seen 2026-12-04: locations of streams A, B, A captured A twice in one call.
+        // Locations of streams A, B, A must not capture A twice in one call.
         world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(), AN_EVENT);
 
         final PipelineStepping stepping = world.stepping();
@@ -130,7 +130,7 @@ class TestPipelineStepping {
 
     @Test
     void locationsTheCallsTimeRunsOutBeforeAreSaidAndTheStreamsSessionKept() {
-        // For write_documentation's survey records (decided by the user, 2026-12-03): a record deep in a stream the
+        // For write_documentation's survey records: a record deep in a stream the
         // call's time runs out before is said, with how far Stroom's capture had got, and the stream's stepping
         // session kept, so a call made again carries on in it.
         world.stepper = (stream, at) -> {

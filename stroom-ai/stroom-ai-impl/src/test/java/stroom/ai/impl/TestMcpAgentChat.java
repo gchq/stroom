@@ -361,8 +361,8 @@ class TestMcpAgentChat {
 
     @Test
     void aBuiltInToolsProgressIsShownOnTheWorkingLine() {
-        // Chat 197: activity_timeline ran for minutes with "Running activity_timeline — entity=qquigley…" alone, as
-        // a built-in tool's progress went nowhere in a chat.
+        // Otherwise activity_timeline runs for minutes with "Running activity_timeline — entity=qquigley…" alone, as
+        // a built-in tool's progress goes nowhere in a chat.
         final dev.langchain4j.agent.tool.ToolSpecification builtIn = dev.langchain4j.agent.tool.ToolSpecification
                 .builder()
                 .name("activity_timeline")
@@ -398,8 +398,8 @@ class TestMcpAgentChat {
 
     @Test
     void aBuiltInToolsLatestProgressIsShownThoughItCameSoonAfterTheLast() {
-        // Chat 197: "Read the Events XML of 40616 of 40616 event(s)" stayed on the working line through the steps
-        // after it, as what they said came within the interval of the count and was dropped.
+        // "Read the Events XML of 40616 of 40616 event(s)" must not stay on the working line through the steps after
+        // it, as what they say comes within the interval of the count and would be dropped.
         final dev.langchain4j.agent.tool.ToolSpecification builtIn = dev.langchain4j.agent.tool.ToolSpecification
                 .builder()
                 .name("activity_timeline")
@@ -654,8 +654,8 @@ class TestMcpAgentChat {
 
     @Test
     void aCallSendingAnEarlierCallsShortenedArgumentsIsNotRunAndSaysWhy() {
-        // Seen: write_documentation called again with {"shortenedToSaveSpace": "..."}, the note its earlier call's
-        // arguments were shortened to, and told only that it lacked its build.
+        // write_documentation called again with {"shortenedToSaveSpace": "..."}, the note its earlier call's
+        // arguments were shortened to, must not be told only that it lacks its build.
         final McpSyncClient client = Mockito.mock(McpSyncClient.class);
         final McpToolset toolset = toolset(client, searchTool());
         final StubToolCallingModel model = new StubToolCallingModel(
@@ -709,7 +709,7 @@ class TestMcpAgentChat {
 
     @Test
     void anActivationToolCalledAgainOnceItsGroupIsOnSaysSoAndIsNotAFailedCall() {
-        // Seen (Azure onboarding): activate_indexing called again once on was told it was no such tool.
+        // activate_indexing called again once on must not be told it is no such tool.
         final McpToolset toolset = toolset(Mockito.mock(McpSyncClient.class), namedTool("pipeline_create"),
                 namedTool("pipeline_step"), namedTool("index_create"), namedTool("index_status"));
         final AiConfig config = new AiConfig(null, null, null, null, null, null, null, null, null, null, null, 2,
@@ -741,8 +741,8 @@ class TestMcpAgentChat {
 
     @Test
     void theToolAResultSaysToCallNextIsOfferedFromTheNextStep() {
-        // Seen in chats 182 to 186: create_pipeline's next named step_sample, whose group was off, so the call was
-        // refused and made again.
+        // create_pipeline's next naming step_sample, whose group is off, would have the call refused and made
+        // again.
         final McpSyncClient client = Mockito.mock(McpSyncClient.class);
         Mockito.when(client.callTool(Mockito.any(CallToolRequest.class)))
                 .thenReturn(CallToolResult.builder()
@@ -1671,8 +1671,8 @@ class TestMcpAgentChat {
 
     @Test
     void aDocumentAttachedWhileTheModelWorksIsGivenBeforeItsNextCall() {
-        // Seen in testing (chat 146): a vendor doc attached while the run worked reached the model only with the
-        // next question, so it said nothing was attached and then searched Stroom for it.
+        // A vendor doc attached while the run works must not reach the model only with the next question, or it says
+        // nothing is attached and then searches Stroom for it.
         final McpSyncClient client = Mockito.mock(McpSyncClient.class);
         Mockito.when(client.callTool(Mockito.any(CallToolRequest.class)))
                 .thenReturn(CallToolResult.builder().content(List.of(new TextContent("surveyed"))).build());
@@ -1889,8 +1889,8 @@ class TestMcpAgentChat {
 
         assertThat(review).hasSizeGreaterThan(ToolOutputs.MAX_INLINE_CHARS);
         // Not stubbed: the chat shows the user its index template itself, so the model is given the rest of it
-        // with the template replaced (seen in testing: told to print it, the agent called again first, and the
-        // form asked the user to confirm a template never shown).
+        // with the template replaced (otherwise, told to print it, the agent calls again first, and the form asks the
+        // user to confirm a template never shown).
         assertThat(lastToolResult(model.requests.get(1))).isEqualTo(ToolOutputs.forModel(review))
                 .contains(ToolOutputs.SHOWN_TABLE).contains("0123456789ab").doesNotContain("{}{}");
         Mockito.verifyNoInteractions(workspaceStore);
@@ -2063,8 +2063,8 @@ class TestMcpAgentChat {
 
     @Test
     void aLongQuestionsEarlierStepsAreSummarisedOnceItsContextFillsUpAndTheRunCarriesOn() {
-        // Seen: a 100-step question whose context stayed full, results removed a step or two after they were read,
-        // so the agent read them again and again until it hit the step limit.
+        // In a 100-step question whose context stays full, results removed a step or two after they are read leave
+        // the agent reading them again and again until it hits the step limit.
         final List<ChatRequest> requests = new ArrayList<>();
         final ChatModel model = summarisingModel(requests, 16, () -> "Read files a and b; wrote /outputs/x.json.");
         // Over the budget's threshold (1,100 of 1,375) at 11 steps in the conversation.
@@ -2078,7 +2078,7 @@ class TestMcpAgentChat {
         assertThat(response.aiMessage().text()).isEqualTo("done");
         final List<ChatRequest> summaries = requests.stream().filter(TestMcpAgentChat::isSummaryRequest).toList();
         assertThat(summaries).hasSize(1);
-        // Kept in the question's debug detail, to see what the agent carried on from (seen in chat 186: nowhere).
+        // Kept in the question's debug detail, to see what the agent carried on from.
         assertThat(debugLog.toString())
                 .contains("#### Summary of 7 earlier step(s), in their place")
                 .contains("Read files a and b; wrote /outputs/x.json.");
@@ -2113,8 +2113,8 @@ class TestMcpAgentChat {
 
     @Test
     void aRunCarryingOnFromTheStoredStepsPutsBackTheSummaryRatherThanWritingItAgain() {
-        // Seen: a run stopped for each form a tool asked the user to fill in and carried on in a new run from the
-        // question's stored steps, which summarised every step so far again, a minute or so after each form.
+        // A run must not stop for each form a tool asks the user to fill in and carry on in a new run from the
+        // question's stored steps, which summarises every step so far again, a minute or so after each form.
         final List<ChatRequest> requests = new ArrayList<>();
         estimateByStep(100);
         agentChat.chat(summarisingModel(requests, 12, () -> "Read files a and b."), null, 7, messages,
@@ -2173,7 +2173,7 @@ class TestMcpAgentChat {
 
     @Test
     void stopWhileTheEarlierStepsAreSummarisedEndsTheRunWithoutWaitingForTheSummary() {
-        // Seen: Stop pressed while the steps were being summarised didn't stop the run until the model answered.
+        // Stop pressed while the steps are being summarised must stop the run without waiting for the model's answer.
         final List<ChatRequest> requests = new ArrayList<>();
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final ChatModel model = summarisingModel(requests, 16, () -> {
@@ -2284,8 +2284,8 @@ class TestMcpAgentChat {
 
     @Test
     void aReplyCutOffAtTheOutputLimitIsCarriedOnFromWithoutShorteningTheConversation() {
-        // Seen with a local Qwen model: its reasoning went round in circles until the context filled. With an
-        // output limit the reply is cut off sooner, and the model told so, not that the context filled up.
+        // A model's reasoning can go round in circles until the context fills. With an output limit the reply is cut
+        // off sooner, and the model told so, not that the context filled up.
         Mockito.when(builtInTools.toolMap()).thenReturn(Map.of(
                 ToolSpecification.builder().name("noop").build(), (request, memoryId) -> "ok"));
         final OpenAIModelDoc modelDoc = OpenAIModelDoc.builder().uuid("u").name("m").maxOutputTokens(4096).build();
@@ -2341,8 +2341,8 @@ class TestMcpAgentChat {
 
     @Test
     void repliesThatOnlySayWhatComesNextAreCarriedOnFromEachTimeTheModelActsBetweenThem() {
-        // Seen in testing: in a long build, two earlier such replies used up the nudges for the whole question, and
-        // the run ended on the third ("Now validating the Events") with check_events not yet called.
+        // In a long build, two earlier such replies must not use up the nudges for the whole question, ending the run
+        // on the third ("Now validating the Events") with check_events not yet called.
         final List<ChatRequest> requests = new ArrayList<>();
         final ChatModel model = scriptedModel(requests,
                 text("Let me profile the sample."), noopCall("1"),
@@ -2360,8 +2360,8 @@ class TestMcpAgentChat {
 
     @Test
     void anEmptyReplyIsCarriedOnFrom() {
-        // Seen (Qwen 3.8 Flash, chat 145): a tool call written in its reasoning as text, no answer and no call; the run
-        // ended with nothing said until the user typed "continue".
+        // A model can write a tool call in its reasoning as text, with no answer and no call; the run must not end
+        // with nothing said until the user types "continue".
         final List<ChatRequest> requests = new ArrayList<>();
         final ChatModel model = scriptedModel(requests, noopCall("1"), text(""), noopCall("2"),
                 text("The documentation is written."));

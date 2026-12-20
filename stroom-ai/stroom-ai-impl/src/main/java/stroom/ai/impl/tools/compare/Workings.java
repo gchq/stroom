@@ -24,7 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// How a finding was worked out (decided by the user 2026-11-27: explainable on request, never shown unless asked):
+/// How a finding was worked out (explainable on request, never shown unless asked):
 /// the baseline it was scored against (what it is and how many values), its median and median absolute deviation,
 /// how the spread was estimated, the robust z and the threshold, and each guard checked with its outcome. Kept in the
 /// finding's row of the findings file and in the JSON result, not in the chat's text.

@@ -251,7 +251,7 @@ class TestXsltChecks {
 
     @Test
     void testXmlSentHtmlEscapedIsReadUnescapedAndSaidSo() {
-        // Qwen in VS Code sent &lt;?xml ... and was told only "Start tag expected, '<' not found".
+        // A client may send &lt;?xml ..., which would otherwise be told only "Start tag expected, '<' not found".
         final String escaped = XSLT.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
         final XsltChecks.Unescaped read = XsltChecks.unescaped(escaped);
         assertThat(read.text()).isEqualTo(XSLT);

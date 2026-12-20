@@ -319,10 +319,9 @@ class IndexingRuns {
     }
 
     /// What an index this pipeline already wrote to needs before it indexes again, and whether the tools empty it once
-    /// the user approves. Seen in testing: the Events translation amended and its sample processed again, indexing the
-    /// new Events left the superseded Events' documents beside them. The whole index is dropped and starts fresh (asked
-    /// for by the user: simpler than deleting by stream, and no tracking of superseded streams, which may have aged off
-    /// anyway).
+    /// the user approves. Otherwise, with the Events translation amended and its sample processed again, indexing the
+    /// new Events leaves the superseded Events' documents beside them. The whole index is dropped and starts fresh
+    /// (simpler than deleting by stream, and no tracking of superseded streams, which may have aged off anyway).
     ///
     /// @param pipeline    The indexing pipeline.
     /// @param destination Its Elasticsearch destination, or null.
@@ -337,13 +336,12 @@ class IndexingRuns {
         return freshIndex(pipeline, destination, lucene, filters, null);
     }
 
-    /// What a further run of a pipeline that indexed before needs of its index (decided by the user, 2026-12-02: a
-    /// build's indexing takes stream ids only, so more Events come by further runs). Events streams new to the index
-    /// are added to it, nothing dropped, while the indexing code it was written with is unchanged ([IndexingCode])
-    /// and none of the Events it indexed has been superseded since (the translation processed their raw streams
-    /// again, so their documents would stand beside the new Events'). Otherwise, as [#freshIndex], saying why. The
-    /// streams it indexed before are refused before this ([ProcessorFilterWrites#alreadyProcessed]):
-    /// reprocess_streams takes those, and starts fresh.
+    /// What a further run of a pipeline that indexed before needs of its index (a build's indexing takes stream ids
+    /// only, so more Events come by further runs). Events streams new to the index are added to it, nothing dropped,
+    /// while the indexing code it was written with is unchanged ([IndexingCode]) and none of the Events it indexed has
+    /// been superseded since (the translation processed their raw streams again, so their documents would stand beside
+    /// the new Events'). Otherwise, as [#freshIndex], saying why. The streams it indexed before are refused before this
+    /// ([ProcessorFilterWrites#alreadyProcessed]): reprocess_streams takes those, and starts fresh.
     ///
     /// @param pipeline    The indexing pipeline.
     /// @param destination Its Elasticsearch destination, or null.
@@ -377,8 +375,8 @@ class IndexingRuns {
                 ? writesRefused(pipeline.getUuid(), filters)
                 : Optional.empty();
         if (refused.isPresent()) {
-            // Nothing to drop: Elasticsearch refused every run's writes (seen in testing: a 403, the index dropped
-            // anyway, and the next run's auto-create refused again for an account that can't create it).
+            // Nothing to drop: Elasticsearch refused every run's writes (a 403, say: with the index dropped anyway, the
+            // next run's auto-create would be refused again for an account that can't create it).
             details.put("earlier runs", "Elasticsearch refused what this pipeline sent '"
                                         + destination.get("index name") + "' before (" + refused.get() + "), so it "
                                         + "holds nothing of this pipeline's: nothing is dropped. Approve only once "

@@ -33,8 +33,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// The Events of processed streams as one `<Events>` document, read by the tool itself, for `check_events` to
-/// check: seen, an agent reading 50 events back 23 at a time, 47 s a read, to check them.
+/// The Events of processed streams as one `<Events>` document, read by the tool itself, for `check_events` to check,
+/// rather than an agent reading 50 events back 23 at a time, 47 s a read, to check them.
 public class EventStreams {
 
     private final StreamReader streamReader;
@@ -54,9 +54,9 @@ public class EventStreams {
     /// @throws StreamReader.StreamReadException if the user may not read a stream.
     public Read read(final List<Long> streamIds, final int cap) {
         Element merged = null;
-        // Stroom writes Events as XML 1.1, where a control character such as a form feed in a source's value is
-        // written as a character reference (&#xc;) XML 1.0 forbids: the merged document keeps the version, else it
-        // isn't well-formed when read back (seen in chat 181).
+        // Stroom writes Events as XML 1.1, where a control character such as a form feed in a source's value is written
+        // as a character reference (&#xc;) XML 1.0 forbids: the merged document keeps the version, else it isn't
+        // well-formed when read back.
         String xmlVersion = XmlTrees.XML_1_0;
         final Map<Long, Fetched> firsts = new LinkedHashMap<>();
         final Map<Long, Long> totals = new LinkedHashMap<>();
@@ -89,8 +89,8 @@ public class EventStreams {
             final List<Long> indexes = new ArrayList<>();
             bodies.add(entry.getValue());
             indexes.add(0L);
-            // A block at the head and the rest spread over the stream (RecordPicks): seen in testing, the first 500
-            // of 6,000 events were almost all of one kind, and a clean check was taken to cover the rest.
+            // A block at the head and the rest spread over the stream (RecordPicks): the first 500 of 6,000 events may
+            // be almost all of one kind, and a clean check of them alone would be taken to cover the rest.
             final List<Long> picks = RecordPicks.headAndSpread(total, take);
             // The first is read already.
             for (final long index : picks.subList(Math.min(1, picks.size()), picks.size())) {
@@ -126,9 +126,9 @@ public class EventStreams {
         return new Read(XmlTrees.serialise(merged, xmlVersion), read);
     }
 
-    /// The cap shared between the streams (seen in chat 212: the whole cap went to the first stream, and the second
-    /// wasn't checked): each an even share of what is left, the smallest first, so a stream smaller than its share is
-    /// read whole and the rest of its share goes to the others.
+    /// The cap shared between the streams (otherwise the whole cap may go to the first stream, and the second isn't
+    /// checked): each an even share of what is left, the smallest first, so a stream smaller than its share is read
+    /// whole and the rest of its share goes to the others.
     ///
     /// @param totals Each stream's records.
     /// @param cap    The most records read in all.

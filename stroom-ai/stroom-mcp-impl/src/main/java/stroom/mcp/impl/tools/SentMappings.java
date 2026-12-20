@@ -34,8 +34,8 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /// The translation mapping as last sent for an XSLT (its uuid, or build/name), and the draft draft_translation_mapping
-/// made, so a fix can send only its changes. Seen in testing: a first save from a 50 KB draft had to send it whole,
-/// which the agent couldn't write out in one call.
+/// made, so a fix can send only its changes: a first save from a 50 KB draft would otherwise have to send it whole,
+/// which the agent can't write out in one call.
 ///
 /// Each is kept in the session's workspace (the chat's, or the MCP session's), under `/outputs/mappings/`, where
 /// the agent can read it too; a call that finds none falls back to the mapping saved with the XSLT. A session
@@ -43,8 +43,8 @@ import java.util.regex.Pattern;
 ///
 /// Those of a build (all but the draft made with no build) are also kept with the build in the user's own workspace
 /// ([ToolCallContext#userWorkspace()]), which outlasts the session, so a new session of the same user picks them up
-/// (seen in eval case 36: the client gave up on a call and started a new session, and changes= right after a draft
-/// was refused, the draft gone with the old session). Only that user reaches it. The newest wins: each session's
+/// (otherwise, where the client gives up on a call and starts a new session, changes= right after a draft is refused,
+/// the draft gone with the old session). Only that user reaches it. The newest wins: each session's
 /// save replaces it, so one found there is the latest of all the user's sessions; [#earlierSession] says when one
 /// came from an earlier session.
 final class SentMappings {

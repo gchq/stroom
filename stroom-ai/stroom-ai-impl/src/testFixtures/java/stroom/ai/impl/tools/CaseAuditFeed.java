@@ -25,11 +25,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-/// Synthetic records shaped like a case management platform's log4j JSON seen in external testing (2026-12-09): JSON
-/// lines, each record's `event` a JSON string naming its logger (`logger_name`, some 100 Java class paths on a long
-/// tail), its appender (`appender_ref`, six) and its `message`, free text. What a case audit logger records (who
-/// viewed or created which case) is only in its message, as colon pairs after a phrase: `Case is Viewed:
-/// ViewedBy:a@b, CaseID:T-1, CaseType:x, Author's ID:y`; nothing structured says the action.
+/// Synthetic records shaped like a case management platform's log4j JSON: JSON lines, each record's `event` a JSON
+/// string naming its logger (`logger_name`, some 100 Java class paths on a long tail), its appender (`appender_ref`,
+/// six) and its `message`, free text. What a case audit logger records (who viewed or created which case) is only in
+/// its message, as colon pairs after a phrase: `Case is Viewed: ViewedBy:a@b, CaseID:T-1, CaseType:x, Author's ID:y`;
+/// nothing structured says the action.
 ///
 /// One stream of 20,000 records. The case audit loggers are rare at its start and common further in (users working
 /// through cases later in the day): a record or two of each in its first 5,000 records, the rest past them. The

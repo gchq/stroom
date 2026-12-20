@@ -24,8 +24,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The quality rules over step_sample's stepped Events: seen in a colleague's onboarding test (2026-12-11), every
-/// record's Device held only empty elements, and nothing said so before processing.
+/// The quality rules over step_sample's stepped Events: where every record's Device holds only empty elements, it is
+/// said before processing.
 class TestSteppedQuality {
 
     @Test

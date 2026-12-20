@@ -38,10 +38,10 @@ import java.util.Optional;
 /// JSONParser cuts a string longer than its `stringTruncateLength` (10,000 characters by default), the cut text is no
 /// longer JSON, and the XSLT's `mcp:json-to-xml` of it gives nothing, so none of its keys are there. A condition on
 /// one then never holds and a negated one always does: the rule drops records it wouldn't read whole, or keeps those
-/// it would drop (seen in testing: a drop rule on `event.appender_ref` of an aggregated feed). A condition on a long
-/// string field read as it is tests the cut text too, its first 10,000 characters (found in the audit of 2026-11-26:
-/// a negated `contains` on a long message dropped, in processing, the record the check kept). The mapping's check
-/// reads the records whole, so this compares the two.
+/// it would drop (e.g. a drop rule on `event.appender_ref` of an aggregated feed). A condition on a long string field
+/// read as it is tests the cut text too, its first 10,000 characters (so a negated `contains` on a long message
+/// would drop, in processing, the record the check kept). The mapping's check reads the records whole, so this
+/// compares the two.
 public final class CutHeldDrops {
 
     private CutHeldDrops() {

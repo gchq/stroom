@@ -71,8 +71,8 @@ class TestSourceTypeSystemNames {
 
     @Test
     void eachSourceTypesValueAsTheRecordsWriteItIsItsNameWhereTheyWriteThatElseItsFirst() {
-        // Decided by the user 2026-12-16 (chat 229): offered in each source type's tab of its System/Name.
-        // Exchange is mail's (its first row), so chat's first value of its own is Chat.
+        // Offered in each source type's tab of its System/Name. Exchange is mail's (its first row), so chat's first
+        // value of its own is Chat.
         assertThat(SourceTypeSystemNames.written(scope("Workload", ROWS))).containsEntry("mail", "Exchange")
                 .containsEntry("chat", "Chat");
         final List<SourceTypeRows.Row> named = List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "mysql"),
@@ -115,7 +115,7 @@ class TestSourceTypeSystemNames {
 
     @Test
     void namesTypedAsEachSourceTypesAreReadAndCheckedAgainstTheGroup() {
-        // The EventSource form's group row (decided by the user 2026-12-12): one name, or `type=name, ...`.
+        // The EventSource form's group row: one name, or `type=name, ...`.
         assertThat(SourceTypeSystemNames.typed("chat=Teams, mail=Exchange", scope("Workload", ROWS)))
                 .hasValue(Map.of("chat", "Teams", "mail", "Exchange"));
         assertThat(SourceTypeSystemNames.typed("Microsoft 365", scope("Workload", ROWS))).isEmpty();
@@ -145,7 +145,7 @@ class TestSourceTypeSystemNames {
     @Test
     void namesAndValuesAreTakenAsTheEventHoldsThemWithoutControlCharacters() {
         // A name typed with control characters (a tab, a bell, an ANSI colour code's escapes) goes into the Event
-        // without them (user, 2026-11-22).
+        // without them.
         final SourceTypeScope scope = scope("Workload", ROWS);
         assertThat(SourceTypeSystemNames.of(Map.of("mail", " Mail\u0007\t", "chat", "\u001b[1mChat\u001b[0m"),
                 scope)).containsOnly(Map.entry("mail", "Mail"), Map.entry("chat", "[1mChat[0m"));

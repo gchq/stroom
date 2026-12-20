@@ -30,8 +30,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 
-/// What a sample's records hold in each record field, for the EventSource form's fallbacks (decided by the user
-/// 2026-12-13: a required element's fallback is asked where the sample shows its source isn't always filled): the
+/// What a sample's records hold in each record field, for the EventSource form's fallbacks (a required element's
+/// fallback is asked where the sample shows its source isn't always filled): the
 /// draft's form and the save's, where the draft never finished its step, read it alike.
 final class SampleFills {
 

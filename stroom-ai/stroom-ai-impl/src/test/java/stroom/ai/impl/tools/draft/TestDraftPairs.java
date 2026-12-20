@@ -40,10 +40,9 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
-/// The draft's reading of the key/value pairs and structure a text field holds, through the one pair reader
-/// (2026-12-01, root cause B; the 1201E probe of each reader's disagreements, eval cases 136 and 140): brackets and
-/// braces enclose pairs, keys keep their spelling (decision 11), JSON after words is read, and the text itself is
-/// never written whole beside its parts, only the prose left over (decision 15).
+/// The draft's reading of the key/value pairs and structure a text field holds, through the one pair reader: brackets
+/// and braces enclose pairs, keys keep their spelling, JSON after words is read, and the text itself is never written
+/// whole beside its parts, only the prose left over.
 class TestDraftPairs extends DraftFixtures {
 
     private static final String BODY = "body";
@@ -51,7 +50,7 @@ class TestDraftPairs extends DraftFixtures {
     private static final String DESCRIPTION = "EventDetail/Description";
 
     // A NetScaler trace's body: bracketed [key = value] and [KEY=value] tags, "Message = text" to a brace, and
-    // {k=v,k=v} braces (eval case 136).
+    // {k=v,k=v} braces.
     private static List<String> traces() {
         return IntStream.range(0, 6).mapToObj(n -> "ns_vpn_csg.c:88" + n + " [TECHSUPPORT][LAUNCH][Remote ip = 192.0.2."
                                                    + n + ":5678" + "][Username = user" + n + "] [ICAUUID=abc-" + n
@@ -79,7 +78,7 @@ class TestDraftPairs extends DraftFixtures {
 
     @Test
     void bracketedAndBracedPairsAreReadAsPairs() {
-        // Note 9 (2026-12-01): none of a trace's pairs were read, the whole body kept as one text.
+        // A trace's pairs are read, not the whole body kept as one text.
         assertThat(read(traces(), traces().getFirst())).isEqualTo(Map.of("Remote_ip", "192.0.2.0:5678", "Username",
                 "user0", "ICAUUID", "abc-0", "Message", "Launch requested", "sta_server", "sta0.example.com", "type",
                 "ica"));
@@ -108,7 +107,7 @@ class TestDraftPairs extends DraftFixtures {
 
     @Test
     void aValueRunsToItsSeparatorSpacesAndAll() {
-        // Eval case 136: CEF extensions as k=v;k=v, a value holding spaces read to its semicolon, not its first space.
+        // CEF extensions as k=v;k=v, a value holding spaces read to its semicolon, not its first space.
         final List<String> values = values(n -> "PanOSSessionStartTime=Nov 20 2026 07:55:1" + n
                                                 + " GMT;ad.policyname=Default Deny;ad.vd=root");
         assertThat(read(values, values.getFirst())).isEqualTo(Map.of("PanOSSessionStartTime",
@@ -125,7 +124,7 @@ class TestDraftPairs extends DraftFixtures {
 
     @Test
     void keysKeepTheirSourceSpellingAsFieldAndDataNames() {
-        // Decided by the user 2026-12-01 (decision 11): SHA256 and Browser_type, never sha256 or browser_type.
+        // Keys keep their spelling: SHA256 and Browser_type, never sha256 or browser_type.
         final String text = IntStream.range(0, 6).mapToObj(n -> {
             final Map<String, Object> record = new LinkedHashMap<>();
             record.put("time", "2026-11-20T10:0" + n + ":00Z");
@@ -147,8 +146,8 @@ class TestDraftPairs extends DraftFixtures {
 
     @Test
     void pairsJoinedByAmpersandsAreReadUrlDecodedAndSaidSo() {
-        // Decided by the user 2026-12-03: a form body's or query string's pairs are URL-encoded, so each is read
-        // decoded by default (found: alice%40example.org written as it is).
+        // A form body's or query string's pairs are URL-encoded, so each is read decoded by default (otherwise
+        // alice%40example.org is written as it is).
         final String text = IntStream.range(0, 6).mapToObj(n -> {
             final Map<String, Object> record = new LinkedHashMap<>();
             record.put("time", "2026-11-20T10:0" + n + ":00Z");
@@ -188,7 +187,7 @@ class TestDraftPairs extends DraftFixtures {
 
     @Test
     void keysAndFieldsStartingWithAnUnderscoreAreDataNamedWithoutIt() {
-        // Decided by the user 2026-12-02: Stroom's Elasticsearch indexing drops any key starting with _.
+        // Stroom's Elasticsearch indexing drops any key starting with _.
         final String text = IntStream.range(0, 6).mapToObj(n -> {
             final Map<String, Object> record = new LinkedHashMap<>();
             record.put("time", "2026-11-20T10:0" + n + ":00Z");
@@ -231,8 +230,8 @@ class TestDraftPairs extends DraftFixtures {
 
     @Test
     void theSampleCheckSaysWhatAFieldsPairsLeaveUnread() {
-        // Root cause B (2026-12-01): no check said what a text's pairs left, so a run-on value cut at its first
-        // space was in no event.
+        // Without a check saying what a text's pairs leave, a run-on value cut at its first space would be in no
+        // event.
         final Map<String, Object> draft = DraftMapping.draft(List.of(lines(n -> "user=alice" + n + " msg=Launch "
                                                                                  + "requested now src=10.0.0." + n)),
                 "Gateway", "Gateway", "Test", null, null, null);
@@ -254,7 +253,7 @@ class TestDraftPairs extends DraftFixtures {
 
     @Test
     void theSampleCheckReadsAKeyGivenAgainAsThatTimesPairOnly() {
-        // A key given twice (decided by the user 2026-12-02: uid, uid_2): the text between the two times is the other
+        // A key given twice (uid, uid_2): the text between the two times is the other
         // entries' to read, not the second time's, so words there are still said.
         final IntFunction<String> body = n -> "uid=" + n + " user=alice" + n + " was here uid=0 src=10.0.0." + n;
         final Map<String, Object> mapping = TestDraftMapping.decided(mappingOf(DraftMapping.draft(
@@ -272,9 +271,9 @@ class TestDraftPairs extends DraftFixtures {
     @Test
     @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void aKeyGivenDozensOfTimesIsDraftedPromptly() {
-        // Seen 2026-12-08: a catalogue call hung for over an hour checking the later times of a key given dozens of
-        // times, each by a regex trying every way of choosing the times before it. A text's pairs are now read in
-        // one pass (decided by the user 2026-12-08), so the draft returns promptly.
+        // Checking the later times of a key given dozens of times, each by a regex trying every way of choosing the
+        // times before it, can hang a catalogue call for over an hour. A text's pairs are read in one pass, so the
+        // draft returns promptly.
         final Map<String, List<String>> byField = new LinkedHashMap<>();
         byField.put(BODY, List.of(unreadLaterTimes(24), unreadLaterTimes(24)));
         assertThatCode(() -> DraftMapping.pairEntries(byField, Set.of())).doesNotThrowAnyException();
@@ -294,8 +293,7 @@ class TestDraftPairs extends DraftFixtures {
 
     @Test
     void recordsWithoutTheTextHaveNothingLeftUnread() {
-        // Seen in eval case 136: records of another source type lack the text a pairs entry reads, and the check
-        // failed on them.
+        // Records of another source type lack the text a pairs entry reads, and the check must not fail on them.
         final String text = lines(n -> "user=alice" + n + " msg=Launch requested now src=10.0.0." + n) + "\n"
                             + "{\"time\": \"2026-11-20T10:09:00Z\", \"host\": \"gw9\"}";
         final Map<String, Object> mapping = TestDraftMapping.decided(mappingOf(DraftMapping.draft(List.of(text),
@@ -308,7 +306,7 @@ class TestDraftPairs extends DraftFixtures {
 
     @Test
     void wordColonValueItemsInATextHeldAsTextAreSaidAndNotMapped() {
-        // A case management feed's audit messages (2026-12-09): one pair (the phrase) is fewer than a text of pairs
+        // A case management feed's audit messages: one pair (the phrase) is fewer than a text of pairs
         // needs, so the message is text; its items, read by no pairs entry, are said, and nothing new is mapped.
         final Map<String, Object> draft = DraftMapping.draft(List.of(lines(n -> "Case is Viewed: ViewedBy:u" + n
                                                                                  + "@example.com, CaseID:T-" + n
@@ -362,8 +360,8 @@ class TestDraftPairs extends DraftFixtures {
 
     @Test
     void jsonAfterWordsIsReadOutAndItsWordsAreTheDescription() {
-        // Note 3 (2026-12-01, NetScaler): a message of words then JSON was written whole to Description, its JSON
-        // never read.
+        // A message of words then JSON (as NetScaler writes) is not written whole to Description, its JSON never
+        // read.
         final String text = lines(n -> "Session launched {\"user\":\"u" + n + "\",\"src\":\"10.0.0." + n
                                        + "\",\"app\":\"Desktop " + n + "\"}");
         assertThat(SampleProfiler.valueType("Session launched {\"user\":\"u1\"}"))
@@ -398,8 +396,8 @@ class TestDraftPairs extends DraftFixtures {
 
     @Test
     void theProseRegexNeverMatchesAnEmptyTextAndReadsTheWordsBeforeTheFirstPair() {
-        // Seen in TestE2eMixedLines: every part of the prose regex was optional, so it matched an empty text, which
-        // the XSLT's analyze-string() refuses for every record it reads (a fatal error in Stroom).
+        // A prose regex whose every part is optional matches an empty text, which the XSLT's analyze-string()
+        // refuses for every record it reads (a fatal error in Stroom).
         final Map<String, Object> draft = DraftMapping.draft(List.of(lines(n -> "User alice" + n + " logged in from "
                                                                                  + "the north gate src=10.0.0." + n
                                                                                  + " action=login")), "Gateway",
@@ -429,7 +427,7 @@ class TestDraftPairs extends DraftFixtures {
 
     @Test
     void aLongMultiLineRenderingIsNoDescriptionAndAShortOneLineOneIs() {
-        // Decision 15: a short one-line rendering (Log Analytics' Activity) kept as Description, a long multi-line
+        // A short one-line rendering (Log Analytics' Activity) kept as Description, a long multi-line
         // one (Windows' rendered Message) left out.
         final Map<String, Object> shortOne = DraftMapping.draft(List.of(lines(n -> "4624 - An account was "
                                                                                     + "successfully logged on " + n)),

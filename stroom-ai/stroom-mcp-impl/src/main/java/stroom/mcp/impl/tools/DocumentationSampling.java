@@ -40,10 +40,10 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// Whether the documentation's stepped sample goes on past its limits (decided by the user, 2026-12-07): where the
-/// rounds ([SurveySteps]) stop at the reading budget or the most records before every event type and kind of record
-/// has three records, the user is asked once for the build, in a short form: stop here (the default), go on until
-/// every one has three, or go on up to a number of records in all. The form says what is short and what going on
+/// Whether the documentation's stepped sample goes on past its limits: where the rounds ([SurveySteps]) stop at the
+/// reading budget or the most records before every event type and kind of record has three records, the user is
+/// asked once for the build, in a short form: stop here (the default), go on until every one has three, or go on up
+/// to a number of records in all. The form says what is short and what going on
 /// would take (records, streams, their size and an estimated time).
 ///
 /// The answer is kept in the build's record ([BuildRecords#rememberDocumentationSampling]), so the documentation's

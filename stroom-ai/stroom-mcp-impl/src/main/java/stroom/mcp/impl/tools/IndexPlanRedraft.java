@@ -28,10 +28,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
-/// An index plan drafted again once the translation mapping changed under it (decided by the user, 2026-12-02):
-/// from the build's latest plan, so the user's choices in it stand (custom namespaces, the names, types and
-/// transforms of its fields, the fields they left out, drop_when, stand-ins), with the fields the new mapping writes
-/// that it has none for added from the fresh draft and those whose source the mapping no longer writes removed.
+/// An index plan drafted again once the translation mapping changed under it: from the build's latest plan, so the
+/// user's choices in it stand (custom namespaces, the names, types and transforms of its fields, the fields they left
+/// out, drop_when, stand-ins), with the fields the new mapping writes that it has none for added from the fresh draft
+/// and those whose source the mapping no longer writes removed.
 ///
 /// Custom namespaces given with the call are the user's choice now and stand over the latest plan's: a field the
 /// latest plan names under a namespace they replace is renamed under the first one given (`netscaler.x` to

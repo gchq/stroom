@@ -29,10 +29,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/// The EventSource/Generator an aggregated feed's common module writes for every source type group: the feed's,
-/// naming no source type (decided by the user 2026-11-23). Seen in chat 188: the first group's draft source name,
-/// "Microsoft 365 audit (Exchange Online and Teams)", became the shared Generator, and a later Entra ID group then
-/// wrote "Exchange Online and Teams" too, or changed the shared module to say its own.
+/// The EventSource/Generator an aggregated feed's common module writes for every source type group: the feed's, naming
+/// no source type. Otherwise the first group's draft source name, e.g. "Microsoft 365 audit (Exchange Online and
+/// Teams)", becomes the shared Generator, and a later Entra ID group then writes "Exchange Online and Teams" too, or
+/// changes the shared module to say its own.
 ///
 /// A value names a source type when it holds the source type's name, or a display name the registry holds for it
 /// (its System Name, the value its row matches), compared word by word, in any case or spacing (`ExchangeOnline`,

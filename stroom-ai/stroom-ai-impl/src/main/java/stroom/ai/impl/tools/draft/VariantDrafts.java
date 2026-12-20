@@ -40,8 +40,8 @@ import java.util.regex.Pattern;
 /// rules; and each rule is for its variant's records (`when` the variant equals it, before its own conditions).
 /// Records no part read (kept by catch_all) are drafted the same way, `when` they have no variant.
 ///
-/// Seen in testing: one draft over every variant's records took one time field and format for all of them, so the
-/// records of the other formats were written with an empty time and failed the schema.
+/// One draft over every variant's records would take one time field and format for all of them, so the records of the
+/// other formats would be written with an empty time and fail the schema.
 final class VariantDrafts {
 
     /// The reason of the drop_when entry leaving a header line untranslated (a format's own drop, drafted again with
@@ -284,12 +284,12 @@ final class VariantDrafts {
     }
 
     // Whether a variant keeps a rule its draft wrote (a way of recognising an event type, from the catalogue every
-    // variant's draft follows): the variant's whose sampled records it recognises, evaluated as processing tests
-    // them (not guessed from one condition); one no variant's records match (an event type from documentation, not
-    // in the sample) is the first variant's whose records hold the fields it tests, else the first variant's. A rule
-    // with no conditions (the catch-all, or a sole event type) is every variant's. Seen in chat 163: the confirmed
-    // kinds, applied to every variant with an 'event' field, gave a rule for each kind in each variant
-    // (linux_icastart, netscaler_history), failing the schema checks; the agent wrote the mapping by hand.
+    // variant's draft follows): the variant's whose sampled records it recognises, evaluated as processing tests them
+    // (not guessed from one condition); one no variant's records match (an event type from documentation, not in the
+    // sample) is the first variant's whose records hold the fields it tests, else the first variant's. A rule with no
+    // conditions (the catch-all, or a sole event type) is every variant's. Otherwise confirmed kinds, applied to every
+    // variant with an 'event' field, give a rule for each kind in each variant (e.g. linux_icastart,
+    // netscaler_history), failing the schema checks and leaving the mapping to be written by hand.
     private static boolean belongsTo(final Map<String, Object> rule,
                                      final String field,
                                      final Drafted drafted,
@@ -439,8 +439,8 @@ final class VariantDrafts {
         final Map<String, Object> out = new LinkedHashMap<>(rule);
         out.put(NAME, prefix + "_" + rule.get(NAME));
         // The catch-all's rule is the variant's uncatalogued records', for them only: still marked catch_all, its
-        // variant's condition its only condition (settled with the translation lane, 2026-11-19), so the generator
-        // logs what it catches from the flag, not by inference.
+        // variant's condition its only condition, so the generator logs what it catches from the flag, not by
+        // inference.
         final List<Object> when = new ArrayList<>(List.of(condition));
         if (rule.get(WHEN) instanceof final List<?> conditions) {
             // A way testing the variant itself has it once.

@@ -61,7 +61,7 @@ import java.util.function.Predicate;
 
 /// Reads a population screen's aggregates grouped by person a page at a time, in person order ([AggregateRunner#page]),
 /// and keeps each page read in the chat's workspace, so a re-screen fetches only the days the pages don't hold and a
-/// screen stopped part way resumes from the pages it had read (decided with the user 2026-11-27).
+/// screen stopped part way resumes from the pages it had read.
 ///
 /// Each aggregate's pages are kept in segments, each a range of days read in one pass: its pages in chunk files of
 /// [#CHUNK_PAGES] pages a line each, and an index of every segment (its range, the pages kept, the key after the last
@@ -72,11 +72,11 @@ import java.util.function.Predicate;
 /// wholly before the period are removed. A page that can't be kept (the workspace full) is said, and the screen goes
 /// on without keeping more.
 ///
-/// The pages kept are capped a chat ([#maxKeptBytes], `stroom.ai.workspace.maxKeptPagesBytes`; decided by the user
-/// 2026-11-27): past it, whenever a chunk is written, the segments kept longest ago (in any screen's folder of the
-/// chat, the one being written last) are dropped first and said, so a re-screen fetches those days again. Each file
-/// is written as a kept page ([SessionWorkspace#writeKeptPage]), held apart from the chat's and the user's workspace
-/// caps, which it doesn't count towards (decided by the user 2026-11-27), so this cap is the one that binds.
+/// The pages kept are capped a chat ([#maxKeptBytes], `stroom.ai.workspace.maxKeptPagesBytes`): past it, whenever a
+/// chunk is written, the segments kept longest ago (in any screen's folder of the chat, the one being written last)
+/// are dropped first and said, so a re-screen fetches those days again. Each file is written as a kept page
+/// ([SessionWorkspace#writeKeptPage]), held apart from the chat's and the user's workspace caps, which it doesn't
+/// count towards, so this cap is the one that binds.
 ///
 /// A [Cursor] gives one aggregate's rows a person at a time, its segments merged by person; a [Merged] gives a
 /// source's cursors a person at a time, so a person is scored as soon as their rows have all been read and only a page

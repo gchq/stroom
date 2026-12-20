@@ -116,8 +116,8 @@ public class GrepTool extends AbstractWorkspaceTool {
                 ? WorkspacePath.parse(outArg)
                 : null;
 
-        // A directory named without its trailing slash is searched as one (seen in chat 177: grep on
-        // /outputs/turn-49169 said "There is no file", twice, and the agent took the directory for missing).
+        // A directory named without its trailing slash is searched as one (otherwise grep on /outputs/turn-49169 says
+        // "There is no file", and the agent takes the directory for missing).
         final boolean file = path.isFile() && (workspace.find(path).isPresent() || workspace.list(path).isEmpty());
         final List<WorkspacePath> files = file
                 ? List.of(path)
@@ -140,7 +140,7 @@ public class GrepTool extends AbstractWorkspaceTool {
                     ? asRegex(request, pattern)
                     : null;
             if (asRegex != null) {
-                // Seen: patterns such as `a|b` sent again and again without regex, each time matching nothing.
+                // Otherwise patterns such as `a|b` are sent again and again without regex, each time matching nothing.
                 found = search(workspace, files, asRegex, temp, maxResults, limits(context).getMaxCharsPerRead());
                 note = "Nothing matched the pattern as literal text, so it was searched for as a regular "
                        + "expression (give regex: false to search for the text alone).\n";

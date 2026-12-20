@@ -155,9 +155,9 @@ class TestSourceTypeRegistries {
 
     @Test
     void aRegistryPromotedIntoTheFeedsOwnFolderIsFoundBesideTheFeed() {
-        // Seen in chat 189: the feed in /Feeds, beside other feeds, so promotion filed its registry in
-        // /Feeds/<feed>; the next build looked only in /Feeds, made a registry of its own, and with it a new
-        // common module from its own group's mapping.
+        // A feed in /Feeds, beside other feeds, has its registry filed by promotion in /Feeds/<feed>; a next build
+        // looking only in /Feeds would make a registry of its own, and with it a new common module from its own group's
+        // mapping.
         final DocRef feed = new DocRef("Feed", "f-1", FEED);
         final DocRef feeds = new DocRef(ExplorerConstants.FOLDER_TYPE, "d-feeds", "Feeds");
         final DocRef own = new DocRef(ExplorerConstants.FOLDER_TYPE, "d-own", FEED);

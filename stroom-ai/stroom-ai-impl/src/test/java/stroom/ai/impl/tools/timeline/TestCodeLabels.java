@@ -61,7 +61,7 @@ class TestCodeLabels {
 
     @Test
     void aThemeCodeGroupedAndNotNamedIsLabelledByWhatWasDoneAndWhatItShares() {
-        // Chat 197 (2026-11-29): themes titled by their shared value alone, e.g. "ledger redesign".
+        // Themes titled by their shared value alone, e.g. "ledger redesign".
         final Span one = span(1, "e1", "e2");
         final Span two = span(2, "e3");
         final Unit coded = new Unit("m1", Unit.SPANS, "ws-01", 0L, 3L, "ledger redesign", "code: sharing ledger "
@@ -81,7 +81,7 @@ class TestCodeLabels {
 
     @Test
     void anActivityTheModelDidntNameIsLabelledByItsChildrenElseByItsEventsAndANamedOneKeepsItsName() {
-        // Chat 197 (2026-11-29): a parent titled "\\fs01\engineering\build.log" over a child "Build agent".
+        // A parent titled "\\fs01\engineering\build.log" over a child "Build agent".
         final Span build = span(1, "e1", "e2");
         final Span test = span(2, "e3");
         final Span alone = span(3, "e4");

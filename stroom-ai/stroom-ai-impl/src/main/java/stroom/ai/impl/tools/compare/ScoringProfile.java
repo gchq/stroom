@@ -53,7 +53,7 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 /// The scoring profile a `compare_activity` call scores under: a skill's `## Scoring` policy ([ScoringPolicy]) or
-/// the default, as applied in code (decided by the user 2026-11-27). Which feature group each feature is of; which
+/// the default, as applied in code. Which feature group each feature is of; which
 /// findings the profile keeps (a group it scores, at its threshold); each finding's weight in ranking; and how the
 /// profile differs from the default, named in every result ([#line], [#json]), so a weakened screen is visible
 /// wherever it is read. The guards' own features (coverage, the excluded patterns watched, the shared and orphan
