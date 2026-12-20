@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -88,7 +89,12 @@ public final class McpTestClient {
     private final List<CreateMessageRequest> samplingRequests = Collections.synchronizedList(new ArrayList<>());
     private final List<Called> called = Collections.synchronizedList(new ArrayList<>());
     private final List<String> tablesShown = Collections.synchronizedList(new ArrayList<>());
-    private Function<ElicitFormRequest, ElicitResult> user = McpTestClient::agree;
+    // How the user answers each form: held apart from the client, so the stand-in exchange's answers don't refer to
+    // the client (which refers to the exchange): Mockito keeps each mock weakly with its answers held strongly, so an
+    // answer reaching the mock keeps it, its client and the whole app behind the client's tools for the life of the
+    // JVM.
+    private final AtomicReference<Function<ElicitFormRequest, ElicitResult>> user = new AtomicReference<>(
+            McpTestClient::agree);
 
     /// A client that doesn't offer sampling.
     ///
@@ -120,11 +126,15 @@ public final class McpTestClient {
         if (canShowForms) {
             capabilities.elicitation();
         }
+        // The answers below refer only to these, never to the client itself (see user).
+        final List<CreateMessageRequest> sampled = samplingRequests;
+        final List<ElicitFormRequest> shown = forms;
+        final AtomicReference<Function<ElicitFormRequest, ElicitResult>> answering = user;
         if (model != null) {
             capabilities.sampling();
             Mockito.when(exchange.createMessage(Mockito.any())).thenAnswer(invocation -> {
                 final CreateMessageRequest request = invocation.getArgument(0);
-                samplingRequests.add(request);
+                sampled.add(request);
                 return Mono.just(new CreateMessageResult(Role.ASSISTANT, new TextContent(model.apply(request)),
                         "stand-in", CreateMessageResult.StopReason.END_TURN));
             });
@@ -133,20 +143,20 @@ public final class McpTestClient {
                 capabilities.build(), McpSession.TransportKeeper.NONE);
         Mockito.when(exchange.createElicitation(Mockito.any())).thenAnswer(invocation -> {
             final ElicitFormRequest form = invocation.getArgument(0);
-            forms.add(form);
+            shown.add(form);
             LOGGER.info(() -> LogUtil.message("Form: {}", form.message()));
-            return Mono.just(user.apply(form));
+            return Mono.just(answering.get().apply(form));
         });
     }
 
     /// @param user How the user answers each form from now on.
     public void answeringWith(final Function<ElicitFormRequest, ElicitResult> user) {
-        this.user = user;
+        this.user.set(user);
     }
 
     /// @return How the user answers each form now.
     public Function<ElicitFormRequest, ElicitResult> answering() {
-        return user;
+        return user.get();
     }
 
     /// @return Every form the user has been shown, in order.
