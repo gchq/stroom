@@ -568,27 +568,6 @@ paths:
       summary: Download the chat history for a chat as a Markdown file
       tags:
       - AI
-  /ai/v1/downloadFiles:
-    post:
-      operationId: downloadAiFiles
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/DownloadAiFilesRequest"
-        description: request
-        required: true
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResourceGeneration"
-          description: default response
-      summary: "Download files Stroom AI offered in a chat: one of an offer's files,\
-        \ or all of them as a zip"
-      tags:
-      - AI
   /ai/v1/editMessage:
     post:
       operationId: editMessage
@@ -649,27 +628,6 @@ paths:
                 $ref: "#/components/schemas/AiChat"
           description: default response
       summary: Get an AI chat by ID
-      tags:
-      - AI
-  /ai/v1/getChatModel/{chatId}:
-    get:
-      operationId: getAiChatModel
-      parameters:
-      - in: path
-        name: chatId
-        required: true
-        schema:
-          type: integer
-          format: int32
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/DocRef"
-          description: default response
-      summary: "Get the model a chat has been answered with, which its later questions\
-        \ use unless the user names another, or nothing for a chat not yet answered"
       tags:
       - AI
   /ai/v1/getChatStatuses/{sinceVersion}:
@@ -749,48 +707,6 @@ paths:
       summary: Get messages for an AI chat
       tags:
       - AI
-  /ai/v1/getSpanEventValues:
-    post:
-      operationId: getSpanEventValues
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/GetAiSpanEventValuesRequest"
-        description: request
-        required: true
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ColumnValues"
-          description: default response
-      summary: Get the distinct values of a column of the events a bar of a chat's
-        chart is made of
-      tags:
-      - AI
-  /ai/v1/getSpanEvents:
-    post:
-      operationId: getSpanEvents
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/GetAiSpanEventsRequest"
-        description: request
-        required: true
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AiSpanEvents"
-          description: default response
-      summary: "Get a page of the events a bar of a chat's chart is made of, sorted\
-        \ and filtered"
-      tags:
-      - AI
   /ai/v1/listChats:
     post:
       operationId: listChats
@@ -852,22 +768,6 @@ paths:
           description: default response
       summary: "List the memory a chat can see, and the changes the agent has made\
         \ to memory in it"
-      tags:
-      - AI
-  /ai/v1/listSkills:
-    get:
-      operationId: listAiSkills
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/AiSkill"
-          description: default response
-      summary: "List the skills the user can read, as slash commands that run them\
-        \ by name"
       tags:
       - AI
   /ai/v1/listToolApprovals/{chatId}:
@@ -958,6 +858,21 @@ paths:
           description: default response
       summary: "Remove a decision the user made about a tool in a chat, so they are\
         \ asked again"
+      tags:
+      - AI
+  /ai/v1/resetAllUsersConfig:
+    post:
+      operationId: resetAllUsersAskStroomAiConfig
+      responses:
+        default:
+          content:
+            application/json:
+              schema:
+                type: integer
+                format: int32
+          description: default response
+      summary: "Reset every user's Ask Stroom AI settings (model, prompts, dock position\
+        \ and so on) to the configured defaults"
       tags:
       - AI
   /ai/v1/resetToolApprovals/{chatId}:
@@ -1325,47 +1240,6 @@ paths:
         \ a processor filter, after checking it can still be done"
       tags:
       - AI
-  /ai/v1/writeExtraction/{chatId}/{messageId}/{actionId}:
-    post:
-      operationId: writeAiExtraction
-      parameters:
-      - in: path
-        name: chatId
-        required: true
-        schema:
-          type: integer
-          format: int32
-      - in: path
-        name: messageId
-        required: true
-        schema:
-          type: integer
-          format: int32
-      - in: path
-        name: actionId
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AiWriteExtractionRequest"
-        description: "The name and folder the user chose, and the hash of what was\
-          \ prepared"
-        required: true
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AiWriteExtractionResult"
-          description: default response
-      summary: "Write the search extraction a create_extraction_pipeline button in\
-        \ the chat proposed (an XSLT and a pipeline), with the name and folder the\
-        \ user chose, as the button prepared it"
-      tags:
-      - AI
   /aiToolPolicy/v1:
     get:
       operationId: listAiToolPolicies
@@ -1398,28 +1272,6 @@ paths:
                 $ref: "#/components/schemas/AiToolPolicy"
           description: default response
       summary: Creates a tool policy
-      tags:
-      - AI Tool Policies
-  /aiToolPolicy/v1/effective:
-    post:
-      operationId: fetchEffectiveAiToolGrants
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UserRef"
-        description: userRef
-        required: true
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/AiToolEffectiveGrant"
-          description: default response
-      summary: Shows the tool access a user's or group's policies grant it together
       tags:
       - AI Tool Policies
   /aiToolPolicy/v1/tools:
@@ -3916,33 +3768,6 @@ paths:
                   $ref: "#/components/schemas/ElasticIndexField"
           description: default response
       summary: Read the fields of an Elasticsearch index doc from its index mapping
-      tags:
-      - Elastic Indices
-  /elasticIndex/v1/templates:
-    post:
-      description: "Resolves the doc's index name to the newest index or data stream\
-        \ it stands for, then reads the index template Elasticsearch would apply to\
-        \ it and each of that template's component templates, using the doc's cluster\
-        \ connection. Each part reports its own status (OK, NOT_FOUND, FORBIDDEN or\
-        \ ERROR), so a part that Elasticsearch refused does not fail the request.\
-        \ Requires READ on the doc."
-      operationId: fetchElasticIndexTemplates
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ElasticIndexTemplatesRequest"
-        description: request
-        required: true
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ElasticIndexTemplatesResponse"
-          description: default response
-      summary: Read the index template and component templates that apply to an Elasticsearch
-        index
       tags:
       - Elastic Indices
   /elasticIndex/v1/testIndex:
@@ -6783,27 +6608,6 @@ paths:
         \ and whether its tool policies enable them"
       tags:
       - OpenAI Model
-  /openAIModel/v1/listModelIds:
-    post:
-      operationId: listOpenAIModelIds
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ListModelIdsRequest"
-        description: request
-        required: true
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ListModelIdsResponse"
-          description: default response
-      summary: "List the IDs of the models the model's endpoint serves, to suggest\
-        \ for its model ID"
-      tags:
-      - OpenAI Model
   /openAIModel/v1/testMcpToolServer:
     post:
       operationId: testMcpToolServer
@@ -7422,56 +7226,6 @@ paths:
       summary: Update user preferences
       tags:
       - Preferences
-  /preferences/v1/default:
-    get:
-      operationId: fetchDefaultUserPreferences
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/UserPreferences"
-          description: default response
-      summary: Fetch the default user preferences.
-      tags:
-      - Preferences
-  /preferences/v1/resetSectionForAllUsers:
-    post:
-      operationId: resetUserPreferencesSectionForAllUsers
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UserPreferencesSectionRequest"
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                type: integer
-                format: int32
-          description: default response
-      summary: Resets one section of every user's preferences to the default
-      tags:
-      - Preferences
-  /preferences/v1/resetSectionToDefault:
-    post:
-      operationId: resetUserPreferencesSectionToDefault
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UserPreferencesSectionRequest"
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/UserPreferences"
-          description: default response
-      summary: Resets one section of the user's preferences to the default
-      tags:
-      - Preferences
   /preferences/v1/resetToDefaultUserPreferences:
     post:
       operationId: resetToDefaultUserPreferences
@@ -7501,24 +7255,6 @@ paths:
                 $ref: "#/components/schemas/UserPreferences"
           description: default response
       summary: Sets the default preferences for all users
-      tags:
-      - Preferences
-  /preferences/v1/setSectionAsDefault:
-    post:
-      operationId: setUserPreferencesSectionAsDefault
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UserPreferencesSectionRequest"
-      responses:
-        default:
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/UserPreferences"
-          description: default response
-      summary: Sets one section of the default preferences for all users
       tags:
       - Preferences
   /processor/v1/{id}:
@@ -11918,35 +11654,6 @@ components:
         totalRowCount:
           type: integer
           format: int32
-    AiChangeExtraction:
-      type: object
-      properties:
-        change:
-          type: string
-        componentId:
-          type: string
-        componentName:
-          type: string
-        contentHash:
-          type: string
-        currentXslt:
-          type: string
-        dashboard:
-          $ref: "#/components/schemas/DocRef"
-        dashboardChanges:
-          type: array
-          items:
-            type: string
-        pipeline:
-          $ref: "#/components/schemas/DocRef"
-        proposedXslt:
-          type: string
-        usedBy:
-          type: array
-          items:
-            type: string
-        xslt:
-          $ref: "#/components/schemas/DocRef"
     AiChat:
       type: object
       properties:
@@ -11976,7 +11683,6 @@ components:
           - WORKSPACE_FILE
           - DOCUMENT
           - TAB_SNAPSHOT
-          - KEPT_PAGES
         chatId:
           type: integer
           format: int32
@@ -12056,8 +11762,6 @@ components:
           - INTERIM_RESPONSE
           - QUEUED_STEER_MESSAGE
           - SEND_NOW_STEER_MESSAGE
-          - SKILLS_OFFERED
-          - SHOWN_TABLE
         tokenCount:
           type: integer
           format: int32
@@ -12150,8 +11854,6 @@ components:
           - APPROVAL_EXPIRED
           - NEEDS_INPUT
           - NEEDS_ANSWERS
-          - MODEL_TIMED_OUT
-          - ANSWER_FAILED
         unattended:
           type: boolean
     AiChatSearchHit:
@@ -12181,11 +11883,6 @@ components:
         chatId:
           type: integer
           format: int32
-        formMessageId:
-          type: integer
-          format: int32
-        idleCompaction:
-          type: boolean
         lastOpenedMs:
           type: integer
           format: int64
@@ -12228,11 +11925,6 @@ components:
           format: int32
         estimated:
           type: boolean
-        largestTools:
-          type: object
-          additionalProperties:
-            type: integer
-            format: int64
         parts:
           type: object
           additionalProperties:
@@ -12241,86 +11933,9 @@ components:
         shortenedParts:
           type: integer
           format: int32
-        storedToolResultTokens:
-          type: integer
-          format: int64
         usedTokens:
           type: integer
           format: int64
-    AiCreateExtraction:
-      type: object
-      properties:
-        base:
-          type: string
-        componentId:
-          type: string
-        componentName:
-          type: string
-        contentHash:
-          type: string
-        dashboard:
-          $ref: "#/components/schemas/DocRef"
-        dashboardChanges:
-          type: array
-          items:
-            type: string
-        fields:
-          type: array
-          items:
-            type: string
-        folder:
-          $ref: "#/components/schemas/ExplorerNode"
-        name:
-          type: string
-        pipelineDescription:
-          type: string
-        tablePipeline:
-          $ref: "#/components/schemas/DocRef"
-        xslt:
-          type: string
-        xsltDescription:
-          type: string
-    AiCreateVisualisation:
-      type: object
-      properties:
-        baseQuery:
-          type: string
-        componentName:
-          type: string
-        componentSettings:
-          type: string
-        description:
-          type: string
-        filterChanges:
-          type: string
-        folder:
-          $ref: "#/components/schemas/ExplorerNode"
-        functionName:
-          type: string
-        name:
-          type: string
-        placement:
-          type: string
-        replaceComponentId:
-          type: string
-        replaced:
-          $ref: "#/components/schemas/DocRef"
-        scriptRef:
-          $ref: "#/components/schemas/DocRef"
-        settings:
-          type: string
-        showArguments:
-          type: string
-        snapshotHash:
-          type: string
-        tableChanges:
-          type: string
-        tableId:
-          type: string
-        tableName:
-          type: string
-        target:
-          $ref: "#/components/schemas/DocRef"
     AiMcpPrompt:
       type: object
       properties:
@@ -12376,8 +11991,6 @@ components:
         version:
           type: integer
           format: int32
-        writtenByUser:
-          type: boolean
     AiMemoryListResponse:
       type: object
       properties:
@@ -12389,74 +12002,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AiMemory"
-    AiSkill:
-      type: object
-      properties:
-        command:
-          type: string
-        description:
-          type: string
-        folder:
-          type: string
-        name:
-          type: string
-        parameters:
-          type: array
-          items:
-            $ref: "#/components/schemas/AiMcpPromptArgument"
-    AiSpanEvent:
-      type: object
-      properties:
-        eventId:
-          type: string
-        streamId:
-          type: string
-        values:
-          type: object
-          additionalProperties:
-            type: string
-    AiSpanEventField:
-      type: object
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-    AiSpanEventFilter:
-      type: object
-      properties:
-        column:
-          type: string
-        contains:
-          type: string
-        selection:
-          $ref: "#/components/schemas/ColumnValueSelection"
-    AiSpanEvents:
-      type: object
-      properties:
-        columns:
-          type: array
-          items:
-            $ref: "#/components/schemas/AiSpanEventField"
-        events:
-          type: array
-          items:
-            $ref: "#/components/schemas/AiSpanEvent"
-        filtered:
-          type: integer
-          format: int32
-        message:
-          type: string
-        offset:
-          type: integer
-          format: int32
-        total:
-          type: integer
-          format: int32
-        zone:
-          type: string
-        zoneNote:
-          type: string
     AiSteppingContext:
       type: object
       properties:
@@ -12603,7 +12148,7 @@ components:
           type: boolean
         approveEverythingAllowed:
           type: boolean
-    AiToolCategoryGrant:
+    AiToolPolicy:
       type: object
       properties:
         access:
@@ -12611,40 +12156,19 @@ components:
           enum:
           - READ_ONLY
           - READ_WRITE
-        category:
-          type: string
-          enum:
-          - CORE
-          - SEARCH
-          - CONTENT
-          - INDEXING
-          - PROCESSING
-          - ADMINISTRATION
-    AiToolEffectiveGrant:
-      type: object
-      properties:
-        category:
-          type: string
-          enum:
-          - CORE
-          - SEARCH
-          - CONTENT
-          - INDEXING
-          - PROCESSING
-          - ADMINISTRATION
-        readOnlyBy:
-          type: array
-          items:
-            type: string
-        readWriteBy:
-          type: array
-          items:
-            type: string
-    AiToolPolicy:
-      type: object
-      properties:
         allUsers:
           type: boolean
+        categories:
+          type: array
+          items:
+            type: string
+            enum:
+            - CORE
+            - SEARCH
+            - CONTENT
+            - INDEXING
+            - PROCESSING
+            - ADMINISTRATION
         createTimeMs:
           type: integer
           format: int64
@@ -12654,10 +12178,6 @@ components:
           type: string
         enabled:
           type: boolean
-        grants:
-          type: array
-          items:
-            $ref: "#/components/schemas/AiToolCategoryGrant"
         id:
           type: integer
           format: int32
@@ -12698,63 +12218,20 @@ components:
     AiUserActionResult:
       type: object
       properties:
-        changeExtraction:
-          $ref: "#/components/schemas/AiChangeExtraction"
         createDashboardConfig:
           $ref: "#/components/schemas/DashboardConfig"
-        createDashboardFolder:
-          $ref: "#/components/schemas/ExplorerNode"
         createDashboardName:
           type: string
-        createDictionaryName:
-          type: string
-        createDictionaryWords:
-          type: string
-        createExtraction:
-          $ref: "#/components/schemas/AiCreateExtraction"
         createQueryName:
           type: string
         createQueryText:
           type: string
-        createVisualisation:
-          $ref: "#/components/schemas/AiCreateVisualisation"
-        createVisualisations:
-          type: array
-          items:
-            $ref: "#/components/schemas/AiCreateVisualisation"
         done:
           type: boolean
         message:
           type: string
         openDocument:
           $ref: "#/components/schemas/DocRef"
-    AiWriteExtractionRequest:
-      type: object
-      properties:
-        contentHash:
-          type: string
-        folder:
-          $ref: "#/components/schemas/DocRef"
-        name:
-          type: string
-        permissionInheritance:
-          type: string
-          enum:
-          - NONE
-          - SOURCE
-          - DESTINATION
-          - COMBINED
-    AiWriteExtractionResult:
-      type: object
-      properties:
-        done:
-          type: boolean
-        message:
-          type: string
-        pipeline:
-          $ref: "#/components/schemas/DocRef"
-        tableChanges:
-          type: string
     AnalyticDataShard:
       type: object
       properties:
@@ -13432,8 +12909,6 @@ components:
           $ref: "#/components/schemas/AskStroomAiConfig"
         context:
           $ref: "#/components/schemas/AskStroomAiContext"
-        localZoneId:
-          type: string
         message:
           type: string
         mode:
@@ -13449,8 +12924,6 @@ components:
       properties:
         message:
           type: string
-        stoppedBeforeSending:
-          type: boolean
         tabSnapshotNeeded:
           type: boolean
     AssignTasksRequest:
@@ -14020,9 +13493,6 @@ components:
       properties:
         available:
           type: boolean
-        count:
-          type: integer
-          format: int64
         matchingRule:
           type: string
         value:
@@ -15906,17 +15376,6 @@ components:
           value:
             type: number
             format: double
-    DownloadAiFilesRequest:
-      type: object
-      properties:
-        chatId:
-          type: integer
-          format: int32
-        fileIndex:
-          type: integer
-          format: int32
-        offerId:
-          type: string
     DownloadChatHistoryRequest:
       type: object
       properties:
@@ -16014,8 +15473,6 @@ components:
           $ref: "#/components/schemas/AiChat"
         config:
           $ref: "#/components/schemas/AskStroomAiConfig"
-        localZoneId:
-          type: string
         message:
           type: string
         messageId:
@@ -16055,30 +15512,11 @@ components:
           type: string
         ok:
           type: boolean
-    ElasticComponentTemplate:
-      type: object
-      properties:
-        body:
-          type: object
-          description: The component template as GET _component_template returns it
-        message:
-          type: string
-        name:
-          type: string
-        status:
-          type: string
-          enum:
-          - OK
-          - NOT_FOUND
-          - FORBIDDEN
-          - ERROR
     ElasticConnectionConfig:
       type: object
       properties:
         apiKeyName:
           type: string
-        compressRequests:
-          type: boolean
         connectionUrls:
           type: array
           items:
@@ -16316,47 +15754,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ElasticVirtualFieldGroup"
-    ElasticIndexTemplate:
-      type: object
-      properties:
-        body:
-          type: object
-          description: The template as GET _index_template returns it
-        message:
-          type: string
-        name:
-          type: string
-        overlapping:
-          type: array
-          items:
-            $ref: "#/components/schemas/ElasticOverlappingIndexTemplate"
-        status:
-          type: string
-          enum:
-          - OK
-          - NOT_FOUND
-          - FORBIDDEN
-          - ERROR
-    ElasticIndexTemplatesRequest:
-      type: object
-      properties:
-        indexDocRef:
-          $ref: "#/components/schemas/DocRef"
-    ElasticIndexTemplatesResponse:
-      type: object
-      properties:
-        componentTemplates:
-          type: array
-          items:
-            $ref: "#/components/schemas/ElasticComponentTemplate"
-        indexName:
-          type: string
-        indexTemplate:
-          $ref: "#/components/schemas/ElasticIndexTemplate"
-        resolveMessage:
-          type: string
-        resolvedName:
-          type: string
     ElasticIndexTestResponse:
       type: object
       properties:
@@ -16364,18 +15761,6 @@ components:
           type: string
         ok:
           type: boolean
-    ElasticOverlappingIndexTemplate:
-      type: object
-      properties:
-        index_patterns:
-          type: array
-          items:
-            type: string
-        name:
-          type: string
-        priority:
-          type: integer
-          format: int64
     ElasticVirtualFieldGroup:
       type: object
       properties:
@@ -18281,39 +17666,6 @@ components:
           type: string
         server:
           type: string
-    GetAiSpanEventValuesRequest:
-      type: object
-      properties:
-        column:
-          type: string
-        events:
-          $ref: "#/components/schemas/GetAiSpanEventsRequest"
-        nameFilter:
-          type: string
-        pageRequest:
-          $ref: "#/components/schemas/PageRequest"
-    GetAiSpanEventsRequest:
-      type: object
-      properties:
-        chatId:
-          type: integer
-          format: int32
-        filters:
-          type: array
-          items:
-            $ref: "#/components/schemas/AiSpanEventFilter"
-        id:
-          type: string
-        pageRequest:
-          $ref: "#/components/schemas/PageRequest"
-        sortColumn:
-          type: string
-        sortDescending:
-          type: boolean
-        table:
-          type: string
-        zone:
-          type: string
     GetAnalyticShardDataRequest:
       type: object
       properties:
@@ -19555,22 +18907,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/McpToolDescription"
-    ListModelIdsRequest:
-      type: object
-      properties:
-        apiKeyChanged:
-          type: boolean
-        model:
-          $ref: "#/components/schemas/OpenAIModelDoc"
-    ListModelIdsResponse:
-      type: object
-      properties:
-        message:
-          type: string
-        modelIds:
-          type: array
-          items:
-            type: string
     Location:
       type: object
       discriminator:
@@ -20314,9 +19650,6 @@ components:
         maxContextWindowTokens:
           type: integer
           format: int32
-        maxOutputTokens:
-          type: integer
-          format: int32
         maxToolDefinitions:
           type: integer
           format: int32
@@ -20348,8 +19681,6 @@ components:
     OpenAIModelTestResponse:
       type: object
       properties:
-        detail:
-          type: string
         message:
           type: string
         ok:
@@ -25907,18 +25238,6 @@ components:
           type: string
         timeZone:
           $ref: "#/components/schemas/UserTimeZone"
-    UserPreferencesSectionRequest:
-      type: object
-      properties:
-        section:
-          type: string
-          enum:
-          - THEME
-          - EDITOR
-          - DATE_AND_TIME
-          - STROOM_AI
-        userPreferences:
-          $ref: "#/components/schemas/UserPreferences"
     UserRef:
       type: object
       properties:
