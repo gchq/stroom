@@ -1632,7 +1632,8 @@ class TestBuildTranslationXsltTool {
 
         final String first = String.valueOf(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
                 "name", "S", "sample", LOGINS)).get("error"));
-        assertThat(first).contains("the user declined to give System/Name, System/Environment");
+        assertThat(first).contains("the user declined to give System/Name, System/Environment")
+                .contains("ask them in the chat, as a reply, not with ask_user", "event_source_choices");
         assertThat(EventSourceForms.firsts(world)).hasSize(1);
 
         // The agent tries again: refused, the form not shown.

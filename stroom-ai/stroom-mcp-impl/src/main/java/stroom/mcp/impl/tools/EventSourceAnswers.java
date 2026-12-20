@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.FormPlaceholders;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.ToolJson;
@@ -1182,8 +1183,9 @@ final class EventSourceAnswers {
     /// @return The save's refusal: one plain line.
     static String declinedRefusal(final List<String> elements) {
         return "Nothing was saved: the user declined to give " + String.join(", ", elements) + ", which the schema "
-               + "requires; not asked again until they say something new (their answer in the chat goes in "
-               + EventSourceForm.CHOICES_ARG + ").";
+               + "requires; not asked again until they say something new. To have them, ask them in the chat, as a "
+               + "reply, not with " + ToolName.ASK_USER.id() + ": once they answer, call again with their answer in "
+               + EventSourceForm.CHOICES_ARG + ", and this tool's own form is shown again with it chosen.";
     }
 
     /// @param build The build, or null.
