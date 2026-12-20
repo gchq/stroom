@@ -27,7 +27,7 @@ rules:
   - {message: 'Elasticsearch rejected .*Limit of total fields', class: blocking,
      reason: "The index has reached its total-fields limit, so documents adding fields are rejected: raise index.mapping.total_fields.limit in the index template, or drop the source fields that multiply (keys holding ids or dates)"}
   # Elasticsearch refusing the cluster connection's account (403), or an index it won't make: nothing is indexed, and
-  # every later run is refused alike until that changes (seen in testing: a wrong index name, then 403 after 403).
+  # every later run is refused alike until that changes (e.g. a wrong index name, then 403 after 403).
   - {message: '(security_exception|unauthorized).*(auto_create|create_index|auto_configure)', class: blocking,
      reason: "Elasticsearch refused to create the index (or data stream) for the cluster connection's account: nothing was indexed, and every run is refused the same way until that changes. Check the index name first: it is the Elastic Index doc's, which the agreed template's index_patterns match (a wrong name targets an index the account isn't granted; rename_index changes it everywhere). If it is right, the user has the cluster admin either create it (a data stream: PUT _data_stream/<name>, once the agreed index template is committed; an index: PUT <name>) or grant the account the index privilege auto_configure (or create_index) on its pattern. An account that can't create it needs the admin to create it again after any drop. Then reprocess_streams"}
   - {message: 'security_exception|is unauthorized for|status.{0,4}403|\b403\b.{0,20}forbidden', class: blocking,
@@ -38,10 +38,10 @@ rules:
      reason: "Elasticsearch rejected these documents, so their records are not indexed (the rest of the batch was)"}
   - {message: 'Bulk indexing request failed', class: blocking,
      reason: "Elasticsearch rejected documents in a bulk request, and its response could not be read in full (a large batch is cut short in the Error stream; this Stroom version reported a whole batch in one message). Process the stream again: Stroom now reports each rejected document with Elasticsearch's reason"}
-  # A Data Splitter's records lost (seen in testing: CSV lines of about 20,000 characters, and the agent, told the
+  # A Data Splitter's records lost (e.g. CSV lines of about 20,000 characters, and the agent, told the
   # DSParser had no buffer property, couldn't go on). Its errors name the converter's element, by id when
   # build_data_splitter wrote it.
-  # Only a record up to half the buffer is sure to fit (seen in testing: a 751,000-character record lost with
+  # Only a record up to half the buffer is sure to fit (e.g. a 751,000-character record lost with
   # bufferSize 1000000, which the agent then took for a quoting fault).
   - {message: 'exhausted the buffer', class: blocking, cause: true,
      reason: "A record is longer than half the Data Splitter's read buffer, so it is lost: Stroom refills the buffer once half of it is read, so only a record up to half of bufferSize is sure to fit. bufferSize is on the converter's <dataSplitter> element, 20,000 characters by default (not a property of the DSParser element). The error's location is the line the record starts on. measure_records stream_ids= (the streams these errors are of) gives the longest record of the whole streams and the size that holds it; build_data_splitter again with buffer_size= that size, save it over the converter (save_text_converter uuid=), then step and process those streams again"}
@@ -60,28 +60,28 @@ rules:
      reason: "The index has no such field, so the value is dropped: save the indexing XSLT from its plan (save_xslt index_plan=...), and create_indexing_pipeline adds the plan's fields to the index"}
   - {message: 'No effective stream', class: blocking,
      reason: "No reference data is in effect at the lookup time: the reference feed is not attached (update_pipeline (references=...)), or its stream's effective time is after the events (upload_sample effective_time), or the feed was looked up before its reference data was processed: Stroom keeps that empty answer for 10 minutes (its Reference Data - Effective Stream Cache), so step again once 10 minutes have passed since the first lookup, or ask an administrator to clear that cache (Caches screen)"}
-  # A byte the feed's character set can't decode (seen: Latin-1 and Windows-1252 bytes in a UTF-8 feed). Stroom
+  # A byte the feed's character set can't decode (e.g. Latin-1 and Windows-1252 bytes in a UTF-8 feed). Stroom
   # replaces it and reads on; the cause is the source's bytes, not the pipeline (inherited parser element).
   - {message: 'un-decodable byte', class: review,
      reason: "The source sends bytes that aren't in the feed's character set (its encoding; UTF-8 unless set): Stroom replaces each with the replacement character and reads on, so those characters are lost, but not by anything in the pipeline. fetch_events (stream_id) on the raw stream says which bytes they are and how they read. If the whole stream is in one other character set (Windows-1252, say: é, curly quotes), set the feed's encoding to it; if it mixes character sets, no one setting reads it all, and the source is to be fixed. Ask the user which"}
   # A JSON string longer than the JSON parser keeps (its stringTruncateLength, 10,000 characters by default): cut,
-  # with a warning from the inherited parser element, which was benign (found testing awkward values, 2026-11-18;
-  # seen in chat 181), so step_sample said clean and the events held the cut value. Since 2026-11-22 the user's
-  # choice is recorded for the build (draft_translation_mapping long_values=): cut makes it benign there.
+  # with a warning from the inherited parser element. Taken as benign everywhere, step_sample said clean while the
+  # events held the cut value, so the user's choice is recorded for the build (draft_translation_mapping
+  # long_values=): cut makes it benign there.
   - {message: 'String value truncated to length', class: review,
      reason: "Stroom's JSON parser cut a string value longer than its stringTruncateLength (10,000 characters by default), so the events hold only its first part, and a value held inside it (JSON, XML) may no longer parse. Keeping such values whole or cutting them is the user's choice. With none recorded for the pipeline's build, ask the user, and record it with draft_translation_mapping build=<the build> long_values=whole or long_values=cut (it records the choice; the mapping need not change): cut, stepping and processing take this Warning as benign for the build; whole, create_pipeline and update_pipeline raise the JSON parser's stringTruncateLength above the longest value. Where the user chose whole and this still shows, the parser's limit is below this value: update_pipeline set_properties [{element: <the template's JSON parser>, name: stringTruncateLength, value: <a size>}]. Then step and process the streams again"}
-  # A required element left out, reported at the element after it (not in the Python server; seen: "starting with
-  # element '{Data}'. One of '{Command}' is expected" read as Data put in the wrong place, two rounds of stepping
-  # before Command was given a default).
+  # A required element left out, reported at the element after it (not in the Python server; e.g. "starting with
+  # element '{Data}'. One of '{Command}' is expected" misread as Data put in the wrong place, costing two rounds of
+  # stepping before Command was given a default).
   - {element: '*schema*', severity: [ERROR], message: 'Invalid content was found starting with element .*One of .* is expected', class: blocking,
      reason: "Output fails schema validation: an element the schema requires here (one of those it names as expected) was left out, so the schema reports the element written after it, which is in its place. In a mapping its entry's input was empty in these records: give the entry a default (or any_of with a field that is filled), rather than moving the element named"}
   - {element: '*schema*', severity: [ERROR], class: blocking, reason: 'Output fails schema validation'}
   # A translation's Events checked by the step tools where no schema filter follows the translation
-  # (UnvalidatedOutput): processing writes them as they are, invalid (2026-11-25).
+  # (UnvalidatedOutput): processing writes them as they are, invalid.
   - {message: 'no schema filter after the translation checks its Events', class: blocking,
      reason: "The translation's Events fail the event-logging schema (or the environment's fork of it), and no schema filter in the pipeline checks them, so processing writes them as they are, invalid. Fix the translation so its Events are valid, then step again"}
   # The Events as the pipeline writes them, after an XSLT that follows the translation (a template's decoration step),
-  # checked by the step tools (FinalEvents): one that drops or breaks them blocks, inherited or not (2026-12-02).
+  # checked by the step tools (FinalEvents): one that drops or breaks them blocks, inherited or not.
   - {message: 'drops or breaks the Events the translation wrote', class: blocking,
      reason: "An XSLT after the translation drops or breaks the Events the translation wrote, so processing writes them that way. The message names the XSLT and whose it is: one inherited from the template (its decoration step) is the template's, the user's to fix, not the translation's"}
   # An XSLT's records:2, reference-data:2 or kafka-records:1 output checked by the step tools where no schema filter
@@ -91,7 +91,7 @@ rules:
      reason: "Output fails the schema of its namespace, and nothing in the pipeline checks it: the element that reads it (IndexingFilter, ReferenceDataFilter or StandardKafkaProducer) takes only what fits the schema and drops the rest without an error, so this is lost in processing. Fix the XSLT so its output is valid (for an indexing XSLT, save it again from its plan; for reference data, build_reference_xslt), then step again"}
   - {own: true, severity: [ERROR], class: blocking, reason: "Error in this pipeline's own element"}
   - {own: false, severity: [ERROR], class: review, reason: 'Error in an inherited element; check whether our output causes it'}
-  # Records no rule matched with every value the rules test empty: often pieces of a record (seen in testing: CSV
+  # Records no rule matched with every value the rules test empty: often pieces of a record (e.g. CSV
   # values holding line breaks split each such record into pieces, logged as "(x-action=)", which the agent nearly
   # added a rule for; the first piece was translated with fields missing, with no error).
   - {message: 'No event mapping matched record \d* ?\([^=|()]+=( \| [^=|()]+=)*\)\s*$', class: review,
@@ -109,9 +109,9 @@ rules:
   # seen in the e2e suite, triaged as "info from an inherited element", which it isn't.
   - {message: 'Caught by rule ', class: benign,
      reason: "A kind of record a catch-all rule took (a rule with no conditions, or fewer than one before it), logged once a stream a kind and translated as that rule says. review_coverage on the events pipeline groups these, feed-wide, into the shapes the catalogue lacks; event types of their own are proposed through catalogue_event_types and confirmed by the user"}
-  # An aggregated feed's source type group (its pipeline's XSLT, generated before 2026-11-15): the records of other
+  # An aggregated feed's source type group (its pipeline's XSLT, generated by earlier versions): the records of other
   # source types passed over and counted, once a document (XsltGenerator.PASSED_OVER), as the user chose. Group XSLTs
-  # generated since log nothing of them; the rule stays for those generated before.
+  # generated now log nothing of them; the rule stays for those generated by earlier versions.
   - {message: 'Passed over \d+ record\(s\) not of this group''s source types', class: benign,
      reason: "Records of source types this pipeline's source type group doesn't translate (other groups', parked, dropped or new), passed over as the user chose and counted: not a fault"}
   # A whole translation of a feed whose survey confirmed a source type field: a value the survey didn't see, logged

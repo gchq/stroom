@@ -50,11 +50,11 @@ if (!window.visualisations) {
     // A scatter plot with more points than this is drawn in ECharts' large mode, a batch at a time.
     var LARGE_THRESHOLD = 2000;
     // A selected item's border, and the solid line drawn either side of a selected link: each side a quarter as
-    // thick as the item's border, so together half as thick as it (asked for by the user).
+    // thick as the item's border, so together half as thick as it.
     var SELECTED_BORDER = 3;
     var LINK_OUTLINE = SELECTED_BORDER / 4;
     // How much of the selection colour tints a selected Sankey band: enough to see, little enough for a label over
-    // the band to read (seen in testing: filled solid under the see-through band, a label on it couldn't be seen).
+    // the band to read (e.g. filled solid under the see-through band, a label on it couldn't be seen).
     var BAND_TINT = 0.25;
     var PROGRESSIVE_CHUNK = 5000;
 
@@ -452,7 +452,8 @@ if (!window.visualisations) {
             var copy = {};
             Object.keys(value).forEach(function (key) {
                 if (FORBIDDEN_OPTION_KEYS[key]) {
-                    // Seen in testing: a legend made to scroll (as it already does), taken to be one that can't.
+                    // Says why for legend.type: a legend made to scroll (as it already does) is otherwise taken to be
+                    // one that can't.
                     warnings.push("Ignored option '" + path + key + "'" + (path + key === "legend.type"
                         ? ": the legend already scrolls, a page at a time, when its entries don't fit" : ""));
                 } else {
@@ -2385,13 +2386,13 @@ if (!window.visualisations) {
 
         // Each node its own colour, or coloured by its group (one colour if there are none).
         // Each node its own colour (nodeColours node), or by its group: without a sourceGroup or targetGroup
-        // column there are no groups, so each node its own then too. Seen in testing: a network without groups
-        // was drawn in one colour, its links (in their source's colour) too.
+        // column there are no groups, so each node its own then too, or else a network without groups
+        // is drawn in one colour, its links (in their source's colour) too.
         // By cluster (nodeColours cluster), each its own colour and named in the legend.
         var colourEachNode = !byCluster && (String(textSetting(settings, "nodeColours") || "group").toLowerCase()
             === "node" || !(fields.has("sourceGroup") || fields.has("targetGroup")));
         // Max Categories: the most groups (or clusters) each given its own colour and legend entry; the rest are
-        // combined, grey (asked for by the user: a legend of a group per department ran to dozens).
+        // combined, grey (a legend of a group per department would otherwise run to dozens).
         var maxCategories = intSetting(settings, "maxCategories", MAX_NAMED_CLUSTERS, 1, 100);
         var keptGroups = null;
         if (!byCluster && !colourEachNode) {
@@ -2570,7 +2571,7 @@ if (!window.visualisations) {
                 edgeSymbolSize: 6,
                 emphasis: {focus: "adjacency", lineStyle: {width: 4}},
                 // ECharts' own legend hover highlighted the node whose index is the category's, and its neighbours,
-                // whichever item was hovered (seen in testing); the chart class fades all but the group instead.
+                // whichever item was hovered; the chart class fades all but the group instead.
                 legendHoverLink: false,
                 lineStyle: {color: "source", opacity: 0.5, curveness: directed ? 0.1 : 0},
                 label: merge({color: style.text, position: "right"}, shortened(150)),
@@ -2618,14 +2619,14 @@ if (!window.visualisations) {
     // with the same nodes: enough to finish the layout within a second or two, while moving its nodes by a pixel or
     // so. A settled layout keeps it, as ECharts starts a layout again at most of the friction it has when a node is
     // dragged: with the friction it was first laid out with, a drag set the whole network moving hard, until a resize
-    // gave it this (seen in testing).
+    // gave it this.
     var STILL_FRICTION = 0.02;
     // The most a layout moves when it starts again from where its nodes are: resumed, or the network drawn again.
     var GENTLE_FRICTION = 0.1;
 
     // The friction a network's layout starts with, a quarter of ECharts' own (0.6), from nodes on a circle: it
     // unfolds smoothly, as it moves after a resize, rather than throwing nodes from random places about as it first
-    // draws (seen in testing).
+    // draws.
     var CALM_FRICTION = 0.15;
     // The longest a network's new layout runs before the chart first shows (see warmUp): a small network shows
     // settled, a large one all but settled, and the page never waits longer than this.
@@ -3494,8 +3495,8 @@ if (!window.visualisations) {
 
     // A timeline's bars from the rows: those whose start and end are dates, the end not before the start, with a
     // label (the rest left out and counted in the report); a row with a start and no end at all (an empty end: a
-    // session still open, say) drawn to the end of the data's time, marked open (decided by the user 2026-11-27,
-    // where it was left out); their lanes in order of their first start (or their
+    // session still open, say) drawn to the end of the data's time, marked open (rather than
+    // left out); their lanes in order of their first start (or their
     // own order, for lanes of dates or numbers); each lane's bars packed into rows (timelinePack). A bar's colour
     // is its colour column's value, or its label's: the colours with the most time (Max Categories) each have their
     // own, the rest are combined as Other groups. Each bar is drawn from x0 to x1: its start and end; or, with Time
@@ -5108,8 +5109,8 @@ if (!window.visualisations) {
         var sizeTimer = null;
         var sizeChecks = 0;
 
-        // Whether the chart's element has a size. Seen in testing: a widget moved between full screen and its place
-        // on the dashboard is briefly 0 by 0, and a network graph laid out then failed inside ECharts (its view's
+        // Whether the chart's element has a size. A widget moved between full screen and its place
+        // on the dashboard is briefly 0 by 0, and a network graph laid out then fails inside ECharts (its view's
         // transform can't be inverted: "Cannot read properties of null (reading '0')"). Nothing is drawn or resized
         // at no size.
         function hasSize() {
@@ -5118,10 +5119,10 @@ if (!window.visualisations) {
 
         // Does what was asked (a whole render outranks a resize) once the chart has a size: on the next resize
         // Stroom calls, or checked every 100ms for up to 10s, as a resize may not follow.
-        // The chart follows its element's own size, whenever it changes. Seen in testing: Stroom calls resize as a
-        // widget goes to full screen and back, but before the widget's new size is laid out, so the chart stayed a
+        // The chart follows its element's own size, whenever it changes. Stroom calls resize as a
+        // widget goes to full screen and back, but before the widget's new size is laid out, so the chart would stay a
         // size behind: drawn at the old size in a corner of full screen, and at full screen's size back in the
-        // widget, most of a network out of view until the query ran again.
+        // widget, most of a network out of view until the query runs again.
         var sizeFrame = null;
         var sizeObserver = typeof window.ResizeObserver === "function"
             ? new window.ResizeObserver(function () {
@@ -5575,7 +5576,7 @@ if (!window.visualisations) {
 
         // Fades an item ECharts drew (a node's or a link's group: its shapes and labels) to a tenth of its opacity, as
         // ECharts' own focus does, or back. Its opacity is set directly, as ECharts gives these no blur state to put
-        // them in (seen in testing: "State blur not exists").
+        // them in (setting one fails with "State blur not exists").
         function fade(el, on) {
             if (!el) {
                 return;
@@ -5608,7 +5609,7 @@ if (!window.visualisations) {
         }
 
         // The shape ECharts drew for a selected link, or null (another chart, or not drawn): a network graph's line,
-        // or a Sankey diagram's band (asked for by the user: outlined as a network's link is).
+        // or a Sankey diagram's band (outlined as a network's link is).
         function linkLine(item) {
             try {
                 var series = chart.getModel().getSeriesByIndex(item.seriesIndex);
@@ -5873,7 +5874,7 @@ if (!window.visualisations) {
                 var names = Object.keys(shown);
                 var showOnly = String(textSetting(lastArgs ? lastArgs.settings || {} : {}, "legendClick")
                     || "show only").toLowerCase() !== "hide";
-                // Legend Click show only (asked for by the user): with every item shown, a click shows only the one
+                // Legend Click show only: with every item shown, a click shows only the one
                 // clicked (ECharts has just hidden it); each item clicked after is added; hiding the last one shown
                 // shows them all again. Toolbar's Show All shows them all too.
                 if (showOnly && params && params.name !== undefined) {
@@ -5903,7 +5904,7 @@ if (!window.visualisations) {
                     return shown[name] === false;
                 });
                 hiddenSeries = hiddenNames.length > 0;
-                // The items shown filter the dashboard as a click does (asked for by the user): what each stands for,
+                // The items shown filter the dashboard as a click does: what each stands for,
                 // while some are hidden; none once all are shown again.
                 legendSelections = [];
                 if (hiddenSeries && built && built.legendSelect) {
@@ -5977,8 +5978,8 @@ if (!window.visualisations) {
                 report = built.report;
                 var friction = placeNodes(built.option, places);
                 var instance = ensureChart(prefs.theme);
-                // Drawn at the element's size now: ECharts keeps the size it last had until told (seen in testing: a
-                // network redrawn after leaving full screen was drawn at the full screen's size, its nodes out of
+                // Drawn at the element's size now: ECharts keeps the size it last had until told (otherwise a
+                // network redrawn after leaving full screen is drawn at the full screen's size, its nodes out of
                 // view).
                 if (instance.getWidth() !== chartElement.clientWidth
                     || instance.getHeight() !== chartElement.clientHeight) {

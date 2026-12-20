@@ -52,11 +52,11 @@ if (!window.visualisations) {
     var STROOM_BUTTON_SPACE = 16;
 
     // A selected item's border, and the solid line drawn either side of a selected link: each side a quarter as
-    // thick as the item's border, so together half as thick as it (asked for by the user).
+    // thick as the item's border, so together half as thick as it.
     var SELECTED_BORDER = 3;
     var LINK_OUTLINE = SELECTED_BORDER / 4;
     // How much of the selection colour tints a selected Sankey band: enough to see, little enough for a label over
-    // the band to read (seen in testing: drawn solid under the see-through band, a label on it couldn't be seen).
+    // the band to read (e.g. drawn solid under the see-through band, a label on it couldn't be seen).
     var BAND_TINT = 0.25;
 
     var DEFAULT_TIME_PATTERN = "YYYY-MM-DD[T]HH:mm:ss.SSS[Z]";
@@ -5321,8 +5321,8 @@ if (!window.visualisations) {
 
     // A timeline's bars from the rows: those whose start and end are dates, the end not before the start, with a
     // label (the rest left out and counted in the report); a row with a start and no end at all (an empty end: a
-    // session still open, say) drawn to the end of the data's time, marked open (decided by the user 2026-11-27,
-    // where it was left out); their lanes in order of their first start (or their
+    // session still open, say) drawn to the end of the data's time, marked open (rather than
+    // left out); their lanes in order of their first start (or their
     // own order, for lanes of dates or numbers); each lane's bars packed into rows (timelinePack). A bar's colour
     // is its colour column's value, or its label's: the colours with the most time (Max Categories) each have their
     // own, the rest are combined as Other groups. Each bar is drawn from x0 to x1: its start and end; or, with Time
@@ -6818,7 +6818,7 @@ if (!window.visualisations) {
             render();
         };
 
-        // A legend item clicked. Legend Click show only (asked for by the user): with every item shown, a click
+        // A legend item clicked. Legend Click show only: with every item shown, a click
         // shows only the one clicked; each item clicked after is added; hiding the last one shown shows them all
         // again. Hide: a click hides the item, as before. The items shown filter the dashboard as a click does.
         state.toggleSeries = function (name) {
