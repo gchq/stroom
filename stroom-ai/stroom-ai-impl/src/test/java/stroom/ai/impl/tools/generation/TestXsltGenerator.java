@@ -275,6 +275,31 @@ class TestXsltGenerator extends XsltRuns {
     }
 
     @Test
+    void everyTransformIsReadBackFromTheXsltWithTheMappingLost() {
+        // Found by the constants audit of 2026-12-20: the reader knew a list of transforms of its own, short of
+        // those an entry may be given (FieldMapping.TRANSFORMS).
+        final List<String> lost = new ArrayList<>();
+        for (final String transform : FieldMapping.TRANSFORMS) {
+            if (FieldMapping.NO_TRANSFORM.equals(transform)) {
+                continue;
+            }
+            final List<Object> rules = List.of(rule("other", List.of(), json("""
+                    [{"path": "EventDetail/TypeId", "field": "action"},
+                     {"path": "EventDetail/Unknown/Data", "data_name": "x", "field": "action", "transform": "%s"}]"""
+                    .formatted(transform))));
+            final XsltGenerator.Generated result = generate(mapping(with("events", rules)));
+            assertThat(result.ok()).as(transform + ": " + result.problems()).isTrue();
+            final String rebuilt = ToolJson.dumps(XsltReader.rebuild(result.xslt(), null, null).mapping()
+                    .toJson(DumpMode.ALL)).replaceAll("\\s+", "");
+            if (!rebuilt.contains("\"transform\":\"" + transform + "\"")) {
+                lost.add(transform);
+            }
+        }
+
+        assertThat(lost).isEmpty();
+    }
+
+    @Test
     void jsonKeysAndXmlPathsAddressTheRecord() {
         final List<Map<String, Object>> common = plus(BASE.subList(0, 4), json("""
                 {"path": "EventSource/User/Id", "field": "user.name"}"""), json("""

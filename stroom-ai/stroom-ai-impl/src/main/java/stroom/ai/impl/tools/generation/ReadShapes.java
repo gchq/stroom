@@ -38,7 +38,9 @@ public final class ReadShapes {
     public static final Map<String, XPathNode> SHAPES = shapes();
     /// A lookup below the value it finds, one to four steps down (lookupText writes each step `*:name`).
     public static final List<XPathNode> LOOKUP_BELOW = lookupsBelow();
-    /// Each transform's shape, by transform, in the order they are tried.
+    /// Each transform's shape as [XPathText#transformExpression] writes it, by transform, in the order the reader
+    /// ([ReadIdioms]) tries them: every one of [FieldMapping#TRANSFORMS] but [FieldMapping#NO_TRANSFORM], which
+    /// writes none.
     public static final Map<String, XPathNode> TRANSFORMS = transforms();
     /// An input field, one to six levels deep (fieldText): its names, joined as the mapping writes them; by kind.
     public static final Map<String, List<XPathNode>> FIELDS = Map.of("data_splitter", fields("data_splitter", "/"),
@@ -157,9 +159,12 @@ public final class ReadShapes {
 
     private static Map<String, XPathNode> transforms() {
         final Map<String, XPathNode> out = new LinkedHashMap<>();
-        for (final String transform : List.of("lower", "upper", "trim", "strip_domain", "domain", "digits",
-                "clean", FieldMapping.UNWRAP_JSON)) {
-            out.put(transform, shape(XPathText.transformExpression(transform, expr(1) + "[1]")));
+        // Every transform an entry may be given, as the generator writes it (found by the constants audit of
+        // 2026-12-20: a list of its own here lacked five, lost when an XSLT was read back without its mapping).
+        for (final String transform : FieldMapping.TRANSFORMS) {
+            if (!FieldMapping.NO_TRANSFORM.equals(transform)) {
+                out.put(transform, shape(XPathText.transformExpression(transform, expr(1) + "[1]")));
+            }
         }
         return Collections.unmodifiableMap(out);
     }
