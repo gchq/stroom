@@ -132,6 +132,7 @@ import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.impl.QueryService;
 import stroom.search.elastic.shared.ElasticIndexDoc;
+import stroom.search.elastic.shared.ElasticNativeTypes;
 import stroom.security.shared.DocumentPermission;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.json.JsonUtil;
@@ -372,9 +373,6 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                   + "smoothed over.";
     private static final List<String> ROLE_NAMES = List.of(Role.FOCUS.argName(), Role.OPEN.argName(),
             Role.CLOSE.argName(), Role.IDLE_START.argName(), Role.IDLE_END.argName());
-    private static final Set<String> KEYWORD_TYPES = Set.of("keyword", "constant_keyword", "wildcard");
-    // The mapping types of analysed text.
-    private static final Set<String> ANALYSED_TYPES = Set.of("text", "match_only_text");
     // The mapping types holding other fields.
     private static final Set<String> CONTAINER_TYPES = Set.of("nested", "object");
 
@@ -2081,10 +2079,20 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         return mapping.entrySet().stream()
                 .filter(entry -> entry.getValue().multiFieldParent() == null && !entry.getValue().nested()
-                                 && (KEYWORD_TYPES.contains(entry.getValue().nativeType())
-                                     || ANALYSED_TYPES.contains(entry.getValue().nativeType())))
+                                 && (keyword(entry.getValue().nativeType())
+                                     || analysed(entry.getValue().nativeType())))
                 .map(Map.Entry::getKey)
                 .toList();
+    }
+
+    // Whether a field of this Elasticsearch type is a keyword, as ElasticNativeTypes reads it (a version too).
+    private static boolean keyword(final String nativeType) {
+        return ElasticNativeTypes.fieldTypeOf(nativeType) == FieldType.KEYWORD;
+    }
+
+    // Whether a field of this Elasticsearch type is analysed text, as ElasticNativeTypes reads it.
+    private static boolean analysed(final String nativeType) {
+        return ElasticNativeTypes.fieldTypeOf(nativeType) == FieldType.TEXT;
     }
 
     // One thing's field found by TimelineFields, the call's first; one found by a guess adds its ## Fields line to
@@ -2194,7 +2202,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             final List<String> choices = new ArrayList<>(NullSafe.list(automatic.hints().get(
                     InstructionRules.USER_FIELD)));
             automatic.mapping().values().stream()
-                    .filter(field -> KEYWORD_TYPES.contains(field.nativeType()))
+                    .filter(field -> keyword(field.nativeType()))
                     .map(ElasticEql.Field::name)
                     .sorted()
                     .filter(name -> !choices.contains(name))
@@ -2327,7 +2335,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                          final SourceFilters filters) {
         final String userField = automatic.user().field();
         final List<String> fields = new ArrayList<>(automatic.mapping().values().stream()
-                .filter(field -> KEYWORD_TYPES.contains(field.nativeType()))
+                .filter(field -> keyword(field.nativeType()))
                 .map(ElasticEql.Field::name)
                 .filter(name -> !name.equals(userField))
                 .sorted()
@@ -3196,7 +3204,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     private List<String> keywordFields(final DocRef doc) {
         try {
             return target(doc, doc.getName()).fields().values().stream()
-                    .filter(field -> KEYWORD_TYPES.contains(field.nativeType()))
+                    .filter(field -> keyword(field.nativeType()))
                     .map(ElasticEql.Field::name)
                     .filter(name -> !EqlSequenceResults.STREAM_ID.equals(name)
                                     && !EqlSequenceResults.EVENT_ID.equals(name))

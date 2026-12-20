@@ -61,6 +61,14 @@ public class ElasticNativeTypes {
         NATIVE_TYPE_MAP.put("nested", FieldType.NESTED);
     }
 
+    /// @param nativeType An Elasticsearch mapping type, e.g. `keyword`, or null.
+    /// @return The Stroom field type it is read as, or null when Stroom doesn't support it (or it is null).
+    public static FieldType fieldTypeOf(final String nativeType) {
+        return nativeType == null
+                ? null
+                : NATIVE_TYPE_MAP.get(nativeType);
+    }
+
     /**
      * Given a native Elasticsearch data type, return an equivalent Stroom field type
      */

@@ -150,7 +150,8 @@ class TestMisleadingSearches {
         // Refused with only the advice to use EQUALS '*', the agent would send IS_NOT_NULL again and again; told
         // EQUALS '*' was any value, it would see that passes on empty strings (exists), and drop checks of fields
         // that were populated.
-        for (final String type : List.of("keyword", "text", "wildcard", "match_only_text", "KEYWORD", "TEXT")) {
+        for (final String type : List.of("keyword", "constant_keyword", "version", "text", "wildcard",
+                "match_only_text", "KEYWORD", "TEXT")) {
             assertThat(MisleadingSearches.elasticsearchNullAs(Condition.IS_NOT_NULL, type))
                     .contains(new NullSearch(Condition.MATCHES_REGEX, ".+", "a non-empty value"));
         }

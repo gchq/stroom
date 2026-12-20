@@ -30,6 +30,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestJoinKeys {
 
     @Test
+    void eachElasticsearchTypeComparesAsElasticsearchSortsIt() {
+        for (final String type : List.of("keyword", "constant_keyword", "wildcard")) {
+            assertThat(JoinKeys.kind(type)).as(type).isEqualTo(Kind.TEXT);
+        }
+        for (final String type : List.of("long", "integer", "short", "byte", "unsigned_long", "double", "float",
+                "half_float", "scaled_float", "date", "date_nanos")) {
+            assertThat(JoinKeys.kind(type)).as(type).isEqualTo(Kind.NUMBER);
+        }
+        assertThat(JoinKeys.kind("ip")).isEqualTo(Kind.IP);
+        assertThat(JoinKeys.kind(null)).isEqualTo(Kind.TEXT);
+        // A version is a keyword, but Elasticsearch sorts versions by precedence (1.10 after 1.9), not as text.
+        for (final String type : List.of("version", "text", "match_only_text", "boolean", "geo_point", "nested")) {
+            assertThat(JoinKeys.kind(type)).as(type).isNull();
+        }
+    }
+
+    @Test
     void textIsInCodePointOrderAsElasticsearchSortsKeywords() {
         // U+1F600 (past U+FFFF) sorts after U+FFFD by code point (and UTF-8 bytes), though not by Java's UTF-16.
         final String emoji = new String(Character.toChars(0x1F600));

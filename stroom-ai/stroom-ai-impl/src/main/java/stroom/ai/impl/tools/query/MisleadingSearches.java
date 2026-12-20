@@ -22,8 +22,10 @@ import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.search.elastic.shared.ElasticIndexDoc;
+import stroom.search.elastic.shared.ElasticNativeTypes;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
@@ -62,10 +64,6 @@ public final class MisleadingSearches {
     static final Set<Condition> RANGES = EnumSet.of(Condition.BETWEEN, Condition.GREATER_THAN,
             Condition.GREATER_THAN_OR_EQUAL_TO, Condition.LESS_THAN, Condition.LESS_THAN_OR_EQUAL_TO);
     private static final Set<String> IP_TYPES = Set.of("ip", "ipv4_address");
-    // The types of field that hold strings, which may be empty: Elasticsearch's own (as an Elastic Index doc's
-    // native type) and Stroom's (TEXT, KEYWORD).
-    private static final Set<String> STRING_TYPES = Set.of("keyword", "constant_keyword", "wildcard", "text",
-            "match_only_text");
 
     private MisleadingSearches() {
         // Static only.
@@ -236,11 +234,11 @@ public final class MisleadingSearches {
             if (kind == null) {
                 return Optional.of(new NullSearch(Condition.EQUALS, "*", EQUALS_ANY));
             }
-            return Optional.of(STRING_TYPES.contains(kind)
+            return Optional.of(holdsStrings(kind)
                     ? new NullSearch(Condition.MATCHES_REGEX, NON_EMPTY, "a non-empty value")
                     : new NullSearch(Condition.EQUALS, "*", "any value"));
         } else if (condition == Condition.IS_NULL) {
-            return Optional.of(new NullSearch(Condition.NOT_EQUALS, "*", kind == null || STRING_TYPES.contains(kind)
+            return Optional.of(new NullSearch(Condition.NOT_EQUALS, "*", kind == null || holdsStrings(kind)
                     ? "no value; an empty string counts as a value"
                     : "no value"));
         }
@@ -336,6 +334,13 @@ public final class MisleadingSearches {
             end--;
         }
         return value.substring(start, end);
+    }
+
+    // Whether a field of this type holds strings, which may be empty: an Elasticsearch type read as text or a
+    // keyword (ElasticNativeTypes, which counts a version as a keyword), or Stroom's own TEXT or KEYWORD.
+    private static boolean holdsStrings(final String type) {
+        final FieldType fieldType = ElasticNativeTypes.fieldTypeOf(type);
+        return fieldType == FieldType.TEXT || fieldType == FieldType.KEYWORD;
     }
 
 

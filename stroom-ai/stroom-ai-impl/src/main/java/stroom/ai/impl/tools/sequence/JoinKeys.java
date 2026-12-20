@@ -16,12 +16,13 @@
 
 package stroom.ai.impl.tools.sequence;
 
+import stroom.query.api.datasource.FieldType;
+import stroom.search.elastic.shared.ElasticNativeTypes;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /// How the streaming join compares join keys: in the order Elasticsearch sorts them, so two sides read in key order
@@ -31,10 +32,9 @@ import java.util.regex.Pattern;
 /// (an IPv4 address as its IPv6-mapped form, so before IPv6 addresses outside that range).
 public final class JoinKeys {
 
-    private static final Set<String> TEXT_TYPES = Set.of("keyword", "constant_keyword", "wildcard");
-    private static final Set<String> NUMBER_TYPES = Set.of("long", "integer", "short", "byte", "unsigned_long",
-            "double", "float", "half_float", "scaled_float", "date", "date_nanos");
-    private static final String IP_TYPE = "ip";
+    // Elasticsearch's version type: a keyword (ElasticNativeTypes), but sorted by version precedence (1.10 after
+    // 1.9), not in the code point order a text key is compared in, so never a join key.
+    private static final String VERSION_TYPE = "version";
     private static final Pattern IPV4 = Pattern.compile("\\d{1,3}(?:\\.\\d{1,3}){3}");
     private static final Pattern IPV6_CHARS = Pattern.compile("[0-9A-Fa-f:.]+");
 
@@ -43,16 +43,24 @@ public final class JoinKeys {
     }
 
     /// @param nativeType A field's Elasticsearch type, or null if not known (then text).
-    /// @return How its values compare, or null if it can't be a join key (e.g. text, boolean, geo).
+    /// @return How its values compare, by the Stroom field type Elasticsearch's type is read as
+    /// ([ElasticNativeTypes#fieldTypeOf]), or null if it can't be a join key (e.g. text, boolean, geo, version).
     public static Kind kind(final String nativeType) {
-        if (nativeType == null || TEXT_TYPES.contains(nativeType)) {
+        if (nativeType == null) {
             return Kind.TEXT;
-        } else if (NUMBER_TYPES.contains(nativeType)) {
-            return Kind.NUMBER;
-        } else if (IP_TYPE.equals(nativeType)) {
-            return Kind.IP;
+        } else if (VERSION_TYPE.equals(nativeType)) {
+            return null;
         }
-        return null;
+        final FieldType fieldType = ElasticNativeTypes.fieldTypeOf(nativeType);
+        if (fieldType == null) {
+            return null;
+        }
+        return switch (fieldType) {
+            case KEYWORD -> Kind.TEXT;
+            case INTEGER, LONG, FLOAT, DOUBLE, DATE -> Kind.NUMBER;
+            case IPV4_ADDRESS -> Kind.IP;
+            default -> null;
+        };
     }
 
     /// @param kinds How each join field's values compare.
