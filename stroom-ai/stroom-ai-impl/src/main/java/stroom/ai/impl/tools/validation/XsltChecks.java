@@ -53,19 +53,21 @@ public final class XsltChecks {
     /// What is said of XML that came HTML-escaped.
     public static final String ESCAPED = "It came HTML-escaped (&lt; for <) and was read unescaped: send XML as it "
                                          + "is, not escaped.";
-    /// Stroom's XSLT extension functions (namespace 'stroom'), as its function library registers them. Anything
-    /// else fails to compile when the pipeline runs, so an unknown name is refused with the nearest real one.
+    /// Stroom's XSLT extension functions (namespace 'stroom'), by local name: anything else fails to compile when the
+    /// pipeline runs, so [#functionProblems] refuses an unknown name with the nearest real one. A mirror of the
+    /// functions bound by the XSLT function modules Stroom's app installs (`AiXsltFunctionModule`,
+    /// `CommonXsltFunctionModule`, `DataStoreXsltFunctionModule` and `EmailXsltFunctionModule`), kept in step by
+    /// `TestXsltChecks.theStroomFunctionsAreThoseStroomRegisters`.
     public static final Set<String> STROOM_FUNCTIONS = Set.of(
-            "add-meta", "ask-ai", "bitmap-lookup", "cidr-to-numeric-ip", "cidr-to-numeric-ip-range",
-            "classification", "col-from", "col-to", "cosine-similarity", "current-time", "current-unixTime",
-            "current-user", "dec-to-bin", "dec-to-hex", "dec-to-oct", "decode-url", "dictionary", "encode-url",
-            "feed-attribute", "feed-name", "fetch-json", "format-date", "format-dateTime", "from-unixTime",
-            "generate-url", "get", "hash", "hex-to-dec", "hex-to-oct", "hex-to-string", "host-address", "host-name",
+            "add-meta", "ask-ai", "bitmap-lookup", "cidr-to-numeric-ip-range", "classification", "col-from", "col-to",
+            "cosine-similarity", "current-time", "current-unixTime", "current-user", "decode-url", "dictionary",
+            "encode-url", "feed-attribute", "feed-name", "fetch-json", "format-date", "format-dateTime",
+            "from-unixTime", "get", "hash", "hex-to-dec", "hex-to-oct", "hex-to-string", "host-address", "host-name",
             "http-call", "ip-in-cidr", "json-to-xml", "line-from", "line-to", "link", "log", "lookup", "manifest",
             "manifest-for-id", "meta", "meta-attribute", "meta-keys", "meta-stream", "meta-stream-for-id",
             "numeric-ip", "parent-for-id", "parent-id", "parse-dateTime", "parse-uri", "part-no", "pipeline-name",
-            "plan-b-lookup", "pointIsInsideXYPolygon", "put", "random", "record-no", "search-id", "source",
-            "source-id", "split-document", "stream-id", "to-unixTime");
+            "pointIsInsideXYPolygon", "put", "random", "random-integer", "record-no", "search-id", "send-email",
+            "shannon-entropy", "source", "source-id", "split-document", "stream-id", "to-unixTime");
 
     private static final String XPATH_DEFAULT_NAMESPACE = "xpath-default-namespace";
     private static final Pattern STROOM_CALL = Pattern.compile("\\bstroom:([A-Za-z][A-Za-z0-9-]*)\\s*\\(");

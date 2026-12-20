@@ -18,11 +18,22 @@ package stroom.ai.impl.tools.validation;
 
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.validation.XsltChecks.FunctionProblems;
+import stroom.pipeline.xsltfunctions.AiXsltFunctionModule;
+import stroom.pipeline.xsltfunctions.CommonXsltFunctionModule;
+import stroom.pipeline.xsltfunctions.DataStoreXsltFunctionModule;
+import stroom.pipeline.xsltfunctions.EmailXsltFunctionModule;
 
+import com.google.inject.spi.Elements;
+import com.google.inject.spi.LinkedKeyBinding;
+import jakarta.inject.Provider;
+import net.sf.saxon.lib.ExtensionFunctionDefinition;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Element;
 
+import java.lang.reflect.Constructor;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -66,6 +77,43 @@ class TestXsltChecks {
                 </Event>
               </xsl:template>
             </xsl:stylesheet>""";
+
+
+    @Test
+    void theStroomFunctionsAreThoseStroomRegisters() {
+        // Found by the constants audit of 2026-12-20: the list had drifted from Stroom's function library, refusing
+        // random-integer, shannon-entropy and send-email, and passing names no module binds (dec-to-hex,
+        // generate-url, plan-b-lookup and others) that then failed to compile in processing.
+        assertThat(new TreeSet<>(XsltChecks.STROOM_FUNCTIONS)).isEqualTo(registeredFunctions());
+    }
+
+    // The local names of Stroom's XSLT extension functions, as the modules Stroom's app installs bind them: each
+    // definition is built with a provider never called, for its name alone.
+    private static Set<String> registeredFunctions() {
+        final Set<String> names = new TreeSet<>();
+        for (final com.google.inject.spi.Element element : Elements.getElements(new AiXsltFunctionModule(),
+                new CommonXsltFunctionModule(), new DataStoreXsltFunctionModule(), new EmailXsltFunctionModule())) {
+            if (element instanceof final LinkedKeyBinding<?> binding
+                && ExtensionFunctionDefinition.class.isAssignableFrom(binding.getKey().getTypeLiteral().getRawType())) {
+                names.add(definition(binding.getLinkedKey().getTypeLiteral().getRawType())
+                        .getFunctionQName().getLocalPart());
+            }
+        }
+        return names;
+    }
+
+    private static ExtensionFunctionDefinition definition(final Class<?> type) {
+        try {
+            final Constructor<?> constructor = type.getDeclaredConstructor(Provider.class);
+            constructor.setAccessible(true);
+            final Provider<?> never = () -> {
+                throw new IllegalStateException("Not called");
+            };
+            return (ExtensionFunctionDefinition) constructor.newInstance(never);
+        } catch (final ReflectiveOperationException e) {
+            throw new IllegalStateException(type + " isn't built from a provider alone", e);
+        }
+    }
 
     private static final EventSchema SCHEMA = EventSchema.parse(HeldSchemasWorld.XSD_4_1_0);
 
