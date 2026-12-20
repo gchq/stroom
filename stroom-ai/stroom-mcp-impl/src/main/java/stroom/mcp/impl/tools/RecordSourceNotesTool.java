@@ -100,7 +100,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
     static final String MADE_BY = GroupCatalogues.MADE_BY;
     /// A catalogue made by catalogue_event_types, which takes the user through it (its catch-all among it): kept
     /// so when a hand edit is read back into it.
-    static final String MADE_BY_TOOL = "catalogue_event_types";
+    static final String MADE_BY_TOOL = ToolName.CATALOGUE_EVENT_TYPES.id();
     /// A catalogue read back from a hand-written translation (rebuild_mapping), never one the tool made.
     static final String MADE_BY_READ_BACK = "read back from a hand-written translation";
     // The block keys the catalogue_event_types tool keeps, carried from one write of the notes to the next: the

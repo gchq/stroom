@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.generation.SeenSourceTypes;
@@ -76,7 +77,7 @@ class SourceTypeCoverage {
     /// The most kinds whose example record is read to tell its source type.
     static final int MAX_KINDS = 60;
     /// Who decides a row review_coverage adds.
-    static final String BY = "review_coverage";
+    static final String BY = ToolName.REVIEW_COVERAGE.id();
     /// The most raw streams read in one call to tell the records a group's pipeline passed over in processing.
     static final int MAX_PROCESSED_RAWS = 50;
     /// The most characters of a raw stream's part read to count its records passed over: far past a sample's, as

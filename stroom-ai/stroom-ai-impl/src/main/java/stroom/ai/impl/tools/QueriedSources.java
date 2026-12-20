@@ -38,9 +38,9 @@ final class QueriedSources {
 
     // The query tools, and the argument that names the data source each reads.
     private static final Map<String, String> SOURCE_ARG = Map.of(
-            "run_stroomql", "query",
-            "esql_query", "index",
-            "search_events", "index");
+            ToolName.RUN_STROOMQL.id(), "query",
+            ToolName.ESQL_QUERY.id(), "index",
+            ToolName.SEARCH_EVENTS.id(), "index");
 
     // A data source given by uuid, not by a name a query can be written with.
     private static final Pattern UUID = Pattern.compile(
@@ -72,7 +72,7 @@ final class QueriedSources {
             || value.isBlank()) {
             return null;
         }
-        return "run_stroomql".equals(tool)
+        return ToolName.RUN_STROOMQL.id().equals(tool)
                 ? firstSource(value)
                 : value.strip();
     }

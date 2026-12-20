@@ -137,7 +137,7 @@ public class BuildPlan {
     // The steps an assessment takes.
     private static final Set<String> ASSESSMENT_STEPS = Set.of(SOURCE_TYPES, COVERED, "promoted");
     private static final List<List<String>> STAGE_1 = List.of(
-            List.of("feed", "Create the feed in the build", "create_feed"),
+            List.of("feed", "Create the feed in the build", ToolName.CREATE_FEED.id()),
             List.of("samples", "Upload every sample file as its own stream",
                     "upload_sample files=[their paths] (sample= only for text pasted into the chat)"),
             List.of("converter", "Text converter for the format: build_data_splitter infers the Data Splitter from "
@@ -186,7 +186,8 @@ public class BuildPlan {
             List.of("unmapped", "Every field processing reported as read by no rule decided with the user: mapped "
                                 + "(then the streams holding it reprocessed) or left out (ignored_fields)",
                     "build_translation_xslt changes= (or ignored_fields), reprocess_streams"),
-            List.of("validated", "Events validated against the schema and the quality rules", "check_events"),
+            List.of("validated", "Events validated against the schema and the quality rules",
+                    ToolName.CHECK_EVENTS.id()),
             List.of("documented", "Events pipeline documented, with its Field mapping generated",
                     "write_documentation stream_ids=..."));
     // A table to look values up in (stroom://guide/reference-data): on its own, or before the events pipeline that
@@ -1956,26 +1957,29 @@ public class BuildPlan {
                 ? key
                 : step;
         return switch (chosen) {
-            case "feed" -> call("create_feed", args("build", build, "name", "<the feed name the user confirmed>"),
+            case "feed" -> call(ToolName.CREATE_FEED.id(), args("build", build, "name",
+                    "<the feed name the user confirmed>"),
                     "then upload_sample once per sample file");
-            case "samples" -> call("upload_sample", args("feed", args.feeds().isEmpty()
+            case "samples" -> call(ToolName.UPLOAD_SAMPLE.id(), args("feed", args.feeds().isEmpty()
                             ? "<the feed>"
                             : args.feeds().getFirst(), "files",
                     List.of("<each sample file's path, as the user's terminal sees it>")),
                     "run each command it gives in the user's terminal (they approve it): each file goes from their "
                     + "disk to Stroom whole, and prints its stream id. sample= is only for text the user pasted into "
                     + "the chat. From then on give tools stream_ids, not the text");
-            case "converter" -> call("build_data_splitter", args("stream_ids", raw, "build", build, "save_as",
+            case "converter" -> call(ToolName.BUILD_DATA_SPLITTER.id(), args("stream_ids", raw, "build", build,
+                    "save_as",
                     "<converter name>"), "it saves the converter once every line parses");
             // The build's own samples by their ids; a feed it works from as the survey picks its streams.
-            case SURVEYED -> call("survey_feed", args.sources().isEmpty()
+            case SURVEYED -> call(ToolName.SURVEY_FEED.id(), args.sources().isEmpty()
                             ? args("feed", args.feeds().isEmpty()
                                     ? "<the feed>"
                                     : args.feeds().getFirst(), "build", build, "stream_ids", raw)
                             : args("feed", args.sources().getFirst(), "build", build),
                     "it reads the records for their formats and kinds of event, and asks the user to confirm a "
                     + "source type field if the feed looks aggregated; then carry on with the plan (next)");
-            case SOURCE_TYPES -> call("record_source_types", args("build", build, "feed", args.sources().isEmpty()
+            case SOURCE_TYPES -> call(ToolName.RECORD_SOURCE_TYPES.id(), args("build", build, "feed", args.sources()
+                    .isEmpty()
                             ? args.feeds().isEmpty()
                                     ? "<the feed>"
                                     : args.feeds().getFirst()
@@ -2003,12 +2007,14 @@ public class BuildPlan {
             case CATALOGUE + ":existing_copy" -> {
                 final Map<String, Object> version = NullSafe.map(args.version());
                 final String name = ToolText.str(version.get("name"));
-                yield call("copy_pipeline", args("build", build, "source_uuid", version.get("uuid"), "new_name",
+                yield call(ToolName.COPY_PIPELINE.id(), args("build", build, "source_uuid", version.get("uuid"),
+                        "new_name",
                                 "<the new version's name ('" + name + "' with its next version)>"),
                         "the user confirms the new version's names in its form; then rebuild_mapping reads its "
                         + "XSLT back (next says so). The original isn't touched");
             }
-            case CATALOGUE + ":existing_rebuild" -> call("rebuild_mapping", args("uuid", NullSafe.nonBlankStringElse(
+            case CATALOGUE + ":existing_rebuild" -> call(ToolName.REBUILD_MAPPING.id(), args("uuid",
+                    NullSafe.nonBlankStringElse(
                             args.editedXslt(), "<the copy's XSLT uuid>"), "pipeline_uuid", tr),
                     "it reads the XSLT back into a mapping (what it can't read is kept as XSLT expressions, or "
                     + "listed as not read), steps both over the sample and saves once the user confirms (differences "
@@ -2036,7 +2042,7 @@ public class BuildPlan {
                     + "overlaps): propose changes only for what is worth a look, then confirm=true puts it to the "
                     + "user");
             // A build with a scope over an aggregated feed's source types drafts through it: the build says which.
-            case "translation" -> call("draft_translation_mapping", args.scope() == null
+            case "translation" -> call(ToolName.DRAFT_TRANSLATION_MAPPING.id(), args.scope() == null
                             ? args("stream_ids", raw)
                             : args("stream_ids", raw, "build", build),
                     "decide what its notes ask, then build_translation_xslt with the mapping, stream_ids, the "
@@ -2047,7 +2053,8 @@ public class BuildPlan {
                               + "' (group and source_types default to the scope's)"));
             case "translation:redraft" -> {
                 final Map<String, Object> failed = NullSafe.map(args.version());
-                yield call("draft_translation_mapping", args("stream_ids", args.raw(), "build", args.build()),
+                yield call(ToolName.DRAFT_TRANSLATION_MAPPING.id(), args("stream_ids", args.raw(), "build",
+                        args.build()),
                         "rebuild_mapping couldn't read the copy's XSLT '" + ToolText.str(JsonValues.mapOrEmpty(
                                 failed.get("xslt")).get("name")) + "' back (" + ToolText.str(failed.get("why"))
                         + "), so the translation is drafted anew: decide what its notes ask, then "
@@ -2056,30 +2063,32 @@ public class BuildPlan {
                         + "replaces the copy's XSLT, the copy staying a child of the same template as the original "
                         + "(which isn't touched). Say why to the user");
             }
-            case "pipeline" -> call("find_pipeline_templates", args("stage", "translation"),
+            case "pipeline" -> call(ToolName.FIND_PIPELINE_TEMPLATES.id(), args("stage", "translation"),
                     "then create_pipeline from the best candidate: it takes the build's converter and XSLT");
             // The feed's next version (V1.3 for V1.2): a child of the template the pipeline translating it now has.
             case "pipeline:version" -> {
                 final Map<String, Object> version = NullSafe.map(args.version());
                 final String name = ToolText.str(version.get("name"));
-                yield call("create_pipeline", args("build", build, "version_of", version.get("uuid"), "name",
+                yield call(ToolName.CREATE_PIPELINE.id(), args("build", build, "version_of", version.get("uuid"),
+                        "name",
                                 "<the new version's name ('" + name + "' with its new version)>"),
                         "a child of the template '" + name + "' has, with the build's XSLT; whether it loads that "
                         + "pipeline's reference data too is the user's choice (keep_references): ask them when it "
                         + "asks");
             }
-            case "stepped" -> call("step_sample", args("pipeline_uuid", tr, "stream_ids", raw),
+            case "stepped" -> call(ToolName.STEP_SAMPLE.id(), args("pipeline_uuid", tr, "stream_ids", raw),
                     "until the verdict is clean: fix the mapping and build_translation_xslt uuid=... in between");
-            case "stepped:copied" -> call("rebuild_mapping", args("uuid", NullSafe.nonBlankStringElse(
+            case "stepped:copied" -> call(ToolName.REBUILD_MAPPING.id(), args("uuid", NullSafe.nonBlankStringElse(
                             args.editedXslt(), "<the copy's XSLT uuid>"), "pipeline_uuid", tr),
                     "the copy's XSLT keeps no mapping (written by hand, say): this reads it back into one, proven "
                     + "against the original on the sample (what it can't read is kept as XSLT expressions), so the "
                     + "change asked for is made with build_translation_xslt uuid=<it> changes= only what changes, "
                     + "never by rewriting the XSLT; then step it");
-            case "stepped:surveyed" -> call("step_records", args("pipeline_uuid", tr, "locations", args.locations()),
+            case "stepped:surveyed" -> call(ToolName.STEP_RECORDS.id(), args("pipeline_uuid", tr, "locations",
+                    args.locations()),
                     "until clean: the feed's own records, stepped where they are; fix the mapping and "
                     + "build_translation_xslt uuid=... in between");
-            case "covered" -> call("survey_feed", args("feed", args.sources().isEmpty()
+            case "covered" -> call(ToolName.SURVEY_FEED.id(), args("feed", args.sources().isEmpty()
                             ? "<the feed>"
                             : args.sources().getFirst(), "build", build),
                     "it carries on from the survey doc. New kinds of event: add rules (build_translation_xslt "
@@ -2088,7 +2097,8 @@ public class BuildPlan {
                     + scopeSaid(args.scope()));
             // The build's survey sample, where it has one: the tool takes it.
             case "processed" -> args.sample() != null
-                    ? call("create_processor_filter", args("pipeline_uuid", tr), "it processes the build's whole "
+                    ? call(ToolName.CREATE_PROCESSOR_FILTER.id(), args("pipeline_uuid", tr),
+                    "it processes the build's whole "
                                                                                 + "survey sample of "
                                                                                 + ToolText.str(args.sample()
                                                                                         .get("feed")) + " ("
@@ -2097,73 +2107,78 @@ public class BuildPlan {
                                                                                 + APPROVE + "; then "
                                                                                 + "wait_for_processing with its "
                                                                                 + "filter_id, and check_events")
-                    : call("create_processor_filter", args("pipeline_uuid", tr, "stream_ids", raw),
+                    : call(ToolName.CREATE_PROCESSOR_FILTER.id(), args("pipeline_uuid", tr, "stream_ids", raw),
                     APPROVE + "; then wait_for_processing with its filter_id, and check_events");
             case "processed:stale" -> call(ToolName.REPROCESS_STREAMS.id(), args("pipeline_uuid", tr, "stream_ids",
                     raw),
                     "its Events were made before the translation's code last changed: " + APPROVE + "; then "
                     + "wait_for_processing with its filter_id, check_events over the new Events, and then the "
                     + "documentation");
-            case "processed:disabled" -> call("wait_for_processing", args("pipeline_uuid", tr, "stream_ids", raw),
+            case "processed:disabled" -> call(ToolName.WAIT_FOR_PROCESSING.id(), args("pipeline_uuid", tr, "stream_ids",
+                    raw),
                     "only once the user says they enabled its filter (" + ASK + "); then check_events");
-            case "processed:running" -> call("wait_for_processing", args("pipeline_uuid", tr, "stream_ids", raw),
+            case "processed:running" -> call(ToolName.WAIT_FOR_PROCESSING.id(), args("pipeline_uuid", tr, "stream_ids",
+                    raw),
                     "then check_events");
-            case "unmapped" -> call("build_translation_xslt", args("uuid", "<the translation XSLT's uuid>",
+            case "unmapped" -> call(ToolName.BUILD_TRANSLATION_XSLT.id(), args("uuid", "<the translation XSLT's uuid>",
                             "changes", "<each field in unmapped_fields mapped, or added to ignored_fields>"),
                     "ask the user about each field in unmapped_fields: map it, then reprocess_streams the streams it "
                     + "lists, or leave it out (ignored_fields, no reprocessing needed); then build_status. Tell the "
                     + "user the Error streams already written keep their 'No rule reads field' lines until those "
                     + "streams are reprocessed (reprocess_streams, if they want them gone)");
-            case "validated" -> call("check_events", args("stream_ids", orElse(events,
+            case "validated" -> call(ToolName.CHECK_EVENTS.id(), args("stream_ids", orElse(events,
                             "<the Events streams wait_for_processing gave>")),
                     "the server reads the Events itself: never read them back to send them");
-            case "validated:failed" -> call("build_translation_xslt", args("uuid", "<the translation XSLT's uuid>",
+            case "validated:failed" -> call(ToolName.BUILD_TRANSLATION_XSLT.id(), args("uuid",
+                    "<the translation XSLT's uuid>",
                             "changes", "<what fixes the failures check_events reported>"),
                     "check_events reported ok: false for the Events of the current code: fix the translation, "
                     + "step_sample until clean, reprocess_streams, then check_events over the new Events. "
                     + "Indexing is refused until it passes. A quality finding the user says is benign: "
                     + "check_events accept_findings=[{rule, path}]");
-            case "documented" -> call("write_documentation", args("build", build, "pipeline_uuid", tr, "stream_ids",
+            case "documented" -> call(ToolName.WRITE_DOCUMENTATION.id(), args("build", build, "pipeline_uuid", tr,
+                    "stream_ids",
                     raw, "markdown", DOCUMENTATION), "the Field mapping section is generated");
-            case "feed:reference" -> call("create_feed", args("build", build, "name",
+            case "feed:reference" -> call(ToolName.CREATE_FEED.id(), args("build", build, "name",
                             "<the reference feed name the user confirmed>", "stream_type", "Raw Reference"),
                     "then upload_sample stream_type='Raw Reference' once per file of the table");
-            case "samples:reference" -> call("upload_sample", args("feed", args.feeds().isEmpty()
+            case "samples:reference" -> call(ToolName.UPLOAD_SAMPLE.id(), args("feed", args.feeds().isEmpty()
                             ? "<the reference feed>"
                             : args.feeds().getFirst(), "stream_type", "Raw Reference", "files",
                     List.of("<each file of the table, as the user's terminal sees it>")),
                     "run each command it gives in the user's terminal; each prints its stream id. A reference sample "
                     + "applies from 2000-01-01 unless effective_time says otherwise");
-            case "reference_pipeline" -> call("build_reference_xslt", args("build", build, "mapping",
+            case "reference_pipeline" -> call(ToolName.BUILD_REFERENCE_XSLT.id(), args("build", build, "mapping",
                             "<the maps the user confirmed: each a name, a key and its values (stroom://guide/"
                             + "reference-data)>"),
                     "save_xslt it in the build; then find_pipeline_templates stage=reference and create_pipeline "
                     + "from the Reference Data template: it takes the build's converter and that XSLT");
-            case "reference_stepped" -> call("step_sample", args("pipeline_uuid", referencePipeline(args),
+            case "reference_stepped" -> call(ToolName.STEP_SAMPLE.id(), args("pipeline_uuid", referencePipeline(args),
                             "stream_ids", referenceRaw(args)),
                     "until the verdict is clean: fix the maps, build_reference_xslt and save_xslt uuid=... in "
                     + "between");
-            case "reference_processed" -> call("create_processor_filter", args("pipeline_uuid",
+            case "reference_processed" -> call(ToolName.CREATE_PROCESSOR_FILTER.id(), args("pipeline_uuid",
                             referencePipeline(args), "stream_ids", referenceRaw(args)),
                     "it is created disabled: give the user its pipeline_link and ask them to enable it on the "
                     + "Processors tab; once they say so, wait_for_processing with its filter_id");
-            case "reference_processed:disabled" -> call("wait_for_processing", args("pipeline_uuid",
+            case "reference_processed:disabled" -> call(ToolName.WAIT_FOR_PROCESSING.id(), args("pipeline_uuid",
                             referencePipeline(args), "stream_ids", referenceRaw(args)),
                     "only once the user says they enabled its filter (" + ASK + "): it writes the Reference "
                     + "streams lookups read");
-            case "reference_processed:running" -> call("wait_for_processing", args("pipeline_uuid",
+            case "reference_processed:running" -> call(ToolName.WAIT_FOR_PROCESSING.id(), args("pipeline_uuid",
                             referencePipeline(args), "stream_ids", referenceRaw(args)),
                     "it writes the Reference streams lookups read");
-            case "reference_documented" -> call("write_documentation", args("build", build, "pipeline_uuid",
+            case "reference_documented" -> call(ToolName.WRITE_DOCUMENTATION.id(), args("build", build, "pipeline_uuid",
                             referencePipeline(args), "stream_ids", referenceRaw(args), "markdown", DOCUMENTATION),
                     "what each map holds, its key and its values");
-            case "stepped:no_reference" -> call("find_reference_data", args(),
+            case "stepped:no_reference" -> call(ToolName.FIND_REFERENCE_DATA.id(), args(),
                     "the events pipeline looks values up in " + ToolText.list(JsonValues.strings(
                             NullSafe.map(args.reference()).get("unloaded"))) + ", which holds no Reference stream "
                     + "yet: every lookup would find nothing, and Stroom remembers that for 10 minutes. Have it "
                     + "processed first by the pipeline that loads it (its filter, enabled by the user), then "
-                    + "step_sample");
-            case "index:discovery" -> call("draft_index_mapping", args("backend", "elasticsearch", "index_name",
+                    + ToolName.STEP_SAMPLE.id());
+            case "index:discovery" -> call(ToolName.DRAFT_INDEX_MAPPING.id(), args("backend", "elasticsearch",
+                    "index_name",
                             "<the index name the user confirmed, e.g. stroom-discovery-<source>-v1>",
                             "events_stream_ids", events, "discovery", args("input", "<json, delimited or xml>",
                                     "timestamp_field", "<the field holding each record's time, as the user "
@@ -2172,33 +2187,34 @@ public class BuildPlan {
                     + "meta, fields to drop, an example index template); then save_xslt index_plan=plan, "
                     + "find_pipeline_templates stage=discovery and create_indexing_pipeline from the discovery "
                     + "template (stroom://guide/indexing)");
-            case "index:settled" -> call("draft_index_mapping", draftArgs(index, events),
+            case "index:settled" -> call(ToolName.DRAFT_INDEX_MAPPING.id(), draftArgs(index, events),
                     "the backend and how fields are named are settled (recorded with the build): don't ask about "
                     + "either again. Then show the user the plan, and create_index_doc once they confirm it");
-            case "index:unconfirmed" -> call("draft_index_mapping", args("backend", index.get("backend"),
+            case "index:unconfirmed" -> call(ToolName.DRAFT_INDEX_MAPPING.id(), args("backend", index.get("backend"),
                             "index_name", index.get("index_name"), "confirm", true),
                     "it puts the plan to the user to accept or amend, in its own form (don't ask them yourself); "
                     + "amendments go in as changes=, then confirm=true again; then create_index_doc");
-            case "index:confirmed" -> call("create_index_doc", args("build", build, "backend", index.get("backend"),
+            case "index:confirmed" -> call(ToolName.CREATE_INDEX_DOC.id(), args("build", build, "backend",
+                    index.get("backend"),
                             "name", "<the index doc name>", "index_name", index.get("index_name"), "time_field",
                             index.get("time_field")),
                     "the user confirmed the plan; they confirm the index doc's name"
                     + (FieldPlan.ELASTICSEARCH.equals(index.get("backend"))
                             ? " and cluster"
                             : "") + " in its form");
-            case "index" -> call("get_field_conventions", args(),
+            case "index" -> call(ToolName.GET_FIELD_CONVENTIONS.id(), args(),
                     "unless the user said not to index now (then build_status skip_stage=indexing and go on), go "
                     + "straight on, without asking first: it finds the backend and asks the user, in a form, how "
                     + "the index's fields are named; then draft_index_mapping as its reply says (index_name, "
                     + "events_stream_ids=" + pythonText(events) + "), and create_index_doc with plan= once the user "
                     + "confirms");
-            case "indexing_pipeline" -> call("save_xslt", args("build", build, "name", "<index name>-XSLT",
+            case "indexing_pipeline" -> call(ToolName.SAVE_XSLT.id(), args("build", build, "name", "<index name>-XSLT",
                             "index_plan", "<the plan from draft_index_mapping>"),
                     "then create_indexing_pipeline with that XSLT and the index"
                     + (args.translation() != null || args.discovery()
                             ? ""
                             : ", and events_stream_ids=" + pythonText(events) + " (no events pipeline in this build)"));
-            case "indexing_pipeline:joined" -> call("copy_pipeline", args("build", build, "source_uuid",
+            case "indexing_pipeline:joined" -> call(ToolName.COPY_PIPELINE.id(), args("build", build, "source_uuid",
                             NullSafe.nonBlankStringElse(JsonValues.text(NullSafe.map(args.version()).get("uuid")),
                                     "<the indexing pipeline writing to " + NullSafe.map(args.version())
                                             .get("index_name") + ">"),
@@ -2208,7 +2224,8 @@ public class BuildPlan {
                     + "(promotion adds the plan's new fields to it): the indexing pipeline writing to it changes by a "
                     + "new version. Then save_xslt uuid=<the copy's XSLT, from copied_documents> index_plan=<the "
                     + "plan>");
-            case "indexing_pipeline:xslt_saved" -> call("create_indexing_pipeline", args("build", build, "name",
+            case "indexing_pipeline:xslt_saved" -> call(ToolName.CREATE_INDEXING_PIPELINE.id(), args("build", build,
+                    "name",
                             "<the indexing pipeline's name>", "xslt_uuid", NullSafe.nonBlankStringElse(
                                     args.editedXslt(), "<the indexing XSLT's uuid>"), "index_uuid",
                             NullSafe.nonBlankStringElse(JsonValues.text(NullSafe.map(args.index()).get("index_uuid")),
@@ -2218,19 +2235,20 @@ public class BuildPlan {
                     + (args.translation() != null || args.discovery()
                             ? ""
                             : ", and events_stream_ids=" + pythonText(events) + " (no events pipeline in this build)"));
-            case "indexing_pipeline:stale_plan" -> call("draft_index_mapping", args("index_name",
+            case "indexing_pipeline:stale_plan" -> call(ToolName.DRAFT_INDEX_MAPPING.id(), args("index_name",
                             "<the index's name>", "events_stream_ids", events),
                     "over the current Events, as the plan was drafted before (its backend, convention and custom "
                     + "namespaces): the translation changed since it was made, so the Events may hold fields it "
                     + "doesn't place; then save_xslt uuid=" + NullSafe.nonBlankStringElse(args.editedXslt(),
                     "<the indexing XSLT's uuid>") + " index_plan=<that plan>, which saves the indexing XSLT from it");
-            case "index_template" -> call("propose_index_template", args("pipeline_uuid", ix, "plan",
+            case "index_template" -> call(ToolName.PROPOSE_INDEX_TEMPLATE.id(), args("pipeline_uuid", ix, "plan",
                             "<the index plan saved with the indexing XSLT>", "events_stream_ids", events,
                             "example_template", "<the user's example index template, exactly as they pasted it>"),
                     "the user confirms it in a form; give them its dev_tools to have it committed to the cluster, "
                     + "and wait for them to say it is. No example in this conversation: leave example_template out, "
                     + "and it asks them in a form whether they have one to paste or none");
-            case "index_template:unstepped" -> call("step_sample", args("pipeline_uuid", ix, "stream_ids", events),
+            case "index_template:unstepped" -> call(ToolName.STEP_SAMPLE.id(), args("pipeline_uuid", ix, "stream_ids",
+                    events),
                     "until the verdict is clean (fix the index plan and save_xslt in between); then "
                     + "propose_index_template with the user's example");
             case "indexed" -> {
@@ -2238,25 +2256,29 @@ public class BuildPlan {
                 if (!args.discovery()) {
                     arguments.put("source_pipeline_uuid", source);
                 }
-                yield call("create_processor_filter", arguments, APPROVE + " (Elasticsearch: once the agreed "
+                yield call(ToolName.CREATE_PROCESSOR_FILTER.id(), arguments, APPROVE
+                        + " (Elasticsearch: once the agreed "
                         + "template is committed; an index this pipeline wrote to before is dropped first, by the "
                         + "request the drop_first reply shows for the cluster admin to copy); then "
                         + "wait_for_processing expect_events=false, and verify_index");
             }
-            case "indexed:disabled" -> call("wait_for_processing", args("pipeline_uuid", ix, "stream_ids", events,
+            case "indexed:disabled" -> call(ToolName.WAIT_FOR_PROCESSING.id(), args("pipeline_uuid", ix, "stream_ids",
+                    events,
                             "expect_events", false),
                     "only once the user says they enabled its filter (" + ASK + "); then verify_index");
-            case "indexed:unstepped" -> call("step_sample", args("pipeline_uuid", ix, "stream_ids", events),
+            case "indexed:unstepped" -> call(ToolName.STEP_SAMPLE.id(), args("pipeline_uuid", ix, "stream_ids", events),
                     "until the verdict is clean; then create_processor_filter");
-            case "indexed:running" -> call("wait_for_processing", args("pipeline_uuid", ix, "stream_ids", events,
+            case "indexed:running" -> call(ToolName.WAIT_FOR_PROCESSING.id(), args("pipeline_uuid", ix, "stream_ids",
+                    events,
                     "expect_events", false), "then verify_index");
-            case "indexed:no_index" -> call("create_index_doc", args("build", build, "backend", "elasticsearch",
+            case "indexed:no_index" -> call(ToolName.CREATE_INDEX_DOC.id(), args("build", build, "backend",
+                    "elasticsearch",
                     "name", "<the index name>", "index_name", "<the index name>", "cluster_uuid",
                     "<the cluster the pipeline writes to>", "time_field", "@timestamp"),
                     "then verify_index through it");
             case "indexed:finished" -> {
                 final List<String> columns = JsonValues.strings(index.get("columns"));
-                yield call("verify_index", args("build", build,
+                yield call(ToolName.VERIFY_INDEX.id(), args("build", build,
                         "index_uuid", Objects.requireNonNullElse(index.get("uuid"), "<the index doc uuid>"),
                         "backend", Objects.requireNonNullElse(index.get("backend"), "<lucene or elasticsearch>"),
                         "stream_ids", events,
@@ -2271,28 +2293,29 @@ public class BuildPlan {
                                   + "outcome, from its plan: offer these, never a name it lacks) and confirm them>",
                         "pipeline_uuid", ix), "the step is done once its searches pass");
             }
-            case "index_documented" -> call("write_documentation", args("build", build, "pipeline_uuid", ix,
+            case "index_documented" -> call(ToolName.WRITE_DOCUMENTATION.id(), args("build", build, "pipeline_uuid", ix,
                     "stream_ids", events, "markdown", DOCUMENTATION), "the Field mapping section is generated");
-            case "documented:edited" -> call("rebuild_mapping", args("uuid", NullSafe.nonBlankStringElse(
+            case "documented:edited" -> call(ToolName.REBUILD_MAPPING.id(), args("uuid", NullSafe.nonBlankStringElse(
                             args.editedXslt(), "<the translation XSLT>"), "pipeline_uuid", tr),
                     "its XSLT was changed by hand (save_xslt, or in Stroom): this reads the mapping back from it, "
                     + "proven on the sample, so the documentation can be generated; then write_documentation. One "
                     + "it can't read back (not laid out as the generator writes one): carry the edit with "
                     + "build_translation_xslt uuid=<it> changes= instead");
-            case "cef_mapping" -> call("draft_cef_mapping", args("stream_ids", events, "feeds",
+            case "cef_mapping" -> call(ToolName.DRAFT_CEF_MAPPING.id(), args("stream_ids", events, "feeds",
                             args.sources().isEmpty()
                                     ? "<the Events feed>"
                                     : List.copyOf(args.sources()), "build", build, "name", "<the CEF XSLT name>"),
                     "show the user its tables and not-sent list; their changes go back as overrides");
-            case "cef_pipeline" -> call("create_pipeline", args("build", build, "name", "<the CEF pipeline name>",
+            case "cef_pipeline" -> call(ToolName.CREATE_PIPELINE.id(), args("build", build, "name",
+                    "<the CEF pipeline name>",
                             "template_uuid", "<a forwarding template, or one existing CEF pipelines inherit from>"),
                     "or standalone='kafka' when there is no template; set its XSLT and "
                     + "standardKafkaProducer.kafkaConfig (update_pipeline for one left unset)");
-            case "cef_stepped" -> call("step_sample", args("pipeline_uuid", cx, "stream_ids", events),
+            case "cef_stepped" -> call(ToolName.STEP_SAMPLE.id(), args("pipeline_uuid", cx, "stream_ids", events),
                     "stepping sends nothing; then draft_cef_mapping pipeline_uuid= reviews what it writes");
-            case "cef_documented" -> call("write_documentation", args("build", build, "pipeline_uuid", cx,
+            case "cef_documented" -> call(ToolName.WRITE_DOCUMENTATION.id(), args("build", build, "pipeline_uuid", cx,
                     "stream_ids", events, "markdown", DOCUMENTATION), "the CEF section is generated");
-            case "promoted" -> call("promote_build", args("build", build, "destinations",
+            case "promoted" -> call(ToolName.PROMOTE_BUILD.id(), args("build", build, "destinations",
                     "<the folders sibling sources use, by type>"), "the user approves the layout in its form");
             default -> throw new IllegalArgumentException("No plan step '" + step + "'");
         };
@@ -2485,7 +2508,7 @@ public class BuildPlan {
                 ? "<the feed>"
                 : sources.getFirst();
         final Map<String, Object> call = new LinkedHashMap<>();
-        call.put("tool", "stream_meta");
+        call.put("tool", ToolName.STREAM_META.id());
         // Every feed the build works from, not only the first.
         call.put("arguments", args("feeds", sources.isEmpty()
                 ? List.of(feed)
@@ -3021,39 +3044,39 @@ public class BuildPlan {
 
     private static Map<String, String> stepOf() {
         final Map<String, String> map = new LinkedHashMap<>();
-        map.put("start_onboarding", "start");
-        map.put("build_status", "any step");
-        map.put("start_build", "start");
-        map.put("create_feed", "feed");
-        map.put("upload_sample", "samples");
-        map.put("profile_sample", "start");
-        map.put("build_data_splitter", "converter");
-        map.put("survey_feed", SURVEYED);
+        map.put(ToolName.START_ONBOARDING.id(), "start");
+        map.put(ToolName.BUILD_STATUS.id(), "any step");
+        map.put(ToolName.START_BUILD.id(), "start");
+        map.put(ToolName.CREATE_FEED.id(), "feed");
+        map.put(ToolName.UPLOAD_SAMPLE.id(), "samples");
+        map.put(ToolName.PROFILE_SAMPLE.id(), "start");
+        map.put(ToolName.BUILD_DATA_SPLITTER.id(), "converter");
+        map.put(ToolName.SURVEY_FEED.id(), SURVEYED);
         map.put(ToolName.COMPARE_FEEDS.id(), FEEDS_COMPARED);
         map.put(ToolName.CATALOGUE_EVENT_TYPES.id(), CATALOGUE);
-        map.put("save_text_converter", "converter");
-        map.put("draft_translation_mapping", "translation");
-        map.put("build_translation_xslt", "translation");
-        map.put("save_xslt", "translation");
-        map.put("find_pipeline_templates", "pipeline");
-        map.put("describe_template", "pipeline");
-        map.put("create_pipeline", "pipeline");
-        map.put("step_sample", "stepped");
-        map.put("step_pipeline", "stepped");
-        map.put("step_records", "stepped");
-        map.put("create_processor_filter", "processed");
-        map.put("wait_for_processing", "processed");
-        map.put("check_events", "validated");
-        map.put("write_documentation", "documented");
-        map.put("get_field_conventions", "index");
-        map.put("draft_index_mapping", "index");
-        map.put("create_index_doc", "index");
-        map.put("create_indexing_pipeline", "indexing_pipeline");
-        map.put("propose_index_template", "index_template");
-        map.put("check_index_template", "index_template");
-        map.put("rename_index", "index_template");
-        map.put("verify_index", "indexed");
-        map.put("promote_build", "promoted");
+        map.put(ToolName.SAVE_TEXT_CONVERTER.id(), "converter");
+        map.put(ToolName.DRAFT_TRANSLATION_MAPPING.id(), "translation");
+        map.put(ToolName.BUILD_TRANSLATION_XSLT.id(), "translation");
+        map.put(ToolName.SAVE_XSLT.id(), "translation");
+        map.put(ToolName.FIND_PIPELINE_TEMPLATES.id(), "pipeline");
+        map.put(ToolName.DESCRIBE_TEMPLATE.id(), "pipeline");
+        map.put(ToolName.CREATE_PIPELINE.id(), "pipeline");
+        map.put(ToolName.STEP_SAMPLE.id(), "stepped");
+        map.put(ToolName.STEP_PIPELINE.id(), "stepped");
+        map.put(ToolName.STEP_RECORDS.id(), "stepped");
+        map.put(ToolName.CREATE_PROCESSOR_FILTER.id(), "processed");
+        map.put(ToolName.WAIT_FOR_PROCESSING.id(), "processed");
+        map.put(ToolName.CHECK_EVENTS.id(), "validated");
+        map.put(ToolName.WRITE_DOCUMENTATION.id(), "documented");
+        map.put(ToolName.GET_FIELD_CONVENTIONS.id(), "index");
+        map.put(ToolName.DRAFT_INDEX_MAPPING.id(), "index");
+        map.put(ToolName.CREATE_INDEX_DOC.id(), "index");
+        map.put(ToolName.CREATE_INDEXING_PIPELINE.id(), "indexing_pipeline");
+        map.put(ToolName.PROPOSE_INDEX_TEMPLATE.id(), "index_template");
+        map.put(ToolName.CHECK_INDEX_TEMPLATE.id(), "index_template");
+        map.put(ToolName.RENAME_INDEX.id(), "index_template");
+        map.put(ToolName.VERIFY_INDEX.id(), "indexed");
+        map.put(ToolName.PROMOTE_BUILD.id(), "promoted");
         return Collections.unmodifiableMap(map);
     }
 

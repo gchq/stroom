@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.skills;
 
 import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.AnyOfSchema;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
@@ -82,11 +83,11 @@ final class SkillChecks {
     /// A skill's section of how a person's other accounts are told, as its sections are keyed.
     static final String ACCOUNTS = InstructionRules.ACCOUNTS_SECTION.toLowerCase(Locale.ROOT);
     /// The tool whose scoring a skill's `## Scoring` sets.
-    static final String COMPARE_TOOL = "compare_activity";
+    static final String COMPARE_TOOL = ToolName.COMPARE_ACTIVITY.id();
     /// The compare_activity argument naming the skill being run.
     static final String COMPARE_SKILL_ARG = "skill";
     /// The tool a timeline skill's steps call, whose fields its Event chains are checked by.
-    static final String TIMELINE_TOOL = "activity_timeline";
+    static final String TIMELINE_TOOL = ToolName.ACTIVITY_TIMELINE.id();
     /// The activity_timeline argument naming the skill being run.
     static final String TIMELINE_SKILL_ARG = "skill";
     /// The most data sources named like a missing one that its fix gives.
@@ -187,7 +188,7 @@ final class SkillChecks {
     // without it). Empty where it keeps it, or the calls can't tell.
     private static Optional<String> evidenceDropped(final ExampleCall call, final List<ExampleCall> calls) {
         final Map<String, Object> arguments = NullSafe.map(call.arguments());
-        if ("write_file".equals(call.tool())) {
+        if (ToolName.WRITE_FILE.id().equals(call.tool())) {
             final String content = arguments.get("content") instanceof final String text
                     ? text
                     : "";
@@ -267,7 +268,8 @@ final class SkillChecks {
     // a table with no select or groupBy); empty where it writes no findings file.
     private static Optional<FindingsWrite> findingsWrite(final ExampleCall call) {
         final Map<String, Object> arguments = NullSafe.map(call.arguments());
-        if ("write_file".equals(call.tool()) && Findings.isFindings(String.valueOf(arguments.get("path")))) {
+        if (ToolName.WRITE_FILE.id()
+                .equals(call.tool()) && Findings.isFindings(String.valueOf(arguments.get("path")))) {
             final String content = NullSafe.string(arguments.get("content") instanceof final String text
                     ? text
                     : null);

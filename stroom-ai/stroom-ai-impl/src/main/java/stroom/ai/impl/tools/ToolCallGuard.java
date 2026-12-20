@@ -111,13 +111,15 @@ public class ToolCallGuard {
 
     // Answered from the last failure only where the same arguments give the same answer: the mapping and drafting
     // tools. Another tool's call may succeed once the user has changed something in Stroom.
-    private static final Set<String> SAME_ANSWER = Set.of("build_translation_xslt", "draft_translation_mapping",
-            "build_data_splitter", "profile_sample", "check_xslt", "check_events", "save_text_converter");
+    private static final Set<String> SAME_ANSWER = Set.of(ToolName.BUILD_TRANSLATION_XSLT.id(),
+            ToolName.DRAFT_TRANSLATION_MAPPING.id(), ToolName.BUILD_DATA_SPLITTER.id(), ToolName.PROFILE_SAMPLE.id(),
+            ToolName.CHECK_XSLT.id(), ToolName.CHECK_EVENTS.id(), ToolName.SAVE_TEXT_CONVERTER.id());
     // Reads whose answer to the same arguments can't change until something is written: the workspace's file
     // tools, and a data source's fields. (A tool's read-only marker isn't enough: it says the tool changes nothing in
     // Stroom, and a query's answer changes as data arrives.)
-    private static final Set<String> SAME_UNTIL_WRITTEN = Set.of("read_file", "jq", "grep", "ls", "wc", "xpath",
-            "describe_data_source");
+    private static final Set<String> SAME_UNTIL_WRITTEN = Set.of(ToolName.READ_FILE.id(), ToolName.JQ.id(),
+            ToolName.GREP.id(), ToolName.LS.id(), ToolName.WC.id(), ToolName.XPATH.id(),
+            ToolName.DESCRIBE_DATA_SOURCE.id());
     // Failures that may pass on their own, and are retried as they are: never counted. A cluster short of memory or
     // overloaded right now (HTTP 429, e.g. Elasticsearch's transient circuit breaker or a rejected execution) is one;
     // a query that needs more memory than allowed is not, and is counted, so it is changed rather than repeated.
@@ -131,17 +133,17 @@ public class ToolCallGuard {
     private static final Pattern USERS_ANSWER = Pattern.compile(
             "^(The user made no choice|The user did not agree|The user chose not to answer|The user answered)");
     private static final Map<String, String> ADVICE = Map.of(
-            "build_translation_xslt",
+            ToolName.BUILD_TRANSLATION_XSLT.id(),
             "Start again from a clean mapping instead of patching this one: draft_translation_mapping with the "
             + "sample streams gives one. Change one thing at a time and read each problem in full: an extraction "
             + "regex that doesn't match says where it stops matching and what the text has there. A regex is "
             + "written once, as XPath reads it: only your call's JSON doubles its backslashes, nothing else escapes "
             + "it again. If the data is not what you expected, show the user a record and ask.",
-            "create_pipeline",
+            ToolName.CREATE_PIPELINE.id(),
             "find_pipeline_templates for the sample's parser (profile_sample names it), then create_pipeline from "
             + "that template; for XML fragments, replace_parser='XMLFragmentParser' with the wrapper converter from "
             + "profile_sample. If no template fits, ask the user which to use.",
-            "step_sample",
+            ToolName.STEP_SAMPLE.id(),
             "Read the groups' messages in full and fix their cause in the mapping (build_translation_xslt "
             + "uuid=...), not the same thing again. If a cause is not yours to fix (the data, a template element), "
             + "ask the user.");

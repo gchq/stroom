@@ -72,7 +72,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
     /// The most fields given.
     static final int MAX_FIELDS = 1_000;
     /// The tool an Elastic Index's footer points one person's activity over time to, where it is offered.
-    static final String TIMELINE_TOOL = "activity_timeline";
+    static final String TIMELINE_TOOL = ToolName.ACTIVITY_TIMELINE.id();
 
     private final DataSourceAccess dataSourceAccess;
     private final Provider<QueryService> queryServiceProvider;

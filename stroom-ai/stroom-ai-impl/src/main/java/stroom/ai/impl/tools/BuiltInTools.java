@@ -46,7 +46,7 @@ import java.util.Set;
 public class BuiltInTools {
 
     /// The tool that starts a build, whose being offered brings the build tools' instructions with it.
-    static final String BUILD_ENTRY_TOOL = "start_onboarding";
+    static final String BUILD_ENTRY_TOOL = ToolName.START_ONBOARDING.id();
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(BuiltInTools.class);
     // The most chats whose usable tools are kept.

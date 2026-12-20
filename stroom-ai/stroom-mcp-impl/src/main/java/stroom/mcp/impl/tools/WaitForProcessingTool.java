@@ -509,7 +509,7 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
             // never stepped clean, and the agent would go on to document and index its output.
             problems.add("The pipeline's current code has not stepped clean: its output may not be what was "
                          + "checked. step_sample over the sample streams until the verdict is clean, then "
-                         + "reprocess_streams");
+                         + ToolName.REPROCESS_STREAMS.id());
         }
         // Every task of every filter ended, and none for these streams: waiting again would only run out another
         // timeout.

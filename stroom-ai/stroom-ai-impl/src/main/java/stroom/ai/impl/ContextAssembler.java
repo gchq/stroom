@@ -20,6 +20,7 @@ import stroom.ai.api.AiService;
 import stroom.ai.api.SimpleTokenCountEstimator;
 import stroom.ai.impl.AiDao.ChatUsage;
 import stroom.ai.impl.memory.AiMemoryService;
+import stroom.ai.impl.tools.ToolName;
 import stroom.ai.impl.tools.skills.SkillInvocations;
 import stroom.ai.impl.workspace.WorkspaceFileUnavailableException;
 import stroom.ai.impl.workspace.WorkspaceStore;
@@ -76,11 +77,11 @@ public class ContextAssembler {
 
     /// The part of the joins bullet of [#TOOL_GUIDANCE] that names sequence_query: left out of a chat's system
     /// prompt when the chat isn't offered the tool (see [#withoutGuidanceForToolsNotOffered]).
-    static final String SEQUENCE_TOOL = "sequence_query";
+    static final String SEQUENCE_TOOL = ToolName.SEQUENCE_QUERY.id();
     static final String SEQUENCE_GUIDANCE = ", sequence_query in the sequences group";
     /// The part of the joins bullet of [#TOOL_GUIDANCE] that names activity_timeline, as the /mcp server
     /// instructions do: left out of a chat's system prompt when the chat isn't offered the tool.
-    static final String TIMELINE_TOOL = "activity_timeline";
+    static final String TIMELINE_TOOL = ToolName.ACTIVITY_TIMELINE.id();
     static final String TIMELINE_GUIDANCE = "; a user's activity over time: activity_timeline in the timelines group";
     // The pointer to the joins guide, which holds the facts about joins and sequences (facts, not steps, and one line
     // here).

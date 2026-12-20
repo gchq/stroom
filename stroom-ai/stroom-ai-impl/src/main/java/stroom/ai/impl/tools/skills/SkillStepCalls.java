@@ -61,7 +61,7 @@ public class SkillStepCalls {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SkillStepCalls.class);
 
     /// The tools a step may never call: `run_skill` (no run within a run), and `ask_user` (a step can't ask).
-    static final Set<String> NEVER = Set.of(ToolName.RUN_SKILL.id(), "ask_user");
+    static final Set<String> NEVER = Set.of(ToolName.RUN_SKILL.id(), ToolName.ASK_USER.id());
 
     private final Provider<BuiltInTools> builtInToolsProvider;
     private final Provider<AiAuditLog> auditLogProvider;

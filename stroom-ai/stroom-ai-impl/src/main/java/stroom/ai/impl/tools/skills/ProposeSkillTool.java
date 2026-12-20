@@ -138,12 +138,13 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
             "A summary in the chat");
 
     // Tools whose calls are looking around, not steps of the work, left out of a draft from a chat.
-    private static final Set<String> NOT_STEPS = Set.of("ask_user", "task_list", "get_instructions", "memory",
-            "ls", "find_skills", "check_skill", ToolName.PROPOSE_SKILL.id(), "list_data_sources",
-                    "describe_data_source", "read_document",
-            "document_info", "document_documentation", "folder_contents", "get_current_date",
-            "get_current_datetime", "get_current_time", "get_utc_time_offset", "search_history", "read_turn",
-            "validate_stroomql");
+    private static final Set<String> NOT_STEPS = Set.of(ToolName.ASK_USER.id(), ToolName.TASK_LIST.id(),
+            ToolName.GET_INSTRUCTIONS.id(), ToolName.MEMORY.id(), ToolName.LS.id(), ToolName.FIND_SKILLS.id(),
+            ToolName.CHECK_SKILL.id(), ToolName.PROPOSE_SKILL.id(), ToolName.LIST_DATA_SOURCES.id(),
+            ToolName.DESCRIBE_DATA_SOURCE.id(), ToolName.READ_DOCUMENT.id(), ToolName.DOCUMENT_INFO.id(),
+            ToolName.DOCUMENT_DOCUMENTATION.id(), ToolName.FOLDER_CONTENTS.id(), ToolName.GET_CURRENT_DATE.id(),
+            ToolName.GET_CURRENT_DATETIME.id(), ToolName.GET_CURRENT_TIME.id(), ToolName.GET_UTC_TIME_OFFSET.id(),
+            ToolName.SEARCH_HISTORY.id(), ToolName.READ_TURN.id(), ToolName.VALIDATE_STROOMQL.id());
     private static final Set<String> NOT_PARAMETERS = Set.of("path", "out", "join", "on", "group_by", "select",
             "fields", "by", "column", "as", "expression", "function", "condition", "field", "index", "data_source",
             "namespaces", "xpath", "jq", "time_zone");

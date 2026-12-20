@@ -16,6 +16,7 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.impl.tools.ToolName;
 import stroom.util.shared.NullSafe;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
@@ -40,16 +41,16 @@ final class ReferenceResults {
 
     /// The tools whose results are read for reference.
     static final Set<String> TOOLS = Set.of(
-            "read_document",
-            "get_instructions",
-            "get_field_conventions",
-            "describe_template",
-            "describe_feed",
-            "describe_data_source");
+            ToolName.READ_DOCUMENT.id(),
+            ToolName.GET_INSTRUCTIONS.id(),
+            ToolName.GET_FIELD_CONVENTIONS.id(),
+            ToolName.DESCRIBE_TEMPLATE.id(),
+            ToolName.DESCRIBE_FEED.id(),
+            ToolName.DESCRIBE_DATA_SOURCE.id());
     /// The tools whose results are the user's answers (otherwise ask_user's answers are shortened three calls later, as
     /// other results are, and the agent reads 300 KB of history back to find what the user had chosen). They are kept
     /// as the results read for reference are, and never shortened on their own.
-    static final Set<String> ANSWER_TOOLS = Set.of("ask_user");
+    static final Set<String> ANSWER_TOOLS = Set.of(ToolName.ASK_USER.id());
     /// The most characters a result can have to be kept for reference: a larger one (e.g. a whole XSLT) is
     /// shortened as other results are.
     static final int MAX_CHARS = 6_000;
