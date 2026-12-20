@@ -1179,13 +1179,18 @@ final class EventSourceAnswers {
         remember(build, DECLINED, declined);
     }
 
+    /// How the agent has the values the user declined in an EventSource form: asked in the chat, so the tool's own
+    /// form comes back with the answer chosen (an ask_user form of the agent's own would stand in for it).
+    static final String HOW_TO_ASK_AGAIN = "To have them, ask them in the chat, as a reply, not with "
+                                           + ToolName.ASK_USER.id() + ": once they answer, call again with their "
+                                           + "answer in " + EventSourceForm.CHOICES_ARG + ", and this tool's own "
+                                           + "form is shown again with it chosen.";
+
     /// @param elements The elements the user declined to give.
     /// @return The save's refusal: one plain line.
     static String declinedRefusal(final List<String> elements) {
         return "Nothing was saved: the user declined to give " + String.join(", ", elements) + ", which the schema "
-               + "requires; not asked again until they say something new. To have them, ask them in the chat, as a "
-               + "reply, not with " + ToolName.ASK_USER.id() + ": once they answer, call again with their answer in "
-               + EventSourceForm.CHOICES_ARG + ", and this tool's own form is shown again with it chosen.";
+               + "requires; not asked again until they say something new. " + HOW_TO_ASK_AGAIN;
     }
 
     /// @param build The build, or null.

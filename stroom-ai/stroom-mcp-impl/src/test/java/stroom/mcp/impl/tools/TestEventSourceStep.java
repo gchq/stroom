@@ -712,7 +712,8 @@ class TestEventSourceStep {
 
         assertThat(declined).doesNotContainKey("error");
         assertThat(JsonValues.strings(declined.get("notes"))).anySatisfy(note -> assertThat(note)
-                .startsWith("The user declined to give System/Name").contains("left as drafted"));
+                .startsWith("The user declined to give System/Name").contains("left as drafted")
+                .contains("ask them in the chat, as a reply, not with ask_user"));
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.DECLINED)).isPresent();
 
         // Drafted again with nothing new from the user: not asked.

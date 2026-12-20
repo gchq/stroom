@@ -563,7 +563,7 @@ final class EventSourceStep {
         }
         if (!notAsked.isEmpty()) {
             notes.add("The user declined to give " + String.join(", ", notAsked) + " in the EventSource form: left as "
-                      + "drafted.");
+                      + "drafted. " + EventSourceAnswers.HOW_TO_ASK_AGAIN);
         }
         if (awaiting) {
             notes.add("The user chose to change some optional EventSource values: draft again with "

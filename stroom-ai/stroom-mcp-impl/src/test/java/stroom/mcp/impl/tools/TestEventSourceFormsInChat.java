@@ -179,7 +179,8 @@ class TestEventSourceFormsInChat {
         // Refused again, Generator is kept as declined; the call, stopped by the optional values' form after it, is
         // made again and says so, the optional values' form shown once.
         assertThat(JsonValues.strings(refused.get("notes"))).contains("The user declined to give Generator in the "
-                                                                       + "EventSource form: left as drafted.");
+                                                                       + "EventSource form: left as drafted. "
+                                                                       + EventSourceAnswers.HOW_TO_ASK_AGAIN);
         assertThat(formsShown()).filteredOn("EventSource Generator"::equals).hasSize(2);
         assertThat(formsShown()).filteredOn(form -> !"EventSource Generator".equals(form)).doesNotHaveDuplicates();
     }
