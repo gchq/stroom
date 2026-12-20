@@ -61,7 +61,7 @@ class TestE2eExplainProcessing extends AbstractE2eTest {
         final Map<String, Object> state = check(byPipeline, "filter " + filter.getId() + ": filter");
         assertThat(state).containsEntry("state", "blocking");
         assertThat(String.valueOf(state.get("fix"))).contains("Processors tab")
-                .contains("set_processor_filter_enabled filter_uuid=" + filter.getUuid());
+                .contains("set_processor_filter_enabled filter_id=" + filter.getId());
         assertThat(checks(byPipeline)).extracting(check -> check.get("link"))
                 .as("the cluster's links, read from Stroom")
                 .contains("nodes", "settings", "job: Data Processor", "job: Processor Task Creator");
