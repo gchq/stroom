@@ -2149,7 +2149,7 @@ is the user's choice.
   level drawn (`MermaidGantt.atLevel` and `MermaidGanttWriter`); the download keeps the whole block.
 * **Every time shown in the user's zone (decided by the user 2026-11-28)**: every time a tool or the chat shows
   (results' text and JSON, forms, approvals, notes, buttons' details, the chat's download) is in the call's zone: its
-  `timeZone`, else the user's Stroom time zone preference (`UserTimeZones.preference` for tools without `timeZone`),
+  `time_zone`, else the user's Stroom time zone preference (`UserTimeZones.preference` for tools without `time_zone`),
   written by `ToolTimeZone.dateTime`/`date`/`format` (in UTC the text is as before), the result saying the zone.
   Workspace tables, query expressions, aggregate keys, ids, build and survey records stay UTC (a table's preview
   beside zoned times says "(times in UTC, as the table keeps them)"); dates written into shared documents stay UTC

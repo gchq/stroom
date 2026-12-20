@@ -5657,7 +5657,7 @@ passed over; `coverage` ends with the scope and its share. A scope chosen by ano
 registry, else the one beside the feed; refused for a row it lacks, with no build, or with no source type field, and
 with `kind_field` or `source_type_field`, as it reads with the survey's own). It reads the feed's streams the build's
 survey hasn't read, newest first (up to 500 a call), or just `stream_ids`, through a scope of that row alone matched
-as the registry matches (the first row winning), until the row has `examples_per_shape` records (streams named are
+as the registry matches (the first row winning), until the row has `examples_per_kind` records (streams named are
 all read), the streams run out, or the call's time does. Its records count into the build's survey as any survey
 reading's (shapes, source type counts); each stream read is signed for the row alone, so a later survey reads it
 again for the others; saturation and acceptance are left as they were, and nothing is asked. The result's `find`

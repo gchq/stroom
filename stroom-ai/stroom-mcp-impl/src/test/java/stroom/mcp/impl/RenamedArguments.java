@@ -125,7 +125,12 @@ final class RenamedArguments {
             Map.entry("endEvent", "end_event"),
             Map.entry("minSeconds", "min_seconds"),
             Map.entry("mergeSeconds", "merge_seconds"),
-            Map.entry("personParameter", "person_parameter"));
+            Map.entry("personParameter", "person_parameter"),
+            // survey_feed's and set_shape_handling's shapes, now kinds (the tool-argument audit of 2026-12-20 found
+            // these renames weren't listed).
+            Map.entry("examples_per_shape", "examples_per_kind"),
+            Map.entry("known_signatures", "known_kinds"),
+            Map.entry("shapes", "kinds"));
 
     /// propose_visualisation's `style` keys and `columns` roles are the visualisation's own setting ids and role
     /// names, read by the vis scripts and saved in dashboards, so they stay as they are (decided by the user
