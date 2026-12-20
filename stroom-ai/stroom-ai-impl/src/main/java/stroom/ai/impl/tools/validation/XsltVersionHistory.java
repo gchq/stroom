@@ -56,9 +56,9 @@ import java.util.regex.Pattern;
 ///
 /// | Version | Date (UTC) | Author | How | Change | By | Digest |
 /// | --- | --- | --- | --- | --- | --- | --- |
-/// | 1 | 2026-10-10 | peter.kimberley | agent | Created from its mapping | stroom-mcp 0.16.42 | #3f2a9c1e |
+/// | 1 | 2026-10-10 | jsmith | agent | Created from its mapping | stroom-mcp 0.16.42 | #3f2a9c1e |
 /// | 2 | 2026-10-12 | jane.doe | by hand | Changed outside the agent (Stroom's editor) |  | #77ab01c2 |
-/// | Unreleased | 2026-10-14 | peter.kimberley | agent | Rule for VPN events | stroom-mcp 0.16.45 | #9b10d4e3 |
+/// | Unreleased | 2026-10-14 | jsmith | agent | Rule for VPN events | stroom-mcp 0.16.45 | #9b10d4e3 |
 /// ```
 public final class XsltVersionHistory {
 
